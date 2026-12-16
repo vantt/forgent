@@ -12,7 +12,7 @@
 //! error's text and exit category when it was not. `work-dispatch-hint` is the Work lookup of `fgos dispatch decide
 //! --work` (`work_dispatch_hint`): one `hint` line (the hint object, or null for an item the store does not hold), a
 //! refusal line when the lookup failed. `work-questions` is the read behind `fgos questions` of what waits for the owner in
-//! the Work layer (`work_questions`): one `data` line with the open Workflow gates and the `fgos ask` items, a refusal line
+//! the Work layer (`work_questions`): one `data` line with the `fgos ask` items, a refusal line
 //! when a read failed, and a bounded deadline of its own.
 //!
 //! The child is a bounded helper of one doctor run (or of one init), not a legacy route: it gets a fresh recursion guard
@@ -280,8 +280,8 @@ impl NodeBridge {
         }
     }
 
-    /// What waits for the owner in the Work layer of the project at `root`: `{gates, asks}` as the payload read
-    /// them (the open Workflow gates and the `fgos ask` items). The fault names why the read failed; a refusal
+    /// What waits for the owner in the Work layer of the project at `root`: `{asks}` as the payload read them (the
+    /// `fgos ask` items). The fault names why the read failed; a refusal
     /// carries the payload's text.
     pub fn work_questions(&self, root: &Path) -> Result<serde_json::Value, Fault> {
         match self.call(root, "work-questions", &[], self.work_questions_deadline) {

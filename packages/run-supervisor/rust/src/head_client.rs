@@ -84,8 +84,7 @@ fn refusal(reply: &Value) -> ClientError {
 
 /// How long a role-gated request waits for a rotation hand-over: the supervisor refuses `role-pending-rotation`
 /// while the predecessor still holds the role, and the request is repeated with doubling pauses (`first_pause`, up
-/// to [`ROTATION_PAUSE_MAX`]) until the budget is spent. The JS client (`src/session-host/head-request-client.mjs`)
-/// uses the same budget (60 s) and pauses (0.5 s doubling to 4 s).
+/// to [`ROTATION_PAUSE_MAX`]) until the budget is spent.
 #[derive(Debug, Clone, Copy)]
 pub struct RotationWait {
     pub budget: Duration,

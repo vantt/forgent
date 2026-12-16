@@ -8,8 +8,7 @@
 // verify/goal-check — merge/verify EXECUTION stays on the local checkout — so a
 // `verify-fail` outcome is out of scope here; it is produced downstream by E3's
 // wiring, not by this module. It also never imports merge.mjs or fgos.mjs, and
-// never touches state. Pushing the branch to origin is the caller's job (S1):
-// createGitHubPR only creates a PR against an already-pushed head.
+// never touches state.
 //
 // CREDENTIALS (D2): auth is delegated entirely to the `gh` CLI's own store
 // (`gh auth login`). This module stores no token and never reads, prints, or
@@ -87,37 +86,6 @@ export function classifyGhFailure({ status, stderr } = {}) {
     return 'unreachable';
   }
   return 'gh-invocation-failed';
-}
-
-/**
- * Create a GitHub PR for an ALREADY-PUSHED head branch. Does not push the
- * branch itself (S1: pushing to origin stays the caller's responsibility).
- * Resolves `{outcome:'created', step:'create', prNumber}` on success, parsing
- * the PR number from gh's printed `https://.../pull/<n>` URL (S1 ANSWER1: the
- * only output to parse). Any gh failure resolves `{outcome:'blocked',
- * step:'create', prNumber:null, reason, detail}`.
- */
-export async function createGitHubPR(repoRoot, { head, base, title, body = '' } = {}, opts = {}) {
-  if (!head || !base || !title) {
-    throw new TypeError('createGitHubPR requires head, base, and title');
-  }
-  let stdout;
-  try {
-    stdout = gh(repoRoot, ['pr', 'create', '-H', head, '-B', base, '--title', title, '--body', body], opts);
-  } catch (err) {
-    return blockedFrom('create', null, err);
-  }
-  const match = String(stdout).match(/\/pull\/(\d+)/);
-  if (!match) {
-    return {
-      outcome: 'blocked',
-      step: 'create',
-      prNumber: null,
-      reason: 'gh-invocation-failed',
-      detail: `could not parse a PR number from gh output: ${String(stdout).trim()}`,
-    };
-  }
-  return { outcome: 'created', step: 'create', prNumber: Number(match[1]) };
 }
 
 /**

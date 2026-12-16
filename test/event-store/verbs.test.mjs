@@ -94,30 +94,17 @@ test('config merges project over global and refuses a bad value by code; the Wor
   writeProjectConfig(f.repo, {});
   const { rebuilt } = await rebuildStoreUseCase(f.ctx);
   // A summary, never the view: the size of each collection, the view's revision, and what its cache covers.
-  assert.deepEqual(rebuilt.map(({ consumer, counts }) => ({ consumer, counts })), [{ consumer: 'work', counts: { work: 0, decisions: 0 } }, { consumer: 'porting', counts: { porting: 0 } }, { consumer: 'identity', counts: { entries: 0, dropped: 0 } }]);
+  assert.deepEqual(rebuilt.map(({ consumer, counts }) => ({ consumer, counts })), [{ consumer: 'work', counts: { work: 0, decisions: 0 } }]);
   for (const entry of rebuilt) {
     assert.deepEqual(Object.keys(entry).sort(), ['consumer', 'counts', 'cover', 'revision']);
     assert.match(entry.revision, /^[0-9a-f]{64}$/);
-    // The identity cache is dropped, not rebuilt: it carries no cursor to cover.
-    if (entry.consumer === 'identity') assert.equal(entry.cover, null);
-    else assert.deepEqual(Object.keys(entry.cover).sort(), ['covered', 'deferred', 'streams']);
+    assert.deepEqual(Object.keys(entry.cover).sort(), ['covered', 'deferred', 'streams']);
   }
   const cache = JSON.parse(fs.readFileSync(path.join(f.repo, '.fgos/cache/state.json')));
   assert.equal(rebuilt[0].revision, cache.revision, 'the reported revision is the one the consumer installed');
   assert.deepEqual(cache.work, {});
   assert.equal(typeof cache.revision, 'string');
   assert.equal('snapshot' in cache, false);
-});
-
-test('rebuild run from a linked worktree drops the identity cache of the main checkout, not of the cwd tree (the other cases run from the main checkout)', async t => {
-  const f = fixture(t);
-  f.git('commit', '--allow-empty', '-qm', 'initial');
-  const linked = path.join(f.temp, 'linked'); f.git('worktree', 'add', '-qb', 'linked', linked);
-  const cacheOf = root => path.join(root, '.fgos/cache/identity-directory.json');
-  for (const root of [f.repo, linked]) { fs.mkdirSync(path.dirname(cacheOf(root)), { recursive: true }); fs.writeFileSync(cacheOf(root), '{}'); }
-  await rebuildStoreUseCase({ ...f.ctx, cwd: linked });
-  assert.equal(fs.existsSync(cacheOf(f.repo)), false, 'the main checkout cache is dropped');
-  assert.equal(fs.existsSync(cacheOf(linked)), true, 'the cwd tree cache is left alone');
 });
 
 test('status identifies deferred predecessors explicitly and exports no deferred event', t => {

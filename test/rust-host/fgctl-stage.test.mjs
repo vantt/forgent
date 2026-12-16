@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
+import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
 import { probe } from '../../src/holder-lock/index.mjs';
 
 import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
@@ -150,7 +150,7 @@ test('R6 & R9: Corrupting one byte before staging triggers quarantine and puts n
     cpSyncRecursive(fixtureReleaseDir, corruptCandidateDir);
 
     // Corrupt one byte in a file listed in manifest
-    const targetFile = path.join(corruptCandidateDir, 'bin', 'fgos-runner');
+    const targetFile = path.join(corruptCandidateDir, 'bin', 'fgos');
     assert.ok(fs.existsSync(targetFile), 'Target file to corrupt must exist');
     const originalContent = fs.readFileSync(targetFile);
     const corruptedContent = Buffer.from(originalContent);

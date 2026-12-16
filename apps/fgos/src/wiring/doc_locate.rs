@@ -35,9 +35,6 @@ use std::time::{Duration, Instant};
 
 pub const LOCATE_OPERATION_ID: &str = "doc.locate";
 
-/// The sub-verbs of `fgos doc` the host serves; the lifecycle sub-verbs (`reserve`, `register`, ...) stay in the payload.
-pub const SUBCOMMANDS: &[&str] = &["locate"];
-
 /// The record kind of one locate call.
 pub const LOCATE_KIND: &str = "fgos.doc.locate";
 

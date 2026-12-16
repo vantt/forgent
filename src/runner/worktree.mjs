@@ -273,25 +273,9 @@ export function branchExists(repoRoot, branch) {
 }
 
 /**
- * True when `worktreePath` has any uncommitted change other than the
- * `.fgos` removal `createWorktree` itself always performs right after
- * checkout (ADR0020) — that path is this module's own known artifact,
- * never real user/worker content, and would otherwise make every checkout
- * look dirty regardless of real activity. Fails
- * closed (dirty) on an unreadable status — never assume clean.
- *
- * Exported (tsk-3gx-1): `promote-preflight.mjs` reuses this exact
- * fail-closed dirty check for its own "is this branch actively in use"
- * judgment — never a second implementation of "is this checkout dirty".
- */
-export function isCheckoutDirty(repoRoot, worktreePath) {
-  try { return checkoutFacts(repoRoot, worktreePath).status.length > 0; } catch { return true; }
-}
-
-/**
  * Return an array of relative file paths that are currently dirty (uncommitted
- * or untracked) in `worktreePath`, excluding `.fgos` artifacts (reusing the
- * exact `:!.fgos` pathspec exclusion from `isCheckoutDirty`). Read through
+ * or untracked) in `worktreePath`, excluding `.fgos` artifacts (the `.fgos`
+ * removal a checkout performs is never real content). Read through
  * `statusPaths`: byte for byte, a rename as both halves, untracked files one
  * by one. Fails open (returns empty array) on git error.
  */

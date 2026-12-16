@@ -14,7 +14,7 @@
 //   distill.mjs status [--json] [--repo] [--root <dir>]  # learning-area dashboard (local view, no network); --repo = bare source list (name/type/clone path)
 //   distill.mjs find <term> [--root <dir>] # print matching entry blocks + matrix rows
 //   distill.mjs map [term] [--root <dir>]  # source feature <-> local name for ported/adapted rows
-//   distill.mjs move <feature-slug> <to-status> [--root <dir>]  # transition a porting row's Status via the state layer (docs/distillery/state)
+//   distill.mjs move <feature-slug> <to-status> [--root <dir>]  # transition a porting row's Status (docs/distillery/porting-events.jsonl, see porting.mjs)
 //
 // Refusal format: ERROR (rule) / WHY (reason) / FIX (next action).
 
@@ -22,6 +22,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { listPorting, movePorting } from "./porting.mjs";
 
 const REFS_DIR = "docs/distillery";
 const CLONES_DIR = "upstreams";
@@ -585,8 +586,8 @@ function cmdMap(args) {
   if (missing.length) console.log(`\nRows missing a Local name (fill them): ${missing.join(", ")}`);
 }
 
-// Transition one porting row's Status through the forgent state layer (D2/D3),
-// then regenerate porting-log.md's Status column from the fresh view so the
+// Transition one porting row's Status through the skill's own record (porting.mjs: the transition table and the
+// append-only events file), then regenerate porting-log.md's Status column from the fresh view so the
 // markdown stays a derived view, self-healing against drift. Only the Status
 // column is state-derived; every other column stays hand-edited (D3).
 async function cmdMove(args) {
@@ -594,20 +595,14 @@ async function cmdMove(args) {
   if (!featureSlug || !toStatus)
     fail(
       "move needs <feature-slug> <to-status>",
-      "move transitions one porting row's Status through the state layer, then resyncs porting-log.md",
+      "move transitions one porting row's Status in the porting events file, then resyncs porting-log.md",
       "distill.mjs move <feature-slug> <candidate|planned|in-progress|ported|adapted|rejected>"
     );
   const root = requireRoot(args);
-  const stateDir = path.join(root, REFS_DIR, "state");
   const logFile = path.join(root, REFS_DIR, "porting-log.md");
 
-  // Lazy import: distill.mjs declares zero npm deps and runs standalone in any
-  // project — a top-level static import of the installed forgent package would
-  // crash EVERY command wherever the dependency is absent, not just this verb.
-  const { movePorting, listPorting } = await import("forgent/state/porting-store");
-
   try {
-    movePorting(stateDir, { id: featureSlug, to: toStatus });
+    movePorting(root, { id: featureSlug, to: toStatus });
   } catch (e) {
     fail(
       `cannot move "${featureSlug}" to "${toStatus}"`,
@@ -619,7 +614,7 @@ async function cmdMove(args) {
   // Resync: rewrite ONLY each row's Status cell from the fresh view, preserving
   // every other cell's exact text/padding (targeted per-cell replace, never a
   // whole-line re-split/re-join). Reuses cmdMap's header-driven column detection.
-  const view = listPorting(stateDir).porting;
+  const view = listPorting(root).porting;
   const text = fs.readFileSync(logFile, "utf8");
   const lines = text.split("\n");
   const header = lines.find((l) => /^\|/.test(l) && /feature/i.test(l));
@@ -657,7 +652,7 @@ async function cmdMove(args) {
     lines[i] = segments.join("|");
   }
   writeAtomic(logFile, lines.join("\n"));
-  console.log(`Moved ${featureSlug} → ${toStatus}; porting-log.md Status column resynced from the state view.`);
+  console.log(`Moved ${featureSlug} → ${toStatus}; porting-log.md Status column resynced from the porting events.`);
 }
 
 // ---------- dispatch ----------

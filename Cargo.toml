@@ -35,6 +35,7 @@ members = [
     "packages/execution/rust",
     "packages/execution/checkout",
     "packages/execution/engine",
+    "packages/land/rust",
     "packages/supervision/rust",
     "packages/questions/rust",
     "packages/human-gate/rust",
@@ -42,6 +43,7 @@ members = [
     "packages/documentation/rust",
     "packages/agent-context-engine/rust",
     "packages/agent-start-context/rust",
+    "packages/workflow/rust",
     "packages/semantic-search/rust",
 ]
 exclude = [

@@ -327,28 +327,32 @@ impl Workspace for HostWorkspace {
     }
 
     fn load_runner(&self, root: &str) -> Result<LoadedRunner, DecideFailure> {
-        let snapshot = read_snapshot(Path::new(root))?;
-        let runner = snapshot
-            .value
-            .get("runner")
-            .cloned()
-            .unwrap_or(Value::Object(Default::default()));
-        let origins = snapshot
-            .origins
-            .iter()
-            .filter_map(|origin| {
-                let path = fgos_yaml_doc::path::format_path(&origin.path);
-                fgos_execution::runner_config::is_origin_path(&path).then(|| RunnerOrigin {
-                    path,
-                    layer: origin.provenance.layer.to_owned(),
-                    file: origin.provenance.file.clone(),
-                    line: origin.provenance.line,
-                    column: origin.provenance.column,
-                })
-            })
-            .collect();
-        Ok(LoadedRunner { runner, origins })
+        Ok(loaded_runner(&read_snapshot(Path::new(root))?))
     }
+}
+
+/// The runner section of a config snapshot with the origins of the values the runner check attributes.
+pub(crate) fn loaded_runner(snapshot: &fgos_config::snapshot::Snapshot) -> LoadedRunner {
+    let runner = snapshot
+        .value
+        .get("runner")
+        .cloned()
+        .unwrap_or(Value::Object(Default::default()));
+    let origins = snapshot
+        .origins
+        .iter()
+        .filter_map(|origin| {
+            let path = fgos_yaml_doc::path::format_path(&origin.path);
+            fgos_execution::runner_config::is_origin_path(&path).then(|| RunnerOrigin {
+                path,
+                layer: origin.provenance.layer.to_owned(),
+                file: origin.provenance.file.clone(),
+                line: origin.provenance.line,
+                column: origin.provenance.column,
+            })
+        })
+        .collect();
+    LoadedRunner { runner, origins }
 }
 
 /// The config of the project at `root` through the config door: project over global over the standard, the

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn, execFileSync } from 'node:child_process';
 import { REPO_ROOT, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
-import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
+import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
 import { holdLock } from './fgctl-lock-holder.mjs';
 import { activated, pinInitTimers, useReleaseFixture, useInitializedWorkspace, FGCTL_BIN, fixture, releaseDirName, runFgctl, runShim, waitForProcess, withoutActiveRelease, removeStateHome } from './fgctl-init-fixture.mjs';
 
@@ -28,16 +28,13 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
 
   // 3. Shims exist and are executable
   const shimFgos = path.join(tempProj, '.fgos', 'installation', 'bin', 'fgos');
-  const shimRunner = path.join(tempProj, '.fgos', 'installation', 'bin', 'fgos-runner');
 
   assert.ok(fs.existsSync(shimFgos), 'bin/fgos shim must exist');
-  assert.ok(fs.existsSync(shimRunner), 'bin/fgos-runner shim must exist');
+  assert.equal(fs.existsSync(path.join(tempProj, '.fgos', 'installation', 'bin', 'fgos-runner')), false, 'the retired fgos-runner shim is not written');
 
   if (process.platform !== 'win32') {
     const fgosStat = fs.statSync(shimFgos);
-    const runnerStat = fs.statSync(shimRunner);
     assert.ok((fgosStat.mode & 0o111) !== 0, 'bin/fgos must have executable bit set');
-    assert.ok((runnerStat.mode & 0o111) !== 0, 'bin/fgos-runner must have executable bit set');
   }
 
   // 4. root.json exists and contains required fields
@@ -108,18 +105,18 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
   assert.ok(versionEnv.data.components?.legacyNode, 'components.legacyNode must be present');
   assert.equal(versionEnv.data.components.legacyNode.entry, 'bin/fgos.mjs');
 
-  // 9. ready --json through the shim matches node bin/fgos.mjs ready --json
-  const shimReadyRes = runShim(shimFgos, ['ready', '--json'], {
+  // 9. merge list --json through the shim answers, and node bin/fgos.mjs refuses the same read
+  const shimReadyRes = runShim(shimFgos, ['merge', 'list', '--json'], {
     cwd: tempProj,
     env: { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: tempState, HOME: tempHome },
     encoding: 'utf8',
   });
-  assert.equal(shimReadyRes.status, 0, `shim ready --json must exit 0: ${shimReadyRes.stderr}`);
+  assert.equal(shimReadyRes.status, 0, `shim merge list --json must exit 0: ${shimReadyRes.stderr}`);
 
   // The checkout's own `node bin/fgos.mjs` is the npm channel: it ships no native addon, and Work reads the Event
   // Store through it, so it refuses by name and points at fgctl. Only the shim (the activated release) answers.
   // boundary: the claim is about the npm channel entry as a process (it refuses without the addon); only a real child observes it.
-  const nodeReadyRes = spawnSync('node', [path.resolve(REPO_ROOT, 'bin/fgos.mjs'), 'ready', '--json'], {
+  const nodeReadyRes = spawnSync('node', [path.resolve(REPO_ROOT, 'bin/fgos.mjs'), 'merge', 'list', '--json'], {
     cwd: tempProj,
     env: { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: tempState, HOME: tempHome },
     encoding: 'utf8',

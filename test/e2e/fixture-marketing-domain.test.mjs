@@ -40,17 +40,16 @@
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import { initFixtureRepo } from '../helpers/git-fixture.mjs';
-import { resolveFgosFile, FGOS_FILE } from '../../src/convention/fgos-file-registry.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
 import { getDomain, DOMAINS, skillForStep, domainSteps } from '../../src/state/domain-registry.mjs';
-import { readRawEvents } from '../../src/state/store.mjs';
-import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { putInAwaiting, answerAwaiting, moveWork, editWork, listWork } from '../../src/state/store.mjs';
+import { frontier } from '../../src/state/frontier.mjs';
+import { addOk } from '../cli/helpers/fgos-cli-harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
@@ -76,48 +75,18 @@ function ok(result, label) {
   return result.stdout ? JSON.parse(result.stdout).data : undefined;
 }
 
+// A Work item seeded through the store door; an item is ready to dispatch from the start.
 function add(cwd, id, extra = {}) {
-  const flags = [
-    '--title', extra.title ?? `Title ${id}`,
-    '--kind', extra.kind ?? 'task',
-    '--risk', extra.risk ?? 'light',
-    '--verify', extra.verify ?? 'true',
-    // tsk-535: --description is required at add's CLI layer.
-    '--description', extra.description ?? `Title ${id}`,
-    // add-stage-default-gap D1/D2: add now defaults to stage 'clarify'
-    // instead of the old implicit 'executing' -- every test in this file
-    // needs its item immediately dispatchable/ready, and 'fixture-marketing'
-    // reuses coding's literal stage names (domain-registry.mjs), so
-    // 'executing' is correct here the same way it is for the coding domain.
-    '--step', extra.workflowStep ?? 'executing',
-  ];
-  if (extra.domain) flags.push('--domain', extra.domain);
-  if (extra.deps) flags.push('--deps', extra.deps.join(','));
-  if (extra.domainFields) flags.push('--domain-fields', JSON.stringify(extra.domainFields));
-  return ok(fgos(cwd, ['add', id, ...flags]), `add ${id}`);
+  const added = addOk(cwd, id, { verify: 'true', description: `Title ${id}`, ...extra });
+  assert.equal(added.status, 0, `seed ${id} failed: ${added.stderr}`);
 }
 
-function move(cwd, id, to, extraFlags = []) {
-  return ok(fgos(cwd, ['move', id, '--to', to, ...extraFlags]), `move ${id} -> ${to}`);
-}
-
-function envelopeData(stdout) {
-  return JSON.parse(stdout).data;
+function move(cwd, id, to) {
+  moveWork(path.join(cwd, '.fgos'), { id, to, role: 'human' });
 }
 
 function stateView(cwd) {
-  return envelopeData(fgos(cwd, ['list', '--all', '--json']).stdout);
-}
-
-// Raw event history — used ONLY where the folded view cannot answer the
-// question (status-category.test.mjs's own "stale category survives
-// uncleared" finding means `view.work[id].statusCategory` keeps whatever a
-// PRIOR front-segment move stamped, even across tail-segment moves that
-// stamp nothing new — so proving a tail move itself carried no
-// statusCategory needs the raw per-event payload, not the folded item).
-// Read through the Event Store, the only place the history lives.
-function rawWorkMoveEvents(cwd, id) {
-  return readRawEvents(path.join(cwd, '.fgos')).filter((e) => e.type === 'work.move' && e.payload?.id === id);
+  return listWork(path.join(cwd, '.fgos'));
 }
 
 // --- Direct registry proof (no CLI needed): the DOMAINS entry itself ---
@@ -186,17 +155,16 @@ test('e2e: moving a fixture-marketing item into "blocked" stamps the same status
   // tsk-40m: todo -> doing is retired -- awaiting-human stands in as the
   // shared "in-progress" example both domains keep grouped the same way
   // (domain-registry.mjs's own fixture-marketing comment: "doing/
-  // awaiting-human keep coding's own in-progress grouping"). Entered via
-  // the dedicated `ask` verb (the generic `move` verb has no --ask flag).
+  // awaiting-human keep coding's own in-progress grouping").
   const ASK = '## Chuyện gì đang xảy ra\n\nBackground needed to understand this question without opening another file.\n\n## Nguyên nhân\n\nThis directly affects the outcome.\n\n## Các lựa chọn\n\n(a) giữ cách hiện tại; (b) đổi sang cách đã đề xuất ở trên.\n\n## Khuyến nghị\n\n(b), vì nó giải quyết đúng vấn đề đã nêu.\n\n## Phạm vi của câu trả lời\n\nĐồng ý chỉ cho phép làm đúng thay đổi này, không gì thêm.';
-  assert.equal(fgos(repoRoot, ['ask', 'fx-cat', '--text', ASK]).status, 0);
-  assert.equal(fgos(repoRoot, ['ask', 'coding-cat', '--text', ASK]).status, 0);
+  putInAwaiting(path.join(repoRoot, '.fgos'), { id: 'fx-cat', ask: ASK });
+  putInAwaiting(path.join(repoRoot, '.fgos'), { id: 'coding-cat', ask: ASK });
   view = stateView(repoRoot);
   assert.equal(view.work['fx-cat'].statusCategory, 'in-progress');
   assert.equal(view.work['coding-cat'].statusCategory, 'in-progress');
 
-  assert.equal(fgos(repoRoot, ['answer', 'fx-cat', '--text', 'resolved']).status, 0);
-  assert.equal(fgos(repoRoot, ['answer', 'coding-cat', '--text', 'resolved']).status, 0);
+  answerAwaiting(path.join(repoRoot, '.fgos'), { id: 'fx-cat', answer: 'resolved', role: 'human' });
+  answerAwaiting(path.join(repoRoot, '.fgos'), { id: 'coding-cat', answer: 'resolved', role: 'human' });
 
   // Same literal edge, same shared FSM table, same category: one fixed
   // layer-a table serves every domain.
@@ -218,7 +186,7 @@ test('e2e: a dependent item unblocks when its fixture-marketing dep enters "wont
   add(repoRoot, 'fx-dep', { domain: DOMAIN });
   add(repoRoot, 'dependent-item', { deps: ['fx-dep'] });
 
-  const before = ok(fgos(repoRoot, ['ready']), 'ready (before)');
+  const before = frontier(stateView(repoRoot));
   const beforeIds = before.map((item) => item.id);
   assert.ok(!beforeIds.includes('dependent-item'), 'dependent-item is not ready yet — its dep is still unresolved todo');
 
@@ -228,7 +196,7 @@ test('e2e: a dependent item unblocks when its fixture-marketing dep enters "wont
   assert.equal(viewAfterBlock.work['fx-dep'].status, 'wontfix');
   assert.equal(viewAfterBlock.work['fx-dep'].statusCategory, 'canceled');
 
-  const after = ok(fgos(repoRoot, ['ready']), 'ready (after)');
+  const after = frontier(stateView(repoRoot));
   const afterIds = after.map((item) => item.id);
   assert.ok(afterIds.includes('dependent-item'), 'dependent-item is ready now — its fixture-marketing dep resolved via category, not literal wontfix');
 });
@@ -249,8 +217,7 @@ test('e2e: work.add/work.edit --domain-fields round-trips for a fixture-marketin
   // Accepted shape via edit: whole-object overwrite (latest-wins, never a
   // deep merge) — omitting "budget" on this second write must NOT leave the
   // prior 500 surviving.
-  const editOk = fgos(repoRoot, ['edit', 'fx-fields', '--domain-fields', JSON.stringify({ [DOMAIN]: { campaign: 'relaunch' } })]);
-  assert.equal(editOk.status, 0, `edit (accepted shape) failed: ${editOk.stderr}`);
+  editWork(path.join(repoRoot, '.fgos'), { id: 'fx-fields', patch: { domainFields: { [DOMAIN]: { campaign: 'relaunch' } } }, role: 'human' });
   view = stateView(repoRoot);
   assert.deepEqual(view.work['fx-fields'].domainFields, { [DOMAIN]: { campaign: 'relaunch' } });
   assert.equal(view.work['fx-fields'].domainFields[DOMAIN].budget, undefined, 'whole-object overwrite drops the prior budget value, no deep merge');
@@ -258,8 +225,10 @@ test('e2e: work.add/work.edit --domain-fields round-trips for a fixture-marketin
   // Rejected shape: fieldSchema declares campaign: 'string' — a number
   // violates it, validateDomainFields must refuse before any event is
   // appended.
-  const editBad = fgos(repoRoot, ['edit', 'fx-fields', '--domain-fields', JSON.stringify({ [DOMAIN]: { campaign: 12345 } })]);
-  assert.notEqual(editBad.status, 0, 'edit with a schema-violating domainFields shape must fail');
+  assert.throws(
+    () => editWork(path.join(repoRoot, '.fgos'), { id: 'fx-fields', patch: { domainFields: { [DOMAIN]: { campaign: 12345 } } }, role: 'human' }),
+    'edit with a schema-violating domainFields shape must fail',
+  );
   view = stateView(repoRoot);
   assert.deepEqual(
     view.work['fx-fields'].domainFields,
@@ -268,97 +237,4 @@ test('e2e: work.add/work.edit --domain-fields round-trips for a fixture-marketin
   );
 });
 
-// --- e2e: full lifecycle through take/return/retrospective/compound/cleanup ---
-
-test('e2e: a fixture-marketing item runs the real take -> return -> delivered -> retrospective -> compound -> cleanup chain, reaching done identically to coding — delivered and done stamp "completed", the retired retrospective and cleanup statuses stamp none', () => {
-  const repoRoot = initTempRepo();
-  assert.equal(fgos(repoRoot, ['init']).status, 0);
-  writeProjectConfig(repoRoot, { cleanup: { ttlDays: 0 } });
-
-  add(repoRoot, 'fx-life', { domain: DOMAIN, verify: 'true' });
-
-  // take: real claim-port.mjs code path (isolate:false, main checkout).
-  ok(fgos(repoRoot, ['take', 'fx-life']), 'take fx-life');
-  assert.equal(stateView(repoRoot).work['fx-life'].status, 'doing');
-  assert.equal(stateView(repoRoot).work['fx-life'].statusCategory, 'in-progress');
-
-  // return: real goal-check (verify: 'true') + doing -> awaiting-approval.
-  // No new commits were made since take, so this exercises the same
-  // documented escape hatch synthetic-domain.test.mjs's own second test
-  // does not need but tsk-4on's own D1-D3 exist for.
-  const returned = ok(fgos(repoRoot, ['return', 'fx-life', '--no-new-commits-ok']), 'return fx-life');
-  assert.equal(returned.to, 'awaiting-approval');
-  assert.equal(stateView(repoRoot).work['fx-life'].status, 'awaiting-approval');
-  assert.equal(stateView(repoRoot).work['fx-life'].statusCategory, 'review');
-
-  move(repoRoot, 'fx-life', 'delivered');
-
-  // retrospective verb: the mechanical batch sweep (delivered -> retrospective).
-  const swept = ok(fgos(repoRoot, ['retrospective']), 'retrospective sweep');
-  assert.ok(swept.swept.some((s) => s.id === 'fx-life'));
-  assert.equal(stateView(repoRoot).work['fx-life'].status, 'retrospective');
-
-  // compound verb: tags the retrospective-status item with a Diataxis doc
-  // type — exercised for real, per this item's own instruction to run
-  // through take/return/compound/retrospective/cleanup.
-  //
-  // retrospective-doc-write-path D3: compound now refuses a --doc-path
-  // whose file is not committed at the main checkout's HEAD, so the
-  // document has to actually exist and be committed here first — the same
-  // write-before-tag order fgos-compounding's own SKILL.md now documents.
-  fs.mkdirSync(path.join(repoRoot, 'docs', 'how-to'), { recursive: true });
-  fs.writeFileSync(path.join(repoRoot, 'docs', 'how-to', 'fixture-marketing-example.md'), '# Fixture marketing example\n');
-  execFileSync('git', ['add', 'docs/how-to/fixture-marketing-example.md'], { cwd: repoRoot });
-  execFileSync('git', ['commit', '-q', '-m', 'docs: fixture-marketing example'], { cwd: repoRoot });
-
-  const compounded = ok(fgos(repoRoot, [
-    'compound', 'fx-life',
-    '--doc-type', 'how-to',
-    '--doc-path', 'docs/how-to/fixture-marketing-example.md',
-  ]), 'compound fx-life');
-  assert.equal(compounded.docType, 'how-to');
-
-  // checkRetrospectiveContent (cleanup-harness.mjs) needs an outcome.actual/
-  // predicted OR a decision record — compound's own addOutcome call above
-  // carries neither key (it only writes docType/docPath), so a real
-  // decision record supplies genuine retrospective content, mirroring
-  // synthetic-domain.test.mjs's own cleanup test exactly.
-  assert.equal(
-    fgos(repoRoot, ['decision', '--text', 'fixture-marketing retrospective note', '--rationale', 'proves real retrospective content exists', '--id', 'fx-life', '--relation', 'none']).status,
-    0,
-  );
-
-  move(repoRoot, 'fx-life', 'cleanup');
-
-  // cleanup verb: the dedicated harness (worktreeBacked:false, so the
-  // merge-still-resolves check is skipped, same as synthetic).
-  const cleaned = ok(fgos(repoRoot, ['cleanup', 'fx-life']), 'cleanup fx-life');
-  assert.equal(cleaned.to, 'done');
-  assert.equal(stateView(repoRoot).work['fx-life'].status, 'done');
-
-  // The tail-segment proof (D1): none of the four delivered/retrospective/
-  // cleanup/done moves carries a statusCategory on its RAW event payload —
-  // identical to coding's own behavior (status-category.test.mjs's "moving
-  // into the four tail-segment statuses never writes statusCategory" test),
-  // now proven for a non-coding domain too, through the real CLI/store.
-  const events = rawWorkMoveEvents(repoRoot, 'fx-life');
-  const tailMoves = events.filter((e) => ['delivered', 'retrospective', 'cleanup', 'done'].includes(e.payload.to));
-  assert.equal(tailMoves.length, 4, 'expected exactly the four tail-segment moves in the raw log');
-  for (const event of tailMoves) {
-    // delivered and done are layer-a statuses (completed); the retired retrospective/cleanup statuses are not.
-    const expected = ['delivered', 'done'].includes(event.payload.to) ? 'completed' : undefined;
-    assert.equal(event.payload.statusCategory, expected, `tail move to "${event.payload.to}" statusCategory, got: ${JSON.stringify(event.payload)}`);
-  }
-
-  // Contrast: the one front-segment move earlier in this SAME lifecycle
-  // (awaiting-approval) DID carry one — the split is real, not an artifact
-  // of a domain that never stamps anything. tsk-40m: `take`'s own claim
-  // writes no durable work.move at all (doing is purely derived from the
-  // active-claim overlay now), so there is no raw 'doing' move to check
-  // here — this is the ONE front-segment move left in the raw log.
-  const frontMoves = events.filter((e) => ['doing', 'awaiting-approval'].includes(e.payload.to));
-  assert.equal(frontMoves.length, 1);
-  for (const event of frontMoves) {
-    assert.equal('statusCategory' in event.payload, true, `front-segment move to "${event.payload.to}" must carry statusCategory`);
-  }
-});
+// --- e2e: full lifecycle through take/return/retrospective/cleanup ---

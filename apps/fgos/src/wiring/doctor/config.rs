@@ -179,7 +179,7 @@ pub(crate) mod door {
     use fgos_config::detect::PathDetectors;
     use fgos_config::doctor::{check, Finding};
     use fgos_config::repair::fix_with_roots;
-    use fgos_config::snapshot::{Context, SnapshotError, SnapshotRequest};
+    use fgos_config::snapshot::{Context, SnapshotRequest};
     use fgos_config::{machine, provider};
     use std::path::Path;
     use std::time::SystemTime;
@@ -220,14 +220,7 @@ pub(crate) mod door {
                 let backups = report.backups.into_iter().map(|(_, path)| path).collect();
                 (report.applied.len(), backups)
             })
-            .map_err(|error| match error {
-                SnapshotError::Refused(all) => all
-                    .iter()
-                    .map(super::super::config_refusal_text)
-                    .collect::<Vec<_>>()
-                    .join("; "),
-                SnapshotError::Io(io) => format!("config-io ({:?})", io.kind()),
-            })
+            .map_err(super::super::config_snapshot_text)
     }
 }
 

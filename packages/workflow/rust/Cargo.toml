@@ -1,0 +1,31 @@
+[package]
+name = "fgos-workflow"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Unit and seat checks, the tier ladder, the run timeout rule and the verdict outcomes are Execution's answers.
+fgos-execution = { path = "../../execution/rust" }
+# A definition's declared writes are canonicalised by the one write-scope door.
+fgos-write-scope = { path = "../../write-scope" }
+# Workflow files are read through the one YAML door.
+fgos-yaml-doc = { path = "../../yaml-doc/rust" }
+# The packaged workflow file name (`wf.<name>.yaml`) is Convention's rule.
+fgos-convention = { path = "../../convention/rust" }
+# The `advance` lock of a case is the registry's kernel mutex; a status read lists its holder without taking it.
+fgos-holder-lock = { path = "../../holder-lock/rust" }
+# Ledger timestamps are read by the one civil-time door.
+fgos-host-runtime = { path = "../../host-runtime/rust" }
+# Ledger appends, binding records and gate-answer rounds are written through the one durable-file door.
+fgos-durable-file = { path = "../../durable-file/rust" }
+# A recovery branch's random suffix is read from the one system random door.
+fgos-process = { path = "../../process/rust" }
+sha2 = { workspace = true }
+# preserve_order: a normalized definition keeps the key order Node writes, which its digests read.
+serde_json = { workspace = true, features = ["preserve_order"] }
+
+[dev-dependencies]
+tempfile = "3"
+# The bundled pattern catalog a frame is sized against.
+fgos-config = { path = "../../config/rust" }

@@ -1,8 +1,7 @@
 // registrations.test.mjs — proves the doctor-check / config-default registry
 // mechanism (CONTEXT.md D1/D2, docs/history/setup-doctor-config-registry/):
-// a module registers a new entry via src/setup/registrations.mjs and it is
-// picked up through checks.mjs's own re-exported DOCTOR_CHECKS without this
-// test (or any other new module) touching checks.mjs itself.
+// a module registers a new entry via src/setup/registrations.mjs and every
+// existing import of its DOCTOR_CHECKS sees it.
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,13 +11,10 @@ import path from 'node:path';
 
 import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
-import { DOCTOR_CHECKS, FIX_REGISTRATIONS, registerCheck, registerFix, runFixes } from '../../src/setup/checks.mjs';
+import { DOCTOR_CHECKS, FIX_REGISTRATIONS, registerCheck, registerFix, runFixes } from '../../src/setup/registrations.mjs';
 import { registryEntries } from './helpers/setup-checks-harness.mjs';
-import { findWorkflowStageOperationProblems, checkTaskSpecsResolve, checkDomainWorkflowOperationsCoverage } from '../helpers/packaged-definitions.mjs';
-import { writeGlobalConfig, writeProjectConfig, writeRawLegacyProjectConfig } from '../helpers/config-fixture.mjs';
-
-import { nativeDoor } from '../../src/native/door.mjs';
-import { allAgentYamlFiles, checkAgentClaimsResolve, readAgentSkills } from '../../src/setup/registrations.mjs';
+import { allAgentYamlFiles, checkAgentClaimsResolve, checkDomainWorkflowOperationsCoverage, checkTaskSpecsResolve, findWorkflowStageOperationProblems, readAgentSkills } from '../helpers/packaged-definitions.mjs';
+import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 
 // The claude-plugin-marketplace row runs the `claude` CLI when it is on PATH.
 // FGOS_CLAUDE_COMMAND (the row's test-only seam, mirroring bin/fgos.mjs's
@@ -56,16 +52,16 @@ function mkTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-registrations-test-'));
 }
 
-test('a new module can register a check via registrations.mjs and see it in checks.mjs\'s own DOCTOR_CHECKS, without checks.mjs being edited', () => {
+test('a new module can register a check via registrations.mjs and every import of DOCTOR_CHECKS sees it', () => {
   const before = DOCTOR_CHECKS.length;
   registerCheck({
     id: 'registrations-test-throwaway-check',
-    description: 'proves a new entry needs no checks.mjs edit',
+    description: 'proves a new entry is seen through the live binding',
     check: () => ({ passed: true, message: 'throwaway check ran' }),
   });
   assert.equal(DOCTOR_CHECKS.length, before + 1);
   const entry = DOCTOR_CHECKS.find((c) => c.id === 'registrations-test-throwaway-check');
-  assert.ok(entry, 'DOCTOR_CHECKS (re-exported from checks.mjs) did not pick up the new registration');
+  assert.ok(entry, 'DOCTOR_CHECKS did not pick up the new registration');
   assert.deepEqual(entry.check(), { passed: true, message: 'throwaway check ran' });
 });
 
@@ -79,7 +75,7 @@ test('registering a check with a duplicate id throws rather than silently shadow
 // ─── fix (docs/history/doctor-fix-gate-bypass/CONTEXT.md D3, tsk-2qz-1): a
 // registration capability independent of check, proven here with a throwaway entry.
 
-test('a new module can register a fix via registrations.mjs and see it in checks.mjs\'s own FIX_REGISTRATIONS, without checks.mjs being edited', () => {
+test('a new module can register a fix via registrations.mjs and every import of FIX_REGISTRATIONS sees it', () => {
   const before = FIX_REGISTRATIONS.length;
   registerFix({
     id: 'registrations-test-throwaway-fix',
@@ -87,7 +83,7 @@ test('a new module can register a fix via registrations.mjs and see it in checks
   });
   assert.equal(FIX_REGISTRATIONS.length, before + 1);
   const entry = FIX_REGISTRATIONS.find((f) => f.id === 'registrations-test-throwaway-fix');
-  assert.ok(entry, 'FIX_REGISTRATIONS (re-exported from checks.mjs) did not pick up the new registration');
+  assert.ok(entry, 'FIX_REGISTRATIONS did not pick up the new registration');
   assert.deepEqual(entry.fix(), { changed: true, message: 'throwaway fix ran' });
 });
 
@@ -541,464 +537,6 @@ test('findWorkflowStageOperationProblems fails when a step\'s operations is not 
   assert.ok(problemsNonArray.some((p) => p.includes('coding.feature.discovery.operations: must be an array of operation objects')));
 });
 
-test('doctor check runner-patterns-config: passes on the standard', () => {
-  const tmpDir = mkTempDir();
-  const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-  assert.ok(check, 'runner-patterns-config doctor check must be registered');
-  const res = check.check(tmpDir);
-  assert.equal(res.passed, true);
-  assert.match(res.message, /valid/);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-});
-
-test('doctor check runner-patterns-config: a custom pattern missing its promise names the first line of the pattern entry without repeating the layer', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-doc-miss-home-'));
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-doc-miss-repo-'));
-  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  process.env.HOME = home;
-  process.env.USERPROFILE = home;
-  try {
-    writeGlobalConfig(home, { runner: {} });
-    writeProjectConfig(repo, { runner: { patterns: { mine: { loop: 'solo' } } } });
-    const res = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config').check(repo);
-    assert.equal(res.passed, false);
-    assert.match(res.message, /^runner config \(.*config\.yaml:\d+/);
-    assert.match(res.message, /custom pattern "mine" must declare a non-empty "promise"/);
-    assert.doesNotMatch(res.message, /source layer/);
-  } finally {
-    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
-    fs.rmSync(home, { recursive: true, force: true });
-    fs.rmSync(repo, { recursive: true, force: true });
-  }
-});
-
-test('doctor check runner-patterns-config: a retired key in the project file fails naming the file, the line and runner.loops.reviewed', () => {
-  const tmpDir = mkTempDir();
-  const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-  writeProjectConfig(tmpDir, {
-    runner: {
-      patterns: {
-        reviewed: { maxRounds: 3 },
-      },
-    },
-  });
-  const res = check.check(tmpDir);
-  assert.equal(res.passed, false);
-  assert.match(res.message, new RegExp(path.join(tmpDir, '.fgos', 'config.yaml').replace(/[/\\?*]/g, '\\$&')));
-  assert.match(res.message, /runner\.loops\.reviewed/);
-  assert.match(res.message, /config\.yaml:\d+: /, 'the message names the line of the key');
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-});
-test('doctor check runner-patterns-config: a legacy json project file keeps the retired-key advice and leaves the format failure to config-format-legacy-json', () => {
-  const tmpDir = mkTempDir();
-  writeRawLegacyProjectConfig(tmpDir, JSON.stringify({ runner: { patterns: { reviewed: { maxRounds: 3 } } } }));
-  const patterns = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config').check(tmpDir);
-  assert.equal(patterns.passed, false);
-  assert.match(patterns.message, new RegExp(path.join(tmpDir, '.fgos', 'config.json').replace(/[/\\?*]/g, '\\$&')));
-  assert.match(patterns.message, /runner\.loops\.reviewed\.maxRounds/);
-  assert.match(patterns.message, /edit .*config\.json.*, then run `fgos config migrate`/i);
-  assert.doesNotMatch(patterns.message, /config\.yaml/);
-  // The format failure itself is the host's config row (`config-format-legacy-json`, judged by the config crate).
-
-  // With no retired key in the legacy file, the format failure is the config row's alone.
-  writeRawLegacyProjectConfig(tmpDir, JSON.stringify({ runner: {} }));
-  const quiet = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config').check(tmpDir);
-  assert.equal(quiet.passed, true);
-  assert.match(quiet.message, /config-format-legacy-json/);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-});
-test('doctor check runner-patterns-config: clean legacy json in a directory containing was retired passes', () => {
-  const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos- was retired; -base-'));
-  const tmpDir = path.join(tmpBase, 'project');
-  fs.mkdirSync(tmpDir, { recursive: true });
-  try {
-    writeRawLegacyProjectConfig(tmpDir, JSON.stringify({ runner: {} }));
-    const quiet = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config').check(tmpDir);
-    assert.equal(quiet.passed, true);
-    assert.match(quiet.message, /config-format-legacy-json/);
-  } finally {
-    fs.rmSync(tmpBase, { recursive: true, force: true });
-  }
-});
-
-test('doctor check runner-patterns-config: malformed legacy json file fails naming the file and parse failure', () => {
-  const tmpDir = mkTempDir();
-  try {
-    writeRawLegacyProjectConfig(tmpDir, '{ invalid json:');
-    const run = { once: () => ({ findings: [{ row: 'config-format-legacy-json', file: 'project:config.json' }] }) };
-    const res = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config').check(tmpDir, run);
-    assert.equal(res.passed, false);
-    assert.match(res.message, new RegExp(path.join(tmpDir, '.fgos', 'config.json').replace(/[/\\?*]/g, '\\$&')));
-    assert.match(res.message, /config\.json: syntax-error \(line \d+, column \d+\)$/);
-    assert.equal(res.message.split(path.join(tmpDir, '.fgos', 'config.json')).length - 1, 1, 'the file is named once');
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-});
-
-
-test('doctor check runner-patterns-config: attributes catalog defaults problem to file and line or layer text', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-doc-cat-home-'));
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-doc-cat-repo-'));
-  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  process.env.HOME = home;
-  process.env.USERPROFILE = home;
-
-  const targetPath = 'runner.patterns.solo.defaults.maxRounds';
-  const table = [
-    {
-      caseName: 'project-only',
-      setup: () => {
-        writeGlobalConfig(home, { runner: {} });
-        writeProjectConfig(repo, {
-          runner: {
-            patterns: {
-              solo: {
-                defaults: { maxRounds: 1 },
-              },
-            },
-          },
-        });
-        return undefined;
-      },
-      assert: (res) => {
-        assert.equal(res.passed, false);
-        assert.match(res.message, /^runner config \(/);
-        assert.match(res.message, new RegExp(path.join(repo, '.fgos', 'config.yaml').replace(/[/\\?*]/g, '\\$&')));
-        assert.match(res.message, /:\d+.*\)/);
-        assert.match(res.message, /pattern "solo" default parameter "maxRounds" is not read by loop "solo"/);
-        assert.doesNotMatch(res.message, /~[/\\]\.fgos[/\\]config\.yaml/);
-      },
-    },
-    {
-      caseName: 'global-only',
-      setup: () => {
-        writeGlobalConfig(home, {
-          runner: {
-            patterns: {
-              solo: {
-                defaults: { maxRounds: 1 },
-              },
-            },
-          },
-        });
-        writeProjectConfig(repo, { runner: {} });
-        return undefined;
-      },
-      assert: (res) => {
-        assert.equal(res.passed, false);
-        assert.match(res.message, /^runner config \(/);
-        assert.match(res.message, /~[/\\]\.fgos[/\\]config\.yaml:\d+/);
-        assert.match(res.message, /pattern "solo" default parameter "maxRounds" is not read by loop "solo"/);
-        assert.doesNotMatch(res.message, new RegExp(repo.replace(/[/\\?*]/g, '\\$&')));
-      },
-    },
-    {
-      caseName: 'no-origin',
-      setup: () => {
-        writeGlobalConfig(home, { runner: {} });
-        writeProjectConfig(repo, {
-          runner: {
-            patterns: {
-              solo: {
-                defaults: { maxRounds: 1 },
-              },
-            },
-          },
-        });
-        const config = nativeDoor().config;
-        const realSnapshot = config.snapshot;
-        config.snapshot = (req) => {
-          const raw = realSnapshot.call(config, req);
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed.origins)) {
-            parsed.origins = parsed.origins.filter(
-              (o) => !o.path?.startsWith('runner.patterns.solo') && !targetPath.startsWith(o.path ?? ''),
-            );
-          }
-          return JSON.stringify(parsed);
-        };
-        return () => {
-          config.snapshot = realSnapshot;
-        };
-      },
-      assert: (res) => {
-        assert.equal(res.passed, false);
-        assert.doesNotMatch(res.message, /^runner config \(/);
-        assert.match(res.message, /^pattern "solo" default parameter "maxRounds" is not read by loop "solo"/);
-      },
-    },
-  ];
-
-  try {
-    const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-    assert.ok(check, 'runner-patterns-config check must exist');
-    for (const entry of table) {
-      const teardown = entry.setup();
-      try {
-        const res = check.check(repo);
-        entry.assert(res);
-      } finally {
-        if (typeof teardown === 'function') teardown();
-      }
-    }
-  } finally {
-    process.env.HOME = saved.HOME;
-    if (saved.USERPROFILE !== undefined) process.env.USERPROFILE = saved.USERPROFILE;
-    else delete process.env.USERPROFILE;
-    fs.rmSync(home, { recursive: true, force: true });
-    fs.rmSync(repo, { recursive: true, force: true });
-  }
-});
-
-test('doctor check runner-patterns-config: valid reviewed pattern override passes', () => {
-  const tmpDir = mkTempDir();
-  const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-  writeProjectConfig(tmpDir, {
-    runner: {
-      patterns: {
-        reviewed: {
-          defaults: { maxRounds: 3 },
-        },
-      },
-    },
-  });
-  const res = check.check(tmpDir);
-  assert.equal(res.passed, true);
-  assert.match(res.message, /valid/);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-});
-
-test('doctor check runner-patterns-config: registers no automatic fix', () => {
-  const fix = FIX_REGISTRATIONS.find((f) => f.id === 'runner-patterns-config');
-  assert.equal(fix, undefined, 'runner-patterns-config doctor row must register no automatic fix');
-});
-
-test('doctor check runner-patterns-config: a retired key in the global file fails naming the global path', () => {
-  const home = mkTempDir();
-  const repo = mkTempDir();
-  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  process.env.HOME = home;
-  process.env.USERPROFILE = home;
-  try {
-    writeGlobalConfig(home, {
-      runner: {
-        patterns: {
-          reviewed: { maxRounds: 3 },
-        },
-      },
-    });
-    const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-    const res = check.check(repo);
-    assert.equal(res.passed, false);
-    assert.match(res.message, new RegExp(path.join(home, '.fgos', 'config.yaml').replace(/[/\\?*]/g, '\\$&')));
-    assert.match(res.message, /runner\.loops\.reviewed/);
-  } finally {
-    process.env.HOME = saved.HOME;
-    if (saved.USERPROFILE !== undefined) process.env.USERPROFILE = saved.USERPROFILE;
-    else delete process.env.USERPROFILE;
-    fs.rmSync(home, { recursive: true, force: true });
-    fs.rmSync(repo, { recursive: true, force: true });
-  }
-});
-
-test('doctor check runner-patterns-config: a default beyond a bound warns', () => {
-  const tmpDir = mkTempDir();
-  const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-  writeProjectConfig(tmpDir, {
-    runner: {
-      loops: {
-        reviewed: {
-          bounds: {
-            maxRounds: { min: 1, max: 2 },
-          },
-        },
-      },
-      patterns: {
-        'heavy-review': {
-          loop: 'reviewed',
-          promise: 'a heavy review',
-          defaults: {
-            maxRounds: 5,
-          },
-        },
-      },
-    },
-  });
-  const res = check.check(tmpDir);
-  assert.equal(res.passed, true);
-  assert.match(res.message, /^warning:/);
-  assert.match(res.message, /beyond.*bound|unclamped/i);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-});
-test('doctor check runner-patterns-config: warns when project defines loops and the schema marker is below 2 or absent', () => {
-  const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-  const loops = { reviewed: { maxRounds: 3 } };
-  for (const runner of [{ loops, patterns: { seatBinding: { schema: 1 } } }, { loops }]) {
-    const tmpDir = mkTempDir();
-    try {
-      writeProjectConfig(tmpDir, { runner });
-      const res = check.check(tmpDir);
-      assert.equal(res.passed, true);
-      assert.match(res.message, /^warning:/);
-      assert.match(res.message, /set `runner\.patterns\.seatBinding\.schema` to 2 so older releases refuse this file/);
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-  }
-});
-
-test('doctor check runner-patterns-config: passes without marker warning when project defines loops with marker 2', () => {
-  const tmpDir = mkTempDir();
-  const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-  writeProjectConfig(tmpDir, {
-    runner: {
-      loops: {
-        reviewed: { maxRounds: 3 },
-      },
-      patterns: {
-        seatBinding: { schema: 2 },
-      },
-    },
-  });
-  const res = check.check(tmpDir);
-  assert.equal(res.passed, true);
-  assert.doesNotMatch(res.message ?? '', /seatBinding\.schema/);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-});
-
-test('doctor check runner-patterns-config: passes without project marker warning when loops are defined only in global', () => {
-  const home = mkTempDir();
-  const repo = mkTempDir();
-  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  process.env.HOME = home;
-  process.env.USERPROFILE = home;
-  try {
-    writeGlobalConfig(home, {
-      runner: {
-        loops: {
-          reviewed: { maxRounds: 3 },
-        },
-      },
-    });
-    writeProjectConfig(repo, {
-      runner: {},
-    });
-    const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-    const res = check.check(repo);
-    assert.equal(res.passed, true);
-    assert.doesNotMatch(res.message ?? '', /set `runner\.patterns\.seatBinding\.schema` to 2/);
-  } finally {
-    process.env.HOME = saved.HOME;
-    if (saved.USERPROFILE !== undefined) process.env.USERPROFILE = saved.USERPROFILE;
-    else delete process.env.USERPROFILE;
-    fs.rmSync(home, { recursive: true, force: true });
-    fs.rmSync(repo, { recursive: true, force: true });
-  }
-});
-
-test('doctor check runner-patterns-config: a global catalog entry warns', () => {
-  const home = mkTempDir();
-  const repo = mkTempDir();
-  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
-  process.env.HOME = home;
-  process.env.USERPROFILE = home;
-  try {
-    writeGlobalConfig(home, {
-      runner: {
-        patterns: {
-          'global-solo': {
-            loop: 'solo',
-            promise: 'global promise',
-          },
-        },
-      },
-    });
-    const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-    const res = check.check(repo);
-    assert.equal(res.passed, true);
-    assert.match(res.message, /^warning:/);
-    assert.match(res.message, /global.*refuse|older release/i);
-  } finally {
-    process.env.HOME = saved.HOME;
-    if (saved.USERPROFILE !== undefined) process.env.USERPROFILE = saved.USERPROFILE;
-    else delete process.env.USERPROFILE;
-    fs.rmSync(home, { recursive: true, force: true });
-    fs.rmSync(repo, { recursive: true, force: true });
-  }
-});
-test('doctor check runner-patterns-config: retired pattern key fails with retired advice and custom patterns named loop and loops are accepted', () => {
-  const tmpDir = mkTempDir();
-  const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-  writeProjectConfig(tmpDir, {
-    runner: {
-      patterns: {
-        'research-fan-out-gated': {
-          loop: 'panel',
-          promise: 'old gated',
-        },
-      },
-    },
-  });
-  const res = check.check(tmpDir);
-  assert.equal(res.passed, false);
-  assert.match(res.message, /runner\.patterns\.research-fan-out/);
-
-  writeProjectConfig(tmpDir, {
-    runner: {
-      patterns: {
-        loop: { loop: 'solo', promise: 'pattern named loop' },
-        loops: { loop: 'solo', promise: 'pattern named loops' },
-      },
-    },
-  });
-  const resValid = check.check(tmpDir);
-  assert.equal(resValid.passed, true);
-
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-});
-
-test('doctor check runner-patterns-config: an explicit code:* minCheckers [reviewer] informs', () => {
-  const tmpDir = mkTempDir();
-  const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-  writeProjectConfig(tmpDir, {
-    runner: {
-      capabilities: {
-        'code:implement': {
-          minCheckers: ['reviewer'],
-        },
-      },
-    },
-  });
-  const res = check.check(tmpDir);
-  assert.equal(res.passed, true);
-  assert.match(res.message, /^info:/);
-  assert.match(res.message, /red-team/);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-});
-
-test('doctor check runner-patterns-config: two identical-meaning patterns hint', () => {
-  const tmpDir = mkTempDir();
-  const check = DOCTOR_CHECKS.find((c) => c.id === 'runner-patterns-config');
-  writeProjectConfig(tmpDir, {
-    runner: {
-      patterns: {
-        'pat-one': {
-          loop: 'solo',
-          promise: 'first promise',
-        },
-        'pat-two': {
-          loop: 'solo',
-          promise: 'second promise',
-        },
-      },
-    },
-  });
-  const res = check.check(tmpDir);
-  assert.equal(res.passed, true);
-  assert.match(res.message, /identical/i);
-  fs.rmSync(tmpDir, { recursive: true, force: true });
-});
 test('the mailbox-hook doctor row reads the record the way fgos mailbox status does: none yet, ok, and an untrusted record fails', () => {
   const host = process.env.FGOS_HOST_BIN;
   assert.ok(host, 'FGOS_HOST_BIN is not set: run this file through node scripts/run-tests.mjs');
@@ -1126,14 +664,14 @@ test('the order the bodies register in is the order the registry runs them in', 
   assert.deepEqual(REGISTERED_FIX_IDS, fixes.map((fix) => fix.id).filter((id) => !FIXES_RUN_IN_RUST.includes(id)));
 });
 
-test('the registry gives 113 rows and 32 fixes to Rust and 13 rows and 1 fix to the bridge, as measured', () => {
+test('the registry gives 119 rows and 33 fixes to Rust and 3 rows and no fix to the bridge, as measured', () => {
   const { rows, fixes } = registryEntries();
   const bridged = (list) => list.filter((entry) => entry.owner.startsWith('bridge:'));
   const byStep = (step) => bridged(rows).filter((row) => row.owner === `bridge:${step}`).length;
-  assert.deepEqual(['S6a', 'S6b', 'S7'].map(byStep), [0, 6, 7]);
-  assert.equal(rows.length - bridged(rows).length, 113);
-  assert.equal(bridged(fixes).length, 1);
-  assert.equal(fixes.length - bridged(fixes).length, 32);
+  assert.deepEqual(['S6a', 'S6b', 'S7'].map(byStep), [0, 0, 3]);
+  assert.equal(rows.length - bridged(rows).length, 119);
+  assert.equal(bridged(fixes).length, 0);
+  assert.equal(fixes.length - bridged(fixes).length, 33);
 });
 
 // A body whose helper was deleted with another row (a ReferenceError, a missing import) fails only when it runs, and

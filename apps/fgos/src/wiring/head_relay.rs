@@ -1,0 +1,1925 @@
+//! The host side of a head's relay verbs (`fgos_run_supervisor::head_relay`): the ports its rules ask, and the two
+//! internal routes that run them.
+//!
+//! - `fgos internal head-relay --protocol 1 --run-dir <attemptDir>` (the request on stdin): the route child the run
+//!   supervisor starts for `land`, `supervisor widen`, `run`, `request result`, `worktree create`, `metrics record`
+//!   and `supervisor done`. The caller is the attempt's envelope, never the request; it prints one line and exits.
+//! - `fgos internal head-ticket --ticket <file>`: the detached runner of a long verb's ticket. It runs this host
+//!   (never the ticket's `hostBin`), only for a ticket file inside a head folder of the project the ticket names and
+//!   only an argv the permission table grants that head as a policy verb; it settles the ticket and wakes the head.
+//!   `--stop-self --wait-pid <pid> --persona <p> --name <n> --project-root <dir>` is the detached stop of a
+//!   supervisor that reported done: it waits for the route that started it to exit, then stops that head.
+//!
+//! The caller's plan is read at the trunk tip (a lead or planner head name is the project handle prefix, `-`, and a
+//! plan directory prefix, or the exact tagged name of a long directory; `portfolio::head_name` writes it), its
+//! footprint from the host's `supervisor footprint`, which joins the pending widens.
+
+use std::ffi::OsString;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use fgos_git::{GitDriver, Inspect, PathValue, RefName, RefValue, RepoHandle, TrunkFact};
+use fgos_process::spawn::{run_bounded_command, Outcome as BoundedOutcome};
+use fgos_run_supervisor::head_relay::{
+    relay, Caller, CallerPlan, Ceilings, PlanFileLand, Refusal, RelayPorts,
+};
+use fgos_run_supervisor::head_request_names::{HEAD_TICKET_ENV, HEAD_TICKET_PROGRESS_ENV};
+use fgos_run_supervisor::head_ticket;
+use fgos_supervision::plan_guard::{self, PlanRules};
+use fgos_supervision::portfolio;
+use serde_json::{json, Value};
+
+const EXIT_DONE: i32 = 0;
+const EXIT_USAGE: i32 = 2;
+const EXIT_ERROR: i32 = 70;
+const PROTOCOL: u64 = 1;
+/// Slightly under the supervisor's 60 s verb bound, so the host's own answer, not a kill, is what the head reads.
+const HOST_VERB_TIMEOUT: Duration = Duration::from_secs(55);
+/// A reply frame holds 65536 bytes with its own envelope; a host answer over this is refused, never lost.
+const HOST_ANSWER_MAX_BYTES: usize = 60_000;
+const MAX_REQUEST_BYTES: u64 = 4 * 1024 * 1024;
+/// How long a ticket's verb may run, how long its wake may take, and how long a stop waits for its route.
+const RUNNER_TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
+const WAKE_TIMEOUT: Duration = Duration::from_secs(10);
+const STOP_WAIT: Duration = Duration::from_secs(15);
+const STOP_GRACE: Duration = Duration::from_secs(1);
+const SECRETARY_RUN_DEFAULTS: (u64, &str) = (15, "standard");
+const MAX_PLAN_BYTES: usize = 4 * 1024 * 1024;
+
+fn refusal(code: &str, message: impl Into<String>) -> Refusal {
+    Refusal::new(code, message)
+}
+
+fn host_bin() -> PathBuf {
+    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("fgos"))
+}
+
+fn iso_now() -> String {
+    fgos_identity::text::iso_utc_now()
+}
+
+/// The caller as the attempt envelope names it.
+struct Envelope {
+    role: String,
+    persona: String,
+    name: String,
+    writes: Vec<String>,
+    project_root: PathBuf,
+    /// The attempt's own unit run id: the key a rotation successor answers under.
+    unit_run_id: String,
+}
+
+fn read_envelope(run_dir: &Path) -> Result<Envelope, Refusal> {
+    let invalid = |detail: String| refusal("envelope-invalid", detail);
+    let envelope = fgos_run_supervisor::envelope::read_verified(&run_dir.join("envelope.json"))
+        .map_err(invalid)?;
+    if !envelope["session"]["requestSocketPath"].is_string() {
+        return Err(invalid("the envelope has no request socket".into()));
+    }
+    let session = &envelope["session"];
+    let cwd = envelope["cwd"].as_str().filter(|c| !c.is_empty());
+    let role = session["role"].as_str().filter(|r| !r.is_empty());
+    let (Some(3), Some(cwd), Some(role)) = (envelope["v"].as_u64(), cwd, role) else {
+        return Err(invalid("the envelope is not a session attempt".into()));
+    };
+    let project_root = session["projectRoot"]
+        .as_str()
+        .filter(|p| Path::new(p).is_absolute())
+        .unwrap_or(cwd);
+    let persona = session["persona"]
+        .as_str()
+        .map(str::to_string)
+        .or_else(|| fgos_session_host::permissions::persona_of_role(role).map(str::to_string))
+        .unwrap_or_default();
+    Ok(Envelope {
+        role: role.to_string(),
+        name: session["name"].as_str().unwrap_or_default().to_string(),
+        writes: serde_json::from_value(session["writes"].clone()).unwrap_or_default(),
+        persona,
+        project_root: PathBuf::from(project_root),
+        unit_run_id: envelope["unitRunId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+    })
+}
+
+/// The ports of one request, in the project of its envelope.
+struct HostPorts<'a> {
+    envelope: &'a Envelope,
+    id: &'a str,
+}
+
+impl HostPorts<'_> {
+    fn root(&self) -> &Path {
+        &self.envelope.project_root
+    }
+}
+
+impl RelayPorts for HostPorts<'_> {
+    fn plan_of_caller(&self) -> Result<CallerPlan, Refusal> {
+        let dir = plan_of_head(self.root(), &self.envelope.persona, &self.envelope.name)?;
+        let answer = self.host_call(
+            &[
+                "supervisor".into(),
+                "footprint".into(),
+                dir.clone(),
+                "--json".into(),
+            ],
+            None,
+        )?;
+        let footprint: Option<Vec<String>> = answer["footprint"].as_array().and_then(|list| {
+            list.iter()
+                .map(|e| e.as_str().map(str::to_string))
+                .collect()
+        });
+        match footprint {
+            Some(footprint) => Ok(CallerPlan { dir, footprint }),
+            None => Err(refusal(
+                "host-output-unreadable",
+                format!("the host answered no footprint for plan {dir}"),
+            )),
+        }
+    }
+
+    fn discussion_of_caller(&self, branch: &str) -> Result<String, Refusal> {
+        discussion_of_head(
+            self.root(),
+            &self.envelope.persona,
+            &self.envelope.name,
+            branch,
+        )
+    }
+
+    fn secretary_ceilings(&self) -> Result<Ceilings, Refusal> {
+        let read = |key: &str| {
+            fgos_config::provider::effective_value(self.root(), &format!("secretary.run.{key}"))
+                .map_err(|r| refusal("config-unreadable", format!("{r:?}")))
+        };
+        Ok(Ceilings {
+            max_minutes: read("maxMinutes")?
+                .and_then(|v| v.as_u64())
+                .unwrap_or(SECRETARY_RUN_DEFAULTS.0),
+            tier: read("tier")?
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_else(|| SECRETARY_RUN_DEFAULTS.1.to_string()),
+        })
+    }
+
+    fn linked_worktree(&self, dir: &str) -> bool {
+        let dir = Path::new(dir);
+        dir.is_absolute()
+            && std::path::absolute(dir).ok() != std::path::absolute(self.root()).ok()
+            && std::fs::metadata(dir.join(".git")).is_ok_and(|m| m.is_file())
+    }
+
+    fn host_call(&self, argv: &[String], input: Option<&str>) -> Result<Value, Refusal> {
+        let mut command = std::process::Command::new(host_bin());
+        command.args(argv).current_dir(self.root());
+        let output =
+            match run_bounded_command(command, input.map(str::as_bytes), HOST_VERB_TIMEOUT, |_| ())
+            {
+                Ok(BoundedOutcome::Exited(output)) => output,
+                Ok(BoundedOutcome::TimedOut { .. }) => {
+                    return Err(refusal(
+                        "host-failed",
+                        "the host verb did not answer in time",
+                    ))
+                }
+                Err(e) => return Err(refusal("host-failed", format!("the host did not run: {e}"))),
+            };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let line = head_ticket::last_json_object(&stdout);
+        if output.status.success() {
+            let line = line.ok_or_else(|| {
+                refusal(
+                    "host-output-unreadable",
+                    "the host verb printed no JSON document",
+                )
+            })?;
+            let data = line.get("data").cloned().unwrap_or(line);
+            let size = data.to_string().len();
+            if size > HOST_ANSWER_MAX_BYTES {
+                return Err(refusal(
+                    "reply-too-large",
+                    format!("the host verb answered {size} bytes, over the {HOST_ANSWER_MAX_BYTES} one reply carries"),
+                ));
+            }
+            return Ok(data);
+        }
+        let (code, message) =
+            head_ticket::refusal_of(&String::from_utf8_lossy(&output.stderr), line.as_ref());
+        Err(refusal(
+            code.as_deref().unwrap_or("host-failed"),
+            message
+                .unwrap_or_else(|| {
+                    format!("the host verb ended with exit {:?}", output.status.code())
+                })
+                .chars()
+                .take(500)
+                .collect::<String>(),
+        ))
+    }
+
+    fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal> {
+        let host = host_bin();
+        let (file, ticket) = head_ticket::create(
+            self.root(),
+            &self.envelope.role,
+            self.id,
+            verb,
+            &argv,
+            &host.to_string_lossy(),
+            &iso_now(),
+        )?;
+        start_runner(&file, &ticket, self.root())?;
+        Ok(json!({ "ticket": self.id, "state": "running" }))
+    }
+
+    fn read_tickets(&self, id: Option<&str>, wait_s: f64) -> Result<Value, Refusal> {
+        let dir = head_ticket::ticket_dir(self.root(), &self.envelope.role)?;
+        let root = self.root().to_path_buf();
+        head_ticket::read(
+            &dir,
+            id,
+            wait_s,
+            head_ticket::ROUTE_RESULT_WAIT_MAX_S,
+            &|unit| assignment_of(&root, unit),
+            &|_| {},
+        )
+    }
+
+    fn stop_self(&self) -> bool {
+        let args: Vec<OsString> = vec![
+            "internal".into(),
+            "head-ticket".into(),
+            "--stop-self".into(),
+            "--wait-pid".into(),
+            std::process::id().to_string().into(),
+            "--persona".into(),
+            self.envelope.persona.clone().into(),
+            "--name".into(),
+            self.envelope.name.clone().into(),
+            "--project-root".into(),
+            self.root().as_os_str().to_owned(),
+        ];
+        spawn_host_detached(&args, self.root()).is_ok()
+    }
+
+    fn plan_file_change(&self, land: &PlanFileLand<'_>) -> Result<(), Refusal> {
+        plan_file_change_in(self.root(), land)
+    }
+}
+
+/// The plan-file guard of a head's land, judged before any ticket: each `plans/<dir>/plan.md` the land would change
+/// goes to `plan_guard::plan_file_change` with the bytes the trunk tip holds and the bytes the land would commit; the
+/// first refusal answers with the guard's own code. A paths land is judged on the changed files of the main checkout
+/// its named paths (files, directories or globs) select, as the scoped commit selects them: the host and marker rules,
+/// and the footprint rule for a lead. A branch land is judged on the plan files the branch changed since its merge base
+/// with the trunk, trunk tip against branch tip, with the marker rule alone, so a marker the trunk added after the
+/// branch's base never refuses a branch that did not touch that plan.
+fn plan_file_change_in(root: &Path, land: &PlanFileLand<'_>) -> Result<(), Refusal> {
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
+    let (driver, repo) = open_repo(&main)?;
+    plan_file_change_at(&driver, &repo, land)
+}
+
+/// [`plan_file_change_in`] on an open main checkout. `fgos land` asks the same of every branch land onto the trunk,
+/// from its consent port, so a branch landed outside a head frame is held to the same rules.
+pub(super) fn plan_file_change_at(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    land: &PlanFileLand<'_>,
+) -> Result<(), Refusal> {
+    let main = repo.trusted_main_root().to_path_buf();
+    let tip = trunk_tip(driver, repo)?;
+    let unreadable = |file: &str, why: String| {
+        refusal(
+            "plan-not-found",
+            format!("{file} cannot be read for the plan-file guard: {why}"),
+        )
+    };
+    let judge_at = |at: &fgos_git::Oid, file: &str, new: Option<&[u8]>, rules: PlanRules| {
+        let before = blob_bytes(driver, repo, at, file).map_err(|why| unreadable(file, why))?;
+        plan_guard::plan_file_change(file, before.as_deref(), new, rules)
+            .map_err(|r| refusal(&r.code, r.detail))
+    };
+    let judge = |file: &str, new: Option<Vec<u8>>, rules: PlanRules| {
+        judge_at(&tip, file, new.as_deref(), rules)
+    };
+    match land {
+        PlanFileLand::Paths { paths, footprint } => {
+            let rules = PlanRules {
+                footprint: *footprint,
+                host: true,
+                marker: true,
+                claim: false,
+            };
+            for file in changed_plan_files(driver, repo, paths)? {
+                let new = match std::fs::read(main.join(&file)) {
+                    Ok(bytes) => Some(bytes),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(e) => return Err(unreadable(&file, e.to_string())),
+                };
+                judge(&file, new, rules)?;
+            }
+        }
+        PlanFileLand::Branch { branch } => {
+            let marker = PlanRules {
+                marker: true,
+                ..PlanRules::default()
+            };
+            // The claim lines judge what the branch itself changed (merge base to tip): the trunk may have rendered a
+            // claim since the branch was cut.
+            let claim = PlanRules {
+                claim: true,
+                ..PlanRules::default()
+            };
+            let head = tip_of(driver, repo, &format!("refs/heads/{branch}")).ok_or_else(|| {
+                refusal(
+                    "land-branch-unknown",
+                    format!("branch {branch} is not a local branch of this project"),
+                )
+            })?;
+            let base = driver
+                .compare_commits(repo, &tip, &head)
+                .ok()
+                .and_then(|facts| facts["mergeBase"].as_str().map(str::to_owned))
+                .and_then(|base| fgos_git::Oid::parse(&base, repo.object_format()).ok())
+                .ok_or_else(|| {
+                    refusal(
+                        "land-branch-unknown",
+                        format!("branch {branch} shares no history with the trunk"),
+                    )
+                })?;
+            for file in changed_between(driver, repo, &base, &head)?
+                .into_iter()
+                .filter(|path| plan_guard::is_plan_file(path))
+            {
+                let new =
+                    blob_bytes(driver, repo, &head, &file).map_err(|why| unreadable(&file, why))?;
+                judge_at(&tip, &file, new.as_deref(), marker)?;
+                judge_at(&base, &file, new.as_deref(), claim)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The plan files among the main checkout's changes (staged, unstaged and untracked, deletions included) that the
+/// named paths select: a file path, a directory or a glob, matched as the land's scoped commit matches them.
+fn changed_plan_files(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    named: &[String],
+) -> Result<Vec<String>, Refusal> {
+    let failed = |why: String| {
+        refusal(
+            "plan-not-found",
+            format!("the main checkout's changes cannot be read: {why}"),
+        )
+    };
+    let mut files = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = driver
+            .status(
+                repo,
+                fgos_git::Untracked::All,
+                fgos_git::Submodules::IgnoreDirty,
+                fgos_git::Ignored::Excluded,
+                cursor,
+                4096,
+            )
+            .map_err(|e| failed(e.cause))?;
+        for entry in &page.entries {
+            let path = String::from_utf8_lossy(&entry.path).into_owned();
+            if !plan_guard::is_plan_file(&path) || files.contains(&path) {
+                continue;
+            }
+            if fgos_write_scope::matches(&entry.path, named)
+                .map_err(|e| refusal("bad-args", e.to_string()))?
+            {
+                files.push(path);
+            }
+        }
+        match page.next_cursor {
+            Some(next) if !page.complete => cursor = Some(next),
+            _ => break,
+        }
+    }
+    Ok(files)
+}
+
+/// Every path that differs between two commits, every page.
+fn changed_between(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    before: &fgos_git::Oid,
+    after: &fgos_git::Oid,
+) -> Result<Vec<String>, Refusal> {
+    let mut paths = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = driver
+            .diff(
+                repo,
+                fgos_git::DiffSides::Objects(before, after),
+                &fgos_git::DiffScope::default(),
+                cursor,
+                4096,
+            )
+            .map_err(|e| {
+                refusal(
+                    "plan-not-found",
+                    format!("the branch's changes cannot be read: {}", e.cause),
+                )
+            })?;
+        paths.extend(
+            page.entries
+                .iter()
+                .map(|e| String::from_utf8_lossy(&e.path).into_owned()),
+        );
+        match page.next_cursor {
+            Some(next) if !page.complete => cursor = Some(next),
+            _ => break,
+        }
+    }
+    Ok(paths)
+}
+
+/// The bytes of `path` at `revision`: `None` when it is absent there, an error when it cannot be read as a file.
+fn blob_bytes(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    revision: &fgos_git::Oid,
+    path: &str,
+) -> Result<Option<Vec<u8>>, String> {
+    let read = driver
+        .read_paths_at(repo, revision, &[path.as_bytes().to_vec()], MAX_PLAN_BYTES)
+        .map_err(|e| e.cause)?;
+    match read.into_iter().next().map(|r| r.value) {
+        Some(PathValue::Blob(bytes)) => Ok(Some(bytes)),
+        Some(PathValue::Absent) | None => Ok(None),
+        Some(PathValue::NotABlob(kind)) => Err(format!("it is a {kind:?}, not a file")),
+        Some(PathValue::Error(e)) => Err(e.cause),
+    }
+}
+
+/// Starts this host detached with `args`, in `cwd`, without the dispatch depth marker.
+#[cfg(unix)]
+fn spawn_host_detached(args: &[OsString], cwd: &Path) -> std::io::Result<u32> {
+    let mut argv = vec![host_bin().into_os_string()];
+    argv.extend(args.iter().cloned());
+    fgos_process::mapped::spawn_detached(&argv, cwd, &[], &["FGOS_DISPATCH_DEPTH"], None)
+}
+
+/// A head's request socket is Unix-only, so no ticket runner is started elsewhere.
+#[cfg(not(unix))]
+fn spawn_host_detached(_args: &[OsString], _cwd: &Path) -> std::io::Result<u32> {
+    Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+}
+
+/// Starts the runner of a written ticket and puts its process identity on the ticket before the reply, so a runner
+/// that dies at once is judged gone; a runner that never started leaves the ticket `failed` (`spawn-failed`).
+fn start_runner(file: &Path, ticket: &Value, cwd: &Path) -> Result<(), Refusal> {
+    let args: Vec<OsString> = vec![
+        "internal".into(),
+        "head-ticket".into(),
+        "--ticket".into(),
+        file.as_os_str().to_owned(),
+    ];
+    match spawn_host_detached(&args, cwd) {
+        Ok(pid) => {
+            let identity = fgos_process::facts::identity_of(fgos_process::ProcId(pid));
+            if let (Some(identity), Some(current)) = (identity, head_ticket::read_file(file)) {
+                if current["state"] == "running" && current["runner"].is_null() {
+                    let mut current = current;
+                    current["runner"] = identity.to_record().to_json();
+                    let _ = head_ticket::write(file, &current, false);
+                }
+            }
+            Ok(())
+        }
+        Err(e) => {
+            let mut failed = ticket.clone();
+            failed["state"] = json!("failed");
+            failed["code"] = json!("spawn-failed");
+            failed["endedAt"] = json!(iso_now());
+            let _ = head_ticket::write(file, &failed, false);
+            Err(refusal(
+                "spawn-failed",
+                format!(
+                    "the runner of ticket {} did not start: {e}",
+                    ticket["id"].as_str().unwrap_or_default()
+                ),
+            ))
+        }
+    }
+}
+
+/// The assignment of a run ticket's unit run: whether it exists, is settled, and its outcome once a summary says so.
+fn assignment_of(project_root: &Path, unit_run_id: &str) -> Value {
+    let fgos_dir = project_root.join(".fgos");
+    let facts = fgos_execution::record_facts::unit_run_facts_at(&fgos_dir, unit_run_id).to_json();
+    let present = facts["exists"].as_bool().unwrap_or(false);
+    let mut view = json!({
+        "dir": format!(".fgos/assignments/{unit_run_id}"),
+        "present": present,
+        "settled": facts["settled"].clone(),
+    });
+    if present {
+        let summary =
+            fgos_run_supervisor::assignment_layout::assignment_dir(&fgos_dir, unit_run_id)
+                .and_then(|dir| {
+                    fgos_execution::record_facts::read_stored_unit_summary(&dir)
+                        .ok()
+                        .flatten()
+                })
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .filter(Value::is_object);
+        if let Some(summary) = summary {
+            view["outcome"] = summary.get("outcome").cloned().unwrap_or(Value::Null);
+            if let Some(at) = summary
+                .get("settledAt")
+                .filter(|v| !v.is_null() && *v != "")
+            {
+                view["settledAt"] = at.clone();
+            }
+        }
+    }
+    view
+}
+
+// ---- the caller's plan and discussion ------------------------------------------------------------------
+
+/// The project handle cut to the head name prefix, without a trailing `-`.
+fn handle_prefix(project_root: &Path) -> Option<(String, String)> {
+    let (state, _) = fgos_holder_lock::state_root();
+    let handle = fgos_identity::project_info(&state, project_root)
+        .ok()?
+        .handle;
+    let prefix: String = handle
+        .chars()
+        .take(portfolio::vocabulary().head_name_project_prefix)
+        .collect::<String>()
+        .trim_end_matches('-')
+        .to_string();
+    Some((handle, prefix))
+}
+
+fn open_repo(root: &Path) -> Result<(GitDriver, RepoHandle), Refusal> {
+    match GitDriver::open_at(root) {
+        Ok(Some(open)) => Ok(open),
+        _ => Err(refusal(
+            "plan-not-found",
+            "the project is not a readable repository",
+        )),
+    }
+}
+
+fn tip_of(driver: &GitDriver, repo: &RepoHandle, name: &str) -> Option<fgos_git::Oid> {
+    match driver.resolve_ref(repo, &RefName::parse(name).ok()?).ok()? {
+        RefValue::Direct(oid) => Some(oid),
+        _ => None,
+    }
+}
+
+fn trunk_tip(driver: &GitDriver, repo: &RepoHandle) -> Result<fgos_git::Oid, Refusal> {
+    let unknown = || {
+        refusal(
+            "plan-not-found",
+            "the trunk of this project is not known, so no plan can be read at its tip",
+        )
+    };
+    match driver.resolve_trunk(repo, None) {
+        Ok(TrunkFact::Known { trunk, .. }) => match driver.resolve_ref(repo, &trunk) {
+            Ok(RefValue::Direct(oid)) => Ok(oid),
+            _ => Err(unknown()),
+        },
+        _ => Err(unknown()),
+    }
+}
+
+/// The paths under `prefix` at `tip`, every page.
+fn tree_paths(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    tip: &fgos_git::Oid,
+    prefix: &str,
+) -> Vec<String> {
+    let mut paths = Vec::new();
+    let mut cursor = None;
+    while let Ok(page) = driver.list_tree(repo, tip, prefix.as_bytes(), cursor, 2_000) {
+        paths.extend(
+            page.entries
+                .iter()
+                .map(|e| String::from_utf8_lossy(&e.path).into_owned()),
+        );
+        match page.next_cursor {
+            Some(next) if !page.complete => cursor = Some(next),
+            _ => break,
+        }
+    }
+    paths
+}
+
+fn blob_at(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    tip: &fgos_git::Oid,
+    path: &str,
+) -> Option<String> {
+    let read = driver
+        .read_paths_at(repo, tip, &[path.as_bytes().to_vec()], MAX_PLAN_BYTES)
+        .ok()?;
+    match read.into_iter().next()?.value {
+        PathValue::Blob(bytes) => String::from_utf8(bytes).ok(),
+        _ => None,
+    }
+}
+
+/// The scalar a frontmatter names under `key` (quotes dropped), empty when it names none.
+fn frontmatter_field(text: &str, key: &str) -> String {
+    let prefix = format!("{key}:");
+    portfolio::split_frontmatter(text)
+        .and_then(|(front, _)| {
+            front.lines().find_map(|line| {
+                line.strip_prefix(prefix.as_str())
+                    .map(|v| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
+            })
+        })
+        .unwrap_or_default()
+}
+
+/// The `status` a plan's frontmatter names (quotes dropped), empty when it names none.
+fn frontmatter_status(text: &str) -> String {
+    frontmatter_field(text, "status")
+}
+
+/// The plan a lead or planner name resolves to among `plans` (`(dir, status)` at the trunk tip): the one live plan
+/// the name prefixes, else the one `done` plan (its land just closed it), else the plan whose tagged head name it is
+/// exactly; none is `plan-not-found`, several `plan-ambiguous`.
+pub fn resolve_plan(
+    handle: &str,
+    prefix: &str,
+    persona: &str,
+    name: &str,
+    plans: &[(String, String)],
+) -> Result<String, Refusal> {
+    if persona != "lead" && persona != "planner" {
+        return Err(refusal(
+            "plan-not-found",
+            format!(
+                "persona {} owns no plan (lead and planner do)",
+                Value::from(persona)
+            ),
+        ));
+    }
+    let rest = name
+        .strip_prefix(&format!("{prefix}-"))
+        .filter(|r| !r.is_empty())
+        .ok_or_else(|| {
+            refusal(
+                "plan-not-found",
+                format!(
+                    "{} is not a head name of this project ({prefix}-<plan>)",
+                    Value::from(name)
+                ),
+            )
+        })?;
+    let ended = |s: &str| s == "done" || s == "withdrawn";
+    let pick = |found: Vec<&(String, String)>, key: &str| -> Result<String, Refusal> {
+        let mut live: Vec<&(String, String)> =
+            found.iter().copied().filter(|(_, s)| !ended(s)).collect();
+        if live.is_empty() {
+            let closed: Vec<&(String, String)> =
+                found.iter().copied().filter(|(_, s)| s == "done").collect();
+            if closed.len() == 1 {
+                live = closed;
+            }
+        }
+        match live.as_slice() {
+            [one] => Ok(one.0.clone()),
+            [] => Err(refusal(
+                "plan-not-found",
+                format!(
+                    "no plan that is not done or withdrawn starts with {} at the trunk tip",
+                    Value::from(key)
+                ),
+            )),
+            many => Err(refusal(
+                "plan-ambiguous",
+                format!(
+                    "{} plans start with {}: {}",
+                    many.len(),
+                    Value::from(key),
+                    many.iter()
+                        .map(|p| p.0.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            )),
+        }
+    };
+    let by_prefix: Vec<&(String, String)> =
+        plans.iter().filter(|(d, _)| d.starts_with(rest)).collect();
+    if by_prefix.iter().any(|(_, s)| !ended(s)) {
+        return pick(by_prefix, rest);
+    }
+    let chars = portfolio::vocabulary().head_name_hash_chars;
+    let tagged = rest.rsplit_once('-').filter(|(_, tag)| {
+        tag.len() == chars
+            && tag
+                .chars()
+                .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    });
+    match tagged {
+        Some((dir_prefix, _)) => pick(
+            plans
+                .iter()
+                .filter(|(d, _)| {
+                    d.starts_with(dir_prefix) && portfolio::head_name(handle, d) == name
+                })
+                .collect(),
+            dir_prefix,
+        ),
+        None => pick(by_prefix, rest),
+    }
+}
+
+fn plan_of_head(root: &Path, persona: &str, name: &str) -> Result<String, Refusal> {
+    plan_text_of_head(root, persona, name).map(|(dir, _)| dir)
+}
+
+/// The plan a lead or planner name resolves to at the trunk tip, with its `plan.md` text.
+fn plan_text_of_head(root: &Path, persona: &str, name: &str) -> Result<(String, String), Refusal> {
+    if persona != "lead" && persona != "planner" {
+        return resolve_plan("", "", persona, name, &[]).map(|dir| (dir, String::new()));
+    }
+    let (handle, prefix) = handle_prefix(root).ok_or_else(|| {
+        refusal("plan-not-found", "this project has no minted handle (.fgos/project.json), so no head name can be resolved to a plan")
+    })?;
+    let (driver, repo) = open_repo(root)?;
+    let tip = trunk_tip(&driver, &repo)?;
+    let mut plans: Vec<(String, String)> = Vec::new();
+    let mut texts = std::collections::BTreeMap::new();
+    for path in tree_paths(&driver, &repo, &tip, "plans/") {
+        let parts: Vec<&str> = path.split('/').collect();
+        if parts.len() == 3 && parts[2] == "plan.md" {
+            if let Some(text) = blob_at(&driver, &repo, &tip, &path) {
+                plans.push((parts[1].to_string(), frontmatter_status(&text)));
+                texts.insert(parts[1].to_string(), text);
+            }
+        }
+    }
+    plans.sort();
+    let dir = resolve_plan(&handle, &prefix, persona, name, &plans)?;
+    let text = texts.remove(&dir).unwrap_or_default();
+    Ok((dir, text))
+}
+
+/// What a head works on: a lead's plan, a shaper's or planner's discussion, a planner's backlog row or draft plan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Task {
+    /// `plan`, `discussion` or `backlog`.
+    pub kind: &'static str,
+    /// The plan or discussion directory, or the row id.
+    pub dir: String,
+    /// The project-relative file the head reads.
+    pub path: String,
+    /// The item's domain, decided at intake; none when it names none.
+    pub domain: Option<String>,
+}
+
+fn domain_of(text: &str) -> Option<String> {
+    Some(frontmatter_field(text, "domain")).filter(|d| !d.is_empty())
+}
+
+/// The task of a head (`None` for a persona that owns none). A lead's plan is read at the trunk tip; a planner's
+/// input is its discussion, else its backlog row (`<handle>-p-<id>`), else a draft plan it is shaping; a shaper's is
+/// its discussion. A refusal carries the code the Node `taskOfHead` used.
+pub fn task_of_head(root: &Path, persona: &str, name: &str) -> Result<Option<Task>, Refusal> {
+    let plan_task = |(dir, text): (String, String)| Task {
+        kind: "plan",
+        path: format!("plans/{dir}/plan.md"),
+        domain: domain_of(&text),
+        dir,
+    };
+    match persona {
+        "lead" => plan_text_of_head(root, persona, name)
+            .map(plan_task)
+            .map(Some),
+        "planner" | "shaper" => {
+            let prefix = handle_prefix(root).map(|(_, p)| p);
+            let key = prefix
+                .as_deref()
+                .and_then(|p| name.strip_prefix(&format!("{p}-")))
+                .filter(|k| !k.is_empty())
+                .unwrap_or(name);
+            if persona == "planner" && is_row_key(key) {
+                return backlog_row_task(root, key).map(Some);
+            }
+            match discussion_of_head(root, persona, name, "") {
+                Ok(dir) => {
+                    let path = format!("{DISCUSSION_ROOT}/{dir}/DISCUSSION.md");
+                    let domain = std::fs::read_to_string(root.join(&path))
+                        .ok()
+                        .as_deref()
+                        .and_then(domain_of);
+                    Ok(Some(Task {
+                        kind: "discussion",
+                        dir,
+                        path,
+                        domain,
+                    }))
+                }
+                Err(e) if persona == "planner" && e.code == "discussion-not-found" => {
+                    match plan_text_of_head(root, persona, name) {
+                        Ok(found) if frontmatter_status(&found.1) == "draft" => {
+                            Ok(Some(plan_task(found)))
+                        }
+                        Ok(_) => Err(e),
+                        Err(p) if p.code == "plan-ambiguous" => Err(p),
+                        Err(_) => Err(e),
+                    }
+                }
+                Err(e) => Err(e),
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
+fn is_row_key(key: &str) -> bool {
+    key.len() == 12
+        && key.starts_with("p-")
+        && key[2..]
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || ('2'..='7').contains(&c))
+}
+
+/// The backlog row file `plans/backlog/<id>-*.md` of the project checkout.
+fn backlog_row_task(root: &Path, id: &str) -> Result<Task, Refusal> {
+    let dir = root.join("plans/backlog");
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|f| f.starts_with(&format!("{id}-")) && f.ends_with(".md"))
+        .collect();
+    files.sort();
+    match files.as_slice() {
+        [] => Err(refusal(
+            "row-not-found",
+            format!("no backlog row plans/backlog/{id}-*.md"),
+        )),
+        [one] => {
+            let path = format!("plans/backlog/{one}");
+            let domain = std::fs::read_to_string(root.join(&path))
+                .ok()
+                .as_deref()
+                .and_then(domain_of);
+            Ok(Task {
+                kind: "backlog",
+                dir: id.to_owned(),
+                path,
+                domain,
+            })
+        }
+        many => Err(refusal(
+            "task-ambiguous",
+            format!(
+                "{} backlog rows start with {id}: {}",
+                many.len(),
+                many.iter()
+                    .map(|f| format!("plans/backlog/{f}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )),
+    }
+}
+
+/// The `plans/<dir>/plan.md` text at origin's tip of the trunk (the tip the last fetch saw; no Git is spawned), or
+/// `None` when that tip has no such plan. A tip that cannot be read is the error.
+pub fn origin_plan_text(root: &Path, dir: &str) -> Result<Option<String>, String> {
+    let (driver, repo) = GitDriver::open_at(root)
+        .ok()
+        .flatten()
+        .ok_or("the project is not a readable repository")?;
+    let trunk = match driver.resolve_trunk(&repo, None) {
+        Ok(TrunkFact::Known { trunk, .. }) => trunk,
+        _ => return Err("the trunk of this project is not known".into()),
+    };
+    let branch = trunk.as_str().trim_start_matches("refs/heads/").to_owned();
+    let tip = tip_of(&driver, &repo, &format!("refs/remotes/origin/{branch}"))
+        .ok_or_else(|| format!("origin/{branch} cannot be resolved"))?;
+    let path = format!("plans/{dir}/plan.md");
+    let read = driver
+        .read_paths_at(&repo, &tip, &[path.as_bytes().to_vec()], MAX_PLAN_BYTES)
+        .map_err(|e| format!("{path} at the origin tip could not be read: {e:?}"))?;
+    match read.into_iter().next().map(|r| r.value) {
+        Some(PathValue::Blob(bytes)) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Some(PathValue::Absent) | None => Ok(None),
+        Some(other) => Err(format!(
+            "{path} at the origin tip could not be read: {other:?}"
+        )),
+    }
+}
+
+/// A frontmatter scalar of a plan text (quotes dropped), empty when it names none.
+pub fn plan_field(text: &str, key: &str) -> String {
+    frontmatter_field(text, key)
+}
+
+const DISCUSSION_ROOT: &str = "plans/discussions";
+
+fn topic_of(dir: &str) -> &str {
+    // A migrated discussion carries a `ds-<10 base32>-` prefix before its topic.
+    match dir.strip_prefix("ds-") {
+        Some(rest)
+            if rest.len() > 11
+                && rest.as_bytes()[10] == b'-'
+                && rest[..10]
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || ('2'..='7').contains(&c)) =>
+        {
+            &rest[11..]
+        }
+        _ => dir,
+    }
+}
+
+/// The discussion directories `key` names among `dirs`: an exact directory or topic wins, else every one it prefixes.
+fn resolve_name<'a>(key: &str, dirs: &'a [String]) -> Vec<&'a String> {
+    if key.is_empty() {
+        return Vec::new();
+    }
+    let found: Vec<&String> = dirs
+        .iter()
+        .filter(|d| d.starts_with(key) || topic_of(d).starts_with(key))
+        .collect();
+    let exact: Vec<&String> = found
+        .iter()
+        .copied()
+        .filter(|d| d.as_str() == key || topic_of(d) == key)
+        .collect();
+    if exact.is_empty() {
+        found
+    } else {
+        exact
+    }
+}
+
+/// The discussion of a shaper or planner head landing `branch`: read at the tip of a `discussion/<dir>` branch, where
+/// only that exact directory resolves and the head's own name must resolve to it too; any other branch reads the
+/// project checkout.
+pub fn resolve_discussion(
+    prefix: Option<&str>,
+    persona: &str,
+    name: &str,
+    branch: &str,
+    dirs: &[String],
+) -> Result<String, Refusal> {
+    if persona != "planner" && persona != "shaper" {
+        return Err(refusal(
+            "discussion-not-found",
+            format!(
+                "persona {} owns no discussion (planner and shaper do)",
+                Value::from(persona)
+            ),
+        ));
+    }
+    let name_key = prefix
+        .and_then(|p| name.strip_prefix(&format!("{p}-")))
+        .filter(|k| !k.is_empty())
+        .unwrap_or(name);
+    let branch_dir = branch.strip_prefix("discussion/");
+    let is_row = name_key.len() == 12
+        && name_key.starts_with("p-")
+        && name_key[2..]
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || ('2'..='7').contains(&c));
+    if branch_dir.is_none() && is_row && persona != "planner" {
+        return Err(refusal(
+            "row-not-shapeable",
+            format!("{name_key} is a backlog row; a shaper needs a discussion"),
+        ));
+    }
+    let ambiguous = |key: &str, hits: &[&String]| {
+        refusal(
+            "task-ambiguous",
+            format!(
+                "{} discussions start with {}: {}",
+                hits.len(),
+                Value::from(key),
+                hits.iter()
+                    .map(|h| format!("{DISCUSSION_ROOT}/{h}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        )
+    };
+    let key = branch_dir.unwrap_or(name_key);
+    let hits: Vec<&String> = match branch_dir {
+        Some(dir) => dirs.iter().filter(|d| d.as_str() == dir).collect(),
+        None => resolve_name(key, dirs),
+    };
+    match hits.len() {
+        0 => {
+            return Err(refusal(
+                "discussion-not-found",
+                format!(
+                    "no discussion directory starts with {} under {DISCUSSION_ROOT}",
+                    Value::from(key)
+                ),
+            ))
+        }
+        1 => {}
+        _ => return Err(ambiguous(key, &hits)),
+    }
+    if branch_dir.is_some() {
+        let own = resolve_name(name_key, dirs);
+        if own.len() > 1 {
+            return Err(ambiguous(name_key, &own));
+        }
+        if own.first() != hits.first() {
+            return Err(refusal(
+                "land-branch-not-own",
+                format!(
+                    "branch {} holds discussion {}, which is not the discussion of head {}",
+                    Value::from(branch),
+                    hits[0],
+                    Value::from(name)
+                ),
+            ));
+        }
+    }
+    Ok(hits[0].clone())
+}
+
+fn discussion_of_head(
+    root: &Path,
+    persona: &str,
+    name: &str,
+    branch: &str,
+) -> Result<String, Refusal> {
+    let prefix = handle_prefix(root).map(|(_, p)| p);
+    let dirs: Vec<String> = match branch.strip_prefix("discussion/") {
+        Some(_) => {
+            let (driver, repo) = open_repo(root)?;
+            let mut dirs: Vec<String> =
+                match tip_of(&driver, &repo, &format!("refs/heads/{branch}")) {
+                    Some(tip) => tree_paths(&driver, &repo, &tip, &format!("{DISCUSSION_ROOT}/"))
+                        .into_iter()
+                        .filter_map(|p| {
+                            let rel = p.strip_prefix(&format!("{DISCUSSION_ROOT}/"))?.to_string();
+                            let (dir, file) = rel.split_once('/')?;
+                            (file == "DISCUSSION.md").then(|| dir.to_string())
+                        })
+                        .collect(),
+                    None => Vec::new(),
+                };
+            dirs.sort();
+            dirs.dedup();
+            dirs
+        }
+        None => {
+            let mut dirs: Vec<String> = std::fs::read_dir(root.join(DISCUSSION_ROOT))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.path().join("DISCUSSION.md").is_file())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect();
+            dirs.sort();
+            dirs
+        }
+    };
+    resolve_discussion(prefix.as_deref(), persona, name, branch, &dirs)
+}
+
+// ---- the routes ----------------------------------------------------------------------------------------
+
+fn emit(line: Value) {
+    let mut line = line;
+    line["v"] = json!(1);
+    line["protocol"] = json!(PROTOCOL);
+    println!("{line}");
+}
+
+fn refused_line(r: &Refusal) -> i32 {
+    emit(
+        json!({ "result": "error", "code": r.code, "message": r.message.chars().take(500).collect::<String>() }),
+    );
+    EXIT_ERROR
+}
+
+/// The session lineage verbs of a head, run by the use cases of `head_session` in the project of the envelope.
+impl fgos_run_supervisor::head_request::SessionPorts for HostPorts<'_> {
+    fn check_names(&self, persona: &str, name: &str) -> Result<(), Refusal> {
+        super::head_session::check_head_args(persona, name, None)
+            .map_err(|r| refusal(&r.code, r.message))
+    }
+    fn claims_item(&self, persona: &str, name: &str) -> bool {
+        persona == "planner"
+            && task_of_head(self.root(), persona, name)
+                .ok()
+                .flatten()
+                .is_some_and(|t| t.kind == "discussion" || t.kind == "backlog")
+    }
+    fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal> {
+        RelayPorts::start_ticket(self, verb, argv)
+    }
+    fn start(
+        &self,
+        persona: &str,
+        name: &str,
+        beside: Option<&str>,
+        for_question: Option<&str>,
+    ) -> Result<Value, Refusal> {
+        use super::head_session::start::{start, HostStart, StartArgs};
+        let args = StartArgs {
+            persona: persona.into(),
+            name: name.into(),
+            for_question: for_question.map(str::to_owned),
+            beside: beside.map(str::to_owned),
+        };
+        start(self.root(), &args, &HostStart { root: self.root() })
+            .map_err(|r| refusal(&r.code, r.message))
+    }
+    fn rotate(&self, args: &Value) -> Result<Value, Refusal> {
+        use super::head_session::rotate::{request_rotation, HostRotate};
+        request_rotation(self.root(), args, &HostRotate { root: self.root() })
+            .map_err(|r| refusal(&r.code, r.message))
+    }
+    fn answered(&self, args: &Value) -> Result<Value, Refusal> {
+        use super::head_session::rotate::{mark_answered, Answer, HostRotate};
+        let text = |k: &str| args[k].as_str().unwrap_or_default().to_owned();
+        let answer = Answer {
+            persona: text("persona"),
+            name: text("name"),
+            key: self.envelope.unit_run_id.clone(),
+            session_id: text("sessionId"),
+            rotation_id: text("rotationId"),
+            message: text("message"),
+        };
+        mark_answered(self.root(), &answer, &HostRotate { root: self.root() })
+            .map_err(|r| refusal(&r.code, r.message))
+    }
+    fn stop(&self, args: &Value) -> Result<Value, Refusal> {
+        use super::head_session::stop::{check, stop, HostStop, StopArgs};
+        let text = |k: &str| args[k].as_str().map(str::to_owned);
+        let args = StopArgs {
+            persona: text("persona"),
+            name: text("name"),
+            role: None,
+            reason: text("reason"),
+            wake_at: text("wakeAt"),
+            plan: text("plan"),
+            phase: text("phase"),
+        };
+        let refused = |r: super::head_session::HeadRefusal| refusal(&r.code, r.message);
+        check(&args).map_err(refused)?;
+        stop(self.root(), &args, &HostStop { root: self.root() }).map_err(refused)
+    }
+    fn is_plan_head(&self, persona: &str, name: &str) -> bool {
+        // A project without a handle has no plan heads; the other rules still apply.
+        (persona == "lead" || persona == "planner")
+            && handle_prefix(self.root()).is_some_and(|(_, prefix)| {
+                name.len() > prefix.len() + 1 && name.starts_with(&format!("{prefix}-"))
+            })
+    }
+    fn asker_answered(&self, role: &str) -> Result<bool, Refusal> {
+        let rows = self.host_call(
+            &["questions".into(), "--answered".into(), "--json".into()],
+            None,
+        )?;
+        let list = rows
+            .as_array()
+            .cloned()
+            .or_else(|| rows["questions"].as_array().cloned())
+            .unwrap_or_default();
+        Ok(list.iter().any(|q| {
+            q["asker"]["roles"]
+                .as_array()
+                .is_some_and(|r| r.iter().any(|x| x == role))
+        }))
+    }
+}
+
+/// `internal head-relay [--protocol 1] --run-dir <dir>`.
+pub fn main(args: &[String]) -> i32 {
+    let run_dir = match args {
+        [p, one, flag, dir]
+            if p == "--protocol" && one == "1" && flag == "--run-dir" && !dir.is_empty() =>
+        {
+            PathBuf::from(dir)
+        }
+        [flag, dir] if flag == "--run-dir" && !dir.is_empty() => PathBuf::from(dir),
+        _ => {
+            eprintln!("usage: fgos internal head-relay --protocol 1 --run-dir <attemptDir>");
+            return EXIT_USAGE;
+        }
+    };
+    let mut text = String::new();
+    if std::io::stdin()
+        .take(MAX_REQUEST_BYTES + 1)
+        .read_to_string(&mut text)
+        .is_err()
+        || text.len() as u64 > MAX_REQUEST_BYTES
+    {
+        return refused_line(&refusal(
+            "bad-frame",
+            "the request is not readable or over the size limit",
+        ));
+    }
+    let request: Value = match serde_json::from_str(&text) {
+        Ok(request) => request,
+        Err(e) => return refused_line(&refusal("bad-frame", e.to_string())),
+    };
+    let envelope = match read_envelope(&run_dir) {
+        Ok(envelope) => envelope,
+        Err(r) => return refused_line(&r),
+    };
+    let id = request["id"].as_str().unwrap_or_default().to_string();
+    let ports = HostPorts {
+        envelope: &envelope,
+        id: &id,
+    };
+    let caller = Caller {
+        persona: &envelope.persona,
+        role: &envelope.role,
+        writes: &envelope.writes,
+        project_root: &envelope.project_root,
+        id: &id,
+    };
+    let verb = request["verb"].as_str().unwrap_or_default();
+    let answer = if fgos_run_supervisor::head_request::SESSION_VERBS.contains(&verb) {
+        fgos_run_supervisor::head_request::session(verb, &request["args"], &caller, &ports)
+    } else {
+        relay(verb, &request["args"], &caller, &ports)
+    };
+    match answer {
+        Ok(data) => {
+            emit(json!({ "result": "done", "data": data }));
+            EXIT_DONE
+        }
+        Err(r) => refused_line(&r),
+    }
+}
+
+/// Whether the head of `role` may ask for `argv` as a policy verb: its persona's row allows it and is not a
+/// forwarded one (a ticket only ever runs a verb the request route itself built).
+fn persona_allows(role: &str, argv: &[String]) -> bool {
+    use fgos_session_host::permissions::{decide, persona_of_role, Decision, Policy};
+    persona_of_role(role)
+        .and_then(|persona| decide(persona, argv))
+        .and_then(|verdict| verdict.rule.map(|rule| (verdict.decision, rule.policy)))
+        .is_some_and(|(decision, policy)| decision == Decision::Allow && policy != Policy::Forward)
+}
+
+/// The variables a wake must not carry: the mailbox refuses a send to the caller's own session.
+fn wake_scrubbed() -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = fgos_identity::resolve::ENV_ORDER.to_vec();
+    if let Ok(launcher) = fgos_identity::launcher_env("wake", None) {
+        names.extend(launcher.unset);
+    }
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+fn run_ticket(file: &Path) -> i32 {
+    let (ticket, file) = match head_ticket::admit(file, &persona_allows) {
+        Ok(admitted) => admitted,
+        Err(r) => {
+            eprintln!("fgos: {} [{}]", r.message, r.code);
+            return EXIT_ERROR;
+        }
+    };
+    let runner =
+        fgos_process::facts::self_identity().map_or(Value::Null, |t| t.to_record().to_json());
+    let mut running = ticket.clone();
+    running["runner"] = runner.clone();
+    let _ = head_ticket::write(&file, &running, false);
+    let dir = file.parent().unwrap_or(Path::new("."));
+    let folder = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let id = ticket["id"].as_str().unwrap_or_default();
+    let progress_file = dir.join(format!("{id}.progress"));
+    let argv: Vec<String> = serde_json::from_value(ticket["argv"].clone()).unwrap_or_default();
+    let cwd = PathBuf::from(ticket["cwd"].as_str().unwrap_or("."));
+    let mut command = std::process::Command::new(host_bin());
+    command
+        .args(&argv)
+        .current_dir(&cwd)
+        .env_remove("FGOS_DISPATCH_DEPTH")
+        .env(HEAD_TICKET_ENV, format!("{folder}/{id}"))
+        .env(HEAD_TICKET_PROGRESS_ENV, &progress_file);
+    let (exit, stdout, stderr, spawn_error) =
+        match run_bounded_command(command, None, RUNNER_TIMEOUT, |_| ()) {
+            Ok(BoundedOutcome::Exited(out)) => (
+                out.status.code(),
+                String::from_utf8_lossy(&out.stdout).into_owned(),
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+                None,
+            ),
+            Ok(BoundedOutcome::TimedOut { .. }) => (
+                None,
+                String::new(),
+                String::new(),
+                Some("the verb outlived the runner's limit".to_string()),
+            ),
+            Err(e) => (
+                None,
+                String::new(),
+                String::new(),
+                Some(format!("the host did not run: {e}")),
+            ),
+        };
+    let progress = head_ticket::read_file(&progress_file);
+    let mut done = head_ticket::settle(
+        &running,
+        &runner,
+        exit,
+        &stdout,
+        &stderr,
+        spawn_error.as_deref(),
+        progress.as_ref(),
+        &iso_now(),
+    );
+    if let Err(e) = head_ticket::write(&file, &done, false) {
+        eprintln!("fgos: the settled ticket could not be written: {e} [ticket-write-failed]");
+        return EXIT_ERROR;
+    }
+    let _ = std::fs::remove_file(&progress_file);
+    let mut wake = std::process::Command::new(host_bin());
+    wake.args([
+        "mailbox",
+        "send",
+        "--wake",
+        "--to",
+        &format!("head:{folder}"),
+        "--",
+    ])
+    .arg(head_ticket::wake_line(&done))
+    .current_dir(&cwd);
+    for name in wake_scrubbed() {
+        wake.env_remove(name);
+    }
+    let refused = match run_bounded_command(wake, None, WAKE_TIMEOUT, |_| ()) {
+        Ok(BoundedOutcome::Exited(out)) if out.status.success() => None,
+        Ok(BoundedOutcome::Exited(out)) => Some(format!(
+            "refused:{}",
+            out.status.code().map_or("signal".into(), |c| c.to_string())
+        )),
+        Ok(BoundedOutcome::TimedOut { .. }) => Some("refused:timeout".into()),
+        Err(e) => Some(format!("refused:{}", e.kind())),
+    };
+    if let Some(refused) = refused {
+        done["wake"] = json!(refused);
+        let _ = head_ticket::write(&file, &done, false);
+    }
+    EXIT_DONE
+}
+
+fn stop_self(flags: &[String]) -> i32 {
+    let value = |name: &str| {
+        flags
+            .iter()
+            .position(|f| f == name)
+            .and_then(|at| flags.get(at + 1))
+            .filter(|v| !v.is_empty())
+    };
+    let (Some(persona), Some(name), Some(root)) =
+        (value("--persona"), value("--name"), value("--project-root"))
+    else {
+        return EXIT_USAGE;
+    };
+    let watched = value("--wait-pid")
+        .and_then(|p| p.parse::<u32>().ok())
+        .and_then(|pid| fgos_process::facts::identity_of(fgos_process::ProcId(pid)));
+    if let Some(watched) = watched {
+        let record = watched.to_record();
+        let until = std::time::Instant::now() + STOP_WAIT;
+        while fgos_process::facts::judge_here(&record) != fgos_process::facts::Verdict::Dead
+            && std::time::Instant::now() < until
+        {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    std::thread::sleep(STOP_GRACE);
+    let mut command = std::process::Command::new(host_bin());
+    command
+        .args([
+            "session",
+            "stop",
+            persona,
+            "--name",
+            name,
+            "--reason",
+            "supervisor-done",
+            "--json",
+        ])
+        .current_dir(root)
+        .env_remove("FGOS_CONFINED");
+    match run_bounded_command(command, None, HOST_VERB_TIMEOUT, |_| ()) {
+        Ok(BoundedOutcome::Exited(out)) if out.status.success() => EXIT_DONE,
+        Ok(BoundedOutcome::Exited(out)) => {
+            eprintln!(
+                "session stop of {persona}-{name} failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+            EXIT_ERROR
+        }
+        _ => EXIT_ERROR,
+    }
+}
+
+/// `internal head-ticket --ticket <file>` | `--stop-self ...`.
+pub fn ticket_main(args: &[String]) -> i32 {
+    match args {
+        [flag, file] if flag == "--ticket" && !file.is_empty() => run_ticket(Path::new(file)),
+        [flag, rest @ ..] if flag == "--stop-self" => stop_self(rest),
+        _ => {
+            eprintln!("usage: fgos internal head-ticket --ticket <file>");
+            EXIT_USAGE
+        }
+    }
+}
+
+// ---- `fgos request result`, unconfined ---------------------------------------------------------------------
+
+use crate::routing::Call;
+use fgos_host_runtime::{
+    CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, JsonOutcome,
+    OperationId, OperationProvider, OperationRequest, ProviderDescriptor, ProviderError,
+    ProviderLifecycle, ProviderOutcome,
+};
+use std::borrow::Cow;
+use std::future::Future;
+use std::pin::Pin;
+
+pub const OPERATION_ID: &str = "run-supervisor.request-result";
+
+/// The sub-commands of `fgos request`.
+pub const REQUEST_SUBCOMMANDS: &[&str] = &["result"];
+
+pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
+    provider_id: Cow::Borrowed(OPERATION_ID),
+    operation_id: OperationId::from_static(OPERATION_ID),
+    component_class: Cow::Borrowed("run-supervisor"),
+    mechanism: Cow::Borrowed("builtin"),
+    lifecycle: ProviderLifecycle::Singleton,
+    request_contract: ContractRef::from_static("run-supervisor.request-result.request", "1.0.0"),
+    outcome_contract: ContractRef::from_static("run-supervisor.request-result.outcome", "1.0.0"),
+    allowed_hosts: &["cli"],
+    allowed_modes: &["sync"],
+    capabilities: &[],
+    replacement: None,
+    concurrency: None,
+    health: None,
+};
+
+/// One `fgos request result [<id>] [--wait <seconds>]` outside a sandbox: the tickets of the role FGOS_HEAD_ROLE
+/// names, in the checkout the caller stands in. A confined head's call never gets here: it goes to its socket.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RequestResult {
+    pub cwd: PathBuf,
+    pub role: Option<String>,
+    pub id: Option<String>,
+    pub wait: f64,
+}
+
+fn validation(message: impl Into<String>) -> CategorisedRefusal {
+    CategorisedRefusal::new("validation", message)
+}
+
+/// Reads a call of `request` (`args[0]` is the verb): its one sub-verb `result`, an optional ticket id and `--wait`.
+pub fn project_request_result(args: &[OsString]) -> Result<RequestResult, CategorisedRefusal> {
+    let call = Call::new(args);
+    match call.sub_word() {
+        Some("result") => {}
+        Some(other) => {
+            return Err(validation(format!(
+                "unknown request sub-verb {}: fgos request result [<id>] [--wait <seconds>]",
+                Value::from(other)
+            )))
+        }
+        None => {
+            return Err(validation(
+                "request requires a sub-verb: fgos request result [<id>] [--wait <seconds>]",
+            ))
+        }
+    }
+    let wait = match call.value("wait").map_err(validation)? {
+        None => 0.0,
+        Some(text) => text
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|w| w.is_finite() && *w >= 0.0)
+            .ok_or_else(|| validation("request result --wait takes a number of seconds"))?,
+    };
+    Ok(RequestResult {
+        cwd: std::env::current_dir()
+            .map_err(|e| validation(format!("the current directory cannot be read: {e}")))?,
+        role: std::env::var("FGOS_HEAD_ROLE")
+            .ok()
+            .filter(|r| !r.is_empty()),
+        id: call.arguments().into_iter().next(),
+        wait,
+    })
+}
+
+fn answer_request_result(request: &RequestResult) -> Result<Value, CategorisedRefusal> {
+    let precondition = |code: &str, message: &str| {
+        CategorisedRefusal::new("precondition", format!("{code}: {message}"))
+    };
+    let role = request.role.as_deref().ok_or_else(|| {
+        precondition(
+            "no-head-role",
+            "request result reads the tickets of a head role; FGOS_HEAD_ROLE names none here",
+        )
+    })?;
+    let root = fgos_git::invocation_root::resolve_invocation_root(
+        &fgos_git::invocation_root::RootRequest {
+            cwd: &request.cwd,
+            dir: None,
+            policy: fgos_git::invocation_root::RootPolicy::CallerTree,
+            home: None,
+        },
+    )
+    .map_err(|r| validation(r.message))?
+    .root;
+    let refused = |r: Refusal| {
+        let category = if r.code == "bad-args" || r.code == "bad-role" {
+            "validation"
+        } else {
+            "precondition"
+        };
+        CategorisedRefusal::new(category, format!("{}: {}", r.code, r.message))
+    };
+    let dir = head_ticket::ticket_dir(&root, role).map_err(refused)?;
+    head_ticket::read(
+        &dir,
+        request.id.as_deref(),
+        request.wait,
+        head_ticket::RESULT_WAIT_MAX_S,
+        &|unit| assignment_of(&root, unit),
+        &|status| eprintln!("fgos: {status}"),
+    )
+    .map_err(refused)
+}
+
+pub struct RequestResultProvider {
+    descriptor: ProviderDescriptor,
+}
+
+impl RequestResultProvider {
+    pub fn new() -> Self {
+        Self {
+            descriptor: DESCRIPTOR,
+        }
+    }
+}
+
+impl Default for RequestResultProvider {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl OperationProvider for RequestResultProvider {
+    fn descriptor(&self) -> &ProviderDescriptor {
+        &self.descriptor
+    }
+
+    fn invoke<'a>(
+        &'a self,
+        _invocation: &'a HostInvocation,
+        request: OperationRequest,
+        _control: InvocationControl,
+        events: &'a dyn EventSink,
+    ) -> Pin<Box<dyn Future<Output = Result<ProviderOutcome, ProviderError>> + Send + 'a>> {
+        Box::pin(async move {
+            events.record_event(&format!("{OPERATION_ID}.invoked"));
+            let request = request
+                .input
+                .downcast_ref::<RequestResult>()
+                .ok_or_else(|| {
+                    ProviderError::SemanticValidation("input is not RequestResult".into())
+                })?;
+            let contract = DESCRIPTOR.outcome_contract.clone();
+            Ok(match answer_request_result(request) {
+                Ok(view) => ProviderOutcome::completed(contract, Box::new(JsonOutcome(view))),
+                Err(refusal) => ProviderOutcome::completed(contract, Box::new(refusal)),
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    }
+
+    fn plan_text(footprint: &str, marked: bool) -> String {
+        let marker = if marked { "contract: plan-v1\n" } else { "" };
+        format!("---\n{marker}title: demo\nstatus: running\nfootprint:\n  - {footprint}\n---\n\n# Demo\n")
+    }
+
+    // No other test reaches the port: the frame vectors fake it and the guard's tests read bytes only. It owns the
+    // port's wiring: which changed plan files a paths land's named paths select, and which files a branch land changed
+    // since its merge base, each read against the trunk tip (the marker) or the merge base (the claim lines).
+    #[test]
+    #[cfg(unix)]
+    fn the_plan_file_port_judges_the_plan_files_a_land_would_change_against_the_trunk_tip() {
+        let root = std::env::temp_dir().join(format!("fgos-plan-file-port-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let root = std::fs::canonicalize(root).unwrap();
+        let state = root.join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let root = root.join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["config", "user.email", "t@example.com"]);
+        git(&root, &["config", "user.name", "t"]);
+        let (own, other) = (
+            "plans/261216-0000-own/plan.md",
+            "plans/261216-0001-other/plan.md",
+        );
+        for file in [own, other] {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        }
+        std::fs::write(root.join(own), plan_text("src/**", true)).unwrap();
+        std::fs::write(root.join(other), plan_text("docs/**", false)).unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "plans"]);
+        let base = git(&root, &["rev-parse", "HEAD"]);
+        // Its own state root: other tests of this process point FGOS_STATE_ROOT at scratch they remove.
+        let driver = GitDriver::new(&state).unwrap();
+        let repo = match driver.resolve_repo(&root, &root).unwrap() {
+            fgos_git::ResolveRepo::Repository(repo) => repo,
+            fgos_git::ResolveRepo::NotARepository => panic!("a repository"),
+        };
+        let plan_file_change_in =
+            |_: &Path, land: &PlanFileLand<'_>| plan_file_change_at(&driver, &repo, land);
+
+        // A lead's paths land, its plan named through the directory, that widens the footprint is refused.
+        std::fs::write(root.join(own), plan_text("src/**\n  - lib/**", true)).unwrap();
+        let dir = vec!["plans/261216-0000-own".to_owned()];
+        let lead = PlanFileLand::Paths {
+            paths: &dir,
+            footprint: true,
+        };
+        let refused = plan_file_change_in(&root, &lead).unwrap_err();
+        assert_eq!(
+            refused.code, "footprint-change-refused",
+            "{}",
+            refused.message
+        );
+        // The same change by a head held to the host and marker rules only passes, as does a land not selecting it.
+        let head = PlanFileLand::Paths {
+            paths: &dir,
+            footprint: false,
+        };
+        assert!(plan_file_change_in(&root, &head).is_ok());
+        let docs = vec!["docs/**".to_owned()];
+        assert!(plan_file_change_in(
+            &root,
+            &PlanFileLand::Paths {
+                paths: &docs,
+                footprint: true
+            }
+        )
+        .is_ok());
+        // Dropping the marker through a glob is refused for any head.
+        std::fs::write(root.join(own), plan_text("src/**", false)).unwrap();
+        let glob = vec!["plans/*/plan.md".to_owned()];
+        let refused = plan_file_change_in(
+            &root,
+            &PlanFileLand::Paths {
+                paths: &glob,
+                footprint: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            refused.code, "plan-contract-marker-removed",
+            "{}",
+            refused.message
+        );
+        git(&root, &["checkout", "-q", "--", own]);
+
+        // A branch that drops its own plan's marker is refused; one that leaves the plan files alone passes, even
+        // after the trunk marked another plan the branch never touched.
+        git(&root, &["checkout", "-q", "-b", "drops", &base]);
+        std::fs::write(root.join(own), plan_text("src/**", false)).unwrap();
+        git(&root, &["commit", "-qam", "drop the marker"]);
+        // A branch that writes a claim line into a plan is refused; one that edits a plan's body passes though the trunk
+        // rendered a claim into that plan after the branch was cut.
+        git(&root, &["checkout", "-q", "-b", "claims", &base]);
+        std::fs::write(
+            root.join(other),
+            plan_text("docs/**", true).replace("status: running", "status: running\nlead: lead:S9"),
+        )
+        .unwrap();
+        git(&root, &["commit", "-qam", "claim the other plan"]);
+        git(&root, &["checkout", "-q", "-b", "body", &base]);
+        std::fs::write(
+            root.join(own),
+            format!("{}\nMore.\n", plan_text("src/**", true)),
+        )
+        .unwrap();
+        git(&root, &["commit", "-qam", "edit the body"]);
+        git(&root, &["checkout", "-q", "main"]);
+        std::fs::write(
+            root.join(own),
+            plan_text("src/**", true).replace("status: running", "status: running\nlead: lead:S1"),
+        )
+        .unwrap();
+        git(&root, &["commit", "-qam", "render the claim"]);
+        git(&root, &["checkout", "-q", "-b", "elsewhere", &base]);
+        std::fs::write(root.join("note.md"), "note\n").unwrap();
+        git(&root, &["add", "note.md"]);
+        git(&root, &["commit", "-qm", "note"]);
+        git(&root, &["checkout", "-q", "main"]);
+        std::fs::write(root.join(other), plan_text("docs/**", true)).unwrap();
+        git(&root, &["commit", "-qam", "mark the other plan"]);
+        let refused =
+            plan_file_change_in(&root, &PlanFileLand::Branch { branch: "drops" }).unwrap_err();
+        assert_eq!(
+            refused.code, "plan-contract-marker-removed",
+            "{}",
+            refused.message
+        );
+        assert!(plan_file_change_in(
+            &root,
+            &PlanFileLand::Branch {
+                branch: "elsewhere"
+            }
+        )
+        .is_ok());
+        let claimed =
+            plan_file_change_in(&root, &PlanFileLand::Branch { branch: "claims" }).unwrap_err();
+        assert_eq!(claimed.code, "claim-not-held", "{}", claimed.message);
+        assert!(plan_file_change_in(&root, &PlanFileLand::Branch { branch: "body" }).is_ok());
+        let unknown =
+            plan_file_change_in(&root, &PlanFileLand::Branch { branch: "nope" }).unwrap_err();
+        assert_eq!(unknown.code, "land-branch-unknown");
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    fn plans(rows: &[(&str, &str)]) -> Vec<(String, String)> {
+        rows.iter()
+            .map(|(d, s)| (d.to_string(), s.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_head_name_resolves_to_the_one_live_plan_it_prefixes_or_the_plan_it_just_closed() {
+        let rows = plans(&[
+            ("261124-1026-harden", "running"),
+            ("261124-1027-other", "ready"),
+            ("261125-0000-old", "done"),
+        ]);
+        assert_eq!(
+            resolve_plan("proj", "proj", "lead", "proj-261124-1026", &rows).unwrap(),
+            "261124-1026-harden"
+        );
+        assert_eq!(
+            resolve_plan("proj", "proj", "lead", "proj-261124", &rows)
+                .unwrap_err()
+                .code,
+            "plan-ambiguous"
+        );
+        assert_eq!(
+            resolve_plan("proj", "proj", "lead", "proj-261125", &rows).unwrap(),
+            "261125-0000-old"
+        );
+        assert_eq!(
+            resolve_plan("proj", "proj", "lead", "proj-9", &rows)
+                .unwrap_err()
+                .code,
+            "plan-not-found"
+        );
+        assert_eq!(
+            resolve_plan("proj", "proj", "lead", "other-261124", &rows)
+                .unwrap_err()
+                .code,
+            "plan-not-found"
+        );
+        assert_eq!(
+            resolve_plan("proj", "proj", "shaper", "proj-261124", &rows)
+                .unwrap_err()
+                .code,
+            "plan-not-found"
+        );
+        let long =
+            "261124-1026-a-very-long-plan-directory-name-that-the-head-name-limit-cuts-short";
+        let tagged = portfolio::head_name("proj", long);
+        assert_eq!(
+            resolve_plan(
+                "proj",
+                "proj",
+                "lead",
+                &tagged,
+                &plans(&[(long, "running")])
+            )
+            .unwrap(),
+            long
+        );
+    }
+
+    #[test]
+    fn a_shaper_branch_resolves_only_its_own_discussion() {
+        let dirs = vec![
+            "ds-aaaaaaaaaa-topic".to_string(),
+            "ds-bbbbbbbbbb-other".to_string(),
+        ];
+        let own = resolve_discussion(
+            Some("proj"),
+            "shaper",
+            "proj-topic",
+            "discussion/ds-aaaaaaaaaa-topic",
+            &dirs,
+        );
+        assert_eq!(own.unwrap(), "ds-aaaaaaaaaa-topic");
+        let other = resolve_discussion(
+            Some("proj"),
+            "shaper",
+            "proj-topic",
+            "discussion/ds-bbbbbbbbbb-other",
+            &dirs,
+        );
+        assert_eq!(other.unwrap_err().code, "land-branch-not-own");
+        let missing = resolve_discussion(
+            Some("proj"),
+            "shaper",
+            "proj-topic",
+            "discussion/ds-cccccccccc-x",
+            &dirs,
+        );
+        assert_eq!(missing.unwrap_err().code, "discussion-not-found");
+        let row = resolve_discussion(Some("proj"), "shaper", "proj-p-abcdefghij", "task/x", &dirs);
+        assert_eq!(row.unwrap_err().code, "row-not-shapeable");
+        assert_eq!(
+            resolve_discussion(None, "lead", "x", "b", &dirs)
+                .unwrap_err()
+                .code,
+            "discussion-not-found"
+        );
+    }
+
+    #[test]
+    fn a_ticket_runs_only_a_policy_verb_the_heads_persona_is_granted() {
+        let land: Vec<String> = ["land", "--json", "--branch", "b"]
+            .map(String::from)
+            .to_vec();
+        assert!(persona_allows("head:lead-proj-p", &land));
+        assert!(!persona_allows(
+            "head:planner-proj-p",
+            &["run".to_string(), "x".to_string()]
+        ));
+        assert!(!persona_allows(
+            "head:lead-proj-p",
+            &[
+                "backlog".to_string(),
+                "query".to_string(),
+                "ready".to_string()
+            ]
+        ));
+        assert!(!persona_allows("lead-proj-p", &land));
+    }
+}

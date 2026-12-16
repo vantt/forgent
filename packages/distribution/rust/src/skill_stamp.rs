@@ -1,7 +1,7 @@
 //! The reader of the skill render's generated stamp: which skill directories of a project fgOS wrote, which
 //! same-named ones it did not, and which skill names fgOS owns.
 //!
-//! The render (`src/setup/skill-wrappers.mjs`, repository tooling) is the only writer of the stamp. The stamp
+//! The render (`scripts/lib/skill-wrappers.mjs`, repository tooling) is the only writer of the stamp. The stamp
 //! forms, the owned-name rule and the vectors live in `packages/distribution/contracts/skill-stamp.v1.json`,
 //! which this reader and the render's own test both read, so the rule has one source. Nothing here writes.
 

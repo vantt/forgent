@@ -929,6 +929,22 @@ test('capture.handoff records the material handed to an existing request item an
   }
 });
 
+// The host's `fgos knowledge handoff` accepts a backlog row as the request item and judges it at its own door.
+// No other test folds a handoff whose request the stream never added: the case above proves only that the Node
+// store door refuses one.
+test('a recorded handoff whose request item is not a work item of the stream still folds', () => {
+  const tmpDir = initializeWorkRepository(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-knowledge-test-')));
+  try {
+    initStore(tmpDir);
+    appendKnowledgeEvent(tmpDir, 'capture.handoff', {
+      captureId: 'retro-1', requestId: 'p-backlogrow1', claim: 'A claim.', material: 'Text.', locate: { query: 'q', candidates: [] },
+    });
+    assert.equal(rebuild(tmpDir).handoffsByCapture['retro-1'][0].requestId, 'p-backlogrow1');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 // The writer's locate decision rides the events the registry already holds: grow on
 // doc.attest, create or no-place on capture.handoff. Appended through the store's
 // event door so the reducer, not a wrapper, is what these cases prove.

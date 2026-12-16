@@ -65,27 +65,7 @@ pub(crate) fn worktrees(driver: &GitDriver, repo: &RepoHandle) -> Result<Vec<Wor
     }
 }
 
-/// A unique operation id the Git port accepts (letters, digits, `-`, `_`; at most 80).
-pub(crate) fn operation_id(prefix: &str) -> String {
-    use sha2::{Digest, Sha256};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    use std::time::{SystemTime, UNIX_EPOCH};
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let seed = format!(
-        "{}:{nanos}:{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    );
-    let digest: String = Sha256::digest(seed.as_bytes())
-        .iter()
-        .take(16)
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    format!("{prefix}-{digest}")
-}
+pub(crate) use fgos_git::wal::operation_id;
 
 /// A commit named by `name` in `repo`; an unknown or unreadable name is an invalid request.
 pub(crate) fn resolve_commit(

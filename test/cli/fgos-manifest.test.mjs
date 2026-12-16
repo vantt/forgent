@@ -43,8 +43,10 @@ function dispatchedVerbs() {
   // Bounded to runVerb's own body (up to the next top-level function) so a
   // `case '<verb>':` label elsewhere in the file can never register as a
   // phantom dispatched verb.
-  const switchEnd = source.indexOf('\nfunction renderPlanLintReport(', switchStart);
-  assert.ok(switchEnd > switchStart, 'renderPlanLintReport() not found after runVerb() — drift guard bound moved.');
+  const next = /\n(?:async )?function \w+\(/g;
+  next.lastIndex = switchStart + 1;
+  const switchEnd = next.exec(source)?.index ?? -1;
+  assert.ok(switchEnd > switchStart, 'no top-level function after runVerb() — drift guard bound moved.');
   const body = source.slice(switchStart, switchEnd);
   const verbs = [...body.matchAll(/^\s{4}case '([a-z0-9-]+)':/gm)].map((m) => m[1]);
   assert.ok(verbs.length > 0, 'no `case \'<verb>\':` lines found — drift guard regex needs updating.');
@@ -219,44 +221,5 @@ test('run lists the exit code of every execution outcome and names the flags it 
   }
   for (const flag of ['unit', 'input', 'verify']) {
     assert.ok(Object.hasOwn(runEntry.parameters.properties, flag), `run lacks --${flag}`);
-  }
-});
-
-// str51-llm-assist-classify D2: submit's --tier/--kind/--risk overrides must
-// be registered in the manifest as optional properties (not in `required`)
-// so they are discoverable via `fgos --help --json`, same shape as the
-// existing domain/discovered-from/deps/acceptance optional entries.
-test('submit\'s registry entry lists size/rigor/kind/risk as optional properties, not required, and no tier', () => {
-  const submitEntry = COMMAND_REGISTRY.find((entry) => entry.name === 'submit');
-  assert.ok(submitEntry, 'COMMAND_REGISTRY is missing a "submit" entry');
-  assert.equal(submitEntry.parameters.properties.tier, undefined, 'submit registry entry must not have tier');
-  for (const field of ['size', 'rigor', 'kind', 'risk']) {
-    assert.ok(
-      submitEntry.parameters.properties[field],
-      `submit's registry entry is missing a "${field}" property`,
-    );
-    assert.ok(
-      !submitEntry.parameters.required.includes(field),
-      `submit's "${field}" property should be optional, not in parameters.required`,
-    );
-  }
-});
-
-// str67-goal-directed-planning D1/D2: --targets must be
-// registered on `add` so a future drift between the registry and the real
-// CLI parser (bin/fgos.mjs) is caught here, not discovered by a caller
-// reading --help --json and finding the flags missing.
-test('add\'s registry entry lists targets as optional property, not required', () => {
-  const addEntry = COMMAND_REGISTRY.find((entry) => entry.name === 'add');
-  assert.ok(addEntry, 'COMMAND_REGISTRY is missing an "add" entry');
-  for (const field of ['targets']) {
-    assert.ok(
-      addEntry.parameters.properties[field],
-      `add's registry entry is missing a "${field}" property`,
-    );
-    assert.ok(
-      !addEntry.parameters.required.includes(field),
-      `add's "${field}" property should be optional, not in parameters.required`,
-    );
   }
 });

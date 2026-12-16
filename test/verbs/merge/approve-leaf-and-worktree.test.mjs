@@ -6,28 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { addWork } from '../../../src/state/store.mjs';
-import {
-  addAdHocWorktree,
-  commitPending,
-  commitPendingBeforeApprove,
-  gitAtCwd,
-  gitHead,
-  initGitCwdMainFast,
-  makeRunnerProposedItem,
-  makeRunnerProposedLeafItem,
-  removeAdHocWorktree,
-  stateView,
-} from '../../cli/helpers/fgos-cli-harness.mjs';
-import {
-  approve,
-  approveFaultRecord,
-  branchesUnder,
-  fgosDir,
-  moveFixture,
-  moveRootToResolved,
-  proposePull,
-  refusal,
-} from './approve-fixtures.mjs';
+import { commitPending, commitPendingBeforeApprove, gitAtCwd, gitHead, initGitCwdMainFast, makeRunnerProposedLeafItem, stateView } from '../../cli/helpers/fgos-cli-harness.mjs';
+import { approve, approveFaultRecord, branchesUnder, fgosDir, moveFixture, moveRootToResolved, refusal } from './approve-fixtures.mjs';
 
 // ---------------------------------------------------------------------------
 // leaf merged into its root
@@ -179,24 +159,3 @@ test('approve of a leaf whose own root is delivered succeeds with acknowledgeDri
 // ---------------------------------------------------------------------------
 // where approve may run from
 // ---------------------------------------------------------------------------
-
-test('approve refuses from any linked worktree, before any merge or goal check (runner and pull source, and ahead of --github)', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeRunnerProposedItem(cwd, 'approve-adhoc-runner', { verify: 'test -f approve-adhoc-runner-produced.txt' });
-  proposePull(cwd, 'approve-adhoc-pull');
-  commitPending(cwd, 'state: return');
-  const headBefore = gitHead(cwd);
-
-  const worktreePath = addAdHocWorktree(cwd, 'adhoc-branch');
-  try {
-    for (const id of ['approve-adhoc-runner', 'approve-adhoc-pull']) {
-      await assert.rejects(approve(cwd, id, {}, worktreePath), refusal(4));
-      assert.equal(stateView(cwd).work[id].status, 'awaiting-approval', 'no merge, no false "delivered"');
-    }
-    // The structural worktree-identity message, not the --github refusal.
-    await assert.rejects(approve(cwd, 'approve-adhoc-runner', { github: true, prNumber: '9' }, worktreePath), refusal(4, /main working tree/));
-    assert.equal(gitHead(cwd), headBefore, 'main HEAD must be unchanged — nothing landed on main');
-  } finally {
-    removeAdHocWorktree(cwd, worktreePath);
-  }
-});

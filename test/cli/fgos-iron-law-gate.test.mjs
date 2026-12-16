@@ -18,26 +18,7 @@
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import { writeProjectConfig, readProjectConfig } from '../helpers/config-fixture.mjs';
-import {
-  assert,
-  fs,
-  path,
-  addOk,
-  addWork,
-  releaseClaimFor,
-  run,
-  stateView,
-  eventLines,
-  gitAtCwd,
-  gitHead,
-  commitPending,
-  commitPendingBeforeApprove,
-  envelopeData,
-  initGitCwdMain,
-  initGitCwdMainFast,
-  makeRunnerProposedItemTouching,
-  declareIronLawPaths,
-} from './helpers/fgos-cli-harness.mjs';
+import { assert, path, run, stateView, eventLines, gitHead, commitPending, commitPendingBeforeApprove, envelopeData, initGitCwdMainFast, makeRunnerProposedItemTouching } from './helpers/fgos-cli-harness.mjs';
 
 const GATED_MODULE = 'src/runner/iron-law-gate-probe.mjs';
 
@@ -52,75 +33,6 @@ function writeIronLawLevel(cwd, level) {
 async function makeGatedRoot(cwd, id) {
   await makeRunnerProposedItemTouching(cwd, id, GATED_MODULE, { verify: `test -f ${GATED_MODULE}` });
   commitPendingBeforeApprove(cwd, id);
-}
-
-// A leaf whose OWN commit touches the same gated module, parked at
-// awaiting-approval. Its merge target is `fgw/<rootId>`, never trunk.
-function makeGatedLeaf(cwd, rootId, leafId) {
-  declareIronLawPaths(cwd);
-  const dir = path.join(cwd, '.fgos');
-  addWork(dir, { id: rootId, title: `Title ${rootId}`, kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true' });
-  commitPending(cwd, `state: add ${rootId}`);
-  gitAtCwd(cwd, ['branch', `fgw/${rootId}`, 'main']);
-
-  addWork(dir, {
-    id: leafId, title: `Title ${leafId}`, kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [],
-    verify: `test -f ${GATED_MODULE}`, parent: rootId,
-  });
-  // tsk-40m: `take` writes no durable move, but claimWork still durably
-  // appends a predicted work.outcome -- flush both that and the earlier
-  // work.add to main's own HEAD before branching.
-  run(cwd, ['take', '--id', leafId]);
-  commitPending(cwd, `state: claim ${leafId}`);
-
-  gitAtCwd(cwd, ['checkout', '-b', `fgw/${leafId}`, `fgw/${rootId}`]);
-  const abs = path.join(cwd, GATED_MODULE);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, 'export const produced = true;\n');
-  gitAtCwd(cwd, ['add', GATED_MODULE]);
-  gitAtCwd(cwd, ['commit', '-q', '-m', `worker output for ${leafId}`]);
-  gitAtCwd(cwd, ['checkout', 'main']);
-
-  // The raw move below never goes through settleClaim -- release the
-  // runtime claim explicitly right after, same reasoning as the shared
-  // harness's makeRunnerProposedItem/makeRunnerProposedLeafItem.
-  run(cwd, ['move', leafId, '--to', 'awaiting-approval', '--skip-return-guard', "test fixture setup, not exercising return's own guard"]);
-  releaseClaimFor(cwd, leafId);
-  commitPendingBeforeApprove(cwd, leafId);
-}
-
-// A root whose branch carries a gated-module change, for sync-root. `parent`
-// (optional) makes it a NESTED root, whose target is `fgw/<parent>`.
-//
-// `fgw/<parent>` is cut from main HERE, after this root's own state commits
-// and immediately before its work branch — not earlier. A parent branch cut
-// before them would leave those `.fgos/events.jsonl` commits inside the
-// `parent...root` diff, which ADR0020 rejects outright, blocking the merge
-// for a reason that has nothing to do with the gate under test.
-function makeGatedSyncRoot(cwd, rootId, parent) {
-  const dir = path.join(cwd, '.fgos');
-  addWork(dir, {
-    id: rootId, title: `Title ${rootId}`, kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [],
-    verify: 'true', ...(parent ? { parent } : {}),
-  });
-  commitPending(cwd, `state: add ${rootId}`);
-  // tsk-40m: `take` writes no durable move, but claimWork still durably
-  // appends a predicted work.outcome -- flush both before branching. The
-  // item stays effectively 'doing' via the runtime claim for as long as
-  // sync-root tests never settle it.
-  run(cwd, ['take', '--id', rootId]);
-  commitPending(cwd, `state: claim ${rootId}`);
-
-  if (parent) {
-    gitAtCwd(cwd, ['branch', `fgw/${parent}`, 'main']);
-  }
-  gitAtCwd(cwd, ['checkout', '-b', `fgw/${rootId}`]);
-  const abs = path.join(cwd, GATED_MODULE);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, 'export const produced = true;\n');
-  gitAtCwd(cwd, ['add', GATED_MODULE]);
-  gitAtCwd(cwd, ['commit', '-q', '-m', `work landed on fgw/${rootId}`]);
-  gitAtCwd(cwd, ['checkout', 'main']);
 }
 
 function ironLawSkipRecords(cwd, id) {
@@ -142,55 +54,6 @@ test('approve of a ROOT item (target is trunk) whose diff touches a gated module
   assert.match(result.stderr, new RegExp(GATED_MODULE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.equal(gitHead(cwd), headBefore, 'a refused approve attempts no merge');
   assert.equal(stateView(cwd).work['gate-root-trip'].status, 'awaiting-approval');
-});
-
-test('approve of a LEAF item (target is fgw/<root>, never trunk) whose OWN commit touches the SAME gated module PROCEEDS with no --acknowledge-iron-law (D1)', () => {
-  const cwd = initGitCwdMainFast();
-  makeGatedLeaf(cwd, 'gate-leaf-root', 'gate-leaf-child');
-
-  const result = run(cwd, ['approve', 'gate-leaf-child']);
-  assert.equal(result.status, 0, `a leaf never lands on trunk — the gate must not fire: ${result.stdout}${result.stderr}`);
-  assert.doesNotMatch(result.stdout, /Iron Law/);
-  assert.equal(stateView(cwd).work['gate-leaf-child'].status, 'delivered');
-});
-
-test('sync-root of a root with NO parent (target is trunk) whose branch touches a gated module REFUSES', () => {
-  const cwd = initGitCwdMainFast();
-  declareIronLawPaths(cwd);
-  makeGatedSyncRoot(cwd, 'gate-sync-trunk');
-
-  const headBefore = gitHead(cwd);
-  const result = run(cwd, ['sync-root', 'gate-sync-trunk']);
-  assert.equal(result.status, 4, `no parent means detectTrunk() — the gate must refuse: ${result.stdout}${result.stderr}`);
-  assert.match(result.stderr, /Iron Law/);
-  assert.equal(gitHead(cwd), headBefore, 'a refused sync-root attempts no merge');
-});
-
-test('sync-root of a NESTED root (target is fgw/<parent>) whose branch touches the same gated module PROCEEDS (D1)', () => {
-  const cwd = initGitCwdMainFast();
-  declareIronLawPaths(cwd);
-  const dir = path.join(cwd, '.fgos');
-  addWork(dir, { id: 'gate-sync-parent', title: 'parent', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true' });
-  commitPending(cwd, 'state: add gate-sync-parent');
-  makeGatedSyncRoot(cwd, 'gate-sync-nested', 'gate-sync-parent');
-
-  const result = run(cwd, ['sync-root', 'gate-sync-nested']);
-  assert.equal(result.status, 0, `a nested root lands on fgw/<parent> — the gate must not fire: ${result.stdout}${result.stderr}`);
-  assert.equal(envelopeData(result.stdout).outcome, 'synced', result.stdout);
-});
-
-test("sync-root discriminates on !item.parent, NOT resolveRoot: a root whose parent id is absent from the view still targets fgw/<parent>, so the gate stays quiet (plan.md A1b)", () => {
-  const cwd = initGitCwdMainFast();
-  declareIronLawPaths(cwd);
-  // `fgw/ghost-parent` exists as a branch (the helper cuts it), but no work
-  // item `ghost-parent` does — resolveRoot bails at root-affinity.mjs:75 and
-  // returns the item itself, which would read as "target is trunk" and trip
-  // the gate on a merge that never goes near trunk.
-  makeGatedSyncRoot(cwd, 'gate-sync-dangling', 'ghost-parent');
-
-  const result = run(cwd, ['sync-root', 'gate-sync-dangling']);
-  assert.equal(result.status, 0, `target is fgw/ghost-parent, never trunk — the gate must not fire: ${result.stdout}${result.stderr}`);
-  assert.equal(envelopeData(result.stdout).outcome, 'synced', result.stdout);
 });
 
 // ─── D3/D7: ironLaw.level, fail-closed to ask ──────────────────────────────
@@ -279,22 +142,6 @@ test('approve with --acknowledge-iron-law on a gated ROOT proceeds AND writes ex
   assert.equal(stateView(cwd).work['gate-ack-approve'].status, 'delivered');
 
   const records = ironLawSkipRecords(cwd, 'gate-ack-approve');
-  assert.equal(records.length, 1, `expected exactly one Iron Law record, got ${records.length}`);
-  assert.equal(records[0].payload.kind, 'engine', 'a machine-written record must be kind engine');
-  assert.match(records[0].payload.text, /acknowledged/i);
-  assert.doesNotMatch(records[0].payload.text, /skipped/i, 'must stay distinguishable from a warn-level skip record');
-});
-
-test('sync-root with --acknowledge-iron-law on a gated root (no parent) proceeds AND writes exactly one "acknowledged" decision record with kind engine, never "skipped" (tsk-sdr)', () => {
-  const cwd = initGitCwdMainFast();
-  declareIronLawPaths(cwd);
-  makeGatedSyncRoot(cwd, 'gate-ack-sync');
-
-  const result = run(cwd, ['sync-root', 'gate-ack-sync', '--acknowledge-iron-law']);
-  assert.equal(result.status, 0, `an explicit acknowledgment must let the sync through: ${result.stdout}${result.stderr}`);
-  assert.equal(envelopeData(result.stdout).outcome, 'synced', result.stdout);
-
-  const records = ironLawSkipRecords(cwd, 'gate-ack-sync');
   assert.equal(records.length, 1, `expected exactly one Iron Law record, got ${records.length}`);
   assert.equal(records[0].payload.kind, 'engine', 'a machine-written record must be kind engine');
   assert.match(records[0].payload.text, /acknowledged/i);

@@ -289,6 +289,17 @@ pub const CATALOG: &[OperationDescriptor] = &[
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
+        operation_id: OperationId::from_static("git.main-checkout-reset"),
+        owning_component_id: Cow::Borrowed("git"),
+        request_contract: ContractRef::from_static("git.main-checkout-reset.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("git.main-checkout-reset.outcome", "1.0.0"),
+        effect: OperationEffect::Write,
+        idempotency: OperationIdempotency::None,
+        authority_policy_id: Cow::Borrowed("git.write"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    OperationDescriptor {
         operation_id: OperationId::from_static("event-store.status"),
         owning_component_id: Cow::Borrowed("event-store"),
         request_contract: ContractRef::from_static("event-store.status.request", "1.0.0"),
@@ -443,6 +454,23 @@ pub const CATALOG: &[OperationDescriptor] = &[
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
+        operation_id: OperationId::from_static("run-supervisor.request-result"),
+        owning_component_id: Cow::Borrowed("run-supervisor"),
+        request_contract: ContractRef::from_static(
+            "run-supervisor.request-result.request",
+            "1.0.0",
+        ),
+        outcome_contract: ContractRef::from_static(
+            "run-supervisor.request-result.outcome",
+            "1.0.0",
+        ),
+        effect: OperationEffect::Read,
+        idempotency: OperationIdempotency::Safe,
+        authority_policy_id: Cow::Borrowed("run-supervisor.read"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    OperationDescriptor {
         operation_id: OperationId::from_static("holder-lock.status"),
         owning_component_id: Cow::Borrowed("holder-lock"),
         request_contract: ContractRef::from_static("holder-lock.status.request", "1.0.0"),
@@ -458,6 +486,17 @@ pub const CATALOG: &[OperationDescriptor] = &[
         owning_component_id: Cow::Borrowed("execution"),
         request_contract: ContractRef::from_static("dispatch.decide.request", "1.0.0"),
         outcome_contract: ContractRef::from_static("dispatch.decide.outcome", "1.0.0"),
+        effect: OperationEffect::Read,
+        idempotency: OperationIdempotency::Safe,
+        authority_policy_id: Cow::Borrowed("execution.read"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    OperationDescriptor {
+        operation_id: OperationId::from_static("execution.plan-lint"),
+        owning_component_id: Cow::Borrowed("execution"),
+        request_contract: ContractRef::from_static("execution.plan-lint.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("execution.plan-lint.outcome", "1.0.0"),
         effect: OperationEffect::Read,
         idempotency: OperationIdempotency::Safe,
         authority_policy_id: Cow::Borrowed("execution.read"),
@@ -664,6 +703,55 @@ pub const CATALOG: &[OperationDescriptor] = &[
         allowed_host_kinds: &["cli"],
         streaming_mode: StreamingMode::None,
     },
+    // `topic register|rename`, `doc reserve|register|promote|supersede|retire` and `knowledge attest|handoff`
+    // record knowledge-registry events on the project stream.
+    OperationDescriptor {
+        operation_id: OperationId::from_static("knowledge.write"),
+        owning_component_id: Cow::Borrowed("documentation"),
+        request_contract: ContractRef::from_static("knowledge.write.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("knowledge.write.outcome", "1.0.0"),
+        effect: OperationEffect::Write,
+        idempotency: OperationIdempotency::None,
+        authority_policy_id: Cow::Borrowed("documentation.write"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    // `knowledge status` reads the registry and the docs tree and writes nothing.
+    OperationDescriptor {
+        operation_id: OperationId::from_static("knowledge.read"),
+        owning_component_id: Cow::Borrowed("documentation"),
+        request_contract: ContractRef::from_static("knowledge.read.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("knowledge.read.outcome", "1.0.0"),
+        effect: OperationEffect::Read,
+        idempotency: OperationIdempotency::Safe,
+        authority_policy_id: Cow::Borrowed("documentation.read"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    // `docs-index` and `decision-index` each regenerate one file of the docs tree.
+    OperationDescriptor {
+        operation_id: OperationId::from_static("knowledge.index"),
+        owning_component_id: Cow::Borrowed("documentation"),
+        request_contract: ContractRef::from_static("knowledge.index.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("knowledge.index.outcome", "1.0.0"),
+        effect: OperationEffect::Write,
+        idempotency: OperationIdempotency::None,
+        authority_policy_id: Cow::Borrowed("documentation.write"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    // `workflow status` and `workflow records` read the case ledgers; `workflow propose` reads the checkout and writes nothing.
+    OperationDescriptor {
+        operation_id: OperationId::from_static("workflow.read"),
+        owning_component_id: Cow::Borrowed("workflow"),
+        request_contract: ContractRef::from_static("workflow.read.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("workflow.read.outcome", "1.0.0"),
+        effect: OperationEffect::Read,
+        idempotency: OperationIdempotency::Safe,
+        authority_policy_id: Cow::Borrowed("workflow.read"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
     // `backlog show` and `backlog query` read the work-item view.
     OperationDescriptor {
         operation_id: OperationId::from_static("backlog.read"),
@@ -697,8 +785,8 @@ mod tests {
     #[test]
     fn catalog_contains_required_operations() {
         // Eleven operations, plus the gate door's read and write, the mailbox's send, inbox, inbox claim, list
-        // and status, the gateway start, stop and status, the git status, recover and compact, the lock status, the lock fence, the doctor run, the wire-agents run, the uninstall run, the init run, the migrate portfolio run, the dispatch decide and explain, the dispatch Run show, watch and recover, the dispatch runtime inspect and reconcile, the dispatch account and session probes, the unit run, the agents list, the supervision tick, supervisor read and write, land and slots, the resource-check run, the authority locate, the doc locate and index, and the backlog read and write.
-        assert_eq!(CATALOG.len(), 61);
+        // and status, the gateway start, stop and status, the git status, recover and compact, the main-checkout reset, the lock status, the lock fence, the doctor run, the wire-agents run, the uninstall run, the init run, the migrate portfolio run, the plan lint, the dispatch decide and explain, the dispatch Run show, watch and recover, the dispatch runtime inspect and reconcile, the dispatch account and session probes, the unit run, the agents list, the supervision tick, supervisor read and write, land and slots, the resource-check run, the authority locate, the doc locate and index, the knowledge write, read and index, the workflow read, the backlog read and write, and the request result.
+        assert_eq!(CATALOG.len(), 68);
         let ids: Vec<&str> = CATALOG.iter().map(|op| op.operation_id.as_str()).collect();
         assert!(ids.contains(&"distribution.build.show"));
         assert!(ids.contains(&"gate.level.show"));
@@ -726,12 +814,14 @@ mod tests {
         assert!(ids.contains(&"gateway.status"));
         assert!(ids.contains(&"git.status"));
         assert!(ids.contains(&"git.recover"));
+        assert!(ids.contains(&"git.main-checkout-reset"));
         assert!(ids.contains(&"git.compact"));
         assert!(ids.contains(&"worktree.create"));
         assert!(ids.contains(&"worktree.remove"));
         assert!(ids.contains(&"worktree.resync"));
         assert!(ids.contains(&"resource-check.run"));
         assert!(ids.contains(&"holder-lock.status"));
+        assert!(ids.contains(&"run-supervisor.request-result"));
         assert!(ids.contains(&"holder-lock.fence"));
         assert!(ids.contains(&"doctor.run"));
         assert!(ids.contains(&"wire-agents.run"));

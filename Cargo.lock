@@ -544,6 +544,7 @@ dependencies = [
  "fgos-host-runtime",
  "fgos-human-gate",
  "fgos-identity",
+ "fgos-land",
  "fgos-mailbox",
  "fgos-mailbox-core",
  "fgos-observe",
@@ -559,6 +560,7 @@ dependencies = [
  "fgos-terminal-control",
  "fgos-work-item",
  "fgos-work-state",
+ "fgos-workflow",
  "fgos-write-scope",
  "fgos-yaml-doc",
  "libc",
@@ -697,6 +699,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -805,6 +808,7 @@ dependencies = [
 name = "fgos-holder-lock"
 version = "0.2.0"
 dependencies = [
+ "fgos-durable-file",
  "fgos-host-runtime",
  "fgos-process",
  "libc",
@@ -854,6 +858,18 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "fgos-land"
+version = "0.2.0"
+dependencies = [
+ "fgos-git",
+ "fgos-holder-lock",
+ "fgos-write-scope",
+ "serde_json",
+ "sha2",
+ "thiserror",
 ]
 
 [[package]]
@@ -946,6 +962,8 @@ dependencies = [
  "fgos-host-runtime",
  "serde",
  "serde_json",
+ "unicode-general-category",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -1034,10 +1052,12 @@ version = "0.2.0"
 dependencies = [
  "fgos-agent-protocol",
  "fgos-agent-start-context",
+ "fgos-durable-file",
  "fgos-host-runtime",
  "fgos-terminal-control",
  "fgos-yaml-doc",
  "libc",
+ "regex",
  "serde",
  "serde_json",
  "thiserror",
@@ -1098,6 +1118,24 @@ dependencies = [
  "fgos-observe",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "fgos-workflow"
+version = "0.2.0"
+dependencies = [
+ "fgos-config",
+ "fgos-convention",
+ "fgos-durable-file",
+ "fgos-execution",
+ "fgos-holder-lock",
+ "fgos-host-runtime",
+ "fgos-process",
+ "fgos-write-scope",
+ "fgos-yaml-doc",
+ "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]
@@ -1309,6 +1347,8 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]

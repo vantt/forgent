@@ -1,0 +1,1287 @@
+{
+  "contract": "decision-question-vectors.v1",
+  "note": "Answers of the decision-question template check and of `fgos hook decision-question`, recorded from the Node check (src/state/decision-question.mjs) and hook (src/runner/hook.mjs) before the hook moved to packages/questions/rust/src/free_text.rs. `check`: `missing` is the keys of the parts the text lacks, for the parts a question at `stage` requires (null: every part). `template` is the text a refusal teaches, for every part and for a discovery-shaped stage. `hook`: `stdin` is the payload; where `transcript` is given it is written to a file and `{transcript}` in `transcript_path` names that file; `answer` is the exit code and the exact streams.",
+  "parts": [
+    {
+      "key": "happening",
+      "title": "Chuyện gì đang xảy ra",
+      "hint": "1-2 câu, ngôn ngữ thường",
+      "labels": [
+        "chuyện gì đang xảy ra",
+        "chuyện gì",
+        "what is happening"
+      ]
+    },
+    {
+      "key": "cause",
+      "title": "Nguyên nhân",
+      "hint": "đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra",
+      "labels": [
+        "nguyên nhân",
+        "cause"
+      ]
+    },
+    {
+      "key": "options",
+      "title": "Các lựa chọn",
+      "hint": "2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)",
+      "labels": [
+        "các lựa chọn",
+        "lựa chọn",
+        "options"
+      ]
+    },
+    {
+      "key": "recommendation",
+      "title": "Khuyến nghị",
+      "hint": "chọn cái nào, vì sao",
+      "labels": [
+        "khuyến nghị",
+        "recommendation"
+      ]
+    },
+    {
+      "key": "scope",
+      "title": "Phạm vi của câu trả lời",
+      "hint": "đồng ý thì được làm gì, và không được làm gì",
+      "labels": [
+        "phạm vi của câu trả lời",
+        "phạm vi",
+        "scope of the answer",
+        "scope"
+      ]
+    }
+  ],
+  "template": {
+    "all": "## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\n## Khuyến nghị — chọn cái nào, vì sao\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì",
+    "discovery": "## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì"
+  },
+  "check": [
+    {
+      "name": "empty",
+      "text": "",
+      "stage": null,
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "empty",
+      "text": "",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "the five parts as numbered bold labels",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": null,
+      "missing": []
+    },
+    {
+      "name": "the five parts as numbered bold labels",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "discovery",
+      "missing": []
+    },
+    {
+      "name": "the five parts as numbered bold labels",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "exploring",
+      "missing": []
+    },
+    {
+      "name": "the five parts as numbered bold labels",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "executing",
+      "missing": []
+    },
+    {
+      "name": "the five parts as English headings",
+      "text": "## What is happening\nThe release gate is red on two tests since this morning.\n## Cause\nA fixture moved and the tests still read the old path.\n## Options\n(a) move the fixture back; (b) update both tests, ten lines.\n## Recommendation\n(b), the new location is the one the spec names.\n## Scope of the answer\nYes lets me edit the two tests only, nothing else.",
+      "stage": null,
+      "missing": []
+    },
+    {
+      "name": "the five parts as English headings",
+      "text": "## What is happening\nThe release gate is red on two tests since this morning.\n## Cause\nA fixture moved and the tests still read the old path.\n## Options\n(a) move the fixture back; (b) update both tests, ten lines.\n## Recommendation\n(b), the new location is the one the spec names.\n## Scope of the answer\nYes lets me edit the two tests only, nothing else.",
+      "stage": "discovery",
+      "missing": []
+    },
+    {
+      "name": "the five parts as English headings",
+      "text": "## What is happening\nThe release gate is red on two tests since this morning.\n## Cause\nA fixture moved and the tests still read the old path.\n## Options\n(a) move the fixture back; (b) update both tests, ten lines.\n## Recommendation\n(b), the new location is the one the spec names.\n## Scope of the answer\nYes lets me edit the two tests only, nothing else.",
+      "stage": "exploring",
+      "missing": []
+    },
+    {
+      "name": "the five parts as English headings",
+      "text": "## What is happening\nThe release gate is red on two tests since this morning.\n## Cause\nA fixture moved and the tests still read the old path.\n## Options\n(a) move the fixture back; (b) update both tests, ten lines.\n## Recommendation\n(b), the new location is the one the spec names.\n## Scope of the answer\nYes lets me edit the two tests only, nothing else.",
+      "stage": "executing",
+      "missing": []
+    },
+    {
+      "name": "CRLF line ends",
+      "text": "## What is happening\r\nThe release gate is red on two tests since this morning.\r\n## Cause\r\nA fixture moved and the tests still read the old path.\r\n## Options\r\n(a) move the fixture back; (b) update both tests, ten lines.\r\n## Recommendation\r\n(b), the new location is the one the spec names.\r\n## Scope of the answer\r\nYes lets me edit the two tests only, nothing else.",
+      "stage": null,
+      "missing": []
+    },
+    {
+      "name": "CRLF line ends",
+      "text": "## What is happening\r\nThe release gate is red on two tests since this morning.\r\n## Cause\r\nA fixture moved and the tests still read the old path.\r\n## Options\r\n(a) move the fixture back; (b) update both tests, ten lines.\r\n## Recommendation\r\n(b), the new location is the one the spec names.\r\n## Scope of the answer\r\nYes lets me edit the two tests only, nothing else.",
+      "stage": "discovery",
+      "missing": []
+    },
+    {
+      "name": "CRLF line ends",
+      "text": "## What is happening\r\nThe release gate is red on two tests since this morning.\r\n## Cause\r\nA fixture moved and the tests still read the old path.\r\n## Options\r\n(a) move the fixture back; (b) update both tests, ten lines.\r\n## Recommendation\r\n(b), the new location is the one the spec names.\r\n## Scope of the answer\r\nYes lets me edit the two tests only, nothing else.",
+      "stage": "exploring",
+      "missing": []
+    },
+    {
+      "name": "CRLF line ends",
+      "text": "## What is happening\r\nThe release gate is red on two tests since this morning.\r\n## Cause\r\nA fixture moved and the tests still read the old path.\r\n## Options\r\n(a) move the fixture back; (b) update both tests, ten lines.\r\n## Recommendation\r\n(b), the new location is the one the spec names.\r\n## Scope of the answer\r\nYes lets me edit the two tests only, nothing else.",
+      "stage": "executing",
+      "missing": []
+    },
+    {
+      "name": "a sentence that starts with a label word does not open a part",
+      "text": "Lựa chọn (a) rẻ hơn nhiều so với lựa chọn còn lại, và nhanh hơn.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "a sentence that starts with a label word does not open a part",
+      "text": "Lựa chọn (a) rẻ hơn nhiều so với lựa chọn còn lại, và nhanh hơn.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a sentence that starts with a label word does not open a part",
+      "text": "Lựa chọn (a) rẻ hơn nhiều so với lựa chọn còn lại, và nhanh hơn.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a sentence that starts with a label word does not open a part",
+      "text": "Lựa chọn (a) rẻ hơn nhiều so với lựa chọn còn lại, và nhanh hơn.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label glued to a letter is not a label (letter boundary)",
+      "text": "Nguyên nhânxyz: something long enough to count as content here.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label glued to a letter is not a label (letter boundary)",
+      "text": "Nguyên nhânxyz: something long enough to count as content here.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label glued to a letter is not a label (letter boundary)",
+      "text": "Nguyên nhânxyz: something long enough to count as content here.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label glued to a letter is not a label (letter boundary)",
+      "text": "Nguyên nhânxyz: something long enough to count as content here.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "a Vietnamese label written in NFD still matches",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": null,
+      "missing": []
+    },
+    {
+      "name": "a Vietnamese label written in NFD still matches",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "discovery",
+      "missing": []
+    },
+    {
+      "name": "a Vietnamese label written in NFD still matches",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "exploring",
+      "missing": []
+    },
+    {
+      "name": "a Vietnamese label written in NFD still matches",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "executing",
+      "missing": []
+    },
+    {
+      "name": "a part under twenty characters counts as missing",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** short.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": null,
+      "missing": [
+        "cause"
+      ]
+    },
+    {
+      "name": "a part under twenty characters counts as missing",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** short.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "discovery",
+      "missing": [
+        "cause"
+      ]
+    },
+    {
+      "name": "a part under twenty characters counts as missing",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** short.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "exploring",
+      "missing": [
+        "cause"
+      ]
+    },
+    {
+      "name": "a part under twenty characters counts as missing",
+      "text": "1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n2. **Nguyên nhân:** short.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "executing",
+      "missing": [
+        "cause"
+      ]
+    },
+    {
+      "name": "echoing the hint is not content",
+      "text": "## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": null,
+      "missing": [
+        "cause"
+      ]
+    },
+    {
+      "name": "echoing the hint is not content",
+      "text": "## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "discovery",
+      "missing": [
+        "cause"
+      ]
+    },
+    {
+      "name": "echoing the hint is not content",
+      "text": "## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "exploring",
+      "missing": [
+        "cause"
+      ]
+    },
+    {
+      "name": "echoing the hint is not content",
+      "text": "## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.",
+      "stage": "executing",
+      "missing": [
+        "cause"
+      ]
+    },
+    {
+      "name": "a heading with a label and trailing words",
+      "text": "# Chuyện gì đang xảy ra hôm nay\nthe gate is red on every branch since the morning run.",
+      "stage": null,
+      "missing": [
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "a heading with a label and trailing words",
+      "text": "# Chuyện gì đang xảy ra hôm nay\nthe gate is red on every branch since the morning run.",
+      "stage": "discovery",
+      "missing": [
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a heading with a label and trailing words",
+      "text": "# Chuyện gì đang xảy ra hôm nay\nthe gate is red on every branch since the morning run.",
+      "stage": "exploring",
+      "missing": [
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a heading with a label and trailing words",
+      "text": "# Chuyện gì đang xảy ra hôm nay\nthe gate is red on every branch since the morning run.",
+      "stage": "executing",
+      "missing": [
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "dash separators",
+      "text": "Cause - the fixture moved and the tests read the old path still.\nScope – yes lets me touch only the two named test files.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "options",
+        "recommendation"
+      ]
+    },
+    {
+      "name": "dash separators",
+      "text": "Cause - the fixture moved and the tests read the old path still.\nScope – yes lets me touch only the two named test files.",
+      "stage": "discovery",
+      "missing": [
+        "happening"
+      ]
+    },
+    {
+      "name": "dash separators",
+      "text": "Cause - the fixture moved and the tests read the old path still.\nScope – yes lets me touch only the two named test files.",
+      "stage": "exploring",
+      "missing": [
+        "happening"
+      ]
+    },
+    {
+      "name": "dash separators",
+      "text": "Cause - the fixture moved and the tests read the old path still.\nScope – yes lets me touch only the two named test files.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "options",
+        "recommendation"
+      ]
+    },
+    {
+      "name": "em dash separator and blockquote marker",
+      "text": "> Cause — the fixture moved and the tests read the old path still.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "em dash separator and blockquote marker",
+      "text": "> Cause — the fixture moved and the tests read the old path still.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "scope"
+      ]
+    },
+    {
+      "name": "em dash separator and blockquote marker",
+      "text": "> Cause — the fixture moved and the tests read the old path still.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "scope"
+      ]
+    },
+    {
+      "name": "em dash separator and blockquote marker",
+      "text": "> Cause — the fixture moved and the tests read the old path still.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "plus and star list markers",
+      "text": "+ *Options*: (a) revert, (b) patch both tests in ten lines.\n* Recommendation: (b) because it is what the spec names.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "plus and star list markers",
+      "text": "+ *Options*: (a) revert, (b) patch both tests in ten lines.\n* Recommendation: (b) because it is what the spec names.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "plus and star list markers",
+      "text": "+ *Options*: (a) revert, (b) patch both tests in ten lines.\n* Recommendation: (b) because it is what the spec names.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "plus and star list markers",
+      "text": "+ *Options*: (a) revert, (b) patch both tests in ten lines.\n* Recommendation: (b) because it is what the spec names.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "numbered with paren",
+      "text": "1) What is happening: the gate is red on the release branch today.",
+      "stage": null,
+      "missing": [
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "numbered with paren",
+      "text": "1) What is happening: the gate is red on the release branch today.",
+      "stage": "discovery",
+      "missing": [
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "numbered with paren",
+      "text": "1) What is happening: the gate is red on the release branch today.",
+      "stage": "exploring",
+      "missing": [
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "numbered with paren",
+      "text": "1) What is happening: the gate is red on the release branch today.",
+      "stage": "executing",
+      "missing": [
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label line with content on following lines",
+      "text": "## Options\n\n(a) revert the move\n(b) patch both tests in ten lines",
+      "stage": null,
+      "missing": [
+        "happening",
+        "cause",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label line with content on following lines",
+      "text": "## Options\n\n(a) revert the move\n(b) patch both tests in ten lines",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label line with content on following lines",
+      "text": "## Options\n\n(a) revert the move\n(b) patch both tests in ten lines",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label line with content on following lines",
+      "text": "## Options\n\n(a) revert the move\n(b) patch both tests in ten lines",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "cause",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "a repeated label appends",
+      "text": "Cause: first ten chars\nCause: and another ten chars here",
+      "stage": null,
+      "missing": [
+        "happening",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "a repeated label appends",
+      "text": "Cause: first ten chars\nCause: and another ten chars here",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "scope"
+      ]
+    },
+    {
+      "name": "a repeated label appends",
+      "text": "Cause: first ten chars\nCause: and another ten chars here",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "scope"
+      ]
+    },
+    {
+      "name": "a repeated label appends",
+      "text": "Cause: first ten chars\nCause: and another ten chars here",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "uppercase labels",
+      "text": "CAUSE: THE FIXTURE MOVED AND THE TESTS READ THE OLD PATH.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "uppercase labels",
+      "text": "CAUSE: THE FIXTURE MOVED AND THE TESTS READ THE OLD PATH.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "scope"
+      ]
+    },
+    {
+      "name": "uppercase labels",
+      "text": "CAUSE: THE FIXTURE MOVED AND THE TESTS READ THE OLD PATH.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "scope"
+      ]
+    },
+    {
+      "name": "uppercase labels",
+      "text": "CAUSE: THE FIXTURE MOVED AND THE TESTS READ THE OLD PATH.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label followed by an underscore marker",
+      "text": "__Khuyến nghị__: (b), because dispatch is outside this plan.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label followed by an underscore marker",
+      "text": "__Khuyến nghị__: (b), because dispatch is outside this plan.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label followed by an underscore marker",
+      "text": "__Khuyến nghị__: (b), because dispatch is outside this plan.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label followed by an underscore marker",
+      "text": "__Khuyến nghị__: (b), because dispatch is outside this plan.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "scope"
+      ]
+    },
+    {
+      "name": "short label prefix of a longer one (\"phạm vi\" vs \"phạm vi của câu trả lời\")",
+      "text": "Phạm vi: chỉ được sửa hai file test, không gì khác cả.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation"
+      ]
+    },
+    {
+      "name": "short label prefix of a longer one (\"phạm vi\" vs \"phạm vi của câu trả lời\")",
+      "text": "Phạm vi: chỉ được sửa hai file test, không gì khác cả.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "cause"
+      ]
+    },
+    {
+      "name": "short label prefix of a longer one (\"phạm vi\" vs \"phạm vi của câu trả lời\")",
+      "text": "Phạm vi: chỉ được sửa hai file test, không gì khác cả.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "cause"
+      ]
+    },
+    {
+      "name": "short label prefix of a longer one (\"phạm vi\" vs \"phạm vi của câu trả lời\")",
+      "text": "Phạm vi: chỉ được sửa hai file test, không gì khác cả.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation"
+      ]
+    },
+    {
+      "name": "content before any label is ignored",
+      "text": "Some preamble that is long enough to count.\nScope: yes lets me change the two tests only.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation"
+      ]
+    },
+    {
+      "name": "content before any label is ignored",
+      "text": "Some preamble that is long enough to count.\nScope: yes lets me change the two tests only.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "cause"
+      ]
+    },
+    {
+      "name": "content before any label is ignored",
+      "text": "Some preamble that is long enough to count.\nScope: yes lets me change the two tests only.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "cause"
+      ]
+    },
+    {
+      "name": "content before any label is ignored",
+      "text": "Some preamble that is long enough to count.\nScope: yes lets me change the two tests only.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation"
+      ]
+    },
+    {
+      "name": "a label inside a line does not count",
+      "text": "We think the cause: the fixture moved last week for sure.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label inside a line does not count",
+      "text": "We think the cause: the fixture moved last week for sure.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label inside a line does not count",
+      "text": "We think the cause: the fixture moved last week for sure.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "a label inside a line does not count",
+      "text": "We think the cause: the fixture moved last week for sure.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "tab and nbsp whitespace",
+      "text": "\tCause: the fixture moved and the tests read the old path.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "tab and nbsp whitespace",
+      "text": "\tCause: the fixture moved and the tests read the old path.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "scope"
+      ]
+    },
+    {
+      "name": "tab and nbsp whitespace",
+      "text": "\tCause: the fixture moved and the tests read the old path.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "scope"
+      ]
+    },
+    {
+      "name": "tab and nbsp whitespace",
+      "text": "\tCause: the fixture moved and the tests read the old path.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "astral letter after the label",
+      "text": "Cause𝐀: something long enough to count as content.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "astral letter after the label",
+      "text": "Cause𝐀: something long enough to count as content.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "astral letter after the label",
+      "text": "Cause𝐀: something long enough to count as content.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "astral letter after the label",
+      "text": "Cause𝐀: something long enough to count as content.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "digit after the label",
+      "text": "Cause2: something long enough to count as content here.",
+      "stage": null,
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    },
+    {
+      "name": "digit after the label",
+      "text": "Cause2: something long enough to count as content here.",
+      "stage": "discovery",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "digit after the label",
+      "text": "Cause2: something long enough to count as content here.",
+      "stage": "exploring",
+      "missing": [
+        "happening",
+        "cause",
+        "scope"
+      ]
+    },
+    {
+      "name": "digit after the label",
+      "text": "Cause2: something long enough to count as content here.",
+      "stage": "executing",
+      "missing": [
+        "happening",
+        "cause",
+        "options",
+        "recommendation",
+        "scope"
+      ]
+    }
+  ],
+  "hook": [
+    {
+      "name": "standard: a bare question is blocked and the template printed",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Câu 1: xử lý work.tier thế nào?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]}}",
+      "answer": {
+        "exitCode": 2,
+        "stdout": "",
+        "stderr": "BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\n## Khuyến nghị — chọn cái nào, vì sao\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\n"
+      }
+    },
+    {
+      "name": "agy: a bare question is denied in JSON",
+      "flags": [
+        "--format=agy"
+      ],
+      "stdin": "{\"toolCall\":{\"name\":\"AskUserQuestion\",\"args\":{\"questions\":[{\"question\":\"Câu 1: xử lý work.tier thế nào?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]}},\"workspacePaths\":[\"/workspace\"]}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "{\"decision\":\"deny\",\"reason\":\"BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\\n## Khuyến nghị — chọn cái nào, vì sao\\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\"}\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "agy payload shape without the flag answers in JSON",
+      "flags": [],
+      "stdin": "{\"toolCall\":{\"name\":\"AskUserQuestion\",\"args\":{\"questions\":[{\"question\":\"Which option?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]}},\"workspacePaths\":[\"/workspace\"]}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "{\"decision\":\"deny\",\"reason\":\"BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\\n## Khuyến nghị — chọn cái nào, vì sao\\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\"}\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "standard: a question carrying the five parts passes",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]}}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "agy: a question carrying the five parts passes",
+      "flags": [
+        "--format=agy"
+      ],
+      "stdin": "{\"toolCall\":{\"name\":\"AskUserQuestion\",\"args\":{\"questions\":[{\"question\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]}},\"workspacePaths\":[\"/workspace\"]}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "{\"decision\":\"allow\"}\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "standard: other tools pass",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"}}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "agy: other tools pass",
+      "flags": [
+        "--format=agy"
+      ],
+      "stdin": "{\"toolCall\":{\"name\":\"run_command\",\"args\":{\"CommandLine\":\"ls\"}},\"workspacePaths\":[\"/workspace\"]}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "{\"decision\":\"allow\"}\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "the ask and ask_question tool names are judged too",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"ask\",\"tool_input\":{\"questions\":[{\"question\":\"Which?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]}}",
+      "answer": {
+        "exitCode": 2,
+        "stdout": "",
+        "stderr": "BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\n## Khuyến nghị — chọn cái nào, vì sao\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\n"
+      }
+    },
+    {
+      "name": "ask_question",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"ask_question\",\"tool_input\":{\"questions\":[{\"question\":\"Which?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]}}",
+      "answer": {
+        "exitCode": 2,
+        "stdout": "",
+        "stderr": "BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\n## Khuyến nghị — chọn cái nào, vì sao\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\n"
+      }
+    },
+    {
+      "name": "options carry parts: option descriptions count as content",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\",\"options\":[{\"label\":\"a\",\"description\":\"patch dispatch in about 200 lines\"}]}]}}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "questions that is not an array is an empty ask, blocked",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":\"x\"}}",
+      "answer": {
+        "exitCode": 2,
+        "stdout": "",
+        "stderr": "BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Các lựa chọn, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\n## Khuyến nghị — chọn cái nào, vì sao\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\n"
+      }
+    },
+    {
+      "name": "no tool_input",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\"}",
+      "answer": {
+        "exitCode": 2,
+        "stdout": "",
+        "stderr": "BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Các lựa chọn, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\n## Khuyến nghị — chọn cái nào, vì sao\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\n"
+      }
+    },
+    {
+      "name": "two questions, parts split across them",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\"},{\"question\":\"4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\"}]}}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "option without label or description",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Which?\",\"options\":[{}]}]}}",
+      "answer": {
+        "exitCode": 2,
+        "stdout": "",
+        "stderr": "BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Các lựa chọn, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\n## Khuyến nghị — chọn cái nào, vì sao\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\n"
+      }
+    },
+    {
+      "name": "standard: the turn already wrote the analysis",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Which option?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]},\"transcript_path\":\"{transcript}\"}",
+      "transcript": "{\"type\":\"user\",\"message\":{\"content\":\"what now?\"}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\"}]}}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "standard: meta entries and task notifications do not cut the turn",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Which option?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]},\"transcript_path\":\"{transcript}\"}",
+      "transcript": "{\"type\":\"user\",\"message\":{\"content\":\"what now?\"}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\"}]}}\n{\"type\":\"user\",\"message\":{\"content\":\"<task-notification>agent finished</task-notification>\"}}\n{\"type\":\"user\",\"isMeta\":true,\"message\":{\"content\":\"skill body\"}}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "standard: tool results do not cut the turn",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Which option?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]},\"transcript_path\":\"{transcript}\"}",
+      "transcript": "{\"type\":\"user\",\"message\":{\"content\":\"what now?\"}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\"}]}}\n{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"ok\"}]}}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "standard: an empty user content array does not cut the turn",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Which option?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]},\"transcript_path\":\"{transcript}\"}",
+      "transcript": "{\"type\":\"user\",\"message\":{\"content\":\"what now?\"}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\"}]}}\n{\"type\":\"user\",\"message\":{\"content\":[]}}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "standard: analysis before the owner's last message does not count",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Câu 1?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]},\"transcript_path\":\"{transcript}\"}",
+      "transcript": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\"}]}}\n{\"type\":\"user\",\"message\":{\"content\":\"next topic\"}}",
+      "answer": {
+        "exitCode": 2,
+        "stdout": "",
+        "stderr": "BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\n## Khuyến nghị — chọn cái nào, vì sao\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\n"
+      }
+    },
+    {
+      "name": "standard: a mixed user content array cuts the turn",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Which?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]},\"transcript_path\":\"{transcript}\"}",
+      "transcript": "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\"}]}}\n{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\"},{\"type\":\"text\",\"text\":\"hi\"}]}}",
+      "answer": {
+        "exitCode": 2,
+        "stdout": "",
+        "stderr": "BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\n## Khuyến nghị — chọn cái nào, vì sao\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\n"
+      }
+    },
+    {
+      "name": "standard: text blocks of several assistant entries join in order",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Which?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]},\"transcript_path\":\"{transcript}\"}",
+      "transcript": "{\"type\":\"user\",\"message\":{\"content\":\"what now?\"}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\"}]}}\ngarbage line\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\"}]}}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "standard: a JSON null line makes the turn unreadable, the question is still checked",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Which?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]},\"transcript_path\":\"{transcript}\"}",
+      "transcript": "{\"type\":\"user\",\"message\":{\"content\":\"what now?\"}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\"}]}}\nnull",
+      "answer": {
+        "exitCode": 2,
+        "stdout": "",
+        "stderr": "BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\n## Khuyến nghị — chọn cái nào, vì sao\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\n"
+      }
+    },
+    {
+      "name": "standard: an unreadable transcript still checks the question",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"Which option?\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]},\"transcript_path\":\"/nonexistent/t.jsonl\"}",
+      "answer": {
+        "exitCode": 2,
+        "stdout": "",
+        "stderr": "BLOCKED: write the analysis before asking. Missing parts of the decision-question template: Chuyện gì đang xảy ra, Nguyên nhân, Khuyến nghị, Phạm vi của câu trả lời. Write each as a labeled part in your message (or in the question), then ask again:\n## Chuyện gì đang xảy ra — 1-2 câu, ngôn ngữ thường\n## Nguyên nhân — đã kiểm bằng gì; chưa biết nguyên nhân thì chỉ xin phép điều tra\n## Các lựa chọn — 2-4 lựa chọn, mỗi cái: làm gì, lợi, hại, giá (dòng code, thời gian, tầng bị đụng)\n## Khuyến nghị — chọn cái nào, vì sao\n## Phạm vi của câu trả lời — đồng ý thì được làm gì, và không được làm gì\n"
+      }
+    },
+    {
+      "name": "standard: an unreadable transcript, the question carries the parts",
+      "flags": [],
+      "stdin": "{\"tool_name\":\"AskUserQuestion\",\"tool_input\":{\"questions\":[{\"question\":\"1. **Chuyện gì đang xảy ra:** the live gate is blocked by a provider trust dialog.\\n2. **Nguyên nhân:** the diagnosis shows TERM=dumb makes Codex ask again.\\n3. **Các lựa chọn:** (a) patch dispatch, ~200 lines; (b) file a separate item.\\n4. **Khuyến nghị:** (b), because dispatch is outside this plan.\\n5. **Phạm vi của câu trả lời:** yes only files the item; no src edits.\",\"options\":[{\"label\":\"a\",\"description\":\"patch\"},{\"label\":\"b\",\"description\":\"item\"}]}]},\"transcript_path\":\"/nonexistent/t.jsonl\"}",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "an empty payload allows",
+      "flags": [],
+      "stdin": "",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "an empty payload allows in the agy protocol when the flag asks",
+      "flags": [
+        "--format=agy"
+      ],
+      "stdin": "   ",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "{\"decision\":\"allow\"}\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "a payload that is not JSON allows",
+      "flags": [],
+      "stdin": "not json",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "a payload that is not JSON allows in the agy protocol",
+      "flags": [
+        "--format=agy"
+      ],
+      "stdin": "not json",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "{\"decision\":\"allow\"}\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "a JSON array allows",
+      "flags": [],
+      "stdin": "[1]",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "JSON null allows",
+      "flags": [
+        "--format=agy"
+      ],
+      "stdin": "null",
+      "answer": {
+        "exitCode": 0,
+        "stdout": "{\"decision\":\"allow\"}\n",
+        "stderr": ""
+      }
+    }
+  ]
+}

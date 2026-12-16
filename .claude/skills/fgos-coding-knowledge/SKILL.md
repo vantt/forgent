@@ -4,8 +4,8 @@ user-invocable: false
 description: >-
   Turn a retrospective item into claims: add each claim as evidence to the
   knowledge unit that already carries it, or hand it to an admission request.
-  Use once a claimed item's status reads `retrospective` — driven by the
-  retrospective loop (/fgOS:retro-next).
+  Use at a delivered item's Retrospective stage — the `retrospective` step of
+  its Workflow (`coding/feature`, `coding/bugfix`) dispatches it.
 ---
 
 This is a generated thin wrapper (tsk-1qi) -- do not edit directly, edit the source instead.

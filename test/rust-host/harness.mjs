@@ -736,7 +736,7 @@ export async function runDifferentialCase(entryA, entryB, testCase, options = {}
 }
 
 /**
- * Runs multi-step isolated write (e.g. init then add in clean temp repos).
+ * Runs multi-step isolated write (init then rebuild in clean temp repos).
  */
 // A step in a fresh machine home runs the git floor probe from scratch (dozens of sandboxed git runs), and the
 // suite runs many cases at once, so a loaded runner needs far more than a lone case's bound.
@@ -798,29 +798,21 @@ async function runMultiStepIsolatedWrite(entryA, entryB, testCase, callerOptions
 
     const initComparison = compareResults(initCaseA, initResA, initResB);
 
-    // Step 2: add
-    const addCaseA = {
-      id: `${testCase.id}-step2-add`,
-      args: [
-        "add",
-        "--id", "tsk-harness-01",
-        "--title", "Harness test task",
-        "--kind", "task",
-        "--risk", "standard",
-        "--verify", "echo ok",
-        "--description", "harness task description",
-      ],
+    // Step 2: rebuild
+    const rebuildCaseA = {
+      id: `${testCase.id}-step2-rebuild`,
+      args: ["rebuild"],
       modes: ["semantic-json"],
       timeoutMs: ISOLATED_STEP_TIMEOUT_MS,
       cwd: scratchA,
       ignoreChildren: true,
     };
-    const addCaseB = { ...addCaseA, cwd: scratchB };
-    const [addResA, addResB] = await Promise.all([
-      runCaseOnEntry(entryA, addCaseA, options),
-      runCaseOnEntry(entryB, addCaseB, options),
+    const rebuildCaseB = { ...rebuildCaseA, cwd: scratchB };
+    const [rebuildResA, rebuildResB] = await Promise.all([
+      runCaseOnEntry(entryA, rebuildCaseA, options),
+      runCaseOnEntry(entryB, rebuildCaseB, options),
     ]);
-    const addComparison = compareResults(addCaseA, addResA, addResB);
+    const rebuildComparison = compareResults(rebuildCaseA, rebuildResA, rebuildResB);
 
     const afterSnapA = snapshotDirectory(scratchA);
     const afterSnapB = snapshotDirectory(scratchB);
@@ -840,7 +832,7 @@ async function runMultiStepIsolatedWrite(entryA, entryB, testCase, callerOptions
       // Path-only comparison here (never content hash, unlike compareResults's
       // general fs-delta mode): .fgos/cache/state.json's own JSON body embeds
       // this same volatile event-log filename plus a real timestamp/hash pair
-      // in a nested field (confirmed empirically -- two independent `init`+`add`
+      // in a nested field (confirmed empirically -- two independent `init`+`rebuild`
       // runs produce byte-different state.json, though identical `revision`),
       // so hashing it would immediately reintroduce the exact flaky-content
       // failure this function was written to eliminate. Left as a known,
@@ -854,9 +846,9 @@ async function runMultiStepIsolatedWrite(entryA, entryB, testCase, callerOptions
     const normCreatedA = normalizeCreatedFiles(deltaA.created);
     const normCreatedB = normalizeCreatedFiles(deltaB.created);
 
-    const differences = [...initComparison.differences, ...addComparison.differences];
+    const differences = [...initComparison.differences, ...rebuildComparison.differences];
     // A failed step is only diagnosable from what it exited with and said.
-    for (const [step, a, b] of [["init", initResA, initResB], ["add", addResA, addResB]]) {
+    for (const [step, a, b] of [["init", initResA, initResB], ["rebuild", rebuildResA, rebuildResB]]) {
       if (differences.length > 0) differences.push(`${step}: A exit ${a.exitCode} signal ${a.signal} after ${a.wallClock?.durationMs} ms stderr ${JSON.stringify(a.stderrText.slice(0, 600))}; B exit ${b.exitCode} signal ${b.signal} after ${b.wallClock?.durationMs} ms stderr ${JSON.stringify(b.stderrText.slice(0, 600))}`);
     }
     if (JSON.stringify(normCreatedA) !== JSON.stringify(normCreatedB)) {
@@ -868,8 +860,8 @@ async function runMultiStepIsolatedWrite(entryA, entryB, testCase, callerOptions
       modes: testCase.modes ?? ["semantic-json", "fs-delta"],
       passed: differences.length === 0,
       differences,
-      resultA: addResA,
-      resultB: addResB,
+      resultA: rebuildResA,
+      resultB: rebuildResB,
     };
   } finally {
     fs.rmSync(scratchA, { recursive: true, force: true });
@@ -935,7 +927,8 @@ export function generateCoverageFloorCases() {
   // - stdout zero
   cases.push({
     id: "coverage-exit-category-stdout-zero",
-    args: ["workflow", "list"],
+    args: ["merge", "list"],
+    cwd: readRepo,
     modes: ["semantic-json"],
     expectedExitCode: 0,
     ignoreChildren: true,
@@ -951,19 +944,21 @@ export function generateCoverageFloorCases() {
     ignoreChildren: true,
   });
 
-  // 3. A read that needs no store (`version` is a native route the Node entry no longer serves)
+  // 3. A plain read both entries serve (`version` is native only, and `workflow` left the Node entry in
+  // HARDEN 3e, so the prepared read repository is the one read both still answer)
   cases.push({
     id: "coverage-read-version",
-    args: ["workflow", "list"],
+    args: ["merge", "list"],
+    cwd: readRepo,
     modes: ["semantic-json"],
     expectedExitCode: 0,
     ignoreChildren: true,
   });
 
-  // 4. Reads of ready
+  // 4. Reads of the merge list
   cases.push({
     id: "coverage-read-ready",
-    args: ["ready"],
+    args: ["merge", "list"],
     cwd: readRepo,
     modes: ["semantic-json"],
     expectedExitCode: 0,
@@ -973,7 +968,7 @@ export function generateCoverageFloorCases() {
   // 5. One validation failure
   cases.push({
     id: "coverage-validation-failure",
-    args: ["show", "non-existent-work-item-id-xyz"],
+    args: ["approve"],
     cwd: os.tmpdir(),
     modes: ["exact-bytes"],
     expectedExitCode: 4,
@@ -992,7 +987,7 @@ export function generateCoverageFloorCases() {
 
   // 7. Isolated write (init then add in temp repo)
   cases.push({
-    id: "coverage-isolated-write-init-then-add",
+    id: "coverage-isolated-write-init-then-rebuild",
     isMultiStepWrite: true,
     modes: ["semantic-json", "fs-delta"],
     ignoreChildren: true,
@@ -1001,7 +996,7 @@ export function generateCoverageFloorCases() {
   // 8. --dir flag override
   cases.push({
     id: "coverage-dir-flag-override",
-    args: ["ready", "--dir", readRepo],
+    args: ["merge", "list", "--dir", readRepo],
     modes: ["semantic-json"],
     expectedExitCode: 0,
     ignoreChildren: true,
@@ -1010,7 +1005,7 @@ export function generateCoverageFloorCases() {
   // 9. Caller cwd distinct from product root
   cases.push({
     id: "coverage-distinct-caller-cwd",
-    args: ["workflow", "list"],
+    args: ["merge", "list", "--dir", readRepo],
     cwd: os.tmpdir(),
     modes: ["semantic-json"],
     expectedExitCode: 0,
@@ -1020,7 +1015,8 @@ export function generateCoverageFloorCases() {
   // 10. Stdin-consuming case
   cases.push({
     id: "coverage-stdin-consuming-case",
-    args: ["workflow", "list"],
+    args: ["merge", "list"],
+    cwd: readRepo,
     stdin: "synthetic stdin payload\n",
     modes: ["semantic-json"],
     expectedExitCode: 0,
@@ -1030,10 +1026,13 @@ export function generateCoverageFloorCases() {
   // 11. Target-specific signal / process-tree case
   cases.push({
     id: "coverage-signal-process-tree-case",
-    args: ["workflow", "list"],
-    modes: ["semantic-json"],
+    // A verb that reaches no Git: a Git read runs the one-time capability probe, whose children land in
+    // whichever of the two concurrent entries reaches it first.
+    args: ["hook"],
+    cwd: os.tmpdir(),
+    modes: ["exact-bytes"],
     expectedExitCode: 0,
-    ignoreChildren: false, // Asserts child process (git rev-parse) parity!
+    ignoreChildren: false, // Asserts the two entries spawn the same child processes.
   });
 
   return cases;

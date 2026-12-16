@@ -193,7 +193,7 @@ test('development host carries and loads the addon from its per-invocation manif
     const repo = path.join(temp, 'checkout');
     fs.cpSync(path.join(root, 'src'), path.join(repo, 'src'), {recursive: true});
     // The dev-host door and the libraries it imports.
-    for (const file of ['scripts/run-rust-dev-host.mjs', 'scripts/lib/dev-host-manifest.mjs', 'scripts/lib/git-addon-stage.mjs', 'scripts/ort-static.mjs', 'scripts/lib/release-artifact.mjs', 'Cargo.lock']) {
+    for (const file of ['scripts/run-rust-dev-host.mjs', 'scripts/lib/dev-host-manifest.mjs', 'scripts/lib/git-addon-stage.mjs', 'scripts/ort-static.mjs', 'scripts/lib/release-artifact.mjs', 'scripts/lib/release-targets.mjs', 'Cargo.lock']) {
       fs.mkdirSync(path.dirname(path.join(repo, file)), {recursive: true});
       fs.copyFileSync(path.join(root, file), path.join(repo, file));
     }
@@ -209,7 +209,7 @@ const output=path.join(process.env.CARGO_TARGET_DIR,'debug');fs.mkdirSync(output
 fs.copyFileSync(process.env.DEV_ADDON_HOST,path.join(output,'fgos'));fs.chmodSync(path.join(output,'fgos'),0o755);
 fs.copyFileSync(process.env.DEV_ADDON_BYTES,path.join(output,${JSON.stringify(nativeAddonLibraryName())}));
 `, {mode: 0o755});
-    const output = execFileSync(process.execPath, [path.join(repo, 'scripts/run-rust-dev-host.mjs'), 'list'], {
+    const output = execFileSync(process.execPath, [path.join(repo, 'scripts/run-rust-dev-host.mjs'), 'hook', 'no-such-kind'], {
       cwd: temp, encoding: 'utf8', env: {...process.env, PATH: `${temp}${path.delimiter}${process.env.PATH}`, INIT_CWD: temp, XDG_CACHE_HOME: ortCache, CARGO_TARGET_DIR: path.join(temp, 'output'), DEV_ADDON_HOST: host, DEV_ADDON_BYTES: built.addon},
     });
     const result = JSON.parse(output);

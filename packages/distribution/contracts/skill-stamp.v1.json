@@ -3,7 +3,7 @@
     "id": "skill-stamp",
     "version": 1
   },
-  "description": "How fgOS recognises a skill directory it generated, and which skill names it owns. The render (src/setup/skill-wrappers.mjs, repository tooling) is the only writer; the Rust reader (packages/distribution/rust/src/skill_stamp.rs) and the render's own test (test/setup/skill-wrappers.test.mjs) read this file, so the stamp and the owned-name rule have one source of vectors. Vector trees are built under a fresh directory; expectations are relative to it, sorted.",
+  "description": "How fgOS recognises a skill directory it generated, and which skill names it owns. The render (scripts/lib/skill-wrappers.mjs, repository tooling) is the only writer; the Rust reader (packages/distribution/rust/src/skill_stamp.rs) and the render's own test (test/setup/skill-wrappers.test.mjs) read this file, so the stamp and the owned-name rule have one source of vectors. Vector trees are built under a fresh directory; expectations are relative to it, sorted.",
   "stamps": {
     "wrapper": [
       "This is a generated thin wrapper (tsk-1qi) -- do not edit directly, edit the source instead.",

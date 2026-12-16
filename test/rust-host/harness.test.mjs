@@ -314,7 +314,7 @@ test("R5: Coverage floor covers every exit category and input channel, and leave
   assert.ok(cases.some((c) => c.id === "coverage-read-ready"));
   assert.ok(cases.some((c) => c.id === "coverage-validation-failure"));
   assert.ok(cases.some((c) => c.id === "coverage-unknown-verb"));
-  assert.ok(cases.some((c) => c.id === "coverage-isolated-write-init-then-add"));
+  assert.ok(cases.some((c) => c.id === "coverage-isolated-write-init-then-rebuild"));
   assert.ok(cases.some((c) => c.id === "coverage-dir-flag-override"));
   assert.ok(cases.some((c) => c.id === "coverage-distinct-caller-cwd"));
   assert.ok(cases.some((c) => c.id === "coverage-stdin-consuming-case"));
@@ -573,8 +573,8 @@ test("a CLI test call goes to the host for a help token, a native verb or a nati
   assert.equal(cliEntryFor([legacy, "--help"]), "host");
   assert.equal(cliEntryFor(["-h", legacy, "--json"]), "host");
   assert.equal(cliEntryFor(["--help"]), "host");
-  assert.equal(cliEntryFor([native, "list"]), "host");
-  assert.equal(cliEntryFor([legacy, "list"]), "node");
+  assert.equal(cliEntryFor([native, "rebuild"]), "host");
+  assert.equal(cliEntryFor([legacy, "rebuild"]), "node");
   assert.equal(cliEntryFor([]), "node");
 
   const partlyNative = { ...routes, [legacy]: { ...routes[legacy], native_subcommands: ["fast"] } };

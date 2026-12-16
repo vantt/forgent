@@ -1,15 +1,4 @@
 {
-  "add": {
-    "selector": "add",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "agents": {
     "selector": "agents",
     "route_kind": "native",
@@ -29,17 +18,6 @@
     },
     "store": "none"
   },
-  "answer": {
-    "selector": "answer",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "approve": {
     "selector": "approve",
     "route_kind": "legacy-cli",
@@ -50,27 +28,6 @@
     ],
     "store": "require",
     "lands_work": true
-  },
-  "ask": {
-    "selector": "ask",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
-  "authoritative-match": {
-    "selector": "authoritative-match",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "none"
   },
   "authority": {
     "selector": "authority",
@@ -199,6 +156,11 @@
         "dir",
         "json",
         "help"
+      ],
+      "checkpoint": [
+        "dir",
+        "json",
+        "help"
       ]
     },
     "store": "open",
@@ -207,7 +169,8 @@
       "set",
       "link",
       "claim",
-      "import"
+      "import",
+      "checkpoint"
     ]
   },
   "can-i": {
@@ -224,38 +187,6 @@
       "help"
     ],
     "store": "none"
-  },
-  "catchup": {
-    "selector": "catchup",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require"
-  },
-  "cleanup": {
-    "selector": "cleanup",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
-  "compound": {
-    "selector": "compound",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
   },
   "config": {
     "selector": "config",
@@ -337,26 +268,6 @@
     },
     "store": "none"
   },
-  "conflicts": {
-    "selector": "conflicts",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
-  },
-  "context-render": {
-    "selector": "context-render",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "none"
-  },
   "convention": {
     "selector": "convention",
     "route_kind": "native",
@@ -402,37 +313,21 @@
     },
     "store": "none"
   },
-  "decision": {
-    "selector": "decision",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "decision-index": {
     "selector": "decision-index",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "knowledge.index",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
+    ],
+    "accepted_flags": [
+      "dir",
+      "json",
+      "help",
+      "check"
     ],
     "store": "open"
-  },
-  "discover": {
-    "selector": "discover",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
   },
   "dispatch": {
     "selector": "dispatch",
@@ -555,16 +450,13 @@
   },
   "doc": {
     "selector": "doc",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "doc.locate",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
     "subcommands": true,
-    "native_subcommands": [
-      "locate"
-    ],
     "subcommand_flags": {
       "locate": [
         "dir",
@@ -576,47 +468,79 @@
         "area",
         "question",
         "eval"
+      ],
+      "promote": [
+        "dir",
+        "json",
+        "help",
+        "role",
+        "topic-id",
+        "doc-path"
+      ],
+      "register": [
+        "dir",
+        "json",
+        "help",
+        "role",
+        "framework",
+        "mode",
+        "lifecycle",
+        "aliases",
+        "topic-id",
+        "doc-path",
+        "doc-id",
+        "source-captures"
+      ],
+      "reserve": [
+        "dir",
+        "json",
+        "help",
+        "role",
+        "framework",
+        "mode",
+        "topic-id",
+        "doc-path",
+        "doc-id"
+      ],
+      "retire": [
+        "dir",
+        "json",
+        "help",
+        "role",
+        "topic-id",
+        "doc-id"
+      ],
+      "supersede": [
+        "dir",
+        "json",
+        "help",
+        "role",
+        "topic-id",
+        "doc-id",
+        "superseded-by"
       ]
     },
     "store": "require",
     "mutates_store": [
       "reserve",
       "register",
-      "mark-rendered",
-      "move-path",
       "promote",
-      "demote",
       "supersede",
       "retire"
     ]
   },
-  "doc-registry": {
-    "selector": "doc-registry",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "none"
-  },
-  "doc-sources": {
-    "selector": "doc-sources",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
-  },
   "docs-index": {
     "selector": "docs-index",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "knowledge.index",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
+    ],
+    "accepted_flags": [
+      "dir",
+      "json",
+      "help"
     ],
     "store": "open"
   },
@@ -639,17 +563,6 @@
       "only"
     ],
     "store": "none"
-  },
-  "edit": {
-    "selector": "edit",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
   },
   "events": {
     "selector": "events",
@@ -924,38 +837,6 @@
     },
     "store": "none"
   },
-  "graph": {
-    "selector": "graph",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
-  },
-  "handoff": {
-    "selector": "handoff",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
-  "handoff-return": {
-    "selector": "handoff-return",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "hook": {
     "selector": "hook",
     "route_kind": "legacy-cli",
@@ -965,9 +846,11 @@
       "test/rust-host/command-routes.test.mjs"
     ],
     "native_subcommands": [
+      "decision-question",
       "dispatch-decide",
       "mailbox",
       "mailbox-sync",
+      "main-checkout-delete-guard",
       "questions",
       "session-rotation"
     ],
@@ -1061,12 +944,39 @@
   },
   "knowledge": {
     "selector": "knowledge",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "knowledge.write",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "status": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "attest": [
+        "dir",
+        "json",
+        "help",
+        "doc-path",
+        "capture-id",
+        "locate-file"
+      ],
+      "handoff": [
+        "dir",
+        "json",
+        "help",
+        "capture-id",
+        "request",
+        "claim",
+        "material-file",
+        "locate-file",
+        "decision"
+      ]
+    },
     "store": "require",
     "mutates_store": [
       "attest",
@@ -1085,27 +995,21 @@
       "dir",
       "json",
       "help",
+      "test",
       "branch",
       "paths",
       "message",
-      "test",
       "footprint",
       "target",
       "squash",
-      "catch-up"
+      "catch-up",
+      "acknowledge-iron-law"
+    ],
+    "retired_flags": [
+      "test"
     ],
     "store": "open",
     "mutates_store": true
-  },
-  "list": {
-    "selector": "list",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
   },
   "lock": {
     "selector": "lock",
@@ -1190,11 +1094,18 @@
   },
   "main-checkout-reset": {
     "selector": "main-checkout-reset",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "git.main-checkout-reset",
+    "owner_path": "packages/git/rust",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
+    ],
+    "accepted_flags": [
+      "dir",
+      "json",
+      "help",
+      "sha",
+      "confirm"
     ],
     "store": "none"
   },
@@ -1365,59 +1276,23 @@
     },
     "store": "none"
   },
-  "move": {
-    "selector": "move",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
-  "pick": {
-    "selector": "pick",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
-  "plan": {
-    "selector": "plan",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "plan-lint": {
     "selector": "plan-lint",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "execution.plan-lint",
+    "owner_path": "packages/execution/rust",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
+    ],
+    "accepted_flags": [
+      "dir",
+      "json",
+      "help",
+      "path",
+      "phase",
+      "cell"
     ],
     "store": "none"
-  },
-  "promote-to-component": {
-    "selector": "promote-to-component",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "lands_work": true
   },
   "questions": {
     "selector": "questions",
@@ -1482,39 +1357,8 @@
       "cancel"
     ]
   },
-  "ready": {
-    "selector": "ready",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
-  },
   "rebuild": {
     "selector": "rebuild",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
-  "recheck-blocked": {
-    "selector": "recheck-blocked",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
-  },
-  "reject": {
-    "selector": "reject",
     "route_kind": "legacy-cli",
     "legacy_payload": "legacy-node",
     "owner_path": "src/cli/command-registry.mjs",
@@ -1541,37 +1385,25 @@
     ],
     "store": "none"
   },
-  "report": {
-    "selector": "report",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "request": {
     "selector": "request",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "run-supervisor.request-result",
+    "owner_path": "packages/run-supervisor/rust",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "result": [
+        "dir",
+        "json",
+        "help",
+        "id",
+        "wait"
+      ]
+    },
     "store": "none"
-  },
-  "resolve-park-reason": {
-    "selector": "resolve-park-reason",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
   },
   "resource-check": {
     "selector": "resource-check",
@@ -1608,47 +1440,6 @@
       "branch"
     ],
     "store": "none"
-  },
-  "retrospective": {
-    "selector": "retrospective",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
-  "return": {
-    "selector": "return",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require"
-  },
-  "review": {
-    "selector": "review",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "none"
-  },
-  "rollup": {
-    "selector": "rollup",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
   },
   "run": {
     "selector": "run",
@@ -1691,30 +1482,15 @@
     ],
     "store": "none"
   },
-  "schedule": {
-    "selector": "schedule",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
-  },
   "search-space": {
     "selector": "search-space",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "search-space.lifecycle",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
-    "native_subcommands": [
-      "reset",
-      "run",
-      "status",
-      "stop"
-    ],
+    "subcommands": true,
     "subcommand_flags": {
       "reset": [
         "dir",
@@ -1749,24 +1525,60 @@
   },
   "session": {
     "selector": "session",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "supervisor.read",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
     "subcommands": true,
-    "native_subcommands": [
-      "read",
-      "type"
-    ],
     "subcommand_flags": {
+      "list": [
+        "dir",
+        "json",
+        "help"
+      ],
       "read": [
         "dir",
         "json",
         "help",
         "target",
         "lines"
+      ],
+      "rotate": [
+        "dir",
+        "json",
+        "help",
+        "persona",
+        "name",
+        "reason"
+      ],
+      "save": [
+        "dir",
+        "json",
+        "help",
+        "paths",
+        "message"
+      ],
+      "start": [
+        "dir",
+        "json",
+        "help",
+        "persona",
+        "name",
+        "for-question"
+      ],
+      "stop": [
+        "dir",
+        "json",
+        "help",
+        "persona",
+        "name",
+        "role",
+        "reason",
+        "wake-at",
+        "plan",
+        "phase"
       ],
       "type": [
         "dir",
@@ -1775,19 +1587,16 @@
         "target",
         "text",
         "no-enter"
+      ],
+      "write": [
+        "dir",
+        "json",
+        "help",
+        "path",
+        "base"
       ]
     },
     "store": "none"
-  },
-  "show": {
-    "selector": "show",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
   },
   "slots": {
     "selector": "slots",
@@ -1803,27 +1612,6 @@
       "help"
     ],
     "store": "none"
-  },
-  "stale": {
-    "selector": "stale",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
-  },
-  "submit": {
-    "selector": "submit",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
   },
   "supervisor": {
     "selector": "supervisor",
@@ -1913,47 +1701,36 @@
     "store": "require",
     "lands_work": true
   },
-  "take": {
-    "selector": "take",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "topic": {
     "selector": "topic",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "knowledge.write",
+    "owner_path": "apps/fgos",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "register": [
+        "dir",
+        "json",
+        "help",
+        "entities",
+        "topic-id",
+        "purpose-slug",
+        "purpose-title"
+      ],
+      "rename": [
+        "dir",
+        "json",
+        "help",
+        "topic-id",
+        "new-purpose-slug",
+        "new-purpose-title"
+      ]
+    },
     "store": "require",
     "mutates_store": true
-  },
-  "triage": {
-    "selector": "triage",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "read"
-  },
-  "unclaim": {
-    "selector": "unclaim",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require"
   },
   "uninstall": {
     "selector": "uninstall",
@@ -2037,12 +1814,114 @@
   },
   "workflow": {
     "selector": "workflow",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "route_kind": "native",
+    "operation_id": "workflow.read",
+    "owner_path": "packages/workflow/rust",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "answer": [
+        "dir",
+        "json",
+        "help",
+        "run-id",
+        "id",
+        "step",
+        "answer",
+        "approve",
+        "foreground",
+        "worktree"
+      ],
+      "close": [
+        "dir",
+        "json",
+        "help",
+        "run-id",
+        "id",
+        "reason"
+      ],
+      "gate": [
+        "dir",
+        "json",
+        "help",
+        "run-id",
+        "id",
+        "worktree",
+        "writes",
+        "activity",
+        "capability",
+        "timeout",
+        "reason"
+      ],
+      "propose": [
+        "dir",
+        "json",
+        "help",
+        "slices",
+        "plan",
+        "guide",
+        "request",
+        "writes",
+        "verify",
+        "worktree",
+        "branch"
+      ],
+      "prune": [
+        "dir",
+        "json",
+        "help",
+        "older-than",
+        "apply"
+      ],
+      "records": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "resume": [
+        "dir",
+        "json",
+        "help",
+        "run-id",
+        "id",
+        "seats",
+        "timeout",
+        "account",
+        "foreground",
+        "worktree"
+      ],
+      "start": [
+        "dir",
+        "json",
+        "help",
+        "workflow-id",
+        "id",
+        "units",
+        "effort",
+        "timeout",
+        "account",
+        "request",
+        "plan",
+        "phase",
+        "stance-options",
+        "context-ref",
+        "seats",
+        "case",
+        "inherit",
+        "frame",
+        "foreground",
+        "worktree"
+      ],
+      "status": [
+        "dir",
+        "json",
+        "help",
+        "run-id",
+        "id"
+      ]
+    },
     "store": "none"
   },
   "worktree": {

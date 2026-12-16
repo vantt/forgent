@@ -11,11 +11,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-import { readCaseProjection } from '../../src/workflow/case-projection.mjs';
-import { stepSubjectDigest } from '../../src/workflow/ref-digests.mjs';
-import { workflowStepSubject } from '../../src/workflow/case-admission.mjs';
-import { answerWorkflow } from '../../src/workflow/case-verbs.mjs';
-
 const OWNER_WAIT_MS = 60_000;
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
@@ -102,12 +97,6 @@ export function askGate(root, subject, env = process.env) {
   return JSON.parse(out.stdout).data.askId;
 }
 
-/** The door subject of a Workflow gate step, at the digest of what its question shows now. */
-export function workflowGateSubject(repoRoot, caseId, stepId) {
-  const { state } = readCaseProjection(repoRoot, caseId);
-  return workflowStepSubject(caseId, stepId, stepSubjectDigest({ state, workflow: state.workflow, stepId, mainRoot: repoRoot }));
-}
-
 /**
  * The owner grants `subject` through the human gate door of the project at `root`, as `fgos gate grant` does from the
  * owner's terminal. Returns the grant's q- id; throws with the door's answer when it refuses.
@@ -116,19 +105,4 @@ export function grantAsOwner(root, subject) {
   const answer = gateVerb(runAsOwner, root, ['grant', '--subject', '-'], JSON.stringify(subject));
   if (answer.status !== 0) throw new Error(`the owner's gate grant was refused (${answer.status}): ${answer.stderr}${answer.stdout}`);
   return JSON.parse(answer.stdout).data.askId;
-}
-
-/** The owner grants a parked Workflow gate through the human gate door, as `fgos workflow answer --approve` does. */
-export function grantWorkflowGateAsOwner(repoRoot, caseId, stepId) {
-  return grantAsOwner(repoRoot, workflowGateSubject(repoRoot, caseId, stepId));
-}
-
-/**
- * `answerWorkflow` after the owner granted an approval through the door: the answer verb then records the round
- * under the owner's grant, whoever runs it (this test process may itself run under an agent CLI). A clarification
- * (no `approved`) asks the door nothing.
- */
-export function answerWorkflowAsOwner(workflowRunId, params) {
-  if (params.approved === true) grantWorkflowGateAsOwner(params.repoRoot ?? params.cwd, workflowRunId, params.stepId);
-  return answerWorkflow(workflowRunId, params);
 }

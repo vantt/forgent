@@ -1216,836 +1216,9 @@
       "deprecated": null
     },
     {
-      "name": "add",
-      "invoke": "fgos add",
-      "description": "Add a work item directly with explicit fields (title/kind/risk/verify/description required). Omit id to auto-generate a collision-free \"tsk-<hash>\" id from title, same generator submit uses.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "step": {
-            "type": "string",
-            "description": "Workflow step the item enters at (e.g. discovery/planning/executing); omit for the default entry step."
-          },
-          "domain-fields": {
-            "type": "string",
-            "description": "JSON-encoded object ({ [domainName]: {...} }) of domain-specific fields."
-          },
-          "id": {
-            "type": "string",
-            "description": "Optional work item id (positional or --id); omit to auto-generate one from --title."
-          },
-          "title": {
-            "type": "string",
-            "description": "Work item title."
-          },
-          "kind": {
-            "type": "string",
-            "description": "Work item kind."
-          },
-          "risk": {
-            "type": "string",
-            "description": "Work item risk level."
-          },
-          "verify": {
-            "type": "string",
-            "description": "Verification command or plan for this item."
-          },
-          "description": {
-            "type": "string",
-            "description": "Full-text intake description for this item (required)."
-          },
-          "deps": {
-            "type": "string",
-            "description": "Comma-separated list of dependency ids.",
-            "multiValueFormat": "csv"
-          },
-          "refs": {
-            "type": "string",
-            "description": "Comma-separated list of reference ids/links.",
-            "multiValueFormat": "csv"
-          },
-          "learn": {
-            "type": "string",
-            "description": "Optional learning note."
-          },
-          "size": {
-            "type": "string",
-            "description": "Optional size (light/standard/heavy); omit to use the store default."
-          },
-          "rigor": {
-            "type": "string",
-            "description": "Optional rigor (low/standard/high/critical); omit to leave unset."
-          },
-          "domain": {
-            "type": "string",
-            "description": "Optional domain; omit to use the store default."
-          },
-          "footprint": {
-            "type": "string",
-            "description": "Optional comma-separated list of file paths this item is expected to touch (advisory only).",
-            "multiValueFormat": "csv"
-          },
-          "discovered-from": {
-            "type": "string",
-            "description": "Optional id of the item this one was discovered from (provenance, not a dependency)."
-          },
-          "parent": {
-            "type": "string",
-            "description": "Optional id of the item this one is a decomposed child of (lineage, not a dependency); omit to leave unset."
-          },
-          "docs-ref": {
-            "type": "string",
-            "description": "Optional relative path to this item's docs/history/<feature>/ directory (its own CONTEXT.md/plan.md)."
-          },
-          "acceptance": {
-            "type": "string",
-            "description": "Optional JSON-encoded array of {text, evidence} Condition-of-Satisfaction clauses (NOT comma-separated — clause text may contain commas).",
-            "multiValueFormat": "json-array"
-          },
-          "targets": {
-            "type": "string",
-            "description": "Optional comma-separated list of ids this goal item considers \"part of\" it.",
-            "multiValueFormat": "csv"
-          },
-          "urgent": {
-            "type": "string",
-            "description": "Optional urgency level: one of low/medium/high/critical, human-entered. Omit to leave unset — the priority formula reads an absent value as medium, never stored as a default here."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "title",
-          "kind",
-          "risk",
-          "verify",
-          "description"
-        ]
-      },
-      "examples": [
-        "fgos add build-cli --title \"Build CLI\" --kind feature --risk medium --verify \"npm test\" --description \"Build the CLI entry point per the locked shape\"",
-        "fgos add --title \"Build CLI\" --kind feature --risk medium --verify \"npm test\" --description \"Build the CLI entry point per the locked shape\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "submit",
-      "invoke": "fgos submit",
-      "description": "Intake a free-text description: derives the title, classifies tier/kind/risk, auto-generates an id, and adds the item.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "unattended": {
-            "type": "boolean",
-            "description": "Synonym of --async: do not wait for the discovery/planning run."
-          },
-          "refs": {
-            "type": "string",
-            "description": "Comma-separated reference ids/links."
-          },
-          "parent": {
-            "type": "string",
-            "description": "Lineage parent id."
-          },
-          "footprint": {
-            "type": "string",
-            "description": "Comma-separated file paths the item is expected to touch."
-          },
-          "targets": {
-            "type": "string",
-            "description": "Comma-separated target ids."
-          },
-          "urgent": {
-            "type": "string",
-            "description": "Urgency: low/medium/high/critical."
-          },
-          "text": {
-            "type": "string",
-            "description": "Free-text description of the work (positional)."
-          },
-          "async": {
-            "type": "boolean",
-            "description": "Mark as async/unattended (submitter does not stay to collaborate). Alias: --unattended."
-          },
-          "backlog": {
-            "type": "boolean",
-            "description": "Create the item directly at status \"backlog\" (an idea not yet committed to) instead of the default \"todo\". Promoting it to todo later is a human-only decision."
-          },
-          "domain": {
-            "type": "string",
-            "description": "Optional domain; omit to use the store default."
-          },
-          "discovered-from": {
-            "type": "string",
-            "description": "Optional id of the item this one was discovered from (provenance, not a dependency)."
-          },
-          "deps": {
-            "type": "string",
-            "description": "Comma-separated list of dependency ids.",
-            "multiValueFormat": "csv"
-          },
-          "acceptance": {
-            "type": "string",
-            "description": "Optional JSON-encoded array of {text, evidence} Condition-of-Satisfaction clauses (NOT comma-separated — clause text may contain commas).",
-            "multiValueFormat": "json-array"
-          },
-          "size": {
-            "type": "string",
-            "description": "Optional size override (e.g. light/standard/heavy); omit to use classify()'s derived value."
-          },
-          "rigor": {
-            "type": "string",
-            "description": "Optional rigor (low/standard/high/critical); omit to leave unset."
-          },
-          "kind": {
-            "type": "string",
-            "description": "Optional kind override; omit to use classify()'s derived value."
-          },
-          "risk": {
-            "type": "string",
-            "description": "Optional risk override; omit to use classify()'s derived value."
-          },
-          "verify": {
-            "type": "string",
-            "description": "Optional verify override: the real, runnable verify command, when the submitter already knows it. Omit to use the placeholder sentinel until context-discovery designs one."
-          },
-          "docs-ref": {
-            "type": "string",
-            "description": "Optional relative path to this item's docs/history/<feature>/ directory (its own CONTEXT.md/plan.md); omit to leave unset (can still be added later via edit --docs-ref)."
-          }
-        },
-        "positional": [
-          "text"
-        ],
-        "required": [
-          "text"
-        ]
-      },
-      "examples": [
-        "fgos submit \"Fix the flaky retry test\" --async",
-        "fgos submit \"Fix the flaky retry test\" --verify \"npm test\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "discover",
-      "invoke": "fgos discover",
-      "description": "Run context-discovery for an item at stage discovery or exploring, or query/advance its Workflow run if bound to one. A clear verdict moves the item forward to planning; an unclear verdict at discovery moves it on to exploring and parks it in awaiting-human. When bound to a workflow run, delegates to or reports workflow step status with clear guidance on the unified \"fgos workflow\" door. Errors if the item is at any other stage -- use \"plan\" for a planning-stage item. --verdict lets a caller that already reasoned about clarity supply its own verdict directly.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "worktree": {
-            "type": "string",
-            "description": "Worktree path when resuming an existing discovery run."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "verdict": {
-            "type": "string",
-            "description": "Optional caller-supplied verdict: \"clear\" or \"unclear\". Omit it only when the item already carries a committed, non-empty CONTEXT.md under its docsRef -- that readLockedContext trust signal advances the item without a verdict. With neither, the call refuses: no subprocess judge stands behind this verb anymore."
-          },
-          "verify": {
-            "type": "string",
-            "description": "Required with --verdict clear: the real, runnable verify command for this item."
-          },
-          "question": {
-            "type": "string",
-            "description": "Required with --verdict unclear: the question to park the item on in awaiting-human."
-          },
-          "force": {
-            "type": "boolean",
-            "description": "Only meaningful with --verdict clear: proceed past a disputed second-pass verify judge instead of parking in awaiting-human. Always logged as a decision naming the disagreement it overrode -- never a silent bypass."
-          },
-          "size": {
-            "type": "string",
-            "description": "Only meaningful with --verdict clear: the size this discovery pass judged for the item ('light'/'standard'/'heavy'), applied once the outcome actually resolves clear. Omit to leave the item's size unchanged."
-          },
-          "rigor": {
-            "type": "string",
-            "description": "Only meaningful with --verdict clear: the rigor this discovery pass judged for the item ('low'/'standard'/'high'/'critical'), applied once the outcome actually resolves clear. Omit to leave the item's rigor unchanged."
-          },
-          "kind": {
-            "type": "string",
-            "description": "Only meaningful with --verdict clear: the kind this discovery pass judged for the item, from the item's own domain vocabulary (coding: bug/chore/design/docs/feature/task). An out-of-vocabulary value is refused as validation before the item moves at all. Omit to leave the item's kind unchanged."
-          },
-          "risk": {
-            "type": "string",
-            "description": "Only meaningful with --verdict clear: the risk this discovery pass judged for the item ('light'/'standard'/'heavy'). An out-of-vocabulary value is refused as validation before the item moves at all. Omit to leave the item's risk unchanged."
-          },
-          "resume": {
-            "type": "boolean",
-            "description": "When bound to a workflow run, resumes execution of the workflow run."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos discover build-cli",
-        "fgos discover build-cli --verdict clear --verify \"npm test\"",
-        "fgos discover build-cli --verdict clear --verify \"npm test\" --force"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "plan",
-      "invoke": "fgos plan",
-      "description": "Run chia-viec (split-work judgment) for an item at stage planning, or query/advance its Workflow run if bound to one. Moving forward advances to executing (pass-through or split into children) or parks in awaiting-human. When bound to a workflow run, delegates to or reports workflow step status with clear guidance on the unified \"fgos workflow\" door. Errors if the item is not at stage planning -- use \"discover\" for an item still at stage discovery or exploring. --verdict lets a caller supply its own verdict directly.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "worktree": {
-            "type": "string",
-            "description": "Worktree path when resuming an existing planning run."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "verdict": {
-            "type": "string",
-            "description": "Optional caller-supplied verdict: \"pass-through\", \"need-human\", or \"decompose\" (this value name is unchanged, tsk-403 D11 -- it names an outcome, not a stage). Omit it only when the item's plan.md declares tiny/small mode -- that skip-and-advance trust signal passes the item through without a verdict. With neither, the call refuses: no subprocess judge stands behind this verb anymore."
-          },
-          "reason": {
-            "type": "string",
-            "description": "Required with --verdict need-human or --verdict decompose (optional with pass-through): why this call is verdicting the way it is."
-          },
-          "children": {
-            "type": "string",
-            "description": "Required with --verdict decompose: JSON-encoded array of child objects ({title, verify, kind?, risk?, refs?, footprint?, deps?}).",
-            "multiValueFormat": "json-array"
-          },
-          "force": {
-            "type": "boolean",
-            "description": "Only meaningful with --verdict decompose: proceed past a disputed second-pass verify judge on a child, instead of parking the whole decompose verdict in awaiting-human. Always logged as a decision naming the disagreement it overrode -- never a silent bypass. Mirrors discover --force (tsk-5cf D1b)."
-          },
-          "validate": {
-            "type": "boolean",
-            "description": "Explicitly run reviewer validation (planning.validate-plan) before processing the plan verdict."
-          },
-          "direct": {
-            "type": "boolean",
-            "description": "Bypass reviewer validation (planning.validate-plan) and proceed directly to resolvePlan."
-          },
-          "resume": {
-            "type": "boolean",
-            "description": "When bound to a workflow run, resumes execution of the workflow run."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos plan build-cli",
-        "fgos plan build-cli --verdict pass-through --reason \"single-piece, no split needed\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "move",
-      "invoke": "fgos move",
-      "description": "Move a work item to a new status through the FSM, with an optional CAS guard.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "override-reason": {
-            "type": "string",
-            "description": "Reason recorded when moving to delivered over an unmet gate."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "to": {
-            "type": "string",
-            "description": "Target status to move to."
-          },
-          "expect": {
-            "type": "string",
-            "description": "Optional CAS guard: the expected current status."
-          },
-          "reason": {
-            "type": "string",
-            "description": "Optional reason; required by the FSM on specific edges (e.g. awaiting-approval -> blocked/todo)."
-          },
-          "skip-return-guard": {
-            "type": "string",
-            "description": "Required, non-empty reason to force --to awaiting-approval on a \"doing\" item without going through fgos return's own proof-of-progress checks (branch-advance, clean tree, verify pass). Omit entirely when the item is not \"doing\". Logged to the decision log."
-          },
-          "answer": {
-            "type": "string",
-            "description": "Optional answer text when resuming or closing an item out of awaiting-human."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id",
-          "to"
-        ]
-      },
-      "examples": [
-        "fgos move build-cli --to doing",
-        "fgos move build-cli --to wontfix --answer \"Dropped.\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "retrospective",
-      "invoke": "fgos retrospective",
-      "description": "Batch sweep, run once per invocation: moves every delivered item to retrospective (the mechanical claim step). Never runs the synthesis itself — that is a session's own separate work while an item sits at retrospective.",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "positional": [],
-        "required": []
-      },
-      "examples": [
-        "fgos retrospective"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "cleanup",
-      "invoke": "fgos cleanup",
-      "description": "Finish a cleanup-parked item: verifies the global TTL has elapsed, retrospective produced real content, and (worktree-backed domains only) the merge still resolves on main, then deletes the branch/worktree and closes to done. Any check failing parks cleanup -> blocked with every failing reason.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos cleanup build-cli"
-      ],
-      "touchesState": true,
-      "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "compound",
-      "invoke": "fgos compound",
-      "description": "Tag a retrospective-status work item's outcome with a Diataxis doc-type/doc-path linkage (tutorial | how-to | reference | explanation) -- the producer surface fgos-coding-compounding uses to record its synthesis classification. Requires the item to be at status \"retrospective\"; omitted --doc-type is a no-op.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "doc-type": {
-            "type": "string",
-            "description": "Optional Diataxis quadrant to tag the capture with: tutorial | how-to | reference | explanation. Omit to leave the item untagged (no-op)."
-          },
-          "doc-path": {
-            "type": "string",
-            "description": "Optional end-user doc path this capture links to, alongside --doc-type."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos compound tsk-3o3 --doc-type how-to --doc-path docs/how-to/example.md"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": "fgos doc reserve/register/promote"
-    },
-    {
-      "name": "edit",
-      "invoke": "fgos edit",
-      "description": "Patch fields on an existing item (title/description/kind/risk/verify/tier/refs/deps/footprint/action/acceptance/priority/intent/docs-ref/parent/urgent/impact/effort/merge-after). At least one field must be given.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "role": {
-            "type": "string",
-            "description": "Acting role: human (default) or session."
-          },
-          "duplicates": {
-            "type": "string",
-            "description": "Comma-separated ids this item duplicates (empty string clears)."
-          },
-          "domain-fields": {
-            "type": "string",
-            "description": "JSON-encoded object ({ [domainName]: {...} }) of domain-specific fields."
-          },
-          "superseded-by": {
-            "type": "string",
-            "description": "Id of the item that supersedes this one (empty string clears)."
-          },
-          "verify-from-children": {
-            "type": "boolean",
-            "description": "Derive the verify command from the children items."
-          },
-          "verify-from-targets": {
-            "type": "boolean",
-            "description": "Derive the verify command from the item targets."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "title": {
-            "type": "string",
-            "description": "New title."
-          },
-          "description": {
-            "type": "string",
-            "description": "New full-text intake description. Must be a non-empty string when present -- unlike refs/deps/footprint, an empty value is rejected as validation rather than clearing the field."
-          },
-          "kind": {
-            "type": "string",
-            "description": "New kind."
-          },
-          "risk": {
-            "type": "string",
-            "description": "New risk level."
-          },
-          "verify": {
-            "type": "string",
-            "description": "New verification command/plan."
-          },
-          "size": {
-            "type": "string",
-            "description": "New size (light/standard/heavy)."
-          },
-          "rigor": {
-            "type": "string",
-            "description": "New rigor (low/standard/high/critical)."
-          },
-          "refs": {
-            "type": "string",
-            "description": "Comma-separated list of reference ids/links (empty string clears the field).",
-            "multiValueFormat": "csv"
-          },
-          "deps": {
-            "type": "string",
-            "description": "Comma-separated list of dependency ids (empty string clears the field).",
-            "multiValueFormat": "csv"
-          },
-          "footprint": {
-            "type": "string",
-            "description": "Comma-separated list of file paths this item is expected to touch (advisory only); empty string clears the field.",
-            "multiValueFormat": "csv"
-          },
-          "action": {
-            "type": "string",
-            "description": "New action directive sentence (e.g. for worker prompt). Must be a non-empty string when present -- unlike refs/deps/footprint, an empty value is rejected as validation rather than clearing the field."
-          },
-          "parent": {
-            "type": "string",
-            "description": "New lineage parent id (empty string \"\" clears the field, un-parenting the item)."
-          },
-          "acceptance": {
-            "type": "string",
-            "description": "Optional JSON-encoded array of {text, evidence} Condition-of-Satisfaction clauses — replaces the whole array (empty array \"[]\" clears the field). NOT comma-separated — clause text may contain commas.",
-            "multiValueFormat": "json-array"
-          },
-          "priority": {
-            "type": "integer",
-            "description": "New priority: a non-negative integer, ascending sort (lower = higher priority). Absent stays absent — items without a priority sort after every item that has one."
-          },
-          "intent": {
-            "type": "integer",
-            "description": "New intent score: any integer, descending sort (higher = more urgent). Absent stays absent — items without an intent sort after every item that has one."
-          },
-          "docs-ref": {
-            "type": "string",
-            "description": "New relative path to this item's docs/history/<feature>/ directory (its own CONTEXT.md/plan.md) — lets an item gain or change this link after creation, e.g. one created via submit (which had no --docs-ref of its own before this field was added here)."
-          },
-          "urgent": {
-            "type": "string",
-            "description": "New urgency level: one of low/medium/high/critical, human-entered. Absent reads as medium at the priority formula, never stored as a default here."
-          },
-          "impact": {
-            "type": "number",
-            "description": "New impact score: a non-negative number, computed (blocking fan-out + semantic scan + de-risk bonus) — not typically human-entered directly."
-          },
-          "effort": {
-            "type": "number",
-            "description": "New effort score: a non-negative number, computed from fgos-coding-planning's mode/flag-count — not typically human-entered directly."
-          },
-          "merge-after": {
-            "type": "string",
-            "description": "Comma-separated list of ids this item must merge AFTER (empty string clears the field). A weak, merge-order-only edge — blocks this item's MERGE until every target is resolved, but never blocks its own start/dispatch the way deps does. Validated at set-time: target existence, no self-reference, no cycle (including a cycle mixed with deps/parent).",
-            "multiValueFormat": "csv"
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos edit build-cli --verify \"npm test -- --grep cli\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "resolve-park-reason",
-      "invoke": "fgos resolve-park-reason",
-      "description": "Clear a stale reason/parkReason left over from a system-error park event on a closed item (status \"done\" or \"wontfix\"), requiring a non-empty --note justifying the resolution for the audit trail.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "role": {
-            "type": "string",
-            "description": "Acting role: human (default) or session."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "note": {
-            "type": "string",
-            "description": "Human-confirmed rationale/note for clearing the stale reason (required)."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id",
-          "note"
-        ]
-      },
-      "examples": [
-        "fgos resolve-park-reason tsk-64h --note \"Human confirmed present on main branch\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "ask",
-      "invoke": "fgos ask",
-      "description": "Park an item in awaiting-human, carrying the question it is waiting on.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "source": {
-            "type": "string",
-            "description": "Where the question came from."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "text": {
-            "type": "string",
-            "description": "The question text."
-          },
-          "expect": {
-            "type": "string",
-            "description": "Optional CAS guard: the expected current status."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id",
-          "text"
-        ]
-      },
-      "examples": [
-        "fgos ask build-cli --text \"Which module owns this?\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "answer",
-      "invoke": "fgos answer",
-      "description": "Record the answer to a parked question and resume the item to its status before the question was asked (todo, or doing if a claim was held).",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "rationale": {
-            "type": "string",
-            "description": "Why this answer."
-          },
-          "alternatives": {
-            "type": "string",
-            "description": "Alternatives that were considered."
-          },
-          "source": {
-            "type": "string",
-            "description": "Where the answer came from. With --approve it is the grant's route, and only gateway:<caller> (the dashboard) is taken."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "text": {
-            "type": "string",
-            "description": "The answer text."
-          },
-          "approve": {
-            "type": "boolean",
-            "description": "The owner grants the item's pending human gate questions first (fgos gate grant; refused answer-not-owner from an agent session, and then nothing moves), then the item resumes as with a plain answer. With no pending gate question the answer is a clarification and the answer carries warnings: [\"no-pending-gate\"]."
-          },
-          "expect": {
-            "type": "string",
-            "description": "Optional CAS guard: the expected current status."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id",
-          "text"
-        ]
-      },
-      "examples": [
-        "fgos answer build-cli --text \"src/cli owns it.\"",
-        "fgos answer build-cli --approve --text \"Split as proposed.\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "handoff",
-      "invoke": "fgos handoff",
-      "description": "Make a role/holder call, guarded by the item's own domain roleGraph (tsk-2t9c D1/D4/D5/D8/D9). Writes work.handoff (async — holder changes) or work.call-summary (sync — holder unchanged) depending on the matched edge's own mode, never a caller choice. A refused call throws with the legal edges named in the message.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "open-sync-depth": {
-            "type": "integer",
-            "description": "Non-negative depth of open-sync context to include."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "to": {
-            "type": "string",
-            "description": "The role being called (must have a legal edge from the item's current holder at its current stage)."
-          },
-          "reason": {
-            "type": "string",
-            "description": "One of advise/assist/review/consult — must match the registered edge's own reason."
-          },
-          "note": {
-            "type": "string",
-            "description": "Optional free-text note carried on an async handoff."
-          },
-          "outcome": {
-            "type": "string",
-            "description": "Optional free-text outcome carried on a sync call-summary."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id",
-          "to",
-          "reason"
-        ]
-      },
-      "examples": [
-        "fgos handoff build-cli --to reviewer --reason review"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "handoff-return",
-      "invoke": "fgos handoff-return",
-      "description": "Close the most recently opened async call on the item's own call-thread, sending the ball back to whoever opened it (D4: call = round-trip). Not gated by roleGraph edge-legality — completing an already-approved call needs no fresh legality check.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "note": {
-            "type": "string",
-            "description": "Optional free-text note carried on the return handoff."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos handoff-return build-cli"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "hook",
       "invoke": "fgos hook <kind>",
-      "description": "Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi). Bypasses CLI envelope and store admission to preserve hook exit codes and stdio protocols. `dispatch-decide` is the PreToolUse guard of Agent/Task calls, also served natively by the Rust host: it asks `fgos dispatch decide` for the call's subagent type and blocks (exit 2, or a deny answer with `--format=agy`) unless the answer is `in-process`; a payload that does not parse, a failed decision and any other error allow the call, an unusable config blocks it. `mailbox` is the agent mailbox's checkpoint (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host: it registers the calling head, prints pending mail in the shape the CLI injects, and always exits 0, printing nothing on any failure. `session-rotation --event stop|session-start` is a head session's rotation hook (docs/platform/session-host/spec.md section 8.8), also native: it does nothing outside a head session, asks its own supervisor for `session answered` or `session rotate`, prints only the session start's handoff context, and always exits 0. `questions --event user-prompt-submit|stop` is the receipt hook of a session whose owner question was answered, also native: it reads the question stream from a machine-state checkpoint and falls back to the per-machine view `.fgos/cache/questions.json`, writes no project state, prints one line per answered question that has no ack (a stop blocks once, and only for a notice not yet in the transcript), and always exits 0; `questions --event post-tool-use` (Claude Code, matcher AskUserQuestion) records the option picked for each `[q-<id>]` question of the session's own AskUserQuestion result as that question's answer (route hook:claude) and prints one context line per answer recorded. `main-checkout-delete-guard` refuses a shell command that would mass-delete inside the main checkout of a fgOS project (git clean -x/-X, xargs rm, rm -r of the checkout or a top-level runtime directory, find -delete).",
+      "description": "Execute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi). Bypasses CLI envelope and store admission to preserve hook exit codes and stdio protocols. `dispatch-decide` is the PreToolUse guard of Agent/Task calls, also served natively by the Rust host: it asks `fgos dispatch decide` for the call's subagent type and blocks (exit 2, or a deny answer with `--format=agy`) unless the answer is `in-process`; a payload that does not parse, a failed decision and any other error allow the call, an unusable config blocks it. `mailbox` is the agent mailbox's checkpoint (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host: it registers the calling head, prints pending mail in the shape the CLI injects, and always exits 0, printing nothing on any failure. `session-rotation --event stop|session-start` is a head session's rotation hook (docs/platform/session-host/spec.md section 8.8), also native: it does nothing outside a head session, asks its own supervisor for `session answered` or `session rotate`, prints only the session start's handoff context, and always exits 0. `questions --event user-prompt-submit|stop` is the receipt hook of a session whose owner question was answered, also native: it reads the question stream from a machine-state checkpoint and falls back to the per-machine view `.fgos/cache/questions.json`, writes no project state, prints one line per answered question that has no ack (a stop blocks once, and only for a notice not yet in the transcript), and always exits 0; `questions --event post-tool-use` (Claude Code, matcher AskUserQuestion) records the option picked for each `[q-<id>]` question of the session's own AskUserQuestion result as that question's answer (route hook:claude) and prints one context line per answer recorded. `main-checkout-delete-guard`, also native, refuses a shell command that would mass-delete inside the main checkout of a fgOS project (git clean -x/-X, xargs rm, rm -r of the checkout or a top-level runtime directory, find -delete): exit 2 and the reason on stderr, or a deny answer with `--format=agy`; `--cli=codex` adds the zsh word-splitting trap check; an unreadable payload or an internal error allows the call. `decision-question`, also native, is the PreToolUse guard of question tool calls (AskUserQuestion, ask, ask_question): it refuses a question whose text and options, with the analysis written in this turn (the last 256 KiB of the standard payload's transcript), lack a part of the decision-question template (core/skills/_shared/owner-communication.md#decision-question): exit 2 and the reason on stderr, or a deny answer with `--format=agy`; an unreadable payload or an internal error allows the call.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2110,76 +1283,15 @@
       "deprecated": null
     },
     {
-      "name": "decision",
-      "invoke": "fgos decision",
-      "description": "Append a decision event to the log.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "description": "Decision kind (default design)."
-          },
-          "text": {
-            "type": "string",
-            "description": "Decision text (or pass as positional words, joined with spaces)."
-          },
-          "rationale": {
-            "type": "string",
-            "description": "Why this decision was made (required, mirrors bee's decisions.jsonl)."
-          },
-          "alternatives": {
-            "type": "string",
-            "description": "What was considered and rejected, and why (optional)."
-          },
-          "source": {
-            "type": "string",
-            "description": "Free text identifying who/what made the decision (optional, defaults to \"session\")."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id to also fold this decision under (optional; omit for the global log only)."
-          },
-          "relation": {
-            "type": "string",
-            "description": "none|supersedes:<id>|amends:<id>|touches:<id> -- amends:<id> changes part of <id>, which stays in force; every write declares its relation to prior decisions explicitly (tsk-1lv-1 D2); text that reads like a supersession without supersedes:<id> or amends:<id> is refused, and supersedes triggers a write-time docs/**+src/**+plugins/** citation sweep."
-          },
-          "scope": {
-            "type": "string",
-            "description": "An area slug (e.g. \"repo\", or one matching docs/platform/governance.md#decision-scope-to-holder-table) marking this as a platform/repo-wide decision (tsk-1lv-2 D4), rendered into docs/decisions/index.md by \"fgos decision-index\". Optional; omit for an item-scoped (--id) or unscoped decision."
-          },
-          "valid-from": {
-            "type": "string",
-            "description": "The date the decision took effect (YYYY-MM-DD or an ISO timestamp with a zone), for an act that predates its record. \"fgos decision-index\" writes it as the unit's valid_from; without it, the first event's timestamp is used. Optional."
-          }
-        },
-        "positional": [
-          "text"
-        ],
-        "required": [
-          "text",
-          "rationale",
-          "relation"
-        ]
-      },
-      "examples": [
-        "fgos decision --text \"Use envelope wrapping at the dispatcher choke-point\" --rationale \"Keeps the dispatcher a pure pass-through\" --relation none"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "decision-index",
       "invoke": "fgos decision-index",
-      "description": "(Re)generate docs/decisions/index.md, a projection of state.decisions' platform/repo-wide (scope-carrying) records, and the role-field line ([valid_from:: ...] plus [replaces:: id] or [amends:: id]) under each scoped D-ADR heading in its holder document -- never hand-edited, mirrors \"fgos docs-index\"'s own generate+drift shape for docs/enduser-docs-index.json (tsk-1lv-2 D4). The latest event of a D-ADR id decides its relation; ids with no local event are left as committed. A relation target that is no unit id, a missing holder or a missing heading is reported in warnings, never written. --check never writes: refuses (validation) when the index or a holder document would change on a fresh regenerate.",
+      "description": "(Re)generate docs/decisions/index.md, the table of platform and repo-wide decisions, from the rows the file already holds: sorted by scope then by when each was recorded, one row per scope + decision ID (otherwise scope + timestamp), a retired docs/specs/<scope>.md path shown as the scope's holder today. Add or remove a row by editing the file, then regenerate. Written only when the content changed. --check never writes: refuses (validation) when a fresh regenerate would change the index.",
       "parameters": {
         "type": "object",
         "properties": {
           "check": {
             "type": "boolean",
-            "description": "Never write; refuse (validation) if the index or a holder document would change on a fresh regenerate."
+            "description": "Never write; refuse (validation) if the index would change on a fresh regenerate."
           }
         },
         "positional": [],
@@ -2191,129 +1303,6 @@
       ],
       "touchesState": false,
       "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "context-render",
-      "invoke": "fgos context-render",
-      "description": "Replace an item's docs/history/<feature>/CONTEXT.md \"## Locked decisions\" table with a fresh render from state.decisions (tsk-1lv-3 D3) -- closes the gap tsk-1ud left, CONTEXT.md's table becomes a VIEW, never a hand-typed second copy. Refuses (validation) if CONTEXT.md does not exist yet; never creates or touches any other section.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "The work item id whose CONTEXT.md Locked-Decisions table to render (positional or --id)."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos context-render build-cli"
-      ],
-      "touchesState": false,
-      "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "list",
-      "invoke": "fgos list",
-      "description": "List the work/decisions view. Defaults to open-only (status not \"done\"/\"wontfix\"); pass --all to include resolved items too. --cursor/--limit paginate the \"work\" map (opaque cursor, per D5/D35): omit both to get the flat id->item map unchanged; pass either to get {items, nextCursor} instead.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id to list."
-          },
-          "fields": {
-            "type": "string",
-            "description": "Comma-separated fields to project."
-          },
-          "all": {
-            "type": "boolean",
-            "description": "Include done/wontfix items too (default: open-only, status not \"done\"/\"wontfix\")."
-          },
-          "cursor": {
-            "type": "string",
-            "description": "Opaque pagination cursor from a prior call's nextCursor; omit to start from the beginning."
-          },
-          "limit": {
-            "type": "integer",
-            "description": "Max items per page (default 50 when cursor/limit is used); omit both flags to get the unpaginated full map."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos list",
-        "fgos list --all",
-        "fgos list --limit 20",
-        "fgos list --limit 20 --cursor <token>"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": true,
-      "deprecated": null
-    },
-    {
-      "name": "ready",
-      "invoke": "fgos ready",
-      "description": "List the frontier: open work items ready to be taken/dispatched right now. --cursor/--limit paginate the result (opaque cursor, per D5/D35): omit both to get the full array unchanged; pass either to get {items, nextCursor} instead.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "phase": {
-            "type": "string",
-            "description": "Restrict to one phase."
-          },
-          "cursor": {
-            "type": "string",
-            "description": "Opaque pagination cursor from a prior call's nextCursor; omit to start from the beginning."
-          },
-          "limit": {
-            "type": "integer",
-            "description": "Max items per page (default 50 when cursor/limit is used); omit both flags to get the unpaginated full array."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos ready",
-        "fgos ready --limit 20",
-        "fgos ready --limit 20 --cursor <token>"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": true,
-      "deprecated": null
-    },
-    {
-      "name": "graph",
-      "invoke": "fgos graph",
-      "description": "Read-only mechanical work-graph metrics: connected components, critical path, stale-blocked, greedy top-k-unblock, folded from the dependency + lineage graph. With --what-if <id>, reports only what completing that item unblocks.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "what-if": {
-            "type": "string",
-            "description": "A work id: report what completing it unblocks (transitive count + newly dep-satisfied items) instead of the full metrics umbrella."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos graph",
-        "fgos graph --what-if auth-3"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
       "paginated": false,
       "deprecated": null
     },
@@ -3186,32 +2175,9 @@
       "deprecated": null
     },
     {
-      "name": "stale",
-      "invoke": "fgos stale",
-      "description": "Advisory on work and runs that have stopped moving. Items stuck in \"doing\", classified by owner type (a person's claim gets far longer grace than an agent's); items forgotten after merge; and runs whose run.json still says \"running\" though nothing is finishing them. Read-only by default — it classifies and suggests, and never reclaims a claim. Liveness is never probed, so an orphaned run reads as \"settled\" when the worker's own result file is on disk and \"unknown\" otherwise, never \"died\": that would assert something about a process nobody looked at. Passing --reconcile writes each orphaned run's real outcome back into its run.json, which is the one thing this verb does that is not read-only, and it has to be asked for.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "reconcile": {
-            "type": "boolean",
-            "description": "Write each orphaned run's real outcome back into its run.json instead of only reporting it. Off by default: this verb is read-only unless asked otherwise."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos stale",
-        "fgos stale --reconcile"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "slots",
       "invoke": "fgos slots",
-      "description": "Read-only lane view, served natively by the Rust host: how many plan lanes hold a seat right now, the configured ceiling and how many are free. Answers {lanes: {ceiling, live, free, seats: [{k, held}]}} (one seat per live lead, `held` is the role that holds it). `ceiling` and `free` are null while workerSlots.ceiling is unset, which is what a project has until a person arms it. launchers (herdr-dashboard, fgos-fanout) reach the engine only through the CLI, per decision 0014, and pre-check this before standing a worker up. Not paginated: the seat rows grow with the live leads, never a row set to page through.",
+      "description": "Read-only lane view, served natively by the Rust host: how many plan lanes hold a seat right now, the configured ceiling and how many are free. Answers {lanes: {ceiling, live, free, seats: [{k, held}]}} (one seat per live lead, `held` is the role that holds it). `ceiling` and `free` are null while workerSlots.ceiling is unset, which is what a project has until a person arms it. launchers (herdr-dashboard) reach the engine only through the CLI, per decision 0014, and pre-check this before standing a worker up. Not paginated: the seat rows grow with the live leads, never a row set to page through.",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -3353,7 +2319,7 @@
     {
       "name": "supervisor",
       "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane>",
-      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the phase land writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
+      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3511,7 +2477,7 @@
           ]
         },
         "widen": {
-          "description": "Record a pending widen of a plan's footprint by one or more paths, for a numbered acceptance criterion; the phase land writes it into plan.md.",
+          "description": "Record a pending widen of a plan's footprint by one or more paths, for a numbered acceptance criterion, which the next `fgos backlog checkpoint` writes into plan.md.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -3579,7 +2545,7 @@
     {
       "name": "land",
       "invoke": "fgos land <branch> | fgos land --paths <a,b> --message <text> | fgos land --catch-up",
-      "description": "Land work on the target branch, served natively by the Rust host under the merge slot: a branch land fast-forwards or squashes the branch onto the target, a paths land commits exactly the named paths with --message. The configured gates (`land.gates`) run first and a project with none refuses `land-gate-missing`; every --test path must pass. A lead's paths land passes --footprint (from its plan, set by the request route, never by a person) and a changed footprint is refused `footprint-change-refused`. `--catch-up` takes no branch and no other flag: under the target's merge slot it fetches and fast-forwards the checked-out main checkout to origin (nothing committed or pushed) and answers `land-target-ahead` when that checkout is ahead of origin. From inside a confined head the call goes through its request socket, and the socket forwards `--catch-up` for the supervisor persona alone, with no other flag.",
+      "description": "Land work on the target branch, served natively by the Rust host under the merge slot: a branch land fast-forwards or squashes the branch onto the target, a paths land commits exactly the named paths with --message. Land is a trunk transaction only: it runs no gate, test or regenerate command and reads no plan or backlog file, so verify in the branch's own worktree before landing. A branch land is refused `land-base-overlap` when a commit that entered the target since the branch's base changed a path the branch changed to different bytes; bring the branch up to the target and land again. `--test` is retired and refused with a hint. A lead's branch land passes --footprint (from its plan, set by the request route, never by a person). `--catch-up` takes no branch and no other flag: under the target's merge slot it fetches and fast-forwards the checked-out main checkout to origin (nothing committed or pushed) and answers `land-target-ahead` when that checkout is ahead of origin. From inside a confined head the call goes through its request socket, which refuses a plan-file change the head may not make before any land starts, and forwards `--catch-up` for the supervisor persona alone, with no other flag.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -3595,13 +2561,9 @@
             "type": "string",
             "description": "The commit message; required with --paths."
           },
-          "test": {
-            "type": "string",
-            "description": "A test path that must pass before the land; repeatable or a comma list."
-          },
           "footprint": {
             "type": "string",
-            "description": "The plan footprint a lead is held to (comma list); set by the request route."
+            "description": "The plan footprint a lead's branch land is held to (comma list); set by the request route."
           },
           "target": {
             "type": "string",
@@ -3614,6 +2576,10 @@
           "catch-up": {
             "type": "boolean",
             "description": "Fast-forward the main checkout to origin under the merge slot instead of landing; takes no other argument."
+          },
+          "acknowledge-iron-law": {
+            "type": "boolean",
+            "description": "Confirm a failing test preceded a change the Iron Law flags, so the land's merge consent lets it through."
           }
         },
         "positional": [
@@ -3624,7 +2590,7 @@
       "examples": [
         "fgos land plan-x",
         "fgos land --catch-up",
-        "fgos land --paths plans/backlog/<id>-<slug>.md --message \"docs: backlog item\" --test test/x.test.mjs"
+        "fgos land --paths plans/backlog/<id>-<slug>.md --message \"docs: backlog item\""
       ],
       "touchesState": true,
       "externalEffect": true,
@@ -3689,101 +2655,9 @@
       "deprecated": null
     },
     {
-      "name": "report",
-      "invoke": "fgos report <id> --text \"...\"",
-      "description": "Record a driver's closing report on a work item, so a result is read with `fgos show <id>` instead of by watching a terminal pane. Writes through the existing decision log (source: driver-report, kind: engine) — no new event type and no new field — so `fgos show` surfaces it among that item's decisions. Optional --stop-reason becomes the record's rationale.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id the report belongs to."
-          },
-          "text": {
-            "type": "string",
-            "description": "The closing report itself."
-          },
-          "stop-reason": {
-            "type": "string",
-            "description": "Why the driver stopped (e.g. awaiting-approval, blocked, no-progress)."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id",
-          "text"
-        ]
-      },
-      "examples": [
-        "fgos report tsk-3dt --text \"returned, verify green\" --stop-reason awaiting-approval"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "conflicts",
-      "invoke": "fgos conflicts",
-      "description": "Read-only advisory: pairs of ready work items whose declared file footprints overlap (a parallel-dispatch conflict risk), with the shared paths and resolution options (sequence/hoist/re-slice). Suggests only — never re-slices. Not paginated (per D5/D35): each row is a (a,b) pair with no single per-row id to build a cursor from, so it is excluded from the paginated-verb set rather than growing a synthetic per-pair key.",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": []
-      },
-      "examples": [
-        "fgos conflicts"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "recheck-blocked",
-      "invoke": "fgos recheck-blocked",
-      "description": "Read-only, report-only advisory: re-runs the merge-still-resolves ancestry check LIVE against every current status:blocked item, instead of trusting its stored reason/detail text (the same live-recheck stance fgos catchup's own eligibility gate already takes). Reports which blocked items would now pass that check (resolvable), which are still genuinely blocked (stillBlocked), and which the check does not apply to at all — a non-worktree-backed domain, or an item with no recorded merge commit (notApplicable). Never transitions anything; run fgos catchup <id> to actually act on a resolvable item.",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": []
-      },
-      "examples": [
-        "fgos recheck-blocked"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "schedule",
-      "invoke": "fgos schedule",
-      "description": "Read-only computed-parallel-wave-schedule (tsk-3c7): which frontier items can dispatch in parallel right now, packed into waves by declared-footprint conflict (a conflicting item is deferred to a later wave, never refused — same advisory stance `fgos conflicts` already has), plus `cycles` — a dep-graph cycle check over the whole work map regardless of status. Derived-never-stored, same discipline `fgos graph`/`fgos conflicts` already use.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "candidates": {
-            "type": "string",
-            "description": "Comma-separated candidate item ids."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos schedule"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "plan-lint",
       "invoke": "fgos plan-lint <path>",
-      "description": "Read-only static check of a plan.md's own `- unit: ... / capability: <name>` and `## Product Gates` table annotations against the planning-capability-awareness doctrine (src/report/capability-plan-lint.mjs): a hedged parenthetical outside \"unresolved (...)\", a duplicate `capability:` line, a plan-time pin of executor/provider/model/tier/prefer/invocation/actors, an invalid capability shape, a tool ability whose tool is not present. `registered` is always the capability names declared in this repo's own live config. Exit 0 clean, 1 when a hard finding is present, 2 on a usage error (missing/nonexistent path). Default output is human-readable (each unit alongside its capability's catalog description); `--json` returns the raw findings/units. Never calls `decide`, never writes state.",
+      "description": "Read-only static check of a plan.md's own `- unit: ... / capability: <name>` and `## Product Gates` table annotations against the planning-capability-awareness doctrine (Native Rust host command; the lint is packages/execution/rust/src/plan_lint.rs): a hedged parenthetical outside \"unresolved (...)\", a duplicate `capability:` line, a plan-time pin of executor/provider/model/tier/prefer/invocation/actors, an invalid capability shape, a tool ability whose tool is not present. `registered` is always the capability names declared in this repo's own live config. Exit 0 clean, 1 when a hard finding is present, 2 on a usage error (missing/nonexistent path). Default output is human-readable (each unit alongside its capability's catalog description); `--json` returns the raw findings/units. Never calls `decide`, never writes state.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4110,8 +2984,8 @@
     },
     {
       "name": "backlog",
-      "invoke": "fgos backlog <add|set|link|claim|show|query|import> ...",
-      "description": "Backlog work items on the work-item event stream (served natively by the Rust host): \"add\" opens a row, \"set\" and \"link\" change its facts and relations, \"import\" takes the edits made in a row file, \"claim\" acquires, advances or releases a plan/discussion claim on origin, \"show\" and \"query\" read the view. Writes are recorded as events; claim also writes Git objects and pushes its claim ref. Reads need no write authority.",
+      "invoke": "fgos backlog <add|set|link|claim|show|query|import|checkpoint> ...",
+      "description": "Backlog work items on the work-item event stream (served natively by the Rust host): \"add\" opens a row, \"set\" and \"link\" change its facts and relations, \"import\" takes the edits made in a row file, \"checkpoint\" renders the work-item files and lands them, \"claim\" acquires, advances or releases a plan/discussion claim on origin, \"show\" and \"query\" read the view. Writes are recorded as events; checkpoint also commits and pushes the rendered files, and claim also writes Git objects and pushes its claim ref. Reads need no write authority.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4125,7 +2999,8 @@
               "claim",
               "show",
               "query",
-              "import"
+              "import",
+              "checkpoint"
             ]
           }
         },
@@ -4143,7 +3018,7 @@
       ],
       "subcommands": {
         "add": {
-          "description": "Create one backlog row: the host caps and checks the text, refuses a near duplicate of an open row by naming it, mints the id, and records one work-item.created event (status proposed, today (UTC) as created, the caller's role and handle as createdBy) plus a pending file for the row; nothing is committed and plans/backlog.md is untouched until a later land carries the pending file. Answers {id, path, version, pending, warnings}; a search that cannot run keeps the row and adds the warning dup-check-skipped. Any id, created or createdBy in the input is dropped. Refusals: section-missing, text-over-cap, status-not-proposed, priority-owner-only (P0 is the secretary's), near-duplicate, caller-unresolved.",
+          "description": "Create one backlog row: the host caps and checks the text, refuses a near duplicate of an open row by naming it, mints the id, and records one work-item.created event (status proposed, today (UTC) as created, the caller's role and handle as createdBy) plus a pending file for the row; nothing is committed and plans/backlog.md is untouched until the next `fgos backlog checkpoint` lands the pending file. Answers {id, path, version, pending, warnings}; a search that cannot run keeps the row and adds the warning dup-check-skipped. Any id, created or createdBy in the input is dropped. Refusals: section-missing, text-over-cap, status-not-proposed, priority-owner-only (P0 is the secretary's), near-duplicate, caller-unresolved.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -4362,6 +3237,18 @@
           },
           "examples": [
             "fgos backlog import plans/backlog/p-abc123-example.md"
+          ]
+        },
+        "checkpoint": {
+          "description": "Bring the rendered work-item files on the trunk up to the event record and land them, for the secretary after a batch of backlog writes and the supervisor once per wake that saw a fact written (granted to those two personas only). Under the target's merge slot and then the work-item record lock it loads the hand edits made in each rendered file (a file whose edit is invalid is skipped and named, the rest go on), renders plan frontmatter, plans/backlog.md, archive moves, pending row files and pending widens, closes the items a plan turning done cites, lands exactly those paths in one commit and settles. Answers {landed, mainSha?, paths, closed, widens, skipped, warnings}; nothing to render answers landed false.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos backlog checkpoint",
+            "fgos backlog checkpoint --json"
           ]
         }
       },
@@ -5178,235 +4065,6 @@
       "deprecated": null
     },
     {
-      "name": "rollup",
-      "invoke": "fgos rollup",
-      "description": "Rollup view of a root item's direct children and an item's targets: a done/total count and each member's status, counted separately per relationship.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Root work item id (positional or --id)."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos rollup build-cli"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "show",
-      "invoke": "fgos show",
-      "description": "Full detail of one work item, scoped to its own id: the work record plus every per-item log (discovery, decisions, gates, outcome, friction, settlement, learning) and the conflicts recorded against it (acknowledged on one machine, never applied here). Unlike \"list --id\", which only scopes the work map and leaves those logs global, \"show\" filters all of them to just this item. Output is always JSON.stringify(data, null, 2) -- --json is accepted but a no-op, since only \"doctor\" --pretty ever renders differently.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos show build-cli",
-        "fgos show build-cli --json"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "take",
-      "invoke": "fgos take",
-      "description": "Claim one item through the pull door (defaults to the frontier head): records a runtime claim (effective status becomes doing) and the predicted outcome.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Optional work item id (positional or --id); omit to take the frontier head."
-          },
-          "role": {
-            "type": "string",
-            "description": "Claiming role (default \"human\").",
-            "enum": [
-              "human",
-              "session"
-            ]
-          },
-          "wait": {
-            "type": "number",
-            "description": "Retry-with-backoff on lock contention is on by default (bounded by the lock's own remaining TTL); pass a millisecond value to tighten that wait budget."
-          },
-          "no-wait": {
-            "type": "boolean",
-            "description": "Disable the default retry-with-backoff and fail immediately on lock contention instead of waiting."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": []
-      },
-      "examples": [
-        "fgos take",
-        "fgos take build-cli --role session",
-        "fgos take build-cli --no-wait"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "pick",
-      "invoke": "fgos pick",
-      "description": "Claim one item through the pull door as the session role (same rules as take, role fixed to \"session\") and create/reuse its isolated fgw/<id> worktree in one step.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "via": {
-            "type": "string",
-            "description": "Trigger stamped as the claim trigger."
-          },
-          "id": {
-            "type": "string",
-            "description": "Optional work item id (positional or --id); omit to pick the frontier head."
-          },
-          "wait": {
-            "type": "number",
-            "description": "Retry-with-backoff on lock contention is on by default (bounded by the lock's own remaining TTL); pass a millisecond value to tighten that wait budget."
-          },
-          "no-wait": {
-            "type": "boolean",
-            "description": "Disable the default retry-with-backoff and fail immediately on lock contention instead of waiting."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": []
-      },
-      "examples": [
-        "fgos pick",
-        "fgos pick build-cli",
-        "fgos pick build-cli --no-wait"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "return",
-      "invoke": "fgos return",
-      "description": "Complete a take: runs the item's own verify and moves it to awaiting-approval (verify green) or blocked (verify red), recording the actual outcome.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "no-new-commits-ok": {
-            "type": "boolean",
-            "description": "Accept a branch with no new commits."
-          },
-          "worker-verified-sha": {
-            "type": "string",
-            "description": "Commit the worker verified."
-          },
-          "no-timeout": {
-            "type": "boolean",
-            "description": "Run the verify command without a time limit."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "timeout": {
-            "type": "number",
-            "description": "Optional verify timeout in milliseconds."
-          },
-          "to": {
-            "type": "string",
-            "description": "Target status (e.g. \"blocked\"). When set to \"blocked\", settles the claim into blocked without requiring branch progress or running verify."
-          },
-          "blocked": {
-            "type": "boolean",
-            "description": "Mark work item as blocked on handback without requiring branch progress or running verify (alias for --to blocked)."
-          },
-          "reason": {
-            "type": "string",
-            "description": "Optional reason when returning as blocked."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos return build-cli",
-        "fgos return build-cli --to blocked --reason \"executor crashed\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "review",
-      "invoke": "fgos review",
-      "description": "Show an awaiting-approval item's diff and trace (local, read-only) or, with --github, open/inspect a real GitHub PR for a runner-sourced item.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "github": {
-            "type": "boolean",
-            "description": "Use the GitHub transport instead of the local diff."
-          },
-          "pr": {
-            "type": "string",
-            "description": "With --github: an existing PR number to report status for instead of creating one."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos review build-cli",
-        "fgos review build-cli --github"
-      ],
-      "touchesState": false,
-      "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "approve",
       "invoke": "fgos approve",
       "description": "Merge a runner item into main (or re-verify a pull/legacy item on main) and move it to delivered, or park it blocked on conflict/verify failure. done is reached later via retrospective/cleanup.",
@@ -5535,148 +4193,6 @@
       "deprecated": null
     },
     {
-      "name": "promote-to-component",
-      "invoke": "fgos promote-to-component",
-      "description": "Take N flat sibling item ids (linked only via deps/mergeAfter) and converge them into one component: resolve or create a shared root (an existing member promoted, or a fresh milestone-style item), merge each member's own branch into it (never a rebase), and set parent only for a member whose merge truly succeeded. Never infers which items belong together — that judgment is the caller's.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "trust-dir": {
-            "type": "boolean",
-            "description": "Derive the repo root from --dir instead of the cwd."
-          },
-          "ids": {
-            "type": "string",
-            "description": "Comma-separated list of at least 2 flat sibling item ids (or pass them as positional args)."
-          },
-          "root-id": {
-            "type": "string",
-            "description": "Promote this existing member to root instead of creating a new item (D1 reuse-member path)."
-          },
-          "root-title": {
-            "type": "string",
-            "description": "Title for a freshly created root item (D1 new-item path) — required when --root-id is omitted."
-          },
-          "timeout": {
-            "type": "number",
-            "description": "Optional verify timeout in milliseconds, forwarded per member."
-          }
-        },
-        "positional": [
-          "ids"
-        ],
-        "required": []
-      },
-      "examples": [
-        "fgos promote-to-component --ids tsk-a,tsk-b --root-title \"Component: X\"",
-        "fgos promote-to-component tsk-a,tsk-b --root-id tsk-a"
-      ],
-      "touchesState": true,
-      "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "reject",
-      "invoke": "fgos reject",
-      "description": "Reject an awaiting-approval item back to todo with a mandatory reason.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "reason": {
-            "type": "string",
-            "description": "Why the item is rejected."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id",
-          "reason"
-        ]
-      },
-      "examples": [
-        "fgos reject build-cli --reason \"needs more work\""
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "catchup",
-      "invoke": "fgos catchup",
-      "description": "Catch up a merge-related blocked item by merging its target into its own branch, re-verifying, and landing (blocked -> awaiting-approval) or reporting the conflict/verify-fail.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "no-timeout": {
-            "type": "boolean",
-            "description": "Run the verify command without a time limit."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "timeout": {
-            "type": "number",
-            "description": "Optional verify timeout in milliseconds."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos catchup build-cli"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "triage",
-      "invoke": "fgos triage",
-      "description": "Rank open work by blocking fan-out over the unified deps+parent graph (how many other open items it unblocks), one flat row per item with stage and its dependency/lineage component (componentId, componentSize, isIsolated). Done/wontfix items are excluded by default; pass --all to append them after the ranked rows (each with blocks: 0, componentSize: 0 — a resolved item can never block anything). --cursor/--limit paginate the result (opaque cursor, per D5/D35): omit both to get the full array unchanged; pass either to get {items, nextCursor} instead.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "all": {
-            "type": "boolean",
-            "description": "Also include done/wontfix items, appended after the ranked open rows (default: excluded)."
-          },
-          "cursor": {
-            "type": "string",
-            "description": "Opaque pagination cursor from a prior call's nextCursor; omit to start from the beginning."
-          },
-          "limit": {
-            "type": "integer",
-            "description": "Max items per page (default 50 when cursor/limit is used); omit both flags to get the unpaginated full array."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos triage",
-        "fgos triage --all",
-        "fgos triage --limit 20",
-        "fgos triage --limit 20 --cursor <token>"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": true,
-      "deprecated": null
-    },
-    {
       "name": "docs-index",
       "invoke": "fgos docs-index",
       "description": "(Re)generate the end-user doc read-by-tag index, keyed by Diataxis quadrant (tutorial/how-to/reference/explanation). Enumerates docs/<quadrant>/, writes docs/enduser-docs-index.json with each entry's purpose/audience (fixed quadrant mapping), docPath, title, and sourceCaptureId (the compound-learn capture that produced the doc, or null when none is recorded). Never touches .fgos/state.json, but does write a real file outside .fgos/ (externalEffect) -- skipped when the computed content is unchanged.",
@@ -5694,119 +4210,86 @@
       "deprecated": null
     },
     {
-      "name": "doc-sources",
-      "invoke": "fgos doc-sources",
-      "description": "Read-only: gather every compound-learn capture linked to a docPath (ALL matches, not just the first) as check-content (id/predicted/actual/docType/docPath), so an export skill can reconstruct a doc from source with no loss (CONTEXT.md D13). A docPath with zero linked captures is success, reported as an empty list.",
+      "name": "topic",
+      "invoke": "fgos topic <subcommand>",
+      "description": "Manage knowledge topics (register, rename).",
       "parameters": {
         "type": "object",
         "properties": {
-          "doc-path": {
+          "sub": {
             "type": "string",
-            "description": "The end-user doc path to gather linked captures for (positional or --doc-path)."
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
+            "enum": [
+              "register",
+              "rename"
+            ]
           }
         },
         "positional": [
-          "doc-path"
+          "sub"
         ],
         "required": [
-          "doc-path"
+          "sub"
         ]
-      },
-      "examples": [
-        "fgos doc-sources docs/knowledge/how-to-check-a-root-item-s-progress-with-fgos-rollup/check-rollup-progress.md"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "authoritative-match",
-      "invoke": "fgos authoritative-match",
-      "description": "Read-only: skeleton-match a topic against every docs/<quadrant>/*.md doc's own authoritative_for frontmatter (fgos-coding-compounding's find-before-create doctrine, tsk-1lv-6) -- returns the matching doc path, or null when none claims the topic. --check-duplicates runs the harness-backstop scan instead: reports every group of 2+ docs claiming the same subject.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "quadrant": {
-            "type": "string",
-            "description": "The docs/<quadrant> directory to scan (e.g. docs/how-to)."
-          },
-          "topic": {
-            "type": "string",
-            "description": "The subject text to skeleton-match against each doc's authoritative_for (required unless --check-duplicates is set)."
-          },
-          "check-duplicates": {
-            "type": "boolean",
-            "description": "Scan for docs that claim the same subject instead of matching one topic."
-          }
-        },
-        "required": [
-          "quadrant"
-        ]
-      },
-      "examples": [
-        "fgos authoritative-match --quadrant docs/how-to --topic \"claiming a work item\"",
-        "fgos authoritative-match --quadrant docs/how-to --check-duplicates"
-      ],
-      "touchesState": false,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "topic",
-      "invoke": "fgos topic <subcommand>",
-      "description": "Manage knowledge topics (register, split, merge, rename, retire).",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "entities": {
-            "type": "string",
-            "description": "Comma-separated entity names."
-          },
-          "into": {
-            "type": "string",
-            "description": "JSON array of target topics (split)."
-          },
-          "sources": {
-            "type": "string",
-            "description": "Comma-separated source topic ids (merge)."
-          },
-          "topic-id": {
-            "type": "string",
-            "description": "Topic id."
-          },
-          "purpose-slug": {
-            "type": "string",
-            "description": "Purpose slug."
-          },
-          "purpose-title": {
-            "type": "string",
-            "description": "Purpose title."
-          },
-          "new-purpose-slug": {
-            "type": "string",
-            "description": "New purpose slug (rename)."
-          },
-          "new-purpose-title": {
-            "type": "string",
-            "description": "New purpose title (rename)."
-          },
-          "new-topics": {
-            "type": "string",
-            "description": "JSON array of new topics (split), alias of --into."
-          },
-          "target-topic": {
-            "type": "string",
-            "description": "Topic id receiving a merge or retirement."
-          }
-        },
-        "required": []
       },
       "examples": [
         "fgos topic register worktree-reclaim --purpose-slug worktree-reclaim",
         "fgos topic rename worktree-reclaim --new-purpose-slug worktree-management"
       ],
+      "subcommands": {
+        "register": {
+          "description": "Register a topic under a purpose.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "entities": {
+                "type": "string",
+                "description": "Comma-separated entity names."
+              },
+              "topic-id": {
+                "type": "string",
+                "description": "Topic id."
+              },
+              "purpose-slug": {
+                "type": "string",
+                "description": "Purpose slug."
+              },
+              "purpose-title": {
+                "type": "string",
+                "description": "Purpose title."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos topic register worktree-reclaim --purpose-slug worktree-reclaim"
+          ]
+        },
+        "rename": {
+          "description": "Give a topic a new purpose slug or title.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "topic-id": {
+                "type": "string",
+                "description": "Topic id."
+              },
+              "new-purpose-slug": {
+                "type": "string",
+                "description": "New purpose slug (rename)."
+              },
+              "new-purpose-title": {
+                "type": "string",
+                "description": "New purpose title (rename)."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos topic rename worktree-reclaim --new-purpose-slug worktree-management"
+          ]
+        }
+      },
       "touchesState": true,
       "externalEffect": false,
       "paginated": false,
@@ -5814,8 +4297,8 @@
     },
     {
       "name": "doc",
-      "invoke": "fgos doc <locate|reserve|register|mark-rendered|move-path|promote|demote|supersede|retire>",
-      "description": "Documents: \"locate\" lists the documents most likely to already hold a draft (served by the Rust host from the search space doc-locate; its index is seen and repaired with fgos search-space); reserve, register, mark-rendered, move-path, promote, demote, supersede and retire manage knowledge doc slots and lifecycles.",
+      "invoke": "fgos doc <locate|reserve|register|promote|supersede|retire>",
+      "description": "Documents: \"locate\" lists the documents most likely to already hold a draft (served by the Rust host from the search space doc-locate; its index is seen and repaired with fgos search-space); reserve, register, promote, supersede and retire manage knowledge doc slots and lifecycles.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -5826,10 +4309,7 @@
               "locate",
               "reserve",
               "register",
-              "mark-rendered",
-              "move-path",
               "promote",
-              "demote",
               "supersede",
               "retire"
             ]
@@ -5971,58 +4451,6 @@
             "fgos doc register worktree-reclaim guide"
           ]
         },
-        "mark-rendered": {
-          "description": "Doc lifecycle: mark-rendered.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "role": {
-                "type": "string",
-                "description": "Doc role (also accepted as positional)."
-              },
-              "topic-id": {
-                "type": "string",
-                "description": "Topic id."
-              },
-              "doc-id": {
-                "type": "string",
-                "description": "Doc id."
-              }
-            },
-            "required": []
-          },
-          "examples": [
-            "fgos doc mark-rendered worktree-reclaim guide"
-          ]
-        },
-        "move-path": {
-          "description": "Doc lifecycle: move-path.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "role": {
-                "type": "string",
-                "description": "Doc role (also accepted as positional)."
-              },
-              "topic-id": {
-                "type": "string",
-                "description": "Topic id."
-              },
-              "doc-id": {
-                "type": "string",
-                "description": "Doc id."
-              },
-              "new-path": {
-                "type": "string",
-                "description": "New path (move)."
-              }
-            },
-            "required": []
-          },
-          "examples": [
-            "fgos doc move-path worktree-reclaim guide"
-          ]
-        },
         "promote": {
           "description": "Doc lifecycle: promote.",
           "parameters": {
@@ -6045,30 +4473,6 @@
           },
           "examples": [
             "fgos doc promote worktree-reclaim guide"
-          ]
-        },
-        "demote": {
-          "description": "Doc lifecycle: demote.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "role": {
-                "type": "string",
-                "description": "Doc role (also accepted as positional)."
-              },
-              "topic-id": {
-                "type": "string",
-                "description": "Topic id."
-              },
-              "doc-id": {
-                "type": "string",
-                "description": "Doc id."
-              }
-            },
-            "required": []
-          },
-          "examples": [
-            "fgos doc demote worktree-reclaim guide"
           ]
         },
         "supersede": {
@@ -6262,40 +4666,22 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "doc-path": {
+          "sub": {
             "type": "string",
-            "description": "Doc path."
-          },
-          "capture-id": {
-            "type": "string",
-            "description": "Capture id: the retrospective item (attest, handoff)."
-          },
-          "request": {
-            "type": "string",
-            "description": "Admission request work item id that receives the material (handoff)."
-          },
-          "claim": {
-            "type": "string",
-            "description": "The claim's one-sentence statement (handoff)."
-          },
-          "material-file": {
-            "type": "string",
-            "description": "File holding the drafted material, non-empty (handoff)."
-          },
-          "locate-file": {
-            "type": "string",
-            "description": "JSON file with the writer's locate decision: {query, candidates: [{path, section?, why_not}], places?, mentions?: [{path, section?, missedBySearch, handling: updated|unaffected|too-common, note?}]}. Required for handoff; optional for attest, where it records decision grow and the attested document's own candidate needs no why_not. The verbs cannot check the mention list against the locate answer."
-          },
-          "decision": {
-            "type": "string",
-            "description": "The writer's decision on a handoff: create (default) or no-place.",
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
-              "create",
-              "no-place"
+              "status",
+              "attest",
+              "handoff"
             ]
           }
         },
-        "required": []
+        "positional": [
+          "sub"
+        ],
+        "required": [
+          "sub"
+        ]
       },
       "examples": [
         "fgos knowledge status",
@@ -6303,38 +4689,93 @@
         "fgos knowledge attest --doc-path docs/worktree/guide.md --capture-id tsk-123 --locate-file locate.json",
         "fgos knowledge handoff --capture-id tsk-123 --request tsk-456 --claim \"Reclaim keeps the branch\" --material-file material.md --locate-file locate.json --decision create"
       ],
+      "subcommands": {
+        "status": {
+          "description": "Summarize topics and docs and list the registry lint findings.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos knowledge status"
+          ]
+        },
+        "attest": {
+          "description": "Validate a doc path and record its capture linkage.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "doc-path": {
+                "type": "string",
+                "description": "Doc path."
+              },
+              "capture-id": {
+                "type": "string",
+                "description": "Capture id: the retrospective item (attest, handoff)."
+              },
+              "locate-file": {
+                "type": "string",
+                "description": "JSON file with the writer's locate decision: {query, candidates: [{path, section?, why_not}], places?, mentions?: [{path, section?, missedBySearch, handling: updated|unaffected|too-common, note?}]}. Required for handoff; optional for attest, where it records decision grow and the attested document's own candidate needs no why_not. The verbs cannot check the mention list against the locate answer."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos knowledge attest --doc-path docs/worktree/guide.md --capture-id tsk-123",
+            "fgos knowledge attest --doc-path docs/worktree/guide.md --capture-id tsk-123 --locate-file locate.json"
+          ]
+        },
+        "handoff": {
+          "description": "Record that a claim no unit carries was handed, with its material, to an admission request item.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "capture-id": {
+                "type": "string",
+                "description": "Capture id: the retrospective item (attest, handoff)."
+              },
+              "request": {
+                "type": "string",
+                "description": "Admission request work item id that receives the material (handoff)."
+              },
+              "claim": {
+                "type": "string",
+                "description": "The claim's one-sentence statement (handoff)."
+              },
+              "material-file": {
+                "type": "string",
+                "description": "File holding the drafted material, non-empty (handoff)."
+              },
+              "locate-file": {
+                "type": "string",
+                "description": "JSON file with the writer's locate decision: {query, candidates: [{path, section?, why_not}], places?, mentions?: [{path, section?, missedBySearch, handling: updated|unaffected|too-common, note?}]}. Required for handoff; optional for attest, where it records decision grow and the attested document's own candidate needs no why_not. The verbs cannot check the mention list against the locate answer."
+              },
+              "decision": {
+                "type": "string",
+                "description": "The writer's decision on a handoff: create (default) or no-place.",
+                "enum": [
+                  "create",
+                  "no-place"
+                ]
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos knowledge handoff --capture-id tsk-123 --request tsk-456 --claim \"Reclaim keeps the branch\" --material-file material.md --locate-file locate.json --decision create"
+          ]
+        }
+      },
       "touchesState": true,
       "externalEffect": false,
       "paginated": false,
       "deprecated": null
     },
     {
-      "name": "doc-registry",
-      "invoke": "fgos doc-registry",
-      "description": "Generate machine (docs/doc-registry.json) and human (docs/doc-registry.md) projection files for the knowledge registry. --check never writes: it refuses (validation) when either file differs from a fresh regenerate.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "check": {
-            "type": "boolean",
-            "description": "Never write; refuse (validation) if either projection file would change on a fresh regenerate."
-          }
-        },
-        "required": []
-      },
-      "examples": [
-        "fgos doc-registry",
-        "fgos doc-registry --check"
-      ],
-      "touchesState": false,
-      "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "session",
       "invoke": "fgos session <start|rotate|stop|list|write|save|read|type>",
-      "description": "Agent head sessions: \"read\" shows the last lines of a session's screen and \"type\" types into a stuck session's pane (both served natively by the Rust host); \"start\" opens the long-lived interactive head of a persona, or fronts the one that already holds the role; \"rotate\" asks for its replacement by a successor that reads a redacted handoff; \"stop\" ends a head on purpose; \"write\" replaces a file of a confined head's grant (the secretary's backlog items) through its supervisor. \"list\" reads live, sleeping and retired heads without writing. From inside a confined head these verbs go through its request socket.",
+      "description": "Agent head sessions: \"read\" shows the last lines of a session's screen and \"type\" types into a stuck session's pane; \"list\" reads live, sleeping and retired heads without writing; \"start\" opens the long-lived interactive head of a persona, or fronts the one that already holds the role; \"rotate\" asks for its replacement by a successor that reads a redacted handoff; \"stop\" ends a head on purpose; \"write\" replaces a file of a confined head's grant (the secretary's backlog items) through its supervisor. Every sub-verb is served natively by the Rust host. From inside a confined head these verbs go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -6849,30 +5290,6 @@
       "deprecated": null
     },
     {
-      "name": "unclaim",
-      "invoke": "fgos unclaim <id>",
-      "description": "Safely clears orphaned or stale runtime claim file for work item <id>. Clears unconditionally if durable status is not doing; checks liveness and refuses if genuinely live.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Work item ID"
-          }
-        },
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos unclaim tsk-uio"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "lock",
       "invoke": "fgos lock fence <name>",
       "description": "Stop the process that holds a registry lock so the lock can be taken again. Lists the holders (pid, start time) and refuses unless --yes confirms the fence, sends SIGTERM by identity, waits 5 s, sends SIGKILL, then asks the kernel with a probe whether the lock is free. A lock is never taken from a live holder: with no listable holder (a platform without /proc) the caller stops it, then --attest-stopped only re-checks the lock. Lock names: fgos lock-status.",
@@ -7134,7 +5551,7 @@
     },
     {
       "name": "workflow",
-      "invoke": "fgos workflow <start|status|records|answer|resume|close|prune|gate|propose|operations> [id]",
+      "invoke": "fgos workflow <start|status|records|answer|resume|close|prune|gate|propose> [id]",
       "description": "Door for planned work: a registered Workflow preset or a file of several Units run as steps (DAG ordering, human review gates; merging stays at the approve door). One task with no planning takes the other door, `fgos run \"<prompt>\"`. start/answer/resume advance in a detached process by default; read progress with \"status\", which also shows the case: milestones, routes, frame left, open gates. A guide with its own activities opens a conductor case with no process: the agent reads \"status\" and proposes through the doors.",
       "parameters": {
         "type": "object",
@@ -7151,8 +5568,7 @@
               "resume",
               "close",
               "prune",
-              "gate",
-              "operations"
+              "gate"
             ]
           }
         },
@@ -7533,36 +5949,6 @@
           },
           "examples": [
             "fgos workflow gate wf-run-1234 --worktree ../wt --writes src,test --capability code:implement --timeout 45m"
-          ]
-        },
-        "operations": {
-          "description": "Read-only: the operations a stage step offers, read from the Workflow definition.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "step": {
-                "type": "string",
-                "description": "Positional (or --step): the Workflow stage step name."
-              },
-              "domain": {
-                "type": "string",
-                "description": "Domain name (default: the default domain)."
-              },
-              "workflow": {
-                "type": "string",
-                "description": "Workflow name within the domain."
-              }
-            },
-            "positional": [
-              "step"
-            ],
-            "required": [
-              "step"
-            ]
-          },
-          "examples": [
-            "fgos workflow operations planning",
-            "fgos workflow operations --step planning --domain coding"
           ]
         }
       },

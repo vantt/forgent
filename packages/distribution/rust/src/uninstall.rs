@@ -15,7 +15,7 @@
 
 use crate::init::format_iso8601_utc;
 use crate::shim::tail_shim_path;
-use crate::store::{InstallLockGuard, LockError};
+use crate::store::{is_store_entry_name, InstallLockGuard, LockError, StoreEntryKind};
 use crate::workspace::{workspace_root_of, WorkspaceError};
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Component, Path, PathBuf};
@@ -49,33 +49,10 @@ pub struct UninstallOptions {
 // The release store: what `--purge` may remove
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EntryKind {
-    Release,
-    Quarantine,
-    Install,
-}
-
-impl EntryKind {
-    fn dir(self) -> &'static str {
-        match self {
-            EntryKind::Release => "releases",
-            EntryKind::Quarantine => "quarantine",
-            EntryKind::Install => "installs",
-        }
-    }
-}
-
-const STORE_KINDS: [EntryKind; 3] = [
-    EntryKind::Release,
-    EntryKind::Quarantine,
-    EntryKind::Install,
-];
-
 #[derive(Debug)]
 pub struct StoreScan {
     /// Entries named the way fgOS names them, to remove.
-    entries: Vec<(PathBuf, EntryKind)>,
+    entries: Vec<(PathBuf, StoreEntryKind)>,
     /// Entries of the three directories that are not fgOS's: left alone.
     foreign: Vec<PathBuf>,
     pub bytes: u64,
@@ -85,31 +62,11 @@ impl StoreScan {
     pub fn release_count(&self) -> usize {
         self.entries
             .iter()
-            .filter(|(_, kind)| *kind == EntryKind::Release)
+            .filter(|(_, kind)| *kind == StoreEntryKind::Release)
             .count()
     }
     pub fn foreign(&self) -> &[PathBuf] {
         &self.foreign
-    }
-}
-
-fn is_digest_name(name: &str) -> bool {
-    let hex = name
-        .strip_prefix("sha256:")
-        .or_else(|| name.strip_prefix("sha256-"));
-    hex.is_some_and(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
-}
-
-fn owns_entry_name(kind: EntryKind, name: &str) -> bool {
-    match kind {
-        EntryKind::Release => is_digest_name(name),
-        EntryKind::Quarantine => name.rsplit_once('-').is_some_and(|(digest, stamp)| {
-            is_digest_name(digest) && !stamp.is_empty() && stamp.bytes().all(|b| b.is_ascii_digit())
-        }),
-        EntryKind::Install => name
-            .strip_prefix("act_")
-            .and_then(|rest| rest.strip_suffix(".json"))
-            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit())),
     }
 }
 
@@ -208,7 +165,7 @@ pub fn scan_store(store_root: &Path) -> Result<StoreScan, UninstallError> {
         foreign: Vec::new(),
         bytes: 0,
     };
-    for kind in STORE_KINDS {
+    for kind in StoreEntryKind::ALL {
         let dir = store_root.join(kind.dir());
         let meta = match std::fs::symlink_metadata(&dir) {
             Ok(meta) => meta,
@@ -223,9 +180,9 @@ pub fn scan_store(store_root: &Path) -> Result<StoreScan, UninstallError> {
             let path = entry.path();
             let file_type = entry.file_type()?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            let shaped = owns_entry_name(kind, &name)
+            let shaped = is_store_entry_name(kind, &name)
                 && !file_type.is_symlink()
-                && file_type.is_dir() == (kind != EntryKind::Install);
+                && file_type.is_dir() == (kind != StoreEntryKind::Install);
             if shaped {
                 scan.bytes += path_size(&path);
                 scan.entries.push((path, kind));
@@ -265,7 +222,7 @@ pub fn purge_store(store_root: &Path, scan: &StoreScan) -> Result<usize, Uninsta
         }
         removed += 1;
     }
-    for kind in STORE_KINDS {
+    for kind in StoreEntryKind::ALL {
         // `remove_dir` refuses a directory that still holds anything.
         let _ = std::fs::remove_dir(store_root.join(kind.dir()));
     }
@@ -924,34 +881,6 @@ mod tests {
         assert!(outside.join("precious").exists());
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
-    }
-
-    #[test]
-    fn entry_names_must_have_the_shape_fgos_gave_them() {
-        assert!(owns_entry_name(
-            EntryKind::Release,
-            &format!("sha256:{HEX}")
-        ));
-        assert!(owns_entry_name(
-            EntryKind::Release,
-            &format!("sha256-{HEX}")
-        ));
-        assert!(!owns_entry_name(EntryKind::Release, "sha256:abc"));
-        assert!(!owns_entry_name(
-            EntryKind::Release,
-            &format!("sha256:{HEX}x")
-        ));
-        assert!(owns_entry_name(
-            EntryKind::Quarantine,
-            &format!("sha256-{HEX}-123")
-        ));
-        assert!(!owns_entry_name(
-            EntryKind::Quarantine,
-            &format!("sha256-{HEX}")
-        ));
-        assert!(owns_entry_name(EntryKind::Install, "act_000001a1.json"));
-        assert!(!owns_entry_name(EntryKind::Install, "act_.json"));
-        assert!(!owns_entry_name(EntryKind::Install, "other.json"));
     }
 
     #[test]

@@ -3,23 +3,20 @@
 //!
 //! The request is the first line of stdin, one JSON object. The answer is one framed line on stdout, behind
 //! [`PREFIX`]: `{ v, protocol, op, result }`, or `{ v, protocol, op, error: { code, message } }` for anything that is
-//! not an answer of the operation. Every other stdout line is either an admission peer frame (`run-unit` and
-//! `custody` ask the caller's case admission port over this process's stdout and stdin, P13) or stray output, which
-//! the caller never reads as an answer. The protocol is checked before the op.
+//! not an answer of the operation. Every other stdout line is either a caller channel frame (`run-unit` tells its
+//! caller two events over this process's stdout and stdin) or stray output, which the caller never reads as an
+//! answer. The protocol is checked before the op.
 //!
 //! Ops (contract `packages/execution/contracts/execution-routes/execution-routes.v1.json`):
 //!
-//! * `run-unit`: `{ request, admission }`, `request` the `run-unit-request` document; `admission` says whether the
-//!   caller serves a case admission port (it always serves the two events). The result is the `run-unit-result`
-//!   document, an error result included: a run that refused is an answer, not a fault of the route.
+//! * `run-unit`: `{ request, admission }`, `request` the `run-unit-request` document; `admission` is `{ root }` for the
+//!   Workflow's case port of the project at `root`, asked in this process, or `false`; the caller serves the two
+//!   events. The result is the `run-unit-result` document, an error result included: a run that refused is an answer, not a fault
+//!   of the route.
 //! * `launch-session`: what `launchSessionAttempt` is given (`{ binding, runnerConfig, key, role, grant, opening,
 //!   ceilingMs, env?, projectRoot, beside?, display?, opts? }`): start a head session as a supervised terminal attempt
 //!   and return once its supervisor bound it. Result `{ placement: { host, key }, runDir, attemptId }`; a launch
 //!   refusal is an answer, `{ refused: { code, message, ...extra } }`.
-//! * `custody`: `{ fgosDir, worktree, admit?, verify: { command, timeoutMs? } }`: the verify command run as the
-//!   successor holder of the worktree's custody, admitted first through the peer when `admit` names a proposal
-//!   (`runUnderCustody` around `port.admit` and `runVerify`, `src/workflow/case-gate.mjs:84`). A refused admission
-//!   runs nothing. Result `{ admission?, verified?, warnings? }`.
 //! * `verify`: `{ command, cwd, timeoutMs? }`: the verify command without custody (`runVerify`). Result `verified`.
 //! * `sweep-attempts`: `{ assignmentsRoot }`: adopt every open attempt there, then remove the orphan attempt
 //!   sockets (`sweepAttempts`), then remove the settled unit runs the retention rule releases (at most once a day).
@@ -53,7 +50,7 @@
 //! the supervisor (unix) the process ends at once, as the controller inside a dead Node caller did. On Windows the
 //! controller itself holds a writing attempt's cwd lease and serves it to the supervisor for the attempt's whole
 //! life, so ending would drop custody under a writing agent: there it ignores the end of stdin and runs the unit run
-//! to its end, its peer calls failing closed (`peer-closed`), and then exits normally. Either way nothing is
+//! to its end, its events failing closed (`peer-closed`), and then exits normally. Either way nothing is
 //! settled for a caller that is gone; the next caller resumes the unit run or the Workflow's dead-reservation sweep
 //! decides it.
 
@@ -62,23 +59,23 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use fgos_execution::admission::{Admission, CaseAdmission, Recheck};
-use fgos_execution_engine::unit_run::peer::{
-    PeerAdmission, PeerChannel, DEFAULT_DEADLINE, OP_ADMIT,
-};
+use fgos_execution::admission::CaseAdmission;
+use fgos_execution_engine::unit_run::peer::{PeerChannel, DEFAULT_DEADLINE};
 use fgos_execution_engine::unit_run::run_unit_contract::{ok_result, RunUnitError};
-use fgos_execution_engine::unit_run::verify::{tested_tree_digest, Verdict, Verified};
+use fgos_execution_engine::unit_run::verify::{Verdict, Verified};
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use fgos_run_supervisor::controller::launch::AttemptHost;
+use fgos_workflow::admission::port::CasePort;
 use serde_json::{json, Value};
 
 use super::seat_binding::{HostMachine, HostProbe};
 use super::unit_run_host::host::HostUnitRun;
 use super::unit_run_host::{machine, verify};
+use super::workflow::HostAdmission;
 
 /// The protocol this route speaks.
 pub const PROTOCOL: u64 = 1;
-/// The prefix of the answer line; any other line on stdout is a peer frame or stray output.
+/// The prefix of the answer line; any other line on stdout is a caller channel frame or stray output.
 pub const PREFIX: &str = "\u{1e}FGOS-EXECUTION ";
 pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_VERSION_MISMATCH: i32 = 3;
@@ -86,10 +83,9 @@ pub const EXIT_VERSION_MISMATCH: i32 = 3;
 pub const EXIT_INVALID_REQUEST: i32 = 65;
 
 /// The operations this route serves, in the contract's order.
-pub const OPS: [&str; 14] = [
+pub const OPS: [&str; 13] = [
     "run-unit",
     "launch-session",
-    "custody",
     "verify",
     "sweep-attempts",
     "cancel",
@@ -130,7 +126,7 @@ fn caller_gone() {
 }
 
 /// On Windows the controller holds a writing attempt's cwd lease for the supervisor, so a gone caller does not end
-/// it: the unit run goes on to its end (its peer calls fail closed, `peer-closed`) and the process exits normally.
+/// it: the unit run goes on to its end (its events fail closed, `peer-closed`) and the process exits normally.
 #[cfg(not(unix))]
 fn caller_gone() {}
 
@@ -186,7 +182,7 @@ pub fn frame(line: &Value) -> String {
 }
 
 /// The route without a process around it: the request is the first line `input` carries; the rest of `input` and
-/// `output` become the channel to the caller's admission port when the op asks it. Returns the exit code and the
+/// `output` become the channel the op tells its caller its events over. Returns the exit code and the
 /// answer line, which the caller frames.
 pub fn run(
     args: &[String],
@@ -247,7 +243,6 @@ pub fn run(
     let answered = match op {
         "run-unit" => run_unit(&request, peer),
         "launch-session" => launch_session(&request),
-        "custody" => custody(&request, peer),
         "verify" => verify_op(&request),
         "sweep-attempts" => sweep_attempts(&request),
         "end-dead-attempt" => end_dead_attempt(&request),
@@ -303,46 +298,6 @@ fn timeout_ms(request: &Value) -> Result<Option<u64>, String> {
     }
 }
 
-/// One port shared by a unit run's host and the other askers of the same port (the run's two events, the
-/// request `fgos run` builds before the run exists).
-pub struct SharedPort<P>(pub Arc<P>);
-
-impl<P: CaseAdmission> CaseAdmission for SharedPort<P> {
-    type Error = P::Error;
-    fn resolve_binding(&self, ask: &Value) -> Result<Value, P::Error> {
-        self.0.resolve_binding(ask)
-    }
-    fn admit(&self, proposal: &Value) -> Result<Admission, P::Error> {
-        self.0.admit(proposal)
-    }
-    fn recheck_effect(
-        &self,
-        reservation_id: &str,
-        case_id: &str,
-        paths: &[String],
-    ) -> Result<Recheck, P::Error> {
-        self.0.recheck_effect(reservation_id, case_id, paths)
-    }
-    fn settle(&self, reservation_id: &str, settle: &Value) -> Result<(), P::Error> {
-        self.0.settle(reservation_id, settle)
-    }
-    fn activity_unit_of(
-        &self,
-        main_root: &str,
-        case_id: &str,
-        activity: &str,
-    ) -> Result<Option<Value>, P::Error> {
-        self.0.activity_unit_of(main_root, case_id, activity)
-    }
-    fn confined_write_refusal(
-        &self,
-        main_root: &str,
-        case_id: Option<&str>,
-    ) -> Result<Option<String>, P::Error> {
-        self.0.confined_write_refusal(main_root, case_id)
-    }
-}
-
 /// The machine a unit run started by this process launches its attempts with: this host binary and the payload of
 /// the release it belongs to.
 pub fn attempt_host() -> Result<AttemptHost, String> {
@@ -372,22 +327,35 @@ pub fn unit_run_host<A: CaseAdmission>(
     Ok(host)
 }
 
-/// A unit run over `peer`, the caller's admission port when `admission` says it serves one; the two events always
-/// reach the caller. Returns the `run-unit-result` document.
-pub fn run_unit_over(options: &Value, peer: PeerChannel, admission: bool) -> Value {
-    let shared = Arc::new(PeerAdmission::new(peer));
-    let mut host = match unit_run_host(options, admission.then(|| SharedPort(Arc::clone(&shared))))
-    {
+/// The case admission port a unit run asks: the Workflow's case port of the project at a root, in this process.
+pub type RunPort = CasePort<HostAdmission>;
+
+/// A unit run whose two events reach the caller over `peer`, asking the case port of the project at
+/// `admission.root` (`false` or absent: no case port). Returns the `run-unit-result` document.
+pub fn run_unit_over(options: &Value, peer: PeerChannel, admission: &Value) -> Value {
+    let port = match admission {
+        Value::Null | Value::Bool(false) => None,
+        Value::Object(_) => match admission.get("root").and_then(Value::as_str) {
+            Some(root) if !root.is_empty() => Some(HostAdmission::port(Path::new(root))),
+            _ => {
+                return RunUnitError::other("error", "admission.root must name the project root")
+                    .to_json()
+            }
+        },
+        _ => return RunUnitError::other("error", "admission must be { root } or false").to_json(),
+    };
+    let mut host = match unit_run_host(options, port) {
         Ok(host) => host,
         Err(message) => return RunUnitError::other("error", message).to_json(),
     };
-    let created = Arc::clone(&shared);
+    let channel = Arc::new(peer);
+    let created = Arc::clone(&channel);
     host.on_unit_run_created = Some(Box::new(move |unit_run_id, _| {
-        let _ = created.channel().unit_run_created(unit_run_id);
+        let _ = created.unit_run_created(unit_run_id);
     }));
-    let admitted = Arc::clone(&shared);
+    let admitted = Arc::clone(&channel);
     host.on_case_admitted = Some(Box::new(move |case_id, reservation_id| {
-        let _ = admitted.channel().case_admitted(case_id, reservation_id);
+        let _ = admitted.case_admitted(case_id, reservation_id);
     }));
     match host.run_unit(options) {
         Ok(result) => ok_result(result),
@@ -405,11 +373,8 @@ fn run_unit(request: &Value, peer: impl FnOnce() -> PeerChannel) -> Result<Value
         .ok_or("request.options must be an object")?;
     // Only the contract's options cross: an unknown one is refused by name.
     let checked = fgos_execution_engine::unit_run::run_unit_contract::request(options)?;
-    let admission = request
-        .get("admission")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    Ok(run_unit_over(&checked["options"], peer(), admission))
+    let admission = request.get("admission").cloned().unwrap_or(Value::Null);
+    Ok(run_unit_over(&checked["options"], peer(), &admission))
 }
 
 fn launch_session(request: &Value) -> Result<Value, String> {
@@ -440,73 +405,6 @@ pub fn verified_json(verified: &Verified) -> Value {
         Verdict::Infrastructure(kind) => out["infrastructure"] = json!(kind),
     }
     out
-}
-
-fn custody(request: &Value, peer: impl FnOnce() -> PeerChannel) -> Result<Value, String> {
-    let fgos_dir = PathBuf::from(text(request, "fgosDir")?);
-    let worktree = PathBuf::from(text(request, "worktree")?);
-    let ask = request.get("verify").ok_or("verify must be an object")?;
-    let command = text(ask, "command")?.to_string();
-    let timeout = timeout_ms(ask)?;
-    let subject = ask
-        .get("subject")
-        .and_then(Value::as_str)
-        .unwrap_or("Gate command")
-        .to_string();
-    let proposal = request.get("admit").filter(|p| !p.is_null()).cloned();
-    let channel = proposal.as_ref().map(|_| peer());
-    let ran = fgos_execution_engine::unit_run::custody::run_under_custody(
-        &worktree,
-        &fgos_dir,
-        |custody| {
-            let mut out = json!({});
-            if let (Some(proposal), Some(channel)) = (&proposal, &channel) {
-                match channel.request(OP_ADMIT, proposal.clone()) {
-                    Ok(answer) => {
-                        let refused = answer.get("refused").is_some_and(|r| !r.is_null());
-                        out["admission"] = answer;
-                        if refused {
-                            return out;
-                        }
-                    }
-                    Err(err) => {
-                        out["admissionError"] =
-                            json!({ "code": err.code(), "message": err.to_string() });
-                        return out;
-                    }
-                }
-            }
-            // The tree is digested before and after the check; only a tree that did not change while the check ran
-            // is the tree it tested.
-            let write_scope: Vec<String> = proposal
-                .as_ref()
-                .and_then(|p| p.get("writes"))
-                .and_then(Value::as_array)
-                .map(|w| {
-                    w.iter()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let digest_before = tested_tree_digest(&write_scope, &worktree);
-            let verified = verify::verify(&command, &worktree, timeout, Some(custody));
-            let tested_digest = digest_before
-                .filter(|d| tested_tree_digest(&write_scope, &worktree).as_ref() == Some(d));
-            out["verified"] = verified_json(&verified);
-            // What the run proves, as the caller settles it: the outcome and what a loop's verify hook is told.
-            out["outcome"] = json!(fgos_execution_engine::unit_run::verify::outcome_of_verify(
-                &verified
-            ));
-            out["answer"] = fgos_execution_engine::unit_run::verify::answer_of_verify(
-                &verified, &subject, &command,
-            );
-            if let (Some(digest), Verdict::Pass) = (tested_digest, &verified.verdict) {
-                out["answer"]["testedDigest"] = json!(digest);
-            }
-            out
-        },
-    );
-    Ok(ran.unwrap_or_else(|e| json!({ "custodyError": { "code": e.code, "message": e.message } })))
 }
 
 fn verify_op(request: &Value) -> Result<Value, String> {
@@ -705,7 +603,7 @@ fn prepare_confinement(request: &Value) -> Result<Value, String> {
 }
 
 /// Where the lease state lives (`providerCapacityStatePaths`): the state file and the audit log beside it.
-fn provider_capacity_paths(request: &Value) -> Result<Value, String> {
+pub(crate) fn provider_capacity_paths(request: &Value) -> Result<Value, String> {
     with_accounts(request, fgos_holder_lock::lock_root(), |accounts| {
         let (state, audit) =
             fgos_execution_engine::accounts::state::state_paths(&accounts.runtime_dir);
@@ -718,7 +616,7 @@ fn provider_capacity_paths(request: &Value) -> Result<Value, String> {
 }
 
 /// Quarantine an account in the lease state (`quarantineProviderAccount`), under the state lock.
-fn quarantine_account(request: &Value) -> Result<Value, String> {
+pub(crate) fn quarantine_account(request: &Value) -> Result<Value, String> {
     quarantine_account_under(request, fgos_holder_lock::lock_root())
 }
 

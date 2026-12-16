@@ -41,7 +41,7 @@ pub struct HookEnv {
 }
 
 /// The variable a confined head's sandbox names its request socket by
-/// (set by the head launch, `src/session-host/head-grants.mjs`): only a
+/// (set by the head launch, `packages/execution/engine/src/transport_round/session_attempt.rs`): only a
 /// head session attempt carries it.
 pub const HEAD_REQUEST_SOCKET_ENV: &str = "FGOS_HEAD_REQUEST_SOCKET";
 

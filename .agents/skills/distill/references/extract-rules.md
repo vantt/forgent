@@ -89,8 +89,10 @@ Slug: kebab-case, stable forever. Cross-reference format: `<source>:<slug>`.
 
 ## Porting-log rules
 
-- Only place porting status exists. Statuses:
-  `candidate → planned → in-progress → ported / adapted / rejected`.
+- Only place porting status shows. Statuses:
+  `candidate → planned → in-progress → ported / adapted / rejected`. The Status
+  cell is rendered from `porting-events.jsonl`: change it with script `move`,
+  never by hand (`porting-lifecycle.md`).
 - You may ADD `candidate` rows (a shortlist proposal) and fill evidence;
   moving anything past `candidate`, and all rejections, are HUMAN decisions.
 - `rejected` requires a written reason — it exists to prevent re-evaluation.

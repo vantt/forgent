@@ -11,122 +11,18 @@ import {
   FGOS,
   NO_CLAUDE_ENV,
   assert,
-  checkById,
   execFileSync,
   fixById,
   fs,
   initRepo,
   integrationScriptPath,
-  mainCheckoutHookWired,
   mkTemp,
   path,
   resolveMainCheckout,
   runHostDoctor,
   spawnSync,
-  withHome,
 } from './helpers/setup-checks-harness.mjs';
-import { writeGlobalConfig, writeProjectConfig, writeRawGlobalConfig, writeRawProjectConfig, readProjectConfig, statGatewayToken, gatewayTokenPath } from '../helpers/config-fixture.mjs';
-
-// tsk-in1-1 D1: a tool provider is declared directly in
-// `runner.executors.<id>` (`.fgos/config.json`), config-edited like every
-// other executor, never through a `fgos tool register` event.
-function declareExecutor(cwd, id, fields) {
-  const cfg = readProjectConfig(cwd);
-  cfg.runner ??= {};
-  cfg.runner.executors ??= {};
-  cfg.runner.executors[id] = fields;
-  // A project config in the seat-binding schema: the loader refuses one that has no marker.
-  cfg.runner.patterns = { ...cfg.runner.patterns, seatBinding: { schema: 1 } };
-  // tsk-45f D11 (tsk-34n retired the "capability" singular fallback --
-  // "for" is the only field read now): "for" is catalog-validated against
-  // cfg.runner.capabilities -- declare each entry here so this raw fixture
-  // writer keeps producing a loadable config, same as a real executor
-  // would need.
-  if (Array.isArray(fields.for)) {
-    cfg.runner.capabilities ??= {};
-    for (const purpose of fields.for) {
-      cfg.runner.capabilities[purpose] ??= {};
-    }
-  }
-  writeProjectConfig(cwd, cfg);
-}
-
-// `workerSlots.ceiling` is a machine setting (global file only), so each case reads it from a throwaway HOME.
-function ceilingCheck(cwd, home) {
-  return withHome(home, () => checkById('worker-slots-ceiling-usable').check(cwd));
-}
-
-test('worker-slots-ceiling-usable passes on the standard alone and names the armed seat count', () => {
-  const cwd = mkTemp('doctor-slots-standard-');
-  const home = mkTemp('doctor-slots-standard-home-');
-  const { passed, message } = ceilingCheck(cwd, home);
-  assert.equal(passed, true, message);
-  assert.match(message, /workerSlots\.ceiling = 4 worker seat\(s\) per machine/);
-  fs.rmSync(cwd, { recursive: true, force: true });
-  fs.rmSync(home, { recursive: true, force: true });
-});
-
-test('worker-slots-ceiling-usable passes and names a ceiling the machine file sets', () => {
-  const cwd = mkTemp('doctor-slots-armed-');
-  const home = mkTemp('doctor-slots-armed-home-');
-  writeGlobalConfig(home, { workerSlots: { ceiling: 6 } });
-  const { passed, message } = ceilingCheck(cwd, home);
-  assert.equal(passed, true, message);
-  assert.match(message, /workerSlots\.ceiling = 6 worker seat\(s\) per machine/);
-  fs.rmSync(cwd, { recursive: true, force: true });
-  fs.rmSync(home, { recursive: true, force: true });
-});
-
-test('worker-slots-ceiling-usable does not pass a ceiling that is not a positive integer', () => {
-  for (const ceiling of [0, -1, null]) {
-    const cwd = mkTemp('doctor-slots-malformed-');
-    const home = mkTemp('doctor-slots-malformed-home-');
-    writeGlobalConfig(home, { workerSlots: { ceiling } });
-    // The config door refuses the value at read time (the schema holds minimum 1), or the check fails it by name.
-    let outcome;
-    try {
-      outcome = ceilingCheck(cwd, home);
-    } catch (err) {
-      outcome = { passed: false, message: err.message };
-    }
-    assert.equal(outcome.passed, false, `ceiling ${JSON.stringify(ceiling)}: ${outcome.message}`);
-    fs.rmSync(cwd, { recursive: true, force: true });
-    fs.rmSync(home, { recursive: true, force: true });
-  }
-});
-
-// A project Workflow of the project's own, naming the capabilities given.
-function writeProjectWorkflow(cwd, capabilities) {
-  fs.mkdirSync(path.join(cwd, 'core', 'workflows'), { recursive: true });
-  const units = capabilities.map((capability, i) => `      - id: u${i}\n        template:\n          capability: ${capability}\n`).join('');
-  fs.writeFileSync(path.join(cwd, 'core', 'workflows', 'mine.yaml'), `id: mine\nsteps:\n  - id: s\n    units:\n${units}`);
-}
-
-test('workflow-capabilities-configured passes on the standard alone, and a capability with no row is a label that passes', async () => {
-  const cwd = mkTemp('doctor-workflow-caps-label-');
-  assert.equal((await checkById('workflow-capabilities-configured').check(cwd)).passed, true);
-  writeProjectWorkflow(cwd, ['mine:frame']);
-  const { passed, message } = await checkById('workflow-capabilities-configured').check(cwd);
-  assert.equal(passed, true, message);
-  assert.doesNotMatch(message, /warning|mine:frame/);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('workflow-capabilities-configured fails only for a tool ability whose tool is not present, naming it and the Workflow', async () => {
-  const cwd = mkTemp('doctor-workflow-caps-tool-');
-  fs.mkdirSync(path.join(cwd, '.fgos'), { recursive: true });
-  writeProjectWorkflow(cwd, ['impact-analysis', 'mine:frame']);
-  assert.equal((await checkById('workflow-capabilities-configured').check(cwd)).passed, true, 'no tool executor names it: a label');
-  declareExecutor(cwd, 'gone-graph', { kind: 'tool', for: ['impact-analysis'], invocations: [{ via: 'cli', command: 'fgos-no-such-tool-binary', args: [] }] });
-  const failed = await checkById('workflow-capabilities-configured').check(cwd);
-  assert.equal(failed.passed, false);
-  assert.match(failed.message, /impact-analysis \(mine from project\)/);
-  assert.doesNotMatch(failed.message, /mine:frame/);
-  declareExecutor(cwd, 'graph', { kind: 'tool', for: ['impact-analysis'], invocations: [{ via: 'cli', command: process.execPath, args: [] }] });
-  const served = await checkById('workflow-capabilities-configured').check(cwd);
-  assert.equal(served.passed, true, served.message);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
+import { statGatewayToken, gatewayTokenPath } from '../helpers/config-fixture.mjs';
 
 test('fgos doctor --fix (CLI e2e) creates the gateway token file through the real fix, then finds nothing left to repair', () => {
   const cwd = mkTemp('doctor-cli-fix-token-');
@@ -173,63 +69,6 @@ test('fgos doctor --fix --pretty (CLI e2e) prints plain text, not JSON, and mark
   assert.ok(!second.stdout.includes('\x1b['), 'piped --pretty output must carry no ANSI escape codes');
   fs.rmSync(cwd, { recursive: true, force: true });
   fs.rmSync(homeDir, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is false in a cwd with no .git at all, and never throws', () => {
-  const cwd = mkTemp('doctor-hook-no-git-');
-  assert.equal(mainCheckoutHookWired(cwd), false);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is false in a real git repo whose core.hooksPath is unset', () => {
-  const cwd = mkTemp('doctor-hook-unset-');
-  execFileSync('git', ['init', '-q'], { cwd });
-  assert.equal(mainCheckoutHookWired(cwd), false);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is false when core.hooksPath points somewhere other than .githooks', () => {
-  const cwd = mkTemp('doctor-hook-other-');
-  execFileSync('git', ['init', '-q'], { cwd });
-  execFileSync('git', ['config', 'core.hooksPath', 'some-other-dir'], { cwd });
-  assert.equal(mainCheckoutHookWired(cwd), false);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is true once core.hooksPath is set to .githooks', () => {
-  const cwd = mkTemp('doctor-hook-wired-');
-  execFileSync('git', ['init', '-q'], { cwd });
-  execFileSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd });
-  assert.equal(mainCheckoutHookWired(cwd), true);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is true when core.hooksPath is an absolute path resolving to repoRoot/.githooks', () => {
-  const cwd = mkTemp('doctor-hook-absolute-');
-  execFileSync('git', ['init', '-q'], { cwd });
-  execFileSync('git', ['config', 'core.hooksPath', path.join(cwd, '.githooks')], { cwd });
-  assert.equal(mainCheckoutHookWired(cwd), true);
-  fs.rmSync(cwd, { recursive: true, force: true });
-});
-
-test('mainCheckoutHookWired is true from inside a linked worktree when the main checkout has an absolute core.hooksPath, not just from the main checkout itself', () => {
-  const mainCheckout = mkTemp('doctor-hook-absolute-worktree-main-');
-  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: mainCheckout });
-  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: mainCheckout });
-  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: mainCheckout });
-  fs.writeFileSync(path.join(mainCheckout, 'file.txt'), 'x');
-  execFileSync('git', ['add', 'file.txt'], { cwd: mainCheckout });
-  execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: mainCheckout });
-  execFileSync('git', ['config', 'core.hooksPath', path.join(mainCheckout, '.githooks')], { cwd: mainCheckout });
-
-  const worktreeDir = mkTemp('doctor-hook-absolute-worktree-linked-');
-  fs.rmdirSync(worktreeDir);
-  execFileSync('git', ['worktree', 'add', '-q', '-b', 'wt-branch', worktreeDir], { cwd: mainCheckout });
-
-  assert.equal(mainCheckoutHookWired(worktreeDir), true, 'must resolve against the main checkout root, not the worktree cwd it was called from');
-
-  execFileSync('git', ['worktree', 'remove', '--force', worktreeDir], { cwd: mainCheckout });
-  fs.rmSync(mainCheckout, { recursive: true, force: true });
 });
 
 test('fgos doctor (no flags) on a fresh cwd prints the envelope JSON with every check, and never creates the shared config file (read-only proof)', () => {

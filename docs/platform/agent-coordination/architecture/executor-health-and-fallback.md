@@ -65,7 +65,7 @@ Success/config/launch outcomes do not require fabricated ladder values.
 
 The order and behavior in `src/runner/dispatch/liveness.mjs` (deleted in 340cc7d85) are ported:
 1. Worker result file beats all runtime readings; it still requires normalization.
-2. Blocked beats timeout in the ladder, but the Herdr adapter maps `blocked` to `worker-timeout` (`herdr-round.mjs:356-367`); the recovery matrix may retry it (`src/runner/recovery.mjs:105-107`). Answering the existing question without retry is the proposed correction, not current end-to-end behavior.
+2. Blocked beats timeout in the ladder, but the Herdr adapter maps `blocked` to `worker-timeout` (`herdr-round.mjs:356-367`); the recovery matrix may retry it (`src/runner/recovery.mjs:105-107`). Answering the existing question without retry is the proposed correction, not current end-to-end behavior. (removed in `6943966d04`)
 3. Death requires consecutive absent readings (default 3); unknown/present reset.
 4. Absolute ceiling follows truth/blocked/death and is not reduced by blind time.
 5. Idle/stale evaluation subtracts blind time; working is progress even with
@@ -124,7 +124,7 @@ request. Exact admission caps must come from that implementation/effective
 contract, not a retired session retry declaration.
 
 The older Work-runner recovery matrix separately uses
-`DEFAULT_MAX_RETRIES = 2` (`src/runner/recovery.mjs:91`).
+`DEFAULT_MAX_RETRIES = 2` (`src/runner/recovery.mjs:91`). (removed in `6943966d04`)
 Its claim-attempt counter is not interchangeable with every Assignment
 admission counter.
 

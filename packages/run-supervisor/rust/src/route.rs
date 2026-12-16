@@ -10,7 +10,6 @@ use std::sync::Arc;
 pub const EXIT_USAGE: i32 = 2;
 pub const EXIT_VERSION_MISMATCH: i32 = 3;
 pub const EXIT_ENVELOPE_INVALID: i32 = 65;
-pub const EXIT_PAYLOAD_MISSING: i32 = 66;
 pub const EXIT_INTERNAL: i32 = 70;
 /// `supervise` refused because the attempt was already handed to a supervisor.
 pub const EXIT_ATTEMPT_BOUND: i32 = 71;
@@ -236,10 +235,7 @@ pub fn main(
     publisher: &WritePublisher,
     steps: &StepRunner,
 ) -> Option<i32> {
-    if !matches!(
-        route,
-        "supervise" | "gate" | "adopt" | "attempt-step" | "head-request"
-    ) {
+    if !matches!(route, "supervise" | "gate" | "adopt" | "attempt-step") {
         return None;
     }
     if args.iter().any(|arg| arg == "--probe") {
@@ -249,24 +245,8 @@ pub fn main(
         "supervise" => crate::supervise::run(args, publisher),
         "gate" => crate::gate::run(args),
         "adopt" => crate::adopt::run(args),
-        "head-request" => head_request(args),
         _ => crate::attempt_step::run(args, steps),
     })
-}
-
-#[cfg(unix)]
-fn head_request(args: &[String]) -> i32 {
-    crate::head_request::run(args)
-}
-
-#[cfg(not(unix))]
-fn head_request(_args: &[String]) -> i32 {
-    report(
-        "head-request",
-        "internal",
-        "head sessions run on Unix hosts only",
-    );
-    EXIT_INTERNAL
 }
 
 #[cfg(test)]

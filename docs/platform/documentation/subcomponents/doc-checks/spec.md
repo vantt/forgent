@@ -141,7 +141,7 @@ This is item `p-cd2ejz7wa5`. It comes first because a promise that "commit refus
 
 ### 6.6. Registry lints and repairs
 
-The registry lints judge history-derived state, so they run in `fgos knowledge status` (its `findings`, module `src/report/knowledge-lints.mjs`), not in `fgos doctor`. `fgos doc-registry --check` reports a stale projection without writing, and doctor no longer refreshes the registry. The lints are `doc-alias-broken`, `doc-active-duplicate`, `doc-current-path-missing`, `doc-source-unreachable`, `doc-near-duplicate`, `doc-provisional-aged`, `doc-topic-oversized`, `doc-role-underused`, `doc-source-conservation`.
+The registry lints judge history-derived state, so they run in `fgos knowledge status` (its `findings`, module `packages/documentation/rust/src/knowledge/lints.rs`), not in `fgos doctor`. The registry has no file projection; doctor does not read it. The lints are `doc-alias-broken`, `doc-active-duplicate`, `doc-current-path-missing`, `doc-source-unreachable`, `doc-near-duplicate`, `doc-provisional-aged`, `doc-topic-oversized`, `doc-role-underused`, `doc-source-conservation`.
 
 Repairs the gate would otherwise inherit:
 
@@ -212,7 +212,7 @@ One owning proof per behavior, in the file that owns the module:
 | Path input, the verb rule and the rule-claim rule | synthetic cases in `test/scripts/doc-health.test.mjs` |
 | Whole-corpus wiring | the existing live case in the same file |
 | Staged reads and pre-commit wiring | one case in the existing hook test |
-| Aging-check fix | a case in `test/report/knowledge-lints.test.mjs` |
+| Aging-check fix | a case in `packages/documentation/rust/tests/knowledge_lints.rs` |
 
 Done means: `npm test` and `cargo test --workspace` are green apart from tests that fail the same way on main, and the check command passes on the swept corpus.
 

@@ -3,9 +3,8 @@
 domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-validating
 
 ## Input
-- A diff and its own `verify` result, for an item that has reached the
-  executing-stage `review` edge (`return` → `awaiting-approval`, or a
-  direct `handoff --reason review`).
+- A diff and its own `verify` result, for an item at `awaiting-approval`
+  (verified, its branch not yet landed).
 
 ## Output
 - `result-1.json` containing:
@@ -31,6 +30,6 @@ domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-v
 | A finding touches product scope, not implementation correctness | advise (async) | advisor | advise | answer, folded into the review verdict |
 | No trigger matches | — render the verdict — | | | |
 
-Multiple executors may claim this task-spec (a human via the approve
-verb, `/code-review`, or a future reviewer-agent whose `claims` names it)
+Multiple executors may claim this task-spec (a human at the merge
+consent gate, `/code-review`, or a future reviewer-agent whose `claims` names it)
 — the contract above is what all of them owe, regardless of who holds it.

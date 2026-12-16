@@ -21,9 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { addOutcome, recordFriction, addDiscovery, moveWork, moveStep, addWork, editWork, listWork, readRawEvents, StoreError, rebuild, initStore } from '../../../src/state/store.mjs';
 import { EXIT_CODES } from '../../../src/cli/exit-codes.mjs';
-import { appendEvent } from '../../helpers/legacy-event-fixture.mjs';
 import { releaseClaim } from '../../../src/state/runtime-coordination.mjs';
-import { moveUseCase } from '../../../src/verbs/state/move.mjs';
 import { claimWork } from '../../../src/runner/claim-port.mjs';
 import { resolveFgosFile, FGOS_FILE } from '../../../src/convention/fgos-file-registry.mjs';
 import { invokeHost } from '../../../src/native/host-bin.mjs';
@@ -253,20 +251,22 @@ function inProcess(write) {
   }
 }
 
-// The item `add` would write for these flags, written in this process: no CLI child (and its detached seal child)
-// for a fixture step. A test that proves the `add` verb itself uses addViaCli below.
+// A Work item written in this process through the store door: no CLI child (and its detached seal child) for a
+// fixture step.
 function addOk(cwd, id, extra = {}) {
   return inProcess(() => addWork(path.join(cwd, '.fgos'), {
     id,
     title: extra.title ?? `Title ${id}`,
     kind: extra.kind ?? 'task',
     status: 'todo',
-    deps: [],
+    deps: extra.deps ?? [],
     risk: extra.risk ?? 'light',
     refs: [],
     verify: extra.verify ?? 'npm test',
-    description: 'tsk-535 fixture description.',
+    description: extra.description ?? 'tsk-535 fixture description.',
     workflowStep: extra.workflowStep ?? 'executing',
+    ...(extra.domain !== undefined ? { domain: extra.domain } : {}),
+    ...(extra.domainFields !== undefined ? { domainFields: extra.domainFields } : {}),
     ...(extra.footprint !== undefined ? { footprint: extra.footprint.split(',').map((entry) => entry.trim()).filter(Boolean) } : {}),
     ...(extra.docsRef !== undefined ? { docsRef: extra.docsRef } : {}),
   }));
@@ -274,7 +274,7 @@ function addOk(cwd, id, extra = {}) {
 
 // A move a fixture needs, through the use case `fgos move` calls.
 function moveOk(cwd, id, to, options = {}) {
-  return inProcess(() => moveUseCase({ dir: path.join(cwd, '.fgos'), repoRoot: cwd }, { id, to, ...options }));
+  return inProcess(() => moveWork(path.join(cwd, '.fgos'), { id, to, role: 'human', ...options }));
 }
 
 // A claim made in this process under `session` (when given), the writer identity a later `run()` child must share to
@@ -294,41 +294,6 @@ async function claimAs(session, claim) {
 // A take a fixture needs, through the claim `fgos take` makes for an explicit id on the main checkout.
 function takeOk(cwd, id, { session } = {}) {
   return claimAs(session, () => claimWork(path.join(cwd, '.fgos'), { id, actor: 'human', isolate: false, repoRoot: cwd }));
-}
-
-// A pick a fixture needs, through the claim `fgos pick` makes for an explicit id: its own fgw/<id> worktree under
-// .claude/worktrees/. Answers what the verb prints as its data.
-function pickOk(cwd, id, { session } = {}) {
-  return claimAs(session, () => claimWork(path.join(cwd, '.fgos'), {
-    id,
-    actor: 'session',
-    isolate: true,
-    repoRoot: cwd,
-    worktreeDir: path.join(cwd, '.claude', 'worktrees'),
-  }));
-}
-
-// The same item through the real `fgos add` child, for the tests that prove that verb's flags and defaults.
-function addViaCli(cwd, id, extra = {}) {
-  // add-stage-default-gap D1/D2: add now stamps an entry stage by default
-  // (same door submit has always had — 'discovery' as of tsk-qod D1/D2,
-  // 'clarify' before it), instead of the old implicit 'executing'. Every
-  // pre-existing call site of this helper (ready/take/
-  // pick/conflicts/triage/ask-answer tests, none of which are testing add's
-  // own stage semantics) relied on that old implicit default to get an
-  // immediately frontier-ready item — default this helper's own --stage to
-  // 'executing' so those call sites stay byte-identical without touching
-  // each one; a caller testing add's own stage behavior passes extra.workflowStep
-  // (or bypasses this helper entirely, same as the dedicated --stage tests
-  // near "add stamps stage" above do).
-  const flags = ['--title', extra.title ?? `Title ${id}`, '--kind', extra.kind ?? 'task', '--risk', extra.risk ?? 'light', '--verify', extra.verify ?? 'npm test', '--step', extra.workflowStep ?? 'executing'];
-  // --footprint stays omitted unless a caller actually passes one (tsk-598
-  // own-file-set tests): matches the CLI's own present-or-absent optional
-  // shape, so every existing call site (no extra.footprint) is unaffected.
-  if (extra.footprint !== undefined) {
-    flags.push('--footprint', extra.footprint);
-  }
-  return run(cwd, ['add', id, ...flags, '--description', 'tsk-535 fixture description.']);
 }
 
 // Git-backed cwd (stage-decompose S2-pull): `take`/`return` operate on the
@@ -504,70 +469,6 @@ function toDoneViaChain(cwd, id) {
   return moveOk(cwd, id, 'done');
 }
 
-// --- stage `clarify` wiring (stage-clarify-3): submit tags the stage, add
-// does not, and the `discover` verb runs the sync branch's context-discovery
-// (D5/D8/D10). A scripted verdict-executor (a node script this test writes)
-// stands in for the real model — no agent CLI is ever invoked.
-
-// tsk-5q5-1: a clear verdict carrying a real `verify` now triggers ONE more
-// call to the same configured executor — judgeVerifySemanticCorrectness's
-// own second-pass prompt (judge-executor.mjs). The prompt text is
-// substituted into argv (resolveExecutorCommand), so this script sniffs
-// argv[2] for the marker unique to that second prompt and answers it with
-// agreement, separately from the first-pass verdict — one script covers
-// both calls, mirroring test/intake/discovery.test.mjs's
-// writeVerdictWithVerifyCheckExecutor.
-function writeRunnerConfig(cwd, verdict) {
-  const scriptPath = path.join(cwd, 'verdict-executor.mjs');
-  fs.writeFileSync(
-    scriptPath,
-    `
-    const prompt = process.argv[2] ?? '';
-    if (prompt.includes('Kiểm tra độc lập một lệnh verify')) {
-      process.stdout.write(${JSON.stringify(JSON.stringify({ agrees: true }))});
-    } else {
-      process.stdout.write(${JSON.stringify(JSON.stringify(verdict))});
-    }
-    process.exit(0);
-    `,
-  );
-  const cfg = {
-    executor: { command: process.execPath, args: [scriptPath, '{prompt}'] },
-    modelPolicies: { claude: { nano: 'haiku', standard: 'sonnet', frontier: 'opus' } },
-    defaults: { tier: 'standard' }, patterns: { seatBinding: { schema: 1 } },
-    timeoutMs: 5000,
-  };
-  fs.mkdirSync(path.join(cwd, '.fgos'), { recursive: true });
-  writeProjectConfig(cwd, { runner: cfg });
-}
-
-// tsk-34y: these `submit` flag-value rejections shared one invariant -- an
-// otherwise-valid `submit` invocation with one flag given a bad, bare, or
-// empty value is rejected as validation (exit 4) and appends no event.
-// Each row below used to be its own hand-written test (see D1, docs/
-// history/test-suite-dry-consolidation/CONTEXT.md); merging keeps every
-// edge case while dropping the repeated shape.
-const SUBMIT_BAD_FLAG_CASES = [
-  ['an unrecognized --domain value', ['--domain', 'bogus']],
-  ['a bare --domain (no value)', ['--domain']],
-  ['an empty --discovered-from ""', ['--discovered-from', '']],
-  ['a bare --discovered-from (no value)', ['--discovered-from']],
-  ['a nonexistent --deps id', ['--deps', 'ghost-dep']],
-  ['a bare --size (no value)', ['--size']],
-  ['a retired --tier flag', ['--tier', 'heavy']],
-  ['an empty --docs-ref ""', ['--docs-ref', '']],
-  ['an empty --kind ""', ['--kind', '']],
-];
-
-// tsk-30v D2/D6: a clear verdict at `discovery` now skips `exploring` and
-// lands directly on `planning` in ONE `discover` call (previously two
-// explicit calls walked discovery->exploring->planning). Shared by every
-// test below that needs an item actually AT `planning` for its own setup.
-function advanceThroughDiscoveryToPlanning(cwd, id, verify = 'npm test -- proven') {
-  const step1 = run(cwd, ['discover', id, '--verdict', 'clear', '--verify', verify]);
-  assert.equal(step1.status, 0, `expected discovery->planning to succeed: ${step1.stderr}`);
-}
-
 // tsk-3vo D2/D3/D5: omitting --timeout on return/approve/catchup used to
 // mean an unbounded verify, silently diverging from the runner loop's own
 // runGoalCheck call (which always passes config.timeoutMs). It now falls
@@ -689,7 +590,7 @@ async function makeRunnerProposedItem(cwd, id, extra = {}) {
   // item's real durable status behind an effective 'doing' overlay forever
   // -- release it explicitly right after, same as every other fixture here
   // that settles via a raw move instead of the real return/reject door.
-  moveOk(cwd, id, 'awaiting-approval', { skipReturnGuard: "test fixture setup, not exercising return's own guard" });
+  moveOk(cwd, id, 'awaiting-approval');
   releaseClaimFor(cwd, id);
   commitPending(cwd, `state: propose ${id}`);
 }
@@ -757,7 +658,7 @@ async function makeRunnerProposedLeafItem(cwd, rootId, leafId, extra = {}) {
   // The raw move below never goes through settleClaim -- release the
   // runtime claim explicitly right after, or it leaks and keeps masking
   // the item's real durable status behind an effective 'doing' overlay.
-  moveOk(cwd, leafId, 'awaiting-approval', { skipReturnGuard: "test fixture setup, not exercising return's own guard" });
+  moveOk(cwd, leafId, 'awaiting-approval');
   releaseClaimFor(cwd, leafId);
   commitPending(cwd, `state: propose ${leafId}`);
 }
@@ -810,7 +711,7 @@ async function makeRunnerProposedItemTouching(cwd, id, relPath, extra = {}) {
   // The raw move below never goes through settleClaim -- release the
   // runtime claim explicitly right after, same reasoning as
   // makeRunnerProposedItem/makeRunnerProposedLeafItem above.
-  moveOk(cwd, id, 'awaiting-approval', { skipReturnGuard: "test fixture setup, not exercising return's own guard" });
+  moveOk(cwd, id, 'awaiting-approval');
   releaseClaimFor(cwd, id);
   commitPending(cwd, `state: propose ${id}`);
 }
@@ -842,54 +743,6 @@ async function makeDriftedRoot(cwd, rootId, opts = {}) {
   gitAtCwd(cwd, ['add', `${rootId}-produced.txt`]);
   gitAtCwd(cwd, ['commit', '-q', '-m', `leaf work merged into fgw/${rootId}`]);
   gitAtCwd(cwd, ['checkout', 'main']);
-}
-
-// --- promote-to-component (tsk-3gx-3, docs/history/promote-to-component/) -
-//
-// Takes N flat sibling item ids (D2: caller's own explicit list) and
-// converges them into one component: resolve/create a shared root (D1),
-// merge each member's own branch into it (never a rebase, reusing
-// mergeRunnerItem via tsk-3gx-2's engine), and set `parent` ONLY for a
-// member whose real merge truly succeeded (never on say-so).
-
-// Register a flat member's state (add + claim) WITHOUT cutting its branch
-// yet. Split from the branch-cut step below so a multi-member test can fold
-// every member's state onto ONE shared main commit before any branch
-// exists — cutting branches at different points in main's history would
-// leave their .fgos/events.jsonl content genuinely diverged (each branch
-// carrying a different subset of add/claim events), which mergeRunnerItem's
-// real ADR0020 guard correctly refuses as a staged .fgos/ change. A
-// single-member test can use makeFlatMember below instead, where this
-// distinction never matters.
-async function registerFlatMember(cwd, id, opts = {}) {
-  const dir = path.join(cwd, '.fgos');
-  addWork(dir, { id, title: `Title ${id}`, kind: 'task', status: 'todo', deps: opts.deps ?? [], mergeAfter: opts.mergeAfter, risk: 'light', refs: [], verify: opts.verify ?? 'true' });
-  // tsk-40m: claim time writes no durable event anymore -- the item stays
-  // effectively 'doing' via the runtime claim, nothing to commit for it.
-  await takeOk(cwd, id);
-}
-
-// Cut `id`'s own `fgw/<id>` branch from whatever main currently is, with one
-// real commit. Callers with more than one member must commitPending() all
-// registerFlatMember() calls first, THEN cut every branch — see the comment
-// above.
-function cutMemberBranch(cwd, id) {
-  gitAtCwd(cwd, ['checkout', '-b', `fgw/${id}`]);
-  fs.writeFileSync(path.join(cwd, `${id}-produced.txt`), 'ok\n');
-  gitAtCwd(cwd, ['add', `${id}-produced.txt`]);
-  gitAtCwd(cwd, ['commit', '-q', '-m', `work for ${id}`]);
-  gitAtCwd(cwd, ['checkout', 'main']);
-}
-
-// A plain flat member: its own `fgw/<id>` branch exists with one real
-// commit, item status stays 'doing' (claimed, mid-flight — no parent set).
-// Safe for single-member setups; a multi-member test that needs the merged
-// branches to actually share history should use registerFlatMember +
-// cutMemberBranch directly instead (see their own comments above).
-async function makeFlatMember(cwd, id, opts = {}) {
-  await registerFlatMember(cwd, id, opts);
-  commitPending(cwd, `state: setup ${id}`);
-  cutMemberBranch(cwd, id);
 }
 
 // --- close-out drift guard (tsk-62y, docs/history/
@@ -997,39 +850,6 @@ function makeLegacyProposedItem(cwd, id) {
   moveOk(cwd, id, 'awaiting-approval');
 }
 
-// --- catchup (D6/D7/D11: unified catch-up-by-merge for a merge-related park) ---
-
-// Builds on makeRunnerProposedItem: proposes a ROOT/standalone runner item,
-// then parks it blocked with `reason` via the real awaiting-approval -> blocked edge
-// (status-fsm.mjs's own reason requirement on that edge, same as the existing
-// 'approve of a runner item that conflicts' test above) so item.reason is
-// genuine, not synthesized.
-async function makeBlockedRunnerItem(cwd, id, reason, extra = {}) {
-  await makeRunnerProposedItem(cwd, id, extra);
-  moveOk(cwd, id, 'blocked', { reason });
-  commitPending(cwd, `state: park ${id} (${reason})`);
-}
-
-// Same shape, for a leaf under a per-root branch tree (mirrors
-// makeRunnerProposedLeafItem above).
-async function makeBlockedLeafItem(cwd, rootId, leafId, reason, extra = {}) {
-  await makeRunnerProposedLeafItem(cwd, rootId, leafId, extra);
-  moveOk(cwd, leafId, 'blocked', { reason });
-  commitPending(cwd, `state: park ${leafId} (${reason})`);
-}
-
-// The branch already contains the target's tip, so catchup's own merge would
-// stage nothing and its `git commit` would die with "nothing to commit",
-// leaving the item blocked forever. Reproduced here the way it happens for
-// real: a person merges the target by hand (or a prior catch-up landed the
-// merge and died later), then calls catchup.
-async function makeAlreadyCaughtUpItem(cwd, id, verify) {
-  await makeBlockedRunnerItem(cwd, id, 'integration-drift', { verify });
-  gitAtCwd(cwd, ['checkout', '-q', `fgw/${id}`]);
-  gitAtCwd(cwd, ['merge', '--no-edit', '-q', 'main']);
-  gitAtCwd(cwd, ['checkout', '-q', 'main']);
-}
-
 // --- coexistence: harness marker detection + territory manifest -----------
 // (install-coexistence D2/D4/D6 — see packages/distribution/rust/src/coexistence.rs)
 
@@ -1105,26 +925,21 @@ export {
   DEFAULT_CLI_SESSION_ID as CLI_SESSION_ID,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
   recordFriction,
   addOk,
-  addViaCli,
   takeOk,
-  pickOk,
   moveOk,
   addOutcome,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
   commitPending,
   commitPendingBeforeApprove,
-  cutMemberBranch,
   docsIndexManifestPath,
   editWork,
   envelopeData,
@@ -1143,20 +958,14 @@ export {
   initGitCwdWithWorktree,
   initHeadlessGitCwd,
   initHeadlessGitCwdFast,
-  initFgosFixtureInProcess,
   linkFgosBinInto,
   logPath,
-  makeAlreadyCaughtUpItem,
   makeBlockedBranchItem,
-  makeBlockedLeafItem,
-  makeBlockedRunnerItem,
   makeDriftedRoot,
-  makeFlatMember,
   makeLegacyProposedItem,
   makeMilestone,
   makeRunnerProposedItem,
   makeRunnerProposedItemTouching,
-  declareIronLawPaths,
   makeRunnerProposedLeafItem,
   mkLocalDependency,
   moveStep,
@@ -1165,12 +974,10 @@ export {
   os,
   path,
   rawTmpCwd,
-  registerFlatMember,
   removeAdHocWorktree,
   run,
   cliEntryFor,
   rawPersistedView,
-  releaseClaimFor,
   spawnSync,
   stateView,
   tmpCwd,
@@ -1187,7 +994,6 @@ export {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 };

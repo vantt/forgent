@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
 import { canonicalJson, computeArtifactDigest, hashFile } from '../../scripts/lib/release-artifact.mjs';
-import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
+import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
 
 import {
   generateCoverageFloorCases,
@@ -74,7 +74,6 @@ test('the staged legacy-node payload carries the YAML door, loads nothing but th
     // through the staged release's own addon.
     const probe = [
       "const door = await import(process.argv[1] + '/src/config/yaml.mjs');",
-      "await import(process.argv[1] + '/src/workflow/loader.mjs');",
       "process.stdout.write(JSON.stringify(door.parseYaml('a: [1, 2]\\n')));",
     ].join('\n');
     const res = spawnSync(process.execPath, ['--input-type=module', '-e', probe, pathToFileURL(legacyNodeDir).href], {
@@ -114,26 +113,10 @@ test('R1 & R2: Release tree builder stages release tree and produces canonical m
       assert.ok(Boolean(fgosStat.mode & 0o111), 'bin/fgos must be executable');
     }
 
-    // 4. Verify bin/fgos-runner exists, is executable, and is a relative POSIX sh shim
-    const runnerBin = path.join(tempOut, 'bin', 'fgos-runner');
-    assert.ok(fs.existsSync(runnerBin), 'bin/fgos-runner must exist');
-    const runnerStat = fs.statSync(runnerBin);
-    if (process.platform !== 'win32') {
-      assert.ok(Boolean(runnerStat.mode & 0o111), 'bin/fgos-runner must be executable');
-    }
-    const runnerContent = fs.readFileSync(runnerBin, 'utf8');
-    assert.ok(runnerContent.startsWith('#!/bin/sh'), 'bin/fgos-runner must start with #!/bin/sh');
-    assert.ok(
-      runnerContent.includes('libexec/legacy-node/bin/fgos-runner.mjs'),
-      'bin/fgos-runner must exec libexec/legacy-node/bin/fgos-runner.mjs relative to its location'
-    );
-    assert.ok(!runnerContent.includes(REPO_ROOT), 'bin/fgos-runner must never contain hardcoded checkout path');
-
     // 5. Verify libexec/legacy-node/ staged files
     const legacyNodeDir = path.join(tempOut, 'libexec', 'legacy-node');
     assert.ok(fs.existsSync(legacyNodeDir), 'libexec/legacy-node/ must exist');
     assert.ok(fs.existsSync(path.join(legacyNodeDir, 'bin', 'fgos.mjs')), 'bin/fgos.mjs must exist in legacy-node');
-    assert.ok(fs.existsSync(path.join(legacyNodeDir, 'bin', 'fgos-runner.mjs')), 'bin/fgos-runner.mjs must exist in legacy-node');
     assert.ok(fs.existsSync(path.join(legacyNodeDir, 'package.json')), 'package.json must exist in legacy-node');
     assert.ok(fs.existsSync(path.join(legacyNodeDir, 'src', 'setup', 'registrations.mjs')), 'src/ must be staged intact in legacy-node');
     assert.ok(fs.existsSync(path.join(legacyNodeDir, 'src', 'setup', 'doctor-bridge.mjs')), 'the rows bridge the host starts for the Node-owned doctor rows must be staged in legacy-node');
@@ -162,7 +145,7 @@ test('R1 & R2: Release tree builder stages release tree and produces canonical m
     assert.equal(manifest.schemaVersion, 1);
     assert.equal(manifest.artifactDigest, result.artifactDigest);
     assert.equal(manifest.entries.fgos, 'bin/fgos');
-    assert.equal(manifest.entries.fgosRunner, 'bin/fgos-runner');
+    assert.equal(manifest.entries.fgosRunner, undefined);
     // The release ships the fgctl it was built with, its digest in files[], for `fgctl upgrade` to install.
     const fgctlName = process.platform === 'win32' ? 'fgctl.exe' : 'fgctl';
     assert.equal(manifest.entries.fgctl, `bin/${fgctlName}`);

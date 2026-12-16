@@ -1,0 +1,1 @@
+- Removed: the `herdrOrchestrator` config section (`autoDiscover`, `autoMerge`, `autoRetro`, `autoCleanup`): nothing reads the herdr auto-launch toggles since the dashboard's Work panels were retired. A project file that still holds it keeps reading as before (the key is reported as having no schema), and `fgos config migrate` drops it.

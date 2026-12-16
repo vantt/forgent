@@ -1,0 +1,2466 @@
+{
+  "contract": "knowledge-verbs-vectors.v1",
+  "note": "The knowledge registry's write verbs as a process: topic register|rename, doc reserve|register|promote|supersede|retire and knowledge attest|handoff, recorded from the Node CLI (bin/fgos.mjs) before the verbs moved to the host. Each scenario runs in a fresh git repository with an initialised store; a step runs a call, commits a file at HEAD (`commit`), writes an input file (`input`, under `{inputs}`), writes the project config (`config`) or adds an admission work item (`workItem`). `expect.data` is the `--json` answer's data with every timestamp written `<ts>`; a write answers the stored event's type and payload and the registry after it. One text is the host's own: a --locate-file that is not JSON names the parser's error after `is not valid JSON: `, which the replay compares up to there.",
+  "scenarios": [
+    {
+      "name": "topic and doc lifecycle, enforcement off",
+      "steps": [
+        {
+          "run": [
+            "topic",
+            "register",
+            "t1",
+            "--purpose-slug",
+            "worktree-reclaim",
+            "--purpose-title",
+            "Worktree Reclaim",
+            "--entities",
+            " a, b ,,c"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "topic.register",
+                "payload": {
+                  "entities": [
+                    "a",
+                    "b",
+                    "c"
+                  ],
+                  "purposeSlug": "worktree-reclaim",
+                  "purposeTitle": "Worktree Reclaim",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "Worktree Reclaim",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {}
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "register",
+            "--topic-id",
+            "t2",
+            "--purpose-slug",
+            "second"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "topic.register",
+                "payload": {
+                  "entities": [],
+                  "purposeSlug": "second",
+                  "purposeTitle": "second",
+                  "topicId": "t2"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "Worktree Reclaim",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "second",
+                    "purposeTitle": "second",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {}
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "register",
+            "t1",
+            "--purpose-slug",
+            "again"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: topic.register: topic 't1' already exists (active) — register is create-only; use \"fgos topic rename\"/\"fgos topic split\"/\"fgos topic merge\" to change an existing topic.\n"
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "register",
+            "--purpose-slug",
+            "x"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: topic register requires topicId positional or --topic-id\n"
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "register",
+            "t3"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: topic register requires --purpose-slug\n"
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "register",
+            "t3",
+            "--purpose-slug"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: topic register requires --purpose-slug\n"
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "rename",
+            "t1",
+            "--new-purpose-slug",
+            "worktree-mgmt"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "topic.rename",
+                "payload": {
+                  "newPurposeSlug": "worktree-mgmt",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-mgmt",
+                    "purposeTitle": "Worktree Reclaim",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": {
+                      "renamedFrom": "worktree-reclaim"
+                    },
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "second",
+                    "purposeTitle": "second",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {}
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "rename",
+            "t1",
+            "--new-purpose-title",
+            "Worktree Management"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "topic.rename",
+                "payload": {
+                  "newPurposeTitle": "Worktree Management",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-mgmt",
+                    "purposeTitle": "Worktree Management",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": {
+                      "renamedFrom": "worktree-mgmt"
+                    },
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "second",
+                    "purposeTitle": "second",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {}
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "rename",
+            "nope",
+            "--new-purpose-slug",
+            "x"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: topic.rename: topic 'nope' not found\n"
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "rename"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: topic rename requires topicId positional or --topic-id\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "reserve",
+            "t1",
+            "guide",
+            "docs/worktree-reclaim/guide.md"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.reserve",
+                "payload": {
+                  "currentPath": "docs/worktree-reclaim/guide.md",
+                  "framework": "diataxis",
+                  "mode": "explanation",
+                  "role": "guide",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-mgmt",
+                    "purposeTitle": "Worktree Management",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": {
+                      "renamedFrom": "worktree-mgmt"
+                    },
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "second",
+                    "purposeTitle": "second",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "reserved",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "reserve",
+            "t1"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc reserve requires role\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "reserve",
+            "t1",
+            "guide"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc reserve requires currentPath\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "reserve",
+            "--topic-id",
+            "t2",
+            "--role",
+            "concept",
+            "--doc-path",
+            "docs/second/concept.md",
+            "--framework",
+            "custom",
+            "--mode",
+            "reference",
+            "--doc-id",
+            "t2:c"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: Invalid framework: 'custom' — registered frameworks are: diataxis.\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "reserve",
+            "t1",
+            "howto",
+            "/abs/path.md"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc.reserve: currentPath must be repo-relative, never absolute: got \"/abs/path.md\"\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "promote",
+            "t1",
+            "guide"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc promote: cannot promote doc 't1:guide' from 'reserved' state. Remedy: register it as provisional first ('fgos doc register').\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "promote"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc promote: no reserved or provisional doc found for given parameters. Remedy: use 'fgos doc reserve' or 'fgos doc register' to register doc slot first.\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "promote",
+            "--doc-path",
+            "docs/nowhere.md"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc promote: no reserved or provisional doc found for given parameters. Remedy: use 'fgos doc reserve' or 'fgos doc register' to register doc slot first.\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "register",
+            "t1",
+            "guide",
+            "docs/worktree-reclaim/guide.md",
+            "--lifecycle",
+            "provisional",
+            "--aliases",
+            "docs/worktree-reclaim/guide-old.md",
+            "--source-captures",
+            "docs/worktree-reclaim/guide-old.md, tsk-1"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.register",
+                "payload": {
+                  "aliases": [
+                    "docs/worktree-reclaim/guide-old.md"
+                  ],
+                  "currentPath": "docs/worktree-reclaim/guide.md",
+                  "docLifecycle": "provisional",
+                  "framework": "diataxis",
+                  "mode": "explanation",
+                  "role": "guide",
+                  "sourceCaptureIds": [
+                    "docs/worktree-reclaim/guide-old.md",
+                    "tsk-1"
+                  ],
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-mgmt",
+                    "purposeTitle": "Worktree Management",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": {
+                      "renamedFrom": "worktree-mgmt"
+                    },
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "second",
+                    "purposeTitle": "second",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [
+                      "docs/worktree-reclaim/guide-old.md",
+                      "tsk-1"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "promote",
+            "t1",
+            "guide"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc promote: file 'docs/worktree-reclaim/guide.md' is not committed at git HEAD. Remedy: commit file 'docs/worktree-reclaim/guide.md' to git HEAD before promoting.\n"
+          }
+        },
+        {
+          "commit": [
+            "docs/worktree-reclaim/guide.md",
+            "# Guide\n"
+          ]
+        },
+        {
+          "run": [
+            "doc",
+            "promote",
+            "--doc-path",
+            "docs/worktree-reclaim/guide-old.md"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc promote: path 'docs/worktree-reclaim/guide-old.md' is an alias for currentPath 'docs/worktree-reclaim/guide.md'. Remedy: pass official currentPath 'docs/worktree-reclaim/guide.md' to promote.\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "promote",
+            "t1",
+            "guide"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.promote",
+                "payload": {
+                  "docId": "t1:guide",
+                  "role": "guide",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-mgmt",
+                    "purposeTitle": "Worktree Management",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": {
+                      "renamedFrom": "worktree-mgmt"
+                    },
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "second",
+                    "purposeTitle": "second",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "active",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [
+                      "docs/worktree-reclaim/guide-old.md",
+                      "tsk-1"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "promote",
+            "t1",
+            "guide"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc promote: doc 't1:guide' is in 'active' state, must be 'provisional'. Remedy: check doc lifecycle state via 'fgos knowledge status'.\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "register",
+            "t1",
+            "guide",
+            "docs/worktree-reclaim/guide2.md",
+            "--doc-id",
+            "t1:guide2",
+            "--lifecycle",
+            "provisional"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc slot (t1, guide) is already occupied by doc 't1:guide' (active) — retire or supersede it first, or use \"fgos topic split\" to give the new doc its own topicId with lineage.\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "supersede",
+            "t1",
+            "guide"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.supersede",
+                "payload": {
+                  "role": "guide",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-mgmt",
+                    "purposeTitle": "Worktree Management",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": {
+                      "renamedFrom": "worktree-mgmt"
+                    },
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "second",
+                    "purposeTitle": "second",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "superseded",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [
+                      "docs/worktree-reclaim/guide-old.md",
+                      "tsk-1"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "register",
+            "t1",
+            "guide",
+            "docs/worktree-reclaim/guide2.md",
+            "--doc-id",
+            "t1:guide2"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.register",
+                "payload": {
+                  "aliases": [],
+                  "currentPath": "docs/worktree-reclaim/guide2.md",
+                  "docId": "t1:guide2",
+                  "docLifecycle": "provisional",
+                  "framework": "diataxis",
+                  "mode": "explanation",
+                  "role": "guide",
+                  "sourceCaptureIds": [],
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-mgmt",
+                    "purposeTitle": "Worktree Management",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": {
+                      "renamedFrom": "worktree-mgmt"
+                    },
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "second",
+                    "purposeTitle": "second",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "superseded",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [
+                      "docs/worktree-reclaim/guide-old.md",
+                      "tsk-1"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t1:guide2": {
+                    "docId": "t1:guide2",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/worktree-reclaim/guide2.md",
+                    "aliases": [],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "commit": [
+            "docs/worktree-reclaim/guide2.md",
+            "# Guide 2\n"
+          ]
+        },
+        {
+          "run": [
+            "doc",
+            "promote",
+            "--doc-path",
+            "docs/worktree-reclaim/guide2.md"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.promote",
+                "payload": {
+                  "docId": "t1:guide2",
+                  "role": "guide",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-mgmt",
+                    "purposeTitle": "Worktree Management",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": {
+                      "renamedFrom": "worktree-mgmt"
+                    },
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "second",
+                    "purposeTitle": "second",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "superseded",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [
+                      "docs/worktree-reclaim/guide-old.md",
+                      "tsk-1"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t1:guide2": {
+                    "docId": "t1:guide2",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "active",
+                    "currentPath": "docs/worktree-reclaim/guide2.md",
+                    "aliases": [],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "supersede",
+            "--doc-id",
+            "t1:guide",
+            "--superseded-by",
+            "t1:guide2"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.supersede",
+                "payload": {
+                  "docId": "t1:guide",
+                  "supersededBy": "t1:guide2"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-mgmt",
+                    "purposeTitle": "Worktree Management",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": {
+                      "renamedFrom": "worktree-mgmt"
+                    },
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "second",
+                    "purposeTitle": "second",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "superseded",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [
+                      "docs/worktree-reclaim/guide-old.md",
+                      "tsk-1"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>",
+                    "supersededBy": "t1:guide2"
+                  },
+                  "t1:guide2": {
+                    "docId": "t1:guide2",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "active",
+                    "currentPath": "docs/worktree-reclaim/guide2.md",
+                    "aliases": [],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "retire",
+            "--doc-id",
+            "t2:c"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc.retire: doc 't2:c' not found\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "retire",
+            "t9",
+            "none"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc.retire: doc 'null' not found\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "retire"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc.retire: doc 'null' not found\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "register",
+            "t1",
+            "concept",
+            "docs/worktree-reclaim/concept.md",
+            "--lifecycle",
+            "active"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.register",
+                "payload": {
+                  "aliases": [],
+                  "currentPath": "docs/worktree-reclaim/concept.md",
+                  "docLifecycle": "active",
+                  "framework": "diataxis",
+                  "mode": "explanation",
+                  "role": "concept",
+                  "sourceCaptureIds": [],
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-mgmt",
+                    "purposeTitle": "Worktree Management",
+                    "entities": [
+                      "a",
+                      "b",
+                      "c"
+                    ],
+                    "status": "active",
+                    "lineage": {
+                      "renamedFrom": "worktree-mgmt"
+                    },
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "second",
+                    "purposeTitle": "second",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "superseded",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [
+                      "docs/worktree-reclaim/guide-old.md",
+                      "tsk-1"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>",
+                    "supersededBy": "t1:guide2"
+                  },
+                  "t1:guide2": {
+                    "docId": "t1:guide2",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "active",
+                    "currentPath": "docs/worktree-reclaim/guide2.md",
+                    "aliases": [],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t1:concept": {
+                    "docId": "t1:concept",
+                    "topicId": "t1",
+                    "role": "concept",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "active",
+                    "currentPath": "docs/worktree-reclaim/concept.md",
+                    "aliases": [],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "register",
+            "t1",
+            "concept",
+            "docs/worktree-reclaim/concept.md",
+            "--lifecycle",
+            "bogus"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc.register: doc 't1:concept' already exists with docLifecycle='active' — register cannot change lifecycle to 'bogus'; use \"fgos doc promote\"/\"fgos doc supersede\"/\"fgos doc retire\" instead.\n"
+          }
+        }
+      ]
+    },
+    {
+      "name": "knowledge attest and handoff, enforcement off",
+      "steps": [
+        {
+          "run": [
+            "knowledge",
+            "attest"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge attest requires --doc-path\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/explanation/new-random.md",
+            "--capture-id",
+            "tsk-x"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge attest: path 'docs/explanation/new-random.md' is not committed at git HEAD. Remedy: commit file 'docs/explanation/new-random.md' to git HEAD first.\n"
+          }
+        },
+        {
+          "commit": [
+            "docs/explanation/new-random.md",
+            "# Random\n"
+          ]
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/explanation/new-random.md"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge attest requires --capture-id\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/explanation/new-random.md",
+            "--capture-id",
+            "tsk-not-enforced"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "attested": false,
+              "reason": "docRegistry.enforce is off and this path does not resolve to a single registered currentPath",
+              "docPath": "docs/explanation/new-random.md",
+              "captureId": "tsk-not-enforced"
+            }
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "docs/explanation/new-random.md",
+            "--capture-id",
+            "tsk-positional"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "attested": false,
+              "reason": "docRegistry.enforce is off and this path does not resolve to a single registered currentPath",
+              "docPath": "docs/explanation/new-random.md",
+              "captureId": "tsk-positional"
+            }
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "register",
+            "t1",
+            "--purpose-slug",
+            "worktree-reclaim"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "topic.register",
+                "payload": {
+                  "entities": [],
+                  "purposeSlug": "worktree-reclaim",
+                  "purposeTitle": "worktree-reclaim",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "worktree-reclaim",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {}
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "reserve",
+            "t1",
+            "guide",
+            "docs/worktree-reclaim/guide.md"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.reserve",
+                "payload": {
+                  "currentPath": "docs/worktree-reclaim/guide.md",
+                  "framework": "diataxis",
+                  "mode": "explanation",
+                  "role": "guide",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "worktree-reclaim",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "reserved",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "commit": [
+            "docs/worktree-reclaim/guide.md",
+            "# Guide\n"
+          ]
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/worktree-reclaim/guide.md",
+            "--capture-id",
+            "tsk-registered"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "attested": true,
+              "docId": "t1:guide",
+              "currentPath": "docs/worktree-reclaim/guide.md",
+              "captureId": "tsk-registered"
+            }
+          }
+        },
+        {
+          "input": [
+            "locate.json",
+            "{\"query\":\"reclaim keeps the branch\",\"candidates\":[{\"path\":\"docs/worktree-reclaim/guide.md\"}]}"
+          ]
+        },
+        {
+          "input": [
+            "bad.json",
+            "{not json"
+          ]
+        },
+        {
+          "input": [
+            "bad-locate.json",
+            "{\"query\":\"\",\"candidates\":[]}"
+          ]
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/worktree-reclaim/guide.md",
+            "--capture-id",
+            "cap-grow",
+            "--locate-file",
+            "{inputs}/locate.json"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "attested": true,
+              "docId": "t1:guide",
+              "currentPath": "docs/worktree-reclaim/guide.md",
+              "captureId": "cap-grow"
+            }
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/worktree-reclaim/guide.md",
+            "--capture-id",
+            "cap-bad",
+            "--locate-file",
+            "{inputs}/bad.json"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge attest: --locate-file '{inputs}/bad.json' is not valid JSON: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/worktree-reclaim/guide.md",
+            "--capture-id",
+            "cap-bad",
+            "--locate-file",
+            "{inputs}/missing.json"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge attest: cannot read --locate-file '{inputs}/missing.json': ENOENT\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/worktree-reclaim/guide.md",
+            "--capture-id",
+            "cap-bad",
+            "--locate-file",
+            "{inputs}/bad-locate.json"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: doc.attest requires locate.query\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/worktree-reclaim/guide.md",
+            "--capture-id",
+            "cap-bad",
+            "--locate-file"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge attest requires a path after --locate-file\n"
+          }
+        },
+        {
+          "input": [
+            "material.md",
+            "Drafted text with 'quotes' and $(no shell).\n"
+          ]
+        },
+        {
+          "input": [
+            "handoff-locate.json",
+            "{\"query\":\"reclaim keeps the branch\",\"candidates\":[{\"path\":\"docs/worktree/guide.md\",\"why_not\":\"covers deletion only\"}]}"
+          ]
+        },
+        {
+          "run": [
+            "knowledge",
+            "handoff"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge handoff requires --capture-id\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "retro-1"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge handoff requires --request\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "retro-1",
+            "--request",
+            "request-1"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge handoff requires --claim\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "retro-1",
+            "--request",
+            "request-1",
+            "--claim",
+            "Reclaim keeps the branch."
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge handoff requires --material-file\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "retro-1",
+            "--request",
+            "request-1",
+            "--claim",
+            "Reclaim keeps the branch.",
+            "--material-file",
+            "{inputs}/material.md"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge handoff requires --locate-file\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "retro-1",
+            "--request",
+            "request-1",
+            "--claim",
+            "Reclaim keeps the branch.",
+            "--material-file",
+            "{inputs}/nope.md",
+            "--locate-file",
+            "{inputs}/handoff-locate.json"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge handoff: cannot read --material-file '{inputs}/nope.md': ENOENT\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "retro-1",
+            "--request",
+            "request-1",
+            "--claim",
+            "Reclaim keeps the branch.",
+            "--material-file",
+            "{inputs}/material.md",
+            "--locate-file",
+            "{inputs}/handoff-locate.json"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: capture.handoff: request item 'request-1' is not an existing work item\n"
+          }
+        },
+        {
+          "workItem": "request-1"
+        },
+        {
+          "run": [
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "retro-1",
+            "--request",
+            "request-1",
+            "--claim",
+            "Reclaim keeps the branch.",
+            "--material-file",
+            "{inputs}/material.md",
+            "--locate-file",
+            "{inputs}/handoff-locate.json"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "handedOff": true,
+              "captureId": "retro-1",
+              "requestId": "request-1"
+            }
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "cap-none",
+            "--request",
+            "request-1",
+            "--claim",
+            "No place.",
+            "--material-file",
+            "{inputs}/material.md",
+            "--locate-file",
+            "{inputs}/handoff-locate.json",
+            "--decision",
+            "no-place"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "handedOff": true,
+              "captureId": "cap-none",
+              "requestId": "request-1"
+            }
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "cap-x",
+            "--request",
+            "request-1",
+            "--claim",
+            "No place.",
+            "--material-file",
+            "{inputs}/material.md",
+            "--locate-file",
+            "{inputs}/handoff-locate.json",
+            "--decision",
+            "maybe"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: capture.handoff: decision must be create or no-place, got 'maybe'\n"
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "handoff",
+            "--capture-id",
+            "cap-x",
+            "--request",
+            "request-1",
+            "--claim",
+            "No place.",
+            "--material-file",
+            "{inputs}/material.md",
+            "--locate-file",
+            "{inputs}/handoff-locate.json",
+            "--decision"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge handoff requires create or no-place after --decision\n"
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "register",
+            "t2",
+            "--purpose-slug",
+            "after-handoff"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "topic.register",
+                "payload": {
+                  "entities": [],
+                  "purposeSlug": "after-handoff",
+                  "purposeTitle": "after-handoff",
+                  "topicId": "t2"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "worktree-reclaim",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "after-handoff",
+                    "purposeTitle": "after-handoff",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "reserved",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [],
+                    "sourceCaptureIds": [
+                      "tsk-registered",
+                      "cap-grow"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "attestsByCapture": {
+                  "cap-grow": [
+                    {
+                      "docId": "t1:guide",
+                      "decision": "grow",
+                      "locate": {
+                        "query": "reclaim keeps the branch",
+                        "candidates": [
+                          {
+                            "path": "docs/worktree-reclaim/guide.md"
+                          }
+                        ]
+                      },
+                      "ts": "<ts>"
+                    }
+                  ]
+                },
+                "handoffsByCapture": {
+                  "retro-1": [
+                    {
+                      "requestId": "request-1",
+                      "claim": "Reclaim keeps the branch.",
+                      "material": "Drafted text with 'quotes' and $(no shell).\n",
+                      "decision": "create",
+                      "locate": {
+                        "query": "reclaim keeps the branch",
+                        "candidates": [
+                          {
+                            "path": "docs/worktree/guide.md",
+                            "why_not": "covers deletion only"
+                          }
+                        ]
+                      },
+                      "ts": "<ts>"
+                    }
+                  ],
+                  "cap-none": [
+                    {
+                      "requestId": "request-1",
+                      "claim": "No place.",
+                      "material": "Drafted text with 'quotes' and $(no shell).\n",
+                      "decision": "no-place",
+                      "locate": {
+                        "query": "reclaim keeps the branch",
+                        "candidates": [
+                          {
+                            "path": "docs/worktree/guide.md",
+                            "why_not": "covers deletion only"
+                          }
+                        ]
+                      },
+                      "ts": "<ts>"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "knowledge attest with docRegistry.enforce on",
+      "steps": [
+        {
+          "config": {
+            "docRegistry": {
+              "enforce": true
+            }
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "register",
+            "t1",
+            "--purpose-slug",
+            "worktree-reclaim"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "topic.register",
+                "payload": {
+                  "entities": [],
+                  "purposeSlug": "worktree-reclaim",
+                  "purposeTitle": "worktree-reclaim",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "worktree-reclaim",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {}
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "reserve",
+            "t1",
+            "guide",
+            "docs/worktree-reclaim/guide.md"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.reserve",
+                "payload": {
+                  "currentPath": "docs/worktree-reclaim/guide.md",
+                  "framework": "diataxis",
+                  "mode": "explanation",
+                  "role": "guide",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "worktree-reclaim",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "reserved",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "register",
+            "t1",
+            "guide",
+            "docs/worktree-reclaim/guide.md",
+            "--lifecycle",
+            "provisional",
+            "--aliases",
+            "docs/worktree-reclaim/guide-old.md"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.register",
+                "payload": {
+                  "aliases": [
+                    "docs/worktree-reclaim/guide-old.md"
+                  ],
+                  "currentPath": "docs/worktree-reclaim/guide.md",
+                  "docLifecycle": "provisional",
+                  "framework": "diataxis",
+                  "mode": "explanation",
+                  "role": "guide",
+                  "sourceCaptureIds": [],
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "worktree-reclaim",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/worktree-reclaim/guide.md",
+            "--capture-id",
+            "tsk-early"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge attest: path 'docs/worktree-reclaim/guide.md' is not committed at git HEAD. Remedy: commit file 'docs/worktree-reclaim/guide.md' to git HEAD first.\n"
+          }
+        },
+        {
+          "commit": [
+            "docs/worktree-reclaim/guide.md",
+            "# Guide\n"
+          ]
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/worktree-reclaim/guide.md",
+            "--capture-id",
+            "tsk-attest-gate"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "attested": true,
+              "docId": "t1:guide",
+              "currentPath": "docs/worktree-reclaim/guide.md",
+              "captureId": "tsk-attest-gate"
+            }
+          }
+        },
+        {
+          "commit": [
+            "docs/worktree-reclaim/guide-old.md",
+            "# Old\n"
+          ]
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/worktree-reclaim/guide-old.md",
+            "--capture-id",
+            "tsk-alias-check"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge attest: path 'docs/worktree-reclaim/guide-old.md' is an ALIAS, not currentPath 'docs/worktree-reclaim/guide.md'. Remedy: use official currentPath 'docs/worktree-reclaim/guide.md'.\n"
+          }
+        },
+        {
+          "commit": [
+            "docs/explanation/new-random.md",
+            "# Random\n"
+          ]
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/explanation/new-random.md",
+            "--capture-id",
+            "tsk-not-registered"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge attest: path 'docs/explanation/new-random.md' is not registered in knowledge registry. Remedy: run 'fgos doc reserve' or 'fgos doc register' first.\n"
+          }
+        },
+        {
+          "run": [
+            "topic",
+            "register",
+            "t2",
+            "--purpose-slug",
+            "two"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "topic.register",
+                "payload": {
+                  "entities": [],
+                  "purposeSlug": "two",
+                  "purposeTitle": "two",
+                  "topicId": "t2"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "worktree-reclaim",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "two",
+                    "purposeTitle": "two",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [
+                      "tsk-attest-gate"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "register",
+            "t2",
+            "guide",
+            "docs/two/guide.md",
+            "--aliases",
+            "docs/shared.md"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.register",
+                "payload": {
+                  "aliases": [
+                    "docs/shared.md"
+                  ],
+                  "currentPath": "docs/two/guide.md",
+                  "docLifecycle": "provisional",
+                  "framework": "diataxis",
+                  "mode": "explanation",
+                  "role": "guide",
+                  "sourceCaptureIds": [],
+                  "topicId": "t2"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "worktree-reclaim",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "two",
+                    "purposeTitle": "two",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [
+                      "tsk-attest-gate"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2:guide": {
+                    "docId": "t2:guide",
+                    "topicId": "t2",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/two/guide.md",
+                    "aliases": [
+                      "docs/shared.md"
+                    ],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "register",
+            "t1",
+            "concept",
+            "docs/one/concept.md",
+            "--aliases",
+            "docs/shared.md"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.register",
+                "payload": {
+                  "aliases": [
+                    "docs/shared.md"
+                  ],
+                  "currentPath": "docs/one/concept.md",
+                  "docLifecycle": "provisional",
+                  "framework": "diataxis",
+                  "mode": "explanation",
+                  "role": "concept",
+                  "sourceCaptureIds": [],
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "worktree-reclaim",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "two",
+                    "purposeTitle": "two",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [
+                      "tsk-attest-gate"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2:guide": {
+                    "docId": "t2:guide",
+                    "topicId": "t2",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/two/guide.md",
+                    "aliases": [
+                      "docs/shared.md"
+                    ],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t1:concept": {
+                    "docId": "t1:concept",
+                    "topicId": "t1",
+                    "role": "concept",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/one/concept.md",
+                    "aliases": [
+                      "docs/shared.md"
+                    ],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "commit": [
+            "docs/shared.md",
+            "# Shared\n"
+          ]
+        },
+        {
+          "run": [
+            "knowledge",
+            "attest",
+            "--doc-path",
+            "docs/shared.md",
+            "--capture-id",
+            "tsk-ambiguous"
+          ],
+          "expect": {
+            "exit": 4,
+            "stderr": "fgos: knowledge attest: path 'docs/shared.md' resolves ambiguously to 2 docs (t2:guide, t1:concept) — fail-closed rather than guess which one to attest.\n"
+          }
+        },
+        {
+          "run": [
+            "doc",
+            "reserve",
+            "t1",
+            "concept2",
+            "docs/worktree-reclaim/concept.md"
+          ],
+          "expect": {
+            "exit": 0,
+            "stderr": "",
+            "data": {
+              "event": {
+                "type": "doc.reserve",
+                "payload": {
+                  "currentPath": "docs/worktree-reclaim/concept.md",
+                  "framework": "diataxis",
+                  "mode": "explanation",
+                  "role": "concept2",
+                  "topicId": "t1"
+                }
+              },
+              "view": {
+                "topics": {
+                  "t1": {
+                    "topicId": "t1",
+                    "purposeSlug": "worktree-reclaim",
+                    "purposeTitle": "worktree-reclaim",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2": {
+                    "topicId": "t2",
+                    "purposeSlug": "two",
+                    "purposeTitle": "two",
+                    "entities": [],
+                    "status": "active",
+                    "lineage": null,
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                },
+                "docs": {
+                  "t1:guide": {
+                    "docId": "t1:guide",
+                    "topicId": "t1",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/worktree-reclaim/guide.md",
+                    "aliases": [
+                      "docs/worktree-reclaim/guide-old.md"
+                    ],
+                    "sourceCaptureIds": [
+                      "tsk-attest-gate"
+                    ],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t2:guide": {
+                    "docId": "t2:guide",
+                    "topicId": "t2",
+                    "role": "guide",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/two/guide.md",
+                    "aliases": [
+                      "docs/shared.md"
+                    ],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t1:concept": {
+                    "docId": "t1:concept",
+                    "topicId": "t1",
+                    "role": "concept",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "provisional",
+                    "currentPath": "docs/one/concept.md",
+                    "aliases": [
+                      "docs/shared.md"
+                    ],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  },
+                  "t1:concept2": {
+                    "docId": "t1:concept2",
+                    "topicId": "t1",
+                    "role": "concept2",
+                    "framework": "diataxis",
+                    "mode": "explanation",
+                    "docLifecycle": "reserved",
+                    "currentPath": "docs/worktree-reclaim/concept.md",
+                    "aliases": [],
+                    "sourceCaptureIds": [],
+                    "createdAt": "<ts>",
+                    "updatedAt": "<ts>"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

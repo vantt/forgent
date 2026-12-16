@@ -534,14 +534,12 @@ fn a_confined_answer_the_supervisor_parks_on_a_ticket_prints_the_ticket_and_how_
 }
 
 #[test]
-fn a_heads_plain_answer_session_list_and_questions_show_reach_the_request_socket_and_write_nothing_locally(
-) {
+fn a_heads_session_list_and_questions_show_reach_the_request_socket_and_write_nothing_locally() {
     let scene = Scene::new("plain-socket");
     let socket = scene.root.join("req.sock");
     let server = stub_socket(
         &socket,
         vec![
-            json!({ "result": "asked", "data": { "question": "q-owner" } }),
             json!({ "result": "done", "data": { "sessions": [] } }),
             json!({ "result": "done", "data": { "question": { "id": "q-1" } } }),
         ],
@@ -568,16 +566,14 @@ fn a_heads_plain_answer_session_list_and_questions_show_reach_the_request_socket
         out
     };
     let before = tree();
-    let answer = scene.fgos_with(&["answer", "wk-1", "--text", "go ahead"], b"", &env);
     let list = scene.fgos_with(&["session", "list", "--json"], b"", &env);
     let show = scene.fgos_with(&["questions", "show", "q-1", "--json"], b"", &env);
     let seen = server.join().unwrap();
-    assert_eq!(seen.len(), 3);
+    assert_eq!(seen.len(), 2);
     assert_eq!(seen[0]["verb"], json!("fgos"));
-    assert_eq!(seen[0]["args"]["argv"][0], json!("answer"));
-    assert_eq!(seen[1]["args"]["argv"], json!(["session", "list"]));
-    assert_eq!(seen[2]["args"]["argv"], json!(["questions", "show", "q-1"]));
-    for (name, out) in [("answer", &answer), ("list", &list), ("show", &show)] {
+    assert_eq!(seen[0]["args"]["argv"], json!(["session", "list"]));
+    assert_eq!(seen[1]["args"]["argv"], json!(["questions", "show", "q-1"]));
+    for (name, out) in [("list", &list), ("show", &show)] {
         assert!(
             !String::from_utf8_lossy(&out.stderr).contains("Permission denied"),
             "{name}: {out:?}"
@@ -586,53 +582,9 @@ fn a_heads_plain_answer_session_list_and_questions_show_reach_the_request_socket
     assert_eq!(tree(), before, "a head's plain verbs wrote under .fgos");
 }
 
-#[test]
-fn the_payload_entry_runs_a_head_ask_through_the_real_host_route_and_records_the_envelope_role_as_the_asker(
-) {
-    let scene = Scene::new("payload");
-    let shaper = scene.head("head:shaper-bob", "shaper");
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let body = json!({
-        "v": 1,
-        "verb": "questions ask",
-        "args": { "input": serde_json::from_str::<Value>(QUESTION).unwrap(), "ref": "plan:p" },
-    })
-    .to_string();
-    let mut child = Command::new("node")
-        .arg(repo.join("src/session-host/head-request.mjs"))
-        .args(["--run-dir", shaper.to_str().unwrap()])
-        .current_dir(scene.project())
-        .env_clear()
-        .env("HOME", scene.root.join("home"))
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .env("FGOS_STATE_ROOT", scene.root.join("state"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(body.as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let line: Value = serde_json::from_str(text.lines().last().unwrap_or_default())
-        .unwrap_or_else(|e| panic!("{e}: {out:?}"));
-    assert_eq!(line["result"], json!("done"), "{line}");
-    let id = line["data"]["id"].as_str().unwrap().to_owned();
-    assert_eq!(
-        scene.show(&id)["asked"]["asker"]["roles"],
-        json!(["head:shaper-bob"])
-    );
-}
-
 /// The supervisor's side of a head's socket for real: its request server over the attempt's envelope (Identity
-/// asked unstubbed), a route child that is the real Node payload entry, and the real host for the host verbs. The
-/// host binary the envelope names is a one-line forwarder because the route child is started as
-/// `<hostBin> internal head-request`, which the Node payload entry, not the host, serves in a checkout.
+/// asked unstubbed) and the real host for the host verbs and the host routes (`head-questions`, `head-relay`). The
+/// host binary the envelope names is a forwarder that logs each argv before it runs the host.
 struct ServedSupervisor {
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pump: Option<std::thread::JoinHandle<()>>,
@@ -656,15 +608,13 @@ impl ServedSupervisor {
         let init = scene.fgos(&["identity", "project", "--init", "--json"], b"");
         assert!(init.status.success(), "identity project --init: {init:?}");
         let run_dir = scene.head(role, persona);
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let forwarder = scene.root.join("host.sh");
         let host_log = scene.root.join("host-argv.log");
         fs::write(
             &forwarder,
             format!(
-                "#!/bin/sh\necho \"$@\" >> {}\nif [ \"$1\" = internal ] && [ \"$2\" = head-request ]; then\n  shift 2\n  [ \"$1\" = --protocol ] && shift 2\n  exec node {} \"$@\"\nfi\nexec {} \"$@\"\n",
+                "#!/bin/sh\necho \"$@\" >> {}\nexec {} \"$@\"\n",
                 host_log.display(),
-                repo.join("src/session-host/head-request.mjs").display(),
                 fgos_bin().display()
             ),
         )

@@ -1,5 +1,12 @@
 # Phase 0: Recount, triage and one-door map (gated)
 
+**Done 2026-12-14 on `74d843425c`.** Step 0 had already landed (all twelve rows name one owner; two were re-owned by
+`261122-2108` since, see the report). Steps 1–7 ran read-only; results: `reports/phase-00-recount.md` (recount,
+triage, one-door map, the 22 rows and 13 bridged doctor rows with their phases, carry-over, the decisions taken and
+the owner questions) and the five `reports/phase-00-inventory-*.md` per-layer inventories it cites. Step 6's "Phase 1
+may open" is replaced by the concrete phases of `plan.md` (revision 2026-12-14). The text below is the phase as
+written; `node --test test/architecture.test.mjs` in Verify is run through the one-file test door of the report.
+
 Capability: `code:test` for steps 1–7, which are read-only and write reports only (D27). Step 0 is a model-data edit
 (`code:implement`) of twelve door rows, added by the owner's order through the supervisor on 2026-11-24 (backlog
 `p-gikx34d7bh`, D21, D22).

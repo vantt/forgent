@@ -11,6 +11,7 @@
 //! The answer is JSON in the key order the Node CLI printed (the envelope's data hash covers that order), so the
 //! crate builds it with `serde_json` objects that keep insertion order.
 
+use crate::beacon::{self, safe_integer, BeaconRead};
 use crate::hot_record::{self, Read};
 use crate::origin::{self, Origin};
 use crate::port::{self, HoldersList, Level, Probe, Resource};
@@ -28,9 +29,6 @@ use std::time::UNIX_EPOCH;
 
 /// How long a hot record the judge cannot place may sit before it is worth a warning.
 pub const UNKNOWN_JUDGE_GRACE_MS: f64 = 5.0 * 60.0 * 1000.0;
-
-/// The beacon's path under the state directory.
-pub const BEACON_RELATIVE_PATH: [&str; 2] = ["runtime", "main-checkout-activity.json"];
 
 /// The registry row whose lock files are listed last among the problems.
 const ATTEMPT_ROW: &str = "attempt";
@@ -765,52 +763,12 @@ fn problems(rows: &[Value], request: &StatusRequest<'_>) -> Vec<String> {
 // beacon
 // ---------------------------------------------------------------------
 
-/// A JS safe integer: a whole number within 2^53 - 1.
-fn safe_integer(value: &Value) -> Option<i64> {
-    const LIMIT: f64 = 9_007_199_254_740_991.0;
-    let float = value.as_f64()?;
-    (float.fract() == 0.0 && float.abs() <= LIMIT).then_some(float as i64)
-}
-
-/// The beacon's record when `raw` is a beacon this release knows: version 1, kind `beacon`, a writer with a
-/// non-empty text id or a positive integer id, and a positive safe-integer `writtenAt` and `windowMs`.
-pub fn parse_beacon(raw: &str) -> Option<Value> {
-    let parsed: Value = serde_json::from_str(raw).ok()?;
-    let object = parsed.as_object()?;
-    if object.get("v").and_then(Value::as_f64) != Some(1.0) || object.get("kind")? != "beacon" {
-        return None;
-    }
-    let writer = object.get("writer")?;
-    let writer_id = match writer.get("id")? {
-        Value::String(text) => !text.is_empty(),
-        number @ Value::Number(_) => safe_integer(number).is_some_and(|n| n > 0),
-        _ => false,
-    };
-    if !writer.is_object() || !writer_id {
-        return None;
-    }
-    for key in ["writtenAt", "windowMs"] {
-        if !safe_integer(object.get(key)?).is_some_and(|n| n > 0) {
-            return None;
-        }
-    }
-    Some(parsed)
-}
-
 /// The commit-activity beacon on its own: a hint the pre-commit hook reads, never a lock to wait on.
 fn beacon_status(fgos_dir: &Path, now_ms: i64) -> Result<Value, StatusError> {
-    let path = BEACON_RELATIVE_PATH
-        .iter()
-        .fold(fgos_dir.to_path_buf(), |dir, part| dir.join(part));
-    let raw = match fs::read(&path) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            return Ok(json!({ "status": "none" }))
-        }
-        Err(err) => return Err(StatusError::Beacon(err)),
-    };
-    let Some(record) = parse_beacon(&raw) else {
-        return Ok(json!({ "status": "corrupt" }));
+    let record = match beacon::read_beacon(fgos_dir).map_err(StatusError::Beacon)? {
+        BeaconRead::None => return Ok(json!({ "status": "none" })),
+        BeaconRead::Corrupt => return Ok(json!({ "status": "corrupt" })),
+        BeaconRead::Present { record, .. } => record,
     };
     let written_at = safe_integer(&record["writtenAt"]).unwrap_or(0);
     let window_ms = safe_integer(&record["windowMs"]).unwrap_or(0);
@@ -1474,7 +1432,7 @@ mod tests {
     #[test]
     fn the_beacon_reads_as_none_corrupt_or_present_with_its_age() {
         let fx = Fixture::new();
-        let path = fx.fgos().join("runtime/main-checkout-activity.json");
+        let path = crate::beacon::beacon_path(&fx.fgos());
         let reg = registry(vec![]);
         assert_eq!(fx.report(&reg, &none())["beacon"], json!({"status":"none"}));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1554,7 +1512,7 @@ mod tests {
     #[test]
     fn a_beacon_that_cannot_be_read_fails_the_report() {
         let fx = Fixture::new();
-        fs::create_dir_all(fx.fgos().join("runtime/main-checkout-activity.json")).unwrap();
+        fs::create_dir_all(crate::beacon::beacon_path(&fx.fgos())).unwrap();
         let err = collect_with(
             &registry(vec![]),
             &StatusRequest {
@@ -1570,24 +1528,5 @@ mod tests {
             err.to_string().starts_with(&format!("{errno}: {text}")),
             "{err}"
         );
-    }
-
-    #[test]
-    fn every_beacon_vector_of_the_contract_parses_or_is_refused_as_written() {
-        let doc: Value = serde_json::from_str(include_str!(
-            "../../contracts/main-checkout-activity.v1.json"
-        ))
-        .unwrap();
-        let rows = doc["vectors"].as_array().unwrap();
-        assert!(rows.len() >= 12);
-        for row in rows {
-            let parsed = parse_beacon(row["raw"].as_str().unwrap());
-            assert_eq!(
-                parsed.is_some(),
-                row["valid"].as_bool().unwrap(),
-                "{}",
-                row["name"]
-            );
-        }
     }
 }

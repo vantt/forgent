@@ -1,0 +1,24 @@
+{
+  "contract": "observe-kinds.v1",
+  "subjectKinds": ["branch"],
+  "attrs": {
+    "fgos.land.outcome": { "type": "string" },
+    "fgos.land.refusal.code": { "type": "string" },
+    "fgos.land.refusal.step": { "type": "string", "values": ["prepare", "fast-forward", "push"] }
+  },
+  "measures": {
+    "fgos.land.slot_held": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
+    "fgos.land.retries": { "unit": "1", "aggs": ["sum", "max"] },
+    "fgos.land.slot_wait": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
+    "fgos.land.tail": { "unit": "ms", "aggs": ["sum", "max", "p50"] }
+  },
+  "kinds": {
+    "fgos.land.attempt": {
+      "subjects": ["branch"],
+      "attrs": ["fgos.land.outcome"],
+      "measures": [
+        "fgos.duration", "fgos.land.slot_held", "fgos.land.retries", "fgos.land.slot_wait", "fgos.land.tail"
+      ]
+    }
+  }
+}

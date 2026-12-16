@@ -488,7 +488,7 @@ Not applicable — không có màn hình.
 
 ## Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)
 
-Các ADR dưới đây được di dời nguyên văn từ `docs/decisions/` (tsk-1lv-4) -- corpus đó đã retired, `state.decisions` (qua `fgos decision --scope`) giữ record ngắn làm nguồn thật, phần narrative đầy đủ sống ở đây. Thứ tự theo số ADR gốc.
+Các ADR dưới đây được di dời nguyên văn từ `docs/decisions/` (tsk-1lv-4) -- corpus đó đã retired, `state.decisions` (qua `fgos decision --scope`) giữ record ngắn làm nguồn thật, phần narrative đầy đủ sống ở đây. Thứ tự theo số ADR gốc. (removed in `3c685f853b`)
 
 
 ### D-ADR0001 — Nhật ký sự kiện là sự thật; store/DB là bản chiếu dựng lại được
@@ -622,7 +622,7 @@ Chọn **mô hình (3)**, với các chốt sau — tất cả ở mức interfa
    tự-mô-tả sinh-từ-code (nối tiếp `0011` — version tường minh cho mọi contract).
 
 4. **Daemon = NGOÀI core, là CONSUMER giao tiếp QUA CLI.** Khi có daemon, nó **không
-   link lib**: nó `spawn fgos <verb>` cho ghi + poll (`fgos list`/`rollup` +
+   link lib**: nó `spawn fgos <verb>` cho ghi + poll (`fgos list`/`rollup` + (removed in `ff458fddbb`)
    `data_hash`) cho chiều-ra, và giữ kênh outbound để đẩy. Hệ quả cốt lõi: daemon
    **thừa hưởng identity-gate + validation + single-door-lock của CLI miễn phí**, không
    chế được đường ghi mới. Vì thế **`b2d18cc7` (Host-Adapter) được GIỮ và FULFILL,
@@ -749,7 +749,7 @@ phải là chính fgOS".
 retired trọn bộ (`tsk-1lv-4`) trước khi record này được thi công thật; áp
 dụng đúng quy ước tsk-1lv-4 đã đặt cho 34 record trước: narrative đầy đủ
 sống ở đây (`docs/platform/platform-foundations.md`), `state.decisions` (qua
-`fgos decision --scope`) giữ record ngắn làm nguồn thật, `docs/decisions/
+`fgos decision --scope`) giữ record ngắn làm nguồn thật, `docs/decisions/ (removed in `3c685f853b`)
 index.md` (generated) trỏ vào. Không thêm mục luật (L-law) mới vào phần
 "L1-L8" của tài liệu này — nội dung đủ hẹp/cụ thể để nằm gọn trong một
 mục "Lịch sử quyết định" như mọi record khác ở đây; thêm L-law riêng sẽ

@@ -78,11 +78,11 @@ Each effect passes admission at the existing door that records it, for new event
 
 | Effect | Door that records it | Admission |
 |---|---|---|
-| A user topic is created, split or renamed | registry store door, `fgos topic`; `scripts/knowledge-bootstrap.mjs` | reviewer inside the frame; with `area` closed (document identity 5.7) this comes only from the observer, never from a writer naming a new topic |
+| A user topic is created, split or renamed | registry store door, `fgos topic` | reviewer inside the frame; with `area` closed (document identity 5.7) this comes only from the observer, never from a writer naming a new topic |
 | A sub-area is opened | the area's overview document and the registry | reviewer inside the frame |
 | A top-level area is opened | its area spec and overview; the area value list | owner |
 | A slot is opened with a role | `fgos doc reserve` | the role must map to a `question` value (document identity 7.2); no reviewer needed |
-| A document starts `active` | registry reducer, `scripts/knowledge-bootstrap.mjs` | refused for a new document; `active` is reached only by `doc promote` |
+| A document starts `active` | registry reducer | refused for a new document; `active` is reached only by `doc promote` |
 | Authority moves to a successor | registry `doc supersede` | the successor must already be `active` |
 | A document moves across area, sub-area or holder | registry `doc path-move`; Convention for platform paths | reviewer inside the moves budget; owner beyond it |
 | A register value is added, aliased or retired | the register (a `lookup` document or an external register) | reviewer, listed in the digest |
@@ -116,7 +116,7 @@ A week is counted per project.
 
 ### 6.4. The owner's batch and the digest
 
-Escalated requests wait in one batch. When the batch is presented, each request is one question in the decision-question shape of the communication standard (`core/skills/_shared/owner-communication.md#decision-question`). The batch is asked through the existing ask door on one work item (`fgos ask` / `fgos answer`), so a hanging question blocks only that item, not the writers.
+Escalated requests wait in one batch. When the batch is presented, each request is one question in the decision-question shape of the communication standard (`core/skills/_shared/owner-communication.md#decision-question`). The batch is asked through the existing ask door on one work item (`fgos ask` / `fgos answer`), so a hanging question blocks only that item, not the writers. (removed in `3c685f853b`)
 
 The digest lists, per week, everything the reviewer admitted: the effect, the evidence, the reviewer run. It is the owner's view of what changed without having been asked.
 
@@ -144,12 +144,12 @@ The owner may reverse any admission from the digest. Reversal runs through the i
 
 ### 6.7. Declared limit
 
-fgOS has no proof of a person: the Identity spec leaves out human accounts, and `fgos answer --approve` can be typed by any session. What this subcomponent proves is that every admitted write has a review run by a different session and model inside an approved frame, and that every owner-level effect has an approved answer on a work item a person can find. It does not prove that a person typed that answer. The same limit holds for `doc promote`. Closing it needs the Identity owner.
+fgOS has no proof of a person: the Identity spec leaves out human accounts, and `fgos answer --approve` can be typed by any session. What this subcomponent proves is that every admitted write has a review run by a different session and model inside an approved frame, and that every owner-level effect has an approved answer on a work item a person can find. It does not prove that a person typed that answer. The same limit holds for `doc promote`. Closing it needs the Identity owner. (removed in `3c685f853b`)
 
 ### 6.8. Alternatives rejected
 
 - **The owner approves every new topic** (the 2026-11-07 draft): it makes the owner wait on every write, against product priority 2 ("release people"). Replaced by the frame.
-- **A `proposed` topic status**: its activation, replay, merge and reader meaning are not written, and the reader leak in `src/report/enduser-index.mjs` already shows how an unaccepted state reaches readers.
+- **A `proposed` topic status**: its activation, replay, merge and reader meaning are not written, and the reader leak in the end-user index (`packages/documentation/rust/src/knowledge/enduser_index.rs`) already shows how an unaccepted state reaches readers.
 - **A writer-prefix gate (`att-*`)**: an id prefix is not authorization.
 - **A reviewed batch file of admitted topics**: a second registry beside the event store.
 
@@ -173,7 +173,7 @@ fgOS has no proof of a person: the Identity spec leaves out human accounts, and 
 | Contract | Owner | Use |
 |---|---|---|
 | `fgos run` and unit-run records | [runner](../../../runner/spec.md) | the reviewer run and its session, executor and model |
-| `fgos ask` / `fgos answer` | work state | the owner's batch |
+| `fgos ask` / `fgos answer` | work state | the owner's batch (removed in `3c685f853b`) |
 | Registry doors and lineage | [knowledge-registry contract](../../../work-state/contracts/knowledge-registry.md) | where records are checked; reversal |
 | Locate result, observer proposals | [document identity](../document-identity/spec.md) | evidence |
 | Communication standard's decision question | `core/skills/_shared/owner-communication.md#decision-question` | the owner's batch |

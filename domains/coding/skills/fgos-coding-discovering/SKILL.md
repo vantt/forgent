@@ -4,7 +4,7 @@ user-invocable: false
 description: >-
   Own the machine-only stage `discovery`: soi ambiguity còn lại từ những gì
   đã clarify, gọi helper `fgos-researching` bao nhiêu lần tuỳ nhu cầu, rồi
-  tự phán clear/unclear và tự gọi engine verb để kết thúc stage. Use when
+  tự phán clear/unclear rồi ghi verdict và trả về caller. Use when
   a claimed item's stage is `discovery` and needs the machine-alone pass
   before either skipping straight to `planning` or falling to `exploring`
   for a person. Examples: "item vừa qua clarify, còn gì mơ hồ không", "chạy
@@ -18,22 +18,22 @@ Skill chủ (stage owner, D7) cho stage `discovery` — pha **máy một mình**
 (D6): dispatch headless được, không cần người ngồi cạnh. Đọc thông tin đã
 clarify, soi chỗ còn ambiguous, gọi helper `fgos-researching` (tool, không
 phải stage — D4) bao nhiêu lần tuỳ nhu cầu để thu bằng chứng, rồi tự phán
-`clear`/`unclear` từ chính bằng chứng đó và tự gọi engine verb
-`fgos discover --verdict ...` để kết thúc stage. Verdict quyết định
-**cạnh đi**, không chỉ đi-hay-dừng: `clear` bỏ qua `exploring`, nhảy thẳng
-sang `planning`; `unclear` sang `exploring` để một người cùng làm rõ (D2).
+`clear`/`unclear` từ chính bằng chứng đó, ghi verdict vào artifact của
+item rồi trả về caller (lead của plan hoặc Workflow run đã dispatch
+stage). Skill không bao giờ tự chuyển stage. Verdict quyết định **cạnh
+đi**, không chỉ đi-hay-dừng: `clear` bỏ qua `exploring`, nhảy thẳng sang
+`planning`; `unclear` sang `exploring` để một người cùng làm rõ (D2).
 
-Định nghĩa "skill chủ" (D7): mở file skill ra, có lệnh gọi `fgos <verb>`
-để tự chuyển stage/status của chính item không — có thì là chủ, không thì
-chỉ là helper trả verdict/finding về cho caller. `fgos-coding-discovering`
-là chủ; `fgos-researching` vẫn là helper, không đổi vai trò sau khi skill
-này tồn tại.
+Định nghĩa "skill chủ" (D7): skill tự phán verdict của stage, tự ghi nó
+vào artifact mình sở hữu và trả nó về caller — có thì là chủ, không thì
+chỉ là helper trả finding về cho skill chủ. `fgos-coding-discovering` là
+chủ; `fgos-researching` vẫn là helper.
 
 Skill này cũng là nơi phán `size`/`rigor`/`kind`/`risk` (Phase 3): trên bằng
 chứng đã research xong ở bước 3, không phải suy đoán từ text submit —
-đọc vựng qua `classificationVocabulary(domain, field)`
-(`src/state/domain-registry.mjs`), không hardcode mảng giá trị. Xem
-bước 4/5.
+đọc vựng `kind`/`risk` từ khối `classification` của
+`domains/<domain>/registry.yaml` trong payload fgOS, không hardcode mảng
+giá trị. Xem bước 4/5.
 
 Hợp đồng đầu việc: `domains/coding/task-specs/judge-ambiguity.md` (D6/D9)
 — input/output/gate/verify-template và bảng `## Collaboration` mà bước 3
@@ -43,36 +43,19 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
 
 ## Hard rules
 
-- Mọi lệnh `fgos <verb>` skill này gọi (`decision`, `discover`) đều
-  `store: 'require'` — resolve main checkout root giống mọi
-  skill chủ khác (`git rev-parse --path-format=absolute --git-common-dir
-  | xargs dirname`) và truyền `--dir "$root"` trên từng lệnh. Session này
-  có thể đang ở trong một worktree liên kết, thứ không bao giờ mang
-  `.fgos/` riêng theo thiết kế (ADR0020) — verb sẽ từ chối (exit 4) thay
-  vì âm thầm lệch nếu bỏ `--dir` (tsk-56t D1).
-- Khi một trong các lệnh `fgos <verb>` trên hỏng với một known error
-  category, relay category đó nguyên văn trong hand-back — không bao giờ
-  gói lại thành "blocked" chung chung (tsk-1c6 D2/D4). Category duy nhất
-  đủ điều kiện hôm nay là `lock-timeout`
-  (`EventLogError('lock-timeout')`, exit code `7`, khoá chia sẻ của
-  event log), báo bằng chính dòng của nó:
-
-  ```text
-  stop-reason: lock-timeout
-  ```
-
-  `fgos-coding-driving` mang dòng này lên bất kỳ vòng lặp nào đang lái
-  item, khiến cả lượt chạy dừng lại thay vì bỏ qua một item.
+- Khi một lệnh `fgos` skill này gọi bị từ chối, relay mã từ chối nguyên
+  văn trong hand-back — không bao giờ gói lại thành "blocked" chung chung
+  (tsk-1c6 D2/D4).
 - Tự làm phần soi-ambiguity/đọc-bằng-chứng trực tiếp (Read/Grep/`rg` trên
-  chính `view.discovery[id]` và `docsRef` đã có) — không bao giờ giao việc
+  chính verdict cũ và `docs/history/<feature>/` đã có) — không bao giờ giao việc
   đó cho Agent/Task tool như một dispatch tuỳ tiện. Việc RESEARCH THẬT (tìm
   trong repo, tra ngoài) là việc của helper `fgos-researching` — gọi nó,
   không tự làm lại; nhưng việc ĐỌC LẠI những gì item đã có sẵn (title,
   `refs`, verdict cũ) là việc của chính skill này, làm trực tiếp.
 - Chỉ phán `tier`/`kind`/`risk` từ bằng chứng THẬT `fgos-researching` đã
   trả về ở bước 3 (D12) — không phán từ suy đoán hợp lý, không tái research
-  một vòng mới chỉ để phán classification. Chỉ gọi `fgos edit` khi giá trị
-  phán ra khác giá trị hiện có trên item — không ghi đè vô ích khi trùng.
+  một vòng mới chỉ để phán classification. Chỉ ghi lại khi giá trị phán ra
+  khác giá trị artifact đang mang — không ghi đè vô ích khi trùng.
 - Không mở lại hay diễn giải khác một quyết định đã khoá ở `CONTEXT.md`
   (nếu item đã có, từ một vòng `exploring`/`discovery` trước) — trích D-ID,
   không bao giờ ghi đè ở đây.
@@ -81,39 +64,23 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
   Khác với `fgos-coding-exploring`/`fgos-coding-planning`, skill này KHÔNG
   gọi `fgos gate check` hay `fgos gate ask` — không có gate nào ở đây, vì không có gì cần một người approve trước khi verdict tự áp
   dụng. Nếu tìm thấy bằng chứng đủ rõ thì `clear`; nếu không, `unclear` —
-  cả hai đều tự gọi thẳng engine verb, không dừng lại chờ ai.
-- Kết thúc bằng cách tự gọi `fgos discover --verdict ...` (xem Flow) rồi
-  bàn giao — không bao giờ để lại cho một lệnh `fgos discover` mù ở sau
-  tự phán lại (đúng tinh thần Native-First, tsk-27y D1/D2).
-- **Multi-role team harness (tsk-2t9c D1/D4/D9/D14): mỗi lần gọi helper
-  `fgos-researching` ở bước 3 là một call `consult` (sync) thật — ghi lại
-  bằng `fgos handoff` ngay sau khi có finding, không âm thầm bỏ qua.**
-  Đây là edge DUY NHẤT `roleGraph` khai cho stage `discovery` (D14 — sửa
-  từ một giả định sai trước đó rằng discovery hoàn toàn không có tương
-  tác role nào; thực tế nó vẫn consult researcher, chỉ là không bao giờ
-  hỏi người trực tiếp). Domain không khai `roleGraph` thì bỏ qua toàn bộ
-  mục này.
+  cả hai đều ghi verdict và trả về ngay, không dừng lại chờ ai (câu hỏi
+  của `unclear` nằm trong question store cho `exploring`, xem bước 5).
+- Kết thúc bằng việc tự phán, ghi verdict rồi trả về caller (xem Flow) —
+  không bao giờ để caller tự phán lại mù (đúng tinh thần Native-First,
+  tsk-27y D1/D2).
+- Mỗi lần gọi helper `fgos-researching` ở bước 3 là một `consult` thật
+  (operation `resolve-question` mà workflow khai cho bước `discovery`): một
+  subagent dispatch hoặc `fgos run`; finding của nó nằm trong
+  `RESEARCH.md` nó tự ghi.
 
 ## Flow
 
-1. **Orient.** Đọc lại `view.discovery[id]` (`fgos list --id <id> --json`)
-   — mảng verdict `discovery` cũ, mới nhất cuối cùng, nếu có. Đọc title,
-   `refs`, và `docsRef` (nếu item đã có `docs/history/<feature>/` từ một
-   vòng `clarify`/Init trước) — không suy đoán lại những gì item đã biết
+1. **Orient.** Đọc title và `refs` của item (`fgos backlog show <id>`),
+   rồi `docs/history/<feature>/` nếu đã có từ một vòng `clarify`/Init
+   trước — gồm mục `## Discovery` của `CONTEXT.md` (verdict cũ, mới nhất
+   cuối cùng) và `RESEARCH.md`. Không suy đoán lại những gì item đã biết
    sẵn.
-
-   **Nhận lại quả bóng nếu không phải của mình (tsk-2t9c D14/D16).** Đọc
-   `data.work[id].holder` từ chính lời gọi `fgos list` trên. Nếu có giá
-   trị và khác `implementer`, gọi `handoff-return`, lặp lại (đọc `holder`
-   lại sau mỗi lần) cho tới khi `holder` là `implementer` hoặc lời gọi từ
-   chối vì "không còn call nào đang mở" (kết cục bình thường, không phải
-   lỗi):
-
-    ```bash
-    fgos handoff-return "<item-id>" --note "reclaiming at Orient — holder was <role>"
-    ```
-
-   Bỏ qua bước này khi domain của item không khai `roleGraph`.
 
 2. **Soi ambiguity.** Từ thông tin đã clarify (title/description/refs),
    liệt kê cụ thể những gì còn mơ hồ — một khái niệm chưa rõ, một pattern
@@ -131,29 +98,16 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
    `{clear, verify?, question?}` cho TỪNG điểm — never tự đi research trực
    tiếp thay cho nó.
 
-   Ngay sau MỖI lần gọi trả về (dù `clear:true` hay ra `question`, không
-   gộp chờ hết mọi điểm mới ghi một lần), log call `consult` (tsk-2t9c
-   D9/D14/D16 — cùng một mốc "ngay khi lời gọi helper trả về", thống nhất
-   với `fgos-coding-exploring`/`fgos-coding-validating`):
-
-    ```bash
-    fgos handoff "<item-id>" --to researcher --reason consult --outcome "<finding, một dòng>"
-    ```
-
-   Sync — không đổi `holder`, chỉ ghi `call-summary`. Bỏ qua bước này khi
-   domain của item không khai `roleGraph`.
-
 4. **Tự phán.** Từ TOÀN BỘ finding thật vừa thu (không phải từ suy đoán
    hợp lý), quyết:
    - **`clear`** — mọi điểm mơ hồ đã có bằng chứng giải quyết. Verify: lấy
      `verify` thật do `fgos-researching` đề xuất nếu có và item chưa có
-     verify thật của riêng nó (`hasRealVerify`, cùng khuôn engine đã dùng
-     ở `resolveDiscovery`) — không tự chế một verify mới đè lên verify đã
-     thật.
+     verify thật (một lệnh chạy được, không phải placeholder) của riêng
+     nó — không tự chế một verify mới đè lên verify đã thật.
    - **`unclear`** — còn ít nhất một điểm chưa có bằng chứng giải quyết,
      hoặc bằng chứng mâu thuẫn nhau. Question: nêu đúng điểm còn mở, trích
      dẫn lại bằng chứng đã có (để người ở `exploring` không phải scout lại
-     từ đầu) — không hỏi chung chung. Định dạng `--question` theo self-contained
+     từ đầu) — không hỏi chung chung. Định dạng câu hỏi theo self-contained
      citations (`../_shared/citation-format.md`) và mẫu câu hỏi quyết định
      (`../_shared/owner-communication.md#decision-question`; ở stage này chỉ cần Chuyện gì đang
      xảy ra, Nguyên nhân, Phạm vi của câu trả lời).
@@ -163,28 +117,32 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
    Tiêu chí phán `rigor`: độ nghiêm là hậu quả khi làm sai (blast radius,
    contract công khai, bảo mật, dữ liệu), **không phải** độ lớn việc.
    `size` là độ lớn, công sức (ước lượng, chia việc).
-   Đọc vựng `kind`/`risk` qua `classificationVocabulary(domain, 'kind')` /
-   `classificationVocabulary(domain, 'risk')`
-   (`src/state/domain-registry.mjs`, không hardcode mảng giá trị);
-   `size` so với `SIZES` toàn cục của `work.mjs` (`light`/`standard`/`heavy`);
-   `rigor` so với `RIGOR_VALUES` toàn cục (`low`/`standard`/`high`/`critical`). Một
-   verdict `unclear` không phán classification — chưa đủ bằng chứng.
+   Đọc vựng `kind`/`risk` từ `classification.kind` / `classification.risk`
+   của `domains/<domain>/registry.yaml` (không hardcode mảng giá trị);
+   `size` là `light`/`standard`/`heavy`; `rigor` là
+   `low`/`standard`/`high`/`critical`. Một verdict `unclear` không phán
+   classification — chưa đủ bằng chứng.
 
-5. **Tự gọi engine verb.** Ngay sau bước 4, không dừng lại chờ gì thêm:
+5. **Ghi verdict và trả về.** Ngay sau bước 4, không dừng lại chờ gì thêm:
+   - Ghi vào mục `## Discovery` của `docs/history/<feature>/CONTEXT.md`
+     (tạo file nếu chưa có) một dòng verdict kèm lý do ngắn; với `clear`
+     thêm `verify` và `size`/`rigor`/`kind`/`risk` vừa phán (bỏ qua giá
+     trị trùng với giá trị đã ghi).
+   - **`unclear`:** đặt câu hỏi vào question store (ngoại lệ discovery:
+     không cần option), rồi park item trên câu hỏi đó:
 
     ```bash
-    # clear (nếu size/rigor/kind/risk phán ra khác giá trị hiện có trên item,
-    # gọi edit TRƯỚC discover — bỏ qua lệnh edit khi giá trị trùng):
-    fgos edit "<item-id>" --size "<size phán>" --rigor "<rigor phán>" --kind "<kind phán>" --risk "<risk phán>"
-    fgos discover "<item-id>" --verdict clear --verify "<verify thật vừa xác nhận ở bước 4>"
-    # unclear:
-    fgos discover "<item-id>" --verdict unclear --question "<câu hỏi cụ thể, trích bằng chứng>"
+    fgos questions ask --input - --ref "case:<runId>#discovery"   # hoặc plan:<dir>
+    fgos backlog set "<item-id>" --status awaiting-human --waiting-on "<q-id>"
     ```
-   Cả hai nhánh đều là lệnh gọi engine THẬT — verdict `clear` bỏ qua
-   `exploring`, verdict `unclear` sang `exploring` cho một người (D2). Ghi
-   một dòng `fgos decision` ngắn trước lệnh trên nếu muốn để lại dấu vết
-   lý do (không bắt buộc — `resolveDiscovery` đã tự ghi một decision
-   `caller-supplied` cho mỗi lần gọi).
+   - Trả verdict về caller. Khi item chạy như một Workflow case
+     (`coding/feature`):
+
+    ```bash
+    fgos workflow answer "<runId>" --step discovery --answer "<clear|unclear>"
+    ```
+   Verdict `clear` bỏ qua `exploring`, verdict `unclear` sang `exploring`
+   cho một người (D2).
 
 ## Red flags
 
@@ -193,28 +151,23 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
 - phán `size`/`rigor`/`kind`/`risk` từ suy đoán hợp lý thay vì từ finding thật
   `fgos-researching` đã trả về, hoặc phán classification cho một verdict
   `unclear`
-- hardcode mảng giá trị `kind`/`risk` thay vì đọc qua
-  `classificationVocabulary(domain, field)`
-- gọi `fgos edit` khi giá trị phán ra trùng giá trị hiện có (ghi đè vô ích)
+- hardcode mảng giá trị `kind`/`risk` thay vì đọc `classification` trong
+  `domains/<domain>/registry.yaml`
+- ghi lại classification khi giá trị phán ra trùng giá trị đã ghi (ghi đè
+  vô ích)
 - mở lại một quyết định đã khoá ở `CONTEXT.md` thay vì trích D-ID
-- dừng lại hỏi người, hoặc gọi `fgos gate check` — không có gate nào ở stage
+- dừng lại chờ người trả lời, hoặc gọi `fgos gate check` — không có gate nào ở stage
   này, đây là pha máy một mình
 - phán `clear` từ suy đoán hợp lý thay vì từ finding thật `fgos-researching`
   đã trả về
-- gọi `fgos discover` mà không tự phán trước — để một lệnh sau tự phán mù
-  (đúng thứ D7 tồn tại để tránh: helper không bao giờ ghi state, skill chủ
-  luôn tự gọi verb ngay sau khi tự phán, không tách hai bước ra hai caller
-  khác nhau)
+- trả về caller mà không tự phán trước — để caller tự phán mù (đúng thứ
+  D7 tồn tại để tránh: helper không bao giờ ghi verdict, skill chủ luôn tự
+  ghi verdict ngay sau khi tự phán, không tách hai bước ra hai caller khác
+  nhau)
 - chèn thẳng `title`/`description` chưa quote vào lệnh shell
-- gọi `fgos-researching` mà không log `handoff --reason consult` ngay sau
-  (khi domain có `roleGraph`) — biến tương tác thật thành vô hình trở lại
-- bỏ qua reclaim ở Orient khi `holder` không phải `implementer`, hoặc chỉ
-  gọi `handoff-return` một lần rồi dừng dù `holder` vẫn chưa về
-  `implementer` (tsk-2t9c D16 — call thread lồng 2 tầng cần 2 lần gọi)
 
 Violating the letter of the rules is violating the spirit of the rules.
 
-Verdict tự phán, engine verb tự gọi — stage đã kết thúc, item đã ở
-`planning` (verdict `clear`) hoặc `exploring` (verdict `unclear`). Không
-cần bàn giao thêm gì — driver (`fgos-coding-driving`) sẽ tự đọc lại stage
-mới ở vòng lặp kế tiếp.
+Verdict tự phán, tự ghi, đã trả về — caller của skill này (lead của plan
+hoặc Workflow run đã dispatch stage) đưa item sang `planning` (verdict
+`clear`) hoặc `exploring` (verdict `unclear`). Không cần bàn giao thêm gì.

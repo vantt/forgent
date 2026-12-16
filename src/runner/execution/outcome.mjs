@@ -4,7 +4,7 @@
 // import from here and keep no copy. The Rust `run-result::derive_outcome` stays the category authority beneath it.
 //
 // Not Execution outcomes, so not in the table: Workflow's `admission-refused` (its own step outcome, decided in
-// src/workflow/runner.mjs; `refused` is only ever a seat's own fact, `{ reason, detail }`) and `partial-writes` (a stop reason on `fallbackExhausted`/`retryStopped`, never the
+// the Workflow proposer (packages/workflow/rust); `refused` is only ever a seat's own fact, `{ reason, detail }`) and `partial-writes` (a stop reason on `fallbackExhausted`/`retryStopped`, never the
 // outcome of a seat; the seat that stops on it ends `provider-limit`). The same-named set in
 // src/runner/dispatch/confinement/attestation-store.mjs is a different domain.
 

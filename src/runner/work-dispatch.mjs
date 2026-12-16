@@ -17,7 +17,6 @@ import { resolveStrongerRigor, RIGOR_VALUES } from './rigor.mjs';
 import { deriveOperationCapability } from './operation-capability.mjs';
 import { watchWritesOutsideWorkspace, strayWriteWarning } from './stray-writes.mjs';
 import { resolveGitRoots } from '../git/inspect.mjs';
-import { createCaseAdmissionPort } from '../workflow/case-admission-port.mjs';
 import { executorIdForWork, resolveCapabilityIdentityDetails, workCapabilityHints, buildPrompt } from './work-compat.mjs';
 import { getDomain, resolveDomainName, effectiveStep, bundleForStep, operationsForStep } from '../state/domain-registry.mjs';
 import { listWork } from '../state/store.mjs';
@@ -132,7 +131,7 @@ export async function spawnWorker(work, cfg, cwd, opts = {}) {
     session: { headless: true, herdrPresent: false },
   }, {
     // The claim worktree is no case's: the real port answers `unbound` and the run goes on as before.
-    caseAdmission: createCaseAdmissionPort({ repoRoot: mainRoot }),
+    caseAdmissionRoot: mainRoot,
     onUnitRunCreated: (id) => {
       unitRunId = id;
       opts.onUnitRunCreated?.(id);

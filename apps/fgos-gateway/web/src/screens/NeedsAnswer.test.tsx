@@ -125,9 +125,9 @@ function stubGateway(
   )
 }
 
-function renderScreen(onOpenItem: (id: string) => void = () => {}) {
+function renderScreen() {
   const client = createApiClient({ baseUrl: 'http://localhost:4170/v1', token: 't' })
-  render(<NeedsAnswer client={client} baseUrl="http://localhost:4170/v1" onOpenItem={onOpenItem} onBack={() => {}} />)
+  render(<NeedsAnswer client={client} baseUrl="http://localhost:4170/v1" />)
 }
 
 afterEach(() => {
@@ -285,23 +285,6 @@ describe('NeedsAnswer (S04: store questions, ask items and gates from /v1/questi
     fireEvent.click(screen.getByTestId('question-submit-q-abc'))
     await waitFor(() => expect(screen.getByTestId('refused-q-abc').textContent).toContain('already answered'))
     expect(screen.getByTestId('row-q-abc')).toBeTruthy()
-  })
-
-  it('an ask item answers through the existing work answer route and Open navigates by its work id', async () => {
-    let answeredUrl = ''
-    stubGateway((url) => {
-      answeredUrl = url
-      return jsonResponse(envelope({}))
-    })
-    const onOpenItem = vi.fn()
-    renderScreen(onOpenItem)
-    await waitFor(() => expect(screen.getByTestId('answer-input-tsk-4id')).toBeTruthy())
-    expect(screen.getByTestId('row-tsk-4id').textContent).toContain('which?')
-    fireEvent.change(screen.getByTestId('answer-input-tsk-4id'), { target: { value: 'the answer' } })
-    fireEvent.click(screen.getByTestId('answer-submit-tsk-4id'))
-    await waitFor(() => expect(answeredUrl.endsWith('/work/tsk-4id/answer')).toBe(true))
-    fireEvent.click(screen.getByTestId('open-tsk-4id'))
-    expect(onOpenItem).toHaveBeenCalledWith('tsk-4id')
   })
 
   it('ST-DISCONNECTED: a network failure shows the disconnected banner, and retry recovers', async () => {

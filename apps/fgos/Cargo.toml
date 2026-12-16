@@ -28,6 +28,8 @@ fgos-terminal-control = { path = "../../packages/terminal-control/rust" }
 fgos-session-host = { path = "../../packages/session-host/rust" }
 fgos-seat-binding = { path = "../../packages/seat-binding/rust" }
 fgos-execution = { path = "../../packages/execution/rust" }
+# The Workflow doctor rows read the one Workflow catalog.
+fgos-workflow = { path = "../../packages/workflow/rust" }
 # The confinement doctor rows judge over the engine's confinement and credentials modules.
 fgos-execution-engine = { path = "../../packages/execution/engine" }
 fgos-mailbox = { path = "../../packages/mailbox/rust/store" }
@@ -36,6 +38,8 @@ fgos-durable-file = { path = "../../packages/durable-file/rust" }
 fgos-questions = { path = "../../packages/questions/rust" }
 # The paths land a head's `session write` is published through.
 fgos-supervision = { path = "../../packages/supervision/rust" }
+# The land door: the trunk transaction alone, behind `fgos land`, `fgos backlog checkpoint` and a head's `session write`.
+fgos-land = { path = "../../packages/land/rust" }
 # The planner door `fgos resource-check`: the path-collision rule, the graph facts and the judge over them.
 fgos-write-scope = { path = "../../packages/write-scope" }
 fgos-graph = { path = "../../packages/graph/rust" }
@@ -91,6 +95,10 @@ name = "authority"
 # sets process-global env (`std::env::set_var`)
 [[test]]
 name = "backlog_add"
+
+# sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
+[[test]]
+name = "backlog_checkpoint"
 
 # sets process-global env (`std::env::set_var`) and re-executes itself as a child process by a bare `--exact` name
 [[test]]

@@ -59,16 +59,16 @@ test('--dir, the flag the fgos shell function appends to every call, is accepted
   }
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-dir-flag-'));
   // boundary: --dir is read by the shell entry before any verb runs, so only a real entry process proves it is accepted.
-  const result = spawnSync(process.execPath, [FGOS, 'decision-index', '--dir', cwd], { cwd, encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr);
+  const result = spawnSync(process.execPath, [FGOS, 'rebuild', '--dir', cwd], { cwd, encoding: 'utf8' });
+  assert.doesNotMatch(result.stderr, /unknown flag/, 'the entry takes --dir; what the verb then answers about the directory is its own');
 });
 
 test('--name=value is refused with a pointer to the space form', () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-equals-flag-'));
-  const result = spawnSync(process.execPath, [FGOS, 'ready', '--phase=2'], { cwd, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [FGOS, 'approve', '--timeout=2'], { cwd, encoding: 'utf8' });
   assert.equal(result.status, 4);
-  assert.match(result.stderr, /unknown flag "--phase=2"/);
-  assert.match(result.stderr, /--phase <value>/);
+  assert.match(result.stderr, /unknown flag "--timeout=2"/);
+  assert.match(result.stderr, /--timeout <value>/);
 });
 
 test('every native route carries the registry projection of its flags', () => {

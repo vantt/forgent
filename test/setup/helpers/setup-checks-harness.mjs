@@ -19,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 
-import { DOCTOR_CHECKS, FIX_REGISTRATIONS, integrationScriptPath, mainCheckoutHookWired, resolveMainCheckout } from '../../../src/setup/checks.mjs';
+import { DOCTOR_CHECKS, FIX_REGISTRATIONS, integrationScriptPath, resolveMainCheckout } from '../../../src/setup/registrations.mjs';
 import { initStore, addWork } from '../../../src/state/store.mjs';
 import { appendEvent } from '../../helpers/legacy-event-fixture.mjs';
 import { initFixtureRepo } from '../../helpers/git-fixture.mjs';
@@ -115,7 +115,6 @@ export {
   initRepo,
   initStore,
   integrationScriptPath,
-  mainCheckoutHookWired,
   mkTemp,
   os,
   path,

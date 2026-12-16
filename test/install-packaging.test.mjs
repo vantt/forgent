@@ -147,17 +147,10 @@ test('e2e: npm pack -> npm install -g -> fgos init from a fresh external cwd ref
       : path.join(installPrefix, 'bin', 'fgos');
     assert.ok(fs.existsSync(fgosBin), `installed fgos binary not found at ${fgosBin}`);
 
-    const fgosRunnerBin = process.platform === 'win32'
+    const retiredRunnerBin = process.platform === 'win32'
       ? path.join(installPrefix, 'fgos-runner.cmd')
       : path.join(installPrefix, 'bin', 'fgos-runner');
-    assert.ok(fs.existsSync(fgosRunnerBin), `installed fgos-runner binary not found at ${fgosRunnerBin}`);
-    // The exec bit is a POSIX-only concept -- Windows .cmd shims have no
-    // equivalent permission bit, so existence above is already the real
-    // proof there; only assert executability where the bit exists.
-    if (process.platform !== 'win32') {
-      const fgosRunnerMode = fs.statSync(fgosRunnerBin).mode;
-      assert.ok(fgosRunnerMode & fs.constants.S_IXUSR, 'installed fgos-runner binary must be executable');
-    }
+    assert.equal(fs.existsSync(retiredRunnerBin), false, 'the retired fgos-runner entry is no longer installed');
 
     // Windows can't exec a .cmd shim directly through the OS loader --
     // shell:true is required there (Node child_process gotcha); posix

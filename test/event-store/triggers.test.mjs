@@ -184,7 +184,7 @@ function cliWithNativeSpy(t) {
     const call = addon.GitRecovery.prototype.call;
     addon.GitRecovery.prototype.call = function (method, ...args) { if (method === 'listRetainedLand') log(method); return call.call(this, method, ...args); };
   `);
-  // The Land verbs derive the repository from the cwd; the read verbs take the store directory.
+  // The Land verbs and `rebuild` derive the repository from the cwd.
   return (args, { dispatched = true, storeDir = true } = {}) => {
     fs.rmSync(spy, { force: true });
     const env = { ...process.env };
@@ -197,11 +197,11 @@ function cliWithNativeSpy(t) {
 
 test('a CLI verb that opens the store runs its triggers through the crate policy', (t) => {
   const cli = cliWithNativeSpy(t);
-  const list = cli(['list']);
+  const list = cli(['rebuild'], { storeDir: false });
   assert.equal(JSON.parse(list.stdout).contract, 'fgos.v1');
   assert.deepEqual(list.calls, ['maintain', 'maintain'], 'one trigger at the start and one at the end, no integrity status');
   // A command that hands its seals to a child skips the start trigger: only the end trigger reads facts and seals what is due.
-  assert.deepEqual(cli(['list'], { dispatched: false }).calls, ['maintain'], 'a hand-off command runs the end trigger only');
+  assert.deepEqual(cli(['rebuild'], { dispatched: false, storeDir: false }).calls, ['maintain'], 'a hand-off command runs the end trigger only');
   assert.equal(cli(['events', 'nonsense']).status, 4, 'a Node-run `events` call is refused: the verb runs in the host');
 });
 
@@ -209,12 +209,11 @@ test('only a Land verb in a non-dispatched session sweeps retained Land candidat
   const cli = cliWithNativeSpy(t);
   const sweeps = (args, options) => cli(args, { ...options, storeDir: false }).calls.filter((call) => call === 'listRetainedLand').length;
   // A refusal still ends the command, so the sweep is proven without building a landable item.
-  for (const args of [['approve', 'tsk-absent'], ['sync-root', 'tsk-absent'], ['promote-to-component', 'tsk-a,tsk-b'], ['merge', 'next']]) {
+  for (const args of [['approve', 'tsk-absent'], ['sync-root', 'tsk-absent'], ['merge', 'next']]) {
     assert.equal(sweeps(args, { dispatched: false }), 1, `${args[0]} sweeps once at its end`);
     assert.equal(sweeps(args, { dispatched: true }), 0, `${args[0]} in a dispatched worker never sweeps`);
   }
-  assert.equal(sweeps(['list'], { dispatched: false }), 0, 'a verb that does not land never sweeps');
-  assert.equal(sweeps(['merge', 'list'], { dispatched: false }), 0, '`merge list` does not land');
+  assert.equal(sweeps(['merge', 'list'], { dispatched: false }), 0, '`merge list` does not land: a verb that does not land never sweeps');
 });
 
 /** The fault records of a repository's invocation-fault log, oldest first. */
@@ -232,7 +231,7 @@ test('a failing end trigger leaves a record, and the command it ended still succ
   addAt(store, 3600);
   refuseSeals(repo);
   const env = { ...process.env }; delete env.FGOS_DISPATCH_DEPTH;
-  const list = spawnSync(process.execPath, [BIN, 'list', '--dir', dir], { cwd: repo, encoding: 'utf8', env });
+  const list = spawnSync(process.execPath, [BIN, 'rebuild', '--dir', repo], { cwd: repo, encoding: 'utf8', env });
   assert.equal(list.status, 0, list.stderr);
   // The sync child the command handed off fails on the same refused locks directory and records that too, whenever it gets
   // to run; the record is read once the child has written its own, so the set is the same on a slow machine.
@@ -249,7 +248,7 @@ test('a failing start trigger of a dispatched worker leaves a record before the 
   addAt(store, 3600);
   refuseSeals(repo);
   const env = { ...process.env, FGOS_DISPATCH_DEPTH: '1' };
-  const list = spawnSync(process.execPath, [BIN, 'list', '--dir', dir], { cwd: repo, encoding: 'utf8', env });
+  const list = spawnSync(process.execPath, [BIN, 'rebuild', '--dir', repo], { cwd: repo, encoding: 'utf8', env });
   assert.equal(list.status, 0, list.stderr);
   const records = faultRecords(repo, dir);
   assert.deepEqual(records.map((record) => record.faultClass), ['event-store-start-trigger', 'event-store-end-trigger']);

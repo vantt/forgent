@@ -36,7 +36,7 @@ impl Decision {
 pub enum Policy {
     /// The run supervisor execs the host `fgos` with the argv (the forwarder).
     Forward,
-    /// The policy branch of `fgos internal head-request`.
+    /// A policy verb: the supervisor runs it as a host route child (`internal head-relay` or `internal head-questions`).
     Node,
     /// The run supervisor answers itself (`session bind session`, `session write`, `session save`).
     Native,
@@ -202,9 +202,60 @@ pub fn personas() -> Vec<&'static str> {
         .collect()
 }
 
-/// The cage size of `persona`; `None` for a persona the table does not name (it holds nothing).
-pub fn cage_of(persona: &str) -> Option<Cage> {
+/// The table's cage of `persona`; `None` for a persona the table does not name (it holds nothing).
+fn cage_of(persona: &str) -> Option<Cage> {
     table().personas.get(persona).map(|p| p.cage.clone())
+}
+
+/// Why a head's cage was refused.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CageRefusal {
+    /// A lead was named without its plan directory (or with one that is not a single directory name), so it has
+    /// nothing to write.
+    PlanNotFound(String),
+}
+
+impl CageRefusal {
+    pub fn code(&self) -> &'static str {
+        match self {
+            CageRefusal::PlanNotFound(_) => "plan-not-found",
+        }
+    }
+}
+
+impl std::fmt::Display for CageRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CageRefusal::PlanNotFound(why) => write!(f, "{why}"),
+        }
+    }
+}
+
+/// The cage a head of `persona` is launched with: the table's cage, except that a `lead` writes exactly its own plan
+/// directory `plans/<plan_dir>` (the table gives it no writes, since the table reads no files) and is refused
+/// `plan-not-found` without one. A persona the table does not name holds nothing. `plan_dir` is read only for a lead.
+pub fn head_cage(persona: &str, plan_dir: Option<&str>) -> Result<Cage, CageRefusal> {
+    let Some(cage) = cage_of(persona) else {
+        return Ok(Cage {
+            writes: vec![],
+            mailbox: false,
+            peers: false,
+        });
+    };
+    if persona != "lead" {
+        return Ok(cage);
+    }
+    match plan_dir {
+        Some(dir) if !dir.is_empty() && dir != "." && dir != ".." && !dir.contains(['/', '\\']) => {
+            Ok(Cage {
+                writes: vec![format!("plans/{dir}")],
+                ..cage
+            })
+        }
+        _ => Err(CageRefusal::PlanNotFound(format!(
+            "head:lead has no plan directory ({plan_dir:?}), so it has nothing to write"
+        ))),
+    }
 }
 
 /// The flags no persona may pass: they change the project root, the cwd or the environment of the call.

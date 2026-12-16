@@ -1,0 +1,628 @@
+{
+  "contract": "knowledge-resolver-vectors.v1",
+  "note": "Cases of the knowledge path resolver (packages/documentation/rust/src/knowledge/resolve.rs), recorded from the Node resolver src/report/knowledge-resolver.mjs and its test before the knowledge verbs moved to the host. `view` holds the topics and docs a case resolves against (fields a case does not need are left out); `expect` is the doc id the path names, the ids in found order when it names several, or null.",
+  "cases": [
+    {
+      "name": "resolveDocPath - exact currentPath",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "active"
+          }
+        },
+        "docs": {
+          "t1:guide": {
+            "docId": "t1:guide",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/test/guide.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/test/guide.md",
+      "expect": "t1:guide"
+    },
+    {
+      "name": "resolveDocPath - alias oldPath",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "active"
+          }
+        },
+        "docs": {
+          "t1:guide": {
+            "docId": "t1:guide",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/test/guide-new.md",
+            "docLifecycle": "active",
+            "aliases": [
+              "docs/test/guide-old.md"
+            ]
+          }
+        }
+      },
+      "path": "docs/test/guide-old.md",
+      "expect": "t1:guide"
+    },
+    {
+      "name": "resolveDocPath - unresolvable path returns null",
+      "view": {
+        "topics": {},
+        "docs": {}
+      },
+      "path": "docs/nonexistent.md",
+      "expect": null
+    },
+    {
+      "name": "resolveDocPath - split topic resolves to all current docs",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "retired"
+          },
+          "t2": {
+            "topicId": "t2",
+            "status": "active",
+            "lineage": {
+              "splitFrom": "t1"
+            }
+          },
+          "t3": {
+            "topicId": "t3",
+            "status": "active",
+            "lineage": {
+              "splitFrom": "t1"
+            }
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/old/guide.md",
+            "docLifecycle": "retired",
+            "aliases": []
+          },
+          "d2": {
+            "docId": "d2",
+            "topicId": "t2",
+            "role": "guide",
+            "currentPath": "docs/part1/guide.md",
+            "docLifecycle": "active",
+            "aliases": []
+          },
+          "d3": {
+            "docId": "d3",
+            "topicId": "t3",
+            "role": "guide",
+            "currentPath": "docs/part2/guide.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/old/guide.md",
+      "expect": [
+        "d2",
+        "d3"
+      ]
+    },
+    {
+      "name": "resolveDocPath - merged topic resolves to target doc",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "retired"
+          },
+          "t2": {
+            "topicId": "t2",
+            "status": "active",
+            "lineage": {
+              "mergedFrom": [
+                "t1"
+              ]
+            }
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "retired",
+            "aliases": []
+          },
+          "d2": {
+            "docId": "d2",
+            "topicId": "t2",
+            "role": "guide",
+            "currentPath": "docs/t2/guide.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/t1/guide.md",
+      "expect": "d2"
+    },
+    {
+      "name": "resolveDocPath - multi-level lineage chain (split then merge)",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "retired"
+          },
+          "t2": {
+            "topicId": "t2",
+            "status": "retired",
+            "lineage": {
+              "splitFrom": "t1"
+            }
+          },
+          "t3": {
+            "topicId": "t3",
+            "status": "active",
+            "lineage": {
+              "mergedFrom": [
+                "t2"
+              ]
+            }
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "retired",
+            "aliases": []
+          },
+          "d2": {
+            "docId": "d2",
+            "topicId": "t2",
+            "role": "guide",
+            "currentPath": "docs/t2/guide.md",
+            "docLifecycle": "retired",
+            "aliases": []
+          },
+          "d3": {
+            "docId": "d3",
+            "topicId": "t3",
+            "role": "guide",
+            "currentPath": "docs/t3/guide.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/t1/guide.md",
+      "expect": "d3"
+    },
+    {
+      "name": "resolveDocPath - a lineage cycle reachable from an active topic does not crash (visited set breaks the recursion)",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "retired"
+          },
+          "t2": {
+            "topicId": "t2",
+            "status": "retired",
+            "lineage": {
+              "splitFrom": "t3"
+            }
+          },
+          "t3": {
+            "topicId": "t3",
+            "status": "retired",
+            "lineage": {
+              "mergedFrom": [
+                "t2"
+              ]
+            }
+          },
+          "t4": {
+            "topicId": "t4",
+            "status": "active",
+            "lineage": {
+              "splitFrom": "t2"
+            }
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/old/guide.md",
+            "docLifecycle": "retired",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/old/guide.md",
+      "expect": null
+    },
+    {
+      "name": "resolveDocPath - a lineage cycle reachable from an active topic does not crash (visited set breaks the recursion)",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "retired"
+          },
+          "t2": {
+            "topicId": "t2",
+            "status": "retired",
+            "lineage": {
+              "splitFrom": "t3"
+            }
+          },
+          "t3": {
+            "topicId": "t3",
+            "status": "retired",
+            "lineage": {
+              "mergedFrom": [
+                "t2"
+              ]
+            }
+          },
+          "t4": {
+            "topicId": "t4",
+            "status": "active",
+            "lineage": {
+              "splitFrom": "t2"
+            }
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/old/guide.md",
+            "docLifecycle": "retired",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/old/guide.md",
+      "expect": null
+    },
+    {
+      "name": "resolveDocPath - a live (non-retired) doc under a retired topic is unresolvable",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "retired"
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/t1/guide.md",
+      "expect": null
+    },
+    {
+      "name": "resolveDocPath - a superseded doc's own currentPath redirects to its live successor, never to the dead doc itself",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "active"
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "superseded",
+            "aliases": [],
+            "supersededBy": "d2"
+          },
+          "d2": {
+            "docId": "d2",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide-v2.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/t1/guide.md",
+      "expect": "d2"
+    },
+    {
+      "name": "resolveDocPath - a superseded doc's own currentPath redirects to its live successor, never to the dead doc itself",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "active"
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "superseded",
+            "aliases": [],
+            "supersededBy": "d2"
+          },
+          "d2": {
+            "docId": "d2",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide-v2.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/t1/guide-v2.md",
+      "expect": "d2"
+    },
+    {
+      "name": "resolveDocPath - a superseded doc with no live successor in its topic is fully unresolvable",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "active"
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "superseded",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/t1/guide.md",
+      "expect": null
+    },
+    {
+      "name": "resolveDocPath - supersededBy resolves to the EXACT successor even when it has a different role and another unrelated live doc shares the topic",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "active"
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "pitfall",
+            "currentPath": "docs/t1/pitfall.md",
+            "docLifecycle": "superseded",
+            "aliases": [],
+            "supersededBy": "d2"
+          },
+          "d2": {
+            "docId": "d2",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active",
+            "aliases": []
+          },
+          "d3": {
+            "docId": "d3",
+            "topicId": "t1",
+            "role": "reference",
+            "currentPath": "docs/t1/reference.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/t1/pitfall.md",
+      "expect": "d2"
+    },
+    {
+      "name": "resolveDocPath - walks a supersededBy chain (d1 -> d2 -> d3) to its live end, not just one hop",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "active"
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide-v1.md",
+            "docLifecycle": "superseded",
+            "aliases": [],
+            "supersededBy": "d2"
+          },
+          "d2": {
+            "docId": "d2",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide-v2.md",
+            "docLifecycle": "superseded",
+            "aliases": [],
+            "supersededBy": "d3"
+          },
+          "d3": {
+            "docId": "d3",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide-v3.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/t1/guide-v1.md",
+      "expect": "d3"
+    },
+    {
+      "name": "resolveDocPath - a supersededBy chain resolves to the exact terminal successor even when its role differs and an unrelated live doc shares the topic",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "active"
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "pitfall",
+            "currentPath": "docs/t1/pitfall-v1.md",
+            "docLifecycle": "superseded",
+            "aliases": [],
+            "supersededBy": "d2"
+          },
+          "d2": {
+            "docId": "d2",
+            "topicId": "t1",
+            "role": "pitfall",
+            "currentPath": "docs/t1/pitfall-v2.md",
+            "docLifecycle": "superseded",
+            "aliases": [],
+            "supersededBy": "d3"
+          },
+          "d3": {
+            "docId": "d3",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active",
+            "aliases": []
+          },
+          "d4": {
+            "docId": "d4",
+            "topicId": "t1",
+            "role": "reference",
+            "currentPath": "docs/t1/reference.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/t1/pitfall-v1.md",
+      "expect": "d3"
+    },
+    {
+      "name": "resolveDocPath - a supersededBy chain with a cycle does not crash, and falls back to lineage/role",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "active"
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide-v1.md",
+            "docLifecycle": "superseded",
+            "aliases": [],
+            "supersededBy": "d2"
+          },
+          "d2": {
+            "docId": "d2",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide-v2.md",
+            "docLifecycle": "superseded",
+            "aliases": [],
+            "supersededBy": "d1"
+          },
+          "d3": {
+            "docId": "d3",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide-v3.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/t1/guide-v1.md",
+      "expect": "d3"
+    },
+    {
+      "name": "resolveDocPath - a supersededBy chain with a cycle does not crash, and falls back to lineage/role",
+      "view": {
+        "topics": {
+          "t1": {
+            "topicId": "t1",
+            "status": "active"
+          }
+        },
+        "docs": {
+          "d1": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide-v1.md",
+            "docLifecycle": "superseded",
+            "aliases": [],
+            "supersededBy": "d2"
+          },
+          "d2": {
+            "docId": "d2",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide-v2.md",
+            "docLifecycle": "superseded",
+            "aliases": [],
+            "supersededBy": "d1"
+          },
+          "d3": {
+            "docId": "d3",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide-v3.md",
+            "docLifecycle": "active",
+            "aliases": []
+          }
+        }
+      },
+      "path": "docs/t1/guide-v1.md",
+      "expect": "d3"
+    }
+  ]
+}

@@ -2,16 +2,8 @@
 
 The full detail behind SKILL.md's Gate Step 2. The human gate door
 (`fgos gate`, `docs/platform/human-gate/spec.md`) decides, asks and
-records; the guarded verb (`fgos plan`) refuses to write the plan without
-its grant. This skill never records an approval itself.
-
-Run the `root=$(...)` line and the `gate check` call below as two
-SEPARATE tool calls, never pasted together as one script — a
-worktree-isolated session's own isolation guard refuses a single call
-combining a `git`-rooted command with a following `node` invocation,
-even though each command is safe alone. Resolve `root` alone first, read
-its printed value, then substitute that literal path into the second,
-separate call.
+records; no split child is opened without its grant (`fgos gate
+require`). This skill never records an approval itself.
 
 ```bash
 fgos gate check "<item-id>" --gate validateApprove --plan "docs/history/<feature>/plan.md" --children '<the child-spec JSON array from plan.md, or []>' --cost "<REVERSIBLE|EXPENSIVE>" --json
@@ -37,18 +29,18 @@ directly — never re-derived or re-read from a file. Read `data.decision`
 (`auto`, `ask` or `deny`); `data.reasons` names every fact that asked. A
 non-zero exit or a malformed answer counts as `ask`: fail closed.
 
-The plan keeps the item's own `verify`: this skill proves the plan's
-existing verify still holds against reality, it does not design a new
-one. `fgos-coding-planning` set it with `fgos edit <id> --verify` before
-handing over (`../../fgos-coding-planning/references/verify-sync-and-gap.md`).
+The plan keeps its own `verify`: this skill proves the verify plan.md
+already names still holds against reality, it does not design a new
+one. `fgos-coding-planning` wrote it into plan.md before handing over
+(`../../fgos-coding-planning/references/verify-sync-and-gap.md`).
 
 ## `auto` branch
 
-The door has already recorded the policy grant (`human-gate.auto`); no
-`fgos decision` line is needed. Post the non-question line
+The door has already recorded the policy grant (`human-gate.auto`);
+nothing else records it. Post the non-question line
 `auto-approved: validateApprove (gate-bypass level <level>)` (`<level>` is
-what `fgos gate-bypass` prints), then continue straight to the
-`planning`→`executing` engine call below.
+what `fgos gate-bypass` prints), then continue straight to "After the
+grant" below.
 
 ## `deny` branch
 
@@ -86,7 +78,8 @@ EOF
 ```
 
 The subject's `writes` must be exactly the paths the plan writes: that is
-the frame `fgos plan` requires. An `ask-pending` refusal names the
+the frame `fgos gate require` checks before a child is opened. An
+`ask-pending` refusal names the
 question already waiting for this subject; use that `q-` id.
 
 Then hand the question to a person through a human channel, quoting what
@@ -97,49 +90,66 @@ Then hand the question to a person through a human channel, quoting what
   included. The hook turns the person's choice into the grant.
 - **Codex, agy, any other CLI** — tell the person where to answer: the
   dashboard's questions screen, or `fgos gate grant --ask <q-id>` in a
-  terminal of their own. The `fgos plan` call below then parks the item
-  on that question (`need-human`, naming the `q-` id) until it is
-  answered.
+  terminal of their own. Park the item on that question until it is
+  answered, and return to the caller:
+
+  ```bash
+  fgos backlog set "<item-id>" --status awaiting-human --waiting-on "<q-id>" --base "<version>"
+  ```
 
 An answer typed into the chat is not a grant: re-ask through one of the
 channels above. When the person's answer changes the plan, fold it into
 plan.md and start again at the `gate check` call: a changed plan is a new
 frame.
 
-## The `planning`→`executing` engine call
+## After the grant
 
-Once the door has decided `auto` or the person has answered, fire the
-`planning`→`executing` engine call itself, reading the split decision straight from
-plan.md's own Step 4 (never re-derived here — `fgos-coding-planning`'s
-job, already done and already cited). **This is where split children
-first become real** — nothing created them earlier:
+Once the door has decided `auto` or the person has answered, act on the
+split decision straight from plan.md's own Step 4 (never re-derived
+here — `fgos-coding-planning`'s job, already done and already cited).
+**This is where split children first become real** — nothing created
+them earlier.
+
+plan.md's Step 4 said "one honest piece" — no split: open nothing. What
+the change does is judged on its real diff by merge consent at land.
+
+plan.md's Step 4 wrote child specs instead: first confirm the grant
+covers the same subject you checked (`writes` = the item's footprint,
+then each child's):
 
 ```bash
-# plan.md's step 4 said "one honest piece" -- no split:
-fgos plan "<item-id>" --verdict pass-through --reason "<why plan.md called this one piece>"
-# plan.md's step 4 wrote child specs instead -- hand that same JSON block
-# through verbatim ({title, verify, action, kind?, risk?, refs?, footprint?,
-# deps?}), never a re-derived or re-worded version of it:
-fgos plan "<item-id>" --verdict decompose --reason "<why plan.md called for a split>" --children '<the JSON array plan.md already carries>'
+fgos gate require --subject - <<'EOF'
+{"kind": "plan", "ref": "work:<item-id>#validateApprove", "facts": {"writes": [...]}}
+EOF
 ```
 
-With `decompose`, `fgos plan` asks the door (`fgos gate require`) before
-it writes any child: without a grant it writes nothing, asks once (or
-reuses the waiting question) and parks the item on that `q-` id. A
-`pass-through` writes no child, so it is not asked here; what it changes
-is judged on its real diff by merge consent (`fgos approve`).
+A refusal (`consent-missing`, `consent-stale`, `grant-outside-frame`)
+opens nothing: go back to the `ask` branch, or to `gate check` when the
+plan changed. Then open each child from plan.md's JSON block verbatim,
+one at a time, never a re-derived or re-worded version of it:
 
-`--verdict decompose --children` is now the **only** way a split child
-is created, and it is the right one: the child normalizer re-validates
-every spec (rejecting the whole verdict over a missing `verify` or an
-`action` that cites no real decision id), and the engine then creates
-each child at `stage: executing` carrying its `action` prose — so
-children arrive ready to be built and never repeat a gate of their own.
-If the verdict is rejected, that is trigger T3 speaking: fix the spec in
-plan.md or take the question back to the person; never loosen the spec
-to get the write through.
+```bash
+fgos backlog add --input - <<'EOF'
+{"title": "<the spec's title>",
+ "why": "Split child of <item-id>; <the spec's action, citing its D-id>",
+ "doneWhen": "<the spec's verify command> passes",
+ "notes": "Spec: docs/history/<feature>/plan.md, child <n>. Footprint: <the spec's footprint>.",
+ "area": "<the parent's area>", "priority": "<the parent's priority>"}
+EOF
+fgos backlog link "<child-id>" --parent "<item-id>"
+```
 
-The verdict reached at the Gate does not, by itself, move the item
-anywhere — it only informs which of the item's own already-registered
-edges this session picks next; the `fgos plan` call above is what
-actually validates and applies that move, never a substitute for it.
+A spec's `deps` on a sibling becomes `fgos backlog link "<child-id>"
+--depends-on "<sibling-id>"`. A child carries the grant it was opened
+under and points at its spec in plan.md, so it never repeats a gate of
+its own. If a spec cannot be opened as written (no real `verify`, or an
+`action` citing no real decision id), that is trigger T3 speaking: fix
+the spec in plan.md or take the question back to the person; never
+loosen the spec to get the write through.
+
+Then record the verdict in plan.md and return it to this skill's caller
+(the plan's lead or the Workflow run). In a `coding/feature` Workflow
+run, the verdict goes through `fgos workflow answer <runId> --step
+<step> --answer "<verdict>"`, and progress is read with `fgos workflow
+status <runId>`. The verdict reached at the Gate does not, by itself,
+move the item anywhere: the stage is derived, never set.

@@ -5,7 +5,6 @@
  * Stages a self-contained release tree into a disposable directory:
  * - bin/fgos (copied from target/release/fgos)
  * - bin/fgctl (bin/fgctl.exe on Windows), copied from target/release; `fgctl upgrade` installs it
- * - bin/fgos-runner (POSIX sh shim) and, on a Windows host, bin/fgos-runner.cmd
  * - libexec/legacy-node/ (package.json files array payload)
  * - manifest.json (canonical release manifest with artifactDigest)
  */
@@ -17,10 +16,10 @@ import { createGitInspect, gitPortOptions } from '../src/git/inspect.mjs';
 import { loadNativeAddon } from '../src/git/native.mjs';
 import { scan, writeMutationCensus } from './git-one-door-scan.mjs';
 import { fileURLToPath } from 'node:url';
-import { releaseBinaryPath } from '../src/setup/release-binary-path.mjs';
-import { manifestTargetForHost } from '../src/setup/release-targets.mjs';
+import { releaseBinaryPath } from './lib/release-binary-path.mjs';
+import { manifestTargetForHost } from './lib/release-targets.mjs';
 import { refuseSymlink } from '../src/util/refuse-symlink.mjs';
-import { computeArtifactDigest, gitCapabilitiesForHost, hashFile, nativeAddonComponent, nativeAddonLibraryName } from './lib/release-artifact.mjs';
+import { computeArtifactDigest, gitCapabilitiesForHost, hashFile, nativeAddonComponent, nativeAddonLibraryName, normalizeNativeAddon } from './lib/release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -145,18 +144,6 @@ function stageProductionDependencies(repoRoot, pkg, legacyNodeRoot) {
 }
 
 /**
- * The release tree's `bin/fgos-runner` launcher: it runs the legacy Node runner
- * entry beside it. `sh` is the POSIX form, `cmd` the batch form PowerShell and
- * cmd.exe resolve; the cmd form is CRLF like every batch file.
- */
-export function runnerShimContent(form) {
-  if (form === 'cmd') {
-    return ['@echo off', 'node "%~dp0..\\libexec\\legacy-node\\bin\\fgos-runner.mjs" %*', ''].join('\r\n');
-  }
-  return ['#!/bin/sh', 'exec node "$(dirname "$0")/../libexec/legacy-node/bin/fgos-runner.mjs" "$@"', ''].join('\n');
-}
-
-/**
  * Stages the release tree into outDir. A failed run removes what it staged: outDir was absent or empty when
  * the call began (a non-empty one is refused untouched), so everything in it at failure is this call's, and
  * the next attempt starts from the same virgin directory the first one did.
@@ -193,6 +180,21 @@ export function buildRustDistribution(options = {}) {
  */
 export const NATIVE_ADDON_BUILD_ARGS = ['build', '--locked', '--release', '--workspace', '--message-format=json'];
 
+/** The compiler's own error text from cargo's JSON stream, which stdout carries and a failed build would otherwise hide. */
+function compilerErrors(stdout) {
+  const errors = [];
+  for (const line of String(stdout ?? '').split('\n')) {
+    if (!line.startsWith('{')) continue;
+    try {
+      const record = JSON.parse(line);
+      if (record.reason === 'compiler-message' && record.message?.level === 'error' && record.message.rendered) errors.push(record.message.rendered.trim());
+    } catch {
+      // A line that is not a cargo record carries no diagnostic.
+    }
+  }
+  return errors.length ? `:\n${errors.slice(0, 5).join('\n')}` : '';
+}
+
 /**
  * Builds the addon into the release target and refuses unless cargo succeeded and reported the library that
  * will be shipped as a compiled artifact (cargo's own record, not file times: a fresh addon may predate the binary).
@@ -206,7 +208,7 @@ function buildNativeAddon(repoRoot, addonLibrary, env = process.env) {
     maxBuffer: 256 * 1024 * 1024,
   });
   if (result.error || result.status !== 0) {
-    throw new Error(`Building the native addon at ${addonLibrary} failed (${result.error ? result.error.message : `exit ${result.status}`})`);
+    throw new Error(`Building the native addon at ${addonLibrary} failed (${result.error ? result.error.message : `exit ${result.status}`})${compilerErrors(result.stdout)}`);
   }
   const want = path.resolve(addonLibrary);
   const reported = String(result.stdout).split('\n').some((line) => {
@@ -291,13 +293,6 @@ function stageReleaseTree({
   fs.copyFileSync(fgctlBin, stagedFgctl);
   fs.chmodSync(stagedFgctl, 0o755);
 
-  // 2. Stage bin/fgos-runner shim (and its .cmd form for a Windows host)
-  const stagedRunner = path.join(stagedBinDir, 'fgos-runner');
-  fs.writeFileSync(stagedRunner, runnerShimContent('sh'), { mode: 0o755 });
-  if (process.platform === 'win32') {
-    fs.writeFileSync(path.join(stagedBinDir, 'fgos-runner.cmd'), runnerShimContent('cmd'));
-  }
-
   // 3. Stage libexec/legacy-node/ from package.json files
   const pkgPath = path.join(resolvedRepo, 'package.json');
   if (!fs.existsSync(pkgPath)) {
@@ -314,6 +309,7 @@ function stageReleaseTree({
   fs.mkdirSync(path.dirname(stagedAddon), { recursive: true });
   fs.copyFileSync(addonLibrary, stagedAddon);
   fs.chmodSync(stagedAddon, 0o644);
+  normalizeNativeAddon(stagedAddon);
   const nativeAddon = nativeAddonComponent(stagedAddon, ADDON_RELATIVE, resolvedRepo);
   // That addon reads the checkout's file list (no `git` child of our own) and writes the census.
   const sourceFiles = readCheckoutWithAddon(resolvedRepo, resolvedOut, releaseBin);
@@ -405,7 +401,6 @@ function stageReleaseTree({
     schemaVersion: 1,
     entries: {
       fgos: 'bin/fgos',
-      fgosRunner: 'bin/fgos-runner',
       fgctl: fgctlEntry,
     },
     capabilities: gitCapabilitiesForHost(),

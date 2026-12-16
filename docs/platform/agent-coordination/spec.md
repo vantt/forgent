@@ -33,7 +33,7 @@ Evidence: src/runner/execution/loops/index.mjs (retired; last at `85760c6f2`):34
 Current execution owners are:
 
 - CollaborationPattern for Unit runs: `src/runner/execution/loops/index.mjs`. (retired; last at `85760c6f2`)
-- The Workflow runner: `src/workflow/runner.mjs`.
+- The Workflow runner: `src/workflow/runner.mjs` (retired; last at `3fda0e6433`).
 - Their current contract: [docs/platform/runner/spec.md](../runner/spec.md#spec-runner-vòng-tự-hành), not the retired CoordinationSession engine.
 - Assignment/Run dispatch: `src/runner/dispatch/assignment.mjs`, `plan.mjs`, `assignment-runner.mjs` and `run-result.mjs`; the current [dispatch contract](contracts/assignment-run-runresult.md) and [control-plane owner](architecture/dispatch-control-plane.md) retain that boundary. (retired; last at `85760c6f2`)
 
@@ -58,7 +58,7 @@ This area does not own:
 | Surface | Current owner |
 |---|---|
 | Unit execution | `packages/execution/engine/src/unit_run/run.rs` and `src/runner/execution/loops/index.mjs` (retired; last at `85760c6f2`) |
-| Workflow execution | `src/workflow/runner.mjs` |
+| Workflow execution | `src/workflow/runner.mjs` (retired; last at `3fda0e6433`) |
 | Assignment/Run dispatch and normalization | `src/runner/dispatch/assignment.mjs`, `plan.mjs`, `assignment-runner.mjs`, `run-result.mjs` (retired; last at `85760c6f2`) |
 | Retired coordination CLI | [Historical snapshot](history/retired-engine/spec.md#literal-snapshot), not a current public door |
 
@@ -68,7 +68,7 @@ Current entities include `src/runner/execution/unit.mjs`, `src/runner/execution/
 
 ## Operations And Flows
 
-Current sequencing and collaboration belong to the [Workflow runner](../../../src/workflow/runner.mjs) and `src/runner/execution/loops/index.mjs`. The former engine flow/status table is [preserved history](history/retired-engine/spec.md#literal-snapshot), not evidence that those flows are shipped. (retired; last at `85760c6f2`)
+Current sequencing and collaboration belong to the Workflow proposer (`packages/workflow/rust/src/proposer.rs`) and `src/runner/execution/loops/index.mjs`. The former engine flow/status table is [preserved history](history/retired-engine/spec.md#literal-snapshot), not evidence that those flows are shipped. (retired; last at `85760c6f2`)
 
 ## Contracts Owned
 

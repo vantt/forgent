@@ -1,5 +1,6 @@
-// Every directory listing under `.fgos/assignments` must go through
-// src/runner/dispatch/assignment-layout.mjs, which knows that assignments nest
+// Every directory listing under `.fgos/assignments` must go through the
+// assignment layout of fgos-run-supervisor (packages/run-supervisor/rust/src/assignment_layout.rs),
+// which Node reaches through src/native/execution-door.mjs and which knows that assignments nest
 // (`unit/<seat>/<round>/runs/<attempt>`), stops at `runs/`, and never follows
 // symlinks. A private walker that only lists the top level silently misses
 // nested runs, which is exactly how nested panel runs went unseen before.
@@ -56,7 +57,7 @@ import { lexSource } from '../../scripts/lib/js-source-lexer.mjs';
 import { fgosDirFromRoot } from '../../src/convention/fgos-file-registry.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
-const LAYOUT_OWNER = 'src/runner/dispatch/assignment-layout.mjs';
+const LAYOUT_OWNER = 'src/native/execution-door.mjs';
 const SCAN_ROOTS = ['src', 'scripts', 'apps', 'bin'];
 const SOURCE_EXT = /\.(?:mjs|cjs|js)$/;
 const SKIP_DIRS = new Set(['node_modules', 'target', 'dist', '.git']);
@@ -80,16 +81,9 @@ const CALLBACK_METHODS = 'forEach|map|flatMap|filter|some|every|find|findLast|re
 // entry is an existing direct reader with a reason it is not a competing tree
 // walker.
 const ALLOWED = new Map([
-  // Work-driver gate evidence: flat work assignments only (work assignments are
-  // never nested); restricted to dispatched attempts of a matching assignment.
-  ['src/runner/operation-choice.mjs: findLatestAssignmentRunResult: readdirSync(dispatchedDir)', { count: 1, reason: 'dispatch markers of one known assignment' }],
-  ['src/runner/operation-choice.mjs: findLatestAssignmentRunResult: readdirSync(runsDir)', { count: 1, reason: 'attempts of one known assignment, filtered to dispatched markers' }],
   // The test runner snapshots every file of the repository's `.fgos` store
   // before and after a suite to report leaked writes. It compares file
   // contents and never interprets assignments or runs.
-  ['scripts/record-mailbox-hook-fixtures.mjs: cmdProbe: readdirSync(path.join(runDir, \'calls\'))', { count: 1, reason: "the mailbox fixture recorder's own run directory under the scratch work root, not .fgos/assignments" }],
-  ['scripts/record-mailbox-hook-fixtures.mjs: cmdSummarize: readdirSync(calls)', { count: 1, reason: "the mailbox fixture recorder's own run directory under the scratch work root, not .fgos/assignments" }],
-  ['scripts/record-mailbox-hook-fixtures.mjs: cmdSummarize: readdirSync(toolDir)', { count: 1, reason: "the mailbox fixture recorder's own run directory under the scratch work root, not .fgos/assignments" }],
   ['scripts/run-tests.mjs: directoryHoldsFiles: readdirSync(dir)', { count: 1, reason: 'whole-store file snapshot for leak detection, not a run reader' }],
 ]);
 
@@ -458,10 +452,10 @@ test('no assignment-tree directory listing exists outside the layout owner unles
     .map(([key, count]) => (ALLOWED.has(key) ? `  ${key}  (found ${count}, allowed ${ALLOWED.get(key).count})` : `  ${key}  (found ${count}, not allowed)`))
     .sort();
   assert.deepEqual(unexpected, [], [
-    'New directory listing(s) under .fgos/assignments outside assignment-layout.mjs:',
+    'New directory listing(s) under .fgos/assignments outside the assignment layout:',
     ...unexpected,
     'Assignments nest (unit/<seat>/<round>/runs/<attempt>); a private walker misses nested runs.',
-    'Fix: enumerate through scanAssignmentLayout / listAssignmentRuns / findRunDir in',
+    'Fix: enumerate through listAssignmentRuns in',
     `${LAYOUT_OWNER}, or resolve one directory with assignmentDir(). If this listing truly`,
     'reads inside one already-resolved assignment/run directory (or a unit owner\'s own',
     'directory), add it to ALLOWED in this test (or raise its count) with the reason it is',

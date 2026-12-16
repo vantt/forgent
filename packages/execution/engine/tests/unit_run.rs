@@ -1,8 +1,8 @@
 //! The unit run replays the vectors recorded from the Node modules it ports
 //! (`packages/execution/contracts/unit-run/`, recorded by `test/golden-recorders/unit-run.recorder.mjs`), proves the
-//! admission peer against the contract's vectors (`contracts/admission-peer/`), and proves the decisions Node's
-//! tests never pinned: a peer that dies or stalls fails the call closed, a recheck that is refused or unanswered
-//! lets nothing commit, a stray unprefixed line is never read as a message.
+//! caller channel against the contract's event vectors (`contracts/admission-peer/`), and proves the decisions
+//! Node's tests never pinned: a caller that dies or stalls fails the event closed, a recheck that is refused or
+//! unanswered lets nothing commit, a stray unprefixed line is never read as a message.
 
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -237,7 +237,7 @@ fn writes_since_names_changed_paths_and_a_moved_head() {
     assert!(since.head_moved);
 }
 
-// ---- the admission peer ------------------------------------------------------------------------------------
+// ---- the caller channel --------------------------------------------------------------------------------------
 
 type Shared = Arc<(Mutex<(VecDeque<u8>, bool)>, Condvar)>;
 
@@ -317,7 +317,7 @@ impl Peer {
 fn with_peer(
     deadline: Duration,
     script: impl FnOnce(Peer) + Send + 'static,
-) -> (PeerAdmission, thread::JoinHandle<()>) {
+) -> (PeerChannel, thread::JoinHandle<()>) {
     let (client_in, peer_out) = pipe();
     let (peer_in, client_out) = pipe();
     let channel = PeerChannel::with_deadline(BufReader::new(client_in), client_out, deadline);
@@ -327,112 +327,49 @@ fn with_peer(
             out: peer_out,
         })
     });
-    (PeerAdmission::new(channel), handle)
+    (channel, handle)
 }
 
 const LONG: Duration = Duration::from_secs(20);
+const ACK: fn() -> Value = || json!({ "acknowledged": true });
 
 #[test]
-fn every_vector_of_the_contract_round_trips_through_the_adapter() {
+fn every_event_vector_of_the_contract_is_framed_as_the_contract_says() {
     let contract = load("admission-peer", "admission-peer.v1.json");
-    let list = contract["vectors"].as_array().unwrap().clone();
+    let list = contract["eventVectors"].as_array().unwrap().clone();
     let script_list = list.clone();
-    let (port, peer) = with_peer(LONG, move |mut p| {
+    let (channel, peer) = with_peer(LONG, move |mut p| {
         for v in &script_list {
             let request = p.request();
             assert_eq!(request["protocol"], PROTOCOL, "{}", v["name"]);
-            assert_eq!(request["op"], v["op"], "{}", v["name"]);
-            assert_eq!(request["payload"], v["payload"], "{}", v["name"]);
-            p.answer(&request, v["result"].clone());
+            assert_eq!(request["op"], OP_EVENT, "{}", v["name"]);
+            assert_eq!(request["payload"]["event"], v["event"], "{}", v["name"]);
+            assert_eq!(request["payload"]["data"], v["data"], "{}", v["name"]);
+            p.answer(&request, ACK());
         }
     });
     for v in &list {
-        let payload = &v["payload"];
-        let text = |key: &str| payload[key].as_str().unwrap_or("").to_string();
-        match v["op"].as_str().unwrap() {
-            OP_RESOLVE_BINDING => assert_eq!(
-                port.resolve_binding(payload).unwrap(),
-                v["result"],
-                "{}",
-                v["name"]
-            ),
-            OP_ADMIT => match port.admit(payload).unwrap() {
-                Admission::Admitted {
-                    reservation_id,
-                    case_id,
-                    seat_launch_ceiling,
-                } => {
-                    assert_eq!(json!(reservation_id), v["result"]["reservationId"]);
-                    assert_eq!(json!(case_id), v["result"]["caseId"]);
-                    assert_eq!(json!(seat_launch_ceiling), v["result"]["seatLaunchCeiling"]);
-                }
-                Admission::Refused(r) => {
-                    assert_eq!(json!(r.code), v["result"]["refused"]["code"]);
-                    assert_eq!(json!(r.condition), v["result"]["refused"]["condition"]);
-                    assert_eq!(
-                        r.violations.map(Value::Array),
-                        v["result"]["refused"].get("violations").cloned()
-                    );
-                }
-            },
-            OP_RECHECK_EFFECT => {
-                let paths: Vec<String> = payload["paths"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|p| p.as_str().unwrap().into())
-                    .collect();
-                let got = port
-                    .recheck_effect(&text("reservationId"), &text("caseId"), &paths)
-                    .unwrap();
-                assert_eq!(
-                    matches!(got, fgos_execution::admission::Recheck::Ok),
-                    v["result"]["ok"] == true,
-                    "{}",
-                    v["name"]
-                );
-            }
-            OP_SETTLE => port
-                .settle(&text("reservationId"), &payload["settle"])
+        let data = &v["data"];
+        let text = |key: &str| data[key].as_str().unwrap().to_string();
+        match v["event"].as_str().unwrap() {
+            EVENT_UNIT_RUN_CREATED => channel.unit_run_created(&text("unitRunId")).unwrap(),
+            EVENT_CASE_ADMITTED => channel
+                .case_admitted(&text("caseId"), &text("reservationId"))
                 .unwrap(),
-            OP_ACTIVITY_UNIT_OF => {
-                let got = port
-                    .activity_unit_of(&text("mainRoot"), &text("caseId"), &text("activity"))
-                    .unwrap();
-                assert_eq!(got.unwrap_or(Value::Null), v["result"], "{}", v["name"]);
-            }
-            OP_CONFINED_WRITE_REFUSAL => {
-                let got = port
-                    .confined_write_refusal(&text("mainRoot"), payload["caseId"].as_str())
-                    .unwrap();
-                assert_eq!(
-                    got.map_or(Value::Null, Value::String),
-                    v["result"],
-                    "{}",
-                    v["name"]
-                );
-            }
-            other => panic!("unknown op {other}"),
+            other => panic!("unknown event {other}"),
         }
     }
     peer.join().unwrap();
 }
 
 #[test]
-fn both_events_are_acknowledged_by_the_peer() {
-    let (port, peer) = with_peer(LONG, |mut p| {
-        for _ in 0..2 {
-            let request = p.request();
-            assert_eq!(request["op"], OP_EVENT);
-            p.answer(&request, json!({ "acknowledged": true }));
-        }
+fn an_event_the_caller_does_not_acknowledge_is_malformed() {
+    let (channel, peer) = with_peer(LONG, |mut p| {
         let request = p.request();
         p.answer(&request, json!({ "acknowledged": false }));
     });
-    port.channel().unit_run_created("unit-run-1").unwrap();
-    port.channel().case_admitted("case-1", "res-1").unwrap();
     assert!(matches!(
-        port.channel().unit_run_created("unit-run-2"),
+        channel.unit_run_created("unit-run-2"),
         Err(PeerError::Malformed(_))
     ));
     peer.join().unwrap();
@@ -440,64 +377,121 @@ fn both_events_are_acknowledged_by_the_peer() {
 
 #[test]
 fn a_stray_unprefixed_line_is_never_read_as_a_message() {
-    let (port, peer) = with_peer(LONG, |mut p| {
+    let (channel, peer) = with_peer(LONG, |mut p| {
         let request = p.request();
         // Stray output that looks like an answer, then the real one.
         p.raw(&format!(
             "{}\n",
-            json!({ "protocol": 1, "id": request["id"], "result": { "answer": "stray" } })
+            json!({ "protocol": 1, "id": request["id"], "result": { "acknowledged": false } })
         ));
         p.raw("warning: something printed to stdout\n");
-        p.answer(&request, json!({ "answer": "unbound" }));
+        p.answer(&request, ACK());
     });
-    assert_eq!(
-        port.resolve_binding(&json!({ "worktree": "/w" })).unwrap()["answer"],
-        "unbound"
-    );
+    channel.unit_run_created("unit-run-1").unwrap();
     peer.join().unwrap();
 }
 
 #[test]
-fn a_binding_view_without_an_answer_reaches_the_caller_and_any_unrefused_recheck_is_consent() {
-    let (port, peer) = with_peer(LONG, |mut p| {
-        let ask = p.request();
-        p.answer(&ask, json!({ "condition": "no view" }));
-        let recheck = p.request();
-        p.answer(&recheck, json!({}));
-        let recheck = p.request();
-        p.answer(&recheck, json!({ "refused": null }));
-    });
-    // The run refuses it by name (`binding-view-unavailable`): the port does not.
-    assert_eq!(
-        port.resolve_binding(&json!({ "worktree": "/w" })).unwrap(),
-        json!({ "condition": "no view" })
-    );
-    assert_eq!(
-        port.recheck_effect("res-1", "case-1", &[]).unwrap(),
-        fgos_execution::admission::Recheck::Ok
-    );
-    assert_eq!(
-        port.recheck_effect("res-1", "case-1", &[]).unwrap(),
-        fgos_execution::admission::Recheck::Ok
-    );
-    peer.join().unwrap();
-}
-
-#[test]
-fn a_peer_that_dies_mid_run_fails_the_call_closed() {
-    let (port, peer) = with_peer(LONG, |mut p| {
+fn a_caller_that_dies_mid_run_fails_the_event_closed() {
+    let (channel, peer) = with_peer(LONG, |mut p| {
         let _ = p.request();
         // Dropped without answering: the channel closes.
     });
-    let error = port.recheck_effect("res-1", "case-1", &[]).unwrap_err();
+    let error = channel.case_admitted("case-1", "res-1").unwrap_err();
     assert!(matches!(error, PeerError::Closed { .. }), "{error}");
     peer.join().unwrap();
 }
 
+/// An in-process case admission port whose only answer is the recheck it was given.
+struct RecheckPort(Result<fgos_execution::admission::Recheck, String>);
+
+impl CaseAdmission for RecheckPort {
+    type Error = PeerError;
+    fn resolve_binding(&self, _: &Value) -> Result<Value, PeerError> {
+        unreachable!()
+    }
+    fn admit(&self, _: &Value) -> Result<Admission, PeerError> {
+        unreachable!()
+    }
+    fn recheck_effect(
+        &self,
+        _: &str,
+        _: &str,
+        paths: &[String],
+    ) -> Result<fgos_execution::admission::Recheck, PeerError> {
+        assert_eq!(paths, ["src/a.rs".to_string()]);
+        self.0.clone().map_err(PeerError::Malformed)
+    }
+    fn settle(&self, _: &str, _: &Value) -> Result<(), PeerError> {
+        unreachable!()
+    }
+    fn activity_unit_of(&self, _: &str, _: &str, _: &str) -> Result<Option<Value>, PeerError> {
+        unreachable!()
+    }
+    fn confined_write_refusal(
+        &self,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<Option<String>, PeerError> {
+        unreachable!()
+    }
+}
+
+/// An in-process case admission port that admits a writing run, checks the paths it wrote, then fails every
+/// later call, as a port whose ledger became unreadable mid-run does. It records the operations asked.
+#[derive(Default)]
+struct DyingPort {
+    asked: Mutex<Vec<&'static str>>,
+}
+
+impl CaseAdmission for DyingPort {
+    type Error = PeerError;
+    fn resolve_binding(&self, _: &Value) -> Result<Value, PeerError> {
+        unreachable!()
+    }
+    fn admit(&self, proposal: &Value) -> Result<Admission, PeerError> {
+        self.asked.lock().unwrap().push("admit");
+        assert_eq!(proposal["writes"], json!(["b.txt"]));
+        Ok(Admission::Admitted {
+            reservation_id: "res-1".into(),
+            case_id: "case-1".into(),
+            seat_launch_ceiling: None,
+        })
+    }
+    fn recheck_effect(
+        &self,
+        _: &str,
+        _: &str,
+        paths: &[String],
+    ) -> Result<fgos_execution::admission::Recheck, PeerError> {
+        self.asked.lock().unwrap().push("recheckEffect");
+        assert_eq!(paths, ["b.txt".to_string(), "stray.txt".to_string()]);
+        Err(PeerError::Closed {
+            op: "recheckEffect".into(),
+        })
+    }
+    fn settle(&self, _: &str, _: &Value) -> Result<(), PeerError> {
+        Err(PeerError::Closed {
+            op: "settle".into(),
+        })
+    }
+    fn activity_unit_of(&self, _: &str, _: &str, _: &str) -> Result<Option<Value>, PeerError> {
+        unreachable!()
+    }
+    fn confined_write_refusal(
+        &self,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<Option<String>, PeerError> {
+        unreachable!()
+    }
+}
+
 #[test]
 fn nothing_commits_when_the_recheck_is_refused_or_unanswered() {
+    use fgos_execution::admission::Recheck;
     let committed = std::cell::Cell::new(0);
-    let commit_unless_refused = |port: &PeerAdmission| -> Result<Option<String>, PeerError> {
+    let commit_unless_refused = |port: &RecheckPort| -> Result<Option<String>, PeerError> {
         let held = HeldAdmission {
             port,
             case_id: "case-1",
@@ -511,92 +505,78 @@ fn nothing_commits_when_the_recheck_is_refused_or_unanswered() {
             }
         }
     };
-    // Refused: the peer says the reservation is no longer live.
-    let (port, peer) = with_peer(LONG, |mut p| {
-        let request = p.request();
-        p.answer(
-            &request,
-            json!({ "refused": { "code": "reservation-not-live", "condition": "gone" } }),
-        );
-    });
+    // Refused: the port says the reservation is no longer live.
+    let refused = RecheckPort(Ok(Recheck::Refused {
+        code: "reservation-not-live".into(),
+        condition: "gone".into(),
+    }));
     assert_eq!(
-        commit_unless_refused(&port).unwrap().as_deref(),
+        commit_unless_refused(&refused).unwrap().as_deref(),
         Some("reservation-not-live")
     );
-    peer.join().unwrap();
-    // Unanswered: the peer dies.
-    let (port, peer) = with_peer(LONG, |mut p| {
-        let _ = p.request();
-    });
-    assert!(commit_unless_refused(&port).is_err());
-    peer.join().unwrap();
+    // Unanswered: the port fails.
+    assert!(commit_unless_refused(&RecheckPort(Err("gone".into()))).is_err());
     assert_eq!(
         committed.get(),
         0,
         "a commit ran after consent was refused or could not be checked"
     );
     // Held: the commit runs.
-    let (port, peer) = with_peer(LONG, |mut p| {
-        let request = p.request();
-        assert_eq!(request["payload"]["paths"], json!(["src/a.rs"]));
-        p.answer(&request, json!({ "ok": true }));
-    });
-    assert_eq!(commit_unless_refused(&port).unwrap(), None);
-    peer.join().unwrap();
+    assert_eq!(
+        commit_unless_refused(&RecheckPort(Ok(Recheck::Ok))).unwrap(),
+        None
+    );
     assert_eq!(committed.get(), 1);
     // No admission: nothing to ask.
     assert_eq!(
-        recheck_write_consent::<PeerAdmission>(None, &[]).unwrap(),
+        recheck_write_consent::<RecheckPort>(None, &[]).unwrap(),
         None
     );
 }
 
 #[test]
-fn a_slow_peer_hits_the_deadline_and_its_late_answer_is_not_the_next_answer() {
-    let (port, peer) = with_peer(Duration::from_millis(300), |mut p| {
+fn a_slow_caller_hits_the_deadline_and_its_late_answer_is_not_the_next_answer() {
+    let (channel, peer) = with_peer(Duration::from_millis(300), |mut p| {
         let slow = p.request();
         thread::sleep(Duration::from_millis(600));
-        p.answer(&slow, json!({ "answer": "late" }));
+        p.answer(&slow, json!({ "acknowledged": false }));
         let next = p.request();
-        p.answer(&next, json!({ "answer": "unbound" }));
+        p.answer(&next, ACK());
     });
     assert!(matches!(
-        port.resolve_binding(&json!({ "worktree": "/w" })),
+        channel.unit_run_created("unit-run-1"),
         Err(PeerError::Deadline { .. })
     ));
     thread::sleep(Duration::from_millis(500));
-    // The late answer of the first request is skipped by its id.
-    assert_eq!(
-        port.resolve_binding(&json!({ "worktree": "/w" })).unwrap()["answer"],
-        "unbound"
-    );
+    // The late answer of the first event is skipped by its id.
+    channel.unit_run_created("unit-run-1").unwrap();
     peer.join().unwrap();
 }
 
 #[test]
-fn a_peer_of_another_protocol_number_is_refused_by_name() {
-    let (port, peer) = with_peer(LONG, |mut p| {
+fn a_caller_of_another_protocol_number_is_refused_by_name() {
+    let (channel, peer) = with_peer(LONG, |mut p| {
         let request = p.request();
         p.send(&json!({ "protocol": 2, "id": request["id"], "result": {} }));
     });
-    let error = port.settle("res-1", &json!({})).unwrap_err();
+    let error = channel.unit_run_created("unit-run-1").unwrap_err();
     assert_eq!(error, PeerError::HostVersionMismatch { got: Some(2) });
     assert_eq!(error.code(), "host-version-mismatch");
     peer.join().unwrap();
 }
 
 #[test]
-fn an_error_answer_of_the_peer_is_a_remote_error_not_a_refusal() {
-    let (port, peer) = with_peer(LONG, |mut p| {
+fn an_error_answer_of_the_caller_is_a_remote_error() {
+    let (channel, peer) = with_peer(LONG, |mut p| {
         let request = p.request();
-        p.send(&json!({ "protocol": PROTOCOL, "id": request["id"], "error": { "code": "ledger-unreadable", "message": "the ledger cannot be read" } }));
+        p.send(&json!({ "protocol": PROTOCOL, "id": request["id"], "error": { "code": "unknown-event", "message": "no such event" } }));
     });
-    let error = port.admit(&json!({})).unwrap_err();
+    let error = channel.case_admitted("case-1", "res-1").unwrap_err();
     assert_eq!(
         error,
         PeerError::Remote {
-            code: "ledger-unreadable".into(),
-            message: "the ledger cannot be read".into()
+            code: "unknown-event".into(),
+            message: "no such event".into()
         }
     );
     peer.join().unwrap();
@@ -604,18 +584,15 @@ fn an_error_answer_of_the_peer_is_a_remote_error_not_a_refusal() {
 
 #[test]
 fn both_sides_writing_at_once_never_deadlock() {
-    // The peer sends far more than a pipe buffer holds before it reads the request.
-    let (port, peer) = with_peer(LONG, |mut p| {
+    // The caller sends far more than a pipe buffer holds before it reads the event.
+    let (channel, peer) = with_peer(LONG, |mut p| {
         for _ in 0..2000 {
             p.raw(&format!("{}\n", "stray ".repeat(100)));
         }
         let request = p.request();
-        p.answer(&request, json!({ "answer": "unbound" }));
+        p.answer(&request, ACK());
     });
-    assert_eq!(
-        port.resolve_binding(&json!({ "worktree": "/w" })).unwrap()["answer"],
-        "unbound"
-    );
+    channel.unit_run_created("unit-run-1").unwrap();
     peer.join().unwrap();
 }
 
@@ -3075,24 +3052,10 @@ mod run_loop {
     }
 
     #[test]
-    fn a_peer_that_dies_mid_run_fails_the_run_closed_and_nothing_is_committed() {
+    fn a_port_that_fails_mid_run_fails_the_run_closed_and_nothing_is_committed() {
         let repo = Repo::new();
         let before = git(&repo.tree, &["rev-parse", "HEAD"]);
-        let (port, peer) = super::with_peer(Duration::from_secs(20), |mut p| {
-            // A stray unprefixed line on the channel is never read as a message.
-            p.raw("npm notice: not a frame\n");
-            let admit = p.request();
-            assert_eq!(admit["op"], "admit");
-            assert_eq!(admit["payload"]["writes"], json!(["b.txt"]));
-            p.answer(
-                &admit,
-                json!({ "admitted": true, "reservationId": "res-1", "caseId": "case-1" }),
-            );
-            let recheck = p.request();
-            assert_eq!(recheck["op"], "recheckEffect");
-            assert_eq!(recheck["payload"]["paths"], json!(["b.txt", "stray.txt"]));
-            // Dies here: the recheck is never answered.
-        });
+        let port = super::DyingPort::default();
         let host = Host::new(
             &repo,
             Some(port),
@@ -3126,7 +3089,11 @@ mod run_loop {
         assert_eq!(record["settlement"]["outcome"], "execution-failure");
         assert_eq!(record["settlement"]["infrastructureReason"], "run-error");
         assert!(record["bindings"]["producer/1"][0].get("commit").is_none());
-        peer.join().unwrap();
+        assert_eq!(
+            *host.port.as_ref().unwrap().asked.lock().unwrap(),
+            ["admit", "recheckEffect"],
+            "the run admitted, then failed at the recheck"
+        );
     }
 
     /// The walk state the legality recompute rebuilds for the second attempt of a round-1 seat whose fallback was `kind`.

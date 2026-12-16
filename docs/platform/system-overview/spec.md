@@ -56,11 +56,12 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `event-store` | `event-store` | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/event-store/spec.md` |
 | `git` | `git` | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` |
 | `graph` | `graph` | Deterministic facts about directed graphs with typed edges and exclusion pairs. | `docs/platform/graph/spec.md` |
-| `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; The work-dashboard reader shared by the herdr dashboard plugin and the gateway: it reads work-item rows by running fgos JSON verbs and reads the dashboard's own toggles from effective config. | `docs/platform/herdr-web-dashboard/spec.md` |
+| `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; The work-dashboard reader shared by the herdr dashboard plugin and the gateway: it reads the owner questions by running fgos JSON verbs and reads the dashboard's own toggles from effective config. | `docs/platform/herdr-web-dashboard/spec.md` |
 | `holder-lock` | `holder-lock` | Authority for who holds which resource as kernel sees it, lock registry, and state root resolution. | `docs/platform/holder-lock/spec.md` |
 | `host-invocation-routing` | `host-runtime` | The shared host runtime crate: exit codes, contract loading, civil time, and the routing of a host command to its operation provider. | `docs/platform/host-invocation-routing/spec.md` |
 | `human-gate` | `human-gate` | The one authority that decides whether a guarded step needs a human, records the question, turns a human answer into a grant and refuses a guarded step without one. | `docs/platform/human-gate/spec.md` |
 | `identity` | `identity` | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` |
+| `land` | `land` | Commits an accepted change to the trunk: a branch merged cleanly onto the current tip, refused when the trunk changed the same paths since the branch's base, or exact main-checkout paths, pushed, published and recovered under the merge slot. It runs no command and reads no plan, backlog or rendered file. | `docs/platform/land/spec.md` |
 | `observe` | `observe` | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. In agent-harness terms it is the feedback and observation loop: it observes agent runs, scores results and feeds signals back. | `docs/platform/observe/spec.md` |
 | `packaging-distribution` | `packaging-distribution` | Packaging, distribution, installation, upgrade, and doctor readiness. | `docs/platform/packaging-distribution/spec.md` |
 | `process` | `process` | Process liveness, signalling by identity, and native process facts door. | `docs/platform/process/spec.md` |
@@ -95,7 +96,7 @@ Hand-written shared entities (Meaning / Touched by) retained from the prior over
 | Luật nền (platform law) | Một luật thiết kế đã khóa, có D-ID và ngưỡng xem lại | platform-foundations (owns); mọi area tương lai tuân theo |
 | Work item (`work`) | Đơn vị việc duy nhất của forgent, nay là bản ghi `work-item` (spec: `docs/platform/work-state/spec.md` section 1a): sự kiện trong Event Store sau một cửa ghi `fgos backlog` (`add`/`set`/`link`/`show`/`query`/`import`/`claim`), status chung ba lớp a/b/c, stage gốc, deps, goal, ceiling; văn xuôi giữ ở markdown, frontmatter và `plans/backlog.md` là bản render. Một việc có thể đậu lại chờ người quyết (`awaiting-human`, mang câu hỏi) — bất đồng bộ, không chặn việc khác | work-state (owns), runner (đọc frontier — frontier LOẠI việc `awaiting-human`, runner không bao giờ pick việc đang chờ người) |
 | Bản ghi kết quả (outcome) | Bản ghi hai nửa gắn theo id work item — dự đoán lúc nhận việc, thực tế lúc việc tới trạng thái cuối (thành công lẫn thất bại) — cộng dồn theo id, không bao giờ đè nhau; nguồn tín hiệu cho vòng học compound. Mang thêm nhãn Diataxis `docType` và con trỏ tài-liệu `docPath` (cộng-thêm, tùy chọn) khi capture khai — là móc linkage tài-liệu↔việc | work-state (owns fold + đọc qua `fgos metrics outcomes`); mọi skill claim/return/settle ghi; enduser-docs-authoring đọc `docType`/`docPath` |
-| Cổng chờ-người (human-gate) | Điểm một bước gác (chấp nhận context, materialize plan, merge lên trunk, bước Workflow có consent) chỉ chạy khi có grant: human gate door quyết có cần người không, hỏi qua kho câu hỏi, chỉ nhận câu trả lời qua kênh người, và từ chối bước không có grant. Item Work có thể đậu `awaiting-human` mang câu hỏi để hiển thị | human-gate (owns — `fgos gate`, `docs/platform/human-gate/spec.md`); questions (câu hỏi và câu trả lời); work-state (chỗ đậu `fgos ask`/`answer`, hiển thị trường `gate` qua `fgos show`/`fgos list`) |
+| Cổng chờ-người (human-gate) | Điểm một bước gác (chấp nhận context, materialize plan, merge lên trunk, bước Workflow có consent) chỉ chạy khi có grant: human gate door quyết có cần người không, hỏi qua kho câu hỏi, chỉ nhận câu trả lời qua kênh người, và từ chối bước không có grant. Item Work có thể đậu `awaiting-human` mang câu hỏi để hiển thị | human-gate (owns — `fgos gate`, `docs/platform/human-gate/spec.md`); questions (câu hỏi và câu trả lời); work-state (chỗ đậu `fgos ask`/`answer`, hiển thị trường `gate` qua `fgos show`/`fgos list`) (removed in `3c685f853b`, `ff458fddbb`) |
 
 [unknown — các entity khác cần harvest interview; xem Open Gaps]
 
@@ -122,6 +123,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | the per-start record | `agent-start-context` | `docs/platform/agent-start-context/spec.md` |
 | RFC 8785 canonical JSON serialization | `canonical-json` | `docs/platform/component-boundary.md` |
 | coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine | `coding-domain` | `docs/platform/component-boundary.md` |
+| the pre-land verification a code branch passes before `fgos land` (domains/coding/AGENTS.md) and the verify config namespace (core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml) | `coding-domain` | `docs/platform/component-boundary.md` |
 | product/design, cook, bugfix, and small-change policies | `coding-domain` | `docs/platform/component-boundary.md` |
 | repo scope, footprint, worktree/branch/isolation | `coding-domain` | `docs/platform/component-boundary.md` |
 | merge/catchup, technical approval | `coding-domain` | `docs/platform/component-boundary.md` |
@@ -164,16 +166,17 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | git repository operations | `git` | `docs/platform/git/spec.md` |
 | worktree allocation and removal | `git` | `docs/platform/git/spec.md` |
 | refs management and publication | `git` | `docs/platform/git/spec.md` |
+| main-checkout mass-delete verdict | `git` | `docs/platform/git/spec.md` |
 | directed graph analysis, cycle detection, topological sorting | `graph` | `docs/platform/graph/spec.md` |
 | group-thinking protocol definitions, public request and replay adapters | `group-thinking` | `docs/platform/component-boundary.md` |
 | versioned data-first protocol pack definitions | `group-thinking` | `docs/platform/component-boundary.md` |
 | fgos-group-thinking skill | `group-thinking` | `docs/platform/component-boundary.md` |
 | selects an explicit registered protocol, builds a public request, launches/resumes through coordination surfaces, renders public replay/evidence | `group-thinking` | `docs/platform/component-boundary.md` |
-| the work-dashboard reader over fgos JSON verbs: the work-item source port, row types and dashboard settings, used by herdr-dashboard and apps/fgos-gateway | `herdr-transport` | `docs/platform/herdr-web-dashboard/spec.md` |
+| the dashboard reader over fgos JSON verbs: the owner-question source port, its row type, the fgos command builder and dashboard settings, used by herdr-dashboard and apps/fgos-gateway | `herdr-transport` | `docs/platform/herdr-web-dashboard/spec.md` |
 | kernel locks and lock scopes | `holder-lock` | `docs/platform/holder-lock/spec.md` |
 | main checkout mutex | `holder-lock` | `docs/platform/holder-lock/spec.md` |
 | lock registry | `holder-lock` | `docs/platform/holder-lock/spec.md` |
-| host command routing and its route, manifest and annotation contracts | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
+| host command routing and its hand-edited route and manifest contracts | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
 | host exit codes | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
 | operation provider routing | `host-runtime` | `docs/platform/host-invocation-routing/spec.md` |
 | CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints | `host-surface` | `docs/platform/README.md` |
@@ -187,6 +190,9 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | writer identity minting and verification | `identity` | `docs/platform/identity/spec.md` |
 | machine and project id minting | `identity` | `docs/platform/identity/spec.md` |
 | launcher env scrub | `identity` | `docs/platform/identity/spec.md` |
+| the land door: commits an accepted change to the trunk through the git and lock ports | `land` | `docs/platform/land/spec.md` |
+| the base-overlap refusal | `land` | `docs/platform/land/spec.md` |
+| the land attempt record (`fgos.land.attempt`) | `land` | `docs/platform/land/spec.md` |
 | agent process gate, env scrub application, and hard ceiling enforcement | `launch-gate` | `docs/platform/run-supervisor/spec.md` |
 | knowledge registry and resolution | `learning-docs-registry` | `docs/platform/work-state/contracts/knowledge-registry.md` |
 | retrospective learning and doc indexing | `learning-docs-registry` | `docs/platform/work-state/contracts/knowledge-registry.md` |
@@ -254,12 +260,13 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | pkm's licence copies (packages/semantic-search/third-party/pkm) | `semantic-search` | `docs/platform/semantic-search/spec.md` |
 | agent session placement port | `session-host` | `docs/platform/session-host/spec.md` |
 | direct and terminal adapters | `session-host` | `docs/platform/session-host/spec.md` |
+| lineage folder of a head | `session-host` | `docs/platform/session-host/spec.md` |
 | session rotation mechanics | `session-rotation` | `docs/platform/session-host/spec.md` |
 | session handoff contract | `session-rotation` | `docs/platform/session-host/spec.md` |
 | project supervisor orchestration | `supervision` | `docs/platform/supervision/spec.md` |
 | plan admission and the pending footprint widen records | `supervision` | `docs/platform/supervision/spec.md` |
 | portfolio status and plan lane pool | `supervision` | `docs/platform/supervision/spec.md` |
-| the land door that merges a plan branch through the git and lock ports | `supervision` | `docs/platform/supervision/spec.md` |
+| when a plan lands and the reaction to a land refusal | `supervision` | `docs/platform/supervision/spec.md` |
 | terminal pane allocation and lifecycle | `terminal-control` | `docs/platform/terminal-control/spec.md` |
 | multiplexer driver port | `terminal-control` | `docs/platform/terminal-control/spec.md` |
 | work item identity, status, and stage | `work-item` | `docs/platform/work-state/spec.md` |
@@ -268,6 +275,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | related refs, context refs, document refs | `work-item` | `docs/platform/work-state/spec.md` |
 | human gates on an item | `work-item` | `docs/platform/work-state/spec.md` |
 | plan and discussion claim facts and the `fgos backlog claim` verb | `work-item` | `docs/platform/work-state/spec.md` |
+| the checkpoint: reverse load, render and landing of its own files (`fgos backlog checkpoint`) | `work-item` | `docs/platform/work-state/spec.md` |
 | the frozen Work store (read-only until the item-record plans delete it) | `work-item` | `docs/platform/work-state/spec.md` |
 | workflow guide and case ledger | `workflow` | `docs/platform/workflow/spec.md` |
 | admission port implementation | `workflow` | `docs/platform/workflow/spec.md` |
@@ -291,9 +299,9 @@ Ownership rows across every area: each thing a component declares it owns, with 
 
 **Cổng duyệt PR nội bộ (work-state ↔ runner):** một đề xuất `awaiting-approval` — dù đến từ runner (nhánh `fgw/<id>`) hay từ cửa pull `take`/`return` (dải commit) — đi qua CÙNG một cổng: `review` (xem diff), `approve` (merge nếu có nhánh, rồi verify; hoặc chỉ verify nếu code đã trên main), `reject` (từ chối, không revert). Duyệt sạch đóng cạnh `→done` mang role NGƯỜI; gãy đóng cạnh MỚI `awaiting-approval→blocked` mang lý do. Xem docs/platform/runner/operations/h-51f5cd7279fd.md#cổng-duyệt-pr-nội-bộ-approval-gate-reviewapprovereject "Cổng duyệt PR nội bộ" cho hợp đồng đầy đủ.
 
-**Cửa pull giao–nhận việc (work-state, thay thế runner cho MỘT item):** một tác nhân ngoài runner — người, một phiên đang sống, hay một runner thứ hai — `fgos take` đúng một item từ CÙNG tập frontier runner dùng, rồi tự `fgos return`; `return` không tin lời người gọi, tự đo working tree sạch + HEAD tiến + verify thật trước khi item thành `awaiting-approval` mang `headAtReturn` — mirror đúng contract `awaiting-approval` của runner. Gặt-lại lúc khởi động của runner không bao giờ giẫm lên claim này (xem docs/platform/work-state/spec.md#7-pull-door-take-and-return "Cửa pull giao–nhận việc", docs/platform/runner/spec.md). Dải `headAtTake→headAtReturn` là nguồn diff của đề xuất này khi nó tới cổng duyệt PR nội bộ (trên).
+**Cửa pull giao–nhận việc (work-state, thay thế runner cho MỘT item):** một tác nhân ngoài runner — người, một phiên đang sống, hay một runner thứ hai — `fgos take` đúng một item từ CÙNG tập frontier runner dùng, rồi tự `fgos return`; `return` không tin lời người gọi, tự đo working tree sạch + HEAD tiến + verify thật trước khi item thành `awaiting-approval` mang `headAtReturn` — mirror đúng contract `awaiting-approval` của runner. Gặt-lại lúc khởi động của runner không bao giờ giẫm lên claim này (xem docs/platform/work-state/spec.md#7-pull-door-take-and-return "Cửa pull giao–nhận việc", docs/platform/runner/spec.md). Dải `headAtTake→headAtReturn` là nguồn diff của đề xuất này khi nó tới cổng duyệt PR nội bộ (trên). (removed in `6943966d04`)
 
-**Vòng tài liệu người-dùng-cuối (enduser-docs-authoring → enduser-docs-index):** khi việc mang status `retrospective`, kỷ luật soạn tài liệu đọc capture thật của việc, phân đúng một ngăn Diataxis, lưu tag + móc đường-dẫn lên capture (`fgos compound --doc-type --doc-path`), gom **mọi** capture của đường dẫn đó (`fgos doc-sources`), rồi grow-or-create một tài liệu sống theo tồn-tại-tệp — tích luỹ không mất (write-side). Sau đó `fgos docs-index` liệt kê tài liệu và truy ngược mỗi tài liệu về capture qua `docPath` (read-side); tài liệu how-to đầu tiên nay liên kết thật tới capture `doc-fgos-rollup-howto`. Ngăn Diataxis là trục cấu trúc duy nhất; purpose/audience là metadata, không phải trục thứ hai.
+**Vòng tài liệu người-dùng-cuối (enduser-docs-authoring → enduser-docs-index):** khi việc mang status `retrospective`, kỷ luật soạn tài liệu đọc capture thật của việc, phân đúng một ngăn Diataxis, lưu tag + móc đường-dẫn lên capture (retired `compound --doc-type --doc-path`), gom **mọi** capture của đường dẫn đó (retired `doc-sources`), rồi grow-or-create một tài liệu sống theo tồn-tại-tệp — tích luỹ không mất (write-side). Sau đó `fgos docs-index` liệt kê tài liệu và truy ngược mỗi tài liệu về capture qua `docPath` (read-side); tài liệu how-to đầu tiên nay liên kết thật tới capture `doc-fgos-rollup-howto`. Ngăn Diataxis là trục cấu trúc duy nhất; purpose/audience là metadata, không phải trục thứ hai.
 
 **Hướng mặt-người đa-surface (đã chốt, chưa xây — backlog STR37/STR38, per D b2d18cc7):** mọi mặt người — cửa lệnh hôm nay, web/chat/webhook mai sau — là DA; ruột chỉ có một, và chỗ da gặp ruột là hợp đồng cửa-lệnh (envelope kết quả + phân loại exit đóng). Một listener nhận transport ngoài (web/chat) sống ở đất host-adapter và DỊCH yêu cầu thành verb — gọi cửa lệnh như một người dùng, không bao giờ mở đường ghi riêng; kèm cổng xác danh "ai được nói verb nào" trước khi dịch (mô tả tự do đổ vào intake là vector tiêm lệnh vì proof của việc chạy như lệnh — nguồn chưa kiểm phải qua cổng). Chuẩn hóa đi trước **đã xong** (STR37): envelope bọc kết quả trên MỌI verb qua một cửa in duy nhất + một manifest verb máy-đọc (`--help --json`, mỗi verb có cờ `access` read/mutation) để mọi surface sinh giao diện từ manifest thay vì hard-code. Còn lại của hướng này: listener host-adapter + cổng xác danh (backlog STR38). Chiều hệ→người chủ động (kênh chú-ý) chưa xây — surface tạm poll danh sách việc + so hash thay đổi của envelope; poll bắt đầu khó chịu là tín hiệu kênh chú-ý đến lượt.
 
@@ -301,7 +309,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 
 ## Open Gaps
 
-- distillery: spec chỉ phủ porting lifecycle (docs/platform/distillery/spec.md#distillery-porting-lifecycle) — các khả năng khác (tìm nguồn mới, so sánh chéo, xếp hạng candidate) chưa có spec.
+- distillery: porting lifecycle thuộc skill distill (core/skills/distill/references/porting-lifecycle.md; docs/platform/distillery/spec.md chỉ còn là con trỏ) — các khả năng khác (tìm nguồn mới, so sánh chéo, xếp hạng candidate) chưa có spec.
 - distill-skill: chưa có area spec — harvest từ SKILL.md + lệnh thực chạy (`init/add/delta/seal/check`).
 - Shared entities ngoài 2 dòng đã liệt kê: cần harvest interview.
 - Cross-area flow học→port→luật: các bước và actor quan sát gì ở mỗi bước — cần harvest.
@@ -314,7 +322,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 
 ## Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)
 
-Các ADR dưới đây được di dời nguyên văn từ `docs/decisions/` (tsk-1lv-4) -- corpus đó đã retired, `state.decisions` (qua `fgos decision --scope`) giữ record ngắn làm nguồn thật, phần narrative đầy đủ sống ở đây. Thứ tự theo số ADR gốc.
+Các ADR dưới đây được di dời nguyên văn từ `docs/decisions/` (tsk-1lv-4) -- corpus đó đã retired, `state.decisions` (qua `fgos decision --scope`) giữ record ngắn làm nguồn thật, phần narrative đầy đủ sống ở đây. Thứ tự theo số ADR gốc. (removed in `3c685f853b`)
 
 
 ### D-ADR0016 — Mốc MVP của fgOS

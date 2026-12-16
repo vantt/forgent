@@ -1,0 +1,7095 @@
+{
+  "contract": "knowledge-vectors.v1",
+  "note": "Cases of the knowledge registry fold (packages/documentation/rust/src/knowledge/), recorded from the Node reducer src/state/knowledge-registry.mjs before it was deleted. Each case folds `events` in order onto an empty view; `items` are the work items a capture.handoff may name. `expect.view` is the folded view (topics, docs, and attestsByCapture and handoffsByCapture when any were recorded); `expect.refusal` is the refusal message of the event at index `failsAt`, which stops the fold. A writer refuses an event with the same message the fold would, and appends nothing.",
+  "cases": [
+    {
+      "name": "topic register folds with defaults",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "topic-one"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "topic-one",
+              "purposeTitle": "topic-one",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {}
+        }
+      }
+    },
+    {
+      "name": "topic register keeps title and entities",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "topic-one",
+            "purposeTitle": "Topic One",
+            "entities": [
+              "a",
+              {
+                "k": 1
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "topic-one",
+              "purposeTitle": "Topic One",
+              "entities": [
+                "a",
+                {
+                  "k": 1
+                }
+              ],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {}
+        }
+      }
+    },
+    {
+      "name": "topic register non-array entities read as empty",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "one",
+            "entities": "x"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "one",
+              "purposeTitle": "one",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {}
+        }
+      }
+    },
+    {
+      "name": "topic register without purposeSlug is refused",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.register requires topicId and purposeSlug"
+      }
+    },
+    {
+      "name": "topic register without topicId is refused",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "purposeSlug": "s"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.register requires topicId and purposeSlug"
+      }
+    },
+    {
+      "name": "topic register empty payload is refused",
+      "events": [
+        {
+          "type": "topic.register",
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.register requires topicId and purposeSlug"
+      }
+    },
+    {
+      "name": "topic register is create-only",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "other"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.register: topic 't1' already exists (active) — register is create-only; use \"fgos topic rename\"/\"fgos topic split\"/\"fgos topic merge\" to change an existing topic."
+      }
+    },
+    {
+      "name": "topic register refuses traversal topicId",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "../evil",
+            "purposeSlug": "s"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.register: topicId must be a safe single path segment (letters/digits, then letters/digits/./-/_, never '/', '\\', or starting with '.'): got \"../evil\""
+      }
+    },
+    {
+      "name": "topic register refuses hidden topicId",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": ".hidden",
+            "purposeSlug": "s"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.register: topicId must be a safe single path segment (letters/digits, then letters/digits/./-/_, never '/', '\\', or starting with '.'): got \".hidden\""
+      }
+    },
+    {
+      "name": "topic register refuses slash purposeSlug",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "a/b"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.register: purposeSlug must be a safe single path segment (letters/digits, then letters/digits/./-/_, never '/', '\\', or starting with '.'): got \"a/b\""
+      }
+    },
+    {
+      "name": "topic register refuses backslash purposeSlug",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "a\\b"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.register: purposeSlug must be a safe single path segment (letters/digits, then letters/digits/./-/_, never '/', '\\', or starting with '.'): got \"a\\\\b\""
+      }
+    },
+    {
+      "name": "topic register refuses number topicId",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": 5,
+            "purposeSlug": "s"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.register: topicId must be a safe single path segment (letters/digits, then letters/digits/./-/_, never '/', '\\', or starting with '.'): got 5"
+      }
+    },
+    {
+      "name": "topic register accepts dots dashes underscores",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "T1.a_b-c",
+            "purposeSlug": "Slug.1_x-y"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "T1.a_b-c": {
+              "topicId": "T1.a_b-c",
+              "purposeSlug": "Slug.1_x-y",
+              "purposeTitle": "Slug.1_x-y",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {}
+        }
+      }
+    },
+    {
+      "name": "topic rename records renamedFrom and new slug and title",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.rename",
+          "payload": {
+            "topicId": "t1",
+            "newPurposeSlug": "new-slug",
+            "newPurposeTitle": "New"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "new-slug",
+              "purposeTitle": "New",
+              "entities": [],
+              "status": "active",
+              "lineage": {
+                "renamedFrom": "t1-slug"
+              },
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:01.000Z"
+            }
+          },
+          "docs": {}
+        }
+      }
+    },
+    {
+      "name": "topic rename twice keeps last renamedFrom",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.rename",
+          "payload": {
+            "topicId": "t1",
+            "newPurposeSlug": "a"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.rename",
+          "payload": {
+            "topicId": "t1",
+            "newPurposeSlug": "b"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "b",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": {
+                "renamedFrom": "a"
+              },
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          },
+          "docs": {}
+        }
+      }
+    },
+    {
+      "name": "topic rename title only",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.rename",
+          "payload": {
+            "topicId": "t1",
+            "newPurposeTitle": "T"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "T",
+              "entities": [],
+              "status": "active",
+              "lineage": {
+                "renamedFrom": "t1-slug"
+              },
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:01.000Z"
+            }
+          },
+          "docs": {}
+        }
+      }
+    },
+    {
+      "name": "topic rename missing topic",
+      "events": [
+        {
+          "type": "topic.rename",
+          "payload": {
+            "topicId": "nope",
+            "newPurposeSlug": "x"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.rename: topic 'nope' not found"
+      }
+    },
+    {
+      "name": "topic rename missing topicId field",
+      "events": [
+        {
+          "type": "topic.rename",
+          "payload": {
+            "newPurposeSlug": "x"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.rename: topic 'undefined' not found"
+      }
+    },
+    {
+      "name": "topic rename refuses unsafe slug",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.rename",
+          "payload": {
+            "topicId": "t1",
+            "newPurposeSlug": "../x"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.rename: newPurposeSlug must be a safe single path segment (letters/digits, then letters/digits/./-/_, never '/', '\\', or starting with '.'): got \"../x\""
+      }
+    },
+    {
+      "name": "topic split moves docs and records lineage",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "one",
+            "entities": [
+              "x"
+            ]
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d3",
+            "topicId": "t1",
+            "role": "notes",
+            "currentPath": "docs/t1/notes.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "cap-1"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "ta",
+                "purposeSlug": "a",
+                "purposeTitle": "A",
+                "rolesToMove": [
+                  "guide"
+                ]
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b",
+                "entities": [
+                  "e"
+                ],
+                "rolesToMove": [
+                  "notes"
+                ]
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "one",
+              "purposeTitle": "one",
+              "entities": [
+                "x"
+              ],
+              "status": "retired",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            },
+            "ta": {
+              "topicId": "ta",
+              "purposeSlug": "a",
+              "purposeTitle": "A",
+              "entities": [
+                "x"
+              ],
+              "status": "active",
+              "lineage": {
+                "splitFrom": "t1"
+              },
+              "createdAt": "2026-12-15T00:00:04.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            },
+            "tb": {
+              "topicId": "tb",
+              "purposeSlug": "b",
+              "purposeTitle": "b",
+              "entities": [
+                "e"
+              ],
+              "status": "active",
+              "lineage": {
+                "splitFrom": "t1"
+              },
+              "createdAt": "2026-12-15T00:00:04.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "ta",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [
+                "cap-1"
+              ],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            },
+            "d3": {
+              "docId": "d3",
+              "topicId": "tb",
+              "role": "notes",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "provisional",
+              "currentPath": "docs/t1/notes.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:02.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "topic split refuses a missing source",
+      "events": [
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "ta",
+                "purposeSlug": "a",
+                "purposeTitle": "A",
+                "rolesToMove": [
+                  "guide"
+                ]
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b",
+                "entities": [
+                  "e"
+                ],
+                "rolesToMove": [
+                  "notes"
+                ]
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.split: old topic 't1' not found"
+      }
+    },
+    {
+      "name": "topic split refuses a non-active source",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "ta",
+                "purposeSlug": "a",
+                "purposeTitle": "A",
+                "rolesToMove": [
+                  "guide"
+                ]
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b",
+                "entities": [
+                  "e"
+                ],
+                "rolesToMove": [
+                  "notes"
+                ]
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "topic.split: source topic 't1' is 'retired', must be 'active'"
+      }
+    },
+    {
+      "name": "topic split refuses one successor",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "ta",
+                "purposeSlug": "a"
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.split requires at least 2 successor topics -- a single-successor split is a rename (\"fgos topic rename\"), not a split"
+      }
+    },
+    {
+      "name": "topic split refuses non-array successors",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": "x"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.split requires at least 2 successor topics -- a single-successor split is a rename (\"fgos topic rename\"), not a split"
+      }
+    },
+    {
+      "name": "topic split refuses successor without slug",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "ta"
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b"
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.split new topic requires topicId and purposeSlug"
+      }
+    },
+    {
+      "name": "topic split refuses null successor",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              null,
+              {
+                "topicId": "tb",
+                "purposeSlug": "b"
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.split new topic requires topicId and purposeSlug"
+      }
+    },
+    {
+      "name": "topic split refuses unsafe successor id",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "a/b",
+                "purposeSlug": "a"
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b"
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.split: successor topicId must be a safe single path segment (letters/digits, then letters/digits/./-/_, never '/', '\\', or starting with '.'): got \"a/b\""
+      }
+    },
+    {
+      "name": "topic split refuses unsafe successor slug",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "ta",
+                "purposeSlug": ".."
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b"
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.split: successor purposeSlug must be a safe single path segment (letters/digits, then letters/digits/./-/_, never '/', '\\', or starting with '.'): got \"..\""
+      }
+    },
+    {
+      "name": "topic split refuses self successor",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "t1",
+                "purposeSlug": "a"
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b"
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.split: successor topicId 't1' cannot equal the source topicId"
+      }
+    },
+    {
+      "name": "topic split refuses duplicate successor",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "ta",
+                "purposeSlug": "a"
+              },
+              {
+                "topicId": "ta",
+                "purposeSlug": "b"
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.split: successor topicId 'ta' listed more than once in newTopics"
+      }
+    },
+    {
+      "name": "topic split refuses existing successor",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "t2",
+                "purposeSlug": "a"
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b"
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "topic.split: successor topicId 't2' already exists (active) -- topic ids are create-only"
+      }
+    },
+    {
+      "name": "topic split refuses a role in two successors",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "ta",
+                "purposeSlug": "a",
+                "rolesToMove": [
+                  "guide"
+                ]
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b",
+                "rolesToMove": [
+                  "guide"
+                ]
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "topic.split: role 'guide' is listed in more than one successor's rolesToMove (both 'ta' and 'tb') -- a role can only move to exactly one successor"
+      }
+    },
+    {
+      "name": "topic split refuses stranded live docs",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d3",
+            "topicId": "t1",
+            "role": "notes",
+            "currentPath": "docs/t1/notes.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "ta",
+                "purposeSlug": "a"
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b",
+                "rolesToMove": "guide"
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "topic.split: 2 live doc(s) under source topic 't1' are not assigned to any successor's rolesToMove (d1 (role 'guide'), d3 (role 'notes')) -- every live doc must move to a successor, or be explicitly retired/superseded first"
+      }
+    },
+    {
+      "name": "topic split leaves a retired doc on the source",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d3",
+            "topicId": "t1",
+            "role": "notes",
+            "currentPath": "docs/t1/notes.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.retire",
+          "payload": {
+            "docId": "d3"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "ta",
+                "purposeSlug": "a",
+                "rolesToMove": [
+                  "guide"
+                ]
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b"
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "retired",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            },
+            "ta": {
+              "topicId": "ta",
+              "purposeSlug": "a",
+              "purposeTitle": "a",
+              "entities": [],
+              "status": "active",
+              "lineage": {
+                "splitFrom": "t1"
+              },
+              "createdAt": "2026-12-15T00:00:04.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            },
+            "tb": {
+              "topicId": "tb",
+              "purposeSlug": "b",
+              "purposeTitle": "b",
+              "entities": [],
+              "status": "active",
+              "lineage": {
+                "splitFrom": "t1"
+              },
+              "createdAt": "2026-12-15T00:00:04.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "ta",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            },
+            "d3": {
+              "docId": "d3",
+              "topicId": "t1",
+              "role": "notes",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "retired",
+              "currentPath": "docs/t1/notes.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:02.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "resolve by topic and role after split",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d3",
+            "topicId": "t1",
+            "role": "notes",
+            "currentPath": "docs/t1/notes.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "topic.split",
+          "payload": {
+            "topicId": "t1",
+            "newTopics": [
+              {
+                "topicId": "ta",
+                "purposeSlug": "a",
+                "purposeTitle": "A",
+                "rolesToMove": [
+                  "guide"
+                ]
+              },
+              {
+                "topicId": "tb",
+                "purposeSlug": "b",
+                "entities": [
+                  "e"
+                ],
+                "rolesToMove": [
+                  "notes"
+                ]
+              }
+            ]
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "doc.demote",
+          "payload": {
+            "topicId": "ta",
+            "role": "guide"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "retired",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            },
+            "ta": {
+              "topicId": "ta",
+              "purposeSlug": "a",
+              "purposeTitle": "A",
+              "entities": [],
+              "status": "active",
+              "lineage": {
+                "splitFrom": "t1"
+              },
+              "createdAt": "2026-12-15T00:00:03.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            },
+            "tb": {
+              "topicId": "tb",
+              "purposeSlug": "b",
+              "purposeTitle": "b",
+              "entities": [
+                "e"
+              ],
+              "status": "active",
+              "lineage": {
+                "splitFrom": "t1"
+              },
+              "createdAt": "2026-12-15T00:00:03.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "ta",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "provisional",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            },
+            "d3": {
+              "docId": "d3",
+              "topicId": "tb",
+              "role": "notes",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "provisional",
+              "currentPath": "docs/t1/notes.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:02.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "topic merge moves docs and retires sources",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t3",
+            "purposeSlug": "t3-slug"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d3",
+            "topicId": "t1",
+            "role": "notes",
+            "currentPath": "docs/t1/notes.md"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [
+              "t1",
+              "t3"
+            ],
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [],
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:05.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "retired",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            },
+            "t2": {
+              "topicId": "t2",
+              "purposeSlug": "t2-slug",
+              "purposeTitle": "t2-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": {
+                "mergedFrom": [
+                  "t1",
+                  "t3"
+                ]
+              },
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:05.000Z"
+            },
+            "t3": {
+              "topicId": "t3",
+              "purposeSlug": "t3-slug",
+              "purposeTitle": "t3-slug",
+              "entities": [],
+              "status": "retired",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:02.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            }
+          },
+          "docs": {
+            "d3": {
+              "docId": "d3",
+              "topicId": "t2",
+              "role": "notes",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "provisional",
+              "currentPath": "docs/t1/notes.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:03.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "topic merge appends mergedFrom",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t3",
+            "purposeSlug": "t3-slug"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [
+              "t1"
+            ],
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [
+              "t3"
+            ],
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "retired",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            },
+            "t2": {
+              "topicId": "t2",
+              "purposeSlug": "t2-slug",
+              "purposeTitle": "t2-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": {
+                "mergedFrom": [
+                  "t1",
+                  "t3"
+                ]
+              },
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            },
+            "t3": {
+              "topicId": "t3",
+              "purposeSlug": "t3-slug",
+              "purposeTitle": "t3-slug",
+              "entities": [],
+              "status": "retired",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:02.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            }
+          },
+          "docs": {}
+        }
+      }
+    },
+    {
+      "name": "topic merge refuses missing fields",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": "t1",
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.merge requires sourceTopicIds and targetTopicId"
+      }
+    },
+    {
+      "name": "topic merge refuses missing target",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [
+              "t1"
+            ],
+            "targetTopicId": "tx"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "topic.merge: target topic 'tx' not found"
+      }
+    },
+    {
+      "name": "topic merge refuses retired target",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [
+              "t1"
+            ],
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "topic.merge: target topic 't2' is 'retired', must be 'active'"
+      }
+    },
+    {
+      "name": "topic merge refuses self source",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [
+              "t2"
+            ],
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "topic.merge: source 't2' cannot equal targetTopicId"
+      }
+    },
+    {
+      "name": "topic merge refuses duplicate source",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [
+              "t1",
+              "t1"
+            ],
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "topic.merge: source 't1' listed more than once in sourceTopicIds"
+      }
+    },
+    {
+      "name": "topic merge refuses missing source",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [
+              "tz"
+            ],
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "topic.merge: source topic 'tz' not found"
+      }
+    },
+    {
+      "name": "topic merge refuses retired source",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [
+              "t1"
+            ],
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "topic.merge: source topic 't1' is 'retired', must be 'active'"
+      }
+    },
+    {
+      "name": "topic merge refuses a role collision",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d2",
+            "topicId": "t2",
+            "role": "guide",
+            "currentPath": "docs/t2/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [
+              "t1"
+            ],
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 4,
+        "refusal": "topic.merge: role 'guide' would have two live docs under target 't2' after merge ('d1' and 'd2') — supersede or retire one first."
+      }
+    },
+    {
+      "name": "topic merge succeeds when colliding source doc is superseded",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d2",
+            "topicId": "t2",
+            "role": "guide",
+            "currentPath": "docs/t2/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        },
+        {
+          "type": "topic.merge",
+          "payload": {
+            "sourceTopicIds": [
+              "t1"
+            ],
+            "targetTopicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:05.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "retired",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:05.000Z"
+            },
+            "t2": {
+              "topicId": "t2",
+              "purposeSlug": "t2-slug",
+              "purposeTitle": "t2-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": {
+                "mergedFrom": [
+                  "t1"
+                ]
+              },
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:05.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t2",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "superseded",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:02.000Z",
+              "updatedAt": "2026-12-15T00:00:05.000Z"
+            },
+            "d2": {
+              "docId": "d2",
+              "topicId": "t2",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t2/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:03.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "topic retire",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "retired",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:01.000Z"
+            }
+          },
+          "docs": {}
+        }
+      }
+    },
+    {
+      "name": "topic retire missing",
+      "events": [
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "tx"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "topic.retire: topic 'tx' not found"
+      }
+    },
+    {
+      "name": "doc reserve defaults",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "t1:guide": {
+              "docId": "t1:guide",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "reserved",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:01.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc reserve explicit id framework mode",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "framework": "diataxis",
+            "mode": "how-to",
+            "docId": "x1"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "x1": {
+              "docId": "x1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "how-to",
+              "docLifecycle": "reserved",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:01.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc reserve missing fields",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.reserve requires topicId, role, and currentPath"
+      }
+    },
+    {
+      "name": "doc reserve unregistered topic",
+      "events": [
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "tx",
+            "role": "guide",
+            "currentPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "doc.reserve: topicId \"tx\" is not registered — run \"fgos topic register\" first"
+      }
+    },
+    {
+      "name": "doc reserve unsafe role",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "../r",
+            "currentPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.reserve: role must be a safe single path segment (letters/digits, then letters/digits/./-/_, never '/', '\\', or starting with '.'): got \"../r\""
+      }
+    },
+    {
+      "name": "doc reserve absolute path",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "/etc/passwd"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.reserve: currentPath must be repo-relative, never absolute: got \"/etc/passwd\""
+      }
+    },
+    {
+      "name": "doc reserve drive path",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "C:docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.reserve: currentPath must be repo-relative, never absolute: got \"C:docs/a.md\""
+      }
+    },
+    {
+      "name": "doc reserve backslash path",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "docs\\a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.reserve: currentPath must not contain backslashes: got \"docs\\\\a.md\""
+      }
+    },
+    {
+      "name": "doc reserve outside docs",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "src/a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.reserve: currentPath must live under 'docs/': got \"src/a.md\""
+      }
+    },
+    {
+      "name": "doc reserve dotdot segment",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "docs/../evil.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.reserve: currentPath must not contain '.', '..', or empty path segments: got \"docs/../evil.md\""
+      }
+    },
+    {
+      "name": "doc reserve empty segment",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "docs//a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.reserve: currentPath must not contain '.', '..', or empty path segments: got \"docs//a.md\""
+      }
+    },
+    {
+      "name": "doc reserve dot segment",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "docs/./a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.reserve: currentPath must not contain '.', '..', or empty path segments: got \"docs/./a.md\""
+      }
+    },
+    {
+      "name": "doc reserve retired topic",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.reserve: topic 't1' is retired — no new doc content may be written into a retired topic; migrate this doc to a live topic (via \"fgos topic split\"/\"fgos topic merge\") first."
+      }
+    },
+    {
+      "name": "doc reserve unknown framework",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "docs/a.md",
+            "framework": "other"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "Invalid framework: 'other' — registered frameworks are: diataxis."
+      }
+    },
+    {
+      "name": "doc reserve unknown mode",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "docs/a.md",
+            "mode": "essay"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "Invalid mode: 'essay' for framework 'diataxis' — valid modes are: tutorial, how-to, reference, explanation."
+      }
+    },
+    {
+      "name": "doc reserve role equals mode",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "tutorial",
+            "currentPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "Invalid role: 'tutorial' — a role name must not equal a Diataxis mode name (tutorial, how-to, reference, explanation)."
+      }
+    },
+    {
+      "name": "doc reserve create-only",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.reserve: doc 't1:r' already exists (reserved) — reserve is create-only; use \"fgos doc register\" for an explicit update."
+      }
+    },
+    {
+      "name": "doc reserve slot occupied",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/b.md",
+            "docId": "other"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc slot (t1, guide) is already occupied by doc 'd1' (provisional) — retire or supersede it first, or use \"fgos topic split\" to give the new doc its own topicId with lineage."
+      }
+    },
+    {
+      "name": "doc reserve path claimed",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "r2",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "currentPath \"docs/t1/guide.md\" is already claimed by doc 'd1' — currentPath must be unique among non-retired docs."
+      }
+    },
+    {
+      "name": "doc reserve path of retired doc is free",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.retire",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "retired",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            },
+            "t1:guide": {
+              "docId": "t1:guide",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "reserved",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:03.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc register defaults provisional",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "t1:guide": {
+              "docId": "t1:guide",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "provisional",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:01.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc register keeps aliases and captures",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "aliases": [
+              "docs/old.md"
+            ],
+            "sourceCaptureIds": [
+              "c1"
+            ],
+            "framework": "diataxis",
+            "mode": "reference"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "reference",
+              "docLifecycle": "provisional",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [
+                "docs/old.md"
+              ],
+              "sourceCaptureIds": [
+                "c1"
+              ],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:01.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc register refuses draft",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/a.md",
+            "docLifecycle": "draft"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "Invalid docLifecycle: 'draft'"
+      }
+    },
+    {
+      "name": "doc register refuses unknown lifecycle",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/a.md",
+            "docLifecycle": "live"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "Invalid docLifecycle: 'live'"
+      }
+    },
+    {
+      "name": "doc register new as retired",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/a.md",
+            "docLifecycle": "retired"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "t1:guide": {
+              "docId": "t1:guide",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "retired",
+              "currentPath": "docs/a.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:01.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc register missing fields",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "topicId": "t1",
+            "currentPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.register requires topicId, role, and currentPath"
+      }
+    },
+    {
+      "name": "doc register unregistered topic",
+      "events": [
+        {
+          "type": "doc.register",
+          "payload": {
+            "topicId": "tx",
+            "role": "guide",
+            "currentPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "doc.register: topicId \"tx\" is not registered — run \"fgos topic register\" first"
+      }
+    },
+    {
+      "name": "doc register unsafe role",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "topicId": "t1",
+            "role": ".r",
+            "currentPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.register: role must be a safe single path segment (letters/digits, then letters/digits/./-/_, never '/', '\\', or starting with '.'): got \".r\""
+      }
+    },
+    {
+      "name": "doc register out of docs",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": "docsx/a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.register: currentPath must live under 'docs/': got \"docsx/a.md\""
+      }
+    },
+    {
+      "name": "doc register empty path",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "topicId": "t1",
+            "role": "r",
+            "currentPath": ""
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.register requires topicId, role, and currentPath"
+      }
+    },
+    {
+      "name": "doc register retired topic",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.register: topic 't1' is retired — no new doc content may be written into a retired topic; migrate this doc to a live topic (via \"fgos topic split\"/\"fgos topic merge\") first."
+      }
+    },
+    {
+      "name": "doc register identity change refused",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/other.md"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "doc.register: doc 'd1' already exists with topicId='t1', role='guide', currentPath='docs/t1/guide.md' — register cannot change a doc's identity or path. Use \"fgos topic split\"/\"fgos topic merge\" to change topicId/role (with lineage), or \"fgos doc move-path\" to change currentPath (preserves the old path as an alias)."
+      }
+    },
+    {
+      "name": "doc register topic change refused",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t2",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "doc.register: doc 'd1' already exists with topicId='t1', role='guide', currentPath='docs/t1/guide.md' — register cannot change a doc's identity or path. Use \"fgos topic split\"/\"fgos topic merge\" to change topicId/role (with lineage), or \"fgos doc move-path\" to change currentPath (preserves the old path as an alias)."
+      }
+    },
+    {
+      "name": "doc register re-register keeps lifecycle and fields",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [
+                "c1"
+              ],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc register re-register replaces aliases",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "aliases": [
+              "docs/x.md"
+            ],
+            "mode": "how-to"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "how-to",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [
+                "docs/x.md"
+              ],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc register reserved to provisional bridge",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docId": "d1",
+            "mode": "how-to"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "provisional"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "how-to",
+              "docLifecycle": "provisional",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc register refuses demote of active",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "provisional"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.register: doc 'd1' already exists with docLifecycle='active' — register cannot change lifecycle to 'provisional'; use \"fgos doc promote\"/\"fgos doc supersede\"/\"fgos doc retire\" instead."
+      }
+    },
+    {
+      "name": "doc register refuses resurrect retired",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.retire",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "doc.register: doc 'd1' already exists with docLifecycle='retired' — register cannot change lifecycle to 'active'; use \"fgos doc promote\"/\"fgos doc supersede\"/\"fgos doc retire\" instead."
+      }
+    },
+    {
+      "name": "doc register re-register superseded drops supersededBy",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d2",
+            "topicId": "t2",
+            "role": "guide",
+            "currentPath": "docs/t2/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1",
+            "supersededBy": "d2"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:05.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            },
+            "t2": {
+              "topicId": "t2",
+              "purposeSlug": "t2-slug",
+              "purposeTitle": "t2-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:01.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "superseded",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:02.000Z",
+              "updatedAt": "2026-12-15T00:00:05.000Z"
+            },
+            "d2": {
+              "docId": "d2",
+              "topicId": "t2",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t2/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:03.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc register second active refused",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d9",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/g2.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "activeDoc(t1, guide) already exists: 'docs/t1/guide.md'"
+      }
+    },
+    {
+      "name": "doc register slot occupied below active",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d9",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/g2.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc slot (t1, guide) is already occupied by doc 'd1' (provisional) — retire or supersede it first, or use \"fgos topic split\" to give the new doc its own topicId with lineage."
+      }
+    },
+    {
+      "name": "doc register slot freed by supersede",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d9",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/g2.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "superseded",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            },
+            "d9": {
+              "docId": "d9",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/g2.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:03.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc register path claimed",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d9",
+            "topicId": "t1",
+            "role": "other",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "currentPath \"docs/t1/guide.md\" is already claimed by doc 'd1' — currentPath must be unique among non-retired docs."
+      }
+    },
+    {
+      "name": "doc register unknown framework on existing",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "framework": "x"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "Invalid framework: 'x' — registered frameworks are: diataxis."
+      }
+    },
+    {
+      "name": "doc register role equals mode",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "topicId": "t1",
+            "role": "reference",
+            "currentPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "Invalid role: 'reference' — a role name must not equal a Diataxis mode name (tutorial, how-to, reference, explanation)."
+      }
+    },
+    {
+      "name": "doc mark-rendered reserved to provisional",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.mark-rendered",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "t1:guide": {
+              "docId": "t1:guide",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "provisional",
+              "currentPath": "docs/a.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc mark-rendered not reserved",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.mark-rendered",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.mark-rendered: doc 'd1' is 'provisional', must be 'reserved'"
+      }
+    },
+    {
+      "name": "doc mark-rendered missing",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.mark-rendered",
+          "payload": {
+            "docId": "dx"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.mark-rendered: doc 'dx' not found"
+      }
+    },
+    {
+      "name": "doc mark-rendered no id",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.mark-rendered",
+          "payload": {},
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 1,
+        "refusal": "doc.mark-rendered: doc 'null' not found"
+      }
+    },
+    {
+      "name": "doc mark-rendered retired topic",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/a.md",
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.mark-rendered",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "doc.mark-rendered: topic 't1' is retired — no new doc content may be written into a retired topic; migrate this doc to a live topic (via \"fgos topic split\"/\"fgos topic merge\") first."
+      }
+    },
+    {
+      "name": "doc promote provisional to active",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.promote",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc promote from reserved",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.reserve",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/a.md",
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.promote",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.promote: cannot promote doc 'd1' from 'reserved' state (must mark-rendered/provisional first)"
+      }
+    },
+    {
+      "name": "doc promote from active",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.promote",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.promote: doc 'd1' is in 'active' state, must be 'provisional'"
+      }
+    },
+    {
+      "name": "doc promote missing",
+      "events": [
+        {
+          "type": "doc.promote",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "doc.promote: doc 'null' not found"
+      }
+    },
+    {
+      "name": "doc promote retired topic",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.promote",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "doc.promote: topic 't1' is retired — no new doc content may be written into a retired topic; migrate this doc to a live topic (via \"fgos topic split\"/\"fgos topic merge\") first."
+      }
+    },
+    {
+      "name": "doc promote after the active doc is superseded",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d9",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/g2.md"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "doc.promote",
+          "payload": {
+            "docId": "d9"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "superseded",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            },
+            "d9": {
+              "docId": "d9",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/g2.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:03.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "resolve prefers the live doc",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d9",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/g2.md"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "doc.promote",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "superseded",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            },
+            "d9": {
+              "docId": "d9",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/g2.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:03.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "resolve falls back to the first dead doc",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.retire",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.promote",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "doc.promote: doc 'd1' is in 'retired' state, must be 'provisional'"
+      }
+    },
+    {
+      "name": "doc demote active to provisional",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.demote",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "provisional",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc demote not active",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.demote",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.demote: doc 'd1' is 'provisional', must be 'active'"
+      }
+    },
+    {
+      "name": "doc demote missing",
+      "events": [
+        {
+          "type": "doc.demote",
+          "payload": {
+            "docId": "dx"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "doc.demote: doc 'dx' not found"
+      }
+    },
+    {
+      "name": "doc demote retired topic",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.demote",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "doc.demote: topic 't1' is retired — no new doc content may be written into a retired topic; migrate this doc to a live topic (via \"fgos topic split\"/\"fgos topic merge\") first."
+      }
+    },
+    {
+      "name": "doc supersede with successor",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d2",
+            "topicId": "t2",
+            "role": "guide",
+            "currentPath": "docs/t2/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1",
+            "supersededBy": "d2"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            },
+            "t2": {
+              "topicId": "t2",
+              "purposeSlug": "t2-slug",
+              "purposeTitle": "t2-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:01.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "superseded",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:02.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z",
+              "supersededBy": "d2"
+            },
+            "d2": {
+              "docId": "d2",
+              "topicId": "t2",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t2/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:03.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc supersede without successor",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "superseded",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc supersede missing",
+      "events": [
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "dx"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "doc.supersede: doc 'dx' not found"
+      }
+    },
+    {
+      "name": "doc supersede self",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1",
+            "supersededBy": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.supersede: doc 'd1' cannot be supersededBy itself"
+      }
+    },
+    {
+      "name": "doc supersede successor missing",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1",
+            "supersededBy": "dz"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.supersede: supersededBy doc 'dz' not found"
+      }
+    },
+    {
+      "name": "doc supersede successor dead",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d2",
+            "topicId": "t2",
+            "role": "guide",
+            "currentPath": "docs/t2/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "doc.retire",
+          "payload": {
+            "docId": "d2"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1",
+            "supersededBy": "d2"
+          },
+          "ts": "2026-12-15T00:00:05.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 5,
+        "refusal": "doc.supersede: supersededBy doc 'd2' is 'retired' — must be a live doc, not another dead one"
+      }
+    },
+    {
+      "name": "doc supersede successor topic retired",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t2",
+            "purposeSlug": "t2-slug"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d2",
+            "topicId": "t2",
+            "role": "guide",
+            "currentPath": "docs/t2/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t2"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1",
+            "supersededBy": "d2"
+          },
+          "ts": "2026-12-15T00:00:05.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 5,
+        "refusal": "doc.supersede: supersededBy doc 'd2' is under topic 't2', which is 'retired' (not active) — the successor's own topic must be active for any reader to ever resolve this pointer"
+      }
+    },
+    {
+      "name": "doc supersede under retired topic is allowed",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "retired",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "superseded",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc retire",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.retire",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "retired",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc retire missing",
+      "events": [
+        {
+          "type": "doc.retire",
+          "payload": {
+            "docId": "dx"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "doc.retire: doc 'dx' not found"
+      }
+    },
+    {
+      "name": "doc attest accumulates once",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "topicId": "t1",
+            "role": "guide",
+            "captureId": "c2"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [
+                "c1",
+                "c2"
+              ],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc attest missing doc",
+      "events": [
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "dx",
+            "captureId": "c1"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "doc.attest: doc 'dx' not found"
+      }
+    },
+    {
+      "name": "doc attest retired doc",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.retire",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "doc.attest: doc 'd1' is retired"
+      }
+    },
+    {
+      "name": "doc attest superseded doc",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.supersede",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "doc.attest: doc 'd1' is superseded"
+      }
+    },
+    {
+      "name": "doc attest retired topic",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "doc.attest: topic 't1' is retired — no new doc content may be written into a retired topic; migrate this doc to a live topic (via \"fgos topic split\"/\"fgos topic merge\") first."
+      }
+    },
+    {
+      "name": "doc attest blank capture",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "  "
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest requires captureId"
+      }
+    },
+    {
+      "name": "doc attest no capture",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest requires captureId"
+      }
+    },
+    {
+      "name": "doc attest with grow locate and mentions",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "candidates": [
+                {
+                  "path": "docs/t1/guide.md",
+                  "section": "Reclaim"
+                },
+                {
+                  "path": "docs/t1/other.md",
+                  "why_not": "states deletion only"
+                }
+              ],
+              "mentions": [
+                {
+                  "path": "docs/t1/other.md",
+                  "section": "Reclaim",
+                  "missedBySearch": true,
+                  "handling": "updated"
+                },
+                {
+                  "path": "docs/t1/third.md",
+                  "missedBySearch": false,
+                  "handling": "too-common",
+                  "note": "the term is a common word"
+                }
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "again",
+              "places": [
+                "docs/"
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [
+                "c1"
+              ],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          },
+          "attestsByCapture": {
+            "c1": [
+              {
+                "docId": "d1",
+                "decision": "grow",
+                "locate": {
+                  "query": "q",
+                  "candidates": [
+                    {
+                      "path": "docs/t1/guide.md",
+                      "section": "Reclaim"
+                    },
+                    {
+                      "path": "docs/t1/other.md",
+                      "why_not": "states deletion only"
+                    }
+                  ],
+                  "mentions": [
+                    {
+                      "path": "docs/t1/other.md",
+                      "section": "Reclaim",
+                      "missedBySearch": true,
+                      "handling": "updated"
+                    },
+                    {
+                      "path": "docs/t1/third.md",
+                      "missedBySearch": false,
+                      "handling": "too-common",
+                      "note": "the term is a common word"
+                    }
+                  ]
+                },
+                "ts": "2026-12-15T00:00:02.000Z"
+              },
+              {
+                "docId": "d1",
+                "decision": "grow",
+                "locate": {
+                  "query": "again",
+                  "candidates": [],
+                  "places": [
+                    "docs/"
+                  ]
+                },
+                "ts": "2026-12-15T00:00:03.000Z"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "doc attest candidate needs why_not",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "candidates": [
+                {
+                  "path": "docs/t1/other.md"
+                }
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest: locate.candidates[0] requires why_not"
+      }
+    },
+    {
+      "name": "doc attest grown candidate with why_not keeps it",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "candidates": [
+                {
+                  "path": "docs/t1/guide.md",
+                  "why_not": "w"
+                }
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [
+                "c1"
+              ],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          },
+          "attestsByCapture": {
+            "c1": [
+              {
+                "docId": "d1",
+                "decision": "grow",
+                "locate": {
+                  "query": "q",
+                  "candidates": [
+                    {
+                      "path": "docs/t1/guide.md",
+                      "why_not": "w"
+                    }
+                  ]
+                },
+                "ts": "2026-12-15T00:00:02.000Z"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "doc attest locate not object",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": [
+              "q"
+            ]
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest requires locate.query"
+      }
+    },
+    {
+      "name": "doc attest locate null",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": null
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest requires locate.query"
+      }
+    },
+    {
+      "name": "doc attest locate blank query",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": " "
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest requires locate.query"
+      }
+    },
+    {
+      "name": "doc attest candidates not array",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "candidates": {}
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest: locate.candidates must be an array"
+      }
+    },
+    {
+      "name": "doc attest candidate not object",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "candidates": [
+                "docs/a.md"
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest: locate.candidates[0] must be an object"
+      }
+    },
+    {
+      "name": "doc attest candidate no path",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "candidates": [
+                {
+                  "why_not": "w"
+                }
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest: locate.candidates[0] requires path"
+      }
+    },
+    {
+      "name": "doc attest mentions not array",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "mentions": "x"
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest: locate.mentions must be an array"
+      }
+    },
+    {
+      "name": "doc attest mention not object",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "mentions": [
+                1
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest: locate.mentions[0] must be an object"
+      }
+    },
+    {
+      "name": "doc attest mention no path",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "mentions": [
+                {
+                  "missedBySearch": true,
+                  "handling": "updated"
+                }
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest: locate.mentions[0] requires path"
+      }
+    },
+    {
+      "name": "doc attest mention no missedBySearch",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "mentions": [
+                {
+                  "path": "docs/a.md",
+                  "handling": "updated"
+                }
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest: locate.mentions[0] (docs/a.md) requires boolean missedBySearch"
+      }
+    },
+    {
+      "name": "doc attest mention no handling",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "mentions": [
+                {
+                  "path": "docs/a.md",
+                  "missedBySearch": false
+                }
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest: locate.mentions[0] (docs/a.md) requires handling, one of updated, unaffected, too-common"
+      }
+    },
+    {
+      "name": "doc attest mention bad handling",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "mentions": [
+                {
+                  "path": "docs/a.md",
+                  "missedBySearch": false,
+                  "handling": "ignored"
+                }
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest: locate.mentions[0] (docs/a.md) requires handling, one of updated, unaffected, too-common"
+      }
+    },
+    {
+      "name": "doc attest mention too-common needs note",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.attest",
+          "payload": {
+            "docId": "d1",
+            "captureId": "c1",
+            "locate": {
+              "query": "q",
+              "mentions": [
+                {
+                  "path": "docs/a.md",
+                  "missedBySearch": false,
+                  "handling": "too-common"
+                }
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.attest: locate.mentions[0] (docs/a.md) handling too-common requires note"
+      }
+    },
+    {
+      "name": "capture handoff records create and no-place",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "request-1",
+            "claim": "A claim.",
+            "material": "Text.",
+            "locate": {
+              "query": "reclaim keeps the branch",
+              "candidates": [
+                {
+                  "path": "docs/worktree/guide.md",
+                  "section": "Reclaim > Branches",
+                  "why_not": "covers deletion, not keeping"
+                }
+              ],
+              "places": [
+                "docs/worktree/"
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "request-1",
+            "claim": "Second.",
+            "material": "Text.",
+            "locate": {
+              "query": "q",
+              "candidates": [],
+              "mentions": [
+                {
+                  "path": "docs/t1/other.md",
+                  "section": "Reclaim",
+                  "missedBySearch": true,
+                  "handling": "updated"
+                },
+                {
+                  "path": "docs/t1/third.md",
+                  "missedBySearch": false,
+                  "handling": "too-common",
+                  "note": "the term is a common word"
+                }
+              ]
+            },
+            "decision": "no-place"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {},
+          "docs": {},
+          "handoffsByCapture": {
+            "retro-1": [
+              {
+                "requestId": "request-1",
+                "claim": "A claim.",
+                "material": "Text.",
+                "decision": "create",
+                "locate": {
+                  "query": "reclaim keeps the branch",
+                  "candidates": [
+                    {
+                      "path": "docs/worktree/guide.md",
+                      "section": "Reclaim > Branches",
+                      "why_not": "covers deletion, not keeping"
+                    }
+                  ],
+                  "places": [
+                    "docs/worktree/"
+                  ]
+                },
+                "ts": "2026-12-15T00:00:00.000Z"
+              },
+              {
+                "requestId": "request-1",
+                "claim": "Second.",
+                "material": "Text.",
+                "decision": "no-place",
+                "locate": {
+                  "query": "q",
+                  "candidates": [],
+                  "mentions": [
+                    {
+                      "path": "docs/t1/other.md",
+                      "section": "Reclaim",
+                      "missedBySearch": true,
+                      "handling": "updated"
+                    },
+                    {
+                      "path": "docs/t1/third.md",
+                      "missedBySearch": false,
+                      "handling": "too-common",
+                      "note": "the term is a common word"
+                    }
+                  ]
+                },
+                "ts": "2026-12-15T00:00:01.000Z"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "capture handoff blank captureId",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "  ",
+            "requestId": "request-1",
+            "claim": "A claim.",
+            "material": "Text.",
+            "locate": {
+              "query": "q",
+              "candidates": []
+            }
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "capture.handoff requires captureId"
+      }
+    },
+    {
+      "name": "capture handoff blank requestId",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "  ",
+            "claim": "A claim.",
+            "material": "Text.",
+            "locate": {
+              "query": "q",
+              "candidates": []
+            }
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "capture.handoff requires requestId"
+      }
+    },
+    {
+      "name": "capture handoff blank claim",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "request-1",
+            "claim": "  ",
+            "material": "Text.",
+            "locate": {
+              "query": "q",
+              "candidates": []
+            }
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "capture.handoff requires claim"
+      }
+    },
+    {
+      "name": "capture handoff blank material",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "request-1",
+            "claim": "A claim.",
+            "material": "  ",
+            "locate": {
+              "query": "q",
+              "candidates": []
+            }
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "capture.handoff requires material"
+      }
+    },
+    {
+      "name": "capture handoff missing claim",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "request-1",
+            "material": "Text.",
+            "locate": {
+              "query": "q",
+              "candidates": []
+            }
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "capture.handoff requires claim"
+      }
+    },
+    {
+      "name": "capture handoff dangling request",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "no-such-item",
+            "claim": "A claim.",
+            "material": "Text.",
+            "locate": {
+              "query": "q",
+              "candidates": []
+            }
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "capture.handoff: request item 'no-such-item' is not an existing work item"
+      }
+    },
+    {
+      "name": "capture handoff bad decision",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "request-1",
+            "claim": "A claim.",
+            "material": "Text.",
+            "locate": {
+              "query": "q",
+              "candidates": []
+            },
+            "decision": "grow"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "capture.handoff: decision must be create or no-place, got 'grow'"
+      }
+    },
+    {
+      "name": "capture handoff null decision",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "request-1",
+            "claim": "A claim.",
+            "material": "Text.",
+            "locate": {
+              "query": "q",
+              "candidates": []
+            },
+            "decision": null
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "capture.handoff: decision must be create or no-place, got 'null'"
+      }
+    },
+    {
+      "name": "capture handoff no locate",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "request-1",
+            "claim": "A claim.",
+            "material": "Text."
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "capture.handoff requires locate.query"
+      }
+    },
+    {
+      "name": "capture handoff locate without query",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "request-1",
+            "claim": "A claim.",
+            "material": "Text.",
+            "locate": {
+              "candidates": []
+            }
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "capture.handoff requires locate.query"
+      }
+    },
+    {
+      "name": "capture handoff candidate needs why_not",
+      "items": [
+        "request-1"
+      ],
+      "events": [
+        {
+          "type": "capture.handoff",
+          "payload": {
+            "captureId": "retro-1",
+            "requestId": "request-1",
+            "claim": "A claim.",
+            "material": "Text.",
+            "locate": {
+              "query": "q",
+              "candidates": [
+                {
+                  "path": "docs/a.md"
+                }
+              ]
+            }
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "capture.handoff: locate.candidates[0] requires why_not"
+      }
+    },
+    {
+      "name": "doc path-move records alias",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.path-move",
+          "payload": {
+            "docId": "d1",
+            "newPath": "docs/t1/new.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.path-move",
+          "payload": {
+            "docId": "d1",
+            "newPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        },
+        {
+          "type": "doc.path-move",
+          "payload": {
+            "docId": "d1",
+            "newPath": "docs/t1/new.md"
+          },
+          "ts": "2026-12-15T00:00:04.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/new.md",
+              "aliases": [
+                "docs/t1/guide.md",
+                "docs/t1/new.md"
+              ],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:04.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc path-move same path",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.path-move",
+          "payload": {
+            "docId": "d1",
+            "newPath": "docs/t1/guide.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/guide.md",
+              "aliases": [],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "doc path-move missing doc",
+      "events": [
+        {
+          "type": "doc.path-move",
+          "payload": {
+            "docId": "dx",
+            "newPath": "docs/a.md"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 0,
+        "refusal": "doc.path-move: doc 'dx' not found"
+      }
+    },
+    {
+      "name": "doc path-move no newPath",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.path-move",
+          "payload": {
+            "docId": "d1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.path-move requires newPath"
+      }
+    },
+    {
+      "name": "doc path-move unsafe path",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.path-move",
+          "payload": {
+            "docId": "d1",
+            "newPath": "docs/../x.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 2,
+        "refusal": "doc.path-move: newPath must not contain '.', '..', or empty path segments: got \"docs/../x.md\""
+      }
+    },
+    {
+      "name": "doc path-move path claimed",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d3",
+            "topicId": "t1",
+            "role": "notes",
+            "currentPath": "docs/t1/notes.md"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.path-move",
+          "payload": {
+            "docId": "d1",
+            "newPath": "docs/t1/notes.md"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "failsAt": 3,
+        "refusal": "currentPath \"docs/t1/notes.md\" is already claimed by doc 'd3' — currentPath must be unique among non-retired docs."
+      }
+    },
+    {
+      "name": "doc path-move under retired topic allowed",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "doc.register",
+          "payload": {
+            "docId": "d1",
+            "topicId": "t1",
+            "role": "guide",
+            "currentPath": "docs/t1/guide.md",
+            "docLifecycle": "active"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "topic.retire",
+          "payload": {
+            "topicId": "t1"
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "doc.path-move",
+          "payload": {
+            "docId": "d1",
+            "newPath": "docs/t1/x.md"
+          },
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "retired",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:02.000Z"
+            }
+          },
+          "docs": {
+            "d1": {
+              "docId": "d1",
+              "topicId": "t1",
+              "role": "guide",
+              "framework": "diataxis",
+              "mode": "explanation",
+              "docLifecycle": "active",
+              "currentPath": "docs/t1/x.md",
+              "aliases": [
+                "docs/t1/guide.md"
+              ],
+              "sourceCaptureIds": [],
+              "createdAt": "2026-12-15T00:00:01.000Z",
+              "updatedAt": "2026-12-15T00:00:03.000Z"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown and work events are ignored",
+      "events": [
+        {
+          "type": "topic.register",
+          "payload": {
+            "topicId": "t1",
+            "purposeSlug": "t1-slug"
+          },
+          "ts": "2026-12-15T00:00:00.000Z"
+        },
+        {
+          "type": "work.add",
+          "payload": {
+            "id": "w1"
+          },
+          "ts": "2026-12-15T00:00:01.000Z"
+        },
+        {
+          "type": "doc.unknown",
+          "payload": {
+            "x": 1
+          },
+          "ts": "2026-12-15T00:00:02.000Z"
+        },
+        {
+          "type": "topic.unknown",
+          "payload": {},
+          "ts": "2026-12-15T00:00:03.000Z"
+        }
+      ],
+      "expect": {
+        "view": {
+          "topics": {
+            "t1": {
+              "topicId": "t1",
+              "purposeSlug": "t1-slug",
+              "purposeTitle": "t1-slug",
+              "entities": [],
+              "status": "active",
+              "lineage": null,
+              "createdAt": "2026-12-15T00:00:00.000Z",
+              "updatedAt": "2026-12-15T00:00:00.000Z"
+            }
+          },
+          "docs": {}
+        }
+      }
+    }
+  ]
+}

@@ -3,7 +3,7 @@ name: fgos-routing
 user-invocable: false
 description: >-
   Use at the start of every fgOS work session in this repo: orient on open
-  work, claim an item through the pull door, then route to
+  work, claim its plan or discussion, then route to
   fgos-coding-discovering, fgos-coding-exploring, fgos-coding-planning, or
   fgos-coding-validating based on the claimed item's current
   stage. Examples: "what should I work on next", "I just claimed an item,

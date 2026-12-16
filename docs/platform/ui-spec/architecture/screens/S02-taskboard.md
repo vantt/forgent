@@ -31,6 +31,8 @@ Supersedes: The mapped source location at atomic cutover
 Superseded by: None
 ```
 
+> **Status (2026-12-15): retired.** The taskboard screen and its read routes (`GET /v1/work`, `GET /v1/state/digest`) were deleted in `f050d2bef2`; the web app opens on the questions screen (S04). Kept as the record of the retired screen.
+
 > Retained source: `docs/ui-spec/screens/S02-taskboard.md` at `947dc310396071a4d530216d5c06d05993d63bf5`; source assertions retain their recorded limits.
 
 ## Purpose

@@ -6,13 +6,11 @@ import type { ListQuestionsData, QuestionDetail, QuestionOptionDetail } from '..
 
 // S04 — Questions needing answer (docs/platform/ui-spec/architecture/screens/S04-questions-
 // needing-answer.md). Renders exactly what GET /v1/questions returns, in three groups: store
-// questions, `fgos ask` items and gates. Each group keeps its own answer door.
+// questions, Work items parked on a question, and gates. Only a store question is answered here.
 
 export interface NeedsAnswerProps {
   client: ApiClient
   baseUrl: string
-  onOpenItem: (id: string) => void
-  onBack: () => void
 }
 
 /** The id of the Work item behind an `fgos ask` row's `work:<id>` ref. */
@@ -90,11 +88,10 @@ function statedDefault(parts: QuestionParts): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null
 }
 
-export function NeedsAnswer({ client, baseUrl, onOpenItem, onBack }: NeedsAnswerProps) {
+export function NeedsAnswer({ client, baseUrl }: NeedsAnswerProps) {
   const [data, setData] = useState<ListQuestionsData | null>(null)
   const [loading, setLoading] = useState(true)
   const [stale, setStale] = useState(false)
-  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({})
   const [details, setDetails] = useState<Record<string, QuestionDetail>>({})
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [picked, setPicked] = useState<Record<string, string>>({})
@@ -158,18 +155,6 @@ export function NeedsAnswer({ client, baseUrl, onOpenItem, onBack }: NeedsAnswer
     }
   }
 
-  async function submitAnswer(id: string): Promise<void> {
-    const text = answerDrafts[id]
-    if (!text?.trim()) return
-    try {
-      await client.answerWork(id, text)
-      setAnswerDrafts((prev) => ({ ...prev, [id]: '' }))
-      await fetchList()
-    } catch (err) {
-      if (err instanceof GatewayUnreachableError) setStale(true)
-    }
-  }
-
   const questions = data?.questions ?? []
   const asks = data?.work?.asks ?? []
   const gates = data?.work?.gates ?? []
@@ -182,9 +167,6 @@ export function NeedsAnswer({ client, baseUrl, onOpenItem, onBack }: NeedsAnswer
     <div className="min-h-svh bg-bg">
       <div data-testid="topbar" className="flex items-center justify-between border-b border-border bg-surface px-6 py-3">
         <div className="flex items-center gap-3">
-          <button data-testid="back-to-board" onClick={onBack} className="text-sm font-medium text-ink-muted hover:text-brand">
-            ← Board
-          </button>
           <span className="text-sm font-semibold text-ink">Needs answer · {needsYou}</span>
         </div>
         <div className="flex items-center gap-3 text-sm text-ink-muted">
@@ -342,26 +324,6 @@ export function NeedsAnswer({ client, baseUrl, onOpenItem, onBack }: NeedsAnswer
                 ASK
               </p>
               <p className="mt-1 text-sm text-ink">{ask.question}</p>
-              <textarea
-                data-testid={`answer-input-${id}`}
-                value={answerDrafts[id] ?? ''}
-                onChange={(e) => setAnswerDrafts((prev) => ({ ...prev, [id]: e.target.value }))}
-                disabled={stale}
-                className="mt-2 w-full rounded-lg border border-border bg-surface p-2 text-sm text-ink"
-              />
-              <div className="mt-2 flex justify-end gap-2">
-                <button data-testid={`open-${id}`} onClick={() => onOpenItem(id)} className="rounded-lg border border-border px-3 py-1.5 text-sm font-medium text-ink">
-                  Open
-                </button>
-                <button
-                  data-testid={`answer-submit-${id}`}
-                  onClick={() => submitAnswer(id)}
-                  disabled={!answerDrafts[id]?.trim() || stale}
-                  className="rounded-lg bg-brand px-3 py-1.5 text-sm font-semibold text-brand-contrast disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Answer
-                </button>
-              </div>
             </div>
           )
         })}

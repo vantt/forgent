@@ -8,7 +8,7 @@
 
 import fs from 'node:fs';
 import { commitAt, pathExistsAt } from '../src/git/inspect.mjs';
-import { conventionCheck } from '../src/convention/convention-client.mjs';
+import { invokeHost } from '../src/native/host-bin.mjs';
 
 const CONVENTION_RULES_PATH = new URL('../packages/convention/contracts/convention.rules.v1.json', import.meta.url);
 
@@ -70,7 +70,7 @@ function pathWasIntroducedAfter(root, relativePath, cutoff) {
 }
 
 export function checkConventionConformance(root, {
-  hostRunner = conventionCheck,
+  hostRunner = (_selection, { dir }) => invokeHost(['convention', 'check', '--json', '--all'], { dir }),
   cutoffResolver = packagedConventionCutoff,
   introducedAfter = pathWasIntroducedAfter,
 } = {}) {

@@ -463,75 +463,6 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
     }
 }
 
-#[test]
-fn only_the_head_request_handover_uses_the_active_payload_and_still_verifies_the_envelope() {
-    let project = state_root("release-handover", false);
-    let release = project.join("state/releases").join(digest_of("4"));
-    fs::create_dir_all(release.join("bin")).unwrap();
-    let host = release.join("bin/fgos");
-    fgos_process::test_support::install_executable(&support::supervisor::internal_harness(), &host);
-    let payload = release.join("libexec/legacy-node");
-    fs::create_dir_all(payload.join("src/session-host")).unwrap();
-    fs::write(payload.join("src/session-host/head-request.mjs"), "console.log(JSON.stringify({result:'done',data:{release:'new',host:process.env.FGOS_HEAD_REQUEST_HOST_BIN}}));").unwrap();
-    let manifest = release.join("manifest.json");
-    fs::write(
-        &manifest,
-        json!({"components":{"legacyNode":{"root":"libexec/legacy-node"}}}).to_string(),
-    )
-    .unwrap();
-    let installation = project.join(".fgos/installation");
-    fs::create_dir_all(&installation).unwrap();
-    fs::write(
-        installation.join("activation.json"),
-        json!({"status":"ready","artifactDigest":digest_of("4"),"releasePath":release}).to_string(),
-    )
-    .unwrap();
-    let mut envelope = json!({"v":3,"protocolId":1,"cwd":project,"hostBin":"/old-release/bin/fgos","payloadRoot":"/old-release/payload","session":{"requestSocketPath":"/unused"},"steps":[{"stepId":"finalize-home"}]});
-    envelope["digest"] = json!(fgos_run_supervisor::envelope::digest(&envelope).unwrap());
-    let file = project.join("envelope.json");
-    let before = envelope.to_string();
-    fs::write(&file, &before).unwrap();
-    let run = |route: &str| {
-        let mut cmd = std::process::Command::new(&host);
-        cmd.env("FGOS_STATE_ROOT", project.join("state"));
-        cmd.args(["internal", route]);
-        if route == "attempt-step" {
-            cmd.arg("finalize-home");
-        }
-        cmd.args(["--protocol", "1", "--run-dir"]).arg(&project);
-        cmd.output().unwrap()
-    };
-    let request = run("head-request");
-    assert!(
-        request.status.success(),
-        "{}",
-        String::from_utf8_lossy(&request.stderr)
-    );
-    let answer: Value = serde_json::from_slice(&request.stdout).unwrap();
-    assert_eq!(answer["data"]["release"], "new");
-    assert_eq!(answer["data"]["host"], host.to_str().unwrap());
-    assert_eq!(
-        run("attempt-step").status.code(),
-        Some(3),
-        "attempt steps never switch hosts"
-    );
-    assert_eq!(fs::read_to_string(&file).unwrap(), before);
-    fs::write(
-        &manifest,
-        json!({"components":{"legacyNode":{"root":"../outside"}}}).to_string(),
-    )
-    .unwrap();
-    assert_eq!(run("head-request").status.code(), Some(3));
-    envelope["cwd"] = json!("/tampered");
-    fs::write(&file, envelope.to_string()).unwrap();
-    assert_eq!(
-        run("head-request").status.code(),
-        Some(65),
-        "digest verification still applies"
-    );
-    fs::remove_dir_all(project).unwrap();
-}
-
 const DONE_LINE: &str = r#"cat > "$OUT/stdin.json"; echo "$@" > "$OUT/argv"; echo '{"v":1,"protocol":1,"result":"done","data":{"key":"head-planner-x-1"}}'"#;
 
 fn granted(name: &str, body: &str) -> Served {
@@ -597,7 +528,7 @@ fn a_granted_request_runs_the_route_child_and_returns_its_line() {
     assert_eq!(reply["data"]["key"], "head-planner-x-1");
     let argv = fs::read_to_string(served.dir.join("argv")).unwrap();
     assert!(
-        argv.starts_with("internal head-request --protocol 1 --run-dir "),
+        argv.starts_with("internal head-relay --protocol 1 --run-dir "),
         "{argv}"
     );
     let stdin: Value =
@@ -1585,7 +1516,7 @@ fn a_red_check_inside_release_run_names_its_log_and_failing_tests_in_the_ticket(
 }
 
 #[test]
-fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_removed_and_one_dirty_elsewhere_is_kept(
+fn the_files_verify_regenerate_declares_are_restored_before_a_check_checkout_is_removed_and_one_dirty_elsewhere_is_kept(
 ) {
     let recipe = json!({
         "reversible": false,
@@ -1593,7 +1524,7 @@ fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_re
         "apply": ["touch", "applied"]
     });
     let regen = envelope(
-        &json!({"path": "land.regenerate.files", "present": true, "value": [{"value": "./gen.json"}, {"value": "dir/**"}]}),
+        &json!({"path": "verify.regenerate.files", "present": true, "value": [{"value": "./gen.json"}, {"value": "dir/**"}]}),
     );
     // The stand-in door refuses a checkout whose tracked files differ, like the real one, and records what it saw.
     let body = release_host(&recipe, "free")
@@ -1603,7 +1534,7 @@ fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_re
         )
         .replace(
             "config) cat <<'EOF'\n",
-            &format!("config) if [ \"$4\" = land.regenerate.files ]; then cat <<'EOF'\n{regen}\nEOF\nexit 0; fi; cat <<'EOF'\n"),
+            &format!("config) if [ \"$4\" = verify.regenerate.files ]; then cat <<'EOF'\n{regen}\nEOF\nexit 0; fi; cat <<'EOF'\n"),
         );
     let served = serve_config(
         "release-check-restore",
@@ -1749,69 +1680,6 @@ fn the_files_land_regenerate_declares_are_restored_before_a_check_checkout_is_re
         !log_lines.contains("not a regular file"),
         "a directory entry is not reported as left: {log_lines}"
     );
-}
-
-#[test]
-fn release_check_runs_the_declared_land_regenerate_command_in_the_check_checkout_before_the_checks()
-{
-    // The check passes only where the regenerate command already ran in the checkout, so a tip whose only drift
-    // is what the land door would regenerate is green, and a project declaring no command is judged as before.
-    let recipe = json!({
-        "reversible": false,
-        "checks": [["sh", "-c", "test \"$(cat regenerated.txt)\" = fresh"]],
-        "apply": ["touch", "applied"]
-    });
-    let run = |name: &str, regenerate: Option<&str>| {
-        let mut body = release_host(&recipe, "free");
-        if let Some(command) = regenerate {
-            let answer = envelope(
-                &json!({"path": "land.regenerate.run", "present": true, "value": {"value": command}}),
-            );
-            body = body.replace(
-                "config) cat <<'EOF'\n",
-                &format!("config) if [ \"$4\" = land.regenerate.run ]; then cat <<'EOF'\n{answer}\nEOF\nexit 0; fi; cat <<'EOF'\n"),
-            );
-        }
-        let served = serve_config(
-            name,
-            &body,
-            Ok(true),
-            Identity::default(),
-            &[],
-            Duration::from_secs(5),
-            |mut cfg| {
-                cfg.persona = "lead".to_string();
-                cfg.role = "head:lead-x".to_string();
-                cfg
-            },
-        );
-        commit_in(&served.dir);
-        let worktree = PathBuf::from(format!("{}-wt", served.dir.display()));
-        let _ = fs::remove_dir_all(&worktree);
-        add_detached_worktree(&served.dir, &worktree, "HEAD");
-        let worktree = fs::canonicalize(worktree).unwrap();
-        let reply = check_request(
-            &served.socket,
-            "regen",
-            &json!({"worktree": worktree.to_string_lossy()}),
-        );
-        assert_eq!(reply["result"], "done", "{reply}");
-        let settled = settled_ticket(
-            &served
-                .dir
-                .join(".fgos/runtime/head-tickets/lead-x/regen.json"),
-        );
-        let _ = fs::remove_dir_all(&worktree);
-        settled
-    };
-    let green = run(
-        "release-check-regenerate",
-        Some("echo fresh > regenerated.txt"),
-    );
-    assert_eq!(green["state"], "done", "{green}");
-    assert_eq!(green["result"]["green"], true, "{green}");
-    let red = run("release-check-no-regenerate", None);
-    assert_eq!(red["result"]["green"], false, "{red}");
 }
 
 /// Hold seat `k` of the gate pool under `root` from a child process (`flock` on the seat file), so killing the
@@ -4179,7 +4047,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
                 );
             }
             assert!(!served.dir.join(draft).exists(), "the ref is branch-only");
-            // `questions ask` is a policy verb: its own request verb, run by the host's head-request route.
+            // `questions ask` is a policy verb: its own request verb, run by the host's head-questions route.
             let argv_frame = |argv: Value| json!({"type": "REQUEST", "id": "r1", "verb": "fgos", "args": {"argv": argv}});
             let frames = [
                 (argv_frame(json!(["questions", "list"])), "list"),
@@ -4187,7 +4055,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
                 (
                     json!({"type": "REQUEST", "id": "r1", "verb": "questions ask",
                         "args": {"input": {"ref": "plan:branch-only-draft"}}}),
-                    "head-request",
+                    "head-questions",
                 ),
             ];
             for (frame, host_word) in frames {
@@ -4285,7 +4153,7 @@ fn a_planner_mailing_a_head_outside_its_row_is_refused_recipient_not_allowed() {
 }
 
 /// A host that records every call (its argv, then its stdin) in `$OUT/calls.log` and answers done, except that its
-/// `head-request` route refuses a `questions ask` when `$OUT/refuse-ask` exists.
+/// `head-questions` route refuses a `questions ask` when `$OUT/refuse-ask` exists.
 const RECORDING_HOST: &str = r#"cat > "$OUT/in.$$"
 { echo "ARGV $*"; cat "$OUT/in.$$"; echo; } >> "$OUT/calls.log"
 if [ -e "$OUT/fail-raise" ] && [ "${1-}" = "supervisor" ] && [ "${2-}" = "raise" ]; then
@@ -5477,14 +5345,9 @@ fn head_write_without_a_base_is_refused_when_the_catch_up_changed_the_file_since
 #[test]
 fn a_busy_write_answers_a_ticket_and_retries_after_release_without_overwriting_a_changed_base() {
     for stale in [false, true] {
-        let module = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../src/session-host/head-request.mjs")
-            .canonicalize()
-            .unwrap();
-        let script = format!(
-            "node --input-type=module -e 'import {{requestResult}} from \"{}\"; const data = await requestResult({{projectRoot:process.env.OUT,role:\"head:secretary-miu\",id:\"w1\"}}); console.log(JSON.stringify({{result:\"done\",data}}));' 2> \"$OUT/node-error\"", 
-            module.display()
-        );
+        // The host's `request result` route (`internal head-relay`), stubbed: it answers the ticket as it stands. How
+        // a ticket is read is owned by head_ticket's own tests; this proof is about the write ticket's settling.
+        let script = r#"printf '{"result":"done","data":%s}\n' "$(cat "$OUT/.fgos/runtime/head-tickets/secretary-miu/w1.json")""#.to_string();
         let served = serve_config(
             if stale {
                 "busy-write-stale"

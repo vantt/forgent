@@ -30,14 +30,10 @@
 //! funnel through the SAME `VerbGateway::run_verb` chokepoint every REST
 //! handler in `gateway.rs` already calls (parent D7) — never a raw HTTP
 //! round-trip to itself, never a new path into `fgos <verb>`. The bound set
-//! covers the work-item lifecycle routes one-for-one (`plan.md`'s own
-//! Assumption); session-management (`/sessions*`) and `/runner/tick` are
-//! deliberately left out of this pass — the Assumption's own words allow
-//! "a narrower allowlist... free to add later without breaking this shape",
-//! and `/runner/tick` in particular does not go through `VerbGateway` at
-//! all (`gateway.rs`'s `post_runner_tick` shells directly to
-//! `bin/fgos-runner.mjs`), so it sits outside D7's chokepoint this item is
-//! scoped to.
+//! covers the work-item routes one-for-one (`plan.md`'s own Assumption),
+//! except the question answer, which the MCP surface never binds (an owner
+//! answer is consent; REST answers carry their source); session-management
+//! (`/sessions*`) is left out of this pass.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -147,18 +143,26 @@ async fn search_contract(root: &std::path::Path, query: Option<String>) -> Resul
 
 #[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
 pub struct ExecuteParams {
-    /// Rhai source to run against the bound work-item functions: `list_work`,
-    /// `submit_work`, `get_work`, `move_work`, `ask_work`, `answer_work`,
-    /// `take_work`, `return_work`, `approve_work`, `reject_work`,
-    /// `ready_work`, `rollup`, `graph`. Each returns the parsed
-    /// `fgos.v1` envelope (or throws a string error on failure) — call
+    /// Rhai source to run against the bound work-item functions:
+    /// `approve_work`, `ready_work`, `rollup`,
+    /// `graph`. `ready_work()`, `rollup(id)` and `graph()` read the
+    /// item record (`fgos backlog query ready|goal|order`). Each returns the
+    /// parsed `fgos.v1` envelope (or throws a string error on failure) — call
     /// `print(x)` to surface intermediate values; the script's own final
     /// expression value is returned too. String args use `""` for "omit
-    /// this optional flag". `answer_work(id, text)` answers as a
-    /// clarification only: no MCP call approves a gate (approvals go through
-    /// the dashboard or a human terminal). Example:
-    /// `let r = list_work("", "", false); print(r);`
+    /// this optional flag". No bound function answers a question or approves
+    /// a gate (answers and approvals go through the dashboard or a human
+    /// terminal). Example:
+    /// `let r = ready_work(); print(r);`
     pub script: String,
+}
+
+/// The argv of one read view of the item record: `fgos backlog query <view> [id] --json`.
+fn backlog_query(view: &[&str]) -> Vec<String> {
+    let mut args = vec!["backlog".to_string(), "query".to_string()];
+    args.extend(view.iter().map(|part| (*part).to_string()));
+    args.push("--json".to_string());
+    args
 }
 
 /// Every bound function funnels through this one call — the same
@@ -251,131 +255,25 @@ fn build_engine(gateway: Arc<dyn VerbGateway>, output: Arc<Mutex<Vec<String>>>, 
     engine.on_debug(move |s, _src, _pos| push_capped_output(&out, s.to_string()));
 
     let gw = gateway.clone();
-    engine.register_fn(
-        "list_work",
-        move |status: &str, step: &str, all: bool| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-            let mut args = vec!["list".to_string(), "--json".to_string()];
-            if !status.is_empty() {
-                reject_leading_dash(status, "status")?;
-                args.push("--status".to_string());
-                args.push(status.to_string());
-            }
-            if !step.is_empty() {
-                reject_leading_dash(step, "step")?;
-                args.push("--step".to_string());
-                args.push(step.to_string());
-            }
-            if all {
-                args.push("--all".to_string());
-            }
-            call_verb(&gw, args)
-        },
-    );
-
-    let gw = gateway.clone();
-    engine.register_fn("submit_work", move |text: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-        call_verb(&gw, vec!["submit".to_string(), text.to_string(), "--json".to_string()])
-    });
-
-    let gw = gateway.clone();
-    engine.register_fn("get_work", move |id: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-        reject_leading_dash(id, "id")?;
-        call_verb(&gw, vec!["show".to_string(), id.to_string(), "--json".to_string()])
-    });
-
-    let gw = gateway.clone();
-    engine.register_fn(
-        "move_work",
-        move |id: &str, to: &str, expect: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-            reject_leading_dash(id, "id")?;
-            reject_leading_dash(to, "to")?;
-            let mut args = vec!["move".to_string(), id.to_string(), "--to".to_string(), to.to_string(), "--json".to_string()];
-            if !expect.is_empty() {
-                reject_leading_dash(expect, "expect")?;
-                args.push("--expect".to_string());
-                args.push(expect.to_string());
-            }
-            call_verb(&gw, args)
-        },
-    );
-
-    let gw = gateway.clone();
-    engine.register_fn(
-        "ask_work",
-        move |id: &str, text: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-            reject_leading_dash(id, "id")?;
-            call_verb(&gw, vec!["ask".to_string(), id.to_string(), "--text".to_string(), text.to_string(), "--json".to_string()])
-        },
-    );
-
-    let gw = gateway.clone();
-    engine.register_fn(
-        "answer_work",
-        move |id: &str, text: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-            reject_leading_dash(id, "id")?;
-            call_verb(&gw, vec!["answer".to_string(), id.to_string(), "--text".to_string(), text.to_string(), "--json".to_string()])
-        },
-    );
-
-    let gw = gateway.clone();
-    engine.register_fn(
-        "take_work",
-        move |id: &str, role: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-            reject_leading_dash(id, "id")?;
-            let role = if role.is_empty() { "session" } else { role };
-            reject_leading_dash(role, "role")?;
-            call_verb(&gw, vec!["take".to_string(), id.to_string(), "--role".to_string(), role.to_string(), "--json".to_string()])
-        },
-    );
-
-    let gw = gateway.clone();
-    engine.register_fn("return_work", move |id: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-        reject_leading_dash(id, "id")?;
-        call_verb(&gw, vec!["return".to_string(), id.to_string(), "--json".to_string()])
-    });
-
-    let gw = gateway.clone();
     engine.register_fn("approve_work", move |id: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
         reject_leading_dash(id, "id")?;
         call_verb(&gw, vec!["approve".to_string(), id.to_string(), "--json".to_string()])
     });
 
     let gw = gateway.clone();
-    engine.register_fn(
-        "reject_work",
-        move |id: &str, reason: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-            reject_leading_dash(id, "id")?;
-            call_verb(&gw, vec!["reject".to_string(), id.to_string(), "--reason".to_string(), reason.to_string(), "--json".to_string()])
-        },
-    );
-
-    let gw = gateway.clone();
-    engine.register_fn(
-        "ready_work",
-        move |cursor: &str, limit: i64| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-            let mut args = vec!["ready".to_string(), "--json".to_string()];
-            if !cursor.is_empty() {
-                reject_leading_dash(cursor, "cursor")?;
-                args.push("--cursor".to_string());
-                args.push(cursor.to_string());
-            }
-            if limit > 0 {
-                args.push("--limit".to_string());
-                args.push(limit.to_string());
-            }
-            call_verb(&gw, args)
-        },
-    );
+    engine.register_fn("ready_work", move || -> Result<Dynamic, Box<rhai::EvalAltResult>> {
+        call_verb(&gw, backlog_query(&["ready"]))
+    });
 
     let gw = gateway.clone();
     engine.register_fn("rollup", move |id: &str| -> Result<Dynamic, Box<rhai::EvalAltResult>> {
         reject_leading_dash(id, "id")?;
-        call_verb(&gw, vec!["rollup".to_string(), id.to_string(), "--json".to_string()])
+        call_verb(&gw, backlog_query(&["goal", id]))
     });
 
     let gw = gateway.clone();
     engine.register_fn("graph", move || -> Result<Dynamic, Box<rhai::EvalAltResult>> {
-        call_verb(&gw, vec!["graph".to_string(), "--json".to_string()])
+        call_verb(&gw, backlog_query(&["order"]))
     });
 
     engine
@@ -456,7 +354,7 @@ impl FgosMcpServer {
     }
 
     #[tool(
-        description = "Run Rhai script against the gateway's bound work-item functions (list_work, submit_work, get_work, move_work, ask_work, answer_work, take_work, return_work, approve_work, reject_work, ready_work, rollup, graph) — every call funnels through the same chokepoint the gateway's REST routes use, marked as the MCP channel, so no call grants a human gate: answer_work(id, text) is a clarification only and approvals go through the dashboard or a human terminal. No filesystem, process, or network access is exposed beyond these bound functions."
+        description = "Run Rhai script against the gateway's bound work-item functions (approve_work, ready_work, rollup, graph) — every call funnels through the same chokepoint the gateway's REST routes use, marked as the MCP channel, so no call grants a human gate: no bound function answers a question, and answers and approvals go through the dashboard or a human terminal. No filesystem, process, or network access is exposed beyond these bound functions."
     )]
     async fn execute(&self, Parameters(ExecuteParams { script }): Parameters<ExecuteParams>) -> Result<CallToolResult, McpError> {
         let gateway = self.gateway.clone();
@@ -658,7 +556,7 @@ mod tests {
             }
         }
         let gateway: Arc<dyn VerbGateway> = Arc::new(SlowGateway);
-        let script = r#"loop { get_work("tsk-1"); }"#;
+        let script = r#"loop { rollup("tsk-1"); }"#;
         let result = tokio::task::spawn_blocking(move || run_script_within(gateway, script, Duration::from_millis(100)))
             .await
             .unwrap();
@@ -692,7 +590,7 @@ mod tests {
     async fn execute_bound_function_call_matches_the_same_verb_call_the_gateway_makes_directly() {
         let gateway = fake(Ok(json!({"contract": "fgos.v1", "data": {"work": {"tsk-1": {"id": "tsk-1"}}}})));
         let script = r#"
-            let r = get_work("tsk-1");
+            let r = rollup("tsk-1");
             print(r.data.work["tsk-1"].id);
         "#;
         let result = tokio::task::spawn_blocking(move || run_script(gateway, script)).await.unwrap();
@@ -701,34 +599,56 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn execute_move_work_rejects_a_dash_prefixed_to_before_it_ever_reaches_the_verb_chokepoint() {
+    async fn execute_approve_work_rejects_a_dash_prefixed_id_before_it_ever_reaches_the_verb_chokepoint() {
         let gateway = fake(Ok(json!({"ok": true})));
-        let script = r#"move_work("tsk-1", "--delivered", "")"#;
+        let script = r#"approve_work("--force")"#;
         let result = tokio::task::spawn_blocking(move || run_script(gateway, script)).await.unwrap();
         assert!(
             result.is_err(),
-            "a dash-prefixed 'to' value must be refused as validation, never reach the verb chokepoint where it could be misread as a flag"
+            "a dash-prefixed id must be refused as validation, never reach the verb chokepoint where it could be misread as a flag"
         );
     }
 
     #[tokio::test]
-    async fn answer_work_never_forwards_an_approval_and_marks_its_child_as_the_mcp_channel() {
+    async fn no_bound_function_answers_a_question_or_drives_the_runner() {
+        // An owner answer is consent: the MCP surface binds no answer, and the runner verbs are gone.
+        for script in [
+            r#"answer_work("tsk-1", "plain answer")"#,
+            r#"ask_work("tsk-1", "a question")"#,
+            r#"take_work("tsk-1", "session")"#,
+            r#"return_work("tsk-1")"#,
+            r#"reject_work("tsk-1", "no")"#,
+        ] {
+            let capturing = Arc::new(CapturingGateway {
+                captured: std::sync::Mutex::new(Vec::new()),
+                response: Ok(json!({"contract": "fgos.v1", "data": {}})),
+            });
+            let gateway: Arc<dyn VerbGateway> = capturing.clone();
+            let result = tokio::task::spawn_blocking(move || run_script(gateway, script)).await.unwrap();
+            assert!(result.is_err(), "{script} must name no bound function");
+            assert!(capturing.captured.lock().unwrap().is_empty(), "{script} must reach no verb");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_read_views_ask_the_item_record() {
         let capturing = Arc::new(CapturingGateway {
             captured: std::sync::Mutex::new(Vec::new()),
             response: Ok(json!({"contract": "fgos.v1", "data": {}})),
         });
         let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let script = r#"answer_work("tsk-1", "plain answer");"#;
+        let script = r#"ready_work(); rollup("p-g"); graph();"#;
         let result = tokio::task::spawn_blocking(move || run_script(gateway, script)).await.unwrap();
         assert!(result.is_ok(), "script error: {:?}", result.err());
-        // There is no approving form: a third argument names no bound function.
-        let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let approving = r#"answer_work("tsk-2", "approved answer", true);"#;
-        let refused = tokio::task::spawn_blocking(move || run_script(gateway, approving)).await.unwrap();
-        assert!(refused.is_err(), "an approving answer_work must not exist");
         let captured = capturing.captured.lock().unwrap();
-        assert_eq!(captured.len(), 1);
-        assert_eq!(captured[0], vec!["mcp", "answer", "tsk-1", "--text", "plain answer", "--json"]);
+        assert_eq!(
+            *captured,
+            vec![
+                vec!["mcp", "backlog", "query", "ready", "--json"],
+                vec!["mcp", "backlog", "query", "goal", "p-g", "--json"],
+                vec!["mcp", "backlog", "query", "order", "--json"],
+            ]
+        );
     }
 
     #[tokio::test]
@@ -745,7 +665,7 @@ mod tests {
     #[tokio::test]
     async fn execute_a_failing_verb_call_surfaces_as_a_tool_error_not_a_panic() {
         let gateway = fake(Err("bad input".to_string()));
-        let script = r#"list_work("", "", false)"#;
+        let script = r#"ready_work()"#;
         let result = tokio::task::spawn_blocking(move || run_script(gateway, script)).await.unwrap();
         assert!(result.is_err());
     }

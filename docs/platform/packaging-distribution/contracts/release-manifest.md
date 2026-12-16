@@ -5,12 +5,12 @@ Document type: Contract
 Audience: Maintainer, release engineer, implementation agent
 Purpose: Describe the fgOS release manifest contract used by packaging-distribution
 Design status: Accepted at atomic cutover
-Contract design status: Frozen (V1)
+Contract design status: Frozen (V1); V2 accepted, reader implemented (section 10)
 Implementation status: Implemented
 Canonical: Yes, after review
 Owner: Packaging-distribution
 Source type: Code scan of scripts/build-rust-distribution.mjs, packages/distribution/rust/src/manifest.rs, and packages/distribution/rust/tests/schema_golden.rs
-Last reviewed: 2026-09-14
+Last reviewed: 2026-12-15
 Related:
 - docs/platform/packaging-distribution/verification/implementation-alignment.md
 - packages/distribution/rust/src/manifest.rs
@@ -32,7 +32,7 @@ Superseded by: None recorded
 
 ## 2. Frozen Schema V1 Shape
 
-The schema is frozen at `schemaVersion: 1`. Rust serde definitions live in `packages/distribution/rust/src/manifest.rs` (`ReleaseManifest`).
+Schema version 1 is frozen as shown here. Schema version 2 (section 10) replaces its Node fields with one content payload entry; both versions are read through one door. Rust serde definitions live in `packages/distribution/rust/src/manifest.rs` (`ReleaseManifest`).
 
 ```json
 {
@@ -92,7 +92,7 @@ The schema is frozen at `schemaVersion: 1`. Rust serde definitions live in `pack
 
 | Field | Type | Required? | Description |
 | --- | --- | --- | --- |
-| `schemaVersion` | integer | Yes | Fixed at `1` for V1. |
+| `schemaVersion` | integer | Yes | `1` for V1, `2` for V2 (section 10). Any other value is refused by its version, before the shape is read. |
 | `artifactDigest` | string | Yes | Canonical SHA-256 tree digest over manifest without `artifactDigest`. |
 | `digestKind` | string | Optional | Defaults to `"sha256"` if omitted. |
 | `releaseVersion` | string | Optional | Semantic release version (e.g. `"0.1.0"`). |
@@ -100,8 +100,8 @@ The schema is frozen at `schemaVersion: 1`. Rust serde definitions live in `pack
 | `createdAt` | string | Optional | ISO 8601 UTC timestamp of build. |
 | `target` | object | Yes | Target platform info (`os`, `arch`, optional `libc`). |
 | `entries` | object | Yes | Native executable entry points (`fgos`, optional `fgosRunner`, optional `fgctl`; see section 9). |
-| `components` | object | Yes | Payload component locators (see section 4). |
-| `requires` | object | Yes | System prerequisites (optional `node`, `git` semver range strings). |
+| `components` | object | Yes | Payload component locators (see sections 4 and 10). Exactly one payload entry. |
+| `requires` | object | Yes in V1, optional in V2 | System prerequisites (optional `node`, `git` semver range strings). `node` is a V1 field. |
 | `stateSchemas` | object | Optional | Work-state schema compatibility (`read`, `write`, `migrations`). In V1, `migrations` is reserved and must be empty. |
 | `files` | array | Yes | Array of manifest file entries (`path`, `kind`, `digest`, `mode`, `class`). |
 
@@ -110,8 +110,8 @@ The schema is frozen at `schemaVersion: 1`. Rust serde definitions live in `pack
 `components.legacyNode.root` and `components.legacyNode.entry` remain the **ONLY** legacy Node payload locator across the entire platform.
 
 - The Rust host resolves the Node CLI entrypoint exclusively through `manifest.components.legacyNode`, never `PATH`, never `cwd`, and never hardcoded outside the manifest.
-- Omission of `components.legacyNode` is a schema validation error.
-- Empty, absolute, or parent-traversing `root`, `entry`, or `digest` fails `ReleaseManifest::validate_legacy_node_invariant`.
+- A V1 manifest without `components.legacyNode` carries no payload entry and is refused at every manifest read (`ReleaseManifest::payload`).
+- Empty, absolute, or parent-traversing `root`, `entry`, or `digest` fails `ReleaseManifest::validate_payload_invariant`.
 - `entry` is relative to `root`; it must not repeat the `root` prefix.
 
 ## 5. Digest Rule
@@ -134,9 +134,10 @@ Release staging and preflight reject:
 | Manifest struct frozen and documented | `packages/distribution/rust/src/manifest.rs` |
 | Manifest builder with legacy Node payload | `scripts/build-rust-distribution.mjs` |
 | Artifact digest reproducible | `test/rust-host/release-tree.test.mjs` |
-| Stage, preflight, and host verify manifest and release files (`verify_release_files` + `verify_legacy_node`) | `packages/distribution/rust/src/store.rs`, `packages/distribution/rust/src/verify.rs`, `apps/fgos/src/legacy_exec.rs`, `test/rust-host/fgctl-stage.test.mjs` |
+| Stage, preflight, and host verify manifest and release files (`verify_release_files` + `verify_payload`) | `packages/distribution/rust/src/store.rs`, `packages/distribution/rust/src/verify.rs`, `apps/fgos/src/legacy_exec.rs`, `test/rust-host/fgctl-stage.test.mjs` |
 | Payload safety and digest enforcement regression tests (commits 19000200, 3b3a95fc: symlink-component refusal, path traversal, legacyNode digest verification) | `packages/distribution/rust/src/verify.rs`, `apps/fgos/tests/cli_tests.rs`, `test/rust-host/fgctl-stage.test.mjs` |
-| Schema golden tests (full, minimal, forward-compat, invariant) | `packages/distribution/rust/tests/schema_golden.rs`, `packages/distribution/rust/tests/goldens/release-manifest-*.json` |
+| Schema golden tests (full, minimal, forward-compat, invariant, V2 and the exactly-one-payload rule) | `packages/distribution/rust/tests/schema_golden.rs`, `packages/distribution/rust/tests/goldens/release-manifest-*.json` |
+| Content payload digest and verification (hashing and stamp paths) | `packages/distribution/rust/src/verify.rs` (`content_payload_digest`, `verify_payload`), `apps/fgos/tests/cli_tests.rs` |
 
 ## 8. Combined native addon (additive V1)
 
@@ -182,10 +183,74 @@ a release built before it is unchanged. When present it is the release-relative
 path of the release's own `fgctl` binary (`<release>/bin/fgctl`, or
 `<release>/bin/fgctl.exe` on a Windows target). It must be a canonical path (no `\`, no `:`, no empty, `.` or `..` segment) with
 a matching `kind: "file"` entry in `files[]`; that entry's `digest` is the `fgctl`
-digest. `ReleaseManifest::validate_v1_invariants` refuses a manifest that breaks
+digest. `ReleaseManifest::validate_invariants` refuses a manifest that breaks
 this, at every manifest read. Staging and preflight verify the bytes like every
 other `files[]` entry. `fgctl upgrade` installs this binary as the machine's
 `fgctl` (activation-binding contract section 10; packaging spec RUL110 (a release ships its `fgctl` and `fgctl upgrade` installs it)).
+
+## 10. Schema version 2: one content payload, no Node
+
+A release that ships no Node package declares `schemaVersion: 2`. It differs from V1 in
+three places and nowhere else:
+
+| V1 | V2 |
+| --- | --- |
+| `components.legacyNode` (`root`, `entry`, `digest`) | `components.payload` (`root`, `digest`); there is no `entry`, because nothing in the payload is run |
+| `components.nativeAddon` (optional) | absent; a manifest that carries it is refused |
+| `requires.node` (optional) | absent; a manifest that carries it is refused. `requires` itself may be omitted |
+
+```json
+{
+  "schemaVersion": 2,
+  "components": {
+    "payload": { "root": "share/fgos", "digest": "sha256:<64-hex>" }
+  },
+  "requires": { "git": ">=2.30.0" }
+}
+```
+
+**Exactly one payload entry.** Every manifest carries exactly the payload entry its
+version names: `components.legacyNode` in V1, `components.payload` in V2. A manifest with
+none, with both, or with the other version's entry is refused at every manifest read
+(`ReleaseManifest::payload`, called by `validate_invariants`). Code reaches the payload
+only through that accessor, never through the version-specific fields.
+
+**Payload digest.** `components.payload.root` is a release-relative directory (no
+absolute path, no `..`, no symlink component; `.` means the whole release tree).
+`components.payload.digest` is
+
+```txt
+"sha256:" + sha256(canonical-json([{ "path", "digest", "mode" } of every files[] row under root]))
+```
+
+with rows in canonical path order, `path` release-relative, and the same canonical JSON
+as `artifactDigest` (`verify::content_payload_digest`). The file verifier proves each row
+byte by byte, so the payload digest binds the entry to those rows without a second read
+of the tree; `verify_payload` refuses a mismatch (`components.payload.digest mismatch`)
+and a root that is not a directory, on both the hashing path and the stamp path.
+
+**What follows from "no Node".** `fgctl` probes `node --version` only when the manifest
+declares `requires.node`, so it never probes for a V2 release. `require_git_addon` asks
+only a release with a Node payload for the native addon. The host refuses a verb that
+still routes to the Node payload with a message naming the content payload, instead of
+looking for an entry script.
+
+**Compatibility, both directions.**
+
+- A reader that knows V2 still reads every V1 manifest unchanged, so `fgctl repair` and a
+  rollback to an older activated release keep working. The V1 fields stay readable for as
+  long as a V1 release can be the rollback target.
+- An `fgctl` released before V2 requires `components.legacyNode` and cannot read a V2
+  manifest: it stops with `json deserialization error: missing field \`legacyNode\`` and
+  stages nothing. The repair is to install the new release's own `fgctl` with its install
+  script first; the release notes of the first V2 release say so.
+- A reader given a version it does not know refuses it by version before reading the
+  shape: `schemaVersion is unsupported; expected 1 or 2 (a newer release needs a newer
+  fgctl: install that release's fgctl with its install script first)`.
+
+**Status.** The reader, the verifiers and the host accept V2 since 2026-12-15. The release
+builder still writes V1 while the Node payload exists; it switches to V2 in the change
+that stops staging it.
 
 ## Retained Runtime Identity And Activation Source Detail
 
@@ -269,7 +334,7 @@ Minimum fields:
 }
 ```
 
-`components.legacyNode` names a payload **root** plus an **entry** inside it, not a single file (proposed 2026-09-10 by the host-invocation stream, see [Legacy CLI Transition](../../host-invocation-routing/architecture/legacy-cli-transition.md) §2): the legacy payload is the whole Node package as `package.json` `files` defines it, staged with its source-relative layout intact so `bin/fgos.mjs` needs no import changes, and `bin/fgos-runner.mjs` lives in the same root. The Rust host resolves `join(activeReleasePath, root, entry)` and nothing else. A `dev:<rev>` source activation declares `root: "."`, `entry: "bin/fgos.mjs"`, `entries.fgos: "target/release/fgos"` — the same fields serve dogfood and a staged release.
+`components.legacyNode` names a payload **root** plus an **entry** inside it, not a single file (proposed 2026-09-10 by the host-invocation stream, see [Legacy CLI Transition](../../host-invocation-routing/architecture/legacy-cli-transition.md) §2): the legacy payload is the whole Node package as `package.json` `files` defines it, staged with its source-relative layout intact so `bin/fgos.mjs` needs no import changes, and `bin/fgos-runner.mjs` lives in the same root. The Rust host resolves `join(activeReleasePath, root, entry)` and nothing else. A `dev:<rev>` source activation declares `root: "."`, `entry: "bin/fgos.mjs"`, `entries.fgos: "target/release/fgos"` — the same fields serve dogfood and a staged release. (removed in `6943966d04`)
 
 ##### Release Tree Canonicalization
 

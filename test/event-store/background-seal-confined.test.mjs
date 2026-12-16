@@ -12,7 +12,10 @@ import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixtu
 import { BIN_FGOS, bwrapUsable, createProject, readJson, startRun, waitUntil } from '../run-supervisor/support/direct-harness.mjs';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { prepareWorkStore } from '../../src/state/work-event-store.mjs';
+import { moveWork } from '../../src/state/store.mjs';
 import { scan, judge } from '../../src/native/process-identity.mjs';
+
+const STORE_MODULE = new URL('../../src/state/store.mjs', import.meta.url).href;
 
 seedFileLocalBwrapRegistry();
 const skip = !bwrapUsable() && 'bwrap with a pid namespace is not usable on this machine';
@@ -30,17 +33,19 @@ test('a CLI Work command inside a confined attempt is refused read-only, starts 
   const project = createProject();
   // boundary: only a real CLI process inside a real confined attempt exercises the read-only store, so no lower layer can prove it.
   const cli = (args) => spawnSync(process.execPath, [BIN_FGOS, ...args, '--dir', project.repoDir], { cwd: project.repoDir, env: project.env, encoding: 'utf8' });
-  const added = cli(['add', 'cf-1', '--title', 'T', '--kind', 'task', '--risk', 'light', '--verify', 'npm test', '--step', 'executing', '--description', 'confined seal fixture']);
+  // The item is seeded through the store door in a child of its own, under the project's identity.
+  const seed = { id: 'cf-1', title: 'T', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true', workflowStep: 'executing', description: 'confined seal fixture' };
+  const added = spawnSync(process.execPath, ['--input-type=module', '-e', `import { addWork } from ${JSON.stringify(STORE_MODULE)}; addWork(process.argv[1], JSON.parse(process.argv[2]));`, path.join(project.repoDir, '.fgos'), JSON.stringify(seed)], { cwd: project.repoDir, env: project.env, encoding: 'utf8' });
   assert.equal(added.status, 0, added.stderr);
-  // The add's own detached seal and sync children may outlive it on a slow machine; the "no seal child" check below must only see children of the confined attempt.
   waitForSealChildrenOf(project.repoDir);
   const dirOf = path.join(project.repoDir, '.fgos');
+  moveWork(dirOf, { id: 'cf-1', to: 'awaiting-approval', role: 'human' });
   const store = prepareWorkStore(dirOf, dirOf).store;
   const total = () => store.read({ streams: ['project'] }, []).events.length;
   const eventsBefore = total();
   // The sandbox scrubs the environment: the worker is handed the host and identity variables the command needs.
   const env = Object.fromEntries(Object.entries(project.env).filter(([key]) => key.startsWith('FGOS_') && key !== 'FGOS_SESSION_ID'));
-  useAgent(project, { bin: BIN_FGOS, repo: project.repoDir, args: ['move', 'cf-1', '--to', 'blocked'], env });
+  useAgent(project, { bin: BIN_FGOS, repo: project.repoDir, args: ['rebuild'], env });
 
   await startRun(project, project.unitFile('confined-seal')).exited;
   const dir = await waitUntil(() => project.attemptDirs().find((d) => fs.existsSync(path.join(d, 'closed.json'))), { timeoutMs: 150_000, what: 'the attempt to close' });
@@ -56,8 +61,9 @@ test('a CLI Work command inside a confined attempt is refused read-only, starts 
   });
   assert.deepEqual(sealChildren, [], 'no seal child was started');
 
-  const moved = cli(['move', 'cf-1', '--to', 'blocked']);
-  assert.equal(moved.status, 0, moved.stderr);
+  // An approval is sealed on write, so the same command outside the sandbox hands the whole backlog to a seal child.
+  const approved = cli(['approve', 'cf-1']);
+  assert.equal(approved.status, 0, approved.stderr);
   const receipt = () => {
     const file = path.join(project.repoDir, '.git', 'fgos', 'events', 'project', 'sealed.json');
     return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)).lastSeq : 0;

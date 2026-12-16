@@ -41,17 +41,11 @@ allowed:
   - path: scripts/ci-external-consumer.ps1
     count: 4
     reason: the external-consumer proof asserts the record is absent after a refused install, outside any Node module
+  - path: scripts/herdr-cockpit-notify.mjs
+    count: 2
+    reason: the cockpit pane runs the project's installed shim the way a consumer's shell does, so it works with no Node payload; it never reads the activation record
   - path: scripts/fgos-shell-integration.sh
     count: 1
     reason: "a shell script the user sources: it reads the project's activation record to find the activated release"
-  - path: scripts/lib/mailbox-behaviour-run.mjs
-    count: 2
-    reason: the behaviour harness spawns the shim of the workspace it builds
-  - path: scripts/lib/mailbox-live-confined.mjs
-    count: 2
-    reason: the live harness writes the activation record of the confined workspace it builds
-  - path: scripts/record-mailbox-hook-fixtures.mjs
-    count: 8
-    reason: the fixture recorder spawns the shim of the workspace it builds
 retiredBy: "261124-1026-harden-next-round#T7: the Node reader (src/native/host-bin-path.mjs) retires with the Node payload; no herdr or other Rust debt is left"
 reason: distribution writes the record and the shim, the host reads them; in Node only host-bin-path knows where they are; core/skills/_shared/fgos-cli-fallback.md names the shim path in prose as a known markdown copy

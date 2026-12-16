@@ -38,6 +38,60 @@ pub struct Risk {
     pub iron_law: bool,
 }
 
+/// The value of `ironLaw.level` that lets a change the Iron Law covers through with a warning. Any other value, or
+/// none, asks: the permissive level is the one that lets such a change land unproven, so it is never a fallback.
+pub const IRON_LAW_WARN: &str = "warn";
+
+/// What the Iron Law says of a change: a failing test must precede a change to a path of a class with
+/// `ironLaw: true`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IronLaw {
+    /// No changed path is in such a class.
+    Clear,
+    /// The caller gave its word that the failing test came first.
+    Acknowledged,
+    /// The level is `warn`: the change goes on, and the caller is told.
+    Warned,
+    /// The change waits for the caller's word.
+    Refused,
+}
+
+/// The Iron Law's verdict on a change of `risk` at the project's `ironLaw.level`, given whether the caller
+/// acknowledged it. The caller's word is read first, then the level.
+pub fn iron_law(risk: &Risk, level: Option<&str>, acknowledged: bool) -> IronLaw {
+    if !risk.iron_law {
+        IronLaw::Clear
+    } else if acknowledged {
+        IronLaw::Acknowledged
+    } else if level == Some(IRON_LAW_WARN) {
+        IronLaw::Warned
+    } else {
+        IronLaw::Refused
+    }
+}
+
+impl Risk {
+    /// What tripped the Iron Law, as every refusal and warning words it: the `ironLaw: true` classes that matched
+    /// and the paths they matched.
+    pub fn iron_law_matches(&self) -> String {
+        let mut classes: Vec<&str> = Vec::new();
+        let mut paths: Vec<&str> = Vec::new();
+        for matched in self.matched.iter().filter(|m| m.iron_law) {
+            if !classes.contains(&matched.class.as_str()) {
+                classes.push(&matched.class);
+            }
+            if !paths.contains(&matched.path.as_str()) {
+                paths.push(&matched.path);
+            }
+        }
+        format!(
+            "Matched classes: [{}]; matched paths: [{}].",
+            classes.join(", "),
+            paths.join(", ")
+        )
+    }
+}
+
 /// The risk of `paths` under `classes`. High wins over medium over low; an empty table is all `low`.
 pub fn risk_of(paths: &[String], classes: &[PathClass]) -> Risk {
     let mut risk = Risk {

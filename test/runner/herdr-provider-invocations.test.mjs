@@ -48,7 +48,7 @@ test('no herdr invocation relies on a bypass flag in place of the sandbox', () =
       if (inv.adapter !== 'herdr-spawn') continue;
       assert.equal(inv.confinement?.backend, 'bwrap', `${name}/${inv.id} is confined`);
       // The one declared bypass invocation (a head's) carries its flag inside the sandbox; its pairing with the
-      // full posture is owned by test/session-host/head-permission-mode.test.mjs.
+      // full posture is owned by packages/config/rust/tests/golden_standard.rs.
       if (inv.permissionMode === 'bypass') continue;
       for (const arg of inv.args ?? []) {
         assert.ok(!/dangerously|bypass/i.test(arg), `${name}/${inv.id} passes ${arg}`);

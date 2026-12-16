@@ -13,7 +13,7 @@ use crate::store::{
     resolve_machine_release_store_root, stage_release, ReleaseStatusEntry, StageOutcome,
 };
 use crate::verify::{
-    recompute_artifact_digest, verify_legacy_node, verify_release_files, write_release_stamp,
+    recompute_artifact_digest, verify_payload, verify_release_files, write_release_stamp,
     VerificationError,
 };
 use crate::workspace::{
@@ -467,8 +467,8 @@ pub fn preflight_candidate(
         .map_err(|e| InitError::Preflight(format!("canonicalize manifest failed: {}", e)))?;
     let files = verify_release_files(candidate_dir, manifest)
         .map_err(|e| InitError::Preflight(format!("verify release files failed: {}", e)))?;
-    let verified = verify_legacy_node(candidate_dir, manifest, files)
-        .map_err(|e| InitError::Preflight(format!("verify legacy node failed: {}", e)))?;
+    let verified = verify_payload(candidate_dir, manifest, files)
+        .map_err(|e| InitError::Preflight(format!("verify payload failed: {}", e)))?;
 
     // 3. Confirm requires.node
     if let Some(req) = &manifest.requires.node {
@@ -896,7 +896,7 @@ pub fn run_tail(
     outcome: TailOutcome,
 ) -> Result<(), InitError> {
     let tx_path = store_root
-        .join("installs")
+        .join(crate::store::StoreEntryKind::Install.dir())
         .join(format!("{}.json", activation_id));
 
     let init = run_tail_step(workspace_root, shim_path, &tx_path, &["init"])?;
@@ -1712,7 +1712,9 @@ pub fn publish_and_tail(args: PublishArgs<'_>) -> Result<(), InitError> {
     }
 
     // Write <store>/installs/<activationId>.json
-    let installs_dir = args.store_root.join("installs");
+    let installs_dir = args
+        .store_root
+        .join(crate::store::StoreEntryKind::Install.dir());
     std::fs::create_dir_all(&installs_dir)?;
     let tx_record = InstallTransactionRecord {
         schema_version: 1,
@@ -2148,7 +2150,7 @@ pub fn repair_workspace(start_dir: &Path) -> Result<(), InitError> {
             .map_err(|e| format!("canonicalize manifest failed: {}", e))?;
         let files = verify_release_files(&candidate_dir, &manifest)
             .map_err(|e| format!("verify release files failed: {}", e))?;
-        verify_legacy_node(&candidate_dir, &manifest, files)
+        verify_payload(&candidate_dir, &manifest, files)
             .map_err(|e| format!("verify candidate legacy node failed: {}", e))?;
         if manifest.artifact_digest != target_digest {
             return Err(format!(
@@ -2166,7 +2168,9 @@ pub fn repair_workspace(start_dir: &Path) -> Result<(), InitError> {
         Err(err_msg) if is_self_verify => {
             let timestamp = now_millis();
             let quarantine_dir = quarantine_dir_path(&store_root, &target_digest, timestamp);
-            std::fs::create_dir_all(store_root.join("quarantine"))?;
+            std::fs::create_dir_all(
+                store_root.join(crate::store::StoreEntryKind::Quarantine.dir()),
+            )?;
             if candidate_dir.exists() {
                 let _ = std::fs::rename(&candidate_dir, &quarantine_dir);
             }
@@ -2305,7 +2309,7 @@ pub fn verify_workspace(start_dir: &Path) -> Result<(), InitError> {
             .map_err(|e| format!("canonicalize manifest failed: {}", e))?;
         let files = verify_release_files(&release_dir, &manifest)
             .map_err(|e| format!("file digest mismatch: {}", e))?;
-        verify_legacy_node(&release_dir, &manifest, files)
+        verify_payload(&release_dir, &manifest, files)
             .map_err(|e| format!("legacy node verification failed: {}", e))?;
         Ok(())
     })();
@@ -2327,7 +2331,9 @@ pub fn verify_workspace(start_dir: &Path) -> Result<(), InitError> {
             // Mismatch: move release directory to quarantine/<digest>-<timestamp>/
             let timestamp = now_millis();
             let quarantine_dir = quarantine_dir_path(&store_root, &active_digest, timestamp);
-            std::fs::create_dir_all(store_root.join("quarantine"))?;
+            std::fs::create_dir_all(
+                store_root.join(crate::store::StoreEntryKind::Quarantine.dir()),
+            )?;
             if release_dir.exists() {
                 let _ = std::fs::rename(&release_dir, &quarantine_dir);
             }
@@ -2782,7 +2788,7 @@ mod tests {
 
         let files = crate::verify::verify_release_files_by_stamp(&candidate, &manifest, &digest)
             .expect("the stamp activation wrote proves the release it verified");
-        assert!(crate::verify::verify_legacy_node_by_stamp(&candidate, &manifest, files).is_ok());
+        assert!(crate::verify::verify_payload_by_stamp(&candidate, &manifest, files).is_ok());
 
         let _ = std::fs::remove_dir_all(&root);
     }

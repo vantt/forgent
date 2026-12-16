@@ -4,7 +4,8 @@ domain: coding | stage: exploring | role: implementer | requires-skill: fgos-cod
 
 ## Input
 - An item at stage `exploring` (unclear discovery verdict) with `refs`.
-- Any prior `judgeDiscovery` question already recorded (never re-asked).
+- Any prior discovery question already recorded in the item's artifact
+  (never re-asked).
 
 ## Output
 - `docs/history/<feature>/CONTEXT.md`: feature boundary, a D-ID decisions
@@ -12,9 +13,8 @@ domain: coding | stage: exploring | role: implementer | requires-skill: fgos-cod
 - The doc MUST end with a literal `## Outstanding questions` heading —
   the human gate door's open-items check (`fgos gate check`) reads this
   exact heading to decide whether the `contextApprove` gate below can auto-approve.
-- Each locked decision also lands as a real `fgos decision --id <item>`
-  call the moment it stabilizes — CONTEXT.md stays the source of truth,
-  the decision call only makes its existence visible to machine readers.
+- Each locked decision is written into CONTEXT.md's `## Locked decisions`
+  table the moment it stabilizes; CONTEXT.md is the only record.
 
 ## Gates
 - `contextApprove` — decided by the human gate door (`fgos gate check`)
@@ -22,8 +22,8 @@ domain: coding | stage: exploring | role: implementer | requires-skill: fgos-cod
   gate-bypass level covers, and `## Outstanding questions` reading `None`
   record a policy grant; otherwise the door asks the person once
   (`fgos gate ask`), batched, showing the locked decisions and the
-  specific open question. `fgos discover` refuses the advance without the
-  grant.
+  specific open question. Without the grant (`fgos gate require`
+  answers `consent-missing`) the skill does not hand the item on.
 
 ## Verify-template
 - N/A — this stage produces a decision doc, not a code artifact.

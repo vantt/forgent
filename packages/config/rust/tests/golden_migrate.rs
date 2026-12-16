@@ -193,10 +193,13 @@ fn this_repositorys_project_file_migrates_with_the_same_effective_value() {
     let opts = common::migrate_options(&dir, false, false);
     let writer = common::writer(&json!({"session": "vantt"}));
     let report = project(&ctx, &roots, &writer, &opts, |_| Ok(())).unwrap();
-    // The one-key sections `gateway` and `lock` go, the tier ladder `$comment` converts, 42 values stay (the programs and tool executors are the global file's; the rest is this repository's own, including the six executors' cook skill declaration, the six model cells served through the thehive pool, which the standard no longer carries, and the six gemini cells naming a model agy no longer serves).
-    assert_eq!(report.kept.len(), 42);
-    assert_eq!(report.dropped_redundant.len(), 161);
-    assert_eq!(report.dropped_retired, ["lock.predecessorKillWaitMs"]);
+    // The one-key sections `gateway`, `lock` and `herdrOrchestrator` go, the tier ladder `$comment` converts, 41 values stay (the programs and tool executors are the global file's; the rest is this repository's own, including the six executors' cook skill declaration, the six model cells served through the thehive pool, which the standard no longer carries, and the six gemini cells naming a model agy no longer serves).
+    assert_eq!(report.kept.len(), 41);
+    assert_eq!(report.dropped_redundant.len(), 158);
+    assert_eq!(
+        report.dropped_retired,
+        ["herdrOrchestrator", "lock.predecessorKillWaitMs"]
+    );
     // The two gateway keys, and the copies of the standard's own global-only values (executor
     // order, invocation lists) the old file carried: none holds anything the standard lacks.
     let (rest, gateway): (Vec<_>, Vec<_>) = report
@@ -227,7 +230,7 @@ fn this_repositorys_project_file_migrates_with_the_same_effective_value() {
     let mut old = project_file;
     old.as_object_mut()
         .unwrap()
-        .retain(|k, _| k != "gateway" && k != "lock");
+        .retain(|k, _| k != "gateway" && k != "lock" && k != "herdrOrchestrator");
     old["runner"].as_object_mut().unwrap().remove("$comment");
     // The migration drops the standard's own copies a project may no longer hold; read through the
     // standard they mean the same value.

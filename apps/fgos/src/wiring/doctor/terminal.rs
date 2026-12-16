@@ -229,14 +229,7 @@ fn config_problems(entries: &[Entry]) -> Vec<String> {
 fn read_entries(root: &Path) -> Result<Vec<Entry>, String> {
     use fgos_config::snapshot::snapshot;
     super::config::door::with_roots(root, |ctx, roots| {
-        snapshot(ctx, roots).map_err(|error| match error {
-            fgos_config::snapshot::SnapshotError::Refused(all) => all
-                .iter()
-                .map(super::config_refusal_text)
-                .collect::<Vec<_>>()
-                .join("; "),
-            fgos_config::snapshot::SnapshotError::Io(io) => format!("config-io ({:?})", io.kind()),
-        })
+        snapshot(ctx, roots).map_err(super::config_snapshot_text)
     })?
     .map(|snapshot| {
         let layers: Vec<(String, &'static str)> = snapshot

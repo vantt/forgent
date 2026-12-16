@@ -288,7 +288,6 @@ Source carriage: verbatim restoration of `docs/architect/host-invocation-routing
 ```txt
 test/rust-host/
 packages/component-protocol/contracts/
-scripts/export-command-selectors.mjs
 scripts/explain-command-route.mjs
 ```
 ````
@@ -317,7 +316,6 @@ The harness fails on every injected difference and passes Node-against-Node.
 ````md
 ```sh
 node --test test/rust-host/envelope-contract.test.mjs
-node scripts/export-command-selectors.mjs --check
 ```
 ````
 

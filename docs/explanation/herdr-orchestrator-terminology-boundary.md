@@ -1,5 +1,5 @@
 ---
-authoritative_for: the boundary between Herdr's own Rust "orchestrator" vocabulary (PaneOrchestrator, OrchestratorSettings, HerdrOrchestratorToggles — pane lifecycle/toggle mechanics in herdr-dashboard/src/) and fgOS dispatch's own "orchestrator" glossary sense (the T0 composition layer that manages N units of work and stays attached, per docs/platform/agent-coordination/proposals/dispatch-control-plane-redesign.md §5.1) — two unrelated meanings sharing one English word, never to be conflated or renamed toward each other
+authoritative_for: the boundary between Herdr's former Rust "orchestrator" vocabulary (PaneOrchestrator, OrchestratorSettings, HerdrOrchestratorToggles — pane lifecycle/toggle mechanics, all deleted with the herdr Work panels and launchers) and fgOS dispatch's own "orchestrator" glossary sense (the T0 composition layer that manages N units of work and stays attached, per docs/platform/agent-coordination/proposals/dispatch-control-plane-redesign.md §5.1) — two unrelated meanings that shared one English word; only the fgOS sense remains
 ---
 
 # Herdr's `PaneOrchestrator` and fgOS's "orchestrator" are two different words that happen to be spelled the same
@@ -11,13 +11,17 @@ for unrelated reasons.
 
 ## The two senses
 
-- **Herdr's `PaneOrchestrator`** (`herdr-dashboard/src/ports.rs`) is a Rust
-  trait governing pane open/reuse/focus — pure terminal-pane lifecycle.
-  Its siblings `OrchestratorSettings`/`HerdrOrchestratorToggles`
-  (`settings.rs`, `main.rs`) govern the `herdrOrchestrator` auto-launch
+- **Herdr's `PaneOrchestrator`** (formerly `herdr-dashboard/src/ports.rs`)
+  was a Rust trait governing pane open/reuse/focus — pure terminal-pane
+  lifecycle. Its siblings `OrchestratorSettings`/`HerdrOrchestratorToggles`
+  (`settings.rs`, `main.rs`) governed the `herdrOrchestrator` auto-launch
   config section (auto-discover/auto-merge/auto-retro/auto-cleanup pane
-  launching). These are Rust port terms about **process visibility and
-  control** — Herdr never holds task truth.
+  launching). These were Rust port terms about **process visibility and
+  control** — Herdr never held task truth. All of them are gone: the
+  dashboard's Work panels, pane scanning and launchers were deleted in
+  commit `f050d2bef2`, and the `herdrOrchestrator` config section and its
+  reader in `42fc134633`. The herdr dashboard now shows only owner
+  questions, so no Herdr type uses the word any more.
 - **fgOS's "orchestrator"** (per `docs/platform/agent-coordination/proposals/dispatch-control-plane-redesign.md#51-dispatch-roles`
   §5.1, and the current-vocabulary table added by `tsk-4he` — see
   [`d0026-native-first-dispatch-narrative-reconciliation`](d0026-native-first-dispatch-narrative-reconciliation.md))
@@ -53,6 +57,8 @@ by reading the file's current content, not assumed from the item's own
 merge record.
 
 ## Explicitly out of scope
+
+(As written when the note shipped; the Herdr types it protected have since been deleted, see above.)
 
 No renaming, no code change to `herdr-dashboard/src/` — this item is a pure
 documentation boundary note. It does not relitigate ADR 0029's own

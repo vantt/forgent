@@ -21,5 +21,11 @@ allowed:
   - path: apps/fgos/src/wiring/dispatch_subs/probes.rs
     count: 1
     reason: fgos dispatch probe-session runs its probe as one Unit through the same host
+  - path: apps/fgos/src/wiring/workflow_advance.rs
+    count: 2
+    reason: "the Playbook proposer's host: one Unit of a case run through the same host composition, under the case's advance hold"
+  - path: packages/workflow/rust/src/proposer.rs
+    count: 3
+    reason: the proposer's host port (`ProposerHost::run_unit`); the proposer runs no loop of its own
 debt: []
 reason: one Rust door runs a Unit end to end (fgos-execution-engine unit_run); the host composes it once and every caller (fgos run, the run-unit route, the session probe) asks that composition. A second run loop, or a Node runUnit, must be declared

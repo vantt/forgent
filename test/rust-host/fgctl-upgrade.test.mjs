@@ -14,7 +14,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 
 import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
 import { computeArtifactDigest } from '../../scripts/lib/release-artifact.mjs';
-import { releaseBinaryPath } from '../../src/setup/release-binary-path.mjs';
+import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
 import {
   FGCTL_BIN,
   activated,

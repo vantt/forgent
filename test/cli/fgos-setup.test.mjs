@@ -8,21 +8,19 @@ import {
   ADD_BAD_FLAG_CASES,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
   addOk,
+  moveOk,
   addOutcome,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
   commitPending,
   commitPendingBeforeApprove,
-  cutMemberBranch,
   docsIndexManifestPath,
   editWork,
   envelopeData,
@@ -38,12 +36,8 @@ import {
   initHeadlessGitCwd,
   linkFgosBinInto,
   logPath,
-  makeAlreadyCaughtUpItem,
   makeBlockedBranchItem,
-  makeBlockedLeafItem,
-  makeBlockedRunnerItem,
   makeDriftedRoot,
-  makeFlatMember,
   makeLegacyProposedItem,
   makeMilestone,
   makeRunnerProposedItem,
@@ -55,7 +49,6 @@ import {
   os,
   path,
   rawTmpCwd,
-  registerFlatMember,
   removeAdHocWorktree,
   run,
   spawnSync,
@@ -73,27 +66,10 @@ import {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
 
-
-// tsk-3u2 (post-tsk-3c7 independent review): `schedule` was missing from
-// read-store verbs, so from a linked worktree with no `.fgos/`
-// it silently returned an empty-looking {waves:[],cycles:[]} instead of
-// this warning -- indistinguishable from "graph is genuinely clean" for
-// the exact context an agent normally runs it from.
-test('schedule from a .fgos/-less linked worktree with no --dir warns on stderr, same as conflicts (tsk-3u2 regression guard)', () => {
-  const { wt } = tmpLinkedWorktree();
-  const scheduleResult = run(wt, ['schedule']);
-  assert.equal(scheduleResult.status, 0, 'schedule has a store that is not required: -- it warns, never refuses');
-  assert.match(scheduleResult.stderr, /\.fgos\/ not found/);
-  assert.deepEqual(envelopeData(scheduleResult.stdout), { waves: [], cycles: [] });
-
-  const conflictsResult = run(wt, ['conflicts']);
-  assert.match(conflictsResult.stderr, /\.fgos\/ not found/, 'schedule must warn under the exact same condition its sibling conflicts already does');
-});
 
 test('init creates .fgos/ with a rebuilt (empty) view and no tracked event file, exit 0', () => {
   const cwd = tmpCwd();
@@ -166,7 +142,7 @@ test('rebuild reconstructs state.json from the log alone after the view file is 
   const cwd = tmpCwd();
   addOk(cwd, 'a');
   addOk(cwd, 'b');
-  run(cwd, ['move', 'a', '--to', 'doing']);
+  moveOk(cwd, 'a', 'blocked');
   const before = foldedView(cwd);
 
   fs.rmSync(viewPath(cwd));
@@ -178,7 +154,7 @@ test('rebuild reconstructs state.json from the log alone after the view file is 
   assert.ok(rawPersistedView(cwd).cursor, 'the rebuilt view carries the cursor it was folded to');
   // The answer is a per-consumer summary, never the views themselves.
   const { rebuilt } = envelopeData(result.stdout);
-  assert.deepEqual(rebuilt.map((entry) => entry.consumer), ['work', 'porting', 'identity']);
+  assert.deepEqual(rebuilt.map((entry) => entry.consumer), ['work']);
   assert.equal(rebuilt[0].counts.work, 2);
   assert.equal(rebuilt[0].counts.decisions, 0);
   assert.equal(rebuilt[0].revision, before.revision);
@@ -189,7 +165,7 @@ test('rebuild reconstructs state.json from the log alone when the view file stil
   const cwd = tmpCwd();
   addOk(cwd, 'a');
   addOk(cwd, 'b');
-  run(cwd, ['move', 'a', '--to', 'doing']);
+  moveOk(cwd, 'a', 'blocked');
   const freshFromLog = foldedView(cwd);
 
   // Corrupt the view IN PLACE (file still exists) rather than deleting it:

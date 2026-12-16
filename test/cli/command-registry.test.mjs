@@ -94,22 +94,22 @@ test('no registry description names a step the default domain has retired', () =
   assert.deepEqual(offenders, [], `registry prose names retired step(s):\n${offenders.join('\n')}`);
 });
 
-// The precondition `discover` actually enforces is computed by
-// discoverableSteps (src/state/domain-registry.mjs) and checked in bin/fgos.mjs's
-// own `case 'discover':` -- for the default domain that is discovery/exploring.
-// The description must name those, since it is what a caller reads before
-// choosing between `discover` and `plan`.
-test('discover\'s description names the stages its precondition actually accepts', () => {
-  const entry = COMMAND_REGISTRY.find((e) => e.name === 'discover');
-  assert.ok(entry, 'COMMAND_REGISTRY is missing a "discover" entry');
-  for (const stage of discoverableSteps(DOMAINS[DEFAULT_DOMAIN])) {
-    // Excludes a hyphenated compound (`context-discovery`, the skill name
-    // `fgos-coding-exploring`) so an incidental substring cannot satisfy the
-    // guard -- the stage has to be named as a stage.
-    assert.match(
-      entry.description,
-      new RegExp(`(?<![\\w-])${stage}(?![\\w-])`),
-      `discover's description does not name accepted stage "${stage}":\n${entry.description}`,
+// The registry is loaded from the two host-runtime files; no other test reads the join itself.
+test('each registry entry is its manifest command with its route\'s store declarations under the registry names', () => {
+  const contract = (name) => JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../packages/host-runtime/contracts', name), 'utf8'));
+  const manifest = contract('command-manifest.json');
+  const routes = contract('command-routes.json');
+  assert.deepEqual(COMMAND_REGISTRY.map((e) => e.name), manifest.commands.map((c) => c.name));
+  for (const [i, entry] of COMMAND_REGISTRY.entries()) {
+    const route = routes[entry.name];
+    const { store, native, mutatesStore, landsWork, eventStoreChild, retiredFlags, ...command } = entry;
+    assert.deepEqual(command, manifest.commands[i], entry.name);
+    assert.equal(store, route.store, entry.name);
+    assert.deepEqual(native, route.route_kind === 'native' ? true : route.native_subcommands, entry.name);
+    assert.deepEqual(
+      [mutatesStore, landsWork, eventStoreChild, retiredFlags],
+      [route.mutates_store, route.lands_work, route.event_store_child, route.retired_flags],
+      entry.name,
     );
   }
 });

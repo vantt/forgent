@@ -1,0 +1,848 @@
+//! The relay verbs of a head's request socket (`head-request.v1.json`): `land`, `supervisor widen`, `run`,
+//! `request result`, `worktree create`, `metrics record` and `supervisor done`. The supervisor already decided the
+//! persona may ask for the verb; here each verb re-checks its arguments, because they come from the sandbox, and
+//! turns them into the host argv it runs (a long verb as a ticket). Every refusal code is one vector of
+//! `head-request-refusals.v1.json`. What the rules need of the world (the caller's plan, its discussion, the
+//! secretary's run ceilings, a host verb, a ticket) is a port the host fills (`apps/fgos`, `internal head-relay`).
+
+use std::path::Path;
+
+use serde_json::{json, Map, Value};
+
+/// A refused request: a stable code and a plain message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: String,
+    pub message: String,
+}
+
+impl Refusal {
+    pub fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+        }
+    }
+}
+
+/// The relay verbs this module answers; every other request verb is not its.
+pub const RELAY_VERBS: [&str; 7] = [
+    "land",
+    "supervisor widen",
+    "run",
+    "request result",
+    "worktree create",
+    "metrics record",
+    "supervisor done",
+];
+
+/// Who asks: the envelope's session, never the request.
+pub struct Caller<'a> {
+    pub persona: &'a str,
+    pub role: &'a str,
+    /// `session.writes`: the project-relative paths the role may write.
+    pub writes: &'a [String],
+    pub project_root: &'a Path,
+    /// The request id, which is a ticket's id.
+    pub id: &'a str,
+}
+
+/// The plan a lead belongs to and its effective footprint (pending widens included), as the host answers it.
+pub struct CallerPlan {
+    pub dir: String,
+    pub footprint: Vec<String>,
+}
+
+/// The ceilings of a secretary or supervisor run (`secretary.run.*`).
+pub struct Ceilings {
+    pub max_minutes: u64,
+    pub tier: String,
+}
+
+/// The plan-file change a head's land would make, judged by `RelayPorts::plan_file_change` before any ticket starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanFileLand<'a> {
+    /// A paths land of `paths`: the host and marker rules on every plan file among them, and the footprint rule
+    /// too when `footprint` is set (a lead's land).
+    Paths {
+        paths: &'a [String],
+        footprint: bool,
+    },
+    /// A branch land of `branch`: the marker rule on the plan files the branch changed since its merge base.
+    Branch { branch: &'a str },
+}
+
+/// What the rules ask of the world.
+pub trait RelayPorts {
+    /// The caller's plan: `plan-not-found` or `plan-ambiguous` when its name resolves to none or several.
+    fn plan_of_caller(&self) -> Result<CallerPlan, Refusal>;
+    /// The discussion directory of the calling shaper, read at the tip of `branch`; `land-branch-not-own` when that
+    /// branch holds another head's discussion.
+    fn discussion_of_caller(&self, branch: &str) -> Result<String, Refusal>;
+    fn secretary_ceilings(&self) -> Result<Ceilings, Refusal>;
+    /// Whether `dir` is a linked worktree of the caller's project (absolute, not the project checkout).
+    fn linked_worktree(&self, dir: &str) -> bool;
+    /// Runs one host verb and answers its JSON data, or its refusal by its own code.
+    fn host_call(&self, argv: &[String], input: Option<&str>) -> Result<Value, Refusal>;
+    /// Writes the ticket of the request (`verb`, `argv`), starts its detached runner and answers `{ticket, state}`.
+    fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal>;
+    /// `request result`: the caller's tickets, or ticket `id` (waiting up to `wait_s` seconds while it runs).
+    fn read_tickets(&self, id: Option<&str>, wait_s: f64) -> Result<Value, Refusal>;
+    /// Starts the detached stop of the caller's own session after this request ends; whether it started.
+    fn stop_self(&self) -> bool;
+    /// Whether the land may change the plan files it would change: refused by the guard's own code
+    /// (`footprint-change-refused`, `host-change-refused`, `plan-contract-marker-removed`). No default body: a port
+    /// that answers nothing would let a head bypass the plan-file guards.
+    fn plan_file_change(&self, land: &PlanFileLand<'_>) -> Result<(), Refusal>;
+}
+
+const COORDINATORS: [&str; 2] = ["secretary", "supervisor"];
+const TIERS: [&str; 6] = [
+    "nano", "mini", "standard", "advanced", "flagship", "frontier",
+];
+const RUN_PASSTHROUGH_KEYS: [&str; 5] = ["sync", "plan", "phase", "timeout", "effort"];
+const COORDINATION_KIND_PREFIX: &str = "fgos.coordination.";
+const RECORDS_MAX: usize = 10;
+
+pub(crate) fn bad_args(message: impl Into<String>) -> Refusal {
+    Refusal::new("bad-args", message)
+}
+
+fn quoted(text: &str) -> String {
+    Value::from(text).to_string()
+}
+
+pub(crate) fn exact_keys(args: &Map<String, Value>, allowed: &[&str]) -> Result<(), Refusal> {
+    match args.keys().find(|k| !allowed.contains(&k.as_str())) {
+        Some(key) => Err(bad_args(format!("unknown argument {}", quoted(key)))),
+        None => Ok(()),
+    }
+}
+
+/// A value that becomes one argv token must not read as an option.
+fn no_dash(key: &str, value: Option<&Value>) -> Result<(), Refusal> {
+    match value.and_then(Value::as_str) {
+        Some(text) if text.starts_with('-') => {
+            Err(bad_args(format!("{key} must not start with \"-\"")))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn string_array(value: &Value) -> Option<Vec<String>> {
+    value
+        .as_array()?
+        .iter()
+        .map(|v| v.as_str().filter(|s| !s.is_empty()).map(str::to_string))
+        .collect()
+}
+
+fn non_empty_str(value: Option<&Value>) -> Option<&str> {
+    value.and_then(Value::as_str).filter(|s| !s.is_empty())
+}
+
+/// A ref name: a letter or digit, then at most 199 of letters, digits, `.`, `_`, `/` and `-`.
+fn is_ref(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && text.len() <= 200
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-'))
+}
+
+fn plain_with(path: &str, empty_or_dot: bool) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\\')
+        && !path.contains(',')
+        && !path
+            .split('/')
+            .any(|seg| seg == ".." || (empty_or_dot && (seg.is_empty() || seg == ".")))
+}
+
+/// A project-relative write entry: not empty or absolute, no `\`, `,` or `..` segment.
+fn plain_entry(path: &str) -> bool {
+    plain_with(path, false)
+}
+
+/// [`plain_entry`] with no empty or `.` segment either.
+fn plain_relative(path: &str) -> bool {
+    plain_with(path, true)
+}
+
+fn in_grant(path: &str, writes: &[String]) -> bool {
+    plain_relative(path)
+        && writes.iter().any(|w| {
+            let w = w.trim_end_matches('/');
+            path == w || path.starts_with(&format!("{w}/"))
+        })
+}
+
+fn literal_matches(path: &str, scope: &str) -> bool {
+    fgos_write_scope::matches(path.as_bytes(), &[scope.to_string()]).unwrap_or(false)
+}
+
+/// Whether footprint entry `f` contains every path the requested write entry `e` can name. A literal `e` is asked of
+/// the write-scope matcher; a glob `e` is contained when `f` is the same entry, a plain path above its first glob, or a
+/// plain prefix followed by one trailing `**`.
+fn entry_within(e: &str, f: &str) -> Result<bool, fgos_write_scope::ScopeError> {
+    let e = fgos_write_scope::canonicalize(e)?;
+    let f = fgos_write_scope::canonicalize(f)?;
+    let es: Vec<&str> = e.split('/').collect();
+    if !es.iter().any(|s| s.contains('*')) {
+        return Ok(literal_matches(&e, &f));
+    }
+    if e == f {
+        return Ok(true);
+    }
+    let fs: Vec<&str> = f.split('/').collect();
+    let first_glob = fs.iter().position(|s| s.contains('*'));
+    let prefix = &fs[..first_glob.unwrap_or(fs.len())];
+    let open_ended = match first_glob {
+        None => true,
+        Some(at) => at == fs.len() - 1 && fs[at] == "**",
+    };
+    Ok(open_ended && prefix.len() <= es.len() && prefix.iter().zip(&es).all(|(a, b)| a == b))
+}
+
+/// The write scope to forward for a requested entry, or `None` when the footprint does not cover it. A literal the
+/// footprint covers only as a path (not as a subtree) is replaced by the covering footprint entry, so the run's scope
+/// never reaches past the footprint; a `.fgos` literal counts only when the footprint lists it literally.
+pub fn scope_for(path: &str, footprint: &[String]) -> Option<String> {
+    if !plain_entry(path) {
+        return None;
+    }
+    if path.contains('*') {
+        return footprint
+            .iter()
+            .any(|f| entry_within(path, f).unwrap_or(false))
+            .then(|| path.to_string());
+    }
+    let literal = fgos_write_scope::canonicalize(path).ok()?;
+    if literal == ".fgos" || literal.starts_with(".fgos/") {
+        return footprint
+            .iter()
+            .any(|f| {
+                fgos_write_scope::matches_including_store(
+                    literal.as_bytes(),
+                    std::slice::from_ref(f),
+                )
+                .unwrap_or(false)
+            })
+            .then(|| path.to_string());
+    }
+    if footprint
+        .iter()
+        .any(|f| literal_matches(&literal, f) && literal_matches(&format!("{literal}/x"), f))
+    {
+        return Some(path.to_string());
+    }
+    footprint
+        .iter()
+        .find(|f| literal_matches(&literal, f))
+        .cloned()
+}
+
+/// Answers one relay verb for `caller`: its data, or its refusal.
+pub fn relay(
+    verb: &str,
+    args: &Value,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    let Some(args) = args.as_object() else {
+        return Err(bad_args("args must be an object"));
+    };
+    match verb {
+        "land" => land(args, caller, ports),
+        "supervisor widen" => widen(args, caller, ports),
+        "run" => run(args, caller, ports),
+        "request result" => request_result(args, ports),
+        "worktree create" => worktree_create(args, caller, ports),
+        "metrics record" => metrics_record(args, ports),
+        "supervisor done" => supervisor_done(args, ports),
+        other => Err(Refusal::new(
+            "unknown-verb",
+            format!("unknown verb {}", quoted(other)),
+        )),
+    }
+}
+
+fn footprint_of(ports: &dyn RelayPorts, what: &str) -> Result<Vec<String>, Refusal> {
+    let plan = ports.plan_of_caller()?;
+    if plan.footprint.is_empty() {
+        return Err(Refusal::new(
+            "write-outside-footprint",
+            format!(
+                "plan {} has no footprint, so {what} has nothing to be held to",
+                plan.dir
+            ),
+        ));
+    }
+    Ok(plan.footprint)
+}
+
+fn land(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    exact_keys(args, &["branch", "paths", "message"])?;
+    let (branch, paths, message) = (args.get("branch"), args.get("paths"), args.get("message"));
+    if branch.is_none() == paths.is_none() {
+        return Err(bad_args("exactly one of branch and paths"));
+    }
+    if message.is_some() && non_empty_str(message).is_none() {
+        return Err(bad_args("message must be a non-empty string"));
+    }
+    no_dash("branch", branch)?;
+    no_dash("message", message)?;
+    for p in paths.and_then(Value::as_array).into_iter().flatten() {
+        no_dash("paths", Some(p))?;
+    }
+    let mut argv: Vec<String> = vec!["land".into(), "--json".into()];
+    let (lead, shaper) = (caller.persona == "lead", caller.persona == "shaper");
+    if let Some(branch) = branch {
+        let branch = branch
+            .as_str()
+            .filter(|b| is_ref(b))
+            .ok_or_else(|| bad_args("branch must be a branch name"))?;
+        if !lead && !shaper {
+            return Err(Refusal::new(
+                "land-branch-lead-only",
+                "only a lead lands a branch",
+            ));
+        }
+        let footprint = if shaper {
+            let dir = ports.discussion_of_caller(branch)?;
+            let own = format!("discussion/{dir}");
+            if branch != own {
+                return Err(Refusal::new(
+                    "land-branch-not-own",
+                    format!(
+                        "branch {} is not this shaper's own discussion branch ({own})",
+                        quoted(branch)
+                    ),
+                ));
+            }
+            format!("plans/discussions/{dir}")
+        } else {
+            footprint_of(ports, "a branch")?.join(",")
+        };
+        ports.plan_file_change(&PlanFileLand::Branch { branch })?;
+        argv.extend([
+            "--branch".into(),
+            branch.into(),
+            "--footprint".into(),
+            footprint,
+        ]);
+    } else {
+        let paths = paths
+            .and_then(string_array)
+            .filter(|p| !p.is_empty())
+            .ok_or_else(|| bad_args("paths must be a non-empty array of strings"))?;
+        let message =
+            non_empty_str(message).ok_or_else(|| bad_args("message is required with paths"))?;
+        if let Some(p) = paths.iter().find(|p| !in_grant(p, caller.writes)) {
+            return Err(Refusal::new(
+                "path-outside-grant",
+                format!("{} lies outside the paths this role may write", quoted(p)),
+            ));
+        }
+        // The plan-file guards run here, before any ticket: land itself reads no plan file.
+        ports.plan_file_change(&PlanFileLand::Paths {
+            paths: &paths,
+            footprint: lead,
+        })?;
+        argv.extend([
+            "--paths".into(),
+            paths.join(","),
+            "--message".into(),
+            message.into(),
+        ]);
+    }
+    ports.start_ticket("land", argv)
+}
+
+fn widen(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    if caller.persona != "lead" && caller.persona != "supervisor" {
+        return Err(Refusal::new(
+            "role-mismatch",
+            "only a lead or the supervisor widens a plan footprint",
+        ));
+    }
+    exact_keys(args, &["plan", "phase", "path", "paths", "criterion"])?;
+    let mut paths: Vec<Value> = Vec::new();
+    if let Some(path) = args.get("path") {
+        if !path.is_string() {
+            return Err(bad_args("path must be a string"));
+        }
+        paths.push(path.clone());
+    }
+    if let Some(list) = args.get("paths") {
+        let list = list
+            .as_array()
+            .ok_or_else(|| bad_args("paths must be an array of strings"))?;
+        paths.extend(list.iter().cloned());
+    }
+    let plan = match args.get("plan") {
+        None | Some(Value::Null) => return Err(bad_args("plan is required")),
+        Some(Value::String(s)) if s.is_empty() => return Err(bad_args("plan is required")),
+        Some(Value::String(s)) => s.as_str(),
+        Some(_) => return Err(bad_args("plan must be a string")),
+    };
+    no_dash("plan", args.get("plan"))?;
+    let normalized = plan
+        .strip_prefix("plans/")
+        .unwrap_or(plan)
+        .trim_end_matches('/')
+        .to_string();
+    let mut dir = normalized.clone();
+    if caller.persona == "lead" {
+        let own = ports.plan_of_caller()?;
+        if normalized != own.dir {
+            return Err(Refusal::new(
+                "plan-not-own",
+                format!(
+                    "plan {} is not this lead's own plan ({})",
+                    quoted(plan),
+                    own.dir
+                ),
+            ));
+        }
+        dir = own.dir;
+    }
+    let phase = match args.get("phase") {
+        None | Some(Value::Null) => return Err(bad_args("phase is required")),
+        Some(Value::String(s)) if s.is_empty() => return Err(bad_args("phase is required")),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(_) => return Err(bad_args("phase must be a string or number")),
+    };
+    no_dash("phase", Some(&json!(phase)))?;
+    if paths.is_empty() {
+        return Err(bad_args("at least one path is required"));
+    }
+    let mut words = Vec::new();
+    for p in &paths {
+        let text = p
+            .as_str()
+            .filter(|t| plain_entry(t))
+            .ok_or_else(|| bad_args(format!("invalid path entry {p}")))?;
+        no_dash("path", Some(p))?;
+        words.push(text.to_string());
+    }
+    let criterion = match args.get("criterion") {
+        None | Some(Value::Null) => return Err(bad_args("criterion is required")),
+        Some(Value::String(s)) if s.is_empty() => return Err(bad_args("criterion is required")),
+        Some(Value::String(s)) if s.starts_with('-') => {
+            return Err(bad_args("criterion must not start with \"-\""))
+        }
+        Some(Value::String(s)) => s.trim().parse::<f64>().ok(),
+        Some(Value::Number(n)) => n.as_f64(),
+        Some(_) => None,
+    };
+    let criterion = criterion
+        .filter(|c| c.fract() == 0.0 && *c >= 1.0 && *c <= 9_007_199_254_740_991.0)
+        .ok_or_else(|| bad_args("criterion must be a positive integer at least 1"))?;
+    let mut argv: Vec<String> = vec![
+        "supervisor".into(),
+        "widen".into(),
+        dir,
+        "--phase".into(),
+        phase,
+    ];
+    for p in words {
+        argv.extend(["--path".into(), p]);
+    }
+    argv.extend([
+        "--criterion".into(),
+        (criterion as u64).to_string(),
+        "--json".into(),
+    ]);
+    ports.start_ticket("supervisor widen", argv)
+}
+
+fn push_passthrough(
+    argv: &mut Vec<String>,
+    args: &Map<String, Value>,
+    skip: &[&str],
+) -> Result<(), Refusal> {
+    for key in RUN_PASSTHROUGH_KEYS {
+        if skip.contains(&key) {
+            continue;
+        }
+        let Some(value) = args.get(key) else { continue };
+        let text = non_empty_str(Some(value))
+            .ok_or_else(|| bad_args(format!("{key} must be a non-empty string")))?;
+        no_dash(key, Some(value))?;
+        argv.extend([format!("--{key}"), text.to_string()]);
+    }
+    Ok(())
+}
+
+fn whole_number(value: &Value) -> Option<i64> {
+    value
+        .as_f64()
+        .filter(|n| n.fract() == 0.0 && n.abs() < 9e15)
+        .map(|n| n as i64)
+}
+
+/// The run of a coordinator: one unit built from a prompt, read-only unless it writes into a linked worktree, held to
+/// the `secretary.run.*` ceilings (a request may ask for less, never more).
+fn coordinator_run_argv(
+    args: &Map<String, Value>,
+    ports: &dyn RelayPorts,
+) -> Result<Vec<String>, Refusal> {
+    if args.contains_key("unit") || args.contains_key("units") {
+        return Err(Refusal::new(
+            "run-one-unit",
+            "a secretary run is one unit built from a prompt",
+        ));
+    }
+    let mut allowed = vec!["prompt", "writes", "worktree", "maxMinutes", "tier"];
+    allowed.extend(RUN_PASSTHROUGH_KEYS);
+    exact_keys(args, &allowed)?;
+    let prompt = non_empty_str(args.get("prompt"))
+        .ok_or_else(|| bad_args("prompt must be a non-empty string"))?;
+    no_dash("prompt", args.get("prompt"))?;
+    let ceilings = ports.secretary_ceilings()?;
+    let ceiling_exceeded = |message: String| Refusal::new("run-ceiling-exceeded", message);
+    let mut asked = args.get("maxMinutes").cloned();
+    if let Some(timeout) = args.get("timeout") {
+        let minutes = timeout
+            .as_str()
+            .and_then(|t| t.strip_suffix('m'))
+            .filter(|m| !m.is_empty() && m.chars().all(|c| c.is_ascii_digit()))
+            .and_then(|m| m.parse::<i64>().ok())
+            .ok_or_else(|| bad_args("timeout must be whole minutes such as 30m"))?;
+        if asked.is_some() {
+            return Err(bad_args(
+                "timeout and maxMinutes name the same limit; send one",
+            ));
+        }
+        asked = Some(json!(minutes));
+    }
+    let minutes = match asked {
+        None => ceilings.max_minutes as i64,
+        Some(value) => whole_number(&value)
+            .filter(|m| *m >= 1)
+            .ok_or_else(|| bad_args("maxMinutes must be a whole number of minutes, at least 1"))?,
+    };
+    if minutes > ceilings.max_minutes as i64 {
+        return Err(ceiling_exceeded(format!(
+            "{minutes} minutes is over secretary.run.maxMinutes ({})",
+            ceilings.max_minutes
+        )));
+    }
+    let tier = match args.get("tier") {
+        None => ceilings.tier.clone(),
+        Some(t) => t.as_str().unwrap_or_default().to_string(),
+    };
+    let rank = |t: &str| TIERS.iter().position(|x| *x == t);
+    let Some(asked_rank) = rank(&tier) else {
+        return Err(bad_args(format!(
+            "tier must be one of {}",
+            TIERS.join(", ")
+        )));
+    };
+    if rank(&ceilings.tier).is_some_and(|ceiling| asked_rank > ceiling) {
+        return Err(ceiling_exceeded(format!(
+            "tier {tier} is above secretary.run.tier ({})",
+            ceilings.tier
+        )));
+    }
+    let writes = match args.get("writes") {
+        None => None,
+        Some(w) => Some(
+            string_array(w)
+                .filter(|w| !w.is_empty())
+                .ok_or_else(|| bad_args("writes must be a non-empty array of strings"))?,
+        ),
+    };
+    let worktree = match args.get("worktree") {
+        None => None,
+        Some(w) => Some(
+            non_empty_str(Some(w))
+                .ok_or_else(|| bad_args("worktree must be a non-empty string"))?,
+        ),
+    };
+    no_dash("worktree", args.get("worktree"))?;
+    for p in writes.iter().flatten() {
+        no_dash("writes", Some(&json!(p)))?;
+        if !plain_entry(p) {
+            return Err(bad_args(format!(
+                "{} is not a plain project-relative path",
+                quoted(p)
+            )));
+        }
+    }
+    if (writes.is_some() || worktree.is_some())
+        && !worktree.is_some_and(|w| ports.linked_worktree(w))
+    {
+        return Err(Refusal::new(
+            "writes-need-linked-worktree",
+            "a secretary run that writes, or names a worktree, needs worktree to be a linked worktree of this project",
+        ));
+    }
+    let mut argv: Vec<String> = vec![
+        "run".into(),
+        prompt.into(),
+        "--timeout".into(),
+        format!("{minutes}m"),
+        "--override".into(),
+        json!({ "tier": tier }).to_string(),
+    ];
+    if let Some(writes) = writes {
+        argv.extend(["--writes".into(), writes.join(",")]);
+    }
+    if let Some(worktree) = worktree {
+        argv.extend(["--worktree".into(), worktree.into()]);
+    }
+    push_passthrough(&mut argv, args, &["timeout"])?;
+    argv.push("--json".into());
+    Ok(argv)
+}
+
+fn run(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    if COORDINATORS.contains(&caller.persona) {
+        return ports.start_ticket("run", coordinator_run_argv(args, ports)?);
+    }
+    let mut allowed = vec!["prompt", "provider", "capability", "writes", "worktree"];
+    allowed.extend(RUN_PASSTHROUGH_KEYS);
+    exact_keys(args, &allowed)?;
+    if caller.persona != "lead" {
+        return Err(Refusal::new(
+            "role-mismatch",
+            "only a lead, the secretary or the supervisor runs",
+        ));
+    }
+    if !args.contains_key("prompt") {
+        return Err(bad_args("prompt is required"));
+    }
+    for key in ["prompt", "provider", "capability", "worktree"] {
+        if args.contains_key(key) && non_empty_str(args.get(key)).is_none() {
+            return Err(bad_args(format!("{key} must be a non-empty string")));
+        }
+        no_dash(key, args.get(key))?;
+    }
+    let writes = match args.get("writes") {
+        None => Vec::new(),
+        Some(w) => string_array(w).ok_or_else(|| bad_args("writes must be an array of strings"))?,
+    };
+    for p in &writes {
+        no_dash("writes", Some(&json!(p)))?;
+    }
+    // The prompt leads: the CLI parser reads a value after `--flag` as that flag's value, so `--json` goes last.
+    let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
+    let mut argv: Vec<String> = vec!["run".into(), text("prompt").unwrap_or_default()];
+    let mut plan_dir = None;
+    if !writes.is_empty() {
+        let plan = ports.plan_of_caller()?;
+        let mut scopes: Vec<String> = Vec::new();
+        for p in &writes {
+            let scope = scope_for(p, &plan.footprint).ok_or_else(|| {
+                Refusal::new(
+                    "write-outside-footprint",
+                    format!(
+                        "{} is outside the footprint of plan {}",
+                        quoted(p),
+                        plan.dir
+                    ),
+                )
+            })?;
+            if !scopes.contains(&scope) {
+                scopes.push(scope);
+            }
+        }
+        argv.extend(["--writes".into(), scopes.join(",")]);
+        plan_dir = Some(format!("plans/{}", plan.dir));
+    }
+    for key in ["provider", "capability", "worktree"] {
+        if let Some(value) = text(key) {
+            argv.extend([format!("--{key}"), value]);
+        }
+    }
+    push_passthrough(&mut argv, args, &[])?;
+    // A run that writes serves the caller's own plan: tag it so metrics group the run by plan; an explicit plan stays.
+    if let (false, Some(dir)) = (args.contains_key("plan"), plan_dir) {
+        argv.extend(["--plan".into(), dir]);
+    }
+    argv.push("--json".into());
+    ports.start_ticket("run", argv)
+}
+
+fn request_result(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<Value, Refusal> {
+    exact_keys(args, &["id", "wait"])?;
+    let wait = match args.get("wait") {
+        None => 0.0,
+        Some(w) => w
+            .as_f64()
+            .filter(|w| w.is_finite() && *w >= 0.0)
+            .ok_or_else(|| bad_args("wait must be a number of seconds"))?,
+    };
+    let id = match args.get("id") {
+        None => None,
+        Some(Value::String(id)) => Some(id.as_str()),
+        Some(_) => return Err(bad_args("id must be a string")),
+    };
+    ports.read_tickets(id, wait)
+}
+
+fn worktree_create(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    exact_keys(args, &["path", "branch", "base"])?;
+    if caller.persona != "lead" {
+        return Err(Refusal::new(
+            "role-mismatch",
+            "only a lead creates worktrees",
+        ));
+    }
+    let path = non_empty_str(args.get("path"))
+        .filter(|p| !p.starts_with('-'))
+        .ok_or_else(|| bad_args("path must be a path"))?;
+    let branch = args
+        .get("branch")
+        .and_then(Value::as_str)
+        .filter(|b| is_ref(b))
+        .ok_or_else(|| bad_args("branch is required: a detached worktree is not this door's"))?;
+    let base = match args.get("base") {
+        None => None,
+        Some(b) => Some(
+            b.as_str()
+                .filter(|b| is_ref(b))
+                .ok_or_else(|| bad_args("base must be a ref"))?,
+        ),
+    };
+    if !path.starts_with('/') {
+        return Err(bad_args(
+            "path must be absolute, in the sibling worktrees directory of the project (<project dir>-worktrees/<plan dir>-p<NN>)",
+        ));
+    }
+    if lexically_inside(Path::new(path), caller.project_root) {
+        return Err(bad_args(
+            "path must be outside the project root (it holds the sandbox writes of the head)",
+        ));
+    }
+    let mut argv: Vec<String> = vec![
+        "worktree".into(),
+        "create".into(),
+        path.into(),
+        "--branch".into(),
+        branch.into(),
+    ];
+    if let Some(base) = base {
+        argv.extend(["--base".into(), base.into()]);
+    }
+    argv.push("--json".into());
+    match ports.host_call(&argv, None) {
+        Ok(answer) if answer.as_object().is_some_and(|o| !o.is_empty()) => Ok(answer),
+        Ok(_) => Ok(json!({ "created": true })),
+        Err(mut refused) => {
+            if refused.code == "host-failed" {
+                refused.code = "worktree-create-failed".into();
+            }
+            Err(refused)
+        }
+    }
+}
+
+/// Whether `path`, resolved lexically (`.` and `..` folded), is `root` or below it.
+fn lexically_inside(path: &Path, root: &Path) -> bool {
+    use std::path::Component;
+    let fold = |p: &Path| {
+        let mut out: Vec<std::ffi::OsString> = Vec::new();
+        for c in p.components() {
+            match c {
+                Component::ParentDir => {
+                    out.pop();
+                }
+                Component::Normal(n) => out.push(n.to_os_string()),
+                _ => {}
+            }
+        }
+        out
+    };
+    let (p, r) = (fold(path), fold(root));
+    p.len() >= r.len() && p[..r.len()] == r[..]
+}
+
+fn metrics_record(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<Value, Refusal> {
+    exact_keys(args, &["records"])?;
+    let records = args
+        .get("records")
+        .and_then(Value::as_array)
+        .filter(|r| (1..=RECORDS_MAX).contains(&r.len()))
+        .ok_or_else(|| bad_args(format!("records must be 1 to {RECORDS_MAX} record objects")))?;
+    for record in records {
+        if !record.is_object() {
+            return Err(bad_args("every record must be an object"));
+        }
+        if !record["kind"]
+            .as_str()
+            .is_some_and(|k| k.starts_with(COORDINATION_KIND_PREFIX))
+        {
+            return Err(Refusal::new(
+                "kind-not-allowed",
+                format!(
+                    "this door records {COORDINATION_KIND_PREFIX}* kinds only, got {}",
+                    record["kind"]
+                ),
+            ));
+        }
+    }
+    let argv: Vec<String> = ["metrics", "record", "--json", "-"]
+        .map(String::from)
+        .to_vec();
+    ports.host_call(&argv, Some(&Value::Array(records.clone()).to_string()))
+}
+
+fn supervisor_done(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<Value, Refusal> {
+    exact_keys(args, &[])?;
+    let argv: Vec<String> = ["supervisor", "done", "--json"].map(String::from).to_vec();
+    let mut data = ports.host_call(&argv, None)?;
+    // The caller ends its own session after this request has answered (the stop waits for the route to exit).
+    if data["done"] == true && ports.stop_self() {
+        data["stopping"] = json!(true);
+    }
+    Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grant_holds_a_plain_path_at_or_below_it_and_nothing_that_climbs() {
+        let writes = vec!["plans/p".to_string(), "docs/x.md".to_string()];
+        assert!(in_grant("plans/p/a.md", &writes) && in_grant("docs/x.md", &writes));
+        for bad in [
+            "plans/p/../../x",
+            "plans/pp/a",
+            "/plans/p/a",
+            "plans/p//a",
+            "plans/p/./a",
+            "a,b",
+        ] {
+            assert!(!in_grant(bad, &writes), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_path_inside_the_project_root_is_found_lexically() {
+        let root = Path::new("/w/proj");
+        assert!(lexically_inside(Path::new("/w/proj/x"), root));
+        assert!(lexically_inside(Path::new("/w/other/../proj"), root));
+        assert!(!lexically_inside(Path::new("/w/proj-worktrees/x"), root));
+    }
+}

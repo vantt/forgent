@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { relabelPending, parseLabelJson } from '../../src/setup/outside-labels.mjs';
+import { relabelPending, parseLabelJson } from '../../scripts/lib/outside-labels.mjs';
 
 const FRAME = '\u001eFGOS-CONTEXT-ENGINE ';
 const DIGEST = 'a'.repeat(64);

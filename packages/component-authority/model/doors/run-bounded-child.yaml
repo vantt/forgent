@@ -15,9 +15,6 @@ allowed:
   - path: apps/fgos-gateway/src/gateway.rs
     count: 1
     reason: watches the gateway child it started (try_wait) for liveness; a long-lived service, not a bounded run
-  - path: apps/fgos/src/wiring/run.rs
-    count: 1
-    reason: watches the admission peer it started (try_wait) for a short grace once the run closed its channel; the peer lives as long as the run
   - path: packages/holder-lock/rust/src/borrow_windows.rs
     count: 1
     reason: watches a long-lived child it started itself (try_wait); not a run-to-completion

@@ -4,6 +4,8 @@ mode: reference
 ---
 # herdr-plugin dashboard layout: work-items panel + action-queue boxes
 
+> **Status (2026-12-15): retired surface.** The herdr dashboard's Work-items panel, its tabs, detail modal, pane scanning and launchers were deleted in `f050d2bef2`; the TUI now shows one NEED ANSWER box fed by `fgos questions list --json`. This layout is kept as the record of what was built, not as the current UI.
+
 `tsk-1d5` redesigned herdr-plugin's TUI (`herdr-plugin/src/ui.rs`) from a
 2-pane Work-items/In-process split into a left "browse all work" panel
 plus a right "action queues" panel of 3 separate boxes. This is the

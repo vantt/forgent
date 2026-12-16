@@ -3,7 +3,7 @@
 domain: core | role: recovery | trigger: exit-7-lock-error | requires-skill: fgos-lock-fence
 
 ## Input
-- CLI failure from `fgos take`, `fgos pick`, `fgos approve` or `fgos sync-root`: exit code 7, category `lock-timeout`, message `<lock> is held by another process (pid N)`.
+- CLI failure from a verb that takes a repo lock (`fgos land`, `fgos worktree create|remove`, `fgos main-checkout-reset`): exit code 7, category `lock-timeout`, message `<lock> is held by another process (pid N)`.
 - The lock name from the message, plus any path parameter it needs (`merge-slot` takes `--param ref=<target>`).
 
 ## Output
@@ -13,7 +13,7 @@ domain: core | role: recovery | trigger: exit-7-lock-error | requires-skill: fgo
 
 ## Gates
 - Soft: never delete or edit `.fgos/locks/*.lock`, never `kill` a holder by hand; only `fgos lock fence` stops a holder.
-- Hard: never pass `--yes` for a holder that is a live `approve`/`claim` doing real work; wait instead (the verbs already wait up to a minute by default).
+- Hard: never pass `--yes` for a holder that is a live `land`/`worktree` run doing real work; wait instead (the verbs already wait for the lock before they refuse).
 - Hard: `lock-fence-still-held` is handed to a human, not retried.
 
 ## Verify-template
@@ -24,5 +24,5 @@ domain: core | role: recovery | trigger: exit-7-lock-error | requires-skill: fgo
 | Trigger | Call | To | Reason | Bóng về mang |
 |---|---|---|---|---|
 | Holder survives SIGKILL or cannot be listed | escalate (async) | human | lock-blocked | manual intervention / holder stop |
-| Lock free after fence | retry-claim (sync) | runner | claim-retry | claim result on target item |
+| Lock free after fence | retry (sync) | caller | lock-retry | result of the original command |
 | No trigger matches | — run fgos lock-status and report — | | | |

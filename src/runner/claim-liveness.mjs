@@ -20,7 +20,7 @@ import { inspectEntries, inspectPath } from '../git/git-paths.mjs';
  * it as inconclusive (D5), the same as a genuinely recent timestamp --
  * never as "ancient enough to reclaim" by accident.
  *
- * The `.fgos` status exclusion mirrors `isCheckoutDirty`
+ * The `.fgos` status exclusion mirrors `checkoutDirtyPaths`
  * (`worktree.mjs`) -- ADR0020's own `.fgos` removal on checkout must never
  * look like real activity.
  */

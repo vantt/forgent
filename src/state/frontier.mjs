@@ -109,29 +109,6 @@ export function frontier(view, { phase = 'execute' } = {}) {
   return ready;
 }
 
-// Union of `frontier(view, {phase})` across multiple phases (tsk-4so D1,
-// docs/history/execution-fanout/CONTEXT-tsk-4so.md): a footprint-overlap
-// advisory that only ever looks at one step is structurally blind to two
-// items at DIFFERENT steps sharing a footprint — the real gap this exists
-// to close (tsk-1ug at `decompose` vs tsk-4fg/tsk-59x at `executing`, all
-// three declaring the same file, `fgos conflicts` reporting zero pairs).
-// Dedupes by id: an item with no `workflowStep` field matches EVERY phase's
-// execute-step fallback (`item.workflowStep ?? <execute step>` above), so without
-// dedup it would appear once per step in `steps` instead of once overall.
-// Re-sorts the deduped set once with `compareReadyOrder` — concatenating
-// three already-sorted arrays would NOT preserve `FRONTIER_ORDER_VERSION`'s
-// priority/intent ordering across the combined set. PURE: same read-only
-// contract as `frontier`.
-export function frontierAcrossSteps(view, phases = ['clarify', 'plan', 'execute']) {
-  const seen = new Map();
-  for (const phase of phases) {
-    for (const item of frontier(view, { phase })) {
-      if (!seen.has(item.id)) seen.set(item.id, item);
-    }
-  }
-  return [...seen.values()].sort(compareReadyOrder);
-}
-
 // True when `item` is at the front-segment "not yet started" bucket (per
 // decision record 0027, D2/D3: statusCategory 'todo') — used by the `ready`
 // filter above so a domain that relabels its "not started" status away from

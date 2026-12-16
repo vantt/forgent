@@ -9,7 +9,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { foldEvents } from '../../src/state/replay.mjs';
 import { rebuild, initStore } from '../../src/state/store.mjs';
-import { parseEditFlags } from '../../src/verbs/state/edit.mjs';
 
 
 function mkTempDir() {
@@ -114,18 +113,6 @@ test('bắt đầu từ state.json cũ (không có viewSchemaVersion) -> view đ
   assert.ok(item);
   assert.equal(item.size, 'light', 'view must have size');
   assert.equal(item.tier, undefined, 'view must not have tier');
-});
-
-test('--tier bị từ chối kèm hướng dẫn trên parseEditFlags', () => {
-  assert.throws(
-    () => parseEditFlags({ tier: 'heavy' }, { id: 'tsk-1' }),
-    (err) => {
-      assert.match(err.message, /--tier/);
-      assert.match(err.message, /--size/);
-      assert.match(err.message, /--rigor/);
-      return true;
-    },
-  );
 });
 
 // Work dispatch policy/rigor → tier is owned by

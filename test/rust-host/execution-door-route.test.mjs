@@ -30,24 +30,6 @@ test('executionOp answers with the result of the host operation', async () => {
   await assert.rejects(executionOp('sweep-attempts', {}, { cwd: scratch }), (err) => err instanceof ExecutionRouteError && err.code === 'invalid-request');
 });
 
-test('executionOp serves the caller\'s case admission port to the operation', { skip: process.platform === 'win32' && 'the verify command is a POSIX shell line' }, async () => {
-  const fgosDir = path.join(scratch, 'fgos');
-  const worktree = path.join(scratch, 'tree');
-  fs.mkdirSync(fgosDir, { recursive: true });
-  fs.mkdirSync(worktree, { recursive: true });
-  const asked = [];
-  const caseAdmission = {
-    admit: (proposal) => {
-      asked.push(proposal);
-      return { refused: { code: 'case-admission-busy', condition: 'busy' } };
-    },
-  };
-  const result = await executionOp('custody', { fgosDir, worktree, admit: { unitRunId: 'g-1' }, verify: { command: 'true' } }, { cwd: scratch, caseAdmission });
-  assert.deepEqual(asked, [{ unitRunId: 'g-1' }]);
-  assert.equal(result.admission.refused.code, 'case-admission-busy');
-  assert.equal(result.verified, undefined);
-});
-
 test('runUnitInHost rethrows a refused unit run as the class its result names', async () => {
   const created = [];
   await assert.rejects(

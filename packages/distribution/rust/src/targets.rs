@@ -1,7 +1,8 @@
 //! Cargo target directories this project's lanes created outside any worktree: which lane each belongs to, whether
 //! a process uses it, and the one way a closed lane's target is removed (`cargo clean --target-dir`, never a hand
 //! delete). The shared land target (`fgos_git::LAND_CARGO_TARGET`) is listed and never reaped whole; it is trimmed to
-//! a size budget instead (`trim_to_budget`), oldest build outputs first, only while no process uses it.
+//! a size budget instead (`trim_to_budget`), oldest build outputs first, only while no process uses it. Its
+//! `pool/<k>` children, left by the retired land gate pool, are listed as leftovers and reaped.
 //!
 //! Where targets live: `<worktrees>/targets/<lane>` and `<worktrees>/<lane>-target`, beside the linked worktrees.
 //! A lane is open while a registered worktree carries its name (one name containing the other counts: keeping a
@@ -21,7 +22,7 @@ pub enum TargetKind {
     /// warm build; trimmed to its own budget, and reaped once no process uses it and nothing was built within the
     /// idle age.
     Head,
-    /// A lane's own target.
+    /// A lane's own target, or a `pool/<k>` leftover of the land target.
     Lane,
 }
 
@@ -30,7 +31,7 @@ pub enum TargetKind {
 pub struct Target {
     pub dir: PathBuf,
     pub kind: TargetKind,
-    /// The lane the directory is named for (none for the land target).
+    /// The lane the directory is named for (none for the shared targets and the land target's `pool/<k>` leftovers).
     pub lane: Option<String>,
     /// A registered worktree carries the lane's name.
     pub lane_open: bool,
@@ -126,6 +127,18 @@ pub fn list(
                 in_use: in_use(dir),
             });
         }
+    }
+    // `<land target>/pool/<k>`: the warm targets of the retired land gate pool. Nothing builds into them any more,
+    // so they are leftovers no lane owns, reaped like a closed lane's target once no process uses them.
+    for (dir, _) in lanes_in(&land_target.join("pool"), "") {
+        let in_use = in_use(&dir);
+        targets.push(Target {
+            dir,
+            kind: TargetKind::Lane,
+            lane: None,
+            lane_open: false,
+            in_use,
+        });
     }
     let found = lanes_in(&worktrees.join("targets"), "")
         .into_iter()
@@ -300,8 +313,8 @@ pub fn trim_shared_to_budget_and_floor(
         .iter()
         .map(|(dir, budget)| {
             let trim = trim_to_budget_and_floor(dir, *budget, free, floor, in_use);
-            if let Some(free) = free.as_mut() {
-                *free = free.saturating_add(trim.freed_bytes());
+            if let (Trim::Trimmed { before, after, .. }, Some(free)) = (&trim, free.as_mut()) {
+                *free = free.saturating_add(before.saturating_sub(*after));
             }
             trim
         })
@@ -323,22 +336,9 @@ pub enum Trim {
         before: u64,
         after: u64,
         removed: usize,
-        /// Target directories (`<dir>` itself or pool slot directories `<dir>/pool/<k>`) kept whole because
-        /// `in_use` reported them in use.
-        kept_slots: Vec<PathBuf>,
     },
     /// The trim stopped on an error (the text); what was removed before it stays removed.
     Failed(String),
-}
-
-impl Trim {
-    /// Bytes freed by this trim (zero when nothing was removed).
-    pub fn freed_bytes(&self) -> u64 {
-        match self {
-            Self::Trimmed { before, after, .. } => before.saturating_sub(*after),
-            _ => 0,
-        }
-    }
 }
 
 /// The build-output directories of a cargo profile whose entries are trimmed, oldest first. An entry is one unit's
@@ -371,9 +371,8 @@ fn remove_entry(path: &Path) -> std::io::Result<()> {
 /// Trims the shared land target to `budget` bytes, removing the oldest build outputs first, when it is over budget
 /// and `in_use` says no process holds it. Only entries of the profile output directories are removed, and only from
 /// a directory that carries `CACHEDIR.TAG`, the same mark `cargo clean` requires, so a path that is not a cargo
-/// target is never touched. The warm pool slots under `<dir>/pool/<k>` count in the size and are trimmed in the same
-/// oldest-first order, each only when `in_use(slot)` is false; `in_use` is where a caller takes a slot's lock and
-/// holds it until the trim returns. This function takes no lock itself. The measure is taken from the files themselves, not from a stored figure.
+/// target is never touched. The caller serialises against builds (the land target branch's merge slot); this
+/// function takes no lock. The measure is taken from the files themselves, not from a stored figure.
 pub fn trim_to_budget(dir: &Path, budget: u64, in_use: &dyn Fn(&Path) -> bool) -> Trim {
     if !dir.join("CACHEDIR.TAG").is_file() {
         return if dir.is_dir() {
@@ -389,42 +388,32 @@ pub fn trim_to_budget(dir: &Path, budget: u64, in_use: &dyn Fn(&Path) -> bool) -
     if before <= budget {
         return Trim::WithinBudget { bytes: before };
     }
-    if std::fs::read_dir(dir).is_err() {
-        return Trim::Failed(format!("{}: cannot be listed", dir.display()));
+    if in_use(dir) {
+        return Trim::InUse { bytes: before };
     }
     let mut entries: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
-    let mut kept_slots = Vec::new();
-    // The root output and every warm pool slot (`<dir>/pool/<k>`) share the one budget, oldest first across them.
-    // A slot is its own cargo target directory: it is listed only when it carries `CACHEDIR.TAG` and `in_use`
-    // (where a caller may also take the slot's lock) lets go of it; otherwise it is kept whole.
-    let root_busy = in_use(dir);
-    if root_busy {
-        kept_slots.push(dir.to_path_buf());
-    } else {
-        collect_profile_entries(dir, &mut entries);
-    }
-    let mut listed = !root_busy;
-    let pool = dir.join("pool");
-    if std::fs::symlink_metadata(&pool).is_ok_and(|meta| meta.is_dir()) {
-        if let Ok(slots) = std::fs::read_dir(&pool) {
-            let mut slots: Vec<PathBuf> = slots.flatten().map(|slot| slot.path()).collect();
-            slots.sort();
-            for slot in slots {
-                let is_dir = std::fs::symlink_metadata(&slot).is_ok_and(|meta| meta.is_dir());
-                if !is_dir || !slot.join("CACHEDIR.TAG").is_file() {
-                    continue;
-                }
-                if in_use(&slot) {
-                    kept_slots.push(slot);
-                } else {
-                    listed = true;
-                    collect_profile_entries(&slot, &mut entries);
+    let Ok(profiles) = std::fs::read_dir(dir) else {
+        return Trim::Failed(format!("{}: cannot be listed", dir.display()));
+    };
+    for profile in profiles.flatten() {
+        let profile = profile.path();
+        if !std::fs::symlink_metadata(&profile).is_ok_and(|meta| meta.is_dir()) {
+            continue;
+        }
+        for kind in TRIMMED_PROFILE_DIRS {
+            // A symlinked output directory is never followed: only a real directory is listed.
+            if !std::fs::symlink_metadata(profile.join(kind)).is_ok_and(|meta| meta.is_dir()) {
+                continue;
+            }
+            let Ok(children) = std::fs::read_dir(profile.join(kind)) else {
+                continue;
+            };
+            for child in children.flatten() {
+                if let Ok(modified) = child.metadata().and_then(|meta| meta.modified()) {
+                    entries.push((modified, child.path()));
                 }
             }
         }
-    }
-    if !listed {
-        return Trim::InUse { bytes: before };
     }
     entries.sort();
     let mut after = before;
@@ -446,34 +435,6 @@ pub fn trim_to_budget(dir: &Path, budget: u64, in_use: &dyn Fn(&Path) -> bool) -
         before,
         after,
         removed,
-        kept_slots,
-    }
-}
-
-/// Adds every entry of the trimmed profile output directories under `base` (`<base>/<profile>/<kind>/*`) to
-/// `entries` with its modification time. A symlinked profile or output directory is never followed.
-fn collect_profile_entries(base: &Path, entries: &mut Vec<(std::time::SystemTime, PathBuf)>) {
-    let Ok(profiles) = std::fs::read_dir(base) else {
-        return;
-    };
-    for profile in profiles.flatten() {
-        let profile = profile.path();
-        if !std::fs::symlink_metadata(&profile).is_ok_and(|meta| meta.is_dir()) {
-            continue;
-        }
-        for kind in TRIMMED_PROFILE_DIRS {
-            if !std::fs::symlink_metadata(profile.join(kind)).is_ok_and(|meta| meta.is_dir()) {
-                continue;
-            }
-            let Ok(children) = std::fs::read_dir(profile.join(kind)) else {
-                continue;
-            };
-            for child in children.flatten() {
-                if let Ok(modified) = child.metadata().and_then(|meta| meta.modified()) {
-                    entries.push((modified, child.path()));
-                }
-            }
-        }
     }
 }
 

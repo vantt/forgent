@@ -2,11 +2,11 @@
 //! recorder `fgos backlog add` calls: one `created` event plus a pending portfolio file, no commit and no merge-slot
 //! wait. The caller is the one Identity resolved for the verb (`AddCaller`), written as the event's writer.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use fgos_identity::shared::EntryLog;
-use fgos_supervision::land::RenderedBlob;
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::view::View;
@@ -229,6 +229,19 @@ pub fn hold_write(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
         })
 }
 
+/// A rendered file's blob: the store target it renders, its path, its text and git blob sha, the target's version
+/// and the store's position (events read) at render time. Recorded once the checkpoint is published; they are the
+/// last render the next reverse load diffs against, and the position says which events came after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedBlob {
+    pub target: String,
+    pub path: String,
+    pub sha: String,
+    pub text: String,
+    pub version: String,
+    pub position: u64,
+}
+
 /// The last render of one store target: what the checkpoint wrote, the target's version and the store's position then.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LastRender {
@@ -421,6 +434,18 @@ pub fn read_artifacts(
     with_door(root, payload_root, caller, false, None, |door| {
         Ok(serde_json::to_value(&door.view()?.artifacts).unwrap_or(Value::Null))
     })
+}
+
+/// The ids of every row the work-item record of the clone `dir` is in holds, in one fold of the stream; none when
+/// `dir` is in no repository. For a reader outside the door that only asks whether an id names a row.
+pub fn row_ids(dir: &Path, reader: &str) -> Result<BTreeSet<String>, Refusal> {
+    let Some(log) = StoreItemLog::open_if_present(dir, reader)? else {
+        return Ok(BTreeSet::new());
+    };
+    Ok(View::fold_converging(log.read_since(0)?)
+        .items
+        .into_keys()
+        .collect())
 }
 
 /// The id a rendered item file names in its frontmatter.

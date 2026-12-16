@@ -48,7 +48,7 @@ import { repositoryDirs, repositoryFiles } from './lib/git-dir-layout.mjs';
 import { createGitInspect, gitPortOptions } from '../src/git/inspect.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-// The hooks directory `npm run setup:hooks` wires as core.hooksPath (src/setup/git-hooks.mjs).
+// The hooks directory `npm run setup:hooks` wires as core.hooksPath (scripts/install-git-hooks.mjs).
 const HOOKS_DIR = '.githooks';
 const JS_EXT = new Set(['.mjs', '.js', '.cjs']);
 const SPAWN_FNS = ['execFileSync', 'execFile', 'spawnSync', 'spawn', 'execSync', 'exec'];

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { generateWrapperContent, ownedSkillNames } from '../../src/setup/skill-wrappers.mjs';
+import { generateWrapperContent, ownedSkillNames } from '../../scripts/lib/skill-wrappers.mjs';
 import { readFrontmatter } from '../../src/config/yaml.mjs';
 import { ownedFileSet } from '../../scripts/lib/git-ports.mjs';
 
@@ -13,7 +13,7 @@ import { ownedFileSet } from '../../scripts/lib/git-ports.mjs';
 // CONTEXT.md): `.agents/skills` is the assembled, orchestrator-neutral
 // projection of `core/skills` and `domains/*/skills`; `.claude/skills/<name>/SKILL.md` is a GENERATED thin
 // wrapper (a short read-and-follow redirect, never a full copy) produced
-// by `src/setup/skill-wrappers.mjs`'s shared generator, run via
+// by `scripts/lib/skill-wrappers.mjs`'s shared generator, run via
 // `npm run build:skills`. This file used to assert `.claude/skills` and
 // `.agents/skills` were byte-identical (the OLD hand-mirrored contract) --
 // that assertion is retired along with the hand-mirroring it proved.
@@ -33,7 +33,7 @@ import { ownedFileSet } from '../../scripts/lib/git-ports.mjs';
 //
 // tsk-32b: a third leg, `plugins/fgOS/skills/`, carries the SAME 14
 // coding-domain dev-skills so a session outside this repo (fgOS installed
-// only as a plugin) can still dispatch into fgos-coding-driving/fgos-routing/
+// only as a plugin) can still dispatch into fgos-routing/fgos-coding-implement/
 // etc. — plugins/fgOS/skills/ also holds the ~35 CLI-wrapper skills
 // (deliver/discover/pick/...), which listFgosSkillDirs's own `fgos-` prefix
 // filter naturally excludes, so the comparison below only ever touches the

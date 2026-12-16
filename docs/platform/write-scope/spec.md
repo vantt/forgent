@@ -102,7 +102,7 @@ everything. Two scopes may overlap when any entry of one may overlap any entry o
 
 This is the rule `fgos_write_scope::overlaps` applies to the prefixes of two entries
 (`packages/write-scope/src/lib.rs:149`) and `scopes_overlap` applies to two scopes. It is the meaning dispatch admission already uses
-(`src/workflow/case-admission.mjs:171`). It is chosen because it is the only one of the meanings found in
+(`src/workflow/case-admission.mjs:171` (retired; last at `3fda0e6433`)). It is chosen because it is the only one of the meanings found in
 the repository (section 5.3) that is both sound and cheap enough to hold on a set.
 
 ### 5.2 The soundness contract
@@ -139,7 +139,7 @@ or recorded as debt.
 | 1 | Equal strings only | `footprintOverlapAmong`, `src/state/graph-metrics.mjs:599` | `lib` and `lib/a.mjs` do not collide; globs compared as strings. Not sound | Replaced by the chosen meaning in the Work adapter (door plan) |
 | 2 | Containment, character cut | `overlaps`, `scripts/plan-contract-check.mjs:34`; `overlaps`, `packages/supervision/rust/src/portfolio.rs:200` | Cuts the entry at the first `*` character, not at a segment, and does not canonicalize: `lib/fo*` becomes `lib/fo`, which does not contain `lib/foo.mjs`; `./src` is not `lib`. Not sound. Both readers also delete every `*` before the rule sees it (`portfolio.rs:318`, `plan-contract-check.mjs:42`) | Replaced (door plan) |
 | 3 | Containment, segment cut | `fgos_write_scope::overlaps`; `scopes_overlap` | The chosen meaning | **Chosen** |
-| 4 | Regex glob | `pathsOverlap`, `src/report/capability-plan-lint.mjs:99` | Tests one entry as a regex against the other's text: `lib/a*` and `lib/*b` come out disjoint although `lib/ab` matches both. Not sound | Replaced (door plan) |
+| 4 | Regex glob | `pathsOverlap`, the retired Node plan lint (deleted; `fgos plan-lint` answers natively now) | Tests one entry as a regex against the other's text: `lib/a*` and `lib/*b` come out disjoint although `lib/ab` matches both. Not sound | Replaced (door plan) |
 | 5 | Glob intersection | `globs_meet`, `packages/write-scope/src/lib.rs` | Segment-wise intersection of two patterns, used by propose and classify. Answers a different question (can two patterns name a file, plain entries as exact paths, not subtrees) | Not recorded debt: the door's yaml has `debt: []`; its `globsMeet` callers are consumers of this rule, listed in `allowed`, not a second definition |
 
 The sites are: the Rust crate (meaning 3; its JS port is deleted), the plan-check script and the
@@ -212,8 +212,9 @@ error. The referee takes `truncated` as a fact and emits the blocking `facts-tru
 
 **Why the crate leaves `git/`.** `fgos-write-scope` sat under `packages/git/` until plan phase 2 moved it (landed); three components use it:
 Git (`packages/git/rust/src/land.rs:286`, `scoped_commit.rs`), the Node addon
-(`packages/execution/node-addon/src/git/write_scope.rs`) and the supervisor
-(`packages/supervision/rust/src/land.rs:463`, `Cargo.toml:10`). It has had no spec of its own and no row in
+(`packages/execution/node-addon/src/git/write_scope.rs`) and the land door
+(`packages/land/rust/src/land.rs`, the overlap checks of a branch's footprint and of the base-overlap refusal; it sat in
+`packages/supervision/rust/src/land.rs` until plan `261215-1220-land-trunk-transaction-only`). It has had no spec of its own and no row in (The legacy supervision land files were removed in `ed522e57c1`.)
 `component-boundary.md`. The git spec already asked for a leaf: RUL84 (one write-scope matcher) says the lowest shared write-scope
 leaf owns grammar, matcher and expansion, "may initially be a leaf module of the Git package but imports no
 operations or consumer" (`docs/platform/git/spec.md`, section 6). This plan keeps that rule and takes the
@@ -238,7 +239,7 @@ patterns match only definitions of the rule (`export function pathsOverlap`, `fo
 - Reading the file system, resolving symlinks, or folding case or Unicode.
 - A policy about which collisions are acceptable.
 - Replacing `globsMeet` or the path-matching copies in `src/runner/merge.mjs:163` and
-  `src/runner/frozen-judge.mjs:52`; both are recorded follow-ups.
+  `src/runner/frozen-judge.mjs:52`; both are recorded follow-ups. (removed in `6943966d04`)
 
 ## 11. Lịch sử quyết định
 

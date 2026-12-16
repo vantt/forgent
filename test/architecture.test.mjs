@@ -61,7 +61,7 @@ function extractImports(source) {
 }
 
 // ─── Workflow never takes worktree custody: that mechanism is Execution's door ─────────────────────
-// `src/workflow/case-lock.mjs` takes Workflow's own `advance` lock through holder-lock, which stays allowed.
+// Workflow's own `advance` lock (packages/workflow/rust/src/lock.rs) goes through holder-lock, which stays allowed.
 
 const CUSTODY_MECHANISMS = /cwd-lock|unit-custody|workflow-worktree/g;
 
@@ -676,15 +676,8 @@ export function checkWorkShapedInputs(file, rawSource) {
 }
 
 // A dynamic import() or require() whose specifier is not one plain literal, createRequire, and
-// node:module itself load code the import guards above cannot follow. Each file allowed one is
-// named here with the reason; nothing else in the guarded set may load code by a computed name.
-// Each entry pins the exact loads allowed (line numbers dropped), so a new one in the same file fails.
-const DYNAMIC_LOAD_ALLOWLIST = {
-  'src/runner/dispatch/provider-credential-renewal.mjs': {
-    reason: 'createRequire loads the node:sqlite builtin by its literal name, nothing else',
-    loads: ['createRequire', 'createRequire', 'imports node:module'],
-  },
-};
+// node:module itself load code the import guards above cannot follow, so no guarded file may load
+// code by a computed name.
 const LITERAL_SPECIFIER = /^\s*(?:'[^'\\\n]*'|"[^"\\\n]*"|`[^`$\\]*`)\s*[,)]/;
 
 /** Code loads in `rawSource` that name their target only at run time. */
@@ -711,9 +704,8 @@ export function findDynamicLoads(file, rawSource) {
 
 /** A violation when `file` loads code dynamically beyond exactly what its allowlist entry pins, else null. */
 export function checkDynamicLoads(file, rawSource) {
-  const allowed = [...(DYNAMIC_LOAD_ALLOWLIST[file]?.loads ?? [])].sort();
   const loads = findDynamicLoads(file, rawSource).map((h) => h.replace(/^[^:]+:(\d+:)?\s*/, '')).sort();
-  return JSON.stringify(loads) === JSON.stringify(allowed) ? null : `${file}: ${JSON.stringify(loads)} (allowed: ${JSON.stringify(allowed)})`;
+  return loads.length === 0 ? null : `${file}: ${JSON.stringify(loads)}`;
 }
 
 test('Work stays a consumer: dispatch, execution, the dispatch barrel and src/workflow/** take no Work-shaped input', () => {
@@ -811,11 +803,8 @@ test('A4 dynamic-load guard catches a computed specifier, createRequire and eval
     "obj.require('./fixed.mjs'); obj.import(x);",
   ];
   for (const source of passed) assert.deepEqual(findDynamicLoads('x.mjs', source), [], source);
-  // The allowlist pins the loads of a file, not the file: one more load there is caught.
-  const renewal = 'src/runner/dispatch/provider-credential-renewal.mjs';
-  const real = fs.readFileSync(path.join(root, renewal), 'utf8');
-  assert.equal(checkDynamicLoads(renewal, real), null);
-  assert.ok(checkDynamicLoads(renewal, `${real}\nconst extra = require(name);\n`));
+  assert.equal(checkDynamicLoads('src/runner/dispatch/other.mjs', "import fs from 'node:fs';"), null);
+  assert.ok(checkDynamicLoads('src/runner/dispatch/other.mjs', 'const extra = require(name);'));
   assert.ok(checkDynamicLoads('src/runner/dispatch/other.mjs', "import { createRequire } from 'node:module';"));
 });
 
@@ -1205,64 +1194,14 @@ const ENTRY_LEAF_IMPORTS = [
 ];
 const ARM_STATIC_IMPORTS = [
   '../src/cli/flag-check.mjs',
-  '../src/config/facade.mjs',
+  '../src/convention/fgos-file-registry.mjs',
   '../src/event-store/maintenance.mjs',
-  '../src/git/inspect.mjs',
-  '../src/holder-lock/index.mjs',
-  '../src/intake/classify.mjs',
-  '../src/intake/discovery.mjs',
-  '../src/intake/plan.mjs',
-  '../src/intake/verify-pattern-check.mjs',
   '../src/native/execution-door.mjs',
-  '../src/native/human-gate-door.mjs',
   '../src/observe/invocation-fault-log.mjs',
-  '../src/report/authoritative-match.mjs',
-  '../src/report/capability-plan-lint.mjs',
-  '../src/report/context-render.mjs',
-  '../src/report/decision-index.mjs',
-  '../src/report/enduser-index-generate.mjs',
-  '../src/report/enduser-index.mjs',
-  '../src/report/item-trace.mjs',
-  '../src/report/knowledge-lints.mjs',
-  '../src/report/knowledge-projection.mjs',
-  '../src/report/knowledge-resolver.mjs',
-  '../src/runner/anti-loop.mjs',
-  '../src/runner/attestation-guard.mjs',
-  '../src/runner/claim-liveness.mjs',
-  '../src/runner/claim-port.mjs',
-  '../src/runner/frozen-judge.mjs',
   '../src/runner/goal-check.mjs',
-  '../src/runner/main-checkout-activity.mjs',
-  '../src/runner/main-checkout-reset-guard.mjs',
   '../src/runner/merge.mjs',
   '../src/runner/paths.mjs',
-  '../src/runner/worker-log.mjs',
   '../src/runner/worktree.mjs',
-  '../src/state/awaiting-context.mjs',
-  '../src/state/cleanup-harness.mjs',
-  '../src/state/cursor.mjs',
-  '../src/state/domain-registry.mjs',
-  '../src/state/event-log.mjs',
-  '../src/state/frontier.mjs',
-  '../src/state/impact.mjs',
-  '../src/state/knowledge-registry.mjs',
-  '../src/state/replay.mjs',
-  '../src/state/retrospective-doors.mjs',
-  '../src/state/runtime-coordination.mjs',
-  '../src/state/store.mjs',
-  '../src/state/work.mjs',
-  '../src/state/work.mjs',
-  '../src/convention/fgos-file-registry.mjs',
-  '../src/holder-lock/format-lock-duration.mjs',
-  '../src/git/git-paths.mjs',
-  '../src/identity/identity-mint.mjs',
-  '../src/util/normalize-path.mjs',
-  '../src/identity/session-identity.mjs',
-  '../src/config/yaml.mjs',
-  '../src/verbs/state/edit.mjs',
-  '../src/verbs/state/move.mjs',
-  '../src/verbs/state/read.mjs',
-  '../src/workflow/dir-guard.mjs',
 ];
 
 function staticImportSpecifiers(file) {
@@ -1334,13 +1273,9 @@ function doorFiles() {
  * that holds none, so the list cannot go stale.
  */
 export const NAMED_DOOR_DEBT = new Set([
-  'derive executor facts',
   'doctor readiness registry',
-  'global fgOS directory',
   'kernel lock primitive',
   'no Node from the native packaging verbs',
-  'process control: signal a process or group',
-  'process facts: read /proc',
   'resolve the invocation root',
   'run a bounded child and find a program on the search path',
 ]);
@@ -1822,30 +1757,26 @@ test('door check: a seat composition or a second call of the ranking function ou
   assert.deepEqual(doorHits(row, 'src/runner/seeded.mjs', '// function resolvePersona() {}\n'), []);
 });
 
-test('door check: a new importer of the Node bind facade fails, each named caller passes, and a dynamic import counts', () => {
+test('door check: a new importer of the Node bind facade fails, and a dynamic import counts', () => {
   const row = execRow('the Node bind facade has only its named callers');
   const callers = row.allowed.map((e) => e.path);
-  assert.ok(callers.includes('src/runner/loop.mjs'));
-  assert.ok(!callers.includes('src/session-host/head-start.mjs'));
   assert.ok(!callers.includes('src/runner/dispatch/plan.mjs'));
   for (const e of row.allowed) assert.match(e.reason, /^(S6b|S7|doctor row)/, `${e.path} names its owner step`);
   for (const text of ["import { bind } from '../runner/execution/bind.mjs';\n", "const m = await import('../runner/execution/bind.mjs');\n", "import { bind } from './bind.mjs';\n"]) {
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
-    assert.deepEqual(doorHits(row, 'src/runner/loop.mjs', text), [], text);
   }
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "import { x } from '../other/bind-helper.mjs';\n"), []);
 });
 
 test('door check: a Node or Rust twin of an executor derivation fails outside its owner, passes as declared debt, and passes in the crate', () => {
   const row = execRow('derive executor facts');
-  assert.match(row.retiredBy, /mailbox lane|S7/);
-  for (const d of row.debt) assert.match(d.reason, /^twin, same vectors as the contract/, d.path);
+  assert.match(row.retiredBy, /T7/);
+  assert.deepEqual(row.debt, []);
   for (const text of ['export function familyOf() {}\n', 'export const lookupExecutor = () => 1;\n', 'function readLlmAccounts() {}\n', 'function detectHerdrPresent() {}\n']) {
     assert.equal(doorHits(row, 'src/runner/seeded.mjs', text).length, 1, text);
   }
   assert.equal(doorHits(row, 'apps/fgos/src/wiring/seeded.rs', 'fn family_of() {}\n').length, 1);
   assert.deepEqual(doorHits(row, 'packages/execution/rust/src/executor_model.rs', 'pub fn family_of() {}\n'), []);
-  assert.deepEqual(doorHits(row, 'src/runner/dispatch/provider-adapter.mjs', 'export function familyOf() {}\n'), []);
 });
 
 test('door check: the decider has one Rust owner and no Node twin', () => {
@@ -1923,25 +1854,6 @@ test('door check: a unit is run only by the engine and the host callers of its o
   assert.deepEqual(doorHits(row, 'apps/fgos/src/wiring/seeded.rs', '// host.run_unit(&options)\n'), []);
 });
 
-test('door check: case admission crosses processes only through the peer adapter, the host ends that open it and the Node server', () => {
-  const row = execRow('case admission crosses the process boundary only through the peer protocol');
-  for (const [file, text] of [
-    ['apps/fgos/src/wiring/seeded.rs', 'let ch = PeerChannel::over_child(&mut child, d);\n'],
-    ['apps/fgos/src/wiring/seeded.rs', 'impl CaseAdmission for Wire {}\n'],
-    ['packages/execution/engine/src/seeded.rs', 'const P: &str = "\\u{1e}FGOS-ADMISSION-PEER ";\n'],
-    ['src/workflow/seeded.mjs', "await serveAdmissionPeer(port, process.stdin, process.stdout);\n"],
-    ['src/workflow/seeded.mjs', "const PREFIX = '\\u001eFGOS-ADMISSION-PEER ';\n"],
-  ]) assert.equal(doorHits(row, file, text).length, 1, `${file}: ${text}`);
-  assert.equal(doorHits(row, 'apps/fgos/src/wiring/seeded.rs', 'impl<P: Port> CaseAdmission for Wire<P> {}\n').length, 1, 'a generic adapter');
-  assert.equal(doorHits(row, 'apps/fgos/src/wiring/seeded.rs', 'const PEER: &str = "src/workflow/admission-peer.mjs";\n').length, 1, 'a second spawn of the peer module');
-  assert.deepEqual(doorHits(row, 'apps/fgos/src/wiring/run.rs', 'const PEER_MODULE: &str = "src/workflow/admission-peer.mjs";\n'), []);
-  assert.deepEqual(doorHits(row, 'packages/execution/engine/src/unit_run/peer.rs', 'impl CaseAdmission for PeerAdmission {}\n'), []);
-  assert.deepEqual(doorHits(row, 'apps/fgos/src/wiring/run.rs', 'let ch = PeerChannel::over_child(&mut child, d);\n'), []);
-  assert.deepEqual(doorHits(row, 'apps/fgos/src/wiring/execution_routes.rs', 'PeerChannel::with_deadline(i, o, d)\n'), []);
-  assert.deepEqual(doorHits(row, 'src/workflow/admission-peer.mjs', "await serveAdmissionPeer(port, process.stdin, process.stdout);\n"), []);
-  assert.deepEqual(doorHits(row, 'src/workflow/seeded.mjs', "const port = createCaseAdmissionPort({ repoRoot });\n"), [], 'building the port in process is not a wire');
-});
-
 test('door check: a Node import past the Execution seam into the old Execution directories fails outside the named callers', () => {
   const row = execRow('Node callers reach Execution only through its seam, never into the Node Execution closure');
   assert.match(row.retiredBy, /mailbox lane|S6b|S7|261122-0118/);
@@ -1949,7 +1861,7 @@ test('door check: a Node import past the Execution seam into the old Execution d
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }
   assert.equal(doorHits(row, 'src/runner/seeded.mjs', "import { x } from './dispatch/run-timeout.mjs';\n").length, 1, 'a sibling of the closure under src/runner');
-  assert.deepEqual(doorHits(row, 'src/runner/loop.mjs', "import { bind } from './execution/bind.mjs';\n"), []);
+  assert.deepEqual(doorHits(row, 'src/workflow/definition.mjs', "import { isVerdict } from '../runner/execution/outcome.mjs';\n"), [], 'a named caller passes');
   assert.equal(doorHits(row, 'src/runner/dispatch/seeded.mjs', "import { x } from '../../run-supervisor/cancel-registry.mjs';\n").length, 1, 'no allowance is left for the closure itself');
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "import { x } from '../native/execution-door.mjs';\n"), [], 'the seam itself');
 });
@@ -1960,7 +1872,6 @@ test('door check: a new importer of the Execution seam or a second spawn of its 
   for (const text of ["import { runUnitInHost } from '../native/execution-door.mjs';\n", "const door = await import('../../native/execution-door.mjs');\n", "spawn(bin, ['internal', 'execution', op]);\n"]) {
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }
-  assert.deepEqual(doorHits(row, 'src/workflow/runner.mjs', "import { runUnitInHost } from '../native/execution-door.mjs';\n"), []);
   assert.deepEqual(doorHits(row, 'src/runner/work-dispatch.mjs', "import { runUnitInHost } from '../native/execution-door.mjs';\n"), []);
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "// see src/native/execution-door.mjs\n"), []);
 });

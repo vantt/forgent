@@ -50,6 +50,14 @@ pub(crate) fn entries_of<'a>(cfg: &'a Value, capability: Option<&str>) -> Vec<(S
         .collect()
 }
 
+/// The catalog `description` of a capability: its exact entry's, else its `<prefix>:*` entry's; a null one counts as
+/// none.
+pub fn description_of<'a>(cfg: &'a Value, capability: &str) -> Option<&'a Value> {
+    entries_of(cfg, Some(capability))
+        .into_iter()
+        .find_map(|(_, entry)| entry.get("description").filter(|d| !d.is_null()))
+}
+
 /// The first defined `minCheckers` (an empty list is defined: it clears the default) with its key.
 pub fn min_checkers_of<'a>(
     cfg: &'a Value,

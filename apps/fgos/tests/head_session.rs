@@ -1,0 +1,367 @@
+//! `fgos session start|stop|list|write|save` answered by the host itself (`apps/fgos/src/wiring/head_session/`, and
+//! for a confined head its request socket). The rules are owned by the unit tests in `head_session/` (the join of
+//! `list`, the start and stop use cases, and the refusal vectors of `head-session-refusals.v1.json`); this file is the
+//! one wiring proof of the verb: the host parses it, refuses a malformed call with its exit code and serves it.
+#![cfg(target_os = "linux")]
+
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+fn fgos_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_fgos"))
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fgos-head-session-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::canonicalize(dir).unwrap()
+}
+
+fn fgos(project: &Path, state: &Path, args: &[&str]) -> Output {
+    fgos_with(project, state, args, &[], None)
+}
+
+/// `fgos <args>` in `project` with `env` set and `stdin` piped in (none: an empty stdin).
+fn fgos_with(
+    project: &Path,
+    state: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    stdin: Option<&str>,
+) -> Output {
+    use std::io::Write;
+    let mut command = Command::new(fgos_bin());
+    command
+        .args(args)
+        .current_dir(project)
+        .env("FGOS_STATE_HOME", state)
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        .env_remove("FGOS_CONFINED")
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let mut child = command.spawn().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input
+        .write_all(stdin.unwrap_or_default().as_bytes())
+        .unwrap();
+    drop(input);
+    child.wait_with_output().unwrap()
+}
+
+/// Serves one request frame per reply on `socket` (head-request.v1.json framing) and returns the requests it saw.
+fn stub_socket(socket: &Path, replies: Vec<Value>) -> std::thread::JoinHandle<Vec<Value>> {
+    use std::io::{Read, Write};
+    let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+    std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for mut reply in replies {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut len = [0u8; 4];
+            conn.read_exact(&mut len).unwrap();
+            let mut body = vec![0u8; u32::from_be_bytes(len) as usize];
+            conn.read_exact(&mut body).unwrap();
+            let request: Value = serde_json::from_slice(&body).unwrap();
+            reply["type"] = json!("REPLY");
+            reply["id"] = request["id"].clone();
+            seen.push(request);
+            let out = reply.to_string();
+            conn.write_all(&(out.len() as u32).to_be_bytes()).unwrap();
+            conn.write_all(out.as_bytes()).unwrap();
+        }
+        seen
+    })
+}
+
+/// A git project with a minted handle and an empty Identity directory.
+fn project(root: &Path) -> (PathBuf, PathBuf) {
+    let project = root.join("project");
+    let state = root.join("state");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&state).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    let git = Command::new("git")
+        .args(["init", "-q", "-b", "main"])
+        .current_dir(&project)
+        .status()
+        .unwrap();
+    assert!(git.success());
+    let minted = fgos(
+        &project,
+        &state,
+        &["identity", "project", "--init", "--handle", "t"],
+    );
+    assert!(
+        minted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&minted.stderr)
+    );
+    (project, state)
+}
+
+#[test]
+fn session_list_is_answered_by_the_host_and_shows_a_slept_head_as_sleeping_with_its_wake_instant() {
+    let root = scratch("list");
+    let (project, state) = project(&root);
+    // A head retired for sleep lists as `sleeping` with the instant it wakes; one retired for good as `retired`.
+    for (name, record) in [
+        (
+            "lead-p03",
+            json!({"role": "head:lead-p03", "persona": "lead", "gen": 1, "placement": {"key": "head-lead-p03-1"},
+            "startedAt": "2026-11-26T12:00:00Z", "retiredReason": "sleep", "retiredAt": "2026-11-26T13:00:00Z",
+            "wakeAt": "2026-11-27T12:00:00Z", "plan": "plans/261129-0719-stop-wake-never-fire", "phase": "03"}),
+        ),
+        (
+            "shaper-a",
+            json!({"role": "head:shaper-a", "persona": "shaper", "placement": {"host": "terminal", "key": "k"},
+            "startedAt": "2026-12-15T00:00:00.000Z", "retiredAt": "2026-12-15T01:00:00.000Z", "retiredReason": "done"}),
+        ),
+    ] {
+        let lineage = project.join(".fgos/runtime/session-rotation").join(name);
+        fs::create_dir_all(&lineage).unwrap();
+        fs::write(lineage.join("placement.json"), record.to_string()).unwrap();
+    }
+    let out = fgos(&project, &state, &["session", "list", "--json"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let answer: Value = serde_json::from_str(stdout.trim()).unwrap();
+    let rows = answer.get("data").unwrap_or(&answer);
+    assert_eq!(
+        rows,
+        &json!([
+            {"role": "head:lead-p03", "persona": "lead", "state": "sleeping", "startedAt": "2026-11-26T12:00:00Z",
+                "wakeAt": "2026-11-27T12:00:00Z", "plan": "plans/261129-0719-stop-wake-never-fire", "phase": "03",
+                "retiredAt": "2026-11-26T13:00:00Z"},
+            {"role": "head:shaper-a", "persona": "shaper", "state": "retired",
+                "startedAt": "2026-12-15T00:00:00.000Z", "retiredAt": "2026-12-15T01:00:00.000Z"},
+        ])
+    );
+    let refused = fgos(&project, &state, &["session", "list", "extra"]);
+    assert_eq!(
+        refused.status.code(),
+        Some(4),
+        "{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_malformed_session_call_is_refused_as_validation_naming_the_cause_and_a_head_no_one_holds_is_not_stopped(
+) {
+    let root = scratch("args");
+    let (project, state) = project(&root);
+    for (args, why) in [
+        (&["session", "start", "secretary"][..], "--name"),
+        (
+            &["session", "start", "secretary", "--name", "Bad_Name"][..],
+            "bad-name",
+        ),
+        (
+            &[
+                "session",
+                "start",
+                "secretary",
+                "--name",
+                "miu",
+                "--for-question",
+            ][..],
+            "--for-question",
+        ),
+        (&["session", "stop", "secretary"][..], "--name"),
+        (
+            &["session", "stop", "Bad_Persona", "--name", "miu"][..],
+            "bad-persona",
+        ),
+        (
+            &["session", "stop", "--role", "lead:L1", "--name", "x"][..],
+            "takes no persona",
+        ),
+        (
+            &[
+                "session", "stop", "lead", "--name", "x", "--reason", "sleep",
+            ][..],
+            "wake-at-invalid",
+        ),
+        (&["session", "rotate", "--name", "miu"][..], "persona"),
+        (&["session", "rotate", "secretary"][..], "--name"),
+        (
+            &["session", "rotate", "Bad_Persona", "--name", "miu"][..],
+            "bad-persona",
+        ),
+        (
+            &[
+                "session",
+                "rotate",
+                "secretary",
+                "--name",
+                "miu",
+                "--reason",
+                "nope",
+            ][..],
+            "bad-reason",
+        ),
+        (
+            &["session", "bogus", "secretary", "--name", "miu"][..],
+            "unknown session subcommand",
+        ),
+        (&["session", "write"][..], "requires a path"),
+        (&["session", "save"][..], "at least one path"),
+        (&["session", "save", "docs/backlog.md"][..], "--message"),
+    ] {
+        let out = fgos(&project, &state, args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(4), "{args:?}: {stderr}");
+        assert!(stderr.contains(why), "{args:?}: {stderr}");
+    }
+    let out = fgos(
+        &project,
+        &state,
+        &["session", "stop", "secretary", "--name", "miu", "--json"],
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let answer: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(
+        answer.get("data").unwrap_or(&answer),
+        &json!({"stopped": false, "reason": "not-live"})
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_confined_caller_without_a_request_socket_starts_rotates_and_writes_nothing() {
+    let root = scratch("nosocket");
+    let (project, state) = project(&root);
+    for args in [
+        &["session", "start", "secretary", "--name", "miu"][..],
+        &["session", "rotate", "secretary", "--name", "miu"][..],
+        &["session", "write", "docs/backlog.md"][..],
+        &["session", "save", "docs/backlog.md", "--message", "m"][..],
+    ] {
+        let out = fgos_with(
+            &project,
+            &state,
+            args,
+            &[("FGOS_CONFINED", "1")],
+            Some("new\n"),
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {stderr}");
+        assert!(stderr.contains("no-request-socket"), "{args:?}: {stderr}");
+    }
+    assert!(!project.join(".fgos/runtime/session-rotation").exists());
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_heads_write_and_save_go_to_its_socket_print_the_commit_and_a_write_not_published_is_refused_by_its_code(
+) {
+    let root = scratch("socket");
+    let (project, state) = project(&root);
+    let socket = root.join("req.sock");
+    let shown = socket.display().to_string();
+    let env = [
+        ("FGOS_CONFINED", "1"),
+        ("FGOS_HEAD_REQUEST_SOCKET", shown.as_str()),
+    ];
+    let done = |data: Value| json!({"result": "done", "data": data});
+    let server = stub_socket(
+        &socket,
+        vec![
+            done(json!({"path": "docs/backlog.md", "bytes": 4, "commit": "c0ffee"})),
+            done(json!({"path": "docs/backlog.md", "bytes": 4, "commit": "c0ffee"})),
+            done(json!({"commit": "c0ffee", "paths": ["docs/a.md", "docs/b.md"]})),
+            done(
+                json!({"path": "docs/backlog.md", "bytes": 4, "publish": {"refusal": "land-busy", "detail": "merge slot"}}),
+            ),
+        ],
+    );
+    let write = fgos_with(
+        &project,
+        &state,
+        &["session", "write", "docs/backlog.md"],
+        &env,
+        Some("new\n"),
+    );
+    assert!(
+        write.status.success(),
+        "{}",
+        String::from_utf8_lossy(&write.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&write.stdout), "committed c0ffee\n");
+    let based = fgos_with(
+        &project,
+        &state,
+        &["session", "write", "docs/backlog.md", "--base", "abc123"],
+        &env,
+        Some("new\n"),
+    );
+    assert!(
+        based.status.success(),
+        "{}",
+        String::from_utf8_lossy(&based.stderr)
+    );
+    let save = fgos_with(
+        &project,
+        &state,
+        &[
+            "session",
+            "save",
+            "docs/a.md",
+            "docs/b.md",
+            "--message",
+            "docs: save both",
+        ],
+        &env,
+        None,
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&save.stdout),
+        "committed c0ffee\n",
+        "{}",
+        String::from_utf8_lossy(&save.stderr)
+    );
+    let unpublished = fgos_with(
+        &project,
+        &state,
+        &["session", "write", "docs/backlog.md"],
+        &env,
+        Some("new\n"),
+    );
+    assert_eq!(unpublished.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&unpublished.stderr).contains("write-not-published"));
+    let seen = server.join().unwrap();
+    assert_eq!(
+        (seen[0]["verb"].as_str(), &seen[0]["args"]),
+        (
+            Some("session write"),
+            &json!({"path": "docs/backlog.md", "content": "new\n"})
+        )
+    );
+    assert_eq!(seen[1]["args"]["base"], json!("abc123"));
+    assert_eq!(
+        (seen[2]["verb"].as_str(), &seen[2]["args"]),
+        (
+            Some("session save"),
+            &json!({"paths": ["docs/a.md", "docs/b.md"], "message": "docs: save both"})
+        )
+    );
+    let _ = fs::remove_dir_all(&root);
+}

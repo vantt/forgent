@@ -22,28 +22,13 @@ that case — this skill never moves it. See
 
 ## Hard rules
 
-- When asking questions (`fgos ask`, `AskUserQuestion`, chat), use
-  self-contained citations (see `../_shared/citation-format.md`) and the
-  decision question of the communication standard
-  (`../_shared/owner-communication.md#decision-question`); the engine
-  refuses an `ask` missing its parts.
-- Call `fgos` subcommands directly:
-
-  ```bash
-  fgos <verb> ...
-  ```
-- When one of those calls fails with a known error category, relay that
-  category verbatim in the hand-back — never fold it into a generic
-  "blocked". The one category that qualifies today is `lock-timeout`
-  (the shared event log's lock is stuck), reported as its own line:
-
-  ```text
-  stop-reason: lock-timeout
-  ```
-
-  `fgos-coding-driving` carries that line up to whichever loop is
-  driving this item, stopping the whole run on it rather than skipping
-  one item.
+- When asking questions (`fgos questions ask`, `AskUserQuestion`, chat),
+  use self-contained citations (see `../_shared/citation-format.md`) and
+  the decision question of the communication standard
+  (`../_shared/owner-communication.md#decision-question`); the questions
+  door refuses a question missing its parts (`question-unclear`).
+- When an `fgos` call is refused, relay its refusal code verbatim in the
+  hand-back — never fold it into a generic "blocked".
 - Do your own scout/reasoning steps in this session, never as an ad hoc Agent/Task
   sub-dispatch: inline is the default (Rule: capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
 - Do not research implementation, propose architecture, or write code. If
@@ -57,32 +42,28 @@ that case — this skill never moves it. See
   whatever `domain` field the item already carries, resolved upstream by
   `fgos-routing`.
 - An item's `title`/`description`: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
-- End by hitting the Gate below and handing the item to
-  `fgos-coding-planning`. Never invoke planning's judgment yourself.
-- Commit `CONTEXT.md` to the item's `fgw/<id>` branch before validating's
-  `fgos plan` call fires the `planning`→`executing` edge: an uncommitted
-  `CONTEXT.md` at that point is invisible to whichever session works the
+- End by hitting the Gate below and returning the verdict to this
+  skill's caller (the plan's lead or the Workflow run). Never invoke
+  planning's judgment yourself.
+- Commit `CONTEXT.md` to the item's branch before handing back: an
+  uncommitted `CONTEXT.md` is invisible to whichever session works the
   item next.
-- **Multi-role team harness: fire real `fgos handoff`/`fgos handoff-return`
-  at the points in Flow below — never a live conversational question
-  alone.** The live, in-session Socratic back-and-forth (Step 2's primary
-  mechanism) is NOT a role-axis call — nothing parks, nothing needs
-  tracking. Only two real interactions get a call: the `fgos ask`/`answer`
-  round trip (an actual async park — `advise`), and the occasional narrow
-  research need that goes to the `fgos-researching` helper (`consult`).
-  Skip both entirely when the item's domain declares no role graph. See
-  `references/scope-and-reclaim.md` and
+- The live, in-session Socratic back-and-forth (Step 2's primary
+  mechanism) parks nothing. Only two interactions leave the session: a
+  question that must wait for the owner goes through the questions door
+  (`advise`), and the occasional narrow research need goes to the
+  `fgos-researching` helper (`consult`). See
+  `references/scope-the-gray-areas.md` and
   `references/lock-decisions-and-write-context.md` for the exact calls.
 
 ## Flow
 
 ### Step 1: Scope the gray areas
-Read the item's prior discovery verdicts, reclaim the role/holder ball if
-it isn't already `implementer`, scout the repo for the item's own terms,
-check the impact-analysis capability posture, and generate 2-4 unstated
-product decisions that would otherwise make planning guess. Full mechanics
-(reclaim loop, capability-gate query, scout bash, skill-prose-specific
-verify guidance): `references/scope-and-reclaim.md`.
+Read the item's prior discovery verdicts, scout the repo for the item's
+own terms, check the impact-analysis capability posture, and generate 2-4
+unstated product decisions that would otherwise make planning guess. Full
+mechanics (capability-gate query, scout bash, skill-prose-specific verify
+guidance): `references/scope-the-gray-areas.md`.
 
 ### Step 2: Lock decisions Socratically
 Ask the fewest rounds the dependencies allow. Every question must be
@@ -92,18 +73,15 @@ it to `fgos-coding-planning` if only the implementer cares. Ask as open
 conversational prose, never a structured-choice tool — these questions
 discover product decisions the session does not yet know, and a
 multiple-choice tool can only surface what it already imagined. After each
-answer, confirm it back, assign it a stable `D<n>` id, and log it via
-`fgos decision`. Full mechanics (the `ask`/`answer` park round trip, the
-`advise` handoff and its reclaim edge case, exact decision-logging
-syntax): `references/lock-decisions-and-write-context.md`.
+answer, confirm it back, assign it a stable `D<n>` id, and write it into
+CONTEXT.md's decisions table. Full mechanics (the questions-door park
+round trip, the decision table): `references/lock-decisions-and-write-context.md`.
 
 ### Step 3: Write the decision doc
 Write `docs/history/<feature>/CONTEXT.md` — feature boundary, the locked
-decisions table (rendered from the log, never hand-typed), pinned terms,
-scout evidence, canonical references, and an `## Outstanding questions`
-section. Concrete language only — no placeholders, no TODOs. Point the
-item at this doc via `docsRef`. Exact heading text, the `context-render`
-call, and the `docsRef` mechanics:
+decisions table, pinned terms, scout evidence, canonical references, and
+an `## Outstanding questions` section. Concrete language only — no
+placeholders, no TODOs. Exact heading text:
 `references/lock-decisions-and-write-context.md`.
 
 ### Step 4: Hand off
@@ -113,15 +91,13 @@ reading what was just locked, not this skill mechanically — that decides
 whether the item is simple enough to move straight to `executing` or
 needs `fgos-coding-planning`'s shaping first. Either way, only the edges
 already registered for the item's domain exist from `exploring`; this
-skill never adds or applies one itself. Load `fgos-routing` to re-read the
-item's `stage`, or hand it to `fgos-coding-planning` directly if the next
-step is already obvious.
+skill never adds or applies one itself. Return that judgment to the
+caller (the plan's lead or the Workflow run), which moves the item.
 
 ## Gate
 
-The human gate door decides whether accepting CONTEXT.md needs a person;
-`fgos discover` refuses the advance without its grant, so there is no
-approval for this skill to record:
+The human gate door decides whether accepting CONTEXT.md needs a person
+and holds the grant; there is no approval for this skill to record:
 
 ```bash
 fgos gate check "<item-id>" --gate contextApprove --artifact "docs/history/<feature>/CONTEXT.md" --json
@@ -139,9 +115,9 @@ fgos gate check "<item-id>" --gate contextApprove --artifact "docs/history/<feat
   terminal). A chat answer is not a grant.
 - **`deny`** — stop and report the reason.
 
-The advance is `fgos discover <item-id>` with no verdict, from the
-committed CONTEXT.md; it answers `gate-refused` while no grant exists.
-Exact bash for every branch: `references/gate-mechanics.md`.
+Before handing back, `fgos gate require` must show the grant; it
+answers `consent-missing` while none exists. Exact bash for every branch:
+`references/gate-mechanics.md`.
 
 ## Red flags
 
@@ -161,25 +137,18 @@ Exact bash for every branch: `references/gate-mechanics.md`.
   gap-closing pass into a second gate in stage `planning`
 - re-running a scout action the hand-back decision already records as
   tried
-- calling `fgos ask` without the paired `advise` handoff first (when the
-  domain has a role graph), or firing that handoff for a live
-  conversational question that never actually parks
-- continuing to a second Socratic round, or any further consult/advise
-  attempt, with the ball still held by `advisor` after an
-  immediately-answered `ask` — reclaim first
-- reclaiming only once at Scope and stopping even though the ball has not
-  reached `implementer` yet (a depth-2 nested call needs two reclaims)
+- parking a live conversational question in the questions door when the
+  person is right here to answer it
 
 Violating the letter of the rules is violating the spirit of the rules.
 
 ## References
 
-- `references/scope-and-reclaim.md` — the reclaim-the-ball loop, the
-  impact-analysis capability query, and the repo scout mechanics for
-  Step 1
+- `references/scope-the-gray-areas.md` — the impact-analysis capability
+  query and the repo scout mechanics for Step 1
 - `references/lock-decisions-and-write-context.md` — the Socratic
-  locking mechanics, the `ask`/`answer`/`advise` round trip, D-ID
-  logging, and the CONTEXT.md writing mechanics for Steps 2-3
+  locking mechanics, the questions-door round trip, D-IDs, and the
+  CONTEXT.md writing mechanics for Steps 2-3
 - `references/gate-mechanics.md` — the full auto-approve/ask bash for the
   Gate section
 - `references/re-entry-from-planning.md` — the mid-planning gap re-entry

@@ -15,6 +15,8 @@ mod outside_text;
 
 #[path = "schema_golden.rs"]
 mod schema_golden;
+#[path = "store_entry_names.rs"]
+mod store_entry_names;
 
 #[path = "targets.rs"]
 mod targets;

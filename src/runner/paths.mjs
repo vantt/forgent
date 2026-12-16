@@ -136,20 +136,7 @@ export function resolveSkillRoot(env = process.env) {
 // Best-effort read of the locked-decisions artifacts fgos-coding-exploring/
 // fgos-coding-planning write under `work.docsRef` (docs/history/<feature>/). A
 // missing docsRef, or a missing/unreadable file under it, is never fatal.
-//
-// MOVED HERE from src/intake/plan.mjs (Cell 6.7 G1): this pure fs read had
-// no use-case-layer dependency of its own, but living in plan.mjs made
-// resolveContentRoot below (which infra callers like assignment-runner.mjs
-// need) an upward "infra imports use-case" layering violation
-// (test/architecture.test.mjs's one-directional-layer check). plan.mjs
-// re-exports both this and resolveContentRoot unchanged for every existing
-// caller (discovery.mjs, bin/fgos.mjs, operation-choice.mjs, loop.mjs, ...).
-//
-// EXPORTED (tsk-ozl D2): discovery.mjs's resolveDiscovery reuses this same
-// read as its clarify-stage trust signal — a non-empty result means a
-// human already locked decisions into CONTEXT.md, so re-judging blind is
-// both wasteful and can re-ask an already-answered question.
-export function readLockedContext(repoRoot, docsRef) {
+function readLockedContext(repoRoot, docsRef) {
   if (typeof docsRef !== 'string' || !docsRef.trim()) return '';
   const featureDir = path.join(repoRoot, docsRef);
   const sections = [];
@@ -221,8 +208,7 @@ export function resolveTaskSpecPath(domain, specId, options = {}) {
   return root ? path.join(root, relativePath) : relativePath;
 }
 
-// CONTENT-ROOT RESOLUTION (tsk-1ni D1, moved from src/intake/plan.mjs per
-// Cell 6.7 G1 -- see readLockedContext's own MOVED HERE note above): every
+// CONTENT-ROOT RESOLUTION (tsk-1ni D1): every
 // caller of readLockedContext used to pass `stateRoot` (`path.dirname(dir)`,
 // always the main checkout per ADR0020) as the content root too -- but
 // fgos-coding-exploring/fgos-coding-planning commit CONTEXT.md/plan.md to
@@ -235,8 +221,7 @@ export function resolveTaskSpecPath(domain, specId, options = {}) {
 //    committed to (fgos-coding-exploring's/fgos-coding-planning's own hard rule: commit
 //    before calling either verb). Zero extra cost.
 // 2) the item's own fgw/<id> worktree from Git Inspect's worktree list
-//    (`checkoutPathForBranch`, the same "is this branch checked out
-//    somewhere" read `promote-preflight.mjs` uses)
+//    (`checkoutPathForBranch`)
 //    -- covers the crashed-mid-session case tsk-ozl D3 named as the
 //    reason a sweep should trust a committed CONTEXT.md even with no live
 //    session attached: the worktree still exists on disk after the

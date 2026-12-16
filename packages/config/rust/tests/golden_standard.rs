@@ -150,3 +150,44 @@ fn every_standard_agent_pool_names_both_claude_and_openai() {
     );
     assert!(gaps.is_empty(), "{gaps:#?}");
 }
+
+/// The standard's head panes: the secretary alone is pinned to a bypass invocation (moved from the retired
+/// test/session-host/head-permission-mode.test.mjs), and that invocation carries the full confinement the bypass
+/// pairing demands (`confinement_policy.rs` owns the pairing rule itself).
+#[test]
+fn only_the_secretary_head_is_pinned_to_a_bypass_pane_and_it_declares_full_confinement() {
+    let (schemas, _) = Schemas::bundled().unwrap();
+    let standard = Standard::bundled(&schemas).unwrap();
+    let runner = &standard.value()["runner"];
+    let invocation = |entry: &Value| -> Option<Value> {
+        let (executor, id) = (entry["executor"].as_str()?, entry["invocation"].as_str()?);
+        runner["executors"][executor]["invocations"]
+            .as_array()?
+            .iter()
+            .find(|inv| inv["id"] == id)
+            .cloned()
+    };
+    let mut bypass = Vec::new();
+    for table in ["roles", "personas", "capabilities"] {
+        for (key, scope) in runner[table].as_object().into_iter().flatten() {
+            for entry in scope["prefer"].as_array().into_iter().flatten() {
+                if let Some(inv) = invocation(entry).filter(|inv| inv["permissionMode"] == "bypass")
+                {
+                    let c = &inv["confinement"];
+                    assert_eq!(
+                        (&c["privateHome"], &c["isolatedSession"], &c["ownWorktree"]),
+                        (&Value::Bool(true), &Value::Bool(true), &Value::Bool(true)),
+                        "{table}.{key}"
+                    );
+                    assert!(inv["args"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|a| a == "--dangerously-skip-permissions"));
+                    bypass.push(format!("{table}.{key}"));
+                }
+            }
+        }
+    }
+    assert_eq!(bypass, vec!["personas.secretary".to_owned()]);
+}

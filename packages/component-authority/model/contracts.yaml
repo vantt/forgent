@@ -3,10 +3,9 @@
   aliases:
     - host-runtime/exit-codes.v1
     - fgos.v1
-  meaning: "người/agent ↔ CLI: `fgos.v1` envelope `{contract, generated_at, data_hash, data}` trên MỌI verb + exit-code taxonomy đóng (nguồn duy nhất: `packages/host-runtime/contracts/exit-codes.v1.json` (Node `EXIT_CODES`, Rust host `packages/host-runtime/rust/src/exit_codes.rs`) + `src/runner/loop.mjs`'s `EXIT_BUSY`) + stdout=data/stderr=chẩn-đoán + sổ verb máy-đọc `--help --json` (`{schema_version, commands[]}`, `schema_version` hiện `'2.0'`; mỗi verb mang `touchesState`+`externalEffect` — hai trục thay `access` cũ — cộng `paginated` khai verb nào phân trang qua con trỏ đục `--cursor`/`--limit`, cộng `multiValueFormat` trên tham số nhiều-giá-trị, và `deprecated` khi một verb là legacy compatibility, per str46-io-contract verb-catalog axes + P8 (packaging-distribution workspace/runtime skeleton); xem `docs/platform/work-state/contracts/cli-io-contract.md` cho hợp đồng đầy đủ)"
+  meaning: "người/agent ↔ CLI: `fgos.v1` envelope `{contract, generated_at, data_hash, data}` trên MỌI verb + exit-code taxonomy đóng (nguồn duy nhất: `packages/host-runtime/contracts/exit-codes.v1.json` (Node `EXIT_CODES`, Rust host `packages/host-runtime/rust/src/exit_codes.rs`)) + stdout=data/stderr=chẩn-đoán + sổ verb máy-đọc `--help --json` (`{schema_version, commands[]}`, `schema_version` hiện `'2.0'`; mỗi verb mang `touchesState`+`externalEffect` — hai trục thay `access` cũ — cộng `paginated` khai verb nào phân trang qua con trỏ đục `--cursor`/`--limit`, cộng `multiValueFormat` trên tham số nhiều-giá-trị, và `deprecated` khi một verb là legacy compatibility, per str46-io-contract verb-catalog axes + P8 (packaging-distribution workspace/runtime skeleton); xem `docs/platform/work-state/contracts/cli-io-contract.md` cho hợp đồng đầy đủ)"
   provider: host-surface
   consumers:
-    - runner
     - packaging-distribution
   path: packages/host-runtime/contracts/exit-codes.v1.json
   evidence:
@@ -33,16 +32,16 @@
 - id: CTR003
   canonical: CTR003
   aliases: []
-  meaning: "orchestrator ↔ worker: dispatch: việc + verify đòi hỏi + proof khi về; trust boundary của worker: sandbox = nhánh `fgw/` cô lập (worktree) + vay 3 field RUN_CONTRACT khi fan-out (`forbidden_paths`, `required_outputs`, `result_json_schema`); kênh báo-cáo-không-ghi (record ADR0013 (worker report-not-write discovered channel)): worker CÓ THỂ phát khối `fgos-discovered` (dữ liệu thuần) để nêu việc mới phát hiện — vẫn không gọi `fgos`/ghi `.fgos/`; RUNNER đọc và tự tạo item `discoveredFrom` (runner vẫn một-cửa-ghi); stdout surface of `bin/fgos-runner.mjs` reuses CTR001's `fgos.v1` envelope mechanism (contract field `'fgos.v1'`) as its version token rather than minting a separate CTR003-specific tag, per str46-io-contract envelope reuse"
+  meaning: "orchestrator ↔ worker: dispatch: việc + verify đòi hỏi + proof khi về; trust boundary của worker: sandbox = nhánh `fgw/` cô lập (worktree) + vay 3 field RUN_CONTRACT khi fan-out (`forbidden_paths`, `required_outputs`, `result_json_schema`); kênh báo-cáo-không-ghi (record ADR0013 (worker report-not-write discovered channel)): worker CÓ THỂ phát khối `fgos-discovered` (dữ liệu thuần) để nêu việc mới phát hiện — vẫn không gọi `fgos`/ghi `.fgos/`; RUNNER đọc và tự tạo item `discoveredFrom` (runner vẫn một-cửa-ghi)"
   provider: runner
   consumers:
     - host-surface
   evidence:
-    - src/runner/loop.mjs
+    - src/runner/work-dispatch.mjs
     - src/runner/dispatch/
     - src/runner/worktree.mjs
   status: live
-  path: src/runner/loop.mjs
+  path: src/runner/work-dispatch.mjs
   reason: architecture-map maturity was partial; schema allows live|designed|planned only so status is live.
 - id: CTR004
   canonical: CTR004
@@ -167,7 +166,7 @@
   path: docs/platform/agent-confinement/contracts/confinement-authority-v1.md
   evidence:
     - docs/platform/agent-confinement/contracts/confinement-authority-v1.md
-    - src/runner/dispatch/confinement/
+    - packages/execution/engine/src/confinement/
     - docs/platform/agent-confinement/spec.md
   status: live
 - id: CTR012
@@ -640,6 +639,42 @@
   path: docs/platform/work-state/contracts/non-transitioning-records.md
   evidence: []
   status: live
+- id: documentation/knowledge-vectors.v1
+  canonical: documentation/knowledge-vectors.v1
+  aliases: []
+  meaning: Recorded cases of the knowledge registry fold (packages/documentation/rust/src/knowledge/), taken from the Node reducer before it was deleted; the crate's knowledge tests replay them.
+  provider: document-identity
+  consumers: []
+  path: packages/documentation/contracts/knowledge-vectors.v1.json
+  evidence: []
+  status: live
+- id: documentation/knowledge-reads-vectors.v1
+  canonical: documentation/knowledge-reads-vectors.v1
+  aliases: []
+  meaning: Recorded answers of the knowledge registry's read verbs (knowledge status, docs-index and decision-index) as a process, taken from the Node CLI before the verbs moved to the host; the host's knowledge verb tests replay them.
+  provider: document-identity
+  consumers: []
+  path: packages/documentation/contracts/knowledge-reads-vectors.v1.json
+  evidence: []
+  status: live
+- id: documentation/knowledge-resolver-vectors.v1
+  canonical: documentation/knowledge-resolver-vectors.v1
+  aliases: []
+  meaning: Recorded cases of the knowledge path resolver (packages/documentation/rust/src/knowledge/resolve.rs), taken from the Node resolver before the knowledge verbs moved to the host; the crate's knowledge tests replay them.
+  provider: document-identity
+  consumers: []
+  path: packages/documentation/contracts/knowledge-resolver-vectors.v1.json
+  evidence: []
+  status: live
+- id: documentation/knowledge-verbs-vectors.v1
+  canonical: documentation/knowledge-verbs-vectors.v1
+  aliases: []
+  meaning: Recorded answers of the knowledge registry's write verbs, taken from the Node verbs before they moved to the host; the host's knowledge verb tests replay them.
+  provider: document-identity
+  consumers: []
+  path: packages/documentation/contracts/knowledge-verbs-vectors.v1.json
+  evidence: []
+  status: live
 - id: event-store/batch-commit.v1.schema
   canonical: event-store/batch-commit.v1.schema
   aliases: []
@@ -827,6 +862,15 @@
     - packages/execution/contracts/transport-round/**
     - packages/execution/contracts/transport/**
     - packages/execution/contracts/unit-run/**
+  status: live
+- id: git/delete-guard-vectors.v1
+  canonical: git/delete-guard-vectors.v1
+  aliases: []
+  meaning: Machine-readable contract file delete-guard-vectors.v1.json owned under packages/git/contracts/. Provider git via package (component path prefix did not cover this file).
+  provider: git
+  consumers: []
+  path: packages/git/contracts/delete-guard-vectors.v1.json
+  evidence: []
   status: live
 - id: git/git-floor.v1
   canonical: git/git-floor.v1
@@ -1016,15 +1060,6 @@
   path: packages/host-runtime/contracts/command-manifest.json
   evidence: []
   status: live
-- id: host-runtime/command-route-annotations
-  canonical: host-runtime/command-route-annotations
-  aliases: []
-  meaning: Machine-readable contract file command-route-annotations.json owned under packages/host-runtime/contracts/.
-  provider: host-runtime
-  consumers: []
-  path: packages/host-runtime/contracts/command-route-annotations.json
-  evidence: []
-  status: live
 - id: host-runtime/command-routes
   canonical: host-runtime/command-routes
   aliases: []
@@ -1210,6 +1245,15 @@
   path: packages/process/contracts/process-facts.judge.v1.json
   evidence: []
   status: live
+- id: questions/decision-question-vectors.v1
+  canonical: questions/decision-question-vectors.v1
+  aliases: []
+  meaning: Recorded answers of the decision-question template check and hook, taken from the Node check before the hook moved to the questions crate; the crate's free-text tests and the host's hook test replay them.
+  provider: questions
+  consumers: []
+  path: packages/questions/contracts/decision-question-vectors.v1.json
+  evidence: []
+  status: live
 - id: questions/question-event-payloads.v1
   canonical: questions/question-event-payloads.v1
   aliases: []
@@ -1366,6 +1410,17 @@
     - packages/run-supervisor/contracts/controller/**
     - packages/run-supervisor/contracts/vectors/**
   status: live
+- id: run-supervisor/head-request-refusals.v1
+  canonical: run-supervisor/head-request-refusals.v1
+  aliases: []
+  meaning: Machine-readable contract file head-request-refusals.v1.json owned under packages/run-supervisor/contracts/. Provider run-supervisor via package.
+  provider: run-supervisor
+  consumers: []
+  path: packages/run-supervisor/contracts/head-request-refusals.v1.json
+  evidence:
+    - packages/run-supervisor/contracts/controller/**
+    - packages/run-supervisor/contracts/vectors/**
+  status: live
 - id: run-supervisor/home-marker.v2
   canonical: run-supervisor/home-marker.v2
   aliases: []
@@ -1499,6 +1554,15 @@
   provider: session-host
   consumers: []
   path: packages/session-host/contracts/head-permissions.v1.json
+  evidence: []
+  status: live
+- id: session-host/head-session-refusals.v1
+  canonical: session-host/head-session-refusals.v1
+  aliases: []
+  meaning: Machine-readable contract file head-session-refusals.v1.json owned under packages/session-host/contracts/. The refusal vectors of session start, stop and rotate, of a successor's session answered and of the session verbs a head relays, recorded from the Node use cases before the host answered them natively. Provider session-host via package.
+  provider: session-host
+  consumers: []
+  path: packages/session-host/contracts/head-session-refusals.v1.json
   evidence: []
   status: live
 - id: session-host/host-port.v1
@@ -1679,15 +1743,6 @@
   path: packages/work-state/contracts/event-streams.v1.json
   evidence: []
   status: live
-- id: work-state/porting-event-streams.v1
-  canonical: work-state/porting-event-streams.v1
-  aliases: []
-  meaning: Machine-readable contract file porting-event-streams.v1.json owned under packages/work-state/contracts/. Provider work-item via package.
-  provider: work-item
-  consumers: []
-  path: packages/work-state/contracts/porting-event-streams.v1.json
-  evidence: []
-  status: live
 - id: work-state/work-events.read.v1
   canonical: work-state/work-events.read.v1
   aliases: []
@@ -1740,7 +1795,7 @@
     - src/state/domain-registry.mjs
     - src/runner/work-dispatch.mjs
   status: planned
-  reason: "proposal §7 Work Driver -> Domain Registry edge; workflow (T6) reads domains through the T0 door src/convention/domain-dirs.mjs (src/workflow/loader.mjs, src/workflow/propose-classify.mjs), not this registry, so no consumer sits below the provider's tier; no dedicated live contract file yet"
+  reason: "proposal §7 Work Driver -> Domain Registry edge; workflow (T6) reads domains through the T0 door src/convention/domain-dirs.mjs and the Workflow catalog (packages/workflow/rust/src/definition/), not this registry, so no consumer sits below the provider's tier; no dedicated live contract file yet"
 - id: group-thinking/protocol-public-request
   canonical: group-thinking/protocol-public-request
   aliases: []
@@ -1851,7 +1906,6 @@
   consumers:
     - agent-start-context
     - host-surface
-    - packaging-distribution
   path: packages/agent-context-engine/contracts/outside-unit.v1.json
   evidence: []
   status: live

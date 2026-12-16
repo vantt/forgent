@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { landRunnerItem } from '../../src/runner/merge.mjs';
-import { retargetMember, resolveIntegrationBranch } from '../../src/runner/promote-engine.mjs';
 import { withMainCheckout } from '../../src/runner/repo-locks.mjs';
 import { createLockScope, probe } from '../../src/holder-lock/index.mjs';
 import { git, mkTempDir, initRepo, installHook, sessionEnv, commitCount, HOOK_TEST_SKIP } from '../helpers/main-checkout-hook-repo.mjs';
@@ -195,27 +194,4 @@ test('an unstaged edit on an unrelated path survives the land untouched', { skip
   assert.equal(result.outcome, 'merged', JSON.stringify(result));
   assert.equal(fs.readFileSync(path.join(repoRoot, 'seed.txt'), 'utf8'), 'edited by a person, not staged\n');
   assert.equal(fs.readFileSync(path.join(repoRoot, 'a.txt'), 'utf8'), 'a\n', 'the working tree synced to the merge');
-});
-
-test('promoting a member does not hold the main mutex during verify: another withMainCheckout gets in while verify runs', { skip }, async () => {
-  const repoRoot = initRepo();
-  activateGitFixture(repoRoot);
-  addBranch(repoRoot, 'fgw/member-a', 'member-a.txt', 'member a work\n');
-  resolveIntegrationBranch(repoRoot, 'root-x');
-  const fgosDir = path.join(repoRoot, '.fgos');
-  const marker = path.join(repoRoot, '.git', 'verify-started').replaceAll('\\', '/');
-  const member = item('member-a', `node -e "require('fs').writeFileSync('${marker}','1');setTimeout(()=>{},2000)"`);
-
-  const promoting = retargetMember(repoRoot, member, 'root-x');
-  const deadline = Date.now() + 20000;
-  while (!fs.existsSync(marker)) {
-    assert.ok(Date.now() < deadline, 'verify never started');
-    await sleep(20);
-  }
-  assert.equal(probe('merge-slot', { fgosDir, ref: encodeURIComponent('refs/heads/fgw/root-x') }).result, 'held', 'the integration branch\'s slot is held');
-  const entered = await withMainCheckout(createLockScope('concurrent'), 'concurrent', () => 'in', { fgosDir });
-  assert.equal(entered, 'in');
-  const { landSettlement, ...promoted } = await promoting;
-  assert.deepEqual(promoted, { id: 'member-a', outcome: 'merged' });
-  assert.equal(landSettlement.settlementKind, 'delivered');
 });

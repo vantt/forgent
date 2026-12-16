@@ -1,0 +1,1055 @@
+{
+  "contract": "delete-guard-vectors.v1",
+  "note": "Cases of the main-checkout delete guard (packages/git/rust/src/delete_guard.rs), recorded from the Node guard and its test before they were deleted. Each case runs in a fresh layout: {main} = {base}/projects/forgent is a main checkout (.git and .fgos directories, plus .fgos/runtime, .claude, target, node_modules and src), {worktree} = {base}/projects/forgent-worktrees/harden-x a linked worktree registered in it (a .git file and the main checkout's worktrees admin directory), {plain} = {base}/scratch a directory outside every checkout, and {missing} a worktree path that was never created. `dirs` and `files` are created before the case runs. `home` is HOME (default /nonexistent-home); `cli` and `shell` name the calling CLI and its shell (the zsh trap table is on only for a CLI that cannot pin its shell, running zsh). `blocked` is the verdict; every `reasonIncludes` text appears in the joined reasons; a case not blocked has no reasons. Every blocked case also passes the keyword prefilter (packages/distribution/contracts/delete-guard-prefilter.v1.json, with trapSubstrings when cli is codex), or the guard would never see it.",
+  "cases": [
+    {
+      "name": "the command that wiped the main checkout: a failed cd chained with ; and && into xargs rm",
+      "command": "fgos worktree create {missing} --branch harden/x --base origin/main; cd {missing} && npm ci; git status --porcelain --ignored | grep '^!!' | xargs rm -rf",
+      "cwd": "{main}",
+      "blocked": true,
+      "reasonIncludes": [
+        "xargs rm"
+      ]
+    },
+    {
+      "name": "the incident form with the worktree in a shell variable",
+      "command": "W=$(mktemp -d); cd $W && ls; git status --porcelain --ignored | grep '^!!' | xargs rm -rf",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a ;-chained cd that may fail keeps the old directory",
+      "command": "cd {missing}; git clean -fdx",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a ||-chained cd keeps the old directory",
+      "command": "cd {worktree} || true; git clean -fdx",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "an &&-chained cd into a linked worktree",
+      "command": "cd {worktree} && git clean -fdx",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "an &&-chained cd into a linked worktree before xargs rm",
+      "command": "cd {worktree} && git status --porcelain --ignored | grep '^!!' | xargs rm -rf",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "git clean with -x or -X at the main checkout root",
+      "command": "git clean -fdx",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "git clean with -x or -X at the main checkout root",
+      "command": "git clean -xfd",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "git clean with -x or -X at the main checkout root",
+      "command": "git clean -X -f",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "git clean with -x or -X at the main checkout root",
+      "command": "git clean -ffdX",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "git clean with -x or -X at the main checkout root",
+      "command": "/usr/bin/git clean -fdx",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "git clean -x below the main checkout root",
+      "command": "git clean -fdx",
+      "cwd": "{main}/src",
+      "blocked": true
+    },
+    {
+      "name": "git clean without -x is out of scope",
+      "command": "git clean -n",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "git -C names a linked worktree",
+      "command": "git -C {worktree} clean -fdx",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "git -C names the main checkout",
+      "command": "git -C {main} clean -fdx",
+      "cwd": "{worktree}",
+      "blocked": true
+    },
+    {
+      "name": "git -C with a relative path to the main checkout",
+      "command": "git -C ../forgent clean -fdX",
+      "cwd": "{base}/projects/forgent-worktrees",
+      "blocked": true
+    },
+    {
+      "name": "an unresolvable git -C",
+      "command": "git -C \"$W\" clean -fdx",
+      "cwd": "{plain}",
+      "blocked": true
+    },
+    {
+      "name": "xargs rm in the main checkout",
+      "command": "git ls-files -o | xargs -0 rm",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "xargs -I rm in the main checkout",
+      "command": "find . -name \"*.log\" | xargs -I{} rm -f {}",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "xargs rm in a linked worktree",
+      "command": "git status --porcelain --ignored | xargs rm -rf",
+      "cwd": "{worktree}",
+      "blocked": false
+    },
+    {
+      "name": "xargs rm outside any checkout",
+      "command": "ls | xargs rm",
+      "cwd": "{plain}",
+      "blocked": false
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "rm -rf .fgos",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "rm -r .claude/",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "rm -rf target node_modules",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "rm -fr ./target",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "rm --recursive --force node_modules",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "rm -rf .",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "rm -rf *",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "rm -rf .fgos/*",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "rm -rf {main}",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "rm -rf {base}/projects",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "sudo rm -rf .fgos",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "bash -c 'cd {main} && rm -rf .fgos'",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "rm -rf \"$(git rev-parse --show-toplevel)\"/.fgos",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout root or a top-level runtime directory",
+      "command": "for f in .fgos target; do rm -rf \"$f\"; done",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout's .fgos by absolute path from a worktree",
+      "command": "rm -rf {main}/.fgos",
+      "cwd": "{worktree}",
+      "blocked": true
+    },
+    {
+      "name": "rm -r of the main checkout from /",
+      "command": "rm -rf {main}",
+      "cwd": "/",
+      "blocked": true
+    },
+    {
+      "name": "rm of single named files or deeper paths in the main checkout",
+      "command": "rm sc.log",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "rm of single named files or deeper paths in the main checkout",
+      "command": "rm -f node_trace.1.log w1.log",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "rm of single named files or deeper paths in the main checkout",
+      "command": "rm -rf .fgos/runtime/tmp/scratch",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "rm of single named files or deeper paths in the main checkout",
+      "command": "rm -rf target/debug/incremental",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "rm of single named files or deeper paths in the main checkout",
+      "command": "rm -r src/old-dir",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "rm -r of a linked worktree's runtime directories",
+      "command": "rm -rf .fgos target node_modules",
+      "cwd": "{worktree}",
+      "blocked": false
+    },
+    {
+      "name": "rm -r of a linked worktree's target from the main checkout",
+      "command": "rm -rf {worktree}/target",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "a literal assignment is followed",
+      "command": "W={worktree}; rm -rf $W/node_modules",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "find -delete in the main checkout",
+      "command": "find . -name \"*.tmp\" -delete",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "find -exec rm under the main checkout from a worktree",
+      "command": "find {main}/.fgos -type f -exec rm {} +",
+      "cwd": "{worktree}",
+      "blocked": true
+    },
+    {
+      "name": "find -delete starting above the main checkout",
+      "command": "find {base} -name x -delete",
+      "cwd": "{worktree}",
+      "blocked": true
+    },
+    {
+      "name": "find -delete in a linked worktree",
+      "command": "find . -name \"*.tmp\" -delete",
+      "cwd": "{worktree}",
+      "blocked": false
+    },
+    {
+      "name": "find without a delete",
+      "command": "find . -name \"*.tmp\" -print",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "a heredoc, here-string or pipe that feeds a shell is the shell's script",
+      "command": "bash <<'X'\nrm -rf ./*\nX",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a heredoc, here-string or pipe that feeds a shell is the shell's script",
+      "command": "sh -s <<EOF\ngit clean -fdx\nEOF",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a heredoc, here-string or pipe that feeds a shell is the shell's script",
+      "command": "cat <<'A' > notes.txt; zsh <<'B'\nrm -rf x\nA\nrm -rf .fgos\nB",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a heredoc, here-string or pipe that feeds a shell is the shell's script",
+      "command": "bash <<< 'rm -rf .fgos'",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a heredoc, here-string or pipe that feeds a shell is the shell's script",
+      "command": "echo 'rm -rf .fgos' | sh",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a heredoc script in a linked worktree",
+      "command": "bash <<'X'\nrm -rf ./*\nX",
+      "cwd": "{worktree}",
+      "blocked": false
+    },
+    {
+      "name": "a heredoc fed to cat is data and a script file operand is not read",
+      "command": "cat > run.sh <<'X'\nrm -rf ./*\nX\nbash -n run.sh",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "the inner command of xargs and find -exec is unwrapped",
+      "command": "find . -exec sudo rm -rf {} +",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "the inner command of xargs and find -exec is unwrapped",
+      "command": "find . -name x -exec /bin/rm -f {} \\;",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "the inner command of xargs and find -exec is unwrapped",
+      "command": "ls | xargs sh -c 'rm -rf \"$@\"' _",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "the inner command of xargs and find -exec is unwrapped",
+      "command": "find . -type d -exec bash -c 'rm -r \"$0\"' {} \\;",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "an unwrapped find -exec rm in a linked worktree",
+      "command": "find . -exec sudo rm -rf {} +",
+      "cwd": "{worktree}",
+      "blocked": false
+    },
+    {
+      "name": "an -exec that is not rm",
+      "command": "find . -name '*.md' -exec grep -l rm {} +",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "export of a literal path is followed",
+      "command": "export W={worktree}; cd \"$W\" && rm -rf ./*",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "export of a computed path is unknown",
+      "command": "export W=$(pwd); cd \"$W\"; rm -rf ./*",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "words inside a heredoc in a command substitution are not commands",
+      "command": "git commit -m \"$(cat <<'EOF'\nfix: never xargs rm -rf after a failed cd; git clean -fdx\nEOF\n)\"",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "words inside quotes and comments are not commands",
+      "command": "echo 'git clean -fdx' # rm -rf .fgos",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "words inside double quotes are not commands",
+      "command": "grep -n \"xargs rm\" docs/x.md",
+      "cwd": "{main}",
+      "blocked": false
+    },
+    {
+      "name": "an unresolvable directory or operand in the main checkout says why",
+      "command": "cd \"$WT\"; rm -rf \"$DIR\"",
+      "cwd": "{main}",
+      "blocked": true,
+      "reasonIncludes": [
+        "cannot be resolved"
+      ]
+    },
+    {
+      "name": "an unresolvable operand outside any main checkout",
+      "command": "rm -rf \"$DIR\"",
+      "cwd": "{plain}",
+      "blocked": false
+    },
+    {
+      "name": "cd - leaves the directory unknown",
+      "command": "cd -; git clean -fdx",
+      "cwd": "{plain}",
+      "blocked": true
+    },
+    {
+      "name": "a shell or eval running a computed script, or a quoted command name",
+      "command": "eval \"$X\"",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a shell or eval running a computed script, or a quoted command name",
+      "command": "bash -c \"$X\"",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a shell or eval running a computed script, or a quoted command name",
+      "command": "dash -c \"$X\"",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a shell or eval running a computed script, or a quoted command name",
+      "command": "ksh -c \"$X\"",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a shell or eval running a computed script, or a quoted command name",
+      "command": "zsh -c \"$X\"",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a shell or eval running a computed script, or a quoted command name",
+      "command": "echo hi | sh",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a shell or eval running a computed script, or a quoted command name",
+      "command": "echo hi\nsh",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a shell or eval running a computed script, or a quoted command name",
+      "command": "'rm' -rf .fgos",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a shell or eval running a computed script, or a quoted command name",
+      "command": "\"rm\" -rf .",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a shell or eval running a computed script, or a quoted command name",
+      "command": "find . -exec sh -c \"$X\" {} \\;",
+      "cwd": "{main}",
+      "blocked": true
+    },
+    {
+      "name": "a directory outside any checkout is never judged",
+      "command": "git clean -fdx; rm -rf *; find . -delete",
+      "cwd": "{plain}",
+      "blocked": false
+    },
+    {
+      "name": "zsh trap: a word-split for-in list",
+      "command": "IDS=\"a b c\"; for i in $IDS; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": true,
+      "reasonIncludes": [
+        "for-in list",
+        "array"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "zsh trap: an unquoted option glob",
+      "command": "grep -rn --include=*.rs needle .",
+      "cwd": "{plain}",
+      "blocked": true,
+      "reasonIncludes": [
+        "glob",
+        "quote it"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "zsh trap: an unmatched glob",
+      "command": "ls *.no-such-suffix",
+      "cwd": "{plain}",
+      "blocked": true,
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "zsh trap: a for-in scalar from a substitution, with a glob, or unknown",
+      "command": "X=$(ls); for i in $X; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": true,
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "zsh trap: a for-in scalar from a substitution, with a glob, or unknown",
+      "command": "X=a*; for i in $X; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": true,
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "zsh trap: a for-in scalar from a substitution, with a glob, or unknown",
+      "command": "X=a; X=$(ls); for i in $X; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": true,
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "zsh trap: a for-in scalar from a substitution, with a glob, or unknown",
+      "command": "for i in $UNSET_NAME; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": true,
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "the zsh trap table stays off for claude under /usr/bin/zsh",
+      "command": "IDS=\"a b c\"; for i in $IDS; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "claude",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "the zsh trap table stays off for pi under /usr/bin/zsh",
+      "command": "IDS=\"a b c\"; for i in $IDS; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "pi",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "the zsh trap table stays off for omp under /usr/bin/zsh",
+      "command": "IDS=\"a b c\"; for i in $IDS; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "omp",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "the zsh trap table stays off for codex under /usr/bin/bash",
+      "command": "IDS=\"a b c\"; for i in $IDS; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "codex",
+      "shell": "/usr/bin/bash"
+    },
+    {
+      "name": "the zsh trap table stays off for agy under /bin/dash",
+      "command": "IDS=\"a b c\"; for i in $IDS; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "agy",
+      "shell": "/bin/dash"
+    },
+    {
+      "name": "the zsh trap table stays off for agy under /usr/bin/zsh",
+      "command": "IDS=\"a b c\"; for i in $IDS; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "agy",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "the zsh trap table stays off for None under /usr/bin/zsh",
+      "command": "IDS=\"a b c\"; for i in $IDS; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": null,
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "the zsh trap table stays off for claude under /usr/bin/zsh",
+      "command": "grep -rn --include=*.rs needle .",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "claude",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "the zsh trap table stays off for pi under /usr/bin/zsh",
+      "command": "grep -rn --include=*.rs needle .",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "pi",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "the zsh trap table stays off for omp under /usr/bin/zsh",
+      "command": "grep -rn --include=*.rs needle .",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "omp",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "the zsh trap table stays off for codex under /usr/bin/bash",
+      "command": "grep -rn --include=*.rs needle .",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "codex",
+      "shell": "/usr/bin/bash"
+    },
+    {
+      "name": "the zsh trap table stays off for agy under /bin/dash",
+      "command": "grep -rn --include=*.rs needle .",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "agy",
+      "shell": "/bin/dash"
+    },
+    {
+      "name": "the zsh trap table stays off for agy under /usr/bin/zsh",
+      "command": "grep -rn --include=*.rs needle .",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "agy",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "the zsh trap table stays off for None under /usr/bin/zsh",
+      "command": "grep -rn --include=*.rs needle .",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": null,
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "quoted forms, array lists and a matching glob pass under zsh",
+      "command": "grep -rn \"--include=*.rs\" needle .",
+      "cwd": "{plain}",
+      "blocked": false,
+      "files": [
+        "{plain}/a.mjs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "quoted forms, array lists and a matching glob pass under zsh",
+      "command": "grep -rn '--include=*.rs' needle .",
+      "cwd": "{plain}",
+      "blocked": false,
+      "files": [
+        "{plain}/a.mjs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "quoted forms, array lists and a matching glob pass under zsh",
+      "command": "IDS=\"a b c\"; for i in \"$IDS\"; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "files": [
+        "{plain}/a.mjs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "quoted forms, array lists and a matching glob pass under zsh",
+      "command": "for i in \"${ids[@]}\"; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "files": [
+        "{plain}/a.mjs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "quoted forms, array lists and a matching glob pass under zsh",
+      "command": "ids=(a b c); for i in $ids; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "files": [
+        "{plain}/a.mjs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "quoted forms, array lists and a matching glob pass under zsh",
+      "command": "while read -r i; do echo \"$i\"; done <<< \"$IDS\"",
+      "cwd": "{plain}",
+      "blocked": false,
+      "files": [
+        "{plain}/a.mjs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "quoted forms, array lists and a matching glob pass under zsh",
+      "command": "ls *.mjs",
+      "cwd": "{plain}",
+      "blocked": false,
+      "files": [
+        "{plain}/a.mjs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "quoted forms, array lists and a matching glob pass under zsh",
+      "command": "X=a; for i in $X; do echo \"$i\"; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "files": [
+        "{plain}/a.mjs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "quoted forms, array lists and a matching glob pass under zsh",
+      "command": "[[ $f == *.rs ]] && echo rust",
+      "cwd": "{plain}",
+      "blocked": false,
+      "files": [
+        "{plain}/a.mjs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob with a directory part that matches passes under zsh",
+      "command": "ls src/git/*.mjs",
+      "cwd": "{plain}",
+      "blocked": false,
+      "dirs": [
+        "{plain}/src/git",
+        "{plain}/packages/distribution/contracts",
+        "{plain}/home"
+      ],
+      "files": [
+        "{plain}/src/git/a.mjs",
+        "{plain}/home/dotless"
+      ],
+      "home": "{plain}/home",
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob with a directory part that matches passes under zsh",
+      "command": "ls packages/*/contracts",
+      "cwd": "{plain}",
+      "blocked": false,
+      "dirs": [
+        "{plain}/src/git",
+        "{plain}/packages/distribution/contracts",
+        "{plain}/home"
+      ],
+      "files": [
+        "{plain}/src/git/a.mjs",
+        "{plain}/home/dotless"
+      ],
+      "home": "{plain}/home",
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob with a directory part that matches passes under zsh",
+      "command": "for f in src/*; do :; done",
+      "cwd": "{plain}",
+      "blocked": false,
+      "dirs": [
+        "{plain}/src/git",
+        "{plain}/packages/distribution/contracts",
+        "{plain}/home"
+      ],
+      "files": [
+        "{plain}/src/git/a.mjs",
+        "{plain}/home/dotless"
+      ],
+      "home": "{plain}/home",
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob with a directory part that matches passes under zsh",
+      "command": "ls ~/*",
+      "cwd": "{plain}",
+      "blocked": false,
+      "dirs": [
+        "{plain}/src/git",
+        "{plain}/packages/distribution/contracts",
+        "{plain}/home"
+      ],
+      "files": [
+        "{plain}/src/git/a.mjs",
+        "{plain}/home/dotless"
+      ],
+      "home": "{plain}/home",
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob with a directory part that matches passes under zsh",
+      "command": "ls ./src/g*/a.mjs",
+      "cwd": "{plain}",
+      "blocked": false,
+      "dirs": [
+        "{plain}/src/git",
+        "{plain}/packages/distribution/contracts",
+        "{plain}/home"
+      ],
+      "files": [
+        "{plain}/src/git/a.mjs",
+        "{plain}/home/dotless"
+      ],
+      "home": "{plain}/home",
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob with a segment that matches nothing is refused under zsh",
+      "command": "ls src/git/*.rs",
+      "cwd": "{plain}",
+      "blocked": true,
+      "dirs": [
+        "{plain}/src/git",
+        "{plain}/packages/distribution/contracts",
+        "{plain}/home"
+      ],
+      "files": [
+        "{plain}/src/git/a.mjs",
+        "{plain}/home/dotless"
+      ],
+      "home": "{plain}/home",
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob with a segment that matches nothing is refused under zsh",
+      "command": "ls nodir/*.mjs",
+      "cwd": "{plain}",
+      "blocked": true,
+      "dirs": [
+        "{plain}/src/git",
+        "{plain}/packages/distribution/contracts",
+        "{plain}/home"
+      ],
+      "files": [
+        "{plain}/src/git/a.mjs",
+        "{plain}/home/dotless"
+      ],
+      "home": "{plain}/home",
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob with a segment that matches nothing is refused under zsh",
+      "command": "ls packages/*/nothing",
+      "cwd": "{plain}",
+      "blocked": true,
+      "dirs": [
+        "{plain}/src/git",
+        "{plain}/packages/distribution/contracts",
+        "{plain}/home"
+      ],
+      "files": [
+        "{plain}/src/git/a.mjs",
+        "{plain}/home/dotless"
+      ],
+      "home": "{plain}/home",
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob the guard cannot decide passes",
+      "command": "ls src/**/*.mjs",
+      "cwd": "{plain}",
+      "blocked": false,
+      "dirs": [
+        "{plain}/src/git",
+        "{plain}/packages/distribution/contracts",
+        "{plain}/home"
+      ],
+      "files": [
+        "{plain}/src/git/a.mjs",
+        "{plain}/home/dotless"
+      ],
+      "home": "{plain}/home",
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob the guard cannot decide passes",
+      "command": "ls ~other/*",
+      "cwd": "{plain}",
+      "blocked": false,
+      "dirs": [
+        "{plain}/src/git",
+        "{plain}/packages/distribution/contracts",
+        "{plain}/home"
+      ],
+      "files": [
+        "{plain}/src/git/a.mjs",
+        "{plain}/home/dotless"
+      ],
+      "home": "{plain}/home",
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob after cd is matched where the and-list moved",
+      "command": "cd packages/distribution/rust/src && ls *.rs",
+      "cwd": "{plain}",
+      "blocked": false,
+      "dirs": [
+        "{plain}/packages/distribution/rust/src"
+      ],
+      "files": [
+        "{plain}/packages/distribution/rust/src/lib.rs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob after cd that matches nothing there",
+      "command": "cd packages/distribution/rust/src && ls *.mjs",
+      "cwd": "{plain}",
+      "blocked": true,
+      "dirs": [
+        "{plain}/packages/distribution/rust/src"
+      ],
+      "files": [
+        "{plain}/packages/distribution/rust/src/lib.rs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob matched in the original directory",
+      "command": "ls *.rs",
+      "cwd": "{plain}",
+      "blocked": true,
+      "dirs": [
+        "{plain}/packages/distribution/rust/src"
+      ],
+      "files": [
+        "{plain}/packages/distribution/rust/src/lib.rs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "a glob after cd to an unknown directory passes",
+      "command": "cd \"$SOMEWHERE\" && ls *.mjs",
+      "cwd": "{plain}",
+      "blocked": false,
+      "dirs": [
+        "{plain}/packages/distribution/rust/src"
+      ],
+      "files": [
+        "{plain}/packages/distribution/rust/src/lib.rs"
+      ],
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "an explicit bash -c operand is not trapped",
+      "command": "bash -c 'for i in $IDS; do ls *.nomatch; done'",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "an explicit sh -c operand is not trapped",
+      "command": "sh -c 'for i in $IDS; do ls *.nomatch; done'",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "an explicit zsh -c operand is trapped",
+      "command": "zsh -c 'for i in $IDS; do ls *.nomatch; done'",
+      "cwd": "{plain}",
+      "blocked": true,
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "an unquoted ? or [ alone is not a glob trap",
+      "command": "ls a?.no",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    },
+    {
+      "name": "an unquoted ? or [ alone is not a glob trap",
+      "command": "ls a[12].no",
+      "cwd": "{plain}",
+      "blocked": false,
+      "cli": "codex",
+      "shell": "/usr/bin/zsh"
+    }
+  ]
+}

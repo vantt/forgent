@@ -1,17 +1,24 @@
-// test/helpers/workflow-case-fixture.mjs — a conductor-shaped guide and helpers to put a case on a ledger,
-// so the case model is exercised through real ledger events and no worker.
+// test/helpers/workflow-case-fixture.mjs — a conductor-shaped guide and helpers to put a case on a ledger, so a
+// door is exercised over real ledger events and no worker. The ledger is written as the fixture data it is: one JSON
+// line per event, `{ seq, ts, type, payload }`, in the case's run directory (the format the host's ledger reads,
+// packages/workflow/rust/src/ledger/). The case is read back through the host (`fgos workflow status`).
 
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { validateWorkflow } from '../../src/workflow/definition.mjs';
-import { createWorkflowRun, appendWorkflowEvent, readWorkflowEvents } from '../../src/workflow/store.mjs';
-import { acquireAdvanceLock } from '../../src/workflow/case-lock.mjs';
-import { projectCase } from '../../src/workflow/case-projection.mjs';
+import { runDirOf } from '../../src/native/execution-door.mjs';
 import { makeFixtureDir } from './fixture-dir.mjs';
+import { statusWorkflow } from './workflow-status.mjs';
 
 export const FRAME = Object.freeze({ dispatches: 8, mutatingDispatches: 4, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: 'standard' });
 
 /** A guide with a diagnostic milestone, two delivery milestones, a consent milestone and both kinds of decision point. */
-export function conductorWorkflow(extra = {}) {
-  return validateWorkflow({
+export const conductorWorkflow = (extra = {}) => validateWorkflow(conductorDefinition(extra));
+
+/** The guide's definition as a project registers it (a file under `core/workflows/`). */
+export function conductorDefinition(extra = {}) {
+  return {
     id: 'case-fixture',
     kind: 'guide',
     purpose: 'exercise the case model',
@@ -49,37 +56,35 @@ export function conductorWorkflow(extra = {}) {
     closure: ['integrated'],
     steps: [{ id: 'lifecycle' }],
     ...extra,
-  });
+  };
 }
 
-/** Open a case on a fresh ledger: the run, then `case.opened` appended under its `advance`. */
+/** Open a case on a fresh ledger: the run's start line, then `case.opened`. */
 export function openCase({ workflow = conductorWorkflow(), frame = FRAME, repoRoot = makeFixtureDir('fgos-case-'), requestDigest = 'sha256:request' } = {}) {
-  const { workflowRunId } = createWorkflowRun({ repoRoot, workflowId: workflow.id, workflow });
-  const run = { repoRoot, caseId: workflowRunId };
-  withHold(run, (hold) => append(run, hold, 'case.opened', { caseId: workflowRunId, kind: workflow.guide.kind, guide: { id: workflow.guide.id, sha256: 'sha256:guide' }, frame, requestDigest }));
+  const caseId = `wf-run-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+  const run = { repoRoot, caseId };
+  fs.mkdirSync(runDirOf(repoRoot, caseId), { recursive: true });
+  appendAll(run, [
+    { type: 'workflow.start', payload: { workflowRunId: caseId, workflowId: workflow.id, workflow, configSnapshot: null, request: null, stanceOptions: [], contextRefs: [] } },
+    { type: 'case.opened', payload: { caseId, kind: workflow.guide.kind, guide: { id: workflow.guide.id, sha256: 'sha256:guide' }, frame, requestDigest } },
+  ]);
   return run;
 }
 
-export function append(run, hold, type, payload = {}) {
-  return appendWorkflowEvent({ repoRoot: run.repoRoot, workflowRunId: run.caseId, event: { type, payload }, hold });
-}
+const ledgerOf = (run) => path.join(runDirOf(run.repoRoot, run.caseId), 'events.jsonl');
 
-/** Append several events under one hold. */
+/** The events of the case's ledger, in order. */
+export const eventsOf = (run) => (fs.existsSync(ledgerOf(run)) ? fs.readFileSync(ledgerOf(run), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []);
+
+/** Append several events, each the next `seq`. */
 export function appendAll(run, events) {
-  return withHold(run, (hold) => events.map(({ type, payload }) => append(run, hold, type, payload)));
+  let seq = eventsOf(run).length;
+  const lines = events.map(({ type, payload = {} }) => JSON.stringify({ seq: ++seq, ts: new Date().toISOString(), type, payload })).join('\n');
+  fs.appendFileSync(ledgerOf(run), `${lines}\n`);
 }
 
-export function withHold(run, action) {
-  const hold = acquireAdvanceLock(run.repoRoot, run.caseId);
-  try {
-    return action(hold);
-  } finally {
-    hold.release();
-  }
-}
-
-export const eventsOf = (run) => readWorkflowEvents({ repoRoot: run.repoRoot, workflowRunId: run.caseId });
-export const projectionOf = (run, currentDigests) => projectCase(eventsOf(run), { currentDigests });
+/** The case block of the host's status of the case. */
+export const projectionOf = (run) => statusWorkflow(run.caseId, { repoRoot: run.repoRoot }).case;
 
 /** A settle that achieved one milestone with the receipts given. */
 export function settle(reservationId, { outcome = 'pass', milestone, subjectDigest, receipts = [], activity, blind = false, unitRunId } = {}) {
@@ -92,3 +97,9 @@ export function settle(reservationId, { outcome = 'pass', milestone, subjectDige
 export const verifyReceipt = (milestone, subjectDigest, overrides = {}) => ({
   kind: 'verify', evaluator: 'harness-verify', passed: true, milestone, subjectDigest, paths: ['src/a'], ...overrides,
 });
+
+/**
+ * The digest of a tree subject none of whose paths holds a file yet: `sha256:` over the JSON of `[[path, null], ...]`
+ * (sorted paths), the rule packages/workflow/rust/src/digests.rs owns and proves.
+ */
+export const emptyTreeDigest = (paths) => `sha256:${crypto.createHash('sha256').update(JSON.stringify([...paths].sort().map((p) => [p, null]))).digest('hex')}`;

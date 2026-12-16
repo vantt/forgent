@@ -3,8 +3,8 @@
 domain: coding | stage: executing | role: implementer | requires-skill: fgos-coding-implement
 
 ## Input
-- A `return` attempt whose `verify` command failed — the real failure
-  output.
+- A run of the item's own `verify` command (or a land gate's `--test`) that
+  failed — the real failure output.
 
 ## Output
 - Either the code fixed so `verify` passes for real, or (never both at

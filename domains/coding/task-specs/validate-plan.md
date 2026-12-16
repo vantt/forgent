@@ -24,12 +24,13 @@ domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-v
   open items in `plan.md`, and this task's own cost verdict `REVERSIBLE`
   record a policy grant; otherwise the door asks once (`fgos gate ask`),
   presenting the stuck point, the attempt already made, and the specific
-  missing input, and a human channel answers it. `fgos plan` refuses to
-  write children without the grant.
+  missing input, and a human channel answers it. No split child is opened
+  (`fgos backlog add` + `fgos backlog link --parent`) until `fgos gate
+  require` shows the grant.
 
 ## Verify-template
 - Every child spec's own `verify` (if the plan calls for a split) is
-  proven runnable, per `normalizeChild`'s own rejection rule — never
+  proven runnable (trigger T3 rejects the split otherwise) — never
   designed fresh here.
 
 ## Collaboration
@@ -40,9 +41,9 @@ domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-v
 | No trigger matches | — write verdict artifacts (`result-1.json` & `report-1.md`) to the claim path — | | | |
 
 **No `advise` call from this task, even when a trigger (T1/T2/T3) fires.**
-The Gate's own "ask a person" branch has no `fgos ask`/`fgos answer`
-anywhere in it — its question is the human gate door's (`fgos gate ask`),
+The Gate's own "ask a person" branch asks through the human gate door
+(`fgos gate ask`), never through `fgos questions ask`,
 and the door records the grant when a person answers through a human
 channel.
 `role: reviewer` is the roleGraph reviewer role for this operation in stage `planning`, dispatched via Assignment.
-When dispatched as a reviewer Assignment, the reviewer MUST ONLY write verdict artifacts (`result-1.json` and `report-1.md`) at the claim path the prompt names. The reviewer MUST NOT call `fgos plan` or fire Work lifecycle edges directly; the driver evaluates the verdict artifacts and executes the lifecycle movement. When executing via the direct compatibility mode (non-Assignment path), the skill fires the planning→executing engine verb directly.
+When dispatched as a reviewer Assignment, the reviewer MUST ONLY write verdict artifacts (`result-1.json` and `report-1.md`) at the claim path the prompt names and MUST NOT open children; its caller (the plan's lead or the Workflow run) acts on the verdict. Run in-session with no claim path, the skill opens the split children itself after the grant and returns the verdict to its caller.

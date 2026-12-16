@@ -537,35 +537,6 @@ test('sync-root records a red Land result as a decision and releases its candida
   assertNoLandCandidate(cwd);
 });
 
-test('promote-to-component releases every member\'s Land candidate, merged or red, once its decision is recorded', async () => {
-  const { promoteToComponentUseCase } = await import('../../src/verbs/merge/promote-to-component.mjs');
-  const cwd = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'merge-gate-promote-')));
-  execGit(cwd, ['init', '--initial-branch=main']);
-  execGit(cwd, ['config', 'user.name', 'Test']);
-  execGit(cwd, ['config', 'user.email', 'test@example.com']);
-  execGit(cwd, ['commit', '--allow-empty', '-m', 'initial']);
-  const fgosDir = path.join(cwd, '.fgos');
-  fs.mkdirSync(fgosDir);
-  activateWorkFixture(cwd);
-  addTestWork(fgosDir, 'ptc-green', { status: 'awaiting-approval', verify: 'true' });
-  addTestWork(fgosDir, 'ptc-red', { status: 'awaiting-approval', verify: 'false', deps: ['ptc-green'] });
-  execGit(cwd, ['add', '.fgos']);
-  execGit(cwd, ['commit', '-m', 'add work']);
-  prepareActivatedGitFixture(cwd);
-  for (const id of ['ptc-green', 'ptc-red']) {
-    execGit(cwd, ['branch', `fgw/${id}`, 'HEAD']);
-    execGit(cwd, ['checkout', `fgw/${id}`]);
-    fs.writeFileSync(path.join(cwd, `${id}.txt`), `${id}\n`);
-    execGit(cwd, ['add', `${id}.txt`]);
-    execGit(cwd, ['commit', '-m', id]);
-    execGit(cwd, ['checkout', 'main']);
-  }
-  const result = await promoteToComponentUseCase({ dir: fgosDir, repoRoot: cwd }, { ids: ['ptc-green', 'ptc-red'], rootTitle: 'Promoted component', timeoutMs: 60000 });
-  assert.deepEqual(result.results.map((r) => [r.id, r.outcome]), [['ptc-green', 'merged'], ['ptc-red', 'blocked']]);
-  assert.ok(result.results.every((r) => !('landSettlement' in r)), 'settlement identities stay internal to the verb');
-  assertNoLandCandidate(cwd);
-});
-
 // A candidate Land kept because its release never ran (busy slot, or a command that died after recording the
 // result): the land is driven directly, so nothing acknowledges it and Work's record is made by hand.
 async function landLeavingCandidate(id, { verify = 'true' } = {}) {
@@ -631,7 +602,7 @@ test('a Land command releases the candidates Work already recorded as it ends, a
   moveWork(landed.fgosDir, { id: 'tsk-sweep-bin', to: 'delivered', expectedStatus: 'awaiting-approval', role: 'human', mergedSha: landed.result.receipt.localEffect.publishedOid, mergedInto: 'main', landSettlement: landed.result.landSettlement });
   const bin = path.resolve(import.meta.dirname, '../../bin/fgos.mjs');
   const run = (...args) => execFileSync(process.execPath, [bin, ...args], { cwd: landed.cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  run('list');
+  run('merge', 'list');
   assert.equal(fs.readdirSync(landed.candidates).length, 1, 'a read-only command leaves the sweep to the commands that can land');
   assert.throws(() => run('approve', 'tsk-missing'), /tsk-missing/);
   assertNoLandCandidate(landed.cwd);

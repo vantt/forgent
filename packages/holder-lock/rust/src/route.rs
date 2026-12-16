@@ -43,10 +43,15 @@ fn protocol_of(route: &str) -> u64 {
 }
 
 /// Every flag a route reads: each keeps all its uses so a route can refuse a repeat.
-const ROUTE_FLAGS: [&str; 17] = [
+const ROUTE_FLAGS: [&str; 22] = [
     "--borrowed-check",
     "--shared-try-path",
     "--shared-try",
+    "--beacon-judge-write",
+    "--beacon-clear-own",
+    "--writer",
+    "--writer-source",
+    "--window-ms",
     "--path",
     "--mode",
     "--work",
@@ -255,6 +260,85 @@ pub fn main(args: &[OsString]) -> i32 {
     }
 }
 
+/// The pre-commit hook's commit-activity beacon, judged and written (`--beacon-judge-write`) or cleared by its own
+/// writer (`--beacon-clear-own`). The writer's identity is the caller's: a missing or malformed `--writer` is a
+/// usage refusal, so the hook refuses the commit (fail-closed), while a corrupt or unreadable beacon and a failed
+/// write only warn (the beacon is a hint).
+fn beacon_op(flags: &Flags) -> i32 {
+    let writer = match flags.one("--writer") {
+        Ok(Some(text)) => match crate::beacon::writer_id_from_text(text) {
+            Some(id) => id,
+            None => return usage("--writer needs a non-empty id"),
+        },
+        _ => return usage("--writer <id> is required once"),
+    };
+    if let Ok(Some(fgos_dir)) = flags.one("--beacon-clear-own") {
+        if flags.items.len() != 2 {
+            return usage("--beacon-clear-own takes only --writer");
+        }
+        return match crate::beacon::clear_beacon_if_own(Path::new(fgos_dir), &writer) {
+            Ok(cleared) => emit(Some(cleared.as_str()), json!({}), EXIT_OK),
+            Err(err) => error("io", &format!("beacon: {err}"), EXIT_INTERNAL),
+        };
+    }
+    let Ok(Some(fgos_dir)) = flags.one("--beacon-judge-write") else {
+        return usage("--beacon-judge-write needs the .fgos directory");
+    };
+    let window_ms = match flags.one("--window-ms") {
+        Ok(Some(raw)) => match positive_ms(raw, "--window-ms", 1) {
+            Ok(ms) if ms <= MAX_SAFE_INTEGER => ms as i64,
+            Ok(_) => return usage("--window-ms is too large"),
+            Err(message) => return usage(&message),
+        },
+        _ => return usage("--window-ms <ms> is required once"),
+    };
+    let source = match flags.one("--writer-source") {
+        Ok(source) => source,
+        Err(message) => return usage(&message),
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    let gate = crate::beacon::judge_and_write(
+        Path::new(fgos_dir),
+        &writer,
+        source,
+        window_ms,
+        now_ms,
+        caller_pid(),
+    );
+    let mut fields = Map::new();
+    fields.insert("reason".into(), json!(gate.judgement.reason));
+    if let Some(age) = gate.judgement.age_ms {
+        fields.insert("ageMs".into(), json!(age));
+    }
+    if let Some(remaining) = gate.judgement.remaining_ms {
+        fields.insert("remainingMs".into(), json!(remaining));
+    }
+    fields.insert("warnings".into(), json!(gate.warnings));
+    match gate.judgement.decision {
+        crate::beacon::Decision::Allow => emit(Some("allow"), Value::Object(fields), EXIT_OK),
+        crate::beacon::Decision::Refuse => {
+            emit(Some("refuse"), Value::Object(fields), EXIT_NEGATIVE)
+        }
+    }
+}
+
+const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+
+/// The process that asked: the beacon's `auditPid` names the committing hook, never this helper.
+fn caller_pid() -> u32 {
+    #[cfg(unix)]
+    {
+        // SAFETY: getppid has no preconditions and cannot fail.
+        unsafe { libc::getppid() as u32 }
+    }
+    #[cfg(not(unix))]
+    {
+        std::process::id()
+    }
+}
+
 #[cfg(not(windows))]
 fn take_slot3() -> std::io::Result<File> {
     fgos_process::control::take_inherited(fgos_process::FdSlot(BORROW_SLOT))
@@ -270,16 +354,42 @@ fn take_slot3() -> std::io::Result<File> {
 fn lock_fd(parsed: &ParsedArgs) -> i32 {
     let flags = match Flags::parse(
         parsed,
-        &["--borrowed-check", "--shared-try-path"],
+        &[
+            "--borrowed-check",
+            "--shared-try-path",
+            "--beacon-judge-write",
+            "--beacon-clear-own",
+            "--writer",
+            "--writer-source",
+            "--window-ms",
+        ],
         &["--shared-try"],
     ) {
         Ok(flags) => flags,
         Err(message) => return usage(&message),
     };
-    if flags.items.len() != 1 {
+    const MODES: [&str; 5] = [
+        "--borrowed-check",
+        "--shared-try",
+        "--shared-try-path",
+        "--beacon-judge-write",
+        "--beacon-clear-own",
+    ];
+    let modes = flags
+        .items
+        .iter()
+        .filter(|(name, _)| MODES.contains(&name.as_str()))
+        .count();
+    if modes != 1 {
         return usage(
-            "exactly one of --borrowed-check <path>, --shared-try, --shared-try-path <path>",
+            "exactly one of --borrowed-check <path>, --shared-try, --shared-try-path <path>, --beacon-judge-write <fgosDir>, --beacon-clear-own <fgosDir>",
         );
+    }
+    if flags.has("--beacon-judge-write") || flags.has("--beacon-clear-own") {
+        return beacon_op(&flags);
+    }
+    if flags.items.len() != 1 {
+        return usage("--writer, --writer-source and --window-ms belong to the beacon modes");
     }
     let drv = driver::current();
     if !drv.supported() {

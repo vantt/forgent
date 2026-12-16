@@ -1,0 +1,31 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:fgos:config-schema:verify:v1
+$comment: "owner: coding-domain"
+description: "How a change is verified before it lands: the command that regenerates derived files and the files it rewrites."
+type: object
+properties:
+  regenerate:
+    description: The command that regenerates derived files before a change lands, with the files it rewrites; null runs none.
+    type: [object, "null"]
+    additionalProperties: false
+    required: [run, files]
+    $comment: "justification: read from the trusted main checkout, the trust boundary of every seat and check that runs it; the entry decides what runs on this machine, and its files belong with its command, so the whole entry comes from one file"
+    x-fgos-scope: both
+    x-fgos-sensitivity: command
+    properties:
+      run:
+        description: Shell command that regenerates the files.
+        type: string
+        pattern: "\\S"
+      files:
+        description: Repo-relative files or globs the command rewrites; a glob covers every file it matches before or after the run.
+        type: array
+        items:
+          type: string
+          minLength: 1
+      when:
+        description: Path globs; the command runs only if a changed path matches one. Absent runs it on every change.
+        type: array
+        items:
+          type: string
+          minLength: 1

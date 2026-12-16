@@ -13,7 +13,9 @@ description = "Document identity: the locate port, its use case and the adapter 
 fgos-semantic-search = { path = "../../semantic-search/rust", features = ["index"] }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
-indexmap = "2"
+indexmap = { version = "2", features = ["serde"] }
+# The canonical decomposition the duplicate-claim lint folds diacritics with.
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 # The deterministic embedder through the search-space crate, so the tests need no 130 MB model.

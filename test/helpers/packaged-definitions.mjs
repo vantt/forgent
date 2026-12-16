@@ -7,8 +7,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
-import { effectiveSection, allAgentYamlFiles, readAgentSkills } from '../../src/setup/registrations.mjs';
-import { INSTALL_ROOT } from '../../src/runner/agent-definitions.mjs';
+import { effectiveSection } from '../../src/setup/registrations.mjs';
+import { ownedSkillNames } from '../../scripts/lib/skill-wrappers.mjs';
+import { domainCatalog } from '../../src/convention/domain-dirs.mjs';
+import { INSTALL_ROOT, readAgentDefinition, scanAgentTiers } from '../../src/runner/agent-definitions.mjs';
 import { RIGOR_VALUES } from '../../src/runner/rigor.mjs';
 import { resolveTaskSpecPath } from '../../src/runner/paths.mjs';
 import { DOMAINS } from '../../src/state/domain-registry.mjs';
@@ -22,6 +24,146 @@ const POLICY_PATCH_FIELDS = new Set(
     .constants.policyPatchFields,
 );
 
+
+function allTaskSpecs(cwd) {
+  const specs = [];
+  for (const { name: domain, taskSpecsDir } of domainCatalog({ payloadRoot: cwd }).domains) {
+    if (!fs.existsSync(taskSpecsDir)) continue;
+    for (const file of fs.readdirSync(taskSpecsDir)) {
+      if (file.endsWith('.md')) {
+        specs.push({
+          domain,
+          specId: file.slice(0, -'.md'.length),
+          filePath: path.join(taskSpecsDir, file),
+        });
+      }
+    }
+  }
+  const coreRoot = path.join(cwd, 'core', 'task-specs');
+  if (fs.existsSync(coreRoot)) {
+    for (const file of fs.readdirSync(coreRoot)) {
+      if (file.endsWith('.md')) {
+        specs.push({
+          domain: 'core',
+          specId: file.slice(0, -'.md'.length),
+          filePath: path.join(coreRoot, file),
+        });
+      }
+    }
+  }
+  return specs;
+}
+
+function parseTaskSpecHeaderFields(headerLine) {
+  if (!headerLine) return {};
+  const parts = headerLine.split('|').map((p) => p.trim());
+  const res = {};
+  for (const part of parts) {
+    const colonIdx = part.indexOf(':');
+    if (colonIdx === -1) continue;
+    const key = part.slice(0, colonIdx).trim();
+    const valStr = part.slice(colonIdx + 1).trim();
+    if (key === 'requires-skill' || key === 'agent') {
+      if (valStr.startsWith('[') && valStr.endsWith(']')) {
+        res[key] = valStr.slice(1, -1).split(',').map((s) => s.trim()).filter(Boolean);
+      } else if (valStr.includes(',')) {
+        res[key] = valStr.split(',').map((s) => s.trim()).filter(Boolean);
+      } else if (valStr) {
+        res[key] = [valStr];
+      } else {
+        res[key] = [];
+      }
+    } else {
+      res[key] = valStr;
+    }
+  }
+  return res;
+}
+
+// The definition files the one door resolves for `cwd`, in its tier order. A name is listed once: the first tier
+// that holds it wins, as listAgents resolves it. A name defined twice inside one tier is the agent-type-names-unique row's finding.
+export function allAgentYamlFiles(cwd) {
+  const seen = new Set();
+  return scanAgentTiers({ projectRoot: cwd }).flatMap((tier) => tier.entries)
+    .filter(({ name }) => !seen.has(name) && seen.add(name));
+}
+
+// Reads every agent file once and maps agent name to the skills it declares. A file that cannot be
+// read or is not valid YAML is left out of the map and named in `problems`, never skipped silently.
+export function readAgentSkills(agentFiles) {
+  const agentSkillsMap = new Map();
+  const problems = [];
+  for (const file of agentFiles) {
+    const rel = file.rel;
+    let text;
+    try {
+      text = fs.readFileSync(file.file, 'utf8');
+    } catch (error) {
+      problems.push(`${rel}: cannot be read (${error.message})`);
+      continue;
+    }
+    const { error, name: declared, skills } = readAgentDefinition(text, { filename: rel });
+    if (error) {
+      problems.push(`${rel}: ${error}`);
+      continue;
+    }
+    agentSkillsMap.set(declared ?? file.name, new Set(skills));
+  }
+  return { agentSkillsMap, problems };
+}
+
+// Task-spec declares agent/requires-skill, agent-type declares skills. A requires-skill claim
+// resolves only when both sides hold: at least one agent-type provides it and the name is a skill
+// fgOS owns (a skill source under core/skills or domains/<domain>/skills). Every pinned agent exists.
+export function checkAgentClaimsResolve(cwd) {
+  const agentFiles = allAgentYamlFiles(cwd);
+  const { agentSkillsMap, problems: agentFileProblems } = readAgentSkills(agentFiles);
+
+  const allProvidedSkills = new Set();
+  for (const skillsSet of agentSkillsMap.values()) {
+    for (const s of skillsSet) allProvidedSkills.add(s);
+  }
+
+  const taskSpecs = allTaskSpecs(cwd);
+  const ownedSkills = ownedSkillNames(cwd);
+  const problems = [...agentFileProblems];
+
+  for (const spec of taskSpecs) {
+    let text;
+    try {
+      text = fs.readFileSync(spec.filePath, 'utf8');
+    } catch {
+      continue;
+    }
+    const lines = text.split('\n');
+    const headerLine = lines.find((l) => l.startsWith('domain:'));
+    const parsed = parseTaskSpecHeaderFields(headerLine);
+
+    if (Array.isArray(parsed.agent)) {
+      for (const agentName of parsed.agent) {
+        if (agentSkillsMap.size > 0 && !agentSkillsMap.has(agentName)) {
+          problems.push(`task-spec "${spec.specId}" names unknown agent "${agentName}"`);
+        }
+      }
+    }
+
+    if (Array.isArray(parsed['requires-skill'])) {
+      for (const reqSkill of parsed['requires-skill']) {
+        const unprovided = agentSkillsMap.size > 0 && !allProvidedSkills.has(reqSkill);
+        const unowned = !ownedSkills.has(reqSkill);
+        if (unprovided || unowned) {
+          const failed = [unprovided && 'no agent-type provides it', unowned && 'it is not an owned skill'].filter(Boolean).join(' and ');
+          problems.push(`task-spec "${spec.specId}" requires skill "${reqSkill}" but ${failed}`);
+        }
+      }
+    }
+  }
+
+  if (problems.length > 0) {
+    return { passed: false, message: problems.join('; ') };
+  }
+  return { passed: true, message: 'every task-spec\'s requires-skill/agent eligibility declaration resolves to real agent skills' };
+}
 
 // tsk-2t9c (multi-role team harness, D6/D9 task-spec A-lite convention;
 // AGENTS.md's install/setup/doctor gate): every operation a domain's Workflow
@@ -56,7 +198,6 @@ export function checkTaskSpecsResolve(root = INSTALL_ROOT) {
     'fgos-clarifying',
     'fgos-researching',
     'fgos-lock-fence',
-    'fgos-fanout',
     'fgos-indexing',
     'distill',
   ];

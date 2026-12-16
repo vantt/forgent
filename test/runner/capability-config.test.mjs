@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   catalogOf, capabilityNamesOf, hasCapabilityEntry, registeredCapabilityOf,
   capabilityPersonaOf, capabilityRigorOf, minCheckersOf, ownMinCheckersOf, capabilityVerifyOf,
-  capabilityDescriptionOf, preferOf,
+  preferOf,
   hasOwnPreferPool, bindingTasteOf,
 } from '../../src/runner/capability-config.mjs';
 
@@ -128,13 +128,9 @@ test('an empty minCheckers list is defined and clears; the own read ignores the 
   assert.deepEqual(ownMinCheckersOf(runner, 'code:debug'), []);
 });
 
-test('verify and description are read raw from the exact entry', () => {
+test('verify is read raw from the exact entry', () => {
   assert.equal(capabilityVerifyOf(runner, 'code:implement'), 'npm test');
   assert.equal(capabilityVerifyOf(runner, 'code:review'), undefined, 'no prefix fallback');
-  assert.equal(capabilityDescriptionOf(runner, 'code:implement'), 'implement');
-  assert.equal(capabilityDescriptionOf(runner, 'code:debug'), 'code work', 'the prefix entry describes a name whose own entry has none');
-  assert.equal(capabilityDescriptionOf(runner, 'review'), null);
-  assert.equal(capabilityDescriptionOf(runner, undefined), null);
 });
 
 test('the binding taste keeps only the crate fields, per capability and in the role and persona tables and normalizes a string prefer to a list', () => {

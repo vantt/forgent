@@ -1,4 +1,4 @@
-// Shared by Taskboard.tsx and TaskDetail.tsx -- R5 (docs/platform/herdr-web-dashboard/contracts/gateway-readiness.md#reachable-on-network): "reachable on network" has no dedicated contract
+// Used by NeedsAnswer.tsx -- R5 (docs/platform/herdr-web-dashboard/contracts/gateway-readiness.md#reachable-on-network): "reachable on network" has no dedicated contract
 // field (confirmed: no `bind` field anywhere in docs/platform/herdr-web-dashboard/contracts/fgos-gateway-api-v1.yaml), so the client's own configured `baseUrl` is
 // the only observable signal.
 

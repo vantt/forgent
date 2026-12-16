@@ -25,9 +25,12 @@ allowed:
   - path: packages/distribution/rust/src/outside_text.rs
     count: 2
     reason: caller of `skill_stamp::cut_frontmatter` to tell a file fgOS rendered from outside text; holds no cut of its own
+  - path: apps/fgos/src/wiring/knowledge_views.rs
+    count: 2
+    reason: caller of `skill_stamp::cut_frontmatter` for a doc's `mode` and `authoritative_for`; holds no cut of its own
   - path: packages/agent-context-engine/rust/src/store.rs
     count: 2
     reason: rule-unit reader of the context engine, a separate file format with its own CRLF and trailing-space rules
 debt: []
 retiredBy: "S7: the Node reader src/config/yaml.mjs retires with the Node payload; the Rust skill-file reader stays"
-reason: "only src/config/yaml.mjs readFrontmatter cuts and parses a frontmatter block in Node, and `skill_stamp::cut_frontmatter` cuts a skill file's block in Rust (its callers are the stamp test and uninstall's version rule); this row covers skill files only: other Rust frontmatter cutters (apps/fgos/src/wiring/portfolio.rs split_frontmatter, packages/supervision/rust/src/portfolio.rs) are not matched by its patterns. A second skill-file cutter or parser names one of the retired helpers or carries a fence regex (`^---` followed by an optional CR and a newline, whitespace or end of line). Per-line match on code and string text: a cut written another way (split on a fence) is not seen"
+reason: "only src/config/yaml.mjs readFrontmatter cuts and parses a frontmatter block in Node, and `skill_stamp::cut_frontmatter` cuts a skill file's block in Rust (its callers are the stamp test, uninstall's version rule, the outside-text check and the knowledge read verbs, which cut a doc's block with it); this row covers skill files and those callers only: other Rust frontmatter cutters (apps/fgos/src/wiring/portfolio.rs split_frontmatter, packages/supervision/rust/src/portfolio.rs) are not matched by its patterns. A second skill-file cutter or parser names one of the retired helpers or carries a fence regex (`^---` followed by an optional CR and a newline, whitespace or end of line). Per-line match on code and string text: a cut written another way (split on a fence) is not seen"

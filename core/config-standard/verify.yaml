@@ -1,0 +1,6 @@
+# @fgos:v1
+# see: fgos config standard
+# @fgos:doc How a change is verified before it lands: the command that regenerates derived files and the files it rewrites.
+verify:
+  # @fgos:doc The command that regenerates derived files before a change lands, with the files it rewrites; null runs none.
+  regenerate: null

@@ -47,7 +47,7 @@ failing-test-first proof once its classes are known (the Iron Law, runner
 RUL34 (Iron Law applies on an `ironLaw: true` path class)).
 
 **Two levels.** The door decides and enforces; Work and the dashboard only show gate state. No code decides from the
-Work view (`fgos show`, `fgos list`), the dashboard or the scorecard.
+Work view (`fgos show`, `fgos list`), the dashboard or the scorecard. (removed in `ff458fddbb`)
 
 ## 2. Shared entities
 
@@ -138,7 +138,7 @@ Decide reads no words: no title, description or heavy-keyword list reaches it
   `**/*secret*`, `**/*.pem`, `**/*.key`).
 - **This repository's rows** (`.fgos/config.yaml`), all `high`: `iron-law` (`ironLaw: true`; the former Iron Law
   module list moved verbatim: `src/runner/**`, `bin/fgos.mjs`, `src/state/store.mjs`, `src/state/status-fsm.mjs`,
-  `src/intake/classify.mjs`, `src/state/step-fsm.mjs`, `src/state/domain-registry.mjs`,
+  `src/intake/classify.mjs`, `src/state/step-fsm.mjs`, `src/state/domain-registry.mjs`, (removed in `471aa547aa`)
   `src/setup/bin-discovery.mjs`), `cores` (`packages/git/**`, `packages/holder-lock/**`, `packages/event-store/**`),
   `human-gate` (`packages/human-gate/**`), `contracts` (`packages/*/contracts/**`) and `config-schema`
   (`core/config-schema/**`).
@@ -155,7 +155,7 @@ the door's own question given through one of three human channels:
 |---|---|---|
 | Claude Code `AskUserQuestion` | the questions receipt hook's `post-tool-use` event (matcher `AskUserQuestion`) reads the real tool result; an answer whose question text carries the `[q-<id>]` marker answers that question, only if the payload's own session asked it, with one of its options; `via` `hook:claude` | yes |
 | Dashboard (gateway) | the gateway answers with `--source gateway:<caller>`; `via` `gateway:<caller>`, and the answer event records the writer (`src`) and the machine (`origin`) | yes |
-| CLI from a non-agent session | `fgos gate grant`, `fgos questions answer`, `fgos answer <id> --approve` or `fgos workflow answer --approve` from a terminal with no agent CLI among its process ancestors (the questions owner check); no route | yes |
+| CLI from a non-agent session | `fgos gate grant`, `fgos questions answer`, `fgos answer <id> --approve` or `fgos workflow answer --approve` from a terminal with no agent CLI among its process ancestors (the questions owner check); no route | yes (removed in `3c685f853b`) |
 | Secretary or shaper relay (`via` `secretary`, `shaper`) | recorded by the questions door | no: decline `not-human-channel` |
 | Externally attested answer (`answerer` set) | recorded by the questions door | no: decline `not-human-channel` |
 | A cancelled ask | — | no: decline `cancelled` |
@@ -198,24 +198,29 @@ hook.
 
 | Guarded step | Subject | Door call |
 |---|---|---|
-| Discovery advance out of the context gate (`src/intake/discovery.mjs`): the locked-context path and a clear verdict out of the exploring-phase step | `context`, `work:<id>#contextApprove`, writes = the item's footprint | `require` |
-| Materialize of a plan's children (`resolvePlan` in `src/intake/plan.mjs`), before any child is written | `plan`, `work:<id>#validateApprove`, writes = footprint plus each child's | `require`, then one `ask` and an `awaiting-human` park carrying `askId`; a `need-human` verdict always asks |
-| Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs`) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
+| Discovery advance out of the context gate (`src/intake/discovery.mjs`): the locked-context path and a clear verdict out of the exploring-phase step | `context`, `work:<id>#contextApprove`, writes = the item's footprint | `require` (removed in `471aa547aa`) |
+| Materialize of a plan's children (`resolvePlan` in `src/intake/plan.mjs`), before any child is written | `plan`, `work:<id>#validateApprove`, writes = footprint plus each child's | `require`, then one `ask` and an `awaiting-human` park carrying `askId`; a `need-human` verdict always asks (removed in `471aa547aa`) |
+| Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs` (retired; last at `3fda0e6433`)) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
 | `fgos approve` (when `resolveRoot(view, id) === id`) and `sync-root` (when the item has no parent): the trunk boundary of runner RUL37 (Iron Law and merge consent ask at the one trunk boundary) | `merge`, `work:<id>`, facts and digest of the item's own real diff | `merge_consent` |
+| `fgos land` of a branch onto the trunk, at the start of every attempt before a candidate is built (the consent port of `packages/land/rust/src/land.rs`, wired in `apps/fgos/src/wiring/human_gate.rs`). A land onto another branch and a paths land are not asked | `merge`, `work:<branch>` (a character a ref segment does not take reads `-`), facts and digest of the branch's own real diff from its merge base with the trunk | the Iron Law (`risk::iron_law`), then `merge_consent` in process |
+
+At the land the Iron Law refuses `iron-law-unacknowledged` for a changed path in an `ironLaw: true` class, unless the
+caller passes `--acknowledge-iron-law` or `ironLaw.level` is exactly `warn` (the land goes on and says so on stderr).
+A policy answer the store cannot record still lets the land through, with a warning, as a skill gate's does.
 
 A grant recorded by a skill's `fgos gate check` (`auto`) or by a human answer covers the same subject at the guarded
 step; the skill prose no longer asks the agent to obey anything. `merge next` reports a `merge-consent-missing` as
 `{picked, blocked: 'merge-consent'}` and goes on to the next candidate. A pass-through verdict and the tiny/small skip
 write no child and are not gated at materialize; the merge check on the real diff covers them.
 
-**Both context advances ask.** The locked-context path of `fgos discover` and a clear verdict out of the
-exploring-phase step (`fgos discover <id> --verdict clear` at `exploring`, or any domain's step playing that phase)
+**Both context advances ask.** The locked-context path of `fgos discover` and a clear verdict out of the (removed in `471aa547aa`)
+exploring-phase step (`fgos discover <id> --verdict clear` at `exploring`, or any domain's step playing that phase) (removed in `471aa547aa`)
 both call `require` on `work:<id>#contextApprove` before anything is written; without a grant they answer
 `gate-refused` with the door's code and the pending `q-` id. A clear verdict at `discovery` (skipping exploring) and a
 parked item are not asked: the former is the researcher's verdict before any context exists, the latter is refused
 until its question is answered.
 
-**Work and Workflow callers.** `fgos answer <id> --approve` grants each pending ask of the item through the door
+**Work and Workflow callers.** `fgos answer <id> --approve` grants each pending ask of the item through the door (removed in `3c685f853b`)
 (`gateGrantPendingOf`) and answers `granted: [q-...]`, or warns `no-pending-gate`; it no longer writes an `approved`
 flag. `fgos move --approve` and `fgos gate-approve` are removed (`7c71fc5633`). `fgos workflow answer --approve` cites a grant that
 already covers the step at the current digest, or grants (owner channels only); the round keeps `approved` as the
@@ -233,8 +238,8 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
   `origin`.
 - **Across machines.** A grant written on one machine is honoured by `require` on another after `fgos events sync`;
   until then `require` names the pending `q-` id.
-- **Display.** `fgos show` always carries `gate: {pending[{ref, askId}], granted[{ref, source, via?, askId?, at}]}`;
-  `fgos list` adds it only to items with gate state. A door that cannot answer (no host, no repository) leaves the field
+- **Display.** `fgos show` always carries `gate: {pending[{ref, askId}], granted[{ref, source, via?, askId?, at}]}`; (removed in `ff458fddbb`)
+  `fgos list` adds it only to items with gate state. A door that cannot answer (no host, no repository) leaves the field (removed in `ff458fddbb`)
   out. The dashboard's task detail (pending q- ids open S04) and S04 read the same state; the scorecard counts, per
   item, gate answers on a human channel from the questions record source (attr `fgos.question.human_channel`).
 - Measured (phase 3, machine under load): `require` over 1000 events had a p95 of about 98 ms; a cache is a later
@@ -256,15 +261,14 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
 
 ## 11. A gated Workflow outside a repository
 
-**Decided by default A per q-dwutzjmlz6 (pending an explicit owner answer; a later B or C answer opens its own
-change).** Owner decision 2026-10-18 (Git plan Q1, `docs/platform/git/spec.md` section 18 item 8) lets a read-only
+**Option A, confirmed by the owner (q-dwutzjmlz6, 2026-12-15).** Owner decision 2026-10-18 (Git plan Q1, `docs/platform/git/spec.md` section 18 item 8) lets a read-only
 Workflow run in a directory that is not a repository. The door's stream and the questions store both need a
 repository, and no store outside a repository exists (the Event Store refuses one with `event-store-no-repository`
 and adds no second storage form), so a gate there could never be approved.
 
 **Behaviour.** `workflow start` outside a repository refuses a Workflow whose definition can stop at a human gate (a
 step with `gate.kind: human`, or a guide row guarded `human-consent`) before any run exists, with code
-`event-store-no-repository` and a message that says to run `git init` (`src/workflow/case-start.mjs`). A read-only
+`event-store-no-repository` and a message that says to run `git init` (`src/workflow/case-start.mjs` (retired; last at `3fda0e6433`)). A read-only
 Workflow with no human gate still runs there. Proof: `test/git/e2e-consumer-noncoding.test.mjs`, "outside a repository
 a gated Workflow is refused at start, naming git init, and a gate-less read-only one completes". No fallback store was
 built: an unguarded consent outside a repository would be a second consent source.
@@ -288,8 +292,8 @@ built: an unguarded consent outside a repository would be a second consent sourc
   budget, risk class) rather than a byte digest, except at merge; the hook is one channel of three, and a plain-chat
   answer is not a grant; the merge-time check on the real diff stays mandatory and may ask late.
 - **2026-10-30 — owner decision 56** («1a 2a 3a 4a»): Q1 (a) the legacy `.fgos/gate-bypass.json` fallback is deleted;
-  Q2 (a) the heavy word list moves into `src/intake/classify.mjs` as a size hint that blocks nothing and
-  src/intake/risk-keywords.mjs is deleted (`414bfbaf0a`); Q3 (a) the same-OS-user limit is accepted, every grant records its channel
+  Q2 (a) the heavy word list moves into `src/intake/classify.mjs` as a size hint that blocks nothing and (removed in `471aa547aa`)
+  src/intake/risk-keywords.mjs is deleted (`29b49ae11f`); Q3 (a) the same-OS-user limit is accepted, every grant records its channel
   and session, and this spec states the limit (section 7); Q4 (a) a small generic `riskPaths` set ships in the bundled
   standard. As built, the merge check asks on deletions, reach outside the worktree and `high` classes; size does not
   ask at merge (section 5).
@@ -312,3 +316,9 @@ built: an unguarded consent outside a repository would be a second consent sourc
 - **2026-12-15 — merge policy.** A merge asks only when the facts of its real diff are `high`; consent lives in the
   door (`merge_consent`), so moving merge consent into `fgos land` later (q-wvjqtaxbze) is one Rust call, no logic to
   port.
+- **2026-12-15 — merge consent and the Iron Law at `fgos land`** (owner answer q-wvjqtaxbze, option a). The land door
+  asks `merge_consent` in process for a branch landing on the trunk, and the Iron Law verdict has its native owner
+  (`risk::iron_law`); nothing was there before, the land checked neither. The subject keeps the `work:` ref form with
+  the branch name, so the subject and question contracts did not change; a grant is bound to the diff's digest, so
+  two branch names that read the same never share one. The Iron Law's acknowledge and `warn` records of the Work
+  decision log are not ported: the land says both on stderr.

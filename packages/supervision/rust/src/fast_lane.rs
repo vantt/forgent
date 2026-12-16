@@ -144,7 +144,7 @@ created: {created}
 ## Acceptance criteria
 
 1. [core] {done_when}
-2. [core] the land gate passes with the tests the lead names
+2. [core] the pre-land verification of the domain doctrine passes on the branch before its land
 
 ## Non-goals
 
@@ -168,7 +168,7 @@ created: {created}
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| land the phase branch with the named tests | fgos land <branch> --test <path> | lead |
+| land the phase branch after the pre-land verification | fgos land <branch> | lead |
 
 ### Cleanup
 Standing rule.
@@ -215,13 +215,13 @@ None.
 2. Widen once with `fgos supervisor widen {dir} --phase 1 --path <p>... --criterion 1` to the concrete files needed.
 3. Run one implementation unit in the phase worktree for `{id}`'s Done when.
 4. Review the branch diff (`git diff origin/main...HEAD`) with a `code-reviewer` subagent; run at most one fix unit if blocking findings appear.
-5. Land with `fgos land <branch> --test <path>...` naming the proved tests (do not run `fgos release check --worktree`).
-6. Set phase 1 `done` and plan status `done` with `fgos land --paths` (closing `{id}`).
-7. Escalate if blocked (`fast-lane-not-small`, owner question, new contract/component, or unresolved blocking review after one fix unit): set the plan `withdrawn` with `fgos land --paths`, keep the worktree, and raise `fgos supervisor raise --kind coordination-help --ref plan:{dir} --reason "fast-lane-escalated {id}: <rule>; worktree <path>"`.
+5. Run the pre-land verification of `domains/coding/AGENTS.md` without its closing gate (do not run `fgos release check --worktree`), then land with `fgos land <branch>`.
+6. Set phase 1 `done` with `fgos backlog set plan:{dir}#phase-1 --status done` and the plan `done` with `fgos backlog set plan:{dir} --status done` (the next checkpoint closes `{id}`).
+7. Escalate if blocked (`fast-lane-not-small`, owner question, new contract/component, or unresolved blocking review after one fix unit): set the plan `withdrawn` with `fgos backlog set plan:{dir} --status withdrawn`, keep the worktree, and raise `fgos supervisor raise --kind coordination-help --ref plan:{dir} --reason "fast-lane-escalated {id}: <rule>; worktree <path>"`.
 
 ## Verify
 
-`fgos land <branch> --test <path>...` passes on the branch with the tests named for the change.
+The pre-land verification passes on the branch, then `fgos land <branch>` lands it.
 
 ## Rollback
 

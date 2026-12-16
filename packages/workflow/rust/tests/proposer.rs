@@ -1,0 +1,741 @@
+//! The case start and the Playbook proposer over a host that runs no agent: the frame a case opens with, the run a
+//! start records, a nested case's charge on its parent, and how the proposer takes a playbook's steps to their end
+//! (units scheduled, started and completed in order, a passed case closed, a human gate parked, a refusal or a failed
+//! verdict ending the step by name, an infrastructure failure reopened by resume). The cases are the behaviours
+//! `test/workflow/case-start.test.mjs` and `playbook-proposer.test.mjs` held when the Node proposer went (phase 3j).
+
+// A scripted unit run answers the `run-unit` error document as the engine does.
+#![allow(clippy::result_large_err)]
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use fgos_execution::run_unit_contract::RunUnitError;
+use fgos_workflow::admission::consent::{ConsentPort, ConsentRefusal};
+use fgos_workflow::definition::validate::{validate_workflow, Source};
+use fgos_workflow::ledger::{event_type, payload, read_events};
+use fgos_workflow::lock::acquire_advance;
+use fgos_workflow::proposer::{advance_workflow_run, ProposerHost, UnitRunEvents};
+use fgos_workflow::start::{
+    charge_nested_case, create_workflow_run, failed_step_to_reopen, nested_counters_of,
+    open_case_on_ledger, parse_frame_flag, refund_nested_case, resolve_frame, NewRun, Opening,
+};
+use serde_json::{json, Value};
+
+// ---- the frame ------------------------------------------------------------------------------------------------------
+
+#[test]
+fn the_frame_text_is_trimmed_key_value_pairs_and_a_value_may_hold_an_equals_sign() {
+    let pairs = |t: &str| parse_frame_flag(t).unwrap();
+    assert_eq!(
+        pairs("dispatches=3"),
+        vec![("dispatches".into(), "3".into())]
+    );
+    assert_eq!(
+        pairs(" dispatches = 3 , rigorFloor=high "),
+        vec![
+            ("dispatches".into(), "3".into()),
+            ("rigorFloor".into(), "high".into())
+        ]
+    );
+    assert_eq!(pairs("note=a=b"), vec![("note".into(), "a=b".into())]);
+    assert_eq!(
+        pairs("rigorFloor="),
+        vec![("rigorFloor".into(), String::new())]
+    );
+    for text in ["=3", "dispatches", "dispatches=3,", ",", " =3"] {
+        let refused = parse_frame_flag(text).unwrap_err();
+        assert!(
+            refused.message.contains("--frame takes key=value pairs"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_frame_only_narrows_the_guide_defaults_and_takes_what_the_approver_leaves_open() {
+    let guide = json!({ "id": "g", "frameDefaults": { "dispatches": 5, "mutatingDispatches": 2, "fallbackPerSeat": 2, "deviationsBeforeAsk": 1, "rigorFloor": "standard" } });
+    let frame = resolve_frame(&guide, Some("dispatches=3,rigorFloor=high")).unwrap();
+    assert_eq!(frame["dispatches"], json!(3));
+    assert_eq!(frame["rigorFloor"], json!("high"));
+    let widen = resolve_frame(&guide, Some("dispatches=9")).unwrap_err();
+    assert!(
+        widen.message.contains("widens the guide's default 5"),
+        "{}",
+        widen.message
+    );
+    let lower = resolve_frame(&guide, Some("rigorFloor=low")).unwrap_err();
+    assert!(lower.message.contains("lowers the guide's floor standard"));
+    assert!(resolve_frame(&guide, Some("bogus=1"))
+        .unwrap_err()
+        .message
+        .contains("unknown key \"bogus\""));
+    assert!(resolve_frame(&guide, Some("dispatches=-1")).is_err());
+
+    // What `workflow propose` sizes for three high-rigor code slices, against a guide that leaves counts open.
+    let open = json!({ "id": "coding/feature", "frameDefaults": {
+        "dispatches": "set-at-approval", "mutatingDispatches": "set-at-approval", "seatLaunchesPerDispatch": "set-at-approval",
+        "fallbackPerSeat": 2, "deviationsBeforeAsk": 2, "rigorFloor": "set-at-approval" } });
+    let got = resolve_frame(&open, Some("dispatches=12,mutatingDispatches=7,seatLaunchesPerDispatch=12,fallbackPerSeat=2,deviationsBeforeAsk=2,rigorFloor=high")).unwrap();
+    assert_eq!(
+        got,
+        json!({ "dispatches": 12, "mutatingDispatches": 7, "seatLaunchesPerDispatch": 12, "fallbackPerSeat": 2, "deviationsBeforeAsk": 2, "rigorFloor": "high" })
+    );
+
+    assert_eq!(
+        resolve_frame(&json!({ "id": "plain" }), None).unwrap(),
+        Value::Null
+    );
+    assert!(
+        resolve_frame(&json!({ "id": "plain" }), Some("dispatches=1"))
+            .unwrap_err()
+            .message
+            .contains("\"plain\" states none")
+    );
+}
+
+// ---- a recorded run -------------------------------------------------------------------------------------------------
+
+fn definition(raw: Value) -> Value {
+    validate_workflow(&raw, Source::Registered).unwrap()
+}
+
+fn unit(id: &str) -> Value {
+    json!({ "id": id, "template": { "capability": "docs:write", "objective": format!("do {id}") } })
+}
+
+/// A run of `workflow` recorded under a fresh root, and the hold on its `advance`.
+fn recorded(
+    workflow: &Value,
+    id: &str,
+) -> (tempfile::TempDir, Arc<fgos_workflow::lock::AdvanceHold>) {
+    let root = tempfile::tempdir().unwrap();
+    let run = NewRun {
+        workflow_id: workflow["id"].as_str().unwrap().into(),
+        workflow: workflow.clone(),
+        request: Some("the owner's request".into()),
+        ..NewRun::default()
+    };
+    create_workflow_run(root.path(), id, &run).unwrap();
+    let hold = acquire_advance(root.path(), id, None).unwrap();
+    (root, Arc::new(hold))
+}
+
+#[test]
+fn a_run_id_is_never_reused_and_its_first_line_is_the_start() {
+    let wf = definition(
+        json!({ "id": "t/one", "steps": [{ "id": "s", "dependsOn": [], "units": [unit("u")] }] }),
+    );
+    let (root, hold) = recorded(&wf, "wf-run-a");
+    let events = read_events(root.path(), "wf-run-a", false).unwrap();
+    assert_eq!(event_type(&events[0]), "workflow.start");
+    assert_eq!(payload(&events[0])["request"], json!("the owner's request"));
+    drop(hold);
+    let again = create_workflow_run(root.path(), "wf-run-a", &NewRun::default()).unwrap_err();
+    assert_eq!(again.code, "case-exists");
+}
+
+// ---- the proposer ---------------------------------------------------------------------------------------------------
+
+struct Consent;
+impl ConsentPort for Consent {
+    fn require(&self, _subject: &Value) -> Result<Value, ConsentRefusal> {
+        Ok(json!({ "askId": "q-test" }))
+    }
+}
+
+/// A host whose unit runs answer what the test scripted for each unit id, telling the two events a real run tells.
+struct Fake {
+    answers: RefCell<Vec<(String, Result<Value, RunUnitError>)>>,
+    ran: RefCell<Vec<Value>>,
+}
+
+impl Fake {
+    fn new(answers: Vec<(&str, Result<Value, RunUnitError>)>) -> Self {
+        Self {
+            answers: RefCell::new(
+                answers
+                    .into_iter()
+                    .map(|(u, a)| (u.to_string(), a))
+                    .collect(),
+            ),
+            ran: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+fn passed(unit_run_id: &str) -> Result<Value, RunUnitError> {
+    Ok(
+        json!({ "unitRunId": unit_run_id, "outcome": "pass", "results": [{ "seat": "producer", "runResult": { "evidence": { "big": true }, "agentClaim": { "summary": "ok" } } }] }),
+    )
+}
+
+impl ProposerHost for Fake {
+    fn run_unit(
+        &self,
+        hold: &Arc<fgos_workflow::lock::AdvanceHold>,
+        options: Value,
+        events: UnitRunEvents,
+    ) -> Result<Value, RunUnitError> {
+        assert_eq!(
+            options["caseRef"]["caseId"],
+            json!(hold.case_id()),
+            "the unit runs under the proposer's own hold"
+        );
+        let unit_id = options["unitData"]["id"].as_str().unwrap().to_string();
+        self.ran.borrow_mut().push(options);
+        let at = self
+            .answers
+            .borrow()
+            .iter()
+            .position(|(u, _)| *u == unit_id)
+            .expect("an answer for every unit run");
+        let (_, answer) = self.answers.borrow_mut().remove(at);
+        if answer.is_ok() {
+            (events.on_case_admitted)(&format!("rsv-{unit_id}"));
+            (events.on_unit_run_created)(&format!("ur-{unit_id}"));
+        }
+        answer
+    }
+    fn loop_of(&self, pattern: Option<&str>) -> Option<String> {
+        Some(pattern.unwrap_or("solo").to_string())
+    }
+    fn consent(&self) -> &dyn ConsentPort {
+        &Consent
+    }
+    fn commit(&self, _dir: &Path, _name: &str) -> Option<String> {
+        Some("0".repeat(40))
+    }
+    fn create_worktree(
+        &self,
+        _main_root: &Path,
+        _branch: &str,
+        _base: &str,
+    ) -> Result<PathBuf, String> {
+        Err("no worktrees in this test".into())
+    }
+    fn remove_worktree(
+        &self,
+        _: &Path,
+        _: &Path,
+        _: Option<&str>,
+        _: bool,
+        _: Option<&str>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+    fn delivered_to(&self, _main_root: &Path) -> Option<String> {
+        None
+    }
+    fn is_ancestor(&self, _: &Path, _: &str, _: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn is_clean(&self, _worktree: &Path) -> Result<bool, String> {
+        Ok(true)
+    }
+    fn persona_scope(&self, _workflow_id: &str) -> Value {
+        Value::Null
+    }
+    fn log(&self, _line: &str) {}
+}
+
+fn types(root: &Path, id: &str) -> Vec<String> {
+    read_events(root, id, false)
+        .unwrap()
+        .iter()
+        .map(|e| event_type(e).to_string())
+        .collect()
+}
+
+#[test]
+fn a_playbook_runs_its_units_in_order_records_each_once_and_a_passed_case_closes_itself() {
+    let wf = definition(json!({ "id": "t/two", "steps": [
+        { "id": "first", "dependsOn": [], "units": [unit("a")] },
+        { "id": "second", "dependsOn": ["first"], "units": [unit("b")] },
+    ] }));
+    let (root, hold) = recorded(&wf, "wf-run-two");
+    let host = Fake::new(vec![("a", passed("ur-a")), ("b", passed("ur-b"))]);
+    let state = advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+    assert_eq!(state["status"], json!("completed"));
+    let seen = types(root.path(), "wf-run-two");
+    let expect = [
+        "workflow.start",
+        "case.opened",
+        "step.start",
+        "unit.scheduled",
+        "unit.started",
+        "unit.complete",
+        "step.complete",
+        "step.start",
+        "unit.scheduled",
+        "unit.started",
+        "unit.complete",
+        "step.complete",
+        "workflow.complete",
+        "case.closed",
+    ];
+    assert_eq!(seen, expect);
+    let ran = host.ran.borrow();
+    assert_eq!(ran[0]["accountPin"], json!("where-served"));
+    assert_eq!(
+        ran[0]["unitData"]["objective"],
+        json!("do a\n\nOwner request:\nthe owner's request")
+    );
+    assert_eq!(
+        ran[1]["unitData"]["inputs"],
+        json!(["unit-run:ur-a/producer"]),
+        "the second step is handed the first's report"
+    );
+    let events = read_events(root.path(), "wf-run-two", false).unwrap();
+    let complete = events
+        .iter()
+        .find(|e| event_type(e) == "unit.complete")
+        .unwrap();
+    assert!(
+        payload(complete)["results"][0]["runResult"]
+            .get("evidence")
+            .is_none(),
+        "the ledger keeps no raw evidence"
+    );
+    let scheduled = events
+        .iter()
+        .find(|e| event_type(e) == "unit.scheduled")
+        .unwrap();
+    assert_eq!(payload(scheduled)["reservationId"], json!("rsv-a"));
+}
+
+#[test]
+fn a_human_gate_parks_and_the_steps_after_it_wait() {
+    let wf = definition(json!({ "id": "t/gate", "steps": [
+        { "id": "ask", "dependsOn": [], "gate": { "kind": "human", "question": "Ready to proceed?" } },
+        { "id": "after", "dependsOn": ["ask"], "units": [unit("a")] },
+    ] }));
+    let (root, hold) = recorded(&wf, "wf-run-gate");
+    let host = Fake::new(vec![]);
+    let state = advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+    assert_eq!(state["status"], json!("parked"));
+    let events = read_events(root.path(), "wf-run-gate", false).unwrap();
+    let park = events
+        .iter()
+        .find(|e| event_type(e) == "gate.park")
+        .unwrap();
+    assert_eq!(payload(park)["question"], json!("Ready to proceed?"));
+    assert!(host.ran.borrow().is_empty());
+}
+
+#[test]
+fn a_refused_unit_ends_its_step_by_name_and_a_failed_verdict_is_not_resumed() {
+    let wf = definition(
+        json!({ "id": "t/refuse", "steps": [{ "id": "s", "dependsOn": [], "units": [unit("a")] }] }),
+    );
+    let (root, hold) = recorded(&wf, "wf-run-refuse");
+    let refusal = fgos_execution::admission::Refusal {
+        code: "frame-exhausted".into(),
+        condition: "no dispatches left".into(),
+        violations: None,
+        answer: None,
+    };
+    let host = Fake::new(vec![("a", Err(RunUnitError::admission_refused(&refusal)))]);
+    let state = advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+    assert_eq!(state["status"], json!("failed"));
+    let events = read_events(root.path(), "wf-run-refuse", false).unwrap();
+    let fail = events
+        .iter()
+        .find(|e| event_type(e) == "step.fail")
+        .unwrap();
+    assert_eq!(payload(fail)["outcome"], json!("admission-refused"));
+    assert_eq!(
+        payload(fail)["reason"],
+        json!("unit a could not run: admission refused frame-exhausted: no dispatches left")
+    );
+    assert!(
+        !types(root.path(), "wf-run-refuse").contains(&"case.closed".to_string()),
+        "a failed case stays open"
+    );
+
+    let verdict = definition(
+        json!({ "id": "t/verdict", "steps": [{ "id": "s", "dependsOn": [], "units": [unit("a")] }] }),
+    );
+    let (root, hold) = recorded(&verdict, "wf-run-verdict");
+    let host = Fake::new(vec![(
+        "a",
+        Ok(
+            json!({ "unitRunId": "ur-a", "outcome": "findings", "infrastructure": false, "results": [] }),
+        ),
+    )]);
+    let state = advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+    assert_eq!(state["status"], json!("failed"));
+    assert_eq!(
+        failed_step_to_reopen(&state).unwrap_err().code,
+        "nothing-to-resume"
+    );
+}
+
+#[test]
+fn a_unit_that_could_not_run_fails_on_infrastructure_and_a_resume_reopens_its_step() {
+    let wf = definition(
+        json!({ "id": "t/infra", "steps": [{ "id": "s", "dependsOn": [], "units": [unit("a")] }] }),
+    );
+    let (root, hold) = recorded(&wf, "wf-run-infra");
+    let host = Fake::new(vec![(
+        "a",
+        Err(RunUnitError::config(
+            "no executor serves docs:write",
+            None,
+            None,
+        )),
+    )]);
+    let state = advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+    assert_eq!(state["status"], json!("failed"));
+    let events = read_events(root.path(), "wf-run-infra", false).unwrap();
+    let fail = events
+        .iter()
+        .find(|e| event_type(e) == "step.fail")
+        .unwrap();
+    assert_eq!(
+        payload(fail)["reason"],
+        json!("unit a could not run: no executor serves docs:write")
+    );
+    assert_eq!(
+        failed_step_to_reopen(&state).unwrap(),
+        Some("s".to_string())
+    );
+}
+
+#[test]
+fn a_nested_case_charges_its_parents_frame_and_a_child_that_cannot_open_gives_it_back() {
+    let wf = definition(
+        json!({ "id": "t/parent", "steps": [{ "id": "s", "dependsOn": [], "units": [unit("a")] }] }),
+    );
+    let (root, hold) = recorded(&wf, "wf-run-parent");
+    let guide = json!({ "id": "g", "kind": "guide", "activities": [], "frameDefaults": { "dispatches": 2 } });
+    let frame = json!({ "dispatches": 2, "mutatingDispatches": 0 });
+    open_case_on_ledger(
+        root.path(),
+        &hold,
+        Opening {
+            guide: &guide,
+            frame: &frame,
+            request: None,
+            base_commit: None,
+            legacy: false,
+            parent: None,
+            inherits: None,
+            worktree: None,
+        },
+    )
+    .unwrap();
+    drop(hold);
+    let counters = nested_counters_of(&wf, &Value::Null);
+    assert_eq!(
+        counters,
+        json!({ "dispatches": 1, "mutatingDispatches": 0 })
+    );
+    let charge = charge_nested_case(
+        root.path(),
+        "wf-run-parent",
+        "rsv-nested-1",
+        "child",
+        &counters,
+    )
+    .unwrap();
+    let too_much = charge_nested_case(
+        root.path(),
+        "wf-run-parent",
+        "rsv-nested-2",
+        "child",
+        &json!({ "dispatches": 5 }),
+    )
+    .unwrap_err();
+    assert_eq!(too_much.code, "frame-exhausted");
+    refund_nested_case(root.path(), &charge).unwrap();
+    refund_nested_case(root.path(), &charge).unwrap();
+    let settles = types(root.path(), "wf-run-parent")
+        .iter()
+        .filter(|t| *t == "settle")
+        .count();
+    assert_eq!(settles, 1, "a refund is recorded once");
+}
+
+// ---- every shipped playbook, in the order of the committed baseline ------------------------------------------------
+
+/// The observable order of one run (`test/helpers/playbook-observable-order.mjs`): the steps in the order they
+/// entered, each with its units in scheduling order (pattern, blind, outcome), its gate and outcome, and the run's
+/// last word. The roles and member seats a unit ran are left out: the Fake runs no pattern, so they are the
+/// engine's to prove, not the proposer's.
+fn observable_order(events: &[Value]) -> Value {
+    let start = events
+        .iter()
+        .find(|e| event_type(e) == "workflow.start")
+        .expect("a start");
+    let mut declared = std::collections::HashMap::new();
+    for step in payload(start)["workflow"]["steps"].as_array().unwrap() {
+        for unit in step["units"].as_array().into_iter().flatten() {
+            let pattern = unit["template"]["pattern"].as_str().unwrap_or("solo");
+            declared.insert(
+                format!(
+                    "{}/{}",
+                    step["id"].as_str().unwrap(),
+                    unit["id"].as_str().unwrap()
+                ),
+                (
+                    pattern.to_string(),
+                    unit["template"]["blind"] == json!(true),
+                ),
+            );
+        }
+    }
+    let mut steps: Vec<Value> = Vec::new();
+    fn step_of<'a>(steps: &'a mut Vec<Value>, id: &Value) -> &'a mut Value {
+        let at = match steps.iter().position(|s| s["step"] == *id) {
+            Some(at) => at,
+            None => {
+                steps.push(json!({ "step": id, "units": [], "gate": null, "outcome": null }));
+                steps.len() - 1
+            }
+        };
+        &mut steps[at]
+    }
+    let mut status = "running".to_string();
+    for event in events {
+        let p = payload(event);
+        match event_type(event) {
+            "step.start" => {
+                step_of(&mut steps, &p["stepId"]);
+            }
+            "unit.scheduled" => {
+                let key = format!(
+                    "{}/{}",
+                    p["stepId"].as_str().unwrap(),
+                    p["unitId"].as_str().unwrap()
+                );
+                let (pattern, blind) = declared.get(&key).cloned().expect("a declared unit");
+                step_of(&mut steps, &p["stepId"])["units"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!({ "unit": p["unitId"], "pattern": pattern, "blind": blind, "outcome": null }));
+            }
+            "unit.complete" => {
+                let step = step_of(&mut steps, &p["stepId"]);
+                let unit = step["units"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|u| u["unit"] == p["unitId"])
+                    .expect("a scheduled unit");
+                unit["outcome"] = p["outcome"].clone();
+            }
+            "gate.park" => step_of(&mut steps, &p["stepId"])["gate"] = json!("parked"),
+            "gate.answer" => {
+                step_of(&mut steps, &p["stepId"])["gate"] = json!(if p["approved"] == json!(true) {
+                    "approved"
+                } else {
+                    "answered"
+                })
+            }
+            "step.complete" => {
+                let outcome = p
+                    .get("outcome")
+                    .filter(|o| !o.is_null())
+                    .cloned()
+                    .unwrap_or(json!("pass"));
+                step_of(&mut steps, &p["stepId"])["outcome"] = outcome;
+            }
+            "step.fail" => step_of(&mut steps, &p["stepId"])["outcome"] = json!("failed"),
+            "workflow.complete" => {
+                status = format!("completed:{}", p["outcome"].as_str().unwrap_or("pass"))
+            }
+            "workflow.fail" => {
+                status = format!("failed:{}", p["outcome"].as_str().unwrap_or("failed"))
+            }
+            _ => {}
+        }
+    }
+    json!({ "steps": steps, "status": status })
+}
+
+/// The baseline with what [`observable_order`] leaves out removed.
+fn without_roles(mut order: Value) -> Value {
+    for step in order["steps"].as_array_mut().unwrap() {
+        for unit in step["units"].as_array_mut().unwrap() {
+            let unit = unit.as_object_mut().unwrap();
+            unit.remove("roles");
+            unit.remove("seats");
+        }
+    }
+    order
+}
+
+/// The Fake, giving a writing unit a plain directory as its worktree (the Fake makes none).
+struct WithWorktrees(Fake);
+
+impl ProposerHost for WithWorktrees {
+    fn run_unit(
+        &self,
+        hold: &Arc<fgos_workflow::lock::AdvanceHold>,
+        options: Value,
+        events: UnitRunEvents,
+    ) -> Result<Value, RunUnitError> {
+        self.0.run_unit(hold, options, events)
+    }
+    fn loop_of(&self, pattern: Option<&str>) -> Option<String> {
+        self.0.loop_of(pattern)
+    }
+    fn consent(&self) -> &dyn ConsentPort {
+        self.0.consent()
+    }
+    fn commit(&self, dir: &Path, name: &str) -> Option<String> {
+        self.0.commit(dir, name)
+    }
+    fn create_worktree(
+        &self,
+        main_root: &Path,
+        branch: &str,
+        _base: &str,
+    ) -> Result<PathBuf, String> {
+        let dir = main_root.join("worktrees").join(branch.replace('/', "-"));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        Ok(dir)
+    }
+    fn remove_worktree(
+        &self,
+        main_root: &Path,
+        worktree: &Path,
+        branch: Option<&str>,
+        delete_branch: bool,
+        delivered_to: Option<&str>,
+    ) -> Result<(), String> {
+        self.0
+            .remove_worktree(main_root, worktree, branch, delete_branch, delivered_to)
+    }
+    fn delivered_to(&self, main_root: &Path) -> Option<String> {
+        self.0.delivered_to(main_root)
+    }
+    fn is_ancestor(
+        &self,
+        main_root: &Path,
+        ancestor: &str,
+        descendant: &str,
+    ) -> Result<bool, String> {
+        self.0.is_ancestor(main_root, ancestor, descendant)
+    }
+    fn is_clean(&self, worktree: &Path) -> Result<bool, String> {
+        self.0.is_clean(worktree)
+    }
+    fn persona_scope(&self, workflow_id: &str) -> Value {
+        self.0.persona_scope(workflow_id)
+    }
+    fn log(&self, line: &str) {
+        self.0.log(line)
+    }
+}
+
+/// Run `workflow` to its end with every unit passing and every gate approved once by the owner; its ledger.
+fn run_to_end(workflow: &Value, run_id: &str, context_refs: Vec<Value>) -> Vec<Value> {
+    use fgos_workflow::runtime::{gate_mode_of_step, record_gate_answer_round, GateAnswer};
+    let root = tempfile::tempdir().unwrap();
+    let run = NewRun {
+        workflow_id: workflow["id"].as_str().unwrap().into(),
+        workflow: workflow.clone(),
+        request: Some("Compare the options and keep dissent".into()),
+        context_refs,
+        ..NewRun::default()
+    };
+    create_workflow_run(root.path(), run_id, &run).unwrap();
+    let mut answers = Vec::new();
+    for step in workflow["steps"].as_array().unwrap() {
+        for unit in step["units"].as_array().into_iter().flatten() {
+            let id = unit["id"].as_str().unwrap().to_string();
+            let result = passed(&format!("ur-{id}"));
+            answers.push((id, result));
+        }
+    }
+    let host = WithWorktrees(Fake {
+        answers: RefCell::new(answers),
+        ran: RefCell::new(Vec::new()),
+    });
+    let mut answered = Vec::new();
+    loop {
+        let hold = Arc::new(acquire_advance(root.path(), run_id, None).unwrap());
+        let state = advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+        if state["status"] != json!("parked") {
+            break;
+        }
+        let step_id = state["questions"][0]["stepId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            !answered.contains(&step_id),
+            "{run_id}: gate {step_id} is answered once"
+        );
+        let events = read_events(root.path(), run_id, false).unwrap();
+        let mode = gate_mode_of_step(&events, &step_id).unwrap_or("consent");
+        let answer = GateAnswer {
+            step_id: &step_id,
+            answer: "Approved as proposed.",
+            approved: true,
+            grant: Some("q-test"),
+            question: state["questions"][0]["question"].clone(),
+            subject_digest: None,
+            mode,
+        };
+        record_gate_answer_round(root.path(), run_id, &events, &answer, &Consent).unwrap();
+        answered.push(step_id);
+    }
+    read_events(root.path(), run_id, false).unwrap()
+}
+
+#[test]
+fn every_shipped_playbook_runs_its_steps_units_and_gates_in_the_order_of_the_committed_baseline() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let baseline: Value = serde_json::from_slice(
+        &std::fs::read(repo.join("test/fixtures/workflow/playbook-observable-order.json")).unwrap(),
+    )
+    .unwrap();
+    let catalog = fgos_workflow::definition::workflow_catalog(None, &repo, None).unwrap();
+    let playbooks: Vec<_> = catalog
+        .iter()
+        .filter(|e| e.workflow["guide"]["kind"] == json!("playbook"))
+        .collect();
+    let mut named: Vec<String> = playbooks.iter().map(|e| e.id.clone()).collect();
+    named.push("units/order-guard".into());
+    named.sort();
+    let mut keys: Vec<String> = baseline.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!(
+        keys, named,
+        "the baseline names every shipped playbook and the units wave"
+    );
+
+    for (n, entry) in playbooks.iter().enumerate() {
+        let refs = if entry.id == "architecture-advisory-reopen" {
+            vec![json!("parent-report.md")]
+        } else {
+            vec![]
+        };
+        let events = run_to_end(&entry.workflow, &format!("wf-run-order-{n}"), refs);
+        assert_eq!(
+            observable_order(&events),
+            without_roles(baseline[&entry.id].clone()),
+            "{}",
+            entry.id
+        );
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let units = dir.path().join("order-guard-units.json");
+    std::fs::write(&units, json!({ "id": "order-guard", "units": [
+        { "id": "w-a", "objective": "WRITE:a.txt", "capability": "docs:write", "writes": ["a.txt"] },
+        { "id": "read", "objective": "Read only", "capability": "docs:write", "dependsOn": ["w-a"] },
+        { "id": "w-b", "objective": "WRITE:b.txt", "capability": "docs:write", "writes": ["b.txt"], "dependsOn": ["read"] },
+    ] }).to_string()).unwrap();
+    let wave = fgos_workflow::definition::units::translate_units_to_workflow(&units).unwrap();
+    let events = run_to_end(&wave, "wf-run-order-units", vec![]);
+    assert_eq!(
+        observable_order(&events),
+        without_roles(baseline["units/order-guard"].clone()),
+        "units/order-guard"
+    );
+}

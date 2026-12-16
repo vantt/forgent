@@ -1,0 +1,346 @@
+//! `fgos internal head-relay` and `fgos internal head-ticket` as processes: the host routes a confined head's relay
+//! verbs (`land`, `run`, `request result`, ...) run on. The argument rules are owned by the vectors of
+//! `packages/run-supervisor/contracts/head-request-refusals.v1.json` (`packages/run-supervisor/rust/tests/head_relay.rs`)
+//! and the ticket rules by `head_ticket`'s own tests; this file proves the routes between the socket and those rules:
+//! the caller comes from a verified envelope only, and a ticket runner runs only a head's own granted ticket.
+#![cfg(target_os = "linux")]
+
+use serde_json::{json, Value};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+fn fgos_bin() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_fgos"))
+}
+
+fn scratch(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("fgos-head-relay-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::canonicalize(dir).unwrap()
+}
+
+/// The attempt directory of a confined lead `head:lead-x` in `project`, with an envelope its supervisor sealed.
+fn attempt(root: &Path, project: &Path) -> PathBuf {
+    attempt_writing(root, project, &[])
+}
+
+/// [`attempt`] for a lead granted the paths `writes`.
+fn attempt_writing(root: &Path, project: &Path, writes: &[&str]) -> PathBuf {
+    let run_dir = root.join("run");
+    fs::create_dir_all(&run_dir).unwrap();
+    let mut envelope = json!({
+        "v": 3,
+        "protocolId": 1,
+        "cwd": project,
+        "hostBin": fgos_bin(),
+        "session": {
+            "role": "head:lead-x",
+            "persona": "lead",
+            "name": "x",
+            "writes": writes,
+            "requestSocketPath": root.join("s.sock"),
+            "projectRoot": project,
+        },
+    });
+    envelope["digest"] = json!(fgos_run_supervisor::envelope::digest(&envelope).unwrap());
+    fs::write(run_dir.join("envelope.json"), envelope.to_string()).unwrap();
+    run_dir
+}
+
+fn relay(run_dir: &Path, cwd: &Path, request: &Value) -> (Output, Value) {
+    let mut child = Command::new(fgos_bin())
+        .args(["internal", "head-relay", "--protocol", "1", "--run-dir"])
+        .arg(run_dir)
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(request.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let line = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .last()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .unwrap_or(Value::Null);
+    (out, line)
+}
+
+fn ticket_folder(project: &Path) -> PathBuf {
+    project.join(".fgos/runtime/head-tickets/lead-x")
+}
+
+#[test]
+fn the_relay_route_reads_its_caller_from_a_sealed_envelope_only_and_answers_its_own_tickets() {
+    let root = scratch("route");
+    let project = root.join("project");
+    fs::create_dir_all(ticket_folder(&project)).unwrap();
+    fs::write(
+        ticket_folder(&project).join("t1.json"),
+        json!({"id": "t1", "verb": "land", "state": "done", "exit": 0, "argv": ["land", "--json"], "startedAt": "2026-12-14T00:00:00.000Z", "endedAt": "2026-12-14T00:00:01.000Z", "result": {"mainSha": "abc"}}).to_string(),
+    )
+    .unwrap();
+    let run_dir = attempt(&root, &project);
+
+    let (out, line) = relay(
+        &run_dir,
+        &root,
+        &json!({"id": "r1", "verb": "request result", "args": {"id": "t1"}}),
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{line} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        (line["result"].as_str(), line["data"]["state"].as_str()),
+        (Some("done"), Some("done")),
+        "{line}"
+    );
+
+    let (out, line) = relay(
+        &run_dir,
+        &root,
+        &json!({"id": "r2", "verb": "request result", "args": {"id": "nope"}}),
+    );
+    assert_eq!(
+        (out.status.code(), line["code"].as_str()),
+        (Some(70), Some("ticket-unknown")),
+        "{line}"
+    );
+
+    // A changed envelope is no caller: the route refuses it before any verb.
+    let file = run_dir.join("envelope.json");
+    let text = fs::read_to_string(&file)
+        .unwrap()
+        .replace("lead-x", "lead-y");
+    fs::write(&file, text).unwrap();
+    let (out, line) = relay(
+        &run_dir,
+        &root,
+        &json!({"id": "r3", "verb": "request result", "args": {}}),
+    );
+    assert_eq!(
+        (out.status.code(), line["code"].as_str()),
+        (Some(70), Some("envelope-invalid")),
+        "{line}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn run_ticket(cwd: &Path, file: &Path) -> Output {
+    Command::new(fgos_bin())
+        .args(["internal", "head-ticket", "--ticket"])
+        .arg(file)
+        .current_dir(cwd)
+        .env("FGOS_STATE_ROOT", cwd.join("state"))
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn a_ticket_runner_settles_a_heads_own_granted_ticket_and_refuses_any_other_file() {
+    let root = scratch("ticket");
+    let project = root.join("project");
+    fs::create_dir_all(ticket_folder(&project)).unwrap();
+    let ticket = |argv: Value| {
+        json!({"id": "t1", "verb": "land", "state": "running", "runner": null, "startedAt": "2026-12-14T00:00:00.000Z",
+            "hostBin": "/not/this/host", "argv": argv, "cwd": project})
+    };
+    // A ticket outside the project's head folders, and one whose argv the lead may not ask for, never run.
+    let outside = root.join("t1.json");
+    fs::write(
+        &outside,
+        ticket(json!(["land", "--json", "--paths", "a"])).to_string(),
+    )
+    .unwrap();
+    let out = run_ticket(&project, &outside);
+    assert_eq!(out.status.code(), Some(70));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("[ticket-outside-head-tickets]"),
+        "{out:?}"
+    );
+    let file = ticket_folder(&project).join("t1.json");
+    fs::write(
+        &file,
+        ticket(json!(["release", "activate", "--json"])).to_string(),
+    )
+    .unwrap();
+    let out = run_ticket(&project, &file);
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("[ticket-argv-not-granted]"),
+        "{out:?}"
+    );
+
+    // A granted land outside any repository fails on the host, and the runner settles the ticket with its reason.
+    fs::write(
+        &file,
+        ticket(json!([
+            "land",
+            "--json",
+            "--paths",
+            "plans/x/a.md",
+            "--message",
+            "docs: a"
+        ]))
+        .to_string(),
+    )
+    .unwrap();
+    let out = run_ticket(&project, &file);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let settled: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(settled["state"], "failed", "{settled}");
+    assert!(
+        settled["runner"]["pid"].is_u64(),
+        "the runner recorded itself: {settled}"
+    );
+    assert!(
+        settled["code"].is_string() && settled["endedAt"].is_string(),
+        "{settled}"
+    );
+    assert!(
+        settled["wake"]
+            .as_str()
+            .is_some_and(|w| w.starts_with("refused:")),
+        "no head listens here: {settled}"
+    );
+    // A settled ticket is never run twice.
+    let out = run_ticket(&project, &file);
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("[ticket-settled]"),
+        "{out:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// `fgos request result` outside a sandbox, through the host's own CLI arm: `role` is FGOS_HEAD_ROLE (`None` unsets
+/// it); the reply is the exit code, stdout and stderr.
+fn request_result(
+    project: &Path,
+    root: &Path,
+    role: Option<&str>,
+    args: &[&str],
+) -> (Option<i32>, String, String) {
+    let mut cmd = Command::new(fgos_bin());
+    cmd.args(["request", "result"])
+        .args(args)
+        .current_dir(project)
+        .env("HOME", root.join("home"))
+        .env("FGOS_STATE_ROOT", root.join("state"))
+        .env_remove("FGOS_CONFINED")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        .env_remove("FGOS_HEAD_ROLE");
+    if let Some(role) = role {
+        cmd.env("FGOS_HEAD_ROLE", role);
+    }
+    let out = cmd.output().unwrap();
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// The CLI wiring of `request result` (moved from test/cli/session-verb.test.mjs when the verb went native): it reads
+/// the tickets of the role FGOS_HEAD_ROLE names, refuses a missing role or an unknown ticket as precondition, and
+/// takes its wait as the separate-token form `--wait 50`, refusing a wait that is no number as validation.
+#[test]
+fn request_result_reads_the_tickets_of_the_head_role_and_takes_its_wait_as_a_separate_token() {
+    let root = scratch("cli");
+    let project = root.join("project");
+    fs::create_dir_all(&project).unwrap();
+    let init = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&project)
+        .status()
+        .unwrap();
+    assert!(init.success());
+    let role = Some("head:lead-demo");
+
+    let (code, _, err) = request_result(&project, &root, None, &[]);
+    assert_eq!(code, Some(2), "{err}");
+    assert!(err.contains("no-head-role"), "{err}");
+
+    let (code, out, err) = request_result(&project, &root, role, &["--json"]);
+    assert_eq!(code, Some(0), "{err}");
+    let listed: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
+    let data = listed.get("data").unwrap_or(&listed);
+    assert_eq!(data["tickets"], json!([]), "{out}");
+
+    for args in [
+        &["nope1", "--json"][..],
+        &["nope1", "--wait", "50", "--json"][..],
+    ] {
+        let (code, _, err) = request_result(&project, &root, role, args);
+        assert_eq!(code, Some(2), "{args:?}: {err}");
+        assert!(err.contains("ticket-unknown"), "{args:?}: {err}");
+    }
+    let (code, _, err) = request_result(&project, &root, role, &["nope1", "--wait", "soon"]);
+    assert_eq!(code, Some(4), "{err}");
+    assert!(err.contains("seconds"), "{err}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+// The frame vectors fake the plan-file port and the port's own test calls it directly; this is the one wiring proof
+// that the relay route hands a head's land to the real port before any ticket starts, and answers with the guard's
+// code.
+#[test]
+fn a_heads_paths_land_that_drops_a_plans_contract_marker_is_refused_by_the_plan_file_guard_before_any_ticket(
+) {
+    let root = scratch("plan-guard");
+    let project = root.join("project");
+    let plan = "plans/261216-0000-own/plan.md";
+    fs::create_dir_all(project.join("plans/261216-0000-own")).unwrap();
+    git(&project, &["init", "-q", "-b", "main"]);
+    git(&project, &["config", "user.email", "t@example.com"]);
+    git(&project, &["config", "user.name", "t"]);
+    let text = |marker: &str| {
+        format!(
+            "---\n{marker}title: demo\nstatus: running\nfootprint:\n  - src/**\n---\n\n# Demo\n"
+        )
+    };
+    fs::write(project.join(plan), text("contract: plan-v1\n")).unwrap();
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-qm", "plan"]);
+    fs::write(project.join(plan), text("")).unwrap();
+    let run_dir = attempt_writing(&root, &project, &["plans"]);
+
+    let (out, line) = relay(
+        &run_dir,
+        &project,
+        &json!({"id": "r1", "verb": "land", "args": {"paths": [plan], "message": "drop the marker"}}),
+    );
+    assert_eq!(
+        (out.status.code(), line["code"].as_str()),
+        (Some(70), Some("plan-contract-marker-removed")),
+        "{line} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let tickets = fs::read_dir(ticket_folder(&project))
+        .map(|dir| dir.count())
+        .unwrap_or(0);
+    assert_eq!(tickets, 0, "a refused land starts no ticket");
+    let _ = fs::remove_dir_all(&root);
+}

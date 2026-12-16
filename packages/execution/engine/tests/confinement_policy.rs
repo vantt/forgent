@@ -1201,7 +1201,7 @@ fn a_write_seat_gets_the_host_binary_bind_and_host_bin_when_the_setting_is_on_an
 }
 
 /// No existing test proves this: `runner.confinement.regenerateChain` gates both the per-segment `--allowedTools`
-/// entries for `land.regenerate.run` (only on write seats, adding nothing else) and the host-binary bind when
+/// entries for `verify.regenerate.run` (only on write seats, adding nothing else) and the host-binary bind when
 /// `seatTarget` is off.
 #[test]
 fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_unchanged_when_off()
@@ -1247,7 +1247,7 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
     // Standard default (false) and explicit false: nothing added to args or resources when seatTarget is false.
     fs::write(
         format!("{}/main/.fgos/config.yaml", fixture.root),
-        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: false\nland:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
+        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: false\nverify:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
     )
     .unwrap();
     let off_cmd = regenerate_chain_command(&fgos);
@@ -1262,7 +1262,7 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
     // separately) and nothing else; host binary is still bound.
     fs::write(
         format!("{}/main/.fgos/config.yaml", fixture.root),
-        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: true\nland:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
+        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: true\nverify:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
     )
     .unwrap();
     let on_cmd = regenerate_chain_command(&fgos);

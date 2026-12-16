@@ -10,15 +10,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { execFileSync } from 'node:child_process';
 
 import { landRunnerItem } from '../../src/runner/merge.mjs';
-import { startWorkflow, answerWorkflow } from '../../src/workflow/index.mjs';
-import { validateWorkflow } from '../../src/workflow/definition.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
-import { answerWorkflowAsOwner } from '../helpers/owner-and-agent-callers.mjs';
+import { runAsOwner } from '../helpers/owner-and-agent-callers.mjs';
+import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -36,11 +36,36 @@ function businessProject(prefix) {
   });
 }
 
-async function runToCompletion(dir) {
-  let state = await startWorkflow({ workflowId: 'business-discussion', repoRoot: dir, cwd: dir });
-  assert.equal(state.status, 'parked', JSON.stringify(state.steps));
-  assert.equal(state.questions[0].stepId, 'approval');
-  state = await answerWorkflowAsOwner(state.workflowRunId, { stepId: 'approval', answer: 'Approved', approved: true, repoRoot: dir, cwd: dir });
+const FGOS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/fgos.mjs');
+
+/** `fgos workflow <args> --foreground --dir <dir>` through the host: `{ status, data, stderr }`. */
+function workflow(dir, args) {
+  const result = spawnFgos(FGOS, ['workflow', ...args, '--foreground', '--json', '--dir', dir], { cwd: dir, encoding: 'utf8' });
+  let data = null;
+  try {
+    data = JSON.parse(result.stdout).data;
+  } catch {
+    data = null;
+  }
+  return { status: result.status, data, stderr: result.stderr };
+}
+
+/** Register a one-off Workflow definition in the project, as a project does. */
+function register(dir, definition) {
+  fs.mkdirSync(path.join(dir, 'core', 'workflows'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'core', 'workflows', `${definition.id}.json`), JSON.stringify(definition));
+  return definition.id;
+}
+
+function runToCompletion(dir) {
+  const started = workflow(dir, ['start', 'business-discussion']);
+  assert.equal(started.status, 0, started.stderr);
+  assert.equal(started.data.status, 'parked', JSON.stringify(started.data.steps));
+  assert.equal(started.data.questions[0].stepId, 'approval');
+  // The owner approves from the owner's own terminal: the answer verb asks the human gate door.
+  const answered = runAsOwner([process.env.FGOS_HOST_BIN, 'workflow', 'answer', started.data.workflowRunId, '--step', 'approval', '--answer', 'Approved', '--approve', '--foreground', '--json', '--dir', dir], { cwd: dir });
+  assert.equal(answered.status, 0, answered.stderr);
+  const state = JSON.parse(answered.stdout).data;
   assert.equal(state.status, 'completed');
   assert.equal(state.outcome, 'pass');
 }
@@ -53,37 +78,11 @@ test('business-discussion completes on a detached HEAD without origin/HEAD and m
   fs.writeFileSync(path.join(git, 'HEAD'), `${tip}\n`);
   assert.equal(fs.existsSync(path.join(git, 'refs/remotes/origin/HEAD')), false);
 
-  await runToCompletion(dir);
+  runToCompletion(dir);
 
   // A read-only route leaves the checkout exactly where it was.
   assert.equal(fs.readFileSync(path.join(git, 'HEAD'), 'utf8').trim(), tip);
   assert.equal(fs.readFileSync(path.join(git, 'refs/heads/main'), 'utf8').trim(), tip);
-});
-
-test('outside a repository a gated Workflow is refused at start, naming git init, and a gate-less read-only one completes', async () => {
-  // Owner decision 2026-10-18 (Git plan Q1, spec §18 item 8): a Workflow whose Units declare no writes runs outside
-  // a repository; Inspect answers notARepository and nothing creates one. A human gate's approval lives in the
-  // repository's event store, so a gated Workflow is refused at start instead (q-dwutzjmlz6, default A).
-  const dir = businessProject('fgos-consumer-norepo-');
-  fs.rmSync(path.join(dir, '.git'), { recursive: true, force: true });
-
-  const before = fs.readdirSync(dir, { recursive: true }).sort();
-  await assert.rejects(
-    startWorkflow({ workflowId: 'business-discussion', repoRoot: dir, cwd: dir }),
-    (err) => err.code === 'event-store-no-repository' && /has a human gate/.test(err.message) && /git init/.test(err.message),
-  );
-  assert.deepEqual(fs.readdirSync(dir, { recursive: true }).sort(), before, 'the refusal creates no run and no file');
-
-  const workflow = validateWorkflow({
-    id: 'noncoding-read-only-fixture',
-    steps: [
-      { id: 'framing', units: [{ id: 'frame-problem', template: { capability: 'business:frame', pattern: 'solo', objective: 'Frame the business problem.' } }] },
-    ],
-  });
-  const state = await startWorkflow({ workflow, repoRoot: dir, cwd: dir });
-  assert.equal(state.status, 'completed', JSON.stringify(state.steps));
-
-  assert.equal(fs.existsSync(path.join(dir, '.git')), false);
 });
 
 test('a labelled noncoding writing fixture lands its one declared file on main', async () => {
@@ -105,16 +104,19 @@ test('a labelled noncoding writing fixture lands its one declared file on main',
   fs.writeFileSync(path.join(dir, '.gitignore'), '.fgos/\necho-worker.mjs\n');
   git(['add', '.gitignore']);
   git(['commit', '-qm', 'ignore run state']);
-  const before = git(['rev-parse', 'main']);
-  const workflow = validateWorkflow({
+  const writing = register(dir, {
     id: 'noncoding-writing-fixture',
     steps: [
       { id: 'plan', units: [{ id: 'plan', template: { capability: 'business:plan', pattern: 'reviewed', objective: 'Write the business plan.', writes: ['business-plan.md'] } }] },
     ],
   });
+  git(['add', 'core']);
+  git(['commit', '-qm', 'register the fixture workflow']);
+  const before = git(['rev-parse', 'main']);
 
-  const state = await startWorkflow({ workflow, repoRoot: dir, cwd: dir, worktree: dir });
-
+  const started = workflow(dir, ['start', writing, '--worktree', dir]);
+  assert.equal(started.status, 0, started.stderr);
+  const state = started.data;
   assert.equal(state.status, 'completed', JSON.stringify(state.steps));
   const { branch } = state.steps.plan.units.plan;
   assert.equal(git(['rev-parse', 'main']), before, 'the runner commits the unit branch and moves no trunk');

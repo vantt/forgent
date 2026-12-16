@@ -15,13 +15,12 @@ allowed:
   - path: packages/git/rust/src/land.rs
     count: 1
     reason: asks the package which landed paths fall inside a footprint
+  - path: packages/land/rust/src/land.rs
+    count: 2
+    reason: refuses a land whose branch and the trunk's moves since its base touch the same path, and names the trunk commits that touched it
   - path: src/state/graph-metrics.mjs
-    count: 3
+    count: 1
   - path: src/state/graph-harness.mjs
-    count: 2
-  - path: src/state/store.mjs
-    count: 2
-  - path: src/intake/plan.mjs
     count: 2
   - path: scripts/verify-fanout-overlap.mjs
     count: 2
@@ -29,10 +28,6 @@ allowed:
   - path: packages/execution/node-addon/src/git/write_scope.rs
     count: 1
     reason: binds the write-scope package's overlap and glob answers to Node (the writeScope namespace); it matches nothing itself
-  - path: src/workflow/propose-classify.mjs
-    count: 4
-  - path: src/workflow/propose-validate.mjs
-    count: 5
 debt: []
-retiredBy: "S7: the Node callers of the rule under src/state, src/intake and src/workflow (allowed above, each a consumer of the rule, not a second definition) retire with the Node payload; no twin is left"
+retiredBy: "S7: the Node callers of the rule under src/state (allowed above, each a consumer of the rule, not a second definition) retire with the Node payload; no twin is left"
 reason: whether two footprints or write scopes may touch the same path is the write-scope package's rule (packages/write-scope); a second definition cannot disagree about a pair

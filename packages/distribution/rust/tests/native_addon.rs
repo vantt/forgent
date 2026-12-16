@@ -40,7 +40,7 @@ fn fixture() -> (std::path::PathBuf, ReleaseManifest) {
 fn native_addon_verifies_bytes_and_abi_and_locked_provenance() {
     let (root, manifest) = fixture();
     assert_eq!(native_addon_crate_checksums().len(), 3);
-    manifest.validate_v1_invariants().unwrap();
+    manifest.validate_invariants().unwrap();
     verify_release_files(&root, &manifest).unwrap();
     for field in ["target", "napi", "checksum", "path", "digest", "unlisted"] {
         let mut bad = manifest.clone();
@@ -54,7 +54,7 @@ fn native_addon_verifies_bytes_and_abi_and_locked_provenance() {
             "unlisted" => bad.files.clear(),
             _ => unreachable!(),
         }
-        assert!(bad.validate_v1_invariants().is_err(), "{field}");
+        assert!(bad.validate_invariants().is_err(), "{field}");
         assert!(bad.validate_native_addon_invariant().is_err(), "{field}");
     }
     std::fs::write(root.join("native/fgos.node"), b"tampered").unwrap();
@@ -97,7 +97,7 @@ fn native_addon_refuses_file_and_directory_symlinks() {
 fn historical_release_without_addon_still_verifies() {
     let manifest: ReleaseManifest =
         serde_json::from_str(include_str!("goldens/release-manifest-minimal.json")).unwrap();
-    manifest.validate_v1_invariants().unwrap();
+    manifest.validate_invariants().unwrap();
     manifest.validate_native_addon_invariant().unwrap();
 }
 
@@ -114,7 +114,7 @@ fn native_addon_accepts_cross_release_toolchain_attestation_but_rejects_bad_shap
         .into_iter()
         .map(|name| (name.into(), "a".repeat(64)))
         .collect();
-    manifest.validate_v1_invariants().unwrap();
+    manifest.validate_invariants().unwrap();
     manifest.validate_native_addon_invariant().unwrap();
     manifest
         .components
@@ -123,7 +123,7 @@ fn native_addon_accepts_cross_release_toolchain_attestation_but_rejects_bad_shap
         .unwrap()
         .crate_checksums
         .insert("napi@99.0.0".into(), "bad".into());
-    assert!(manifest.validate_v1_invariants().is_err());
+    assert!(manifest.validate_invariants().is_err());
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -201,6 +201,19 @@ fn git_addon_is_required_per_target_by_its_wal_claim() {
     assert!(require_git_addon(&without_capability).is_err());
     assert!(require_git_addon(&target(&with_addon, "windows", true)).is_ok());
     assert!(require_git_addon(&target(&bare, "macos", true)).is_ok());
+
+    // The addon is what the Node payload loads: a release whose payload is content ships no Node and is never
+    // asked for one, on the target that otherwise always needs it.
+    let mut content = target(&bare, "linux", true);
+    content.schema_version = 2;
+    content.components.legacy_node = None;
+    content.components.payload = Some(fgos_distribution::manifest::ContentPayloadComponent {
+        root: "share/fgos".into(),
+        digest: "sha256:0".into(),
+    });
+    content.requires.node = None;
+    content.validate_invariants().unwrap();
+    assert!(require_git_addon(&content).is_ok());
 }
 
 /// An activated release's stamp is what the host accepts on its next calls, so the addon it covers must be refused

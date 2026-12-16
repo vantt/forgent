@@ -4,6 +4,8 @@ mode: how-to
 ---
 # Launch claude in a new herdr pane from a plugin
 
+> **Status (2026-12-15):** the herdr dashboard action this recipe was grounded in (row-select to `/fgOS:pick`) was deleted with its Work panels in `f050d2bef2`. The herdr facts below still hold for a plugin that opens a pane; no fgOS plugin does so today.
+
 A recipe for a plugin that needs to open a new herdr pane and start an
 interactive program in it with an initial input already queued —
 grounded in `tsk-19y-3`, the herdr dashboard's row-select-to-`/fgOS:pick`

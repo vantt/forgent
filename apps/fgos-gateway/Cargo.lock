@@ -594,6 +594,7 @@ dependencies = [
 name = "fgos-holder-lock"
 version = "0.2.0"
 dependencies = [
+ "fgos-durable-file",
  "fgos-host-runtime",
  "fgos-process",
  "libc",

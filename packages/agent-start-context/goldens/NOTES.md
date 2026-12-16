@@ -2,7 +2,7 @@
 
 What heads and agent files received at start before the producers moved to the composer
 (`docs/platform/agent-start-context/spec.md`). They were recorded from the Node producers of that time (the head
-opening in `src/session-host/head-start.mjs`, the persona and on-wake renderers in `src/runner/agent-definitions.mjs`,
+opening in `apps/fgos/src/wiring/head_session/start.rs`, the persona and on-wake renderers in `src/runner/agent-definitions.mjs`,
 `projectAgentMarkdown` in `scripts/project-agents.mjs`), which are deleted; `cases.json` lists the inputs and the base
 commit. The owning proof is now `packages/agent-start-context/rust/tests/goldens.rs`: it composes every case through
 `compose` and compares it byte for byte. A golden changes only by hand, for one of the changes below, named here.
@@ -47,3 +47,7 @@ Any other difference is a regression. A golden regenerated for one of these thre
   `core/agents/{secretary,supervisor,shaper}.yaml`'s `must_escalate` line now points at
   `owner-communication.md#when-to-ask` (the communication standard, plan 261122-1950-owner-communication-standard).
   Only that line differs.
+- 2026-12-15: the secretary and supervisor agent files and their openings (10 goldens), because
+  `core/agents/{secretary,supervisor}.yaml` now name their verbs as a persona of
+  `packages/session-host/contracts/head-permissions.v1.json` instead of a `GRANTS` row of the Node module the native
+  head start replaced (plan 261124-1026-harden-next-round, phase 1f). Only that sentence differs.

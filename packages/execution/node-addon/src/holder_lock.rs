@@ -12,7 +12,7 @@ use fgos_holder_lock::{
 #[cfg(unix)]
 use fgos_holder_lock::{HeldReason, Mode, NodeLock, Release, Wait};
 use napi::{
-    bindgen_prelude::{Buffer, External},
+    bindgen_prelude::{Buffer, External, FromNapiValue, ToNapiValue},
     Env, Error, JsObject, Result,
 };
 use napi_derive::napi;
@@ -20,6 +20,15 @@ use serde_json::{json, Value};
 #[cfg(unix)]
 use std::sync::Mutex;
 use std::{cell::Cell, path::Path};
+
+/// `answer` as the JS object a lock call returns. It goes through napi's `Value` conversion, never serde's
+/// `Serialize` (`Env::to_js_value`): a build that unifies serde_json's `arbitrary_precision` (any build that also
+/// selects `apps/fgos`, as `cargo test --workspace` does) serializes a number as
+/// `{"$serde_json::private::Number": "1"}`, while the `Value` conversion reads it as a number in every build.
+fn answer_object(env: Env, answer: Value) -> Result<JsObject> {
+    // SAFETY: `env` is the live env of this synchronous call and the value is created in it.
+    unsafe { JsObject::from_napi_value(env.raw(), Value::to_napi_value(env.raw(), answer)?) }
+}
 
 thread_local! { static TAKEN: Cell<bool> = const { Cell::new(false) }; }
 pub struct Registration;
@@ -96,7 +105,7 @@ pub fn lock_fd(
         }
         LockFd::Unavailable { reason, detail } => (None, unavailable_json(reason, &detail)),
     };
-    let mut object = env.to_js_value(&answer)?.coerce_to_object()?;
+    let mut object = answer_object(env, answer)?;
     if let Some(lock) = lock {
         object.set("lock", External::new(LockExternal(Mutex::new(Some(lock)))))?;
     }
@@ -317,7 +326,7 @@ pub fn hot_record_read(env: Env, record_path: String) -> Result<JsObject> {
         HotRead::Unreadable { token } => (json!({ "state": "unreadable" }), Some(token)),
         HotRead::Ok { record, token } => (json!({ "state": "ok", "record": record }), Some(token)),
     };
-    let mut object = env.to_js_value(&answer)?.coerce_to_object()?;
+    let mut object = answer_object(env, answer)?;
     if let Some(token) = token {
         object.set("token", Buffer::from(token))?;
     }

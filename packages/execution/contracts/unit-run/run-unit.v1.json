@@ -4,7 +4,7 @@
   "request": {
     "contract": { "id": "run-unit-request", "version": 1 },
     "options": ["acceptedReports", "accountPin", "activityUnit", "branchBase", "caseRef", "collaboration", "cwd", "declared", "forceSharedCwd", "overrides", "pattern", "personaScope", "pinInputs", "providerCapacityRuntimeDir", "raiseAuthorized", "reason", "repoRoot", "request", "resumeUnitRunId", "runnerConfig", "session", "stanceOptions", "unitData", "unitPath", "verify", "workflowId", "worktree"],
-    "notOptions": "caseAdmission is the admission peer (contracts/admission-peer); onCaseAdmitted and onUnitRunCreated are its two acknowledged events."
+    "notOptions": "caseAdmissionRoot names the project whose case port the host asks in process; onCaseAdmitted and onUnitRunCreated are the two acknowledged events of the caller channel (contracts/admission-peer)."
   },
   "result": {
     "ok": { "contract": { "id": "run-unit-result", "version": 1 }, "ok": true, "result": "unitRunId, outcome, results[] (role, commit, runResult)" },

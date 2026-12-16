@@ -17,9 +17,9 @@
 // `refusal` line carrying the error's text and its category. `work-dispatch-hint` is the Work lookup of
 // `fgos dispatch decide --work <id> [--stage <stage>]` (`resolveWorkForDispatch`): it answers with one `hint`
 // line (the hint object, or null when the Work store holds no such item) and an `end` line of count 1, or with a
-// `refusal` line. `work-questions` is the read of what waits for the owner outside the question store: the open
-// Workflow gates (`readCaseProjection`) and the `fgos ask` items of the Work view (the awaiting-human items). It
-// answers with one `data` line (`{gates, asks}`) and an `end` line of count 1, or with a `refusal` line.
+// `refusal` line. `work-questions` is the read of what waits for the owner in the Work view outside the question
+// store: the `fgos ask` items (the awaiting-human items); the open Workflow gates are the host's own read. It answers
+// with one `data` line (`{asks}`) and an `end` line of count 1, or with a `refusal` line.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -98,31 +98,12 @@ export async function serve(text, { write, runBridged, initStore, workHint, work
 }
 
 /**
- * What waits for the owner outside the question store, read from the Work layer: `gates` are the open Workflow
- * gates of the running and parked cases (a case whose ledger cannot be read is listed as one unreadable gate, never
- * dropped) and `asks` are the awaiting-human items of the Work view (`fgos ask`). Reads only.
+ * What waits for the owner in the Work view: the awaiting-human items (`fgos ask`), each with the command that answers
+ * it. Reads only.
  * @param {{ dir: string }} params the project root
- * @param {{ runsRoot, isCaseId, readCaseProjection, listWork }} reads the Work layer's own readers
+ * @param {{ listWork }} reads the Work layer's own reader
  */
-export function readWorkQuestions({ dir }, { runsRoot, isCaseId, readCaseProjection, listWork }) {
-  const base = runsRoot(dir);
-  const runIds = fs.existsSync(base)
-    ? fs.readdirSync(base, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort().filter(isCaseId)
-    : [];
-  const gates = runIds.flatMap((runId) => {
-    let read;
-    try {
-      read = readCaseProjection(dir, runId, { retryTail: true });
-    } catch (err) {
-      return [{ ref: `workflow:${runId}`, question: `unreadable workflow case: ${err?.message ?? String(err)}`, answerDoor: `fgos workflow status ${runId}` }];
-    }
-    if (!['running', 'parked'].includes(read.state.status)) return [];
-    return (read.projection.openGates ?? []).map((g) => ({
-      ref: `workflow:${runId}#${g.stepId}`,
-      question: String(g.question ?? ''),
-      answerDoor: `fgos workflow answer ${runId} --step ${g.stepId} --answer "<answer>"`,
-    }));
-  });
+export function readWorkQuestions({ dir }, { listWork }) {
   const view = listWork(fgosDirFromRoot(dir));
   const asks = Object.values(view.work ?? {})
     .filter((item) => item.status === 'awaiting-human')
@@ -133,7 +114,7 @@ export function readWorkQuestions({ dir }, { runsRoot, isCaseId, readCaseProject
       answerDoor: `fgos answer ${item.id} --text "<answer>"`,
     }))
     .sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
-  return { gates, asks };
+  return { asks };
 }
 
 /** Writes every byte of `bytes` to `fd`, waiting out a full pipe instead of dropping the rest of a long line. */
@@ -169,14 +150,7 @@ async function main() {
   // Loaded only for the one request that needs the Work layer.
   const workHint = async (params) => (await import('../runner/work-dispatch.mjs')).resolveWorkForDispatch(params);
   // Loaded only for the one request that reads what waits for the owner in the Work layer.
-  const workQuestions = async (params) => {
-    const [paths, projection, store] = await Promise.all([
-      import('../native/execution-door.mjs'),
-      import('../workflow/case-projection.mjs'),
-      import('../state/store.mjs'),
-    ]);
-    return readWorkQuestions(params, { runsRoot: paths.runsRoot, isCaseId: paths.isCaseId, readCaseProjection: projection.readCaseProjection, listWork: store.listWork });
-  };
+  const workQuestions = async (params) => readWorkQuestions(params, { listWork: (await import('../state/store.mjs')).listWork });
   process.exitCode = await serve(text, { write, runBridged, initStore, workHint, workQuestions });
 }
 

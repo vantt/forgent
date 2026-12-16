@@ -31,6 +31,8 @@ Supersedes: The mapped source location at atomic cutover
 Superseded by: None
 ```
 
+> **Status (2026-12-15):** the taskboard (S02) was retired in `f050d2bef2`; after sign-in the app lands on the questions screen (S04), so step 2 below now lands there.
+
 > Retained source: `docs/ui-spec/flows/F01-answer-a-parked-question.md` at `947dc310396071a4d530216d5c06d05993d63bf5`; source assertions retain their recorded limits.
 
 ## Purpose
@@ -58,7 +60,7 @@ requires reading.
    real attention, and the region order is what makes it short.
 5. **Answer** (M01) — the question and its "why" are repeated inside the
    modal, so nothing has to be dismissed to re-read. Submit runs
-   `fgos answer` through the gateway.
+   `fgos answer` through the gateway. (removed in `3c685f853b`)
 6. **Confirmation** — the item resumes, `question.answered` arrives, the
    row leaves S04 and the open round on S03's timeline closes.
 

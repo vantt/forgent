@@ -969,8 +969,19 @@ mod tests {
     }
 
     fn temp(name: &str) -> PathBuf {
+        temp_under(std::env::temp_dir(), name)
+    }
+
+    /// A directory short enough to hold a unix socket path: macOS's own temp directory alone nearly fills the
+    /// 104 bytes of `sun_path`.
+    #[cfg(unix)]
+    fn short_temp(name: &str) -> PathBuf {
+        temp_under(PathBuf::from("/tmp"), name)
+    }
+
+    fn temp_under(root: PathBuf, name: &str) -> PathBuf {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = root.join(format!(
             "fgos-doctor-supervisor-{name}-{}-{}",
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::Relaxed)
@@ -1119,7 +1130,7 @@ mod tests {
     fn a_missing_socket_dir_warns_the_fix_creates_it_0700_and_a_loose_mode_fails_until_the_fix_tightens_it(
     ) {
         use std::os::unix::fs::PermissionsExt;
-        let base = temp("socket");
+        let base = short_temp("socket");
         let env = xdg(&base);
         let uid = current_uid();
         let dir = base.join("fgos");
@@ -1153,7 +1164,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_socket_dir_that_is_not_a_directory_fails_and_the_fix_leaves_it_alone() {
-        let base = temp("socket-file");
+        let base = short_temp("socket-file");
         fs::write(base.join("fgos"), "x").unwrap();
         let env = xdg(&base);
         let check = runtime_socket_dir(&env, current_uid());

@@ -10,7 +10,6 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
-import { mailboxHookTimeoutSec } from '../../src/setup/mailbox-limits.mjs';
 import { invokeHost } from '../../src/native/host-bin.mjs';
 import { projectShimPath } from '../../src/native/host-bin-path.mjs';
 import { mintAttemptWriterId } from '../../src/identity/session-identity.mjs';
@@ -366,7 +365,8 @@ test('a hook that hangs holds the CLI no longer than the hook timeout, and the t
   fs.mkdirSync(path.dirname(shim), { recursive: true });
   fs.writeFileSync(shim, '#!/bin/sh\ncat > /dev/null\nexec sleep 120\n', { mode: 0o755 });
   const handlers = await loadedHandlers(repoRoot, 'pi');
-  const bound = mailboxHookTimeoutSec() * 1000;
+  // The Rust hook table pins this recorded timeout to the mailbox hook budget.
+  const bound = JSON.parse(fs.readFileSync(new URL('../../packages/distribution/contracts/agent-hooks.v1.json', import.meta.url), 'utf8')).mailboxHookTimeoutSec * 1000;
   const started = Date.now();
   assert.equal(await handlers.tool_result({ content: [{ type: 'text', text: 'x' }] }, stubCtx(repoRoot)), undefined);
   const took = Date.now() - started;

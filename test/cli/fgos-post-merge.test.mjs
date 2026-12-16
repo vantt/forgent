@@ -1,4 +1,4 @@
-// fgos-post-merge.test.mjs -- phần "catchup, cleanup, retrospective, docs-index, doc-sources" của bộ test CLI, tách nguyên văn
+// fgos-post-merge.test.mjs -- phần "catchup, cleanup, retrospective, docs-index" của bộ test CLI, tách nguyên văn
 // từ test/cli/fgos.test.mjs (tsk-3um). Nội dung test không đổi, chỉ chỗ ở đổi.
 // Bộ đồ nghề dùng chung nằm ở ./helpers/fgos-cli-harness.mjs.
 import '../helpers/process-tmp-root.mjs';
@@ -9,7 +9,6 @@ import {
   ADD_BAD_FLAG_CASES,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
@@ -17,13 +16,11 @@ import {
   addOk,
   addOutcome,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
   commitPending,
   commitPendingBeforeApprove,
-  cutMemberBranch,
   docsIndexManifestPath,
   editWork,
   envelopeData,
@@ -41,12 +38,8 @@ import {
   initHeadlessGitCwd,
   linkFgosBinInto,
   logPath,
-  makeAlreadyCaughtUpItem,
   makeBlockedBranchItem,
-  makeBlockedLeafItem,
-  makeBlockedRunnerItem,
   makeDriftedRoot,
-  makeFlatMember,
   makeLegacyProposedItem,
   makeMilestone,
   makeRunnerProposedItem,
@@ -59,7 +52,6 @@ import {
   os,
   path,
   rawTmpCwd,
-  registerFlatMember,
   removeAdHocWorktree,
   run,
   spawnSync,
@@ -77,7 +69,6 @@ import {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
@@ -86,29 +77,20 @@ import {
 test('a state verb given --dir succeeds from a .fgos/-less worktree cwd, against the real store at --dir', () => {
   const { main, wt } = tmpLinkedWorktree();
   assert.ok(!fs.existsSync(path.join(wt, '.fgos')));
-  const before = eventLines(main).length;
-  const result = run(wt, ['submit', 'reached via --dir', '--dir', main]);
-  assert.equal(result.status, 0, `submit --dir unexpectedly failed: ${result.stderr}`);
-  assert.equal(eventLines(main).length, before + 1, '--dir must write into the given root, not the worktree cwd');
+  fs.rmSync(viewPath(main), { force: true });
+  const result = run(wt, ['rebuild', '--dir', main]);
+  assert.equal(result.status, 0, `rebuild --dir unexpectedly failed: ${result.stderr}`);
+  assert.ok(fs.existsSync(viewPath(main)), '--dir must write into the given root, not the worktree cwd');
   assert.ok(!fs.existsSync(path.join(wt, '.fgos')), '--dir must never create a .fgos/ at the worktree cwd itself');
 });
 
 
 test('the same state verb with no --dir, from the same .fgos/-less worktree cwd, still refuses exactly as before (tsk-4fu-2 regression guard)', () => {
   const { wt } = tmpLinkedWorktree();
-  const result = run(wt, ['submit', 'should never land']);
+  const result = run(wt, ['rebuild']);
   assert.equal(result.status, 4);
   assert.match(result.stderr, /\.fgos\/ not found/);
   assert.ok(!fs.existsSync(path.join(wt, '.fgos')));
-});
-
-
-test('doc-sources from a .fgos/-less linked worktree with no --dir warns on stderr instead of a silent count: 0', () => {
-  const { wt } = tmpLinkedWorktree();
-  const result = run(wt, ['doc-sources', 'docs/some-doc.md']);
-  assert.equal(result.status, 0, 'doc-sources has a store that is not required: -- it warns, never refuses');
-  assert.match(result.stderr, /\.fgos\/ not found/);
-  assert.deepEqual(envelopeData(result.stdout), { docPath: 'docs/some-doc.md', count: 0, captures: [] });
 });
 
 
@@ -142,7 +124,7 @@ test('docs-index from a .fgos/-less linked worktree with no --dir gives the SAME
 
 test('--dir with no value (a bare trailing flag) is a clean validation error, exit 4, not a crash', () => {
   const { wt } = tmpLinkedWorktree();
-  const result = run(wt, ['submit', 'title', '--dir']);
+  const result = run(wt, ['rebuild', '--dir']);
   assert.equal(result.status, 4);
   assert.match(result.stderr, /--dir requires a non-empty path value/);
 });
@@ -151,7 +133,7 @@ test('--dir with no value (a bare trailing flag) is a clean validation error, ex
 test('--dir pointed at a path with no .fgos/ at all gives the same clean refusal as omitting it, not a crash', () => {
   const { wt } = tmpLinkedWorktree();
   const garbage = rawTmpCwd();
-  const result = run(wt, ['submit', 'title', '--dir', garbage]);
+  const result = run(wt, ['rebuild', '--dir', garbage]);
   assert.equal(result.status, 4);
   assert.match(result.stderr, /\.fgos\/ not found/);
 });
@@ -159,10 +141,10 @@ test('--dir pointed at a path with no .fgos/ at all gives the same clean refusal
 
 test('--dir pointed at the main checkout itself (from main\'s own cwd) is a no-op, identical to omitting it', () => {
   const main = tmpCwdFast();
-  const before = eventLines(main).length;
-  const result = run(main, ['submit', 'reached with redundant --dir', '--dir', main]);
+  fs.rmSync(viewPath(main), { force: true });
+  const result = run(main, ['rebuild', '--dir', main]);
   assert.equal(result.status, 0);
-  assert.equal(eventLines(main).length, before + 1);
+  assert.ok(fs.existsSync(viewPath(main)));
 });
 
 
@@ -224,76 +206,5 @@ test('docs-index manifest entries come out in deterministic order regardless of 
   assert.deepEqual(paths, ['docs/how-to/a-doc.md', 'docs/how-to/b-doc.md']);
 });
 
-
-test('cleanup (to blocked branch) clears the commit-activity beacon of the caller session (tsk-5zv)', () => {
-  const cwd = tmpCwdFast();
-  addOk(cwd, 'cleanup-lock-blocked');
-  // tsk-40m: blocked stands in for the retired todo->doing edge.
-  assert.equal(moveOk(cwd, 'cleanup-lock-blocked', 'blocked').status, 0);
-  assert.equal(moveOk(cwd, 'cleanup-lock-blocked', 'delivered').status, 0);
-  assert.equal(moveOk(cwd, 'cleanup-lock-blocked', 'retrospective').status, 0);
-  assert.equal(moveOk(cwd, 'cleanup-lock-blocked', 'cleanup').status, 0);
-
-  const sessionId = 'session-cleanup-lock-blocked';
-  const fgosDir = path.join(cwd, '.fgos');
-  const beacon = beaconPath(fgosDir);
-  writeBeacon(fgosDir, { writer: { id: sessionId }, windowMs: 60_000 });
-  assert.equal(fs.existsSync(beacon), true);
-
-  const result = run(cwd, ['cleanup', 'cleanup-lock-blocked'], { FGOS_SESSION_ID: sessionId });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(envelopeData(result.stdout).to, 'blocked');
-  assert.equal(fs.existsSync(beacon), false, 'cleanup -> blocked must clear the session beacon early');
-});
-
-test('cleanup (to done branch) clears the commit-activity beacon of the caller session (tsk-5zv)', async () => {
-  const cwd = initGitCwdMainFast();
-  writeCleanupTtlConfig(cwd, 0);
-  await makeRunnerProposedItem(cwd, 'cleanup-lock-done', { verify: 'test -f cleanup-lock-done-produced.txt' });
-  commitPendingBeforeApprove(cwd, 'cleanup-lock-done');
-
-  const approve = run(cwd, ['approve', 'cleanup-lock-done']);
-  assert.equal(approve.status, 0, `approve failed: ${approve.stderr}`);
-
-  assert.equal(moveOk(cwd, 'cleanup-lock-done', 'retrospective').status, 0);
-  const dir = path.join(cwd, '.fgos');
-  fs.mkdirSync(path.join(cwd, 'docs', 'how-to'), { recursive: true });
-  fs.writeFileSync(path.join(cwd, 'docs', 'how-to', 'cleanup-lock-done.md'), '# doc\n');
-  addOutcome(dir, { id: 'cleanup-lock-done', docType: 'how-to', docPath: 'docs/how-to/cleanup-lock-done.md' });
-  assert.equal(moveOk(cwd, 'cleanup-lock-done', 'cleanup').status, 0);
-
-  const sessionId = 'session-cleanup-lock-done';
-  const beacon = beaconPath(dir);
-  writeBeacon(dir, { writer: { id: sessionId }, windowMs: 60_000 });
-  assert.equal(fs.existsSync(beacon), true);
-
-  const result = run(cwd, ['cleanup', 'cleanup-lock-done'], { FGOS_SESSION_ID: sessionId });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(envelopeData(result.stdout).to, 'done');
-  assert.equal(fs.existsSync(beacon), false, 'cleanup -> done must clear the session beacon early');
-});
-
-test('compound clears the commit-activity beacon of the caller session (tsk-5zv)', () => {
-  const cwd = initGitCwdMainFast();
-  addOk(cwd, 'compound-lock-item');
-  // tsk-40m: blocked stands in for the retired todo->doing edge.
-  assert.equal(moveOk(cwd, 'compound-lock-item', 'blocked').status, 0);
-  assert.equal(moveOk(cwd, 'compound-lock-item', 'delivered').status, 0);
-  assert.equal(moveOk(cwd, 'compound-lock-item', 'retrospective').status, 0);
-
-  fs.mkdirSync(path.join(cwd, 'docs', 'how-to'), { recursive: true });
-  fs.writeFileSync(path.join(cwd, 'docs', 'how-to', 'compound-lock-item.md'), '# doc\n');
-  gitAtCwd(cwd, ['add', '-A']);
-  gitAtCwd(cwd, ['commit', '-q', '-m', 'add doc']);
-
-  const sessionId = 'session-compound-lock-item';
-  const fgosDir = path.join(cwd, '.fgos');
-  writeBeacon(fgosDir, { writer: { id: sessionId }, windowMs: 60_000 });
-  assert.equal(fs.existsSync(beaconPath(fgosDir)), true);
-
-  const result = run(cwd, ['compound', 'compound-lock-item', '--doc-type', 'how-to', '--doc-path', 'docs/how-to/compound-lock-item.md'], { FGOS_SESSION_ID: sessionId });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(fs.existsSync(beaconPath(fgosDir)), false, 'compound must clear the session beacon early after addOutcome');
-});
 
 

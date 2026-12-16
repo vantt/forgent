@@ -1,17 +1,17 @@
 # task-spec: compound-learn
 
-domain: coding | status: retrospective | role: implementer | requires-skill: fgos-coding-knowledge
+domain: coding | stage: retrospective | role: implementer | requires-skill: fgos-coding-knowledge
 
 ## Input
-- A `delivered` item that has entered `retrospective` (sweep, or manual).
+- A `delivered` item at its Retrospective stage (the status stays `delivered`).
 - Its outcome record (predicted vs. actual: tier, dep count, kayout, goal
   check, commit count, visit count) and any friction entries logged
   during its life.
 
 ## Output
 - A Diataxis-classified, evidence-quoted end-user document when the
-  captured signal is real and reusable; otherwise a plain settlement to
-  `cleanup` with nothing invented to pad a doc that has nothing to say.
+  captured signal is real and reusable; otherwise the stage settles
+  with nothing invented to pad a doc that has nothing to say.
 - The docs index (`docs/enduser-docs-index.json`) regenerated when a doc
   is written.
 

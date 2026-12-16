@@ -50,16 +50,6 @@ export const gateShow = ({ work, kase, pending = false } = {}, options) =>
   gate('show', [...(work ? ['--work', work] : []), ...(kase ? ['--case', kase] : []), ...(pending ? ['--pending'] : [])], options);
 /** `gate risk`: the risk class of `paths` under the project's `riskPaths` classes. */
 export const gateRisk = (paths, options) => gate('risk', ['--paths', '-'], { ...options, input: json(paths) });
-/**
- * Grants every pending ask of the door about Work item `work` with its approving option, recording `source` as the
- * route (only `gateway:<caller>` is taken). Returns their q- ids, none when nothing waits. The door's owner check
- * refuses the first grant from an agent session, before anything is answered.
- */
-export function gateGrantPendingOf(work, source, options) {
-  const asks = gateShow({ work, pending: true }, options).subjects.flatMap((s) => s.pending.map((p) => p.askId));
-  for (const ask of asks) gateGrant({ ask, source }, options);
-  return asks;
-}
 /** `gate check --subject`: the consent of a merge about to run ({consent: {by: policy|grant|caller}}), or a thrown
  * refusal (`merge-consent-missing`, whose message names the q- id the owner answers). */
 export const gateMergeConsent = (subject, options) => gate('check', ['--subject', '-'], { ...options, input: json(subject) });

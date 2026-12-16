@@ -20,7 +20,7 @@ import {
   EFFECTIVE_RULES_RELATIVE_PATH,
   readEffectiveRules,
   spliceManagedProjection,
-} from '../../src/setup/instruction-projections.mjs';
+} from '../../scripts/lib/instruction-projections.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // A project the host door can compile: a workspace directory (the rule type's pack is compiled into the host).

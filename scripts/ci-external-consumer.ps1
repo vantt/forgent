@@ -206,7 +206,7 @@ try {
     Remove-Item Env:FGCTL_VERSION, Env:FGCTL_ASSET_BASE_URL
 
     $binDir = Join-Path $project '.fgos\installation\bin'
-    foreach ($shim in 'fgos', 'fgos-runner', 'fgos.cmd', 'fgos-runner.cmd') {
+    foreach ($shim in 'fgos', 'fgos.cmd') {
         Assert-True (Test-Path -LiteralPath (Join-Path $binDir $shim)) "workspace shim $shim missing"
     }
     $activationFile = Join-Path $project '.fgos\installation\activation.json'
@@ -255,9 +255,6 @@ try {
         $workflow = Invoke-Native 'fgos' @('workflow', 'status') $null
         Assert-True ($workflow.Text -notmatch 'Cannot find package') "fgos workflow status cannot load a runtime dependency: $($workflow.Text)"
 
-        # The runner launcher reaches the Node runner through the release's own .cmd.
-        $runner = Invoke-Native 'fgos-runner' @('--help') $null
-        Assert-True ($runner.Text -notmatch 'not recognized|entry not found|Cannot find') "fgos-runner launcher: $($runner.Text)"
     } finally {
         Pop-Location
     }

@@ -1041,7 +1041,7 @@ fn resolve_command_applies_regenerate_chain_only_for_write_seats() {
     std::fs::create_dir_all(main.join(".fgos")).unwrap();
     std::fs::write(
         main.join(".fgos/config.yaml"),
-        "# @fgos:v1\nrunner:\n  confinement:\n    regenerateChain: true\nland:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills\"\n    files: [\"AGENTS.md\"]\n",
+        "# @fgos:v1\nrunner:\n  confinement:\n    regenerateChain: true\nverify:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills\"\n    files: [\"AGENTS.md\"]\n",
     )
     .unwrap();
     let cfg = json!({
@@ -1166,7 +1166,7 @@ fn dispatch_seat_regen_body() {
     git(&tree, &["merge", "-q", "trunk"]);
     std::fs::write(
         main.join(".fgos/config.yaml"),
-        "# @fgos:v1\nrunner:\n  confinement:\n    regenerateChain: true\nland:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills\"\n    files: [\"AGENTS.md\"]\n",
+        "# @fgos:v1\nrunner:\n  confinement:\n    regenerateChain: true\nverify:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills\"\n    files: [\"AGENTS.md\"]\n",
     )
     .unwrap();
 

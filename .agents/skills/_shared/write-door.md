@@ -53,13 +53,14 @@ Pass the file, or `"$(cat <file>)"` where a verb takes only a value.
    names `path#heading` and why nothing is added.
 7. **ask.** Two candidates fit. Use the decision question of the communication standard (`owner-communication.md#decision-question`); resume at grow or create
    with the answer.
-8. **create or no-place.** No candidate carries the claim, or no area fits. Write the request to
-   `.fgos/runtime/tmp/<id>-request.txt` (first line `Admission request: <claim>`, then a line linking the item). Write
-   the claim sentence to `.fgos/runtime/tmp/<id>-claim.txt` and the drafted paragraph to
-   `.fgos/runtime/tmp/<id>-material.md`, through files, never raw on a shell line. Keep the request id `fgos submit`
-   returns for `--request`, then:
+8. **create or no-place.** No candidate carries the claim, or no area fits. Write the request, a backlog row, to
+   `.fgos/runtime/tmp/<id>-request.json`: `title` is `Admission request: <claim>` (one line, at most 200
+   characters), `notes` links the item, and `why`, `doneWhen`, `area` and `priority` (`P1`-`P3`) are filled as for
+   any row. Write the claim sentence to `.fgos/runtime/tmp/<id>-claim.txt` and the drafted paragraph to
+   `.fgos/runtime/tmp/<id>-material.md`, through files, never raw on a shell line. Keep the `id` `fgos backlog add`
+   answers for `--request`, then:
    ```bash
-   fgos submit "$(cat .fgos/runtime/tmp/<id>-request.txt)"
+   fgos backlog add --input .fgos/runtime/tmp/<id>-request.json --json
    fgos knowledge handoff --capture-id <id> --request <requestId> --decision create \
      --claim "$(cat .fgos/runtime/tmp/<id>-claim.txt)" \
      --material-file .fgos/runtime/tmp/<id>-material.md \

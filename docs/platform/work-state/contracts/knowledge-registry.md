@@ -14,7 +14,7 @@ Do not use this for: The redesign as a whole, migration or resolver hosting, whi
 Last reviewed: 2026-10-23
 Related:
 - docs/platform/work-state/spec.md
-- src/report/enduser-index-generate.mjs
+- packages/documentation/rust/src/knowledge/enduser_index.rs
 - src/setup/registrations.mjs
 ```
 
@@ -24,7 +24,7 @@ Canonical for: Framework/role vocabulary, durable document identity, lifecycle a
 
 The source clauses below are conserved verbatim from `docs/architect/knowledge-registry-redesign.md` at `947dc310396071a4d530216d5c06d05993d63bf5`. Section numbering remains stable so the existing §5.5/§7.2/§7.3/§7.4/§8/§13.5/§14.1/§14.3 citations can resolve without guessing an alias write path. §13.5 describes the migration rule, not permission to run a migration. The original design's open questions, planned work and implementation sequencing are not promoted. Existing end-user Diataxis paths remain registry-managed and unchanged.
 
-Owning proof: `test/state/knowledge-registry.test.mjs` (registry/schema semantics), `test/state/knowledge-bootstrap.test.mjs` (bootstrap role vocabulary), `test/cli/knowledge-verbs.test.mjs` and `test/cli/knowledge-attest-gate.test.mjs` (CLI producer wiring). No new registry mechanism or test-only bypass is introduced.
+Owning proof: `test/state/knowledge-registry.test.mjs` (registry/schema semantics), `packages/documentation/rust/tests/knowledge.rs` (the host's fold, writer and path resolver over vectors recorded from the Node registry), `apps/fgos/tests/knowledge_verbs.rs` (CLI producer wiring: the `topic`, `doc` lifecycle and `knowledge attest|handoff` verbs, served by the host since 2026-12-15, and a handoff's request item resolved as a backlog row). No new registry mechanism or test-only bypass is introduced.
 
 ## 5. Vocabulary
 
@@ -233,13 +233,13 @@ mode: explanation
 
 ### 7.5 Handoff
 
-A handoff records that a retrospective item stated a claim no existing unit carries, and that the claim's material went to an admission request work item instead of a new document. It is the completion path [write door §6.4](../../documentation/subcomponents/write-door/spec.md#64-the-retrospective-writer) names. The event is `capture.handoff`, written by `fgos knowledge handoff --capture-id <id> --request <requestId> --claim <text> --material-file <path> --locate-file <path> [--decision create|no-place]`; the material and the locate result come from files, so no drafted text is spliced into a shell command.
+A handoff records that a retrospective item stated a claim no existing unit carries, and that the claim's material went to an admission request item instead of a new document. The request item is a backlog row opened with `fgos backlog add`; a work item an older log added on the project stream (`work.add`) still counts, so recorded handoffs fold as before. It is the completion path [write door §6.4](../../documentation/subcomponents/write-door/spec.md#64-the-retrospective-writer) names. The event is `capture.handoff`, written by `fgos knowledge handoff --capture-id <id> --request <requestId> --claim <text> --material-file <path> --locate-file <path> [--decision create|no-place]`; the material and the locate result come from files, so no drafted text is spliced into a shell command.
 
 A handoff records:
 
 ```yaml
 captureId: tsk-123          # the retrospective item
-requestId: tsk-456          # the admission request work item
+requestId: p-ab12cd34ef     # the admission request item: a backlog row (or a work item of an older log)
 claim: Reclaim keeps the branch of a merged worktree.
 decision: create            # create (default; an older event reads as create) or no-place
 material: <the drafted text the writer would have written>
@@ -260,11 +260,11 @@ locate:
 
 Rules:
 
-1. The reducer refuses a missing or empty `captureId`, `requestId`, `claim`, `material` or `locate.query`, a candidate without `path` or `why_not`, and a `requestId` that is not an existing work item.
+1. The reducer refuses a missing or empty `captureId`, `requestId`, `claim`, `material` or `locate.query`, a candidate without `path` or `why_not`, and a `requestId` that is not an existing work item. The reducer does not know what an item is: the host answers it, resolving the id against the work items the project stream added and then against the rows of the work-item record, read through the host's adapter of the work-item door (`apps/fgos/src/wiring/backlog_host.rs`). An unknown id is refused by name; a work-item record that cannot be read is reported as that, never as an unknown id. The Node fold of the same stream keeps every recorded handoff without judging its request, because it cannot see the rows.
 2. An empty candidate list is valid: the query is the record that the search found nothing.
 3. The material lives once, in this event; the request item's text links to it.
 4. One item may hand off several claims. The view keeps every handoff per capture under `handoffsByCapture`.
-5. The cleanup gate accepts a handoff as retrospective content while its request item still exists. A handoff whose request item is gone is not accepted.
+5. The cleanup gate accepts a handoff as retrospective content while its request item still exists. A handoff whose request item is gone is not accepted. The gate is the Work store's and sees only that store's items: it does not accept a handoff whose request is a backlog row.
 6. `decision` is `create` or `no-place`; any other value is refused. These fields, and `locate` on `doc.attest`, are the writer's locate decision of document identity 8.1 step 6. Replay of older events is unchanged.
 7. `locate.mentions` is optional on both `capture.handoff` and `doc.attest`. A mention needs `path`, a boolean `missedBySearch` and a `handling` of `updated`, `unaffected` or `too-common`; `too-common` needs a `note`. A mention without a valid `handling` is refused, naming its path. The verbs cannot check the list against the locate answer: that the list is complete is the writer's claim, not a checked fact.
 
@@ -345,14 +345,13 @@ Reducer and model tests:
 Command tests:
 
 - `fgos topic register` records a topic event;
-- `fgos topic split` records lineage and successors;
-- `fgos topic merge` retires predecessors and points to successor;
 - `fgos doc reserve` refuses a duplicate active/reserved slot;
-- `fgos doc move-path` changes current path and preserves old path as alias;
 - `fgos doc promote` accepts only `provisional -> active`;
 - `fgos doc promote` refuses when another active doc already owns `(topicId, role)`;
 - `fgos doc promote` refuses if the current path is absent from `HEAD`;
-- no command creates an extra active document for the same topic and role without a split.
+- no command creates an extra active document for the same topic and role.
+
+The `topic split|merge|retire` and `doc mark-rendered|move-path|demote` verbs were removed on 2026-12-15 with no caller; their past events still fold.
 
 ### 14.3 Producer Gate Harness
 
@@ -370,7 +369,7 @@ Producer tests:
 
 The following two source contracts are conserved with their original source metadata. Their original metadata is retained in fenced YAML; heading depth alone is adapted for this contract. Dated implementation pointers, gaps and historical vocabulary are preserved, not silently modernized. The maintained registry constraints above still apply to producers; these source passages do not restore alias write targets or bypass attestation.
 
-Code truth for the index is `src/report/enduser-index-generate.mjs`; `fgos docs-index` calls that generator and `test/scripts/doc-health.test.mjs` judges that the committed index is current.
+Code truth for the index is `packages/documentation/rust/src/knowledge/enduser_index.rs`; `fgos docs-index` (native host) calls that generator and `test/scripts/doc-health.test.mjs` judges that the committed index is current.
 
 ## Spec: Soạn & nuôi tài liệu người-dùng-cuối (enduser-docs-authoring)
 
@@ -396,11 +395,12 @@ write-side, đối trọng với mặt read-side (area `enduser-docs-index` — 
 
 - **Việc tới status `retrospective`** — người hoặc agent thực thi kỷ luật soạn tài liệu
   cho việc đó. Không có lịch tự động; kỷ luật chạy khi việc ở đúng status này.
-- **`fgos compound <id> --doc-type <quadrant> --doc-path <path>`** — bề mặt producer duy
+- **(đã gỡ 2026-12-15, không còn caller; `compound` và `doc-sources` bên dưới chỉ còn là lịch sử)**
+- **retired `compound <id> --doc-type <quadrant> --doc-path <path>`** — bề mặt producer duy
   nhất được phép dùng: nó lưu **tag ngăn Diataxis** và **móc đường-dẫn** lên capture của
   việc trong một lần gọi. Vì chỉ chạy khi việc đã ở status `retrospective`, lần gọi này
   chỉ gắn tag, không dời khâu thêm.
-- **`fgos doc-sources <docPath>`** (đọc-thuần, area `enduser-docs-index`) — gom **mọi**
+- **retired `doc-sources <docPath>`** (đọc-thuần, area `enduser-docs-index`) — gom **mọi**
   capture đã liên kết tới một đường dẫn, làm nguồn để dựng/nuôi tài liệu không mất chi
   tiết.
 
@@ -494,10 +494,10 @@ write-side, đối trọng với mặt read-side (area `enduser-docs-index` — 
 
 - Kỷ luật soạn: kỹ năng `fgos-coding-compounding` (cả hai gốc `repo/.claude/skills/` và
   `repo/.agents/skills/`), Flow bước 1-5 — gom capture, phân ngăn, lưu tag+móc, gom
-  mọi nguồn qua `fgos doc-sources` rồi grow-or-create theo tồn-tại-tệp, xác nhận.
+  mọi nguồn qua retired `doc-sources` rồi grow-or-create theo tồn-tại-tệp, xác nhận.
 - Producer tag+móc: nhánh `compound` trong `repo/bin/fgos.mjs` (nhánh tổng-hợp ghi
   outcome mang `docPath`).
-- Gom nguồn: verb `fgos doc-sources` (area `enduser-docs-index`).
+- Gom nguồn: verb retired `doc-sources` (area `enduser-docs-index`).
 - Tài liệu thật đầu tiên: `repo/docs/how-to/check-rollup-progress.md`, liên kết tới
   capture `doc-fgos-rollup-howto`.
 
@@ -535,7 +535,7 @@ cung cấp truy vấn ngược "một tài liệu sinh ra từ những capture n
 - Kỳ vọng chạy sau khi một tài liệu người-dùng-cuối mới được soạn ở khâu
   tổng-hợp (việc mang status `retrospective`), để chỉ mục bắt kịp tài liệu và
   linkage mới.
-- **`fgos doc-sources <docPath>`** — người hoặc agent gọi verb này để lấy **mọi**
+- **retired `doc-sources <docPath>`** — người hoặc agent gọi verb này để lấy **mọi**
   capture đã liên kết tới một đường dẫn tài liệu (truy vấn ngược nhiều-kết-quả), làm
   nguồn cho area `enduser-docs-authoring` dựng lại tài liệu không mất chi tiết. Cũng
   đọc-thuần, không lịch chạy tự động, không sự kiện kích hoạt.
@@ -573,7 +573,7 @@ tệp — soạn lúc tài liệu được tạo/backfill, không phải do `fgo
 
 Trường `móc-liên-kết-nguồn` KHÔNG phải nguồn thẩm quyền (xem R1 mở rộng, R11) — nó là
 bản sao tiện dụng để tài liệu tự-đọc-được mà không cần chạy verb; nguồn thẩm quyền
-duy nhất của linkage vẫn là nhật ký capture, tra qua `fgos doc-sources`.
+duy nhất của linkage vẫn là nhật ký capture, tra qua retired `doc-sources`.
 
 ### Behaviors & Operations
 
@@ -613,7 +613,7 @@ duy nhất của linkage vẫn là nhật ký capture, tra qua `fgos doc-sources
 
 #### Truy nguồn của một tài liệu (fgos doc-sources)
 
-- **Triggers:** gọi `fgos doc-sources <docPath>`.
+- **Triggers:** gọi retired `doc-sources <docPath>`.
 - **Blocked when:** không có điều kiện chặn riêng; đọc-thuần đối với trạng thái việc.
 - **Điều gì xảy ra:** dựng bản chiếu capture từ nhật ký (đọc-thuần), rồi trả về **mọi**
   bản ghi outcome khai `docPath` trùng đúng tệp được hỏi, theo thứ tự ghi ổn định —
@@ -662,7 +662,7 @@ duy nhất của linkage vẫn là nhật ký capture, tra qua `fgos doc-sources
   **chốt**: ngăn Diataxis là trục cấu trúc duy nhất của tài liệu; purpose/audience là
   trường **mô tả** (metadata), không phải trục cấu trúc thứ hai. Chỉ thêm trục thứ hai
   (vd đối tượng/persona) khi tài liệu thật va chạm — rẻ vì audience đã là trường sẵn có.
-- **R9 (truy nguồn là gom NHIỀU, khác móc chỉ mục gom MỘT).** `fgos doc-sources` trả về
+- **R9 (truy nguồn là gom NHIỀU, khác móc chỉ mục gom MỘT).** retired `doc-sources` trả về
   mọi capture của một đường dẫn; móc `sourceCaptureId` trong manifest chỉ giữ capture
   đầu tiên khớp. Sự khác biệt là có chủ đích: chỉ mục cần một con trỏ gọn, còn việc nuôi
   tài liệu cần trọn nguồn để không mất chi tiết.

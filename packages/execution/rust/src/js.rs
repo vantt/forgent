@@ -1,10 +1,12 @@
 //! How JavaScript reads a JSON value, for the ports whose text and choices must match the Node code they replace:
 //! its truthiness and the text a template literal prints for it.
 
+use std::cmp::Ordering;
+
 use serde_json::Value;
 
 /// JavaScript truthiness of a value that may be absent (a JSON number is never `NaN`).
-pub(crate) fn truthy(value: Option<&Value>) -> bool {
+pub fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
         Some(Value::Bool(flag)) => *flag,
@@ -15,12 +17,12 @@ pub(crate) fn truthy(value: Option<&Value>) -> bool {
 }
 
 /// ECMAScript's whitespace, which is not Rust's: it holds the byte order mark and not the next-line character.
-pub(crate) fn is_space(c: char) -> bool {
+pub fn is_space(c: char) -> bool {
     matches!(c, '\u{0009}'..='\u{000d}' | '\u{0020}' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
 }
 
 /// `text.trim()` as JavaScript reads it.
-pub(crate) fn trim(text: &str) -> &str {
+pub fn trim(text: &str) -> &str {
     text.trim_matches(is_space)
 }
 
@@ -33,7 +35,7 @@ fn number(value: &Value) -> String {
 /// `JSON.stringify(value)`. Node parses every number into one IEEE-754 double and writes it back as ECMAScript
 /// does, and writes the array-index keys of an object first, in ascending order, before the other keys in insertion
 /// order.
-pub(crate) fn json(value: &Value) -> String {
+pub fn json(value: &Value) -> String {
     match value {
         Value::Number(_) => number(value),
         Value::Array(items) => {
@@ -58,17 +60,17 @@ pub(crate) fn json(value: &Value) -> String {
 }
 
 /// `JSON.stringify(value)` of a value that may be absent, as a template literal prints it: absent is `undefined`.
-pub(crate) fn json_or_undefined(value: Option<&Value>) -> String {
+pub fn json_or_undefined(value: Option<&Value>) -> String {
     value.map_or_else(|| "undefined".to_string(), json)
 }
 
 /// `Number.isInteger`: a JSON number with no fraction, however it was written.
-pub(crate) fn integer(value: &Value) -> Option<f64> {
+pub fn integer(value: &Value) -> Option<f64> {
     value.as_f64().filter(|x| x.is_finite() && x.fract() == 0.0)
 }
 
 /// A value as a JavaScript template literal renders it: absent is `undefined`.
-pub(crate) fn text(value: Option<&Value>) -> String {
+pub fn text(value: Option<&Value>) -> String {
     match value {
         None => "undefined".into(),
         Some(Value::Null) => "null".into(),
@@ -85,6 +87,50 @@ pub(crate) fn text(value: Option<&Value>) -> String {
         Some(Value::Object(_)) => "[object Object]".into(),
         Some(other) => other.to_string(),
     }
+}
+
+/// The primary collation weight of one character in the root locale: spaces, then punctuation in the order
+/// `_ - , ; : ! ? . ' " ( ) [ ] { } @ * / \ & # % ` ^ + < = > | ~ $`, digits, letters (case folded), the rest by
+/// code point.
+fn primary_weight(c: char) -> (u8, u32) {
+    const PUNCTUATION: &str = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+    if c.is_whitespace() {
+        return (0, c as u32);
+    }
+    if let Some(at) = PUNCTUATION.find(c) {
+        return (1, at as u32);
+    }
+    if c.is_ascii_digit() {
+        return (2, c as u32);
+    }
+    if c.is_alphabetic() {
+        let lower = c.to_lowercase().next().unwrap_or(c);
+        return (3, lower as u32);
+    }
+    (4, c as u32)
+}
+
+/// `a.localeCompare(b)` for the names a directory holds: compared without regard to case first, a
+/// lower-case letter before its upper-case twin on a tie.
+pub fn locale_compare(a: &str, b: &str) -> Ordering {
+    let primary = a
+        .chars()
+        .map(primary_weight)
+        .cmp(b.chars().map(primary_weight));
+    primary
+        .then_with(|| {
+            a.chars()
+                .zip(b.chars())
+                .find(|(x, y)| x != y)
+                .map_or(Ordering::Equal, |(x, y)| {
+                    match (x.is_lowercase(), y.is_lowercase()) {
+                        (true, false) => Ordering::Less,
+                        (false, true) => Ordering::Greater,
+                        _ => x.cmp(&y),
+                    }
+                })
+        })
+        .then_with(|| a.cmp(b))
 }
 
 #[cfg(test)]

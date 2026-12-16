@@ -10,14 +10,11 @@ always**.
 ## Tier A — is there a valid action in reach that closes the gap?
 
 Run the command, read the file, invoke `fgos-researching`, run `fgos
-graph --what-if`. If yes: **do it, then re-ask this question from the
+backlog query what-if <id>`. If yes: **do it, then re-ask this question from the
 top.** Do not ask a person. When the action taken was invoking
-`fgos-researching` and the domain declares a role graph, log the dispatch
-right after it returns — whether it found something or came up empty:
-
-```bash
-fgos handoff "<item-id>" --to researcher --reason consult --outcome "<the finding, one line>" --dir "$root"
-```
+`fgos-researching`, write its finding (one line, with its evidence) into
+`plan.md` right after it returns — whether it found something or came up
+empty.
 
 You leave tier A only when the action does not exist, was tried and
 failed, **or is forbidden by a rule** (the locked-decision case: this
@@ -56,9 +53,8 @@ reversible one is plainly wrong.
 - **T2** — the plan needs something a locked CONTEXT.md decision
   contradicts, and citing cannot resolve it.
 - **T3** — a child spec cannot be written with a real runnable `verify`,
-  or with an `action` citing a real per-item decision id. The engine
-  enforces this anyway; being unable to write it IS the signal, never a
-  reason to invent one that passes.
+  or with an `action` citing a real per-item decision id. Being unable to
+  write it IS the signal, never a reason to invent one that passes.
 
 Deliberately **not** a trigger: "high risk with insufficient proof". The
 feasibility matrix already handles that — a row with no accepted evidence

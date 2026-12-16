@@ -2,7 +2,7 @@
 //! bundled standard classes; and this repository's own classes, which carry the Iron Law module list.
 
 use fgos_human_gate::frame::RiskClass;
-use fgos_human_gate::risk::{classes_from_config, risk_of, PathClass};
+use fgos_human_gate::risk::{classes_from_config, iron_law, risk_of, IronLaw, PathClass};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -53,6 +53,39 @@ fn the_highest_class_that_matches_wins_and_its_iron_law_flag_carries() {
         .map(|m| (m.class.as_str(), m.iron_law))
         .collect();
     assert_eq!(named, [("migrations", true), ("ci", false)]);
+}
+
+#[test]
+fn the_iron_law_stops_a_change_to_an_iron_law_class_until_acknowledged_or_the_level_is_warn() {
+    // Owns: the Iron Law verdict and its wording. No other test proves the level and the caller's word natively; the
+    // flag test above proves only which paths trip it.
+    let classes = table();
+    let tripped = risk_of(
+        &paths(&["schema.sql", "db/migrations/1.sql", "docs/a.md"]),
+        &classes,
+    );
+    let rows = [
+        (None, false, IronLaw::Refused),
+        (Some("ask"), false, IronLaw::Refused),
+        (Some("off"), false, IronLaw::Refused),
+        (Some("warn"), false, IronLaw::Warned),
+        (None, true, IronLaw::Acknowledged),
+        (Some("warn"), true, IronLaw::Acknowledged),
+    ];
+    for (level, acknowledged, verdict) in rows {
+        assert_eq!(
+            iron_law(&tripped, level, acknowledged),
+            verdict,
+            "{level:?} {acknowledged}"
+        );
+    }
+    assert_eq!(
+        tripped.iron_law_matches(),
+        "Matched classes: [migrations]; matched paths: [schema.sql, db/migrations/1.sql]."
+    );
+    // A class without the flag never trips it, whatever its risk.
+    let clear = risk_of(&paths(&[".github/workflows/ci.yml"]), &classes);
+    assert_eq!(iron_law(&clear, None, false), IronLaw::Clear);
 }
 
 #[test]
@@ -132,14 +165,13 @@ fn the_bundled_standard_classes_make_migrations_ci_and_secrets_high_without_the_
 fn every_former_iron_law_module_path_still_trips_the_iron_law_under_this_repositorys_config() {
     let classes = repo_classes();
     // The rows of `MODULE_RULES` (retired `src/evolve/iron-law.mjs`) whose files still exist: the `src/runner/`
-    // prefix and the exact paths. `src/evolve/` and `src/intake/risk-keywords.mjs` were deleted with it.
+    // prefix and the exact paths. `src/evolve/` and `src/intake/` were deleted since.
     let former = [
         "src/runner/merge.mjs",
         "src/runner/nested/deeper.mjs",
         "bin/fgos.mjs",
         "src/state/store.mjs",
         "src/state/status-fsm.mjs",
-        "src/intake/classify.mjs",
         "src/state/step-fsm.mjs",
         "src/state/domain-registry.mjs",
         "src/setup/bin-discovery.mjs",

@@ -3,15 +3,16 @@
 //
 // It holds the two error classes a caller branches on with `instanceof` (one declaration each, re-exported by
 // their old modules, so an error thrown in process and one rethrown from a native result are the same class),
-// the admission peer server (the Workflow's case admission port served as framed JSON lines over a stream pair,
+// the acknowledgement of a `run-unit` process's two events (framed JSON lines over its stdout and stdin,
 // `packages/execution/contracts/admission-peer/admission-peer.v1.json`), and the rethrow of a native `run-unit`
 // error result (`packages/execution/contracts/unit-run/run-unit.v1.json`), and the calls of the host's Execution
 // operations (`fgos internal execution <op> --protocol 1`, `packages/execution/contracts/execution-routes/
 // execution-routes.v1.json`): `executionOp`, `runUnitInHost`, `launchSessionInHost`, and the machine-probing reads
 // `purposeSeatInHost` and `unservedToolAbilitiesOf`, one host process per call, spawned asynchronously.
-// It also serves the Execution Core helpers a caller above the tier asks in process (case paths, the unit-run
-// record, the runner config, patterns, the unit and plan checks, hand-off names and digests, cancel and sweep),
-// each one call of the native addon's `execution` namespace under the Node name it had.
+// It also serves the Execution Core helpers a caller above the tier still asks in process (the case directory, the
+// runner config, a pattern's loop, the unit check, the account pin, outcomes, the run result and the assignment
+// layout, the hand-off path, executor facts), each one call of the native addon's `execution` namespace under the
+// Node name it had. A helper no Node caller asks is deleted with its addon function (harden-next-round phase 3k).
 // Besides Node built-ins it imports only the tier-0 host lookup (`src/native/host-bin-path.mjs`) and the tier-0
 // addon door (`src/native/door.mjs`).
 import { spawn, spawnSync } from 'node:child_process';
@@ -22,9 +23,9 @@ import { withLegacyView } from './legacy-view.mjs';
 
 import { nativeDoor } from './door.mjs';
 
-export { DispatchError, withLegacyView };
+export { DispatchError };
 
-export function commonDottedParent(paths) {
+function commonDottedParent(paths) {
   if (!Array.isArray(paths) || paths.length === 0) return '';
   if (paths.length === 1) return paths[0];
   const split = paths.map((p) => p.split('.'));
@@ -79,73 +80,45 @@ export class CaseAdmissionRefusedError extends RunnerConfigError {
   }
 }
 
-/** The prefix of an admission peer message line; any other line on the channel is stray output. */
-export const ADMISSION_PEER_PREFIX = '\u001eFGOS-ADMISSION-PEER ';
-/** The protocol number every admission peer frame carries. */
-export const ADMISSION_PEER_PROTOCOL = 1;
-export const HOST_VERSION_MISMATCH = 'host-version-mismatch';
+/** The prefix of a `run-unit` event line; any other line on the channel is stray output. */
+const EVENT_PREFIX = '\u001eFGOS-ADMISSION-PEER ';
+/** The protocol number every event frame carries. */
+const EVENT_PROTOCOL = 1;
+const HOST_VERSION_MISMATCH = 'host-version-mismatch';
 
-const frame = (message) => `${ADMISSION_PEER_PREFIX}${JSON.stringify(message)}\n`;
-
-/** How each operation of the peer protocol calls the Node port: the port's own signatures. */
-const OPERATIONS = Object.freeze({
-  resolveBinding: (port, payload) => port.resolveBinding(payload),
-  admit: (port, payload) => port.admit(payload),
-  recheckEffect: (port, { reservationId, caseId, paths }) => port.recheckEffect(reservationId, { caseId, paths }),
-  settle: (port, { reservationId, settle }) => port.settle(reservationId, settle),
-  activityUnitOf: (port, payload) => port.activityUnitOf(payload),
-  confinedWriteRefusal: (port, payload) => port.confinedWriteRefusal(payload),
-});
+const frame = (message) => `${EVENT_PREFIX}${JSON.stringify(message)}\n`;
 
 /**
- * Serves `port` to a unit run over `input` (the run's requests) and `output` (the answers), one request at a time,
- * until `input` ends. `port` carries the operations the run may ask (`resolveBinding`, `admit`, `recheckEffect`,
- * `settle` of a case admission port, plus `activityUnitOf` and `confinedWriteRefusal`); an operation it lacks is
- * answered with an error, never guessed. `events` receives the two acknowledged events (`onUnitRunCreated(unitRunId)`,
- * `onCaseAdmitted(caseId, reservationId)`). Resolves once `input` ends.
+ * The framed acknowledgement of one line a `run-unit` process wrote, or null for a line that is no event (stray
+ * output). `events` receives the two events (`onUnitRunCreated(unitRunId)`, `onCaseAdmitted(caseId, reservationId)`).
  */
-export async function serveAdmissionPeer(port, input, output, events = {}) {
-  const lines = readline.createInterface({ input, crlfDelay: Infinity });
-  for await (const line of lines) {
-    const answered = await answerPeerLine(port, line, events);
-    if (answered !== null) output.write(answered);
-  }
-}
-
-/** The framed answer to one line of the channel, or null for a line that is no peer message (stray output). */
-async function answerPeerLine(port, line, events) {
-  if (!line.startsWith(ADMISSION_PEER_PREFIX)) return null;
+export async function answerEventLine(line, events = {}) {
+  if (!line.startsWith(EVENT_PREFIX)) return null;
   let message;
   try {
-    message = JSON.parse(line.slice(ADMISSION_PEER_PREFIX.length));
+    message = JSON.parse(line.slice(EVENT_PREFIX.length));
   } catch {
     return null;
   }
-  return frame(await answer(port, message, events));
+  return frame(await answerEvent(message, events));
 }
 
-async function answer(port, message, events) {
+async function answerEvent(message, events) {
   const id = message?.id ?? null;
-  const fail = (code, text) => ({ protocol: ADMISSION_PEER_PROTOCOL, id, error: { code, message: text } });
-  if (message?.protocol !== ADMISSION_PEER_PROTOCOL) {
-    return fail(HOST_VERSION_MISMATCH, `${HOST_VERSION_MISMATCH}: the run speaks protocol ${message?.protocol ?? 'none'}, this peer ${ADMISSION_PEER_PROTOCOL}`);
+  const fail = (code, text) => ({ protocol: EVENT_PROTOCOL, id, error: { code, message: text } });
+  if (message?.protocol !== EVENT_PROTOCOL) {
+    return fail(HOST_VERSION_MISMATCH, `${HOST_VERSION_MISMATCH}: the run speaks protocol ${message?.protocol ?? 'none'}, this caller ${EVENT_PROTOCOL}`);
   }
   const { op, payload = {} } = message;
+  if (op !== 'event') return fail('unknown-operation', `a run-unit caller answers only events, not "${op}"`);
   try {
-    if (op === 'event') {
-      const data = payload?.data ?? {};
-      if (payload?.event === 'unitRunCreated') await events.onUnitRunCreated?.(data.unitRunId);
-      else if (payload?.event === 'caseAdmitted') await events.onCaseAdmitted?.(data.caseId, data.reservationId);
-      else return fail('unknown-event', `the admission peer knows no event "${payload?.event}"`);
-      return { protocol: ADMISSION_PEER_PROTOCOL, id, result: { acknowledged: true } };
-    }
-    const call = Object.hasOwn(OPERATIONS, op) ? OPERATIONS[op] : null;
-    if (call === null) return fail('unknown-operation', `the admission peer knows no operation "${op}"`);
-    if (typeof port?.[op] !== 'function') return fail('operation-not-served', `the admission peer serves no "${op}"`);
-    const result = await call(port, payload);
-    return { protocol: ADMISSION_PEER_PROTOCOL, id, result: result === undefined ? null : result };
+    const data = payload?.data ?? {};
+    if (payload?.event === 'unitRunCreated') await events.onUnitRunCreated?.(data.unitRunId);
+    else if (payload?.event === 'caseAdmitted') await events.onCaseAdmitted?.(data.caseId, data.reservationId);
+    else return fail('unknown-event', `a run-unit caller knows no event "${payload?.event}"`);
+    return { protocol: EVENT_PROTOCOL, id, result: { acknowledged: true } };
   } catch (err) {
-    return fail(typeof err?.code === 'string' && err.code ? err.code : 'peer-operation-failed', err?.message ?? String(err));
+    return fail(typeof err?.code === 'string' && err.code ? err.code : 'event-failed', err?.message ?? String(err));
   }
 }
 
@@ -211,10 +184,10 @@ export function runUnitErrorOf(result) {
   return thrown;
 }
 
-/** The prefix of the answer line of an Execution operation; every other line is a peer frame or stray output. */
-export const EXECUTION_PREFIX = '\u001eFGOS-EXECUTION ';
+/** The prefix of the answer line of an Execution operation; every other line is an event frame or stray output. */
+const EXECUTION_PREFIX = '\u001eFGOS-EXECUTION ';
 /** The protocol of `fgos internal execution`. */
-export const EXECUTION_PROTOCOL = 1;
+const EXECUTION_PROTOCOL = 1;
 
 /** A call of a host Execution operation that got no answer of the operation: no host, a dead host, a refusal. */
 export class ExecutionRouteError extends Error {
@@ -233,12 +206,12 @@ function hostBinOf(cwd) {
 
 /**
  * One host Execution operation: `payload` goes to `fgos internal execution <op> --protocol 1` on its stdin; the
- * answer line's `result` comes back. `port` (with `events`) is the case admission port the operation may ask over
- * the child's stdout and stdin; without one only the two events are served. The child is spawned asynchronously
+ * answer line's `result` comes back. `events` receives the two events a `run-unit` tells its caller over the
+ * child's stdout and stdin. The child is spawned asynchronously
  * and never through a shell. A child that ends without an answer resolves `{ ended: { code, signal, stderr } }`
  * for the caller to judge; a refusal of the route (usage, protocol, request) throws ExecutionRouteError.
  */
-async function callHost(op, payload, { cwd = process.cwd(), port = {}, events = {} } = {}) {
+async function callHost(op, payload, { cwd = process.cwd(), events = {} } = {}) {
   const bin = hostBinOf(cwd);
   const child = spawn(bin, ['internal', 'execution', op, '--protocol', String(EXECUTION_PROTOCOL)], {
     cwd,
@@ -269,7 +242,7 @@ async function callHost(op, payload, { cwd = process.cwd(), port = {}, events = 
       }
       continue;
     }
-    const answered = await answerPeerLine(port, line, events);
+    const answered = await answerEventLine(line, events);
     if (answered !== null && child.stdin.writable) child.stdin.write(answered);
   }
   child.stdin.end();
@@ -304,19 +277,18 @@ function resultOf(op, called) {
 }
 
 /**
- * The result of one host Execution operation (`custody`, `verify`, `sweep-attempts`, `cancel`; the contract names
- * each payload and result). `options.caseAdmission` is the port `custody` asks `admit` of when its payload names a
- * proposal. A host that ends without an answer throws ExecutionRouteError `execution-route-no-answer`.
+ * The result of one host Execution operation (`verify`, `sweep-attempts`, `cancel`; the contract names each payload
+ * and result). A host that ends without an answer throws ExecutionRouteError `execution-route-no-answer`.
  */
-export async function executionOp(op, payload, { cwd, caseAdmission } = {}) {
-  return resultOf(op, await callHost(op, payload, { cwd, port: caseAdmission ?? {} }));
+export async function executionOp(op, payload, { cwd } = {}) {
+  return resultOf(op, await callHost(op, payload, { cwd }));
 }
 
 /**
  * `executionOp` for an operation that asks nothing of its caller and must answer in line with synchronous code:
  * the host runs to its end before this returns. Same payload, answer and refusals as `executionOp`.
  */
-export function executionOpSync(op, payload, { cwd = process.cwd() } = {}) {
+function executionOpSync(op, payload, { cwd = process.cwd() } = {}) {
   const bin = hostBinOf(cwd);
   const ran = spawnSync(bin, ['internal', 'execution', op, '--protocol', String(EXECUTION_PROTOCOL)], {
     cwd,
@@ -346,35 +318,20 @@ export function executionOpSync(op, payload, { cwd = process.cwd() } = {}) {
 export const prepareConfinementInHost = (resolve, request, backend, { cwd } = {}) => executionOpSync('prepare-confinement', { resolve, request, ...(backend ? { backend } : {}) }, { cwd });
 
 /**
- * `runUnit(request)` run by the host's engine: the same options (plain data; `caseAdmission`, `onUnitRunCreated`
- * and `onCaseAdmitted` are passed beside it) and the same result. An error result is rethrown as the class its tag
- * names (`runUnitErrorOf`), so `instanceof RunnerConfigError` holds for a refusal and an admission refusal. A host
- * that ends without an answer settles nothing. When a unit run may exist (a reservation was admitted and not settled,
- * `resumeUnitRunId` was given, or `onUnitRunCreated` was called) it throws ExecutionRouteError
- * `execution-route-unsettled` carrying `unsettled: { reservationId, unitRunId, code, signal, stderr }`: the unit run
- * and its reservation are left as they stand for the next caller to resume or sweep. Otherwise it throws
- * `execution-route-no-answer`.
+ * `runUnit(request)` run by the host's engine: the same options (plain data; `caseAdmissionRoot` (the project whose
+ * case port the host asks in its own process), `onUnitRunCreated` and `onCaseAdmitted` are passed beside it) and the
+ * same result. An error result is rethrown as the class its tag names (`runUnitErrorOf`), so `instanceof
+ * RunnerConfigError` holds for a refusal and an admission refusal. A host that ends without an answer settles
+ * nothing. When a unit run may exist (a reservation was admitted, `resumeUnitRunId` was given, or `onUnitRunCreated`
+ * was called) it throws ExecutionRouteError `execution-route-unsettled` carrying
+ * `unsettled: { reservationId, unitRunId, code, signal, stderr }`: the unit run and its reservation are left as they
+ * stand for the next caller to resume or sweep. Otherwise it throws `execution-route-no-answer`.
  */
-export async function runUnitInHost(request, { caseAdmission, onUnitRunCreated, onCaseAdmitted } = {}) {
-  const BESIDE = new Set(['caseAdmission', 'onUnitRunCreated', 'onCaseAdmitted']);
+export async function runUnitInHost(request, { caseAdmissionRoot, onUnitRunCreated, onCaseAdmitted } = {}) {
+  const BESIDE = new Set(['caseAdmissionRoot', 'onUnitRunCreated', 'onCaseAdmitted']);
   const options = Object.fromEntries(Object.entries(request ?? {}).filter(([key, value]) => value !== undefined && !BESIDE.has(key)));
   let admitted = null;
-  let settled = false;
   let createdUnitRunId = null;
-  const port = caseAdmission
-    ? {
-        ...Object.fromEntries(Object.keys(OPERATIONS).filter((op) => typeof caseAdmission[op] === 'function').map((op) => [op, caseAdmission[op].bind(caseAdmission)])),
-        ...(typeof caseAdmission.settle === 'function'
-          ? {
-              settle: async (reservationId, settle) => {
-                const done = await caseAdmission.settle(reservationId, settle);
-                if (reservationId === admitted) settled = true;
-                return done;
-              },
-            }
-          : {}),
-      }
-    : {};
   const events = {
     onUnitRunCreated: (unitRunId) => {
       createdUnitRunId = unitRunId;
@@ -387,14 +344,15 @@ export async function runUnitInHost(request, { caseAdmission, onUnitRunCreated, 
   };
   const payload = {
     request: { contract: { id: 'run-unit-request', version: 1 }, options },
-    admission: Boolean(caseAdmission),
+    // The host asks the Workflow's case port of the project at `caseAdmissionRoot` in its own process.
+    admission: typeof caseAdmissionRoot === 'string' && caseAdmissionRoot !== '' ? { root: caseAdmissionRoot } : false,
   };
-  const called = await callHost('run-unit', payload, { cwd: typeof options.cwd === 'string' ? options.cwd : process.cwd(), port, events });
+  const called = await callHost('run-unit', payload, { cwd: typeof options.cwd === 'string' ? options.cwd : process.cwd(), events });
   if (called.ended) {
     const { code, signal, stderr } = called.ended;
     const how = `${signal ? `signal ${signal}` : `exit ${code}`})${stderr ? `: ${stderr}` : ''}`;
     const unitRunId = createdUnitRunId ?? (typeof options.resumeUnitRunId === 'string' ? options.resumeUnitRunId : null);
-    if ((admitted !== null && !settled) || unitRunId !== null) {
+    if (admitted !== null || unitRunId !== null) {
       const thrown = new ExecutionRouteError('execution-route-unsettled', `fgos internal execution run-unit ended without an answer after its unit run began, nothing settled (${how}`);
       thrown.unsettled = { reservationId: admitted, unitRunId, code, signal, stderr };
       throw thrown;
@@ -452,32 +410,8 @@ function addon(name, request) {
   }
 }
 
-/** Whether `id` is a case id. */
-export const isCaseId = (id) => addon('isCaseId', { id });
-/** The directory that holds every case, and the bindings directory beside them. */
-export const runsRoot = (mainRoot) => addon('runsRoot', { mainRoot });
 /** The directory of one case; refuses an id that is not a case id (`invalid-case-id`). */
 export const runDirOf = (mainRoot, caseId) => addon('runDirOf', { mainRoot, caseId });
-/** Where the owner's answer to one gate of a case is kept, absolute; null when an id names no file there. */
-export const gateAnswerFile = (mainRoot, caseId, stepId) => addon('gateAnswerFile', { mainRoot, caseId, stepId });
-
-/** Whether a dispatch holds custody of `worktree` right now (a directory that is gone is held by nobody). */
-export const custodyHeld = (fgosDir, worktree) => addon('custodyHeld', { fgosDir, worktree });
-/** The identity key of a worktree, the same for every spelling of its path; null when it does not exist. */
-export const worktreeKey = (worktree) => addon('worktreeKey', { worktree });
-/** The name of the lock scope under which a worktree is added to or removed from a repository. */
-export const worktreeAdminScopeName = () => addon('worktreeAdminScopeName');
-/** What a Unit run's directory says: `{ contract, exists, settled, controllerHeld, worktree, writeScope, resumable, caseId }`. */
-export const unitRunFacts = (fgosDir, unitRunId) => addon('unitRunFacts', { fgosDir, unitRunId: typeof unitRunId === 'string' ? unitRunId : '' });
-const ownerOf = (fgosDir, unitRunId, { caseId, unless = new Set() } = {}) => ({ fgosDir, unitRunId: typeof unitRunId === 'string' ? unitRunId : '', caseId, unless: [...unless] });
-/** Where one Unit run of `caseId` stands: `{ dir }`, `{ gone: true }` or `{ keep, blocks }`. */
-export const judgeUnitRun = (fgosDir, unitRunId, owner) => addon('judgeUnitRun', ownerOf(fgosDir, unitRunId, owner));
-/** Delete a Unit run that judges removable, judged again now: `{ removed: true }`, `{ gone: true }` or `{ keep, blocks }`. */
-export const removeUnitRun = (fgosDir, unitRunId, owner) => addon('removeUnitRun', ownerOf(fgosDir, unitRunId, owner));
-/** The stored summary text of a unit run directory, or null when there is none. */
-export const readStoredUnitSummary = (unitDir) => addon('readStoredUnitSummary', { unitDir });
-/** The settle of a reservation whose Unit run can no longer run and never reported: no seat was given a brief. */
-export const releasedUnitRunSettle = (caseId) => addon('releasedUnitRunSettle', { caseId });
 
 const RUNNER_CONFIG_ORIGINS = Symbol.for('fgos.runner.origins');
 /**
@@ -491,41 +425,15 @@ export function loadRunnerConfigForDir(dir) {
   Object.defineProperty(config, RUNNER_CONFIG_ORIGINS, { value: Object.freeze([...(origins ?? [])]), writable: false, enumerable: false, configurable: true });
   return config;
 }
-/** The runner config a unit run records, and the hash of what seat choice and the run read from it. */
-export const snapshotRunnerConfig = (mainRoot, runnerConfig) => addon('snapshotRunnerConfig', { runnerConfig: runnerConfig ?? loadRunnerConfigForDir(mainRoot) });
 
 /** The loop a pattern name runs under `options` (`{ effective }`, a runner config or a pattern map), or null. */
 export const loopOf = (name, options = {}) => addon('loopOf', { name: name ?? null, options: options ?? null });
-/** The collaboration of a unit: its parameters, seats, launch bounds and pin, over the catalog and the runner config. */
-export const resolveCollaboration = (options = {}) => addon('resolveCollaboration', options);
-/** The pattern catalog checked and merged: `{ entries, merged, problems }`. */
-export const checkCatalog = (options = {}) => addon('checkCatalog', options);
-/** Structural equality as the catalog compares entries. */
-export const deepEqual = (a, b) => addon('deepEqual', { a: a ?? null, b: b ?? null });
 /** The normalized unit, or the refusal that names what is wrong with it. */
 export const validateUnit = (raw) => addon('validateUnit', { unit: raw ?? null });
-/** The stance options of a unit, checked. */
-export const normalizeStanceOptions = (value = []) => addon('normalizeStanceOptions', { value });
-/** `overrides` with one run-wide setting folded in. */
-export const foldRunSetting = (overrides, key, value) => addon('foldRunSetting', { overrides: overrides ?? [], key, value: value ?? null });
-/** The plan a unit file names, checked as `--plan` is; null for none. */
-export const existingPlanRef = (value, mainRoot) => addon('existingPlanRef', { value: value ?? null, mainRoot });
-/** The plan `--plan`/`--phase` name, checked; null for none. */
-export const planFromFlags = (flags, mainRoot) => addon('planFromFlags', { flags: flags ?? {}, mainRoot });
 /** `pool/account` split at the first `/`: `{ pool, id }`, or `{ refused: { reason, detail } }`. */
 export const parseAccountPin = (value) => addon('parseAccountPin', { value: value ?? null });
 
-/** Whether this process runs inside a live herdr session. */
-export const detectHerdrPresent = () => addon('detectHerdrPresent');
-
-/** `$XDG_RUNTIME_DIR` when it is an absolute path, else null (`env` defaults to this process's environment). */
-export const userRuntimeDir = ({ env } = {}) => addon('userRuntimeDir', env ? { env } : {});
-/** The run supervisor's socket directory: `$XDG_RUNTIME_DIR/fgos`, else `/tmp/fgos-<uid>`; pure path resolution. */
-export const resolveRuntimeSocketDir = ({ env } = {}) => addon('resolveRuntimeSocketDir', env ? { env } : {});
-/** Publish `cancel-requested.json` for the attempt in `runDir` (once); true when a request is on disk afterwards. */
-export const requestCancel = (runDir, signal) => addon('requestCancel', { runDir, signal });
-
-// ---- outcomes, seats, the loop checks and the runner config rules ------------------------------------------
+// ---- outcomes and the runner config rules -------------------------------------------------------------------
 
 let vocabularyOnce = null;
 /**
@@ -541,65 +449,11 @@ export function executionVocabulary() {
   return vocabularyOnce;
 }
 
-const orUndefined = (value) => (value === null ? undefined : value);
-/** How deep in a chain of dispatches this process runs (`FGOS_DISPATCH_DEPTH`, else 0). */
-export const currentDispatchDepth = () => addon('currentDispatchDepth');
-/** Whether an outcome is a completed judgment of the work: `pass` or `findings`. */
-export const isVerdict = (outcome) => addon('isVerdict', { outcome: outcome ?? null });
 /** The process exit code of an execution outcome: 0 for `pass`, the table's code, else 1. */
 export const exitCodeForOutcome = (outcome) => addon('exitCodeForOutcome', { outcome: outcome ?? null });
-/** Whether a unit ended on infrastructure, so a rerun can still produce the verdict. */
-export const infrastructure = (unitResult) => addon('infrastructure', { unitResult: unitResult ?? null });
-/** One `{ kind, seat, round, passed }` per evaluator result that reached a verdict. */
-export const evaluationsOf = (results = []) => addon('evaluationsOf', { results });
-/** The seat a recorded result belongs to (`seat`, or the legacy `role`); only those two fields cross to the addon. */
-export const seatKeyOf = (result) => orUndefined(addon('seatKeyOf', { result: { seat: result?.seat, role: result?.role } }));
-/** The provider family an old result recorded, or null; only `runResult.policy.providerModel` crosses to the addon. */
-export const legacyFamilyOf = (result) => addon('legacyFamilyOf', { result: { runResult: { policy: { providerModel: result?.runResult?.policy?.providerModel } } } });
-/** The declared seats `[{ seat, role, persona?, tier? }]` checked; `tiers` checks each seat's tier. */
-export const checkDeclaredSeats = (raw, label, { tiers } = {}) => addon('checkDeclaredSeats', { raw: raw ?? null, label, ...(tiers ? { tiers: [...tiers] } : {}) });
-/** Refuses a seat list that carries a tier. */
-export const assertNoSeatTier = (raw, source) => addon('assertNoSeatTier', { raw: raw ?? null, source });
-/** Refuses a unit that carries a tier. */
-export const assertNoUnitTier = (raw, source) => addon('assertNoUnitTier', { raw: raw ?? null, source });
-/** The verify command a unit runs (its own, else its capability's), or null. */
-export const verifyCommandOf = (unit, cfg) => addon('verifyCommandOf', { unit: unit ?? null, cfg: cfg ?? null });
-/** The verify seat's result for one answer of the verify command. */
-export const verifySeatResult = (answer, round) => addon('verifySeatResult', { answer: answer ?? null, ...(round === undefined ? {} : { round }) });
 
-/** The retired `runner.patterns` keys a dotted path or a pattern map carries: `[{ key, replacement, instruction }]`. */
-export const detectRetiredPatternKeys = (input) => addon('detectRetiredPatternKeys', { input: input ?? null });
-/** `<key> was retired; <instruction>` for a dotted path or a finding. */
-export const formatRetiredKeySentence = (item, instruction) => addon('formatRetiredKeySentence', { item: item ?? null, ...(typeof instruction === 'string' ? { instruction } : {}) });
-/** Why `value` is not a usable run timeout (whole ms inside the floor and ceiling), or null when it is. */
-export const runTimeoutProblem = (value, label = 'run timeout') => addon('runTimeoutProblem', { value: value === undefined ? null : value, label });
-/** A run timeout in milliseconds, refused (`RunnerConfigError`) when it is not usable. */
-export function assertRunTimeoutMs(value, label = 'run timeout') {
-  const problem = runTimeoutProblem(value, label);
-  if (problem) throw new RunnerConfigError(problem);
-  return value;
-}
 /** `90m`, `5400s`, `2h`, `600000ms` as milliseconds, refused (`RunnerConfigError`) otherwise. */
 export const parseRunTimeout = (text, label = '--timeout') => addon('parseRunTimeout', { ...(text === undefined ? {} : { text }), label });
-/** The requested reasoning effort, refused (`RunnerConfigError`) outside the vocabulary or the executor's own list. */
-export const assertReasoningEffort = (value, { supported, executorId } = {}) => addon('assertReasoningEffort', { value: value ?? null, ...(Array.isArray(supported) ? { supported } : {}), ...(typeof executorId === 'string' ? { executorId } : {}) });
-/** The rules of `runner.loops` that read beyond its own fields; a refusal is a `RunnerConfigError` with its paths. */
-export const validateRunnerLoopsShape = (loops, label = 'loops') => addon('validateRunnerLoopsShape', { loops: loops ?? {}, label });
-/**
- * `err` attributed to the files and lines its values came from (`origins`), as a new `RunnerConfigError`; null for
- * an error that is no runner config refusal with a path, or one no origin names.
- */
-export function attributeRunnerConfigError(err, origins, projectDir) {
-  if (!(err instanceof RunnerConfigError) || !(err.paths?.length || err.path)) return null;
-  const message = addon('attributedRefusal', { paths: err.paths ?? [err.path], detail: err.detail ?? err.message, origins: origins ?? [], projectDir });
-  if (message === null) return null;
-  return new RunnerConfigError(message, { code: err.code, phase: err.phase, path: err.path, paths: err.paths, detail: err.detail });
-}
-
-/** The accounts of `runner.llmAccounts` per state key, as the lease reads them. */
-export const providerAccountInventory = (runnerConfig) => Object.freeze(addon('providerAccountInventory', { runnerConfig: runnerConfig ?? {} }));
-/** The provider-capacity state key of an account pool. */
-export const legacyStateKey = (pool) => addon('legacyStateKey', { pool });
 
 // ---- the run result, the worker's claim and the assignment stamp -------------------------------------------
 
@@ -629,10 +483,6 @@ export const resolveWorkerArtifactPath = (runDir, roundPrefix, roundSuffix, lega
 export const assignmentDir = (fgosDir, assignmentId) => addon('assignmentDir', { fgosDir, assignmentId: typeof assignmentId === 'string' ? assignmentId : null });
 /** Every attempt directory under `assignments/`: `{ assignmentId, attempt, runDir, hasAssignmentJson }`. */
 export const listAssignmentRuns = (fgosDir) => addon('listAssignmentRuns', { fgosDir });
-/** The folder a seat's session is in while its run settles (the kept copy, else the private home's), or null. */
-export const seatSessionDir = (runDir, launchCommandId) => addon('seatSessionDir', { runDir, ...(typeof launchCommandId === 'string' ? { launchCommandId } : {}) });
-/** The head a launch environment names (`FGOS_HEAD_PERSONA`, `FGOS_HEAD_NAME`, `FGOS_HEAD_GEN`): `{ persona, name, gen }`, else `{}`. */
-export const headOf = (env) => addon('headOf', { env: env ?? {} });
 
 const deepFreeze = (value) => {
   if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return value;
@@ -649,13 +499,6 @@ export function shippedCatalog() {
 
 // ---- the hand-off -------------------------------------------------------------------------------------------
 
-/** The neutral name (without extension) of the nth anonymized input: seat-A ... seat-Z, seat-AA, ... */
-export const anonymousInputName = (index) => addon('anonymousInputName', { index });
-/**
- * `{ path, bytes, sha256 }` of the report a seat of a unit run left in its latest round, as its bytes lie now; a
- * report that cannot be resolved or read throws `RunnerConfigError` with its `reason`.
- */
-export const reportDigest = (unitRunId, seat, mainRoot) => addon('reportDigest', { unitRunId, seat, mainRoot });
 /**
  * The path one hand-off input names: a `unit-run:<id>/<seat>` input the report it hands over, only while it keeps
  * the bytes settlement recorded unless `accept` covers the revision (`'any'`, or an array of the digests a person

@@ -22,14 +22,24 @@ mod backlog_door_schema;
 mod cli_tests;
 #[path = "context_engine.rs"]
 mod context_engine;
+#[path = "decision_question_hook.rs"]
+mod decision_question_hook;
+#[path = "delete_guard_hook.rs"]
+mod delete_guard_hook;
 #[path = "doc_locate.rs"]
 mod doc_locate;
 #[path = "driving_definitions.rs"]
 mod driving_definitions;
 #[path = "git_recover_confirm_dead.rs"]
 mod git_recover_confirm_dead;
+#[path = "head_relay.rs"]
+mod head_relay;
+#[path = "head_session.rs"]
+mod head_session;
 #[path = "human_gate_verb.rs"]
 mod human_gate_verb;
+#[path = "knowledge_verbs.rs"]
+mod knowledge_verbs;
 #[path = "mailbox_routes.rs"]
 mod mailbox_routes;
 #[path = "mailbox_sync_child.rs"]
@@ -38,6 +48,8 @@ mod mailbox_sync_child;
 mod migrate_portfolio;
 #[path = "outside_text.rs"]
 mod outside_text;
+#[path = "plan_lint.rs"]
+mod plan_lint;
 #[path = "portfolio_check.rs"]
 mod portfolio_check;
 #[path = "start_context.rs"]
@@ -48,3 +60,5 @@ mod windows_doctor_lock_rows;
 mod windows_lock_hold_route;
 #[path = "windows_semantics_probe.rs"]
 mod windows_semantics_probe;
+#[path = "workflow_verbs.rs"]
+mod workflow_verbs;

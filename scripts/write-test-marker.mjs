@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isMainModule } from './lib/is-main-module.mjs';
-import { parseArgs as parseCliArgs } from '../src/cli/parse-args.mjs';
+import { parseArgs as parseNodeArgs } from 'node:util';
 
 export function countXmlCases(xmlPath) {
   if (!fs.existsSync(xmlPath)) return 0;
@@ -11,9 +11,11 @@ export function countXmlCases(xmlPath) {
   return matches ? matches.length : 0;
 }
 
-/** The marker's flags, read by the CLI's own parser (`--flag value`; a bare flag reads as `true`). */
+const MARKER_FLAGS = { type: { type: 'string' }, xml: { type: 'string' }, plan: { type: 'string' }, 'exit-code': { type: 'string' } };
+
+/** The marker's flags (`--flag value`); an unknown flag is ignored. */
 export function readMarkerArgs(argv) {
-  const { flags } = parseCliArgs(argv);
+  const { values: flags } = parseNodeArgs({ args: argv, options: MARKER_FLAGS, strict: false, allowPositionals: true });
   const text = (value, fallback) => (typeof value === 'string' ? value : fallback);
   const parsed = typeof flags['exit-code'] === 'string' ? parseInt(flags['exit-code'], 10) : NaN;
   return {

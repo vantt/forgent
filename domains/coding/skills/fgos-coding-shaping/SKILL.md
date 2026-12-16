@@ -26,25 +26,22 @@ Never a Socratic lock like `fgos-coding-exploring`/`fgos-coding-planning`. This
 skill never writes `CONTEXT.md`/`plan.md`, never designs implementation and
 never applies a stage move; its exits lead into those two skills.
 
-Two entry points share it (`fgOS:coding-shape` for live discussion,
-`fgOS:coding-shape-distill <doc-path>` for doc-ingest, which is the distill mode
-of `fgos-shaping`).
+`fgOS:coding-shape` enters it for live discussion; doc-ingest is the distill mode
+of `fgos-shaping`.
 
 ## Work item or not
 
-Every `fgos pick`/`submit`/`decision`/`edit --refs`/`rollup` call and the
-`fgw/<id>` branch below apply only when the conversation is about an existing
-Work item (an id was passed, or the person asks to file one). With no item (the
-default for the portfolio flow) write only the discussion files in a linked
-worktree on a plain branch (`fgos worktree create <path> --branch <name>`,
-never a raw Git command), record decisions inside `DISCUSSION.md` §4 and use
-the shared settled/paused exits.
+Both paths work the same way: the discussion files in the shaper's own worktree on
+`discussion/<dir>` (`fgos worktree create <path> --branch <name>` when no head start made it, never a raw Git
+command), decisions recorded inside `DISCUSSION.md` §4, and the shared settled/paused exits of `fgos-shaping`. The
+item path (an id was passed, or the person asks to file one) only adds the backlog calls below; with no item (the
+default for the portfolio flow) there are none.
 
 ## Coding-specific hard rules
 
 - Item path only: never invent an index file across a parent's future child
-  tasks. Reuse the `parent` field, `fgos rollup <id>` and `fgos-coding-planning`
-  step 4's split-list section.
+  tasks. Reuse the `parent` relation (`fgos backlog link <child> --parent <id>`),
+  `fgos backlog query goal <id>` and `fgos-coding-planning` step 4's split-list section.
 - Any item `title`/`description`: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
 - A real problem the discussion exposes and does not own is a backlog row you open yourself with
   `fgos backlog add --input -` (one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`, `priority`; the
@@ -52,7 +49,6 @@ the shared settled/paused exits.
   land, which also renders the index). Never open
   a row with `fgos session write`, which edits a row's prose only; mail the secretary only for a row that needs the
   owner's own wording.
-- Call `fgos` subcommands directly: `fgos <verb> ...`.
 - Before the discussion or a spec names a component or contract, run
   `fgos authority locate "<one sentence>"` and use the owning row's name; when a
   spec creates one, run `fgos authority declare` (a new component or decision
@@ -63,49 +59,41 @@ the shared settled/paused exits.
   round-save rule of `fgos-shaping` (`fgos session save`, then
   `fgos land --branch discussion/<dir>` once when settled or paused); never
   commit by hand: the shaper's git dir is read-only.
-- Each §4 entry on the item path is also recorded via a real
-  `fgos decision --text "<D-ID>: <summary>" --rationale "..." --id <item-id>
-  --relation none` (or `--relation supersedes:<old-D-ID>`; every write declares
-  its relation, no default) the moment it stabilizes, never deferred to the
-  terminal handoff.
+- Each §4 entry is written the moment it stabilizes (a superseding entry names the
+  D-ID it supersedes), never deferred to the terminal handoff; `DISCUSSION.md` §4 is
+  the decision record, there is no separate decision verb.
 
-## Item path: claim first
+## Item path: name the item
 
-Resolve which item is in play, then claim before writing anything, so every
-write lands on the item's own `fgw/<id>` branch, never the main checkout:
+Resolve which item is in play before writing anything:
 
-- An existing item id was passed: no `fgos submit`.
-- Free text with no item: `fgos submit` (the protocol in
-  `plugins/fgOS/skills/submit/SKILL.md`: scan for a grounded dependency
-  candidate, confirm before attaching) and use the returned id.
-- A `<doc-path>` with no id: `fgos submit` using the doc's title or first line.
-- Empty argument resuming a prior round, already inside that item's worktree:
-  nothing to claim, go to locating `DISCUSSION.md`.
+- An existing item id was passed: use it.
+- Free text, or a `<doc-path>`, with no item: open one with `fgos backlog add --input -`
+  (the title from the text, or from the doc's title or first line) and use the returned id. Scan the
+  backlog for a grounded dependency candidate (`fgos backlog query order`); attach it only after the person
+  confirms, with `fgos backlog link <id> --depends-on <dep>`.
+- Empty argument resuming a prior round, already inside the discussion worktree: go to locating `DISCUSSION.md`.
 
-```bash
-fgos pick "<id>"
-```
-
-then `EnterWorktree` into the returned `data.worktree.path` (if unavailable,
-print the path and stop, as `/fgOS:pick` does). Only then proceed: if the item's
-`docsRef`/`refs` points at an existing `DISCUSSION.md`, read §1 first; otherwise
-create the files per `fgos-shaping`.
+The claim is the discussion's, not the item's (`fgos backlog claim discussion:<ds-id> --holder shaper`, taken by
+the head start). If an item already names a discussion as its source (`fgos backlog show <id>`), read that
+`DISCUSSION.md` §1 first; otherwise create the files per `fgos-shaping`.
 
 ## Terminal handoff (item path, native-first)
 
 Once the person confirms the discussion converged (§6 stable, §7 real), for
 each relevant item:
 
-1. Set `refs` to the item's own anchor, never the whole file:
+1. Name this discussion as the item's source, and give the item its own
+   `#task-<slug>` anchor in `DISCUSSION.md`:
 
    ```bash
-   fgos edit "<item-id>" --refs "plans/discussions/<feature>/DISCUSSION.md#task-<slug>"
+   fgos backlog link "<item-id>" --source "discussion:<ds-id>"
    ```
 
 2. In this same session invoke `fgos-coding-exploring` for that item, then
    `fgos-coding-planning`. The live session with full context runs the next
-   skill directly instead of leaving a cold session to re-derive it from `refs`.
-   Because `refs` already resolves most of exploring's gray-area check, expect
+   skill directly instead of leaving a cold session to re-derive it from the source.
+   Because the task anchor already resolves most of exploring's gray-area check, expect
    few or no new questions.
 
 Never invoke an implementation skill or write code from here; the only door out
@@ -114,7 +102,7 @@ is `fgos-coding-exploring`/`fgos-coding-planning`.
 ## Red flags
 
 - writing `CONTEXT.md`/`plan.md` directly
-- setting `refs` to the whole `DISCUSSION.md` instead of a task's anchor
+- an item whose task has no `#task-<slug>` anchor of its own in `DISCUSSION.md`
 - inventing an index file for a parent's future children
 - jumping to `fgos-coding-implement` instead of the native-first handoff
 - re-copying shared shaping rules here instead of pointing to `fgos-shaping`
@@ -125,4 +113,4 @@ No item: discussion files saved and landed per `fgos-shaping` with `discussion: 
 (that status is the artifact's fact: `fgos backlog set discussion:<ds-id> --status settled|paused`, and the
 `DISCUSSION.md` header is its render);
 stop. Item path: discussion converged and saved; invoke
-`fgos-coding-exploring` for each item whose `refs` points at this file.
+`fgos-coding-exploring` for each item whose source is this discussion.

@@ -48,7 +48,6 @@ function setupRepo() {
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoRoot });
   execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repoRoot });
   writeBinStub(repoRoot, 'fgos', 'FGOS_MARKER');
-  writeBinStub(repoRoot, 'fgos-runner', 'FGOS_RUNNER_MARKER');
   execFileSync('git', ['add', '-A'], { cwd: repoRoot });
   execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: repoRoot });
   return repoRoot;
@@ -120,29 +119,17 @@ test('inside a confined head the fgos function passes the call through without a
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
-test('fgos-runner resolves and invokes bin/fgos-runner.mjs from the repo root', () => {
-  const repoRoot = setupRepo();
-
-  const out = runBash(repoRoot, `source "${scriptPath}"; fgos-runner --y`);
-
-  assert.match(out, /FGOS_RUNNER_MARKER/);
-  assert.match(out, /"--y"/);
-  fs.rmSync(repoRoot, { recursive: true, force: true });
-});
-
-test('fgos and fgos-runner still resolve and invoke correctly even when a leading-underscore helper function gets stripped from the shell (tsk-3k2: this is what a harness shell-function snapshot did in practice, reproduced live as "fgos:2: command not found: _fgos_repo_root")', () => {
+test('fgos still resolves and invokes correctly even when a leading-underscore helper function gets stripped from the shell (tsk-3k2: this is what a harness shell-function snapshot did in practice, reproduced live as "fgos:2: command not found: _fgos_repo_root")', () => {
   const repoRoot = setupRepo();
 
   // Simulates the harness filtering out any `_`-prefixed function from a
-  // sourced shell's surviving functions -- `fgos`/`fgos-runner` no longer
-  // depend on any such helper, so unsetting one (real or not) must have
+  // sourced shell's surviving functions -- `fgos` no longer
+  // depends on any such helper, so unsetting one (real or not) must have
   // no effect on them.
-  const out = runBash(repoRoot, `source "${scriptPath}"; unset -f _fgos_repo_root 2>/dev/null; fgos --x; fgos-runner --y`);
+  const out = runBash(repoRoot, `source "${scriptPath}"; unset -f _fgos_repo_root 2>/dev/null; fgos --x`);
 
   assert.match(out, /FGOS_MARKER/);
   assert.match(out, /"--x"/);
-  assert.match(out, /FGOS_RUNNER_MARKER/);
-  assert.match(out, /"--y"/);
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
@@ -180,25 +167,22 @@ test('the root is read from the .git layout on disk: from a nested directory of 
   assert.equal(expectedRoot, fs.realpathSync(repoRoot));
 
   for (const run of [runBash, runZsh]) {
-    const out = run(nested, `source "${scriptPath}"; fgos --z; fgos-runner --y`);
+    const out = run(nested, `source "${scriptPath}"; fgos --z`);
     assert.match(out, new RegExp(`FGOS_MARKER \\["--z","--dir",${JSON.stringify(JSON.stringify(expectedRoot)).slice(1, -1)}\\]`));
-    assert.match(out, /FGOS_RUNNER_MARKER \["--y"\]/);
   }
 
   execFileSync('git', ['worktree', 'remove', '--force', worktreeRoot], { cwd: repoRoot });
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
-test('a .git file that names no gitdir is not a repository: fgos and fgos-runner fail quietly with the not-a-git-repository error', () => {
+test('a .git file that names no gitdir is not a repository: fgos fails quietly with the not-a-git-repository error', () => {
   const dir = mkTempDir('fgos-shell-integration-bad-gitfile-');
   fs.writeFileSync(path.join(dir, '.git'), 'not a gitfile\n');
 
-  for (const fn of ['fgos', 'fgos-runner']) {
-    const result = spawnSync('bash', ['-c', `source "${scriptPath}"; ${fn} --x`], { cwd: dir, encoding: 'utf8', env: SHELL_ENV });
-    assert.notEqual(result.status, 0);
-    assert.equal(result.stdout, '');
-    assert.equal(result.stderr, `${fn}: not a git repository\n`);
-  }
+  const result = spawnSync('bash', ['-c', `source "${scriptPath}"; fgos --x`], { cwd: dir, encoding: 'utf8', env: SHELL_ENV });
+  assert.notEqual(result.status, 0);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'fgos: not a git repository\n');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -206,16 +190,6 @@ test('fgos returns non-zero and prints an error to stderr outside any git repo',
   const noGitDir = mkTempDir('fgos-shell-integration-no-git-');
 
   const result = spawnSync('bash', ['-c', `source "${scriptPath}"; fgos --x`], { cwd: noGitDir, encoding: 'utf8', env: SHELL_ENV });
-
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /not a git repository/);
-  fs.rmSync(noGitDir, { recursive: true, force: true });
-});
-
-test('fgos-runner returns non-zero and prints an error to stderr outside any git repo', () => {
-  const noGitDir = mkTempDir('fgos-shell-integration-no-git-');
-
-  const result = spawnSync('bash', ['-c', `source "${scriptPath}"; fgos-runner --x`], { cwd: noGitDir, encoding: 'utf8', env: SHELL_ENV });
 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /not a git repository/);
@@ -237,21 +211,6 @@ test('fgos resolves tier 2 (project-local node_modules/.bin/fgos) when the resol
   });
 
   assert.match(out, /PROJECT_LOCAL_FGOS_MARKER/);
-  assert.match(out, /--w/);
-  fs.rmSync(repoRoot, { recursive: true, force: true });
-});
-
-test('fgos-runner resolves tier 2 (project-local node_modules/.bin/fgos-runner) the same way', () => {
-  const repoRoot = setupRepoWithoutBin('fgos-shell-integration-tier2-');
-  writePathStub(path.join(repoRoot, 'node_modules', '.bin'), 'fgos-runner', 'PROJECT_LOCAL_FGOS_RUNNER_MARKER');
-
-  const out = execFileSync('bash', ['-c', `source "${scriptPath}"; fgos-runner --w`], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    env: { ...SHELL_ENV, PATH: minimalSystemPath() },
-  });
-
-  assert.match(out, /PROJECT_LOCAL_FGOS_RUNNER_MARKER/);
   assert.match(out, /--w/);
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
@@ -327,20 +286,6 @@ test('fgos falls back to a real PATH install when the resolved root has no bin/f
   fs.rmSync(pathStubDir, { recursive: true, force: true });
 });
 
-test('fgos-runner falls back to a real PATH install when the resolved root has no bin/fgos-runner.mjs', () => {
-  const repoRoot = setupRepoWithoutBin('fgos-shell-integration-no-bin-');
-  const pathStubDir = mkTempDir('fgos-shell-integration-pathstub-');
-  writePathStub(pathStubDir, 'fgos-runner', 'PATH_FGOS_RUNNER_MARKER');
-
-  const out = runBash(repoRoot, `export PATH="${pathStubDir}:$PATH"; source "${scriptPath}"; fgos-runner --w`);
-
-  assert.match(out, /PATH_FGOS_RUNNER_MARKER/);
-  assert.match(out, /--w/);
-
-  fs.rmSync(repoRoot, { recursive: true, force: true });
-  fs.rmSync(pathStubDir, { recursive: true, force: true });
-});
-
 test('fgos falls back to a real PATH install under zsh, not just bash (regression: `type -P` is bash-only and silently breaks this branch under zsh)', () => {
   const repoRoot = setupRepoWithoutBin('fgos-shell-integration-no-bin-');
   const pathStubDir = mkTempDir('fgos-shell-integration-pathstub-');
@@ -349,20 +294,6 @@ test('fgos falls back to a real PATH install under zsh, not just bash (regressio
   const out = runZsh(repoRoot, `export PATH="${pathStubDir}:$PATH"; source "${scriptPath}"; fgos --w`);
 
   assert.match(out, /PATH_FGOS_MARKER/);
-  assert.match(out, /--w/);
-
-  fs.rmSync(repoRoot, { recursive: true, force: true });
-  fs.rmSync(pathStubDir, { recursive: true, force: true });
-});
-
-test('fgos-runner falls back to a real PATH install under zsh, not just bash', () => {
-  const repoRoot = setupRepoWithoutBin('fgos-shell-integration-no-bin-');
-  const pathStubDir = mkTempDir('fgos-shell-integration-pathstub-');
-  writePathStub(pathStubDir, 'fgos-runner', 'PATH_FGOS_RUNNER_MARKER');
-
-  const out = runZsh(repoRoot, `export PATH="${pathStubDir}:$PATH"; source "${scriptPath}"; fgos-runner --w`);
-
-  assert.match(out, /PATH_FGOS_RUNNER_MARKER/);
   assert.match(out, /--w/);
 
   fs.rmSync(repoRoot, { recursive: true, force: true });

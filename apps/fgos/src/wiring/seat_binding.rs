@@ -158,6 +158,14 @@ pub fn run(args: &[String], stdin: &str) -> (i32, Value) {
 }
 
 fn serve(op: &str, request: &Value) -> (i32, Value) {
+    let session = session_of(request);
+    let machine = HostMachine::new(session.path_env.as_deref(), session.herdr_present);
+    serve_on(op, request, &machine)
+}
+
+/// One checked request answered on `machine`, the answer line the route prints: what an in-process caller (the
+/// doctor's Workflow rows) asks without starting the route.
+pub(crate) fn serve_on(op: &str, request: &Value, machine: &HostMachine) -> (i32, Value) {
     if op == "ladder" {
         return (0, answer(op, "ok", json!({ "ladder": ladder() })));
     }
@@ -171,7 +179,6 @@ fn serve(op: &str, request: &Value) -> (i32, Value) {
         );
     }
     let session = session_of(request);
-    let machine = HostMachine::new(session.path_env.as_deref(), session.herdr_present);
     let now = now_of(request);
     let account_state = request.get("accountState").filter(|state| !state.is_null());
     match op {
@@ -188,7 +195,7 @@ fn serve(op: &str, request: &Value) -> (i32, Value) {
                 account_state,
             };
             if op == "bind" {
-                return match bind(&bind_request, &machine, now) {
+                return match bind(&bind_request, machine, now) {
                     Ok(binding) => {
                         let result = if binding.get("refused").is_some() {
                             "refused"
@@ -200,7 +207,7 @@ fn serve(op: &str, request: &Value) -> (i32, Value) {
                     Err(failure) => failed(op, &failure),
                 };
             }
-            match explain_seat(&bind_request, &machine, now) {
+            match explain_seat(&bind_request, machine, now) {
                 Ok(explained) => (
                     0,
                     answer(
@@ -217,7 +224,7 @@ fn serve(op: &str, request: &Value) -> (i32, Value) {
                 Err(failure) => failed(op, &failure),
             }
         }
-        "dry-bind" => dry_bind(op, request, runner, &session, &machine, now),
+        "dry-bind" => dry_bind(op, request, runner, &session, machine, now),
         "plan" => {
             let text = |key: &str| {
                 request
@@ -233,9 +240,9 @@ fn serve(op: &str, request: &Value) -> (i32, Value) {
                 has_live_task_access: flag("hasLiveTaskAccess"),
                 ..DecideRequest::default()
             };
-            let probe = HostProbe::new(&machine, text("repoRoot").map(PathBuf::from));
+            let probe = HostProbe::new(machine, text("repoRoot").map(PathBuf::from));
             let binder = CrateBinder {
-                machine: &machine,
+                machine,
                 now,
                 account_state,
             };
@@ -282,7 +289,7 @@ fn serve(op: &str, request: &Value) -> (i32, Value) {
                 &session.bind,
                 pin.as_ref(),
                 account_state,
-                &machine,
+                machine,
                 now,
             );
             match serde_json::to_value(&facts) {
@@ -534,6 +541,12 @@ impl HostMachine {
             }),
             registry: OnceCell::new(),
         }
+    }
+
+    /// This machine with its confinement backend registry given instead of read (a test names its own).
+    pub(crate) fn with_registry(self, registry: Option<Value>) -> Self {
+        let _ = self.registry.set(registry);
+        self
     }
 
     /// The machine confinement backend registry: `FGOS_CONFINEMENT_BACKEND_REGISTRY_PATH`, else
@@ -882,5 +895,51 @@ mod tests {
         let (code, line) = run(&args(&["plan", "--protocol", "2"]), &plain.to_string());
         assert_eq!(code, 0, "{line}");
         assert!(line["plan"].get("binding").is_none());
+    }
+
+    #[test]
+    fn a_dry_bind_takes_a_collaboration_given_or_resolves_a_project_declared_pattern_from_the_unit()
+    {
+        let mut runner = json!({
+            "executors": { "alpha": { "agentType": "alpha", "providerModel": "claude" } },
+            "modelPolicies": { "claude": { "nano": "m", "standard": "m", "advanced": "m", "flagship": "m", "frontier": "m" } },
+            "capabilities": { "fixture:draft": { "prefer": [{ "executor": "alpha" }] } },
+        });
+        runner["runner"] = json!({ "patterns": { "custom-solo": { "promise": "single worker draft", "loop": "solo" } } });
+        let unit = json!({ "id": "u-custom", "capability": "fixture:draft", "pattern": "custom-solo", "writes": [] });
+        let shipped = fgos_config::standard::shipped_runner_catalog();
+        let selectors = json!({ "callerString": "custom-solo" });
+        let collaboration = fgos_execution::patterns::resolve_collaboration(
+            &fgos_execution::patterns::ResolveOptions {
+                unit: Some(&unit),
+                selectors: Some(&selectors),
+                request: None,
+                in_case: false,
+                reason: None,
+                runner_config: Some(&runner),
+                shipped: Some(&shipped),
+                origins: None,
+            },
+            &fgos_execution::hosts::CrateTables,
+            &fgos_execution::hosts::CrateSeating,
+        )
+        .expect("the project pattern resolves")
+        .to_json();
+        let base =
+            json!({ "v": 2, "unit": unit, "runner": runner, "session": { "headless": true } });
+        let mut given = base.clone();
+        given["collaboration"] = collaboration;
+        for request in [given, base] {
+            let (code, line) = run(
+                &args(&["dry-bind", "--protocol", "2"]),
+                &request.to_string(),
+            );
+            assert_eq!(code, 0, "{line}");
+            assert_eq!(line["dryBind"]["outcome"], "pass", "{line}");
+            let seats = line["dryBind"]["seats"].as_array().unwrap();
+            assert_eq!(seats.len(), 1, "{line}");
+            assert_eq!(seats[0]["seat"], "producer");
+            assert_eq!(seats[0]["executor"], "alpha");
+        }
     }
 }

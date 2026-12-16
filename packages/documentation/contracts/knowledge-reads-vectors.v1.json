@@ -1,0 +1,489 @@
+{
+ "contract": "knowledge-reads-vectors.v1",
+ "note": "The knowledge registry's read verbs as a process: knowledge status, docs-index and decision-index, recorded from the Node CLI (bin/fgos.mjs) before the verbs moved to the host, in a fresh git repository with an initialised store. A step appends one event to the project stream (`event`), commits a file at HEAD (`commit`) or runs a call (`run`); `expect.data` is the `--json` answer's data, and a call's `file` is the content of the file it regenerates, after the call (null when there is none). Two things are the host's own, not the Node answer: the decisions index carries the note line that says its rows come from the file itself (Node unioned them with the decision events of the work store), and the decision-index answer has no `holders` or `warnings`.",
+ "scenarios": [
+  {
+   "name": "knowledge status, docs-index and decision-index",
+   "steps": [
+    {
+     "event": {
+      "type": "topic.register",
+      "payload": {
+       "purposeSlug": "worktree-reclaim",
+       "topicId": "t1"
+      }
+     }
+    },
+    {
+     "event": {
+      "type": "doc.register",
+      "payload": {
+       "aliases": [
+        "docs/old/guide.md"
+       ],
+       "currentPath": "docs/how-to/guide.md",
+       "docLifecycle": "active",
+       "role": "guide",
+       "sourceCaptureIds": [
+        "docs/old/guide.md",
+        "docs/gone/nowhere.md"
+       ],
+       "topicId": "t1"
+      }
+     }
+    },
+    {
+     "event": {
+      "type": "doc.register",
+      "payload": {
+       "currentPath": "docs/reference/missing.md",
+       "docLifecycle": "provisional",
+       "role": "lookup",
+       "sourceCaptureIds": [],
+       "topicId": "t1"
+      }
+     }
+    },
+    {
+     "commit": [
+      "docs/how-to/guide.md",
+      "# Guide title\n\nBody\n"
+     ]
+    },
+    {
+     "commit": [
+      "docs/explanation/why.md",
+      "---\nauthoritative_for: Worktree Reclaim\n---\n#\n\n# Why it is so  \n"
+     ]
+    },
+    {
+     "commit": [
+      "docs/decisions/note.md",
+      "---\ntype: explanation\nauthoritative_for:\n  - \"worktree-reclaim!\"\n---\nno heading here\n"
+     ]
+    },
+    {
+     "commit": [
+      "docs/knowledge/t1/tut.md",
+      "---\nmode: tutorial\n---\n# Tut\n"
+     ]
+    },
+    {
+     "commit": [
+      "docs/knowledge/t1/skipped.md",
+      "---\nmode: essay\n---\n# Skipped\n"
+     ]
+    },
+    {
+     "event": {
+      "type": "work.outcome",
+      "payload": {
+       "docPath": "docs/old/guide.md",
+       "docType": "how-to",
+       "id": "cap-1",
+       "precondition": {
+        "exists": false
+       }
+      }
+     }
+    },
+    {
+     "event": {
+      "type": "work.outcome",
+      "payload": {
+       "docPath": "docs/explanation/why.md",
+       "id": "cap-2",
+       "precondition": {
+        "exists": false
+       }
+      }
+     }
+    },
+    {
+     "event": {
+      "type": "work.outcome",
+      "payload": {
+       "docPath": "docs/lost/unregistered.md",
+       "id": "cap-3",
+       "precondition": {
+        "exists": false
+       }
+      }
+     }
+    },
+    {
+     "run": [
+      "knowledge",
+      "status"
+     ],
+     "expect": {
+      "exit": 0,
+      "stderr": "",
+      "data": {
+       "topics": {
+        "active": 1,
+        "retired": 0,
+        "total": 1
+       },
+       "docs": {
+        "reserved": 0,
+        "provisional": 1,
+        "active": 1,
+        "superseded": 0,
+        "retired": 0
+       },
+       "totalDocs": 2,
+       "findings": [
+        {
+         "lint": "doc-current-path-missing",
+         "level": "fail",
+         "items": [
+          "t1:lookup (docs/reference/missing.md)"
+         ]
+        },
+        {
+         "lint": "doc-source-unreachable",
+         "level": "fail",
+         "items": [
+          "t1:guide: source 'docs/gone/nowhere.md' not reachable through its own current or alias paths"
+         ]
+        },
+        {
+         "lint": "doc-near-duplicate",
+         "level": "fail",
+         "items": [
+          "docs/decisions/note.md ~ docs/explanation/why.md"
+         ]
+        },
+        {
+         "lint": "doc-role-underused",
+         "level": "warn",
+         "items": [
+          "guide",
+          "lookup"
+         ]
+        },
+        {
+         "lint": "doc-source-conservation",
+         "level": "fail",
+         "items": [
+          "2 outcome source capture(s) unresolvable",
+          "t1:lookup: target document has no source (empty sourceCaptureIds)"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "run": [
+      "docs-index"
+     ],
+     "expect": {
+      "exit": 0,
+      "stderr": "",
+      "data": {
+       "path": "docs/enduser-docs-index.json",
+       "count": 4,
+       "entries": [
+        {
+         "quadrant": "explanation",
+         "purpose": "Clarify why the system is shaped the way it is, and the tradeoffs behind it.",
+         "audience": "A user seeking understanding of the design, not a task to complete.",
+         "docPath": "docs/decisions/note.md",
+         "title": null,
+         "sourceCaptureId": null
+        },
+        {
+         "quadrant": "explanation",
+         "purpose": "Clarify why the system is shaped the way it is, and the tradeoffs behind it.",
+         "audience": "A user seeking understanding of the design, not a task to complete.",
+         "docPath": "docs/explanation/why.md",
+         "title": "# Why it is so",
+         "sourceCaptureId": "cap-2"
+        },
+        {
+         "quadrant": "how-to",
+         "purpose": "Show the steps to accomplish one specific, already-understood goal.",
+         "audience": "A user who already knows the system and wants a concrete recipe.",
+         "docPath": "docs/how-to/guide.md",
+         "title": "Guide title",
+         "sourceCaptureId": "cap-1",
+         "aliases": [
+          "docs/old/guide.md"
+         ]
+        },
+        {
+         "quadrant": "tutorials",
+         "purpose": "Teach a newcomer to complete a first real task, learning by doing.",
+         "audience": "A first-time user with no prior context on this system.",
+         "docPath": "docs/knowledge/t1/tut.md",
+         "title": "Tut",
+         "sourceCaptureId": null
+        }
+       ]
+      }
+     },
+     "file": [
+      "docs/enduser-docs-index.json",
+      "[\n  {\n    \"quadrant\": \"explanation\",\n    \"purpose\": \"Clarify why the system is shaped the way it is, and the tradeoffs behind it.\",\n    \"audience\": \"A user seeking understanding of the design, not a task to complete.\",\n    \"docPath\": \"docs/decisions/note.md\",\n    \"title\": null,\n    \"sourceCaptureId\": null\n  },\n  {\n    \"quadrant\": \"explanation\",\n    \"purpose\": \"Clarify why the system is shaped the way it is, and the tradeoffs behind it.\",\n    \"audience\": \"A user seeking understanding of the design, not a task to complete.\",\n    \"docPath\": \"docs/explanation/why.md\",\n    \"title\": \"# Why it is so\",\n    \"sourceCaptureId\": \"cap-2\"\n  },\n  {\n    \"quadrant\": \"how-to\",\n    \"purpose\": \"Show the steps to accomplish one specific, already-understood goal.\",\n    \"audience\": \"A user who already knows the system and wants a concrete recipe.\",\n    \"docPath\": \"docs/how-to/guide.md\",\n    \"title\": \"Guide title\",\n    \"sourceCaptureId\": \"cap-1\",\n    \"aliases\": [\n      \"docs/old/guide.md\"\n    ]\n  },\n  {\n    \"quadrant\": \"tutorials\",\n    \"purpose\": \"Teach a newcomer to complete a first real task, learning by doing.\",\n    \"audience\": \"A first-time user with no prior context on this system.\",\n    \"docPath\": \"docs/knowledge/t1/tut.md\",\n    \"title\": \"Tut\",\n    \"sourceCaptureId\": null\n  }\n]\n"
+     ]
+    },
+    {
+     "run": [
+      "docs-index"
+     ],
+     "expect": {
+      "exit": 0,
+      "stderr": "",
+      "data": {
+       "path": "docs/enduser-docs-index.json",
+       "count": 4,
+       "entries": [
+        {
+         "quadrant": "explanation",
+         "purpose": "Clarify why the system is shaped the way it is, and the tradeoffs behind it.",
+         "audience": "A user seeking understanding of the design, not a task to complete.",
+         "docPath": "docs/decisions/note.md",
+         "title": null,
+         "sourceCaptureId": null
+        },
+        {
+         "quadrant": "explanation",
+         "purpose": "Clarify why the system is shaped the way it is, and the tradeoffs behind it.",
+         "audience": "A user seeking understanding of the design, not a task to complete.",
+         "docPath": "docs/explanation/why.md",
+         "title": "# Why it is so",
+         "sourceCaptureId": "cap-2"
+        },
+        {
+         "quadrant": "how-to",
+         "purpose": "Show the steps to accomplish one specific, already-understood goal.",
+         "audience": "A user who already knows the system and wants a concrete recipe.",
+         "docPath": "docs/how-to/guide.md",
+         "title": "Guide title",
+         "sourceCaptureId": "cap-1",
+         "aliases": [
+          "docs/old/guide.md"
+         ]
+        },
+        {
+         "quadrant": "tutorials",
+         "purpose": "Teach a newcomer to complete a first real task, learning by doing.",
+         "audience": "A first-time user with no prior context on this system.",
+         "docPath": "docs/knowledge/t1/tut.md",
+         "title": "Tut",
+         "sourceCaptureId": null
+        }
+       ]
+      }
+     },
+     "file": [
+      "docs/enduser-docs-index.json",
+      "[\n  {\n    \"quadrant\": \"explanation\",\n    \"purpose\": \"Clarify why the system is shaped the way it is, and the tradeoffs behind it.\",\n    \"audience\": \"A user seeking understanding of the design, not a task to complete.\",\n    \"docPath\": \"docs/decisions/note.md\",\n    \"title\": null,\n    \"sourceCaptureId\": null\n  },\n  {\n    \"quadrant\": \"explanation\",\n    \"purpose\": \"Clarify why the system is shaped the way it is, and the tradeoffs behind it.\",\n    \"audience\": \"A user seeking understanding of the design, not a task to complete.\",\n    \"docPath\": \"docs/explanation/why.md\",\n    \"title\": \"# Why it is so\",\n    \"sourceCaptureId\": \"cap-2\"\n  },\n  {\n    \"quadrant\": \"how-to\",\n    \"purpose\": \"Show the steps to accomplish one specific, already-understood goal.\",\n    \"audience\": \"A user who already knows the system and wants a concrete recipe.\",\n    \"docPath\": \"docs/how-to/guide.md\",\n    \"title\": \"Guide title\",\n    \"sourceCaptureId\": \"cap-1\",\n    \"aliases\": [\n      \"docs/old/guide.md\"\n    ]\n  },\n  {\n    \"quadrant\": \"tutorials\",\n    \"purpose\": \"Teach a newcomer to complete a first real task, learning by doing.\",\n    \"audience\": \"A first-time user with no prior context on this system.\",\n    \"docPath\": \"docs/knowledge/t1/tut.md\",\n    \"title\": \"Tut\",\n    \"sourceCaptureId\": null\n  }\n]\n"
+     ]
+    },
+    {
+     "commit": [
+      "docs/knowledge/t1/bad.md",
+      "---\nmode: [unclosed\n---\n# Bad\n"
+     ]
+    },
+    {
+     "run": [
+      "docs-index"
+     ],
+     "expect": {
+      "exit": 4,
+      "stderr": "fgos: end-user doc frontmatter refused by the YAML door:\n  docs/knowledge/t1/bad.md: syntax error (line 2, column 1)\n"
+     },
+     "file": [
+      "docs/enduser-docs-index.json",
+      "[\n  {\n    \"quadrant\": \"explanation\",\n    \"purpose\": \"Clarify why the system is shaped the way it is, and the tradeoffs behind it.\",\n    \"audience\": \"A user seeking understanding of the design, not a task to complete.\",\n    \"docPath\": \"docs/decisions/note.md\",\n    \"title\": null,\n    \"sourceCaptureId\": null\n  },\n  {\n    \"quadrant\": \"explanation\",\n    \"purpose\": \"Clarify why the system is shaped the way it is, and the tradeoffs behind it.\",\n    \"audience\": \"A user seeking understanding of the design, not a task to complete.\",\n    \"docPath\": \"docs/explanation/why.md\",\n    \"title\": \"# Why it is so\",\n    \"sourceCaptureId\": \"cap-2\"\n  },\n  {\n    \"quadrant\": \"how-to\",\n    \"purpose\": \"Show the steps to accomplish one specific, already-understood goal.\",\n    \"audience\": \"A user who already knows the system and wants a concrete recipe.\",\n    \"docPath\": \"docs/how-to/guide.md\",\n    \"title\": \"Guide title\",\n    \"sourceCaptureId\": \"cap-1\",\n    \"aliases\": [\n      \"docs/old/guide.md\"\n    ]\n  },\n  {\n    \"quadrant\": \"tutorials\",\n    \"purpose\": \"Teach a newcomer to complete a first real task, learning by doing.\",\n    \"audience\": \"A first-time user with no prior context on this system.\",\n    \"docPath\": \"docs/knowledge/t1/tut.md\",\n    \"title\": \"Tut\",\n    \"sourceCaptureId\": null\n  }\n]\n"
+     ]
+    },
+    {
+     "run": [
+      "knowledge",
+      "status"
+     ],
+     "expect": {
+      "exit": 0,
+      "stderr": "",
+      "data": {
+       "topics": {
+        "active": 1,
+        "retired": 0,
+        "total": 1
+       },
+       "docs": {
+        "reserved": 0,
+        "provisional": 1,
+        "active": 1,
+        "superseded": 0,
+        "retired": 0
+       },
+       "totalDocs": 2,
+       "findings": [
+        {
+         "lint": "doc-current-path-missing",
+         "level": "fail",
+         "items": [
+          "t1:lookup (docs/reference/missing.md)"
+         ]
+        },
+        {
+         "lint": "doc-source-unreachable",
+         "level": "fail",
+         "items": [
+          "t1:guide: source 'docs/gone/nowhere.md' not reachable through its own current or alias paths"
+         ]
+        },
+        {
+         "lint": "doc-near-duplicate",
+         "level": "fail",
+         "items": [
+          "docs/decisions/note.md ~ docs/explanation/why.md"
+         ]
+        },
+        {
+         "lint": "doc-frontmatter-refused",
+         "level": "fail",
+         "items": [
+          "docs/knowledge/t1/bad.md: syntax error (line 2, column 1)"
+         ]
+        },
+        {
+         "lint": "doc-role-underused",
+         "level": "warn",
+         "items": [
+          "guide",
+          "lookup"
+         ]
+        },
+        {
+         "lint": "doc-source-conservation",
+         "level": "fail",
+         "items": [
+          "2 outcome source capture(s) unresolvable",
+          "t1:lookup: target document has no source (empty sourceCaptureIds)"
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "run": [
+      "decision-index",
+      "--check"
+     ],
+     "expect": {
+      "exit": 4,
+      "stderr": "fgos: docs/decisions/index.md is stale (regenerating would change the content) -- run \"fgos decision-index\" (no --check) to refresh.\n"
+     },
+     "file": [
+      "docs/decisions/index.md",
+      null
+     ]
+    },
+    {
+     "run": [
+      "decision-index"
+     ],
+     "expect": {
+      "exit": 0,
+      "stderr": "",
+      "data": {
+       "path": "docs/decisions/index.md",
+       "changed": true
+      }
+     },
+     "file": [
+      "docs/decisions/index.md",
+      "---\ntype: explanation\ntitle: Decisions index\ngenerated: true\n---\n\n# Decisions index\n\n<!-- generated by `fgos decision-index` from the rows of this file: it sorts them by scope then by when each was recorded and keeps one row per scope + decision ID (otherwise scope + timestamp), the later row winning. Add or remove a row here, then regenerate. -->\n\n_No platform/repo-wide decisions recorded yet._\n"
+     ]
+    },
+    {
+     "run": [
+      "decision-index",
+      "--check"
+     ],
+     "expect": {
+      "exit": 0,
+      "stderr": "",
+      "data": {
+       "path": "docs/decisions/index.md",
+       "changed": false
+      }
+     },
+     "file": [
+      "docs/decisions/index.md",
+      "---\ntype: explanation\ntitle: Decisions index\ngenerated: true\n---\n\n# Decisions index\n\n<!-- generated by `fgos decision-index` from the rows of this file: it sorts them by scope then by when each was recorded and keeps one row per scope + decision ID (otherwise scope + timestamp), the later row winning. Add or remove a row here, then regenerate. -->\n\n_No platform/repo-wide decisions recorded yet._\n"
+     ]
+    },
+    {
+     "commit": [
+      "docs/platform/questions/spec.md",
+      "# Questions\n"
+     ]
+    },
+    {
+     "commit": [
+      "docs/decisions/index.md",
+      "# Hand-made\n\n| Scope | Decision | Rationale | Recorded |\n|---|---|---|---|\n| repo | D-ADR0002: second, with a \\| pipe | see docs/specs/questions.md and docs/specs/unknown-scope.md | 2026-02-02T00:00:00.000Z |\n| questions | plain decision | r | 2026-03-03T00:00:00.000Z |\n| repo | D-ADR0001: first | r1 | 2026-01-01T00:00:00.000Z |\n| repo | D-ADR0002: second, restated | r2 | 2026-02-05T00:00:00.000Z |\n| not | a | row |\n"
+     ]
+    },
+    {
+     "run": [
+      "decision-index",
+      "--check"
+     ],
+     "expect": {
+      "exit": 4,
+      "stderr": "fgos: docs/decisions/index.md is stale (regenerating would change the content) -- run \"fgos decision-index\" (no --check) to refresh.\n"
+     },
+     "file": [
+      "docs/decisions/index.md",
+      "# Hand-made\n\n| Scope | Decision | Rationale | Recorded |\n|---|---|---|---|\n| repo | D-ADR0002: second, with a \\| pipe | see docs/specs/questions.md and docs/specs/unknown-scope.md | 2026-02-02T00:00:00.000Z |\n| questions | plain decision | r | 2026-03-03T00:00:00.000Z |\n| repo | D-ADR0001: first | r1 | 2026-01-01T00:00:00.000Z |\n| repo | D-ADR0002: second, restated | r2 | 2026-02-05T00:00:00.000Z |\n| not | a | row |\n"
+     ]
+    },
+    {
+     "run": [
+      "decision-index"
+     ],
+     "expect": {
+      "exit": 0,
+      "stderr": "",
+      "data": {
+       "path": "docs/decisions/index.md",
+       "changed": true
+      }
+     },
+     "file": [
+      "docs/decisions/index.md",
+      "---\ntype: explanation\ntitle: Decisions index\ngenerated: true\n---\n\n# Decisions index\n\n<!-- generated by `fgos decision-index` from the rows of this file: it sorts them by scope then by when each was recorded and keeps one row per scope + decision ID (otherwise scope + timestamp), the later row winning. Add or remove a row here, then regenerate. -->\n\n| Scope | Decision | Rationale | Recorded |\n|---|---|---|---|\n| questions | plain decision | r | 2026-03-03T00:00:00.000Z |\n| repo | D-ADR0001: first | r1 | 2026-01-01T00:00:00.000Z |\n| repo | D-ADR0002: second, restated | r2 | 2026-02-05T00:00:00.000Z |\n"
+     ]
+    },
+    {
+     "run": [
+      "decision-index",
+      "--check"
+     ],
+     "expect": {
+      "exit": 0,
+      "stderr": "",
+      "data": {
+       "path": "docs/decisions/index.md",
+       "changed": false
+      }
+     },
+     "file": [
+      "docs/decisions/index.md",
+      "---\ntype: explanation\ntitle: Decisions index\ngenerated: true\n---\n\n# Decisions index\n\n<!-- generated by `fgos decision-index` from the rows of this file: it sorts them by scope then by when each was recorded and keeps one row per scope + decision ID (otherwise scope + timestamp), the later row winning. Add or remove a row here, then regenerate. -->\n\n| Scope | Decision | Rationale | Recorded |\n|---|---|---|---|\n| questions | plain decision | r | 2026-03-03T00:00:00.000Z |\n| repo | D-ADR0001: first | r1 | 2026-01-01T00:00:00.000Z |\n| repo | D-ADR0002: second, restated | r2 | 2026-02-05T00:00:00.000Z |\n"
+     ]
+    }
+   ]
+  }
+ ]
+}

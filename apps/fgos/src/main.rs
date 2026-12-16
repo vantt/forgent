@@ -179,8 +179,11 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::git_incidents::RECOVER_DESCRIPTOR,
     wiring::git_incidents::COMPACT_DESCRIPTOR,
     wiring::lock_status::DESCRIPTOR,
+    wiring::head_relay::DESCRIPTOR,
     wiring::resource_check::DESCRIPTOR,
     wiring::lock_fence::DESCRIPTOR,
+    wiring::main_checkout_reset::DESCRIPTOR,
+    wiring::plan_lint::DESCRIPTOR,
     wiring::doctor::DESCRIPTOR,
     wiring::wire_agents::DESCRIPTOR,
     wiring::uninstall::DESCRIPTOR,
@@ -205,11 +208,15 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::supervision::TICK_DESCRIPTOR,
     wiring::supervision::SUPERVISOR_READ_DESCRIPTOR,
     wiring::supervision::SUPERVISOR_WRITE_DESCRIPTOR,
-    wiring::supervision::LAND_DESCRIPTOR,
+    wiring::land::DESCRIPTOR,
     wiring::supervision::SLOTS_DESCRIPTOR,
     wiring::migrate::DESCRIPTOR,
     wiring::authority::DESCRIPTOR,
     wiring::doc_locate::LOCATE_DESCRIPTOR,
+    wiring::knowledge::DESCRIPTOR,
+    wiring::knowledge::READ_DESCRIPTOR,
+    wiring::knowledge::INDEX_DESCRIPTOR,
+    wiring::workflow::DESCRIPTOR,
     wiring::search_space::DESCRIPTOR,
     wiring::portfolio::READ_DESCRIPTOR,
     wiring::portfolio::WRITE_DESCRIPTOR,
@@ -278,6 +285,31 @@ fn main() {
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
             std::process::exit(wiring::head_questions::main(&rest));
+        }
+        // `session-rotate --request <file>`: the detached executor of one head rotation (see
+        // `wiring::head_session::rotate`).
+        if args.get(2).is_some_and(|a| a == "session-rotate") {
+            let rest: Vec<String> = args[3..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(wiring::head_session::rotate::executor_main(&rest));
+        }
+        // `head-relay --protocol 1 --run-dir <dir>`: a confined head's relay verbs (`land`, `run`, ...), and
+        // `head-ticket --ticket <file>`: the detached runner of their tickets (see `wiring::head_relay`).
+        if args
+            .get(2)
+            .is_some_and(|a| a == "head-relay" || a == "head-ticket")
+        {
+            let rest: Vec<String> = args[3..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(if args[2] == "head-relay" {
+                wiring::head_relay::main(&rest)
+            } else {
+                wiring::head_relay::ticket_main(&rest)
+            });
         }
         // `source-payload <root>`: the one source-payload rule, for the release builder (see
         // `fgos_distribution::source_payload`).
@@ -398,7 +430,7 @@ fn main() {
     // bytes, exit 0 on every path, and no snapshot or async runtime on its
     // hot path.
     // A confined caller reaches the verbs of the head request contract only through its supervisor's request
-    // socket, whatever route their selector has (PS-20). `session start|rotate|write` and `questions` keep the
+    // socket, whatever route their selector has (PS-20). `session rotate` and `questions` keep the
     // doors they have.
     #[cfg(unix)]
     if wiring::supervision::is_confined() {
@@ -417,6 +449,8 @@ fn main() {
             HookKind::SessionRotation => wiring::session_rotation_hook::main(&cli_args[2..]),
             HookKind::DispatchDecide => wiring::dispatch_decide::hook_main(&cli_args[2..]),
             HookKind::Questions => wiring::questions_hook::main(&cli_args[2..]),
+            HookKind::MainCheckoutDeleteGuard => wiring::delete_guard_hook::main(&cli_args[2..]),
+            HookKind::DecisionQuestion => wiring::decision_question_hook::main(&cli_args[2..]),
         }
     }
 
@@ -524,7 +558,6 @@ fn main() {
         wiring::supervision::TICK_DESCRIPTOR,
         wiring::supervision::SUPERVISOR_READ_DESCRIPTOR,
         wiring::supervision::SUPERVISOR_WRITE_DESCRIPTOR,
-        wiring::supervision::LAND_DESCRIPTOR,
         wiring::supervision::SLOTS_DESCRIPTOR,
     ] {
         service.register_provider(Arc::new(
@@ -534,11 +567,19 @@ fn main() {
             ),
         ));
     }
+    service.register_provider(Arc::new(wiring::land::LandProvider::new(
+        active_payload_root,
+    )));
     service.register_provider(Arc::new(wiring::lock_status::LockStatusProvider::new()));
+    service.register_provider(Arc::new(wiring::head_relay::RequestResultProvider::new()));
     service.register_provider(Arc::new(
         wiring::resource_check::ResourceCheckProvider::new(),
     ));
     service.register_provider(Arc::new(wiring::lock_fence::LockFenceProvider::new()));
+    service.register_provider(Arc::new(
+        wiring::main_checkout_reset::MainCheckoutResetProvider::new(),
+    ));
+    service.register_provider(Arc::new(wiring::plan_lint::PlanLintProvider::new()));
     service.register_provider(Arc::new(wiring::doctor::DoctorProvider::new()));
     service.register_provider(Arc::new(wiring::wire_agents::WireAgentsProvider::new()));
     service.register_provider(Arc::new(wiring::uninstall::UninstallProvider::new(
@@ -577,6 +618,16 @@ fn main() {
     )));
     service.register_provider(Arc::new(wiring::search_space::SearchSpaceProvider::new()));
     for descriptor in [
+        wiring::knowledge::DESCRIPTOR,
+        wiring::knowledge::READ_DESCRIPTOR,
+        wiring::knowledge::INDEX_DESCRIPTOR,
+    ] {
+        service.register_provider(Arc::new(
+            wiring::knowledge::KnowledgeProvider::for_descriptor(descriptor),
+        ));
+    }
+    service.register_provider(Arc::new(wiring::workflow::WorkflowProvider::new()));
+    for descriptor in [
         wiring::portfolio::READ_DESCRIPTOR,
         wiring::portfolio::WRITE_DESCRIPTOR,
     ] {
@@ -595,6 +646,10 @@ fn main() {
                 },
             )
             .with_door(Arc::new(|root, call, caller| {
+                // The checkpoint takes the merge slot before the record lock, so it is not a door call.
+                if call.sub == "checkpoint" {
+                    return wiring::backlog_checkpoint::run(root, caller);
+                }
                 wiring::backlog_host::run_call(root, active_payload_root, call, caller)
             })),
         ));

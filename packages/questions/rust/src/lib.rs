@@ -9,6 +9,7 @@
 
 pub mod caller;
 pub mod facts;
+pub mod free_text;
 pub mod notifier;
 pub mod record;
 pub mod refcheck;

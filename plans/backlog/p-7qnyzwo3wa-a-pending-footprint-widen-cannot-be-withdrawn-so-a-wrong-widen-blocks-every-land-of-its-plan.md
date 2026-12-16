@@ -19,3 +19,5 @@ A lead (for its own plan) or the supervisor can withdraw one pending widen throu
 # Notes
 
 Found at supervisor wake 2026-12-09 12:35 on fg-server2. Related: p-emk3d4batf (the regenerate overflow that led to the widens). A widen could also be refused up front when it would put one path into two phases of the same wave.
+
+2026-12-16, wider effect: a pending widen of a plan that is already `done` now refuses every `fgos backlog checkpoint`, not only the lands of its own plan. The fast plan 261215-1738-fast-p-ul4fzg7m7f queued `.fgos/config.yaml` on 2026-12-15. The path is guarded for `lane: fast`, so plan-contract-check refuses the rendered plan (reproduced in a scratch copy: `fast-lane: code path ".fgos/config.yaml" matches a guarded path`), and the checkpoint answers `commit-rejected` without that line. It names both plans with a queued widen, though only this one fails the check. Worth covering in the fix: refuse such a widen when it is asked for, drop the queued widens of a plan that closes, and show the ERROR lines in the refusal. Owner question about moving this one aside: ref plan:261215-1738-fast-p-ul4fzg7m7f.

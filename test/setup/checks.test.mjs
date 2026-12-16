@@ -24,14 +24,13 @@ import {
   fs,
   initRepo,
   initStore,
-  mainCheckoutHookWired,
   mkTemp,
   path,
   spawnSync,
   withHome,
 } from './helpers/setup-checks-harness.mjs';
 import { createGitInspect, gitPortOptions } from '../../src/git/inspect.mjs';
-import { createDoctorRun } from '../../src/setup/checks.mjs';
+import { createDoctorRun } from '../../src/setup/registrations.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 
@@ -48,24 +47,8 @@ test('DOCTOR_CHECKS has exactly the registered setup/doctor checks, with no repo
     DOCTOR_CHECKS.map((c) => c.id).sort(),
     [
       'root-drift',
-      'work-classification-vocabulary',
-      'work-step-vocabulary',
-      'work-recorded-conflicts',
       'delivered-not-on-trunk',
-      'worker-slots-ceiling-usable',
-      'workflow-capabilities-configured',
-      'workflow-case-binding-sentinel',
-      'workflow-case-bindings',
       'domain-registry-compiled',
-      // Phase 01 group D: the three preconditions for an interactive dispatch.
-      // Phase 07 (herdr-trust-supervisor R3): codex-toml/agy trust stores had
-      // no doctor coverage at all -- only claude-json's default path did.
-      'seat-binding-dry-bind',
-      'blind-steps-use-proven-pools',
-      // Phase 06 (executor-policy-dispatch-seams): legacy policy-shaped
-      // executor/capability warnings, named with their migration target.
-      // Phase 09: rust-host-r1-kernel release tree builder and doctor.
-      'runner-patterns-config',
     ].sort(),
   );
 });
@@ -193,237 +176,6 @@ test('the delivered-not-on-trunk check runs a bounded number of git commands how
     assert.equal(result.passed, false);
     assert.match(result.message, /item-0/);
   }
-});
-
-// ─── work-classification-vocabulary (tsk-6ax) ──────────────────────────────
-// Scoped to OPEN items only (matches the item's own "no open item may carry
-// risk/kind outside its domain's vocabulary" wording) — a resolved item's
-// stale classification no longer feeds decompose.mjs's heavy-risk gate or
-// priority-formula.mjs's risk discount, so flagging it would just be noise.
-//
-// `addWork` itself rejects an out-of-vocabulary risk/kind at the write door
-// (validateWorkShape, untouched-field grandfathering does not apply to a
-// brand-new item — every field is "touched"). A legacy-value fixture has to
-// be constructed the same way test/state/backward-compat.test.mjs's own
-// frozen fixtures are: a raw `work.add` event appended directly, bypassing
-// the write door entirely — the exact shape a real pre-vocabulary log
-// entry has.
-
-test('work-classification-vocabulary passes on an empty store', () => {
-  const dir = initRepo('checks-classification-empty-');
-  const fgosDir = path.join(dir, '.fgos');
-  initStore(fgosDir);
-
-  const { passed, message } = checkById('work-classification-vocabulary').check(dir);
-  assert.equal(passed, true);
-  assert.match(message, /matches its domain's classification vocabulary/);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('work-classification-vocabulary passes when every item is already in-vocabulary', () => {
-  const dir = initRepo('checks-classification-clean-');
-  const fgosDir = path.join(dir, '.fgos');
-  initStore(fgosDir);
-  addWork(fgosDir, { id: 'a', title: 'a', kind: 'feature', risk: 'light', verify: 'true', status: 'todo', deps: [], refs: [] });
-  addWork(fgosDir, { id: 'b', title: 'b', kind: 'bug', risk: 'heavy', verify: 'true', status: 'doing', deps: [], refs: [] });
-
-  const { passed } = checkById('work-classification-vocabulary').check(dir);
-  assert.equal(passed, true);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('work-classification-vocabulary fails and names an OPEN item carrying a stale risk value', () => {
-  const dir = initRepo('checks-classification-bad-risk-');
-  const fgosDir = path.join(dir, '.fgos');
-  const logPath = path.join(fgosDir, 'events.jsonl');
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'stale-risk', title: 'stale-risk', kind: 'bug', status: 'todo', deps: [], risk: 'low', refs: [], verify: 'true' },
-  });
-
-  freezeLegacyWorkFixture(dir);
-  const { passed, message } = checkById('work-classification-vocabulary').check(dir);
-  assert.equal(passed, false);
-  assert.match(message, /stale-risk/);
-  assert.match(message, /risk: "low"/);
-  assert.match(message, /fgos edit/);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('work-classification-vocabulary fails and names an OPEN item carrying an out-of-vocabulary kind', () => {
-  const dir = initRepo('checks-classification-bad-kind-');
-  const fgosDir = path.join(dir, '.fgos');
-  const logPath = path.join(fgosDir, 'events.jsonl');
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'stale-kind', title: 'stale-kind', kind: 'test', status: 'doing', deps: [], risk: 'light', refs: [], verify: 'true' },
-  });
-
-  freezeLegacyWorkFixture(dir);
-  const { passed, message } = checkById('work-classification-vocabulary').check(dir);
-  assert.equal(passed, false);
-  assert.match(message, /stale-kind/);
-  assert.match(message, /kind: "test"/);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('work-classification-vocabulary passes despite a stale risk/kind on an already-resolved (done) item', () => {
-  const dir = initRepo('checks-classification-resolved-');
-  const fgosDir = path.join(dir, '.fgos');
-  const logPath = path.join(fgosDir, 'events.jsonl');
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'old-done', title: 'old-done', kind: 'test', status: 'done', deps: [], risk: 'high', refs: [], verify: 'true' },
-  });
-
-  freezeLegacyWorkFixture(dir);
-  const { passed, message } = checkById('work-classification-vocabulary').check(dir);
-  assert.equal(passed, true, message);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('work-classification-vocabulary lists every violating id, not just the first', () => {
-  const dir = initRepo('checks-classification-multi-');
-  const fgosDir = path.join(dir, '.fgos');
-  const logPath = path.join(fgosDir, 'events.jsonl');
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'bad-one', title: 'bad-one', kind: 'bug', status: 'todo', deps: [], risk: 'medium', refs: [], verify: 'true' },
-  });
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'bad-two', title: 'bad-two', kind: 'feat', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true' },
-  });
-
-  freezeLegacyWorkFixture(dir);
-  const { passed, message } = checkById('work-classification-vocabulary').check(dir);
-  assert.equal(passed, false);
-  assert.match(message, /bad-one/);
-  assert.match(message, /bad-two/);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-// ─── work-step-vocabulary (tsk-64h) ───────────────────────────────────────
-// The stage-axis sibling of work-classification-vocabulary above: an open
-// item may sit at a stage its own domain no longer registers, and nothing
-// surfaced that until now. Same OPEN-only scoping and the same raw
-// `work.add` fixture technique, for the same reason — `validateWorkShape`
-// refuses a retired stage at the write door, so a legacy-shaped item can
-// only be constructed by appending the event directly.
-
-test('work-step-vocabulary passes on an empty store', () => {
-  const dir = initRepo('checks-stage-vocab-empty-');
-  const fgosDir = path.join(dir, '.fgos');
-  initStore(fgosDir);
-
-  const { passed, message } = checkById('work-step-vocabulary').check(dir);
-  assert.equal(passed, true);
-  assert.match(message, /registered by its domain/);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('work-step-vocabulary passes for an item whose stage was never written (lazy Execute default)', () => {
-  const dir = initRepo('checks-stage-vocab-unset-');
-  const fgosDir = path.join(dir, '.fgos');
-  initStore(fgosDir);
-  addWork(fgosDir, { id: 'a', title: 'a', kind: 'feature', risk: 'light', verify: 'true', status: 'todo', deps: [], refs: [] });
-
-  const { passed, message } = checkById('work-step-vocabulary').check(dir);
-  assert.equal(passed, true, message);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('work-step-vocabulary passes when every open item sits at a stage its domain registers', () => {
-  const dir = initRepo('checks-stage-vocab-clean-');
-  const fgosDir = path.join(dir, '.fgos');
-  const logPath = path.join(fgosDir, 'events.jsonl');
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'a', title: 'a', kind: 'feature', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true', workflowStep: 'planning' },
-  });
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'b', title: 'b', kind: 'feature', status: 'doing', deps: [], risk: 'light', refs: [], verify: 'true', workflowStep: 'executing' },
-  });
-
-  freezeLegacyWorkFixture(dir);
-  const { passed, message } = checkById('work-step-vocabulary').check(dir);
-  assert.equal(passed, true, message);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('work-step-vocabulary fails and names an OPEN item sitting at a stage its domain retired', () => {
-  const dir = initRepo('checks-stage-vocab-retired-');
-  const fgosDir = path.join(dir, '.fgos');
-  const logPath = path.join(fgosDir, 'events.jsonl');
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'stranded', title: 'stranded', kind: 'feature', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true', workflowStep: 'clarify' },
-  });
-
-  freezeLegacyWorkFixture(dir);
-  const { passed, message } = checkById('work-step-vocabulary').check(dir);
-  assert.equal(passed, false);
-  assert.match(message, /stranded/);
-  assert.match(message, /step: "clarify"/);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test("work-step-vocabulary judges each item against its OWN domain's stages, not the default domain's", () => {
-  const dir = initRepo('checks-stage-vocab-domain-');
-  const fgosDir = path.join(dir, '.fgos');
-  const logPath = path.join(fgosDir, 'events.jsonl');
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'triaged', title: 'triaged', kind: 'feature', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true', workflowStep: 'triage', domain: 'triage' },
-  });
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'miscoded', title: 'miscoded', kind: 'feature', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true', workflowStep: 'triage' },
-  });
-
-  freezeLegacyWorkFixture(dir);
-  const { passed, message } = checkById('work-step-vocabulary').check(dir);
-  assert.equal(passed, false);
-  assert.match(message, /miscoded/);
-  assert.doesNotMatch(message, /triaged/);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('work-step-vocabulary passes despite a retired stage on an already-resolved (done) item', () => {
-  const dir = initRepo('checks-stage-vocab-resolved-');
-  const fgosDir = path.join(dir, '.fgos');
-  const logPath = path.join(fgosDir, 'events.jsonl');
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'old-done', title: 'old-done', kind: 'feature', status: 'done', deps: [], risk: 'light', refs: [], verify: 'true', workflowStep: 'clarify' },
-  });
-
-  freezeLegacyWorkFixture(dir);
-  const { passed, message } = checkById('work-step-vocabulary').check(dir);
-  assert.equal(passed, true, message);
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('work-step-vocabulary lists every violating id, not just the first', () => {
-  const dir = initRepo('checks-stage-vocab-multi-');
-  const fgosDir = path.join(dir, '.fgos');
-  const logPath = path.join(fgosDir, 'events.jsonl');
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'bad-one', title: 'bad-one', kind: 'feature', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true', workflowStep: 'clarify' },
-  });
-  appendEvent(logPath, {
-    type: 'work.add',
-    payload: { id: 'bad-two', title: 'bad-two', kind: 'feature', status: 'awaiting-human', deps: [], risk: 'light', refs: [], verify: 'true', workflowStep: 'clarify' },
-  });
-
-  freezeLegacyWorkFixture(dir);
-  const { passed, message } = checkById('work-step-vocabulary').check(dir);
-  assert.equal(passed, false);
-  assert.match(message, /bad-one/);
-  assert.match(message, /bad-two/);
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // ─── main-checkout-hook-wired (tsk-3w8): str65's main-checkout lock only ───

@@ -1,8 +1,8 @@
 //! Unit run: the one door that runs a Unit end to end.
 //!
 //! What lives here is what the Node `src/runner/execution/` files `commit-unit-work`, `unit-sync`,
-//! `custody-door` and `partial-writes` decide, plus the admission peer: the one S6a adapter of the
-//! `CaseAdmission` trait of `fgos-execution`. The unit-run record reads (`unit_run_facts`, `judge_unit_run`) and
+//! `custody-door` and `partial-writes` decide, plus the channel that tells a `run-unit` process's caller the run's
+//! two events. The unit-run record reads (`unit_run_facts`, `judge_unit_run`) and
 //! the loops stay in `fgos-execution` (one owner each); this module runs their commands and carries their answers.
 //!
 //! * [`commit_subject`]: the runner's commit subject and the sync subject.
@@ -13,7 +13,7 @@
 //! * [`custody`]: a worktree's custody, over the run supervisor's lease.
 //! * [`git_port`]: the scoped commit and the sync merge, through the `fgos-git` port.
 //! * [`consent`]: the admission consent checked again just before a writing round commits.
-//! * [`peer`]: the framed admission peer channel and its `CaseAdmission` adapter.
+//! * [`peer`]: the framed caller channel that carries the two events of a `run-unit` process.
 //! * [`run_unit_contract`]: the `run-unit` request and result and the error type tags.
 //! * [`start`]: admission of a new unit run, or the resume of one, refused by name before any seat binds.
 //! * [`run`]: the run loop, `run_unit`, over the pure loops and the host's assignment runner.
@@ -22,7 +22,7 @@
 //! * [`record`]: the `unit.json` bytes, through the durable-file door.
 //! * [`host`]: what the run asks of the machine around it.
 //!
-//! Golden vectors: `packages/execution/contracts/unit-run/`; the peer's contract:
+//! Golden vectors: `packages/execution/contracts/unit-run/`; the caller channel (`peer`):
 //! `packages/execution/contracts/admission-peer/admission-peer.v1.json`.
 
 // A refusal is the `run-unit` error document a caller reads (tag, class, code, message, phase, refusal), returned

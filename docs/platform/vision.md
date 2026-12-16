@@ -160,8 +160,11 @@ Known gaps against this direction:
   hardcoded research-fan-out branch in `src/runner/execution/seat-resolver.mjs`, (retired; last at `85760c6f2`)
   the code-change and rfc recipes in the generic catalog, and council names in
   error and help text.
-- The decision-question shape checker lives in `src/state/decision-question.mjs`
-  and moves down to the Workflow layer later.
+- The decision-question shape checker lives in the questions component
+  (`packages/questions/rust/src/free_text.rs`), which the native
+  `fgos hook decision-question` guard calls; the Node copy in
+  `src/state/decision-question.mjs` serves only the Work layer's `fgos ask` (removed in `3c685f853b`)
+  validator and goes with it.
 - Question batching (point 7) has no code yet.
 - The hard-independent panel arbiter is a small parameter change from
   `preferIndependentOf` to `independentOf` in

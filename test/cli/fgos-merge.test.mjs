@@ -1,4 +1,4 @@
-// The CLI wiring of merge, review, promote-to-component and sync-root: what only bin/fgos.mjs decides (flag parsing
+// The CLI wiring of merge and sync-root: what only bin/fgos.mjs decides (flag parsing
 // and forwarding, --trust-dir, the refusal of a directory without .fgos/). Each verb's cases are owned by
 // test/direct/fgos-merge.test.mjs, which calls the use cases in process.
 // Bộ đồ nghề dùng chung nằm ở ./helpers/fgos-cli-harness.mjs.
@@ -6,77 +6,28 @@ import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import {
-  ADD_BAD_FLAG_CASES,
   FGOS,
-  REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
-  StoreError,
-  addAdHocWorktree,
-  addBareOrigin,
-  addDiscovery,
   addOk,
-  addOutcome,
-  addWork,
-  advanceThroughDiscoveryToPlanning,
+  moveOk,
   assert,
-  commitFile,
-  commitPending,
   commitPendingBeforeApprove,
-  cutMemberBranch,
-  docsIndexManifestPath,
-  editWork,
   envelopeData,
   eventLines,
-  execFileSync,
-  fileURLToPath,
   fs,
   gitAtCwd,
-  gitHead,
-  initGitCwdFast,
-  initGitCwdInSubdir,
   initGitCwdMainFast,
-  initGitCwdWithWorktree,
-  initHeadlessGitCwdFast,
-  linkFgosBinInto,
-  logPath,
-  makeAlreadyCaughtUpItem,
-  makeBlockedBranchItem,
-  makeBlockedLeafItem,
-  makeBlockedRunnerItem,
   makeDriftedRoot,
-  makeFlatMember,
-  makeLegacyProposedItem,
-  makeMilestone,
   makeRunnerProposedItem,
   makeRunnerProposedItemTouching,
-  makeRunnerProposedLeafItem,
-  mkLocalDependency,
-  moveStep,
-  moveWork,
   os,
   path,
   rawTmpCwd,
-  registerFlatMember,
-  removeAdHocWorktree,
   run,
   spawnSync,
   stateView,
   tmpCwdFast,
   tmpCwdFromTemplate,
   tmpLinkedWorktree,
-  toDoneViaChain,
-  toProposed,
-  viewPath,
-  writeAuthFailFake,
-  writeCleanupTtlConfig,
-  writeCreateFake,
-  writeFakeGh,
-  writeHangScript,
-  writeMarkerFake,
-  writeMergeSuccessFake,
-  writeRunnerConfig,
-  writeShortRunnerConfig,
-  writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
 
 
@@ -86,7 +37,7 @@ test('P06 fixture pilot: in-process initialized cwd preserves the CLI-ready stor
   assert.deepEqual(eventLines(cwd), [], 'fresh fixture event store starts empty');
   assert.deepEqual(Object.keys(stateView(cwd).work), [], 'fresh fixture view has no work');
 
-  const result = run(cwd, ['list']);
+  const result = run(cwd, ['merge', 'list']);
   assert.equal(result.status, 0, result.stderr);
 });
 
@@ -101,38 +52,10 @@ test('P06 fixture pilot: template-copy cwd is a fresh copy, not shared mutable s
 });
 
 
-test('promote-to-component requires at least 2 ids, exit 4', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeFlatMember(cwd, 'ptc-solo-a');
-
-  const result = run(cwd, ['promote-to-component', '--ids', 'ptc-solo-a', '--root-title', 'Component solo']);
-  assert.equal(result.status, 4);
-  assert.match(result.stderr, /at least 2/);
-});
-
 
 // review's one wiring proof: --github, --pr and FGOS_GH_COMMAND all reach the use case. Every gh is a
 // subprocess-injected fake; no real gh binary, no network call.
 
-
-test('review --github --pr on a still-open PR (closed:false) reports it is open and mutates neither FSM state nor friction', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeRunnerProposedItem(cwd, 'gh-status-open');
-  const ghLog = path.join(cwd, 'gh-view.log');
-  const fake = writeViewFake(cwd, 'gh-view-open.cjs', ghLog,
-    { state: 'OPEN', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', mergedAt: null, closed: false, closedAt: null });
-
-  const result = run(cwd, ['review', 'gh-status-open', '--github', '--pr', '11'], { FGOS_GH_COMMAND: fake });
-  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
-  const statusData = envelopeData(result.stdout);
-  assert.equal(statusData.prNumber, '11');
-  assert.equal(statusData.outcome, 'open');
-  // Crossed the real process boundary as a status read, never a create/push.
-  assert.match(fs.readFileSync(ghLog, 'utf8'), /pr view 11/);
-  const view = stateView(cwd);
-  assert.equal(view.work['gh-status-open'].status, 'awaiting-approval');
-  assert.equal(view.frictions?.['gh-status-open'], undefined, 'the status check never records friction');
-});
 
 
 // --- tsk-4j9-3: `fgos merge list` (merge-readiness ranking) ---------------
@@ -166,9 +89,9 @@ test('merge next on a directory with no .fgos/ at all is refused, exit 4, no mer
 
 test('merge next run from inside a linked worktree without --dir is refused, exit 4 -- never the old silent "nothing ready" false negative even though the real store has a ready item', () => {
   const { main, wt } = tmpLinkedWorktree();
-  assert.equal(run(main, ['add', 'solo', '--title', 'Solo', '--kind', 'task', '--risk', 'light', '--verify', 'true', '--description', 'tsk-535 fixture description.']).status, 0);
+  assert.equal(addOk(main, 'solo', { title: 'Solo', verify: 'true', workflowStep: 'discovery' }).status, 0);
   // tsk-40m: no real claim needed (no branch) -- straight todo -> awaiting-approval.
-  assert.equal(run(main, ['move', 'solo', '--to', 'awaiting-approval']).status, 0);
+  assert.equal(moveOk(main, 'solo', 'awaiting-approval').status, 0);
   // Confirm the real store genuinely has a ready item, so a refusal below
   // cannot be mistaken for a true "nothing ready" negative.
   assert.deepEqual(envelopeData(run(main, ['merge', 'list']).stdout).ready, ['solo']);
@@ -253,44 +176,3 @@ test('sync-root --trust-dir WITHOUT --dir is a no-op -- still refuses from insid
   gitAtCwd(cwd, ['worktree', 'remove', '--force', wt]);
 });
 
-
-test('promote-to-component --trust-dir with --dir succeeds from inside a linked worktree (tsk-2bg)', async () => {
-  const cwd = initGitCwdMainFast();
-  await registerFlatMember(cwd, 'ptc-trust-dir-a');
-  await registerFlatMember(cwd, 'ptc-trust-dir-b', { deps: ['ptc-trust-dir-a'] });
-  commitPending(cwd, 'state: setup ptc-trust-dir members');
-  cutMemberBranch(cwd, 'ptc-trust-dir-a');
-  cutMemberBranch(cwd, 'ptc-trust-dir-b');
-
-  const wtParent = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-cli-ptc-trust-wt-'));
-  const wt = path.join(wtParent, 'wt');
-  gitAtCwd(cwd, ['worktree', 'add', '-q', '-b', 'ptc-trust-dir-side-branch', wt]);
-
-  const result = spawnSync(process.execPath, [FGOS, 'promote-to-component', '--ids', 'ptc-trust-dir-a,ptc-trust-dir-b', '--root-title', 'Component trust dir', '--trust-dir', '--dir', cwd], { cwd: wt, encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr);
-  const data = JSON.parse(result.stdout).data;
-  assert.equal(data.results.find((r) => r.id === 'ptc-trust-dir-a').outcome, 'merged');
-  assert.equal(data.results.find((r) => r.id === 'ptc-trust-dir-b').outcome, 'merged');
-
-  const view = stateView(cwd);
-  assert.equal(view.work['ptc-trust-dir-a'].parent, data.rootId);
-  assert.equal(view.work['ptc-trust-dir-b'].parent, data.rootId);
-
-  gitAtCwd(cwd, ['worktree', 'remove', '--force', wt]);
-});
-
-test('promote-to-component --trust-dir WITHOUT --dir is a no-op -- still refuses from inside a linked worktree (tsk-2bg)', async () => {
-  const cwd = initGitCwdMainFast();
-  await makeFlatMember(cwd, 'ptc-trust-dir-noop-a');
-  await makeFlatMember(cwd, 'ptc-trust-dir-noop-b', { deps: ['ptc-trust-dir-noop-a'] });
-
-  const wtParent = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-cli-ptc-trust-noop-wt-'));
-  const wt = path.join(wtParent, 'wt');
-  gitAtCwd(cwd, ['worktree', 'add', '-q', '-b', 'ptc-trust-dir-noop-side-branch', wt]);
-
-  const result = spawnSync(process.execPath, [FGOS, 'promote-to-component', '--ids', 'ptc-trust-dir-noop-a,ptc-trust-dir-noop-b', '--root-title', 'Component trust dir noop', '--trust-dir'], { cwd: wt, encoding: 'utf8' });
-  assert.equal(result.status, 4, result.stderr);
-  assert.match(result.stderr, /main checkout/);
-
-  gitAtCwd(cwd, ['worktree', 'remove', '--force', wt]);
-});

@@ -20,3 +20,5 @@ A lead whose --sync run ended blocked can clear the open merge and start a new -
 # Notes
 
 Route read in the code, not tested when this row was written: git merge --abort in the worktree, then fgos run --resume of the blocked run, whose inspection records conflict-aborted, then a new run. Code: packages/git/rust/src/sync.rs continue_sync_scoped, packages/git/rust/src/incidents.rs recover_git_operations, packages/execution/engine/src/unit_run/run.rs assert_sync_resumable.
+
+2026-12-16, second case, a failed run instead of a blocked one: run c-2298-1797414255960 (unit-run-1797414258922-c3e0354f, --sync main in the p01 worktree of plan 261216-1503) failed git-wal-corrupt after the merge was applied. Sync 6cf44f3b-2a65-4877-a8bb-6ac4dafb2335 stays pending and the worktree holds an open conflict-free merge of 383f4f243a with about 1343 staged paths; its committed tip 38015cff6a is intact. The merge is very large, so the record size bound in p-jratddrj7p may be the cause; not proven. The lead went on in a second worktree; nobody cleared the first.

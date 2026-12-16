@@ -6,12 +6,15 @@ pub mod authority;
 pub mod authority_git;
 pub mod authority_model_dir;
 pub mod authority_score;
+pub mod backlog_checkpoint;
 #[allow(dead_code)]
 pub mod backlog_door;
 pub mod backlog_host;
 pub mod broad_root;
 pub mod can_i;
 pub mod context_engine;
+pub mod decision_question_hook;
+pub mod delete_guard_hook;
 pub mod dispatch_decide;
 pub mod dispatch_subs;
 pub mod doc_locate;
@@ -24,9 +27,14 @@ pub mod gateway_control;
 pub mod git_housekeeping;
 pub mod git_incidents;
 pub mod head_questions;
+pub mod head_relay;
+pub mod head_session;
 pub mod human_gate;
 pub mod identity_log;
 pub mod init;
+pub mod knowledge;
+pub mod knowledge_views;
+pub mod land;
 pub mod lock_fence;
 pub mod lock_status;
 #[cfg(unix)]
@@ -57,12 +65,14 @@ pub mod mailbox_verbs;
 #[cfg(not(unix))]
 #[path = "mailbox_verbs_unsupported.rs"]
 pub mod mailbox_verbs;
+pub mod main_checkout_reset;
 pub mod metrics_sources;
 pub mod migrate;
 pub mod observe_declarations;
 pub mod observe_query;
 pub mod observe_sources;
 pub mod outside_text;
+pub mod plan_lint;
 pub mod portfolio;
 pub mod questions;
 #[cfg(unix)]
@@ -88,6 +98,9 @@ pub mod terminal_tabs;
 pub mod uninstall;
 pub mod unit_run_host;
 pub mod wire_agents;
+pub mod workflow;
+pub mod workflow_advance;
+pub mod workflow_start;
 pub mod worktree;
 
 /// The process environment as the list the packaging readers take. A variable whose name or value is not UTF-8 is

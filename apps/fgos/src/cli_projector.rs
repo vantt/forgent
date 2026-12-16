@@ -155,6 +155,16 @@ pub fn project_cli_invocation(
             ContractRef::from_static("git.compact.request", "1.0.0"),
             Box::new(crate::wiring::git_incidents::project_git_request(args)),
         ),
+        crate::wiring::main_checkout_reset::OPERATION_ID => (
+            ContractRef::from_static("git.main-checkout-reset.request", "1.0.0"),
+            Box::new(crate::wiring::main_checkout_reset::project_reset_request(
+                args,
+            )?),
+        ),
+        crate::wiring::head_relay::OPERATION_ID => (
+            ContractRef::from_static("run-supervisor.request-result.request", "1.0.0"),
+            Box::new(crate::wiring::head_relay::project_request_result(args)?),
+        ),
         crate::wiring::lock_status::OPERATION_ID => (
             ContractRef::from_static("holder-lock.status.request", "1.0.0"),
             Box::new(crate::wiring::lock_status::project_lock_status_request(
@@ -220,6 +230,10 @@ pub fn project_cli_invocation(
                 args, root,
             )?),
         ),
+        crate::wiring::plan_lint::OPERATION_ID => (
+            ContractRef::from_static("execution.plan-lint.request", "1.0.0"),
+            Box::new(crate::wiring::plan_lint::project_request(args, root)?),
+        ),
         crate::wiring::run::OPERATION_ID => (
             ContractRef::from_static("run.unit.request", "1.0.0"),
             Box::new(crate::wiring::run::project_run_request(args)),
@@ -231,7 +245,6 @@ pub fn project_cli_invocation(
         crate::wiring::supervision::TICK_OPERATION_ID
         | crate::wiring::supervision::SUPERVISOR_READ_OPERATION_ID
         | crate::wiring::supervision::SUPERVISOR_WRITE_OPERATION_ID
-        | crate::wiring::supervision::LAND_OPERATION_ID
         | crate::wiring::supervision::SLOTS_OPERATION_ID => (
             ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
             Box::new(crate::wiring::supervision::project_request(
@@ -240,9 +253,23 @@ pub fn project_cli_invocation(
                 root?,
             )?),
         ),
+        crate::wiring::land::OPERATION_ID => (
+            ContractRef::from_static("land.run.request", "1.0.0"),
+            Box::new(crate::wiring::land::project_request(args, root?)?),
+        ),
         crate::wiring::doc_locate::LOCATE_OPERATION_ID => (
             ContractRef::from_static("doc.locate.request", "1.0.0"),
             Box::new(crate::wiring::doc_locate::project_request(args, root?)?),
+        ),
+        crate::wiring::knowledge::OPERATION_ID
+        | crate::wiring::knowledge::READ_OPERATION_ID
+        | crate::wiring::knowledge::INDEX_OPERATION_ID => (
+            ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
+            Box::new(crate::wiring::knowledge::project_request(args, root?)),
+        ),
+        crate::wiring::workflow::OPERATION_ID => (
+            ContractRef::from_static("workflow.read.request", "1.0.0"),
+            Box::new(crate::wiring::workflow::project_request(args, root)?),
         ),
         crate::wiring::search_space::OPERATION_ID => (
             crate::wiring::search_space::DESCRIPTOR
@@ -366,6 +393,19 @@ pub fn native_operation_id(
             std::path::PathBuf::new(),
         )?;
         return Ok(request.operation_id().to_string());
+    }
+    if route_operation == crate::wiring::doc_locate::LOCATE_OPERATION_ID
+        && crate::routing::Call::new(args)
+            .sub_word()
+            .is_some_and(|sub| crate::wiring::knowledge::DOC_SUBCOMMANDS.contains(&sub))
+    {
+        return Ok(crate::wiring::knowledge::OPERATION_ID.to_string());
+    }
+    if route_operation == crate::wiring::knowledge::OPERATION_ID
+        && args.first().is_some_and(|verb| verb == "knowledge")
+        && crate::routing::Call::new(args).sub_word() == Some("status")
+    {
+        return Ok(crate::wiring::knowledge::READ_OPERATION_ID.to_string());
     }
     Ok(route_operation.to_string())
 }

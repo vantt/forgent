@@ -39,7 +39,7 @@ fgOS chỉ ghi/khóa trong phạm vi:
 Ngoài ba phạm vi trên, fgOS chỉ ghi vào đúng hai cửa **có chủ** — luôn qua một
 cổng có kiểm soát, không phải một hook quơ rộng:
 
-1. **Merge-vào-trunk qua cổng duyệt người** (`fgos review`/`approve`/`reject`
+1. **Merge-vào-trunk qua cổng duyệt người** (`fgos review`/`approve`/`reject` (removed in `bc25b57334`)
    — spec: `docs/platform/runner/operations/h-51f5cd7279fd.md#cổng-duyệt-pr-nội-bộ-approval-gate-reviewapprovereject`) — ghi vào trunk repo chỉ sau khi người
    duyệt một đề xuất.
 2. **Chính source repo khi một runner worker được giao việc** — worker nhận

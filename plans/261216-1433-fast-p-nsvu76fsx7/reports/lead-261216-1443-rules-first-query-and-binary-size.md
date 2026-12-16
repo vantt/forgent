@@ -51,3 +51,11 @@ Section 8 no longer spells out `fgos search-space status` in the doctor paragrap
 door". The documentation check at commit time asks the activated release for its verb list, and that release predates
 the land that added `search-space`, so it refused the literal command. The meaning is unchanged. Recorded as friction
 `doc-health-verb-list-from-older-release`.
+
+## Closing
+
+- Criterion 1 [core]: met. The spec change is on main as `49cfbbb7b0`, section 12, with machine and commits.
+- Criterion 2 [core]: met. The land gate passed. The tests named with `--test` (`test/scripts/doc-health.test.mjs`,
+  `test/scripts/check-decision-citation-drift.test.mjs`) were not run by the land, because the gate that takes named
+  tests does not fire on a docs-only branch. They were run by hand on main after the land: 38 pass, 0 fail.
+- Debt: none. The phase worktree and branch were removed by the land.

@@ -1,4 +1,4 @@
-// fgos-post-merge.test.mjs -- phần "catchup, cleanup, retrospective, docs-index, doc-sources" của bộ test CLI, tách nguyên văn
+// fgos-post-merge.test.mjs -- phần "catchup, cleanup, retrospective, docs-index" của bộ test CLI, tách nguyên văn
 // từ test/cli/fgos.test.mjs (tsk-3um). Nội dung test không đổi, chỉ chỗ ở đổi.
 // Bộ đồ nghề dùng chung nằm ở ./helpers/fgos-cli-harness.mjs.
 import '../helpers/process-tmp-root.mjs';
@@ -7,21 +7,18 @@ import {
   ADD_BAD_FLAG_CASES,
   FGOS,
   REAL_REPO_ROOT,
-  SUBMIT_BAD_FLAG_CASES,
   StoreError,
   addAdHocWorktree,
   addBareOrigin,
   addDiscovery,
   addOk,
-  addOutcome,
+  moveOk,
   addWork,
-  advanceThroughDiscoveryToPlanning,
   assert,
   coexistPath,
   commitFile,
   commitPending,
   commitPendingBeforeApprove,
-  cutMemberBranch,
   docsIndexManifestPath,
   editWork,
   envelopeData,
@@ -39,12 +36,8 @@ import {
   linkFgosBinInto,
   logPath,
   corruptEventStore,
-  makeAlreadyCaughtUpItem,
   makeBlockedBranchItem,
-  makeBlockedLeafItem,
-  makeBlockedRunnerItem,
   makeDriftedRoot,
-  makeFlatMember,
   makeLegacyProposedItem,
   makeMilestone,
   makeRunnerProposedItem,
@@ -56,7 +49,6 @@ import {
   os,
   path,
   rawTmpCwd,
-  registerFlatMember,
   removeAdHocWorktree,
   run,
   spawnSync,
@@ -64,7 +56,6 @@ import {
   tmpCwdFromTemplate,
   tmpLinkedWorktree,
   toDoneViaChain,
-  toProposed,
   viewPath,
   writeAuthFailFake,
   writeCleanupTtlConfig,
@@ -73,51 +64,10 @@ import {
   writeHangScript,
   writeMarkerFake,
   writeMergeSuccessFake,
-  writeRunnerConfig,
   writeShortRunnerConfig,
   writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
 
-
-test('a mutation (add) attempted on an already-corrupt log is refused as corrupt-log, exit 5, no event written', () => {
-  const cwd = tmpCwdFromTemplate();
-  addOk(cwd, 'before-corruption');
-  const damaged = corruptEventStore(cwd);
-  const before = fs.readFileSync(damaged, 'utf8');
-
-  const result = run(cwd, ['add', 'after-corruption', '--title', 'X', '--kind', 'task', '--risk', 'light', '--verify', 'x', '--description', 'tsk-535 fixture description.']);
-  assert.equal(result.status, 5);
-  assert.equal(fs.readFileSync(damaged, 'utf8'), before, 'no event written');
-});
-
-
-test('a mutation (move) attempted on an already-corrupt log is refused as corrupt-log, exit 5, no event written', () => {
-  const cwd = tmpCwdFromTemplate();
-  addOk(cwd, 'move-target');
-  const damaged = corruptEventStore(cwd);
-  const before = fs.readFileSync(damaged, 'utf8');
-
-  const result = run(cwd, ['move', 'move-target', '--to', 'doing']);
-  assert.equal(result.status, 5);
-  assert.equal(fs.readFileSync(damaged, 'utf8'), before, 'no event written');
-});
-
-
-test('a dependency cycle is impossible to construct: add requires deps to already exist, so both sides of an attempted cycle are rejected as validation, exit 4', () => {
-  const cwd = tmpCwdFromTemplate();
-  // "a" depends on "b", but "b" does not exist yet — validation, exit 4.
-  const firstAttempt = run(cwd, ['add', 'a', '--title', 'A', '--kind', 'task', '--risk', 'light', '--verify', 'x', '--deps', 'b', '--description', 'tsk-535 fixture description.']);
-  assert.equal(firstAttempt.status, 4);
-  assert.equal(eventLines(cwd).length, 0);
-
-  // "b" depends on "a", but "a" was never added (the attempt above failed
-  // before writing anything) — so this is also validation, exit 4. There is
-  // no sequence of `add` calls that can ever produce a cycle, because a dep
-  // must reference an id that already exists at add-time.
-  const secondAttempt = run(cwd, ['add', 'b', '--title', 'B', '--kind', 'task', '--risk', 'light', '--verify', 'x', '--deps', 'a', '--description', 'tsk-535 fixture description.']);
-  assert.equal(secondAttempt.status, 4);
-  assert.equal(eventLines(cwd).length, 0);
-});
 
 
 test('a corrupt trailing line in the event log is reported as corrupt-log, exit 5', () => {
@@ -125,7 +75,7 @@ test('a corrupt trailing line in the event log is reported as corrupt-log, exit 
   addOk(cwd, 'before-corruption');
   corruptEventStore(cwd);
 
-  const result = run(cwd, ['list']);
+  const result = run(cwd, ['merge', 'list']);
   assert.equal(result.status, 5);
 });
 
@@ -153,119 +103,4 @@ test('the retired preflight verb is an unknown verb: exit 4 and no stdout envelo
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /unknown verb "preflight"/);
 });
-
-
-test('GOLDEN request-class: running ready twice never appends an event, and the view file is untouched too', () => {
-  const cwd = tmpCwdFromTemplate();
-  addOk(cwd, 'golden-a');
-  addOk(cwd, 'golden-b');
-  run(cwd, ['move', 'golden-b', '--to', 'doing']);
-
-  const logBefore = eventLines(cwd).join('\n');
-  const viewExistedBefore = fs.existsSync(viewPath(cwd));
-  const viewBefore = viewExistedBefore ? fs.readFileSync(viewPath(cwd), 'utf8') : null;
-
-  const first = run(cwd, ['ready']);
-  assert.equal(first.status, 0);
-  const second = run(cwd, ['ready']);
-  assert.equal(second.status, 0);
-  // generated_at legitimately differs between the two envelopes (each is
-  // stamped at call time) — the golden byte-identical claim belongs to the
-  // underlying data, not the envelope wrapper.
-  assert.deepEqual(envelopeData(first.stdout), envelopeData(second.stdout));
-
-  const logAfter = eventLines(cwd).join('\n');
-  assert.equal(logAfter, logBefore, 'the event store must be identical before/after ready x2');
-
-  const viewAfter = fs.existsSync(viewPath(cwd)) ? fs.readFileSync(viewPath(cwd), 'utf8') : null;
-  assert.equal(viewAfter, viewBefore, 'state.json must be untouched by ready (read never writes the view)');
-});
-
-
-// --- `fgos doc-sources <docPath>` (Slice ① gộp-sống, CONTEXT.md D13/D17):
-// read-only gather of EVERY compound-learn capture linked to a docPath, not
-// just the first (findSourceCaptureIds's plural gather, closing the D13
-// no-loss gap `findSourceCaptureId`'s first-match leaves).
-
-test('doc-sources returns every capture linked to a docPath (multiplicity)', () => {
-  const cwd = tmpCwdFromTemplate();
-  const dir = path.join(cwd, '.fgos');
-  toProposed(cwd, 'doc-sources-a');
-  addOutcome(dir, { id: 'doc-sources-a', docType: 'how-to', docPath: 'docs/how-to/shared.md' });
-  toProposed(cwd, 'doc-sources-b');
-  addOutcome(dir, { id: 'doc-sources-b', docType: 'how-to', docPath: 'docs/how-to/shared.md' });
-  // A third item linked to a DIFFERENT docPath must never leak into the result.
-  toProposed(cwd, 'doc-sources-other');
-  addOutcome(dir, { id: 'doc-sources-other', docType: 'how-to', docPath: 'docs/how-to/other.md' });
-
-  const result = run(cwd, ['doc-sources', 'docs/how-to/shared.md']);
-  assert.equal(result.status, 0);
-  const data = envelopeData(result.stdout);
-  assert.equal(data.docPath, 'docs/how-to/shared.md');
-  assert.equal(data.count, 2);
-  assert.deepEqual(
-    data.captures.map((c) => c.id).sort(),
-    ['doc-sources-a', 'doc-sources-b'],
-  );
-  for (const capture of data.captures) {
-    assert.equal(capture.docPath, 'docs/how-to/shared.md');
-    assert.equal(capture.docType, 'how-to');
-    assert.ok('predicted' in capture && 'actual' in capture, 'capture must carry the same check-content shape as `fgos check`');
-  }
-});
-
-
-test('doc-sources on a docPath with zero linked captures is SUCCESS (exit 0), reporting none — not an error', () => {
-  const cwd = tmpCwdFromTemplate();
-  const result = run(cwd, ['doc-sources', 'docs/how-to/never-linked.md']);
-  assert.equal(result.status, 0);
-  const data = envelopeData(result.stdout);
-  assert.equal(data.docPath, 'docs/how-to/never-linked.md');
-  assert.equal(data.count, 0);
-  assert.deepEqual(data.captures, []);
-});
-
-
-test('doc-sources never mutates state: the events and state.json are identical before/after', () => {
-  const cwd = tmpCwdFromTemplate();
-  const dir = path.join(cwd, '.fgos');
-  toProposed(cwd, 'doc-sources-readonly');
-  addOutcome(dir, { id: 'doc-sources-readonly', docType: 'how-to', docPath: 'docs/how-to/readonly.md' });
-
-  const logBefore = eventLines(cwd).join('\n');
-  const viewBefore = fs.readFileSync(viewPath(cwd), 'utf8');
-
-  const result = run(cwd, ['doc-sources', 'docs/how-to/readonly.md']);
-  assert.equal(result.status, 0);
-
-  assert.equal(eventLines(cwd).join('\n'), logBefore, 'the event store must be untouched by doc-sources');
-  assert.equal(fs.readFileSync(viewPath(cwd), 'utf8'), viewBefore, 'state.json must be untouched by doc-sources');
-});
-
-
-test('doc-sources requires a docPath argument (validation, exit 4)', () => {
-  const cwd = tmpCwdFromTemplate();
-  const result = run(cwd, ['doc-sources']);
-  assert.equal(result.status, 4);
-});
-
-
-test('two submits of the same text get different ids, both persist, no duplicate-id error (collision retry)', () => {
-  const cwd = tmpCwdFromTemplate();
-  const text = 'Fix the broken login button';
-
-  const first = run(cwd, ['submit', text]);
-  assert.equal(first.status, 0);
-  const second = run(cwd, ['submit', text]);
-  assert.equal(second.status, 0);
-
-  const idA = JSON.parse(first.stdout).data.id;
-  const idB = JSON.parse(second.stdout).data.id;
-  assert.notEqual(idA, idB, 'a second submit of the same text must not collide on id');
-
-  const view = envelopeData(run(cwd, ['list']).stdout);
-  assert.ok(view.work[idA], 'first submitted item persisted');
-  assert.ok(view.work[idB], 'second submitted item persisted');
-});
-
 

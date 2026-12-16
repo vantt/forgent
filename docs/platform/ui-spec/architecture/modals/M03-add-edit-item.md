@@ -66,7 +66,7 @@ and id from the description — asking a person to fill those in would be
 asking them to do work the engine already does, and would make capturing
 a thought from a phone slow enough that they would not bother.
 
-**Edit mode shows the real fields** `fgos edit` accepts, because editing
+**Edit mode shows the real fields** `fgos edit` accepts, because editing (removed in `0cc9002e66`)
 is a deliberate correction rather than a capture.
 
 Validation is not reimplemented here: the same rules a terminal edit gets

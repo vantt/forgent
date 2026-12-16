@@ -20,7 +20,5 @@ allowed:
 debt:
   - path: src/setup/registrations.mjs
     reason: the bodies of the rows and fixes of the layers Node still owns, keyed by id (bridge:S6b and bridge:S7 in the registry; S6a removed its own); each step removes its own
-  - path: src/setup/checks.mjs
-    reason: the re-export of the same body map, removed with it
 retiredBy: "S7: the last Node-owned row moves to Rust and the body map goes"
 reason: "one registry of every doctor row and fix, in run order, with an owner each (packages/distribution/contracts/doctor-registry.v1.json): Rust runs it, Node keeps only bodies"

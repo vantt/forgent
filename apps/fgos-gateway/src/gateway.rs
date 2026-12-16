@@ -22,8 +22,7 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::extract::{FromRequest, FromRequestParts, Path as AxPath, Query, Request, State};
-use axum::http::request::Parts;
+use axum::extract::{FromRequest, Path as AxPath, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -590,30 +589,9 @@ where
     }
 }
 
-/// Same fix as `AppJson`, for `axum::extract::Query` — a malformed query
-/// string (`axum::extract::rejection::QueryRejection`) also defaulted to a
-/// plain-text rejection body before this item.
-struct AppQuery<T>(T);
-
-impl<S, T> FromRequestParts<S> for AppQuery<T>
-where
-    T: serde::de::DeserializeOwned,
-    S: Send + Sync,
-{
-    type Rejection = GatewayError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        match Query::<T>::from_request_parts(parts, state).await {
-            Ok(Query(value)) => Ok(AppQuery(value)),
-            Err(rejection) => Err(GatewayError::validation(format!("{rejection}"))),
-        }
-    }
-}
-
 /// tsk-1ah: `bin/fgos.mjs`'s `parseArgs` reinterprets ANY argv element
 /// starting with `--` as a flag, regardless of position -- a value like
-/// `POST /v1/work {"text": "--force"}` would silently become a boolean
-/// `force` flag instead of `submit`'s own positional text. Every field
+/// `--force` would silently become a boolean `force` flag. Every field
 /// this guards (`id`, `role`, `to`, `expect`, `status`, `step`, `cursor`)
 /// is enum/id-shaped: no legitimate value in any of them ever begins with
 /// `-`, so rejecting one here has zero false positives. Free-text fields
@@ -625,377 +603,6 @@ pub(crate) fn reject_leading_dash(value: &str, field: &str) -> Result<(), Gatewa
         )));
     }
     Ok(())
-}
-
-#[derive(Debug, Deserialize, Default)]
-struct ListWorkQuery {
-    status: Option<String>,
-    step: Option<String>,
-    #[serde(default)]
-    all: bool,
-    cursor: Option<String>,
-    limit: Option<u32>,
-}
-
-async fn get_work(State(state): State<AppState>, AppQuery(q): AppQuery<ListWorkQuery>) -> Result<Json<Value>, GatewayError> {
-    let mut args = vec!["list".to_string(), "--json".to_string()];
-    if let Some(status) = q.status {
-        reject_leading_dash(&status, "status")?;
-        args.push("--status".to_string());
-        args.push(status);
-    }
-    if let Some(step) = q.step {
-        reject_leading_dash(&step, "step")?;
-        args.push("--step".to_string());
-        args.push(step);
-    }
-    if q.all {
-        args.push("--all".to_string());
-    }
-    if let Some(cursor) = q.cursor {
-        reject_leading_dash(&cursor, "cursor")?;
-        args.push("--cursor".to_string());
-        args.push(cursor);
-    }
-    if let Some(limit) = q.limit {
-        args.push("--limit".to_string());
-        args.push(limit.to_string());
-    }
-    let mut data = run_verb_blocking(state.gateway, args).await?;
-    if let Some(work_map) = data.get_mut("data").and_then(|d| d.get_mut("work")).and_then(|w| w.as_object_mut()) {
-        for (_id, item) in work_map.iter_mut() {
-            if let Some(item_obj) = item.as_object_mut() {
-                // The wire contract names the step `workflowStep`; an item with none
-                // reads null rather than a missing key.
-                item_obj.entry("workflowStep").or_insert(Value::Null);
-            }
-        }
-    }
-    Ok(Json(data))
-
-}
-#[derive(Debug, Deserialize)]
-struct SubmitWorkBody {
-    text: String,
-}
-
-async fn post_work(State(state): State<AppState>, AppJson(body): AppJson<SubmitWorkBody>) -> Result<Json<Value>, GatewayError> {
-    if body.text.trim().is_empty() {
-        return Err(GatewayError::validation("submitWork requires a non-empty \"text\" field"));
-    }
-    let args = vec!["submit".to_string(), body.text, "--json".to_string()];
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
-
-
-async fn get_work_by_id(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let args = vec!["show".to_string(), id, "--json".to_string()];
-    let mut data = run_verb_blocking(state.gateway, args).await?;
-    if let Some(work_obj) = data.get_mut("data").and_then(|d| d.get_mut("work")).and_then(|w| w.as_object_mut()) {
-        work_obj.entry("workflowStep").or_insert(Value::Null);
-    }
-    Ok(Json(data))
-}
-
-/// tsk-41h: `PATCH /work/{id}` — partial update, matching `fgos edit`'s own
-/// partial-update semantics (only fields present in the body change,
-/// per D1 of docs/history/herdr-web-dashboard-plan-realignment/CONTEXT.md
-/// — PATCH over PUT because PUT implies a full-resource replace this
-/// endpoint never does). Accepts any subset of `src/state/store.mjs`'s
-/// `EDITABLE_FIELDS` (21 entries, read directly from that file rather than
-/// re-guessed) as a raw JSON object rather than a typed struct per field:
-/// a field this handler does not recognize is silently dropped, mirroring
-/// `bin/fgos.mjs`'s own `edit` case, which never errors on an unrecognized
-/// flag either — this handler translates, it does not validate (R2 of the
-/// area spec: validation stays at the engine, never re-implemented at a
-/// client-facing layer; `fgos edit`'s own real rejection — including "no
-/// field changed" — reaches the caller verbatim through the same
-/// `run_verb_blocking`/`GatewayError` path every other write route uses).
-async fn patch_work(
-    State(state): State<AppState>,
-    AxPath(id): AxPath<String>,
-    AppJson(body): AppJson<serde_json::Map<String, Value>>,
-) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let mut args = vec!["edit".to_string(), id];
-
-    // Plain string fields -- `bin/fgos.mjs`'s own same-name pass-through
-    // loop (title/description/kind/risk/verify/tier), plus the fields it
-    // handles in their own one-off blocks for the same reason (kebab flag
-    // name vs camelCase JSON key): docs-ref, parent, superseded-by,
-    // goal-tier. Every one is enum/id/short-text shaped, so the same
-    // leading-dash guard the rest of this file already applies to
-    // similarly-shaped fields (`to`, `expect`, `status`, `step`) applies
-    // here too -- title/description are the only borderline cases, kept
-    // guarded for consistency rather than carved out like `text`/`reason`
-    // (tsk-1ah's own exemption is for genuinely long free text, not a
-    // one-line title).
-    if body.get("tier").is_some() {
-        return Err(GatewayError::validation(
-            "\"tier\" is retired; use \"size\" (light|standard|heavy) or \"rigor\" (low|standard|high|critical) instead"
-        ));
-    }
-    for (json_key, flag) in [
-        ("title", "--title"),
-        ("description", "--description"),
-        ("kind", "--kind"),
-        ("risk", "--risk"),
-        ("verify", "--verify"),
-        ("size", "--size"),
-        ("rigor", "--rigor"),
-        // `urgent` reads as boolean-shaped from its name, but the engine
-        // treats it as a string enum (`work.mjs`'s own real vocabulary:
-        // "low"/"medium"/"high"/"critical", confirmed by a live `fgos
-        // edit --urgent` smoke test at Execute -- `true` was REJECTED by
-        // the engine: "work.urgent must be one of [...] when present, got:
-        // true"). It shares this same plain pass-through shape with
-        // title/kind/risk/tier above on the CLI's own side
-        // (`bin/fgos.mjs`'s same-name loop), so it belongs here, not in a
-        // bespoke boolean branch.
-        ("urgent", "--urgent"),
-        ("docsRef", "--docs-ref"),
-        ("parent", "--parent"),
-        ("supersededBy", "--superseded-by"),
-        ("goalTier", "--goal-tier"),
-    ] {
-        if let Some(value) = body.get(json_key) {
-            let Some(s) = value.as_str() else {
-                return Err(GatewayError::validation(format!("\"{json_key}\" must be a string")));
-            };
-            reject_leading_dash(s, json_key)?;
-            args.push(flag.to_string());
-            args.push(s.to_string());
-        }
-    }
-
-    // List fields -- comma-separated, matching `parseListFlag`'s own
-    // shape (`bin/fgos.mjs:379-385`). Each element is guarded the same
-    // way a scalar field above is; a comma embedded in one element would
-    // silently re-split it on the CLI side, so this handler refuses that
-    // up front rather than producing a patch that saves something
-    // different from what was sent.
-    for (json_key, flag) in [
-        ("refs", "--refs"),
-        ("deps", "--deps"),
-        ("footprint", "--footprint"),
-        ("mergeAfter", "--merge-after"),
-        ("duplicates", "--duplicates"),
-    ] {
-        if let Some(value) = body.get(json_key) {
-            let Some(items) = value.as_array() else {
-                return Err(GatewayError::validation(format!("\"{json_key}\" must be an array of strings")));
-            };
-            let mut parts = Vec::with_capacity(items.len());
-            for item in items {
-                let Some(s) = item.as_str() else {
-                    return Err(GatewayError::validation(format!("\"{json_key}\" must be an array of strings")));
-                };
-                reject_leading_dash(s, json_key)?;
-                if s.contains(',') {
-                    return Err(GatewayError::validation(format!(
-                        "\"{json_key}\" elements must not contain \",\" -- the underlying CLI flag is comma-separated"
-                    )));
-                }
-                parts.push(s.to_string());
-            }
-            args.push(flag.to_string());
-            args.push(parts.join(","));
-        }
-    }
-
-    // JSON-encoded fields -- `parseAcceptanceFlag`'s own shape
-    // (`bin/fgos.mjs:395-405`): the CLI flag carries the value as a
-    // JSON-encoded STRING (re-parsed on the other side), because clause
-    // text/domain field values may contain commas that would corrupt the
-    // comma-separated list shape above.
-    for (json_key, flag) in [("acceptance", "--acceptance"), ("domainFields", "--domain-fields")] {
-        if let Some(value) = body.get(json_key) {
-            args.push(flag.to_string());
-            args.push(value.to_string());
-        }
-    }
-
-    // Numeric fields -- `priority`/`intent` (integers) and
-    // `impact`/`effort` (numbers, may be fractional composite scores),
-    // `bin/fgos.mjs:1826-1861`.
-    for (json_key, flag) in [("priority", "--priority"), ("intent", "--intent"), ("impact", "--impact"), ("effort", "--effort")]
-    {
-        if let Some(value) = body.get(json_key) {
-            let Some(n) = value.as_f64() else {
-                return Err(GatewayError::validation(format!("\"{json_key}\" must be a number")));
-            };
-            args.push(flag.to_string());
-            args.push(n.to_string());
-        }
-    }
-
-    args.push("--json".to_string());
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
-
-/// tsk-4id: `GET /work/{id}/docs` -- the item's `docsRef` narrative
-/// (`CONTEXT.md`/`plan.md` content), the SOURCE the task-detail screen's
-/// own "what the agent did" block must read from (D3 of docs/history/
-/// herdr-web-dashboard/CONTEXT.md: CONTEXT.md/plan.md is the primary
-/// account, `decisions[]` is expandable detail only). This did not exist
-/// before this item: a browser client has no filesystem access, and no
-/// other route in this file ever reads an arbitrary repo file -- the
-/// gap this handler closes is real, not decorative (confirmed: `rg
-/// 'docsRef'` across every existing route returns only the field passing
-/// through `show`'s own JSON as a bare path STRING, never its content).
-///
-/// `docsRef` is untrusted input (an item's own field, editable via
-/// `tsk-41h`'s `PATCH /work/{id}` among other paths) -- canonicalized and
-/// checked to still resolve under `<root>/docs/history/` before any read,
-/// the same directory every `docsRef` in this repo's own convention
-/// already points into (confirmed: every real `docsRef` value observed
-/// this session, e.g. `docs/history/<feature>/`, shares this prefix).
-/// `..`/absolute-path/symlink escapes are all caught by canonicalizing
-/// AFTER joining, not by string-matching the raw value.
-async fn get_work_docs(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let args = vec!["show".to_string(), id, "--json".to_string()];
-    let envelope = run_verb_blocking(state.gateway, args).await?;
-    // `envelope` is the FULL `{contract, generated_at, data_hash, data}`
-    // shape `run_verb_blocking` always returns (CTR001 envelope reuse) --
-    // `docsRef` lives at `envelope.data.work.docsRef`, not `envelope.work`.
-    let docs_ref = envelope
-        .get("data")
-        .and_then(|d| d.get("work"))
-        .and_then(|w| w.get("docsRef"))
-        .and_then(Value::as_str);
-
-    // Re-stamp this route's own custom `data` shape onto the SAME
-    // contract/generated_at/data_hash the underlying `show` call already
-    // produced -- same pattern `get_state_digest` already uses for a
-    // hand-built response.
-    let stamp = |data: Value| {
-        json!({
-            "contract": envelope.get("contract").cloned().unwrap_or(json!("fgos.v1")),
-            "generated_at": envelope.get("generated_at").cloned().unwrap_or(Value::Null),
-            "data_hash": envelope.get("data_hash").cloned().unwrap_or(Value::Null),
-            "data": data,
-        })
-    };
-
-    let Some(docs_ref) = docs_ref else {
-        return Ok(Json(stamp(json!({ "docsRef": null, "contextMd": null, "planMd": null }))));
-    };
-
-    let docs_history_root = state
-        .root
-        .join("docs")
-        .join("history")
-        .canonicalize()
-        .map_err(|err| GatewayError::unexpected(format!("could not resolve docs/history/: {err}")))?;
-
-    let candidate = state.root.join(docs_ref);
-    let resolved = match candidate.canonicalize() {
-        Ok(p) => p,
-        // A docsRef naming a directory that does not exist on this
-        // machine is a real, expected case (area spec Edge Cases: "An
-        // item whose narrative source is missing... shown without its
-        // narrative rather than failing"), not a traversal attempt.
-        Err(_) => {
-            return Ok(Json(stamp(
-                json!({ "docsRef": docs_ref, "contextMd": null, "planMd": null, "narrativeMissing": true }),
-            )));
-        }
-    };
-    if !resolved.starts_with(&docs_history_root) {
-        return Err(GatewayError::validation(
-            "docsRef must resolve inside docs/history/ -- refused (tsk-4id, path-traversal guard)",
-        ));
-    }
-
-    // A file inside the directory can itself be a link: read what it resolves to only when that
-    // still lies under docs/history/.
-    let read_optional = |name: &str| -> Option<String> {
-        let file = resolved.join(name).canonicalize().ok()?;
-        file.starts_with(&docs_history_root).then(|| std::fs::read_to_string(file).ok()).flatten()
-    };
-
-    Ok(Json(stamp(json!({
-        "docsRef": docs_ref,
-        "contextMd": read_optional("CONTEXT.md"),
-        "planMd": read_optional("plan.md"),
-    }))))
-}
-
-#[derive(Debug, Deserialize)]
-struct MoveWorkBody {
-    to: String,
-    expect: Option<String>,
-}
-
-async fn post_work_move(
-    State(state): State<AppState>,
-    AxPath(id): AxPath<String>,
-    AppJson(body): AppJson<MoveWorkBody>,
-) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    reject_leading_dash(&body.to, "to")?;
-    let mut args = vec!["move".to_string(), id, "--to".to_string(), body.to, "--json".to_string()];
-    if let Some(expect) = body.expect {
-        reject_leading_dash(&expect, "expect")?;
-        args.push("--expect".to_string());
-        args.push(expect);
-    }
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
-
-#[derive(Debug, Deserialize)]
-struct TextBody {
-    text: String,
-}
-
-async fn post_work_ask(
-    State(state): State<AppState>,
-    Extension(caller): Extension<Caller>,
-    AxPath(id): AxPath<String>,
-    AppJson(body): AppJson<TextBody>,
-) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let args = vec![
-        "ask".to_string(),
-        id,
-        "--text".to_string(),
-        body.text,
-        "--source".to_string(),
-        caller.source(),
-        "--json".to_string(),
-    ];
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
-
-#[derive(Debug, Deserialize)]
-struct AnswerWorkBody {
-    text: String,
-    #[serde(default)]
-    approve: Option<bool>,
-}
-
-async fn post_work_answer(
-    State(state): State<AppState>,
-    Extension(caller): Extension<Caller>,
-    AxPath(id): AxPath<String>,
-    AppJson(body): AppJson<AnswerWorkBody>,
-) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let mut args = vec!["answer".to_string(), id, "--text".to_string(), body.text];
-    if body.approve == Some(true) {
-        args.push("--approve".to_string());
-    }
-    args.push("--source".to_string());
-    args.push(caller.source());
-    args.push("--json".to_string());
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
 }
 
 /// `GET /questions`: the owner-question store's open questions plus the Work layer's `fgos ask` items
@@ -1056,31 +663,6 @@ async fn post_question_answer(
     Ok(Json(data))
 }
 
-#[derive(Debug, Deserialize, Default)]
-struct TakeWorkBody {
-    role: Option<String>,
-}
-
-async fn post_work_take(
-    State(state): State<AppState>,
-    AxPath(id): AxPath<String>,
-    body: Option<Json<TakeWorkBody>>,
-) -> Result<Json<Value>, GatewayError> {
-    let role = body.and_then(|Json(b)| b.role).unwrap_or_else(|| "session".to_string());
-    reject_leading_dash(&id, "id")?;
-    reject_leading_dash(&role, "role")?;
-    let args = vec!["take".to_string(), id, "--role".to_string(), role, "--json".to_string()];
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
-
-async fn post_work_return(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let args = vec!["return".to_string(), id, "--json".to_string()];
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
-
 async fn post_work_approve(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
     reject_leading_dash(&id, "id")?;
     let args = vec!["approve".to_string(), id, "--json".to_string()];
@@ -1088,69 +670,27 @@ async fn post_work_approve(State(state): State<AppState>, AxPath(id): AxPath<Str
     Ok(Json(data))
 }
 
-#[derive(Debug, Deserialize)]
-struct ReasonBody {
-    reason: String,
-}
-
-async fn post_work_reject(
-    State(state): State<AppState>,
-    AxPath(id): AxPath<String>,
-    AppJson(body): AppJson<ReasonBody>,
-) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let args = vec!["reject".to_string(), id, "--reason".to_string(), body.reason, "--json".to_string()];
+/// `GET /v1/ready`: the backlog rows ready to start, from the item record's own view
+/// (`fgos backlog query ready`).
+async fn get_ready(State(state): State<AppState>) -> Result<Json<Value>, GatewayError> {
+    let args = vec!["backlog".to_string(), "query".to_string(), "ready".to_string(), "--json".to_string()];
     let data = run_verb_blocking(state.gateway, args).await?;
     Ok(Json(data))
 }
 
-#[derive(Debug, Deserialize, Default)]
-struct PageQuery {
-    cursor: Option<String>,
-    limit: Option<u32>,
-}
-
-async fn get_ready(State(state): State<AppState>, AppQuery(q): AppQuery<PageQuery>) -> Result<Json<Value>, GatewayError> {
-    let mut args = vec!["ready".to_string(), "--json".to_string()];
-    if let Some(cursor) = q.cursor {
-        reject_leading_dash(&cursor, "cursor")?;
-        args.push("--cursor".to_string());
-        args.push(cursor);
-    }
-    if let Some(limit) = q.limit {
-        args.push("--limit".to_string());
-        args.push(limit.to_string());
-    }
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
-
+/// `GET /v1/rollup/{id}`: the rows in a goal's scope (`fgos backlog query goal <id>`).
 async fn get_rollup(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
     reject_leading_dash(&id, "id")?;
-    let args = vec!["rollup".to_string(), id, "--json".to_string()];
+    let args = vec!["backlog".to_string(), "query".to_string(), "goal".to_string(), id, "--json".to_string()];
     let data = run_verb_blocking(state.gateway, args).await?;
     Ok(Json(data))
 }
 
+/// `GET /v1/graph`: the dependency layers of the open rows (`fgos backlog query order`).
 async fn get_graph(State(state): State<AppState>) -> Result<Json<Value>, GatewayError> {
-    let args = vec!["graph".to_string(), "--json".to_string()];
+    let args = vec!["backlog".to_string(), "query".to_string(), "order".to_string(), "--json".to_string()];
     let data = run_verb_blocking(state.gateway, args).await?;
     Ok(Json(data))
-}
-
-/// The cheap-poll digest (`/state/digest`, D-contract's own note: "a
-/// genuinely new route no CLI verb returns only the digest for today") —
-/// still goes through the same D7 chokepoint (`fgos list --json`), just
-/// discards `data` before responding so a polling client never pays for the
-/// full body it isn't asking for.
-async fn get_state_digest(State(state): State<AppState>) -> Result<Json<Value>, GatewayError> {
-    let args = vec!["list".to_string(), "--json".to_string()];
-    let envelope = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(json!({
-        "contract": envelope.get("contract").cloned().unwrap_or(json!("fgos.v1")),
-        "generated_at": envelope.get("generated_at").cloned().unwrap_or(Value::Null),
-        "data_hash": envelope.get("data_hash").cloned().unwrap_or(Value::Null),
-    })))
 }
 
 /// The three `/v1/sessions*` routes stay in the contract but answer a refusal: the per-session worktree verb
@@ -1177,51 +717,6 @@ async fn delete_session(AxPath(_session_id): AxPath<String>) -> Result<Json<Valu
 
 async fn get_session_slots(AxPath(_session_id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
     Err(session_routes_retired())
-}
-
-/// `POST /v1/runner/tick`: one bounded `fgos-runner --once` cycle
-/// (the release's `fgos-runner` shim beside the resolved host, so the runner's lock and
-/// identity calls run on a supported channel), the headless half of 0014's orchestration scope
-/// (D-contract's own `/runner/tick` doc). Deliberately a single one-shot
-/// spawn with no PID persistence or crash-recovery bookkeeping — CONTEXT.md
-/// D6 defers that supervision design, not the ability to trigger one bounded
-/// run. The runner resolves its own repo root from the process's
-/// current working directory (not a `--dir` flag, unlike `fgos`), so
-/// this spawns with `current_dir(root)` instead of appending `--dir`.
-async fn post_runner_tick(State(state): State<AppState>) -> Result<Json<Value>, GatewayError> {
-    let root = state.root.clone();
-    let result = tokio::task::spawn_blocking(move || {
-        let host = herdr_fgos_common::fgos::fgos_command(&root, &[])
-            .map_err(|err| GatewayError::unavailable(err.to_string()))?;
-        let shims = Path::new(host.get_program()).parent().map_or_else(|| root.clone(), Path::to_path_buf);
-        let output = std::process::Command::new(shims.join("fgos-runner"))
-            .arg("--once")
-            .current_dir(&root)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|err| GatewayError::unexpected(format!("spawning fgos-runner failed: {err}")))?;
-
-        if !output.status.success() {
-            let code = output.status.code().unwrap_or(1);
-            let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            return Err(GatewayError {
-                status: None,
-                category: ErrorCategory::from_exit_code(code),
-                message: if message.is_empty() {
-                    format!("fgos-runner exited with code {code}")
-                } else {
-                    message
-                },
-                exit_code: Some(code),
-            });
-        }
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        serde_json::from_str::<Value>(stdout.trim())
-            .map_err(|err| GatewayError::unexpected(format!("fgos-runner returned unparseable JSON: {err}")))
-    })
-    .await
-    .map_err(|err| GatewayError::unexpected(format!("runner task panicked: {err}")))?;
-    Ok(Json(result?))
 }
 
 /// `GET /v1/runtime`: native remote peer invocation for distribution.build.show (R3-P2).
@@ -1308,27 +803,16 @@ fn build_router_with_cap(gateway: Arc<dyn VerbGateway>, config: GatewayConfig, r
     let mcp_service = crate::mcp::build_mcp_service(state.gateway.clone(), state.root.clone());
 
     let authenticated = Router::new()
-        .route("/work", get(get_work).post(post_work))
-        .route("/work/{id}", get(get_work_by_id).patch(patch_work))
-        .route("/work/{id}/docs", get(get_work_docs))
-        .route("/work/{id}/move", post(post_work_move))
-        .route("/work/{id}/ask", post(post_work_ask))
-        .route("/work/{id}/answer", post(post_work_answer))
         .route("/questions", get(get_questions))
         .route("/questions/{id}", get(get_question_by_id))
         .route("/questions/{id}/answer", post(post_question_answer))
-        .route("/work/{id}/take", post(post_work_take))
-        .route("/work/{id}/return", post(post_work_return))
         .route("/work/{id}/approve", post(post_work_approve))
-        .route("/work/{id}/reject", post(post_work_reject))
         .route("/ready", get(get_ready))
         .route("/rollup/{id}", get(get_rollup))
         .route("/graph", get(get_graph))
-        .route("/state/digest", get(get_state_digest))
         .route("/sessions", post(post_sessions))
         .route("/sessions/{sessionId}", delete(delete_session))
         .route("/sessions/{sessionId}/slots", get(get_session_slots))
-        .route("/runner/tick", post(post_runner_tick))
         .route("/runtime", get(get_runtime))
         .nest_service("/mcp", mcp_service)
         .route_layer(middleware::from_fn_with_state(Arc::new(Semaphore::new(cap)), limit_in_flight))
@@ -1553,10 +1037,8 @@ mod tests {
         }
     }
 
-    /// tsk-41h: captures the real args `patch_work` builds, so tests can
-    /// assert the exact `fgos edit` CLI invocation this route translates
-    /// to -- `FakeGateway` above only proves a response shape, never what
-    /// was actually sent.
+    /// Captures the args a route builds, so a test can assert the exact verb invocation it
+    /// translates to; `FakeGateway` above only proves a response shape.
     struct CapturingGateway {
         captured: std::sync::Mutex<Vec<Vec<String>>>,
         response: Value,
@@ -1638,7 +1120,7 @@ mod tests {
         let response = app
             .oneshot(
                 Request::builder()
-                    .uri("/v1/work/--force")
+                    .uri("/v1/rollup/--force")
                     .header(axum::http::header::AUTHORIZATION, "Bearer test-token")
                     .body(Body::empty())
                     .unwrap(),
@@ -1828,7 +1310,7 @@ mod tests {
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri("/v1/work")
+                    .uri("/v1/questions/q-1/answer")
                     .header(axum::http::header::AUTHORIZATION, "Bearer test-token")
                     .header(axum::http::header::CONTENT_TYPE, "application/json")
                     .body(Body::from("{not valid json"))
@@ -1841,36 +1323,6 @@ mod tests {
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         let parsed: Value = serde_json::from_slice(&body).expect(
             "a malformed request body must still get the JSON ErrorEnvelope, never axum's own plain-text rejection",
-        );
-        assert!(parsed.get("category").is_some(), "expected an ErrorEnvelope-shaped body, got: {parsed}");
-    }
-
-    #[tokio::test]
-    async fn a_malformed_query_string_returns_the_same_error_envelope_every_other_error_uses() {
-        let gateway: Arc<dyn VerbGateway> = Arc::new(FakeGateway { response: Ok(json!({"ok": true})) });
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        use axum::body::Body;
-        use axum::http::Request;
-        use tower::ServiceExt;
-
-        // `limit` is typed `u32` in `ListWorkQuery` -- a non-numeric value
-        // is what QueryRejection actually rejects on.
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/v1/work?limit=not-a-number")
-                    .header(axum::http::header::AUTHORIZATION, "Bearer test-token")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        let parsed: Value = serde_json::from_slice(&body).expect(
-            "a malformed query string must still get the JSON ErrorEnvelope, never axum's own plain-text rejection",
         );
         assert!(parsed.get("category").is_some(), "expected an ErrorEnvelope-shaped body, got: {parsed}");
     }
@@ -2213,32 +1665,6 @@ mod tests {
         );
     }
 
-    // tsk-41h: PATCH /work/{id} -- partial update, translating a JSON body
-    // into the exact `fgos edit` CLI invocation `bin/fgos.mjs`'s own
-    // `edit` case builds.
-
-    async fn patch_work_request(
-        app: Router,
-        id: &str,
-        body: Value,
-    ) -> axum::http::Response<axum::body::Body> {
-        use axum::body::Body;
-        use axum::http::Request;
-        use tower::ServiceExt;
-
-        app.oneshot(
-            Request::builder()
-                .method("PATCH")
-                .uri(format!("/v1/work/{id}"))
-                .header(axum::http::header::AUTHORIZATION, "Bearer test-token")
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
-                .body(Body::from(serde_json::to_vec(&body).unwrap()))
-                .unwrap(),
-        )
-        .await
-        .unwrap()
-    }
-
     /// Answers a store question once, then refuses with the verb's own already-answered exit code.
     struct OnceAnswerGateway {
         captured: std::sync::Mutex<Vec<Vec<String>>>,
@@ -2320,345 +1746,6 @@ mod tests {
         assert_eq!(calls[0], ["questions", "list", "--json"]);
         assert_eq!(calls[1], ["questions", "show", "q-abc", "--json"]);
     }
-
-    #[tokio::test]
-    async fn patch_work_translates_scalar_string_fields_to_the_matching_cli_flags() {
-        let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: json!({}) });
-        let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        let response = patch_work_request(app, "tsk-41h", json!({"title": "New title", "risk": "high-risk"})).await;
-        assert_eq!(response.status(), StatusCode::OK);
-
-        let calls = capturing.captured.lock().unwrap();
-        assert_eq!(calls.len(), 1);
-        let args = &calls[0];
-        assert_eq!(args[0], "edit");
-        assert_eq!(args[1], "tsk-41h");
-        assert!(args.windows(2).any(|w| w[0] == "--title" && w[1] == "New title"), "args: {args:?}");
-        assert!(args.windows(2).any(|w| w[0] == "--risk" && w[1] == "high-risk"), "args: {args:?}");
-        assert!(args.contains(&"--json".to_string()));
-    }
-
-    #[tokio::test]
-    async fn patch_work_joins_array_fields_with_commas_matching_parse_list_flag() {
-        let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: json!({}) });
-        let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        patch_work_request(app, "tsk-41h", json!({"deps": ["tsk-a", "tsk-b"]})).await;
-
-        let calls = capturing.captured.lock().unwrap();
-        let args = &calls[0];
-        assert!(args.windows(2).any(|w| w[0] == "--deps" && w[1] == "tsk-a,tsk-b"), "args: {args:?}");
-    }
-
-    #[tokio::test]
-    async fn patch_work_rejects_an_array_element_containing_a_comma_instead_of_silently_corrupting_it() {
-        let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: json!({}) });
-        let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        let response = patch_work_request(app, "tsk-41h", json!({"deps": ["tsk-a,tsk-b"]})).await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(capturing.captured.lock().unwrap().len(), 0, "must never reach the CLI with a corrupting value");
-    }
-
-    #[tokio::test]
-    async fn patch_work_json_encodes_acceptance_and_domain_fields() {
-        let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: json!({}) });
-        let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        patch_work_request(
-            app,
-            "tsk-41h",
-            json!({"acceptance": [{"text": "does the thing, even with a comma", "evidence": "test.mjs:1"}]}),
-        )
-        .await;
-
-        let calls = capturing.captured.lock().unwrap();
-        let args = &calls[0];
-        let idx = args.iter().position(|a| a == "--acceptance").expect("--acceptance must be present");
-        let parsed: Value = serde_json::from_str(&args[idx + 1]).expect("--acceptance value must be valid JSON");
-        assert_eq!(parsed[0]["text"], "does the thing, even with a comma");
-    }
-
-    #[tokio::test]
-    async fn patch_work_stringifies_numeric_fields() {
-        let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: json!({}) });
-        let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        patch_work_request(app, "tsk-41h", json!({"priority": 5000, "effort": 2.5})).await;
-
-        let calls = capturing.captured.lock().unwrap();
-        let args = &calls[0];
-        assert!(args.windows(2).any(|w| w[0] == "--priority" && w[1] == "5000"), "args: {args:?}");
-        assert!(args.windows(2).any(|w| w[0] == "--effort" && w[1] == "2.5"), "args: {args:?}");
-    }
-
-    #[tokio::test]
-    async fn patch_work_urgent_is_a_string_enum_not_a_boolean() {
-        // Real engine vocabulary confirmed via a live `fgos edit --urgent`
-        // smoke test at Execute time: passing the literal boolean `true`
-        // is REJECTED ("work.urgent must be one of [...] when present,
-        // got: true") -- the real values are "low"/"medium"/"high"/
-        // "critical", same plain pass-through shape as title/kind/risk.
-        let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: json!({}) });
-        let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        patch_work_request(app, "tsk-41h", json!({"urgent": "high"})).await;
-
-        let calls = capturing.captured.lock().unwrap();
-        assert!(calls[0].windows(2).any(|w| w[0] == "--urgent" && w[1] == "high"), "args: {:?}", calls[0]);
-    }
-
-    #[tokio::test]
-    async fn patch_work_silently_drops_an_unrecognized_field_matching_the_cli_own_behavior() {
-        let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: json!({}) });
-        let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        let response = patch_work_request(app, "tsk-41h", json!({"status": "delivered", "notAField": 1})).await;
-        assert_eq!(response.status(), StatusCode::OK, "an unrecognized field must never fail the whole patch");
-
-        let calls = capturing.captured.lock().unwrap();
-        let args = &calls[0];
-        assert!(!args.contains(&"--status".to_string()), "status is not editable through this route, args: {args:?}");
-        assert!(!args.iter().any(|a| a.contains("notAField")), "args: {args:?}");
-    }
-
-    #[tokio::test]
-    async fn patch_work_rejects_a_field_value_beginning_with_a_dash() {
-        let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: json!({}) });
-        let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        let response = patch_work_request(app, "tsk-41h", json!({"kind": "--force"})).await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        assert_eq!(capturing.captured.lock().unwrap().len(), 0);
-    }
-
-    #[tokio::test]
-    async fn patch_work_requires_authentication_like_every_other_v1_route() {
-        use axum::body::Body;
-        use axum::http::Request;
-        use tower::ServiceExt;
-
-        let gateway: Arc<dyn VerbGateway> = Arc::new(FakeGateway { response: Ok(json!({})) });
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .method("PATCH")
-                    .uri("/v1/work/tsk-41h")
-                    .header(axum::http::header::CONTENT_TYPE, "application/json")
-                    .body(Body::from(serde_json::to_vec(&json!({"title": "x"})).unwrap()))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    }
-
-    #[tokio::test]
-    async fn post_work_answer_forwards_approve_flag_when_true() {
-        use axum::body::Body;
-        use axum::http::Request;
-        use tower::ServiceExt;
-
-        let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: json!({}) });
-        let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/v1/work/tsk-123/answer")
-                    .header("authorization", "Bearer test-token")
-                    .header("content-type", "application/json")
-                    .body(Body::from(r#"{"text":"confirmed","approve":true}"#))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let captured = capturing.captured.lock().unwrap();
-        assert_eq!(captured.len(), 1);
-        assert_eq!(
-            captured[0],
-            vec![
-                "answer".to_string(),
-                "tsk-123".to_string(),
-                "--text".to_string(),
-                "confirmed".to_string(),
-                "--approve".to_string(),
-                "--source".to_string(),
-                format!("gateway:{}", bearer_fingerprint("test-token")),
-                "--json".to_string()
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn post_work_answer_omits_approve_flag_when_false_or_absent() {
-        use axum::body::Body;
-        use axum::http::Request;
-        use tower::ServiceExt;
-
-        let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: json!({}) });
-        let gateway: Arc<dyn VerbGateway> = capturing.clone();
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .method("POST")
-                    .uri("/v1/work/tsk-123/answer")
-                    .header("authorization", "Bearer test-token")
-                    .header("content-type", "application/json")
-                    .body(Body::from(r#"{"text":"clarification only"}"#))
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let captured = capturing.captured.lock().unwrap();
-        assert_eq!(captured.len(), 1);
-        assert_eq!(
-            captured[0],
-            vec![
-                "answer".to_string(),
-                "tsk-123".to_string(),
-                "--text".to_string(),
-                "clarification only".to_string(),
-                "--source".to_string(),
-                format!("gateway:{}", bearer_fingerprint("test-token")),
-                "--json".to_string()
-            ]
-        );
-    }
-
-    // tsk-4id: GET /work/{id}/docs -- CONTEXT.md/plan.md content, real
-    // filesystem reads under a real temp `docs/history/<feature>/` tree
-    // (matching this repo's own real docsRef convention), never mocked.
-
-    struct ShowGateway {
-        docs_ref: Option<String>,
-    }
-
-    impl VerbGateway for ShowGateway {
-        fn run_verb(&self, _args: &[String]) -> Result<Value, GatewayError> {
-            // Real envelope shape run_verb_blocking always returns
-            // (CTR001) -- docsRef lives at data.work.docsRef, not at the
-            // envelope's own top level.
-            Ok(json!({
-                "contract": "fgos.v1",
-                "generated_at": "2026-08-15T00:00:00Z",
-                "data_hash": "h1",
-                "data": { "work": { "id": "tsk-4id", "docsRef": self.docs_ref } },
-            }))
-        }
-    }
-
-    async fn get_work_docs_request(app: Router, id: &str) -> Value {
-        use axum::body::Body;
-        use axum::http::Request;
-        use tower::ServiceExt;
-
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri(format!("/v1/work/{id}/docs"))
-                    .header(axum::http::header::AUTHORIZATION, "Bearer test-token")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        serde_json::from_slice(&body).unwrap()
-    }
-
-    #[tokio::test]
-    async fn get_work_docs_reads_real_context_and_plan_md_from_a_real_docs_ref_directory() {
-        let root = std::env::temp_dir().join(format!("fgos-gateway-docs-test-{}", std::process::id()));
-        let feature_dir = root.join("docs/history/tsk-4id-smoke");
-        std::fs::create_dir_all(&feature_dir).unwrap();
-        std::fs::write(feature_dir.join("CONTEXT.md"), "# real context content\n").unwrap();
-        std::fs::write(feature_dir.join("plan.md"), "# real plan content\n").unwrap();
-
-        let gateway: Arc<dyn VerbGateway> =
-            Arc::new(ShowGateway { docs_ref: Some("docs/history/tsk-4id-smoke/".to_string()) });
-        let app = build_router(gateway, test_config(), root.clone());
-
-        let data = get_work_docs_request(app, "tsk-4id").await;
-        assert_eq!(data["data"]["contextMd"], "# real context content\n");
-        assert_eq!(data["data"]["planMd"], "# real plan content\n");
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[tokio::test]
-    async fn get_work_docs_reports_narrative_missing_without_failing_when_the_directory_does_not_exist() {
-        let root = std::env::temp_dir().join(format!("fgos-gateway-docs-missing-test-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("docs/history")).unwrap();
-
-        let gateway: Arc<dyn VerbGateway> =
-            Arc::new(ShowGateway { docs_ref: Some("docs/history/does-not-exist/".to_string()) });
-        let app = build_router(gateway, test_config(), root.clone());
-
-        let data = get_work_docs_request(app, "tsk-4id").await;
-        assert_eq!(data["data"]["narrativeMissing"], true);
-        assert_eq!(data["data"]["contextMd"], Value::Null);
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[tokio::test]
-    async fn get_work_docs_rejects_a_docs_ref_that_escapes_docs_history_via_traversal() {
-        use axum::body::Body;
-        use axum::http::Request;
-        use tower::ServiceExt;
-
-        let root = std::env::temp_dir().join(format!("fgos-gateway-docs-traversal-test-{}", std::process::id()));
-        std::fs::create_dir_all(root.join("docs/history")).unwrap();
-        // A real target OUTSIDE docs/history/ that the traversal payload
-        // below would resolve to if the guard were only a string check.
-        std::fs::write(root.join("secret.txt"), "should never be readable through this route").unwrap();
-
-        let gateway: Arc<dyn VerbGateway> =
-            Arc::new(ShowGateway { docs_ref: Some("docs/history/../../secret.txt".to_string()) });
-        let app = build_router(gateway, test_config(), root.clone());
-
-        let response = app
-            .oneshot(
-                Request::builder()
-                    .uri("/v1/work/tsk-4id/docs")
-                    .header(axum::http::header::AUTHORIZATION, "Bearer test-token")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-        std::fs::remove_dir_all(&root).ok();
-    }
-
-    #[tokio::test]
-    async fn get_work_docs_returns_nulls_when_the_item_has_no_docs_ref_at_all() {
-        let gateway: Arc<dyn VerbGateway> = Arc::new(ShowGateway { docs_ref: None });
-        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
-
-        let data = get_work_docs_request(app, "tsk-4id").await;
-        assert_eq!(data["data"]["docsRef"], Value::Null);
-        assert_eq!(data["data"]["contextMd"], Value::Null);
-    }
-
-    // -----------------------------------------------------------------------
-    // R3-P3: GET /v1/runtime regression and boundary proof
-    // -----------------------------------------------------------------------
 
     #[tokio::test]
     async fn get_runtime_does_not_call_verb_gateway_and_has_no_envelope_wrapping() {
@@ -2809,16 +1896,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_bearer_ask_records_a_token_fingerprint_and_never_the_token() {
+    async fn a_bearer_answer_records_a_token_fingerprint_and_never_the_token() {
         let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: json!({}) });
         let gateway: Arc<dyn VerbGateway> = capturing.clone();
         let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
 
         let response =
-            post_json(app, "/v1/work/tsk-1/ask", &[("authorization", "Bearer test-token")], r#"{"text":"why"}"#).await;
+            post_json(app, "/v1/questions/q-1/answer", &[("authorization", "Bearer test-token")], r#"{"text":"why"}"#).await;
         assert_eq!(response.status(), StatusCode::OK);
         let captured = capturing.captured.lock().unwrap();
-        let source_at = captured[0].iter().position(|a| a == "--source").expect("ask must carry --source");
+        let source_at = captured[0].iter().position(|a| a == "--source").expect("answer must carry --source");
         let source = &captured[0][source_at + 1];
         assert!(source.starts_with("gateway:token:"), "source: {source}");
         assert!(!source.contains("test-token"), "the token itself must never be recorded: {source}");
@@ -2835,7 +1922,7 @@ mod tests {
         let app = build_router(gateway, config, PathBuf::from("/tmp"));
 
         let response =
-            post_json(app, "/v1/work/tsk-1/answer", &[("Cf-Access-Jwt-Assertion", &assertion)], r#"{"text":"ok"}"#).await;
+            post_json(app, "/v1/questions/q-1/answer", &[("Cf-Access-Jwt-Assertion", &assertion)], r#"{"text":"ok"}"#).await;
         assert_eq!(response.status(), StatusCode::OK);
         let captured = capturing.captured.lock().unwrap();
         let source_at = captured[0].iter().position(|a| a == "--source").expect("answer must carry --source");
@@ -2914,25 +2001,6 @@ mod tests {
         assert_eq!(gated.peak.load(std::sync::atomic::Ordering::SeqCst), cap);
     }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn get_work_docs_does_not_follow_a_file_link_out_of_docs_history() {
-        let root = std::env::temp_dir().join(format!("fgos-gateway-docs-link-test-{}", std::process::id()));
-        let feature_dir = root.join("docs/history/tsk-4id-link");
-        std::fs::create_dir_all(&feature_dir).unwrap();
-        std::fs::write(root.join("outside.txt"), "outside the docs tree").unwrap();
-        std::os::unix::fs::symlink(root.join("outside.txt"), feature_dir.join("CONTEXT.md")).unwrap();
-        std::fs::write(feature_dir.join("plan.md"), "# plan\n").unwrap();
-
-        let gateway: Arc<dyn VerbGateway> =
-            Arc::new(ShowGateway { docs_ref: Some("docs/history/tsk-4id-link/".to_string()) });
-        let app = build_router(gateway, test_config(), root.clone());
-
-        let data = get_work_docs_request(app, "tsk-4id").await;
-        assert_eq!(data["data"]["contextMd"], Value::Null, "a link leaving docs/history must not be read");
-        assert_eq!(data["data"]["planMd"], "# plan\n");
-        std::fs::remove_dir_all(&root).ok();
-    }
     /// The three session routes answer 501 with the gateway's error body and never reach a `fgos` verb.
     #[tokio::test]
     async fn the_session_routes_refuse_with_501_and_run_no_verb() {

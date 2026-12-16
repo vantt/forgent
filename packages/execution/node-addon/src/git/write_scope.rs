@@ -5,7 +5,8 @@ use napi::Result;
 use napi_derive::napi;
 use serde_json::{json, Value};
 /// The contract version `versions()` reports for this namespace: 1 is the first with `overlaps` and `collidingPairs`,
-/// 2 the first with `globsMeet`, 3 the first with `matchesIncludingStore`.
+/// 2 the first with `globsMeet`, 3 the first with `matchesIncludingStore` (`matches` is gone: no Node caller is left;
+/// the plan check's fast-lane rules call `matchesIncludingStore`).
 pub const CONTRACT_VERSION: u32 = 3;
 
 #[allow(dead_code)] // exported through N-API
@@ -31,14 +32,6 @@ fn dispatch(method: &str, args: &Value) -> Result<Value> {
         "canonicalizeAll" => Ok(json!(fgos_write_scope::canonicalize_all(&strings(
             "scope"
         )?)
-        .map_err(error)?)),
-        "matches" => Ok(json!(fgos_write_scope::matches(
-            args["path"]
-                .as_str()
-                .ok_or_else(|| error("invalid query path"))?
-                .as_bytes(),
-            &strings("scope")?
-        )
         .map_err(error)?)),
         "matchesIncludingStore" => Ok(json!(fgos_write_scope::matches_including_store(
             args["path"]

@@ -18,7 +18,7 @@ the non-pass (or pass) count divided by the group's total.
 
 | kind | subjects | attrs | written by |
 |---|---|---|---|
-| `fgos.plan.scope.checked` | `plan`, `phase` | `fgos.plan.scope.outcome` (`in-scope`, `out-of-scope`) | `fgos-coding-driving`, once per checked phase, ref'd to the plan |
+| `fgos.plan.scope.checked` | `plan`, `phase` | `fgos.plan.scope.outcome` (`in-scope`, `out-of-scope`) | none since `fgos-coding-driving` was retired (D-ADR0093); unmeasured until a skill records it once per checked phase, ref'd to the plan |
 | `fgos.plan.defect.found` | `plan` | `fgos.plan.defect.class` (open set, kebab-case) | `fgos-coding-validating`, once per defect, ref'd to the plan |
 
 Both are written through the one write door, `fgos metrics record --json -`, which is fail-open: a rejected record

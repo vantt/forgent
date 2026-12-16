@@ -1,9 +1,9 @@
 //! Which lane an invocation takes, decided in one pure module from the route table and the call.
 //!
-//! The route table (`command-routes.json`) is generated from the CLI registry, so the registry's declarations
-//! reach this module as data: which first positionals a `legacy-cli` selector serves natively
-//! (`native_subcommands`), and the store declarations (`store`, `mutates_store`, `lands_work`,
-//! `event_store_child`) as shape lists. A call is read once, with the argument parser of the Node CLI
+//! The route table (`command-routes.json`) is hand-edited data host-runtime owns, beside the verb manifest
+//! (`command-manifest.json`): which first positionals a `legacy-cli` selector serves natively
+//! (`native_subcommands`), the flags a native verb accepts, and the store declarations (`store`,
+//! `mutates_store`, `lands_work`, `event_store_child`) as shape lists. The tests below prove the two files agree. A call is read once, with the argument parser of the Node CLI
 //! (`fgos_host_runtime::cli_args`), over the tokens after the verb; the rows of
 //! `test/rust-host/fixtures/store-declaration-vectors.json` are the contract both readers of a declaration
 //! answer.
@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::sync::OnceLock;
 
-/// Embedded command-routes descriptor, generated from the CLI registry.
+/// Embedded command-routes descriptor, hand-edited beside the verb manifest.
 const COMMAND_ROUTES_JSON: &str =
     include_str!("../../../packages/host-runtime/contracts/command-routes.json");
 
@@ -65,6 +65,9 @@ pub struct CommandRouteDescriptor {
     /// Which invocations are themselves a seal or publish child of the Event Store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_store_child: Option<Declaration>,
+    /// Flags the verb no longer takes; its handler refuses each with its own migration hint.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retired_flags: Option<Vec<String>>,
 }
 
 static ROUTES: OnceLock<HashMap<String, CommandRouteDescriptor>> = OnceLock::new();
@@ -101,9 +104,24 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("supervisor", wiring::supervision::SUPERVISOR_SUBCOMMANDS),
     ("session", wiring::supervision::SESSION_SUBCOMMANDS),
     ("migrate", wiring::migrate::AVAILABLE_SUBCOMMANDS),
-    ("doc", wiring::doc_locate::SUBCOMMANDS),
+    ("doc", DOC_SUBCOMMANDS),
+    ("topic", wiring::knowledge::TOPIC_SUBCOMMANDS),
+    ("knowledge", wiring::knowledge::KNOWLEDGE_SUBCOMMANDS),
+    ("workflow", wiring::workflow::SUBCOMMANDS),
     ("search-space", wiring::search_space::SUBCOMMANDS),
     ("backlog", wiring::portfolio::BACKLOG_SUBCOMMANDS),
+    ("request", wiring::head_relay::REQUEST_SUBCOMMANDS),
+];
+
+/// The `doc` sub-commands the host serves: `locate` reads the corpus (`doc_locate`), the rest write the knowledge
+/// registry (`knowledge`). The index lifecycle is `fgos search-space`'s.
+const DOC_SUBCOMMANDS: &[&str] = &[
+    "locate",
+    "promote",
+    "register",
+    "reserve",
+    "retire",
+    "supersede",
 ];
 
 /// The sub-command a verb runs when the call names none, by selector.
@@ -118,14 +136,6 @@ pub fn default_subcommand(selector: &str) -> Option<&'static str> {
         .map(|(_, sub)| *sub)
 }
 
-/// The operation a `legacy-cli` selector runs for the first positionals it serves natively. The route table gives
-/// one only to a verb that is native whole, so a verb served in part names its operation here.
-const PARTIAL_VERB_OPERATIONS: &[(&str, &str)] = &[
-    ("session", wiring::supervision::SUPERVISOR_READ_OPERATION_ID),
-    ("doc", wiring::doc_locate::LOCATE_OPERATION_ID),
-    ("search-space", wiring::search_space::OPERATION_ID),
-];
-
 /// The `hook` kinds the host runs before the composition root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookKind {
@@ -134,16 +144,23 @@ pub enum HookKind {
     SessionRotation,
     DispatchDecide,
     Questions,
+    MainCheckoutDeleteGuard,
+    DecisionQuestion,
 }
 
 impl HookKind {
     /// Every kind with a handler in the host: the entries of `native_subcommands` of `hook` must all be here.
-    pub const ALL: [(&'static str, HookKind); 5] = [
+    pub const ALL: [(&'static str, HookKind); 7] = [
         ("mailbox", HookKind::Mailbox),
         ("mailbox-sync", HookKind::MailboxSync),
         ("session-rotation", HookKind::SessionRotation),
         ("dispatch-decide", HookKind::DispatchDecide),
         ("questions", HookKind::Questions),
+        (
+            "main-checkout-delete-guard",
+            HookKind::MainCheckoutDeleteGuard,
+        ),
+        ("decision-question", HookKind::DecisionQuestion),
     ];
 
     fn named(name: &str) -> Option<Self> {
@@ -337,11 +354,7 @@ pub fn decide(route: &CommandRouteDescriptor, call: &Call) -> Lane {
     if route.selector == RAW_KIND_VERB {
         return HookKind::named(sub).map_or(Lane::Legacy, Lane::HookProtocol);
     }
-    let partial = PARTIAL_VERB_OPERATIONS
-        .iter()
-        .find(|(selector, _)| *selector == route.selector)
-        .map(|(_, operation_id)| (*operation_id).to_owned());
-    match route.operation_id.clone().or(partial) {
+    match route.operation_id.clone() {
         Some(operation_id) => Lane::Native { operation_id },
         None => Lane::Legacy,
     }
@@ -365,7 +378,7 @@ pub const ARG_PARSE: &str = "arg-parse";
 pub const UNKNOWN_FLAG: &str = "unknown-flag";
 
 /// The checks a native call passes before anything runs: the sub-command is one the verb serves, and every flag
-/// before a bare `--` is one the registry projection lists. The flag named is the first in the order JavaScript
+/// before a bare `--` is one the route lists. The flag named is the first in the order JavaScript
 /// lists the Node parser's flags, so the host and the Node CLI name the same one.
 pub fn check_call(
     route: &CommandRouteDescriptor,
@@ -454,7 +467,7 @@ fn sub_verb_refusal(verb: &str, available: &[&str], sub: Option<&str>) -> String
 /// (`GLOBAL_FLAGS` in `src/cli/flag-check.mjs`).
 const GLOBAL_FLAGS: [&str; 3] = ["dir", "json", "help"];
 
-/// The first flag before a bare `--` that the route's registry projection does not list. The name is the whole
+/// The first flag before a bare `--` that the route does not list. The name is the whole
 /// token after `--`, as the shared parser reads it (`--dir=/x` is the flag `dir=/x`).
 fn unknown_flag(route: &CommandRouteDescriptor, call: &Call) -> Option<String> {
     let sub = call
@@ -511,6 +524,10 @@ pub struct ConfinedCall {
     pub verb: &'static str,
     pub args: serde_json::Value,
 }
+
+#[cfg(any(unix, test))]
+/// The most stdin bytes a confined `session write` sends: the request frame's limit.
+const MAX_WRITE_INPUT_BYTES: u64 = 4 * 1024 * 1024 - 64 * 1024;
 
 #[cfg(any(unix, test))]
 /// The most stdin bytes a confined `friction record --detail-stdin` reads.
@@ -713,7 +730,11 @@ const BUILT_FRAMES: &[&str] = &[
     "run",
     "worktree create",
     "request result",
+    "session start",
+    "session rotate",
     "session stop",
+    "session write",
+    "session save",
     "release run",
     "release check",
     "supervisor done",
@@ -730,7 +751,6 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         "land" => &[
             "branch",
             "paths",
-            "test",
             "message",
             "footprint",
             "target",
@@ -749,7 +769,11 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         ],
         "worktree create" => &["branch", "base"],
         "request result" => &["wait"],
+        "session start" => &["name", "for-question"],
+        "session rotate" => &["name", "reason"],
         "session stop" => &["name", "reason", "wake-at", "plan", "phase"],
+        "session write" => &["base"],
+        "session save" => &["message"],
         "release run" => &["rollback", "keep-checkout"],
         "release check" => &["worktree", "keep-checkout", "no-reuse"],
         "supervisor widen" => &["phase", "path", "criterion"],
@@ -772,11 +796,6 @@ fn named_with_value(call: &Call, name: &str) -> bool {
 fn not_forwarded(flag: &str) -> String {
     format!("flag-not-forwarded:--{flag}: this head request does not carry --{flag}")
 }
-
-#[cfg(any(unix, test))]
-/// Verbs that never run locally inside a head's cage even though no persona has a row for them: with a request
-/// socket they go to it in the window frame, where the server asks or denies them.
-const NEVER_LOCAL_VERBS: &[&str] = &["answer"];
 
 #[cfg(any(unix, test))]
 /// Where a confined worker's call goes: the doors a worker without a request socket keeps, as it always had them.
@@ -821,6 +840,15 @@ pub fn confined_head_call(
     use std::io::IsTerminal;
     // A terminal on stdin is never read: `--detail-stdin` then sees empty input instead of waiting on the keyboard.
     if std::io::stdin().is_terminal() {
+        // `session write` replaces a file with stdin: an empty read from a terminal would empty the file.
+        let words: Vec<String> = cli_args
+            .iter()
+            .take(2)
+            .map(|w| w.to_string_lossy().into_owned())
+            .collect();
+        if head_socket && words == ["session", "write"] {
+            return Some(Err("bad-args: session write reads the new content from stdin: fgos session write <path> < new-content".to_owned()));
+        }
         confined_head_call_with_reader(cli_args, head_socket, &mut std::io::empty())
     } else {
         confined_head_call_with_reader(cli_args, head_socket, &mut std::io::stdin())
@@ -839,9 +867,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
     let verb: &'static str = if head_socket {
         if selector == CAN_I_SELECTOR {
             return Some(window_call(&cli_args[1..], CAN_I_FRAME, stdin));
-        }
-        if NEVER_LOCAL_VERBS.contains(&selector.as_str()) {
-            return Some(window_call(cli_args, FGOS_FRAME, stdin));
         }
         // The table denies a flag before the verb words; the client keeps such a call local, as it always did.
         if permissions::is_long_flag(&selector) {
@@ -895,7 +920,7 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
             } else {
                 call.flags().positional.clone()
             };
-        // `--writes`, `--paths` and `--test` repeat: the shared parser keeps only the last use unless told so.
+        // `--writes`, `--paths` and `--path` repeat: the shared parser keeps only the last use unless told so.
         // Parsed from the same lossily decoded tokens `Call::new` reads.
         let repeated = {
             let tail: Vec<OsString> = cli_args
@@ -909,7 +934,7 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 .map_or(&tail[..], |at| &tail[..at]);
             fgos_host_runtime::cli_args::parse_args_repeating(
                 flag_tokens,
-                &["--writes", "--paths", "--test", "--path"],
+                &["--writes", "--paths", "--path"],
             )
             .map_err(|e| format!("bad-args: {e:?}"))?
         };
@@ -969,9 +994,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 if let Some(paths) = list("paths")? {
                     args.insert("paths".to_owned(), json!(paths));
                 }
-                if let Some(tests) = list("test")? {
-                    args.insert("tests".to_owned(), json!(tests));
-                }
                 if let Some(message) = call.value("message")? {
                     args.insert("message".to_owned(), json!(message));
                 }
@@ -1020,6 +1042,58 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                         .map_err(|_| format!("bad-args: --wait needs a number, got {wait}"))?;
                     args.insert("wait".to_owned(), json!(seconds));
                 }
+            }
+            "session start" => {
+                let [persona] = words.as_slice() else {
+                    return Err("bad-args: session start takes one persona".to_owned());
+                };
+                args.insert("persona".to_owned(), json!(persona));
+                text(&mut args, "name", "name")?;
+                text(&mut args, "forQuestion", "for-question")?;
+            }
+            // A rotation asked by hand is `manual` unless the caller names its reason.
+            "session rotate" => {
+                let [persona] = words.as_slice() else {
+                    return Err("bad-args: session rotate takes one persona".to_owned());
+                };
+                args.insert("persona".to_owned(), json!(persona));
+                text(&mut args, "name", "name")?;
+                let reason = call.value("reason")?.unwrap_or_else(|| "manual".to_owned());
+                args.insert("reason".to_owned(), json!(reason));
+            }
+            // The new content is the caller's stdin, read in its own cage and sent whole (at most 4 MiB).
+            "session write" => {
+                let [path] = words.as_slice() else {
+                    return Err("bad-args: session write takes one path: fgos session write <path> < new-content".to_owned());
+                };
+                args.insert("path".to_owned(), json!(path));
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                stdin
+                    .take(MAX_WRITE_INPUT_BYTES + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| {
+                        format!("bad-args: the new content cannot be read from stdin: {e}")
+                    })?;
+                if bytes.len() as u64 > MAX_WRITE_INPUT_BYTES {
+                    return Err(format!(
+                        "request-too-large: the new content is over {MAX_WRITE_INPUT_BYTES} bytes"
+                    ));
+                }
+                let content = String::from_utf8(bytes)
+                    .map_err(|e| format!("bad-args: the new content is not UTF-8: {e}"))?;
+                args.insert("content".to_owned(), json!(content));
+                text(&mut args, "base", "base")?;
+            }
+            "session save" => {
+                if words.is_empty() {
+                    return Err("bad-args: session save requires at least one path: fgos session save <path>... --message <text>".to_owned());
+                }
+                args.insert("paths".to_owned(), json!(words));
+                let message = call
+                    .value("message")?
+                    .ok_or("bad-args: session save requires --message <text>")?;
+                args.insert("message".to_owned(), json!(message));
             }
             "session stop" => {
                 let [persona] = words.as_slice() else {
@@ -1177,10 +1251,7 @@ mod tests {
                     );
                 } else {
                     assert!(
-                        route.operation_id.is_some()
-                            || PARTIAL_VERB_OPERATIONS
-                                .iter()
-                                .any(|(selector, _)| *selector == route.selector),
+                        route.operation_id.is_some(),
                         "{} {sub} names no operation",
                         route.selector
                     );
@@ -1241,6 +1312,135 @@ mod tests {
         }
     }
 
+    fn manifest_commands() -> Vec<Value> {
+        let manifest: Value = serde_json::from_str(include_str!(
+            "../../../packages/host-runtime/contracts/command-manifest.json"
+        ))
+        .unwrap();
+        manifest["commands"].as_array().unwrap().clone()
+    }
+
+    /// The flags a schema declares, in its property order.
+    fn properties(parameters: &Value) -> Vec<String> {
+        parameters["properties"]
+            .as_object()
+            .map(|p| p.keys().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// A verb accepts its parameters, the three global flags and its retired flags, in that order.
+    fn accepted(parameters: &Value, retired: &Option<Vec<String>>) -> Vec<String> {
+        let mut flags: Vec<String> = ["dir", "json", "help"].map(String::from).to_vec();
+        for flag in retired.iter().flatten().chain(&properties(parameters)) {
+            if !flags.contains(flag) {
+                flags.push(flag.clone());
+            }
+        }
+        flags
+    }
+
+    #[test]
+    fn every_native_flag_list_is_the_manifest_parameters_with_the_global_and_retired_flags() {
+        for command in manifest_commands() {
+            let name = command["name"].as_str().unwrap();
+            let route = route(name);
+            let subs = command["subcommands"].as_object();
+            if let Some(flags) = &route.accepted_flags {
+                assert!(subs.is_none(), "{name} has sub-verbs but one flag list");
+                let want = accepted(&command["parameters"], &route.retired_flags);
+                assert_eq!(flags, &want, "{name}");
+            }
+            for (sub, flags) in route.subcommand_flags.iter().flatten() {
+                let spec = subs
+                    .and_then(|s| s.get(sub))
+                    .unwrap_or_else(|| panic!("{name} {sub} is not a manifest sub-verb"));
+                let want = accepted(&spec["parameters"], &route.retired_flags);
+                assert_eq!(flags, &want, "{name} {sub}");
+            }
+            let native = route.route_kind == "native";
+            assert_eq!(
+                native && route.accepted_flags.is_none(),
+                route.subcommand_flags.is_some() && route.native_subcommands.is_none(),
+                "{name}: a native verb lists its flags whole or per sub-verb"
+            );
+        }
+    }
+
+    #[test]
+    fn every_route_declares_its_store_its_owner_and_tests_and_its_native_sub_verbs_are_manifest_sub_verbs(
+    ) {
+        let valid_shape = |shape: &str| {
+            let mut words = shape.splitn(2, ' ');
+            let sub = words.next().unwrap_or_default();
+            let word = |w: &str| {
+                w.starts_with(|c: char| c.is_ascii_lowercase())
+                    && w.chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            };
+            word(sub)
+                && words.next().is_none_or(|flag| {
+                    flag.strip_prefix("--")
+                        .map(|f| f.strip_suffix("=true").unwrap_or(f))
+                        .is_some_and(word)
+                })
+        };
+        let commands = manifest_commands();
+        for route in command_routes().values() {
+            let name = route.selector.as_str();
+            let command = commands
+                .iter()
+                .find(|c| c["name"] == name)
+                .unwrap_or_else(|| panic!("{name} is not a manifest verb"));
+            assert!(
+                matches!(
+                    route.store.as_deref(),
+                    Some("none" | "open" | "read" | "require")
+                ),
+                "{name} store"
+            );
+            assert!(!route.owner_path.is_empty(), "{name} owner_path");
+            assert!(
+                !route.compatibility_tests.is_empty(),
+                "{name} compatibility_tests"
+            );
+            match route.route_kind.as_str() {
+                "native" => assert!(route.legacy_payload.is_none(), "{name}"),
+                "legacy-cli" => assert!(
+                    route.operation_id.is_none() && route.legacy_payload.is_some(),
+                    "{name}"
+                ),
+                other => panic!("{name} route_kind {other}"),
+            }
+            for declaration in [
+                &route.mutates_store,
+                &route.lands_work,
+                &route.event_store_child,
+            ] {
+                match declaration {
+                    None | Some(Declaration::All(true)) => {}
+                    Some(Declaration::Shapes(shapes)) => assert!(
+                        !shapes.is_empty() && shapes.iter().all(|s| valid_shape(s)),
+                        "{name} {shapes:?}"
+                    ),
+                    Some(Declaration::All(false)) => panic!("{name} declares false"),
+                }
+            }
+            if let Some(subs) = &route.native_subcommands {
+                let mut sorted = subs.clone();
+                sorted.sort_unstable();
+                assert!(
+                    !subs.is_empty() && *subs == sorted,
+                    "{name} native_subcommands"
+                );
+                if let Some(manifest_subs) = command["subcommands"].as_object() {
+                    for sub in subs {
+                        assert!(manifest_subs.contains_key(sub), "{name} {sub}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_lane_follows_the_route_kind_and_the_first_token_of_a_hook() {
         assert_eq!(
@@ -1275,8 +1475,14 @@ mod tests {
             ),
             Lane::HookProtocol(HookKind::DispatchDecide)
         );
+        assert_eq!(
+            decide(
+                route("hook"),
+                &call("hook", &["decision-question", "--format=agy"])
+            ),
+            Lane::HookProtocol(HookKind::DecisionQuestion)
+        );
         for other in [
-            call("hook", &["decision-question"]),
             call("hook", &["--cli", "claude", "mailbox"]),
             call("hook", &[]),
         ] {
@@ -1304,7 +1510,10 @@ mod tests {
                 operation_id: "config.read".into()
             }
         );
-        assert_eq!(decide(route("add"), &call("add", &[])), Lane::Legacy);
+        assert_eq!(
+            decide(route("rebuild"), &call("rebuild", &[])),
+            Lane::Legacy
+        );
     }
 
     #[test]
@@ -1370,6 +1579,16 @@ mod tests {
             fault.message,
             "unknown flag \"--paht\" for \"fgos config show\". Valid flags: --path, --dir, --json. See \"fgos config show --help\"."
         );
+    }
+
+    // The Iron Law refusal of `land` tells the caller to re-run with this switch; the table must let it through.
+    #[test]
+    fn land_accepts_the_iron_law_acknowledgement_its_refusal_names() {
+        assert!(check_call(
+            route("land"),
+            &call("land", &["feature", "--acknowledge-iron-law"])
+        )
+        .is_ok());
     }
 
     #[test]
@@ -1586,16 +1805,12 @@ mod confined_tests {
         }
     }
 
-    /// Prefixes whose socket frame another client serves (the Node payload for `session start|write|save|rotate|
-    /// answered|restore role`, the session hooks, the questions route): they keep their local route here.
+    /// Prefixes whose socket frame another client serves (the rotation hook and executor for `session answered|restore
+    /// role`, the session hooks, the questions route): they keep their local route here.
     const OTHER_CLIENT_DOORS: &[&str] = &[
-        "session start",
-        "session rotate",
         "session answered",
         "session restore role",
         "session bind session",
-        "session write",
-        "session save",
         "questions ask",
         "questions ack",
         "questions cancel",
@@ -1616,6 +1831,10 @@ mod confined_tests {
             "run" => &["p"],
             "worktree create" => &["../w"],
             "session stop" => &["lead"],
+            "session start" => &["lead"],
+            "session rotate" => &["lead"],
+            "session write" => &["plans/x.md"],
+            "session save" => &["plans/x.md", "--message", "m"],
             "backlog add" => &["--input", "-"],
             "release check" => &["--worktree", "../w"],
             "supervisor widen" => &["plan", "--phase", "1", "--path", "a.md", "--criterion", "1"],
@@ -1856,7 +2075,7 @@ mod confined_tests {
     }
 
     #[test]
-    fn a_repeated_writes_paths_or_test_flag_reaches_the_worker_whole() {
+    fn a_repeated_writes_or_paths_flag_reaches_the_worker_whole() {
         assert_eq!(
             built(&["run", "p", "--writes", "a.md", "--writes", "b/c.md,d.md"]).args["writes"],
             json!(["a.md", "b/c.md", "d.md"])
@@ -1874,10 +2093,6 @@ mod confined_tests {
             .args["paths"],
             json!(["a.md", "b.md"])
         );
-        assert_eq!(
-            built(&["land", "feature", "--test", "a.test", "--test", "b.test"]).args["tests"],
-            json!(["a.test", "b.test"])
-        );
         for argv in [
             &["run", "p", "--writes"][..],
             &["run", "p", "--writes", "a.md", "--writes"][..],
@@ -1889,14 +2104,18 @@ mod confined_tests {
     }
 
     #[test]
-    fn a_land_call_builds_the_contract_args_from_its_flags() {
+    fn a_land_call_builds_the_contract_args_from_its_flags_and_never_forwards_test() {
         assert_eq!(
-            built(&["land", "feature", "--test", "a.test,b.test", "--json"]),
+            built(&["land", "feature", "--json"]),
             ConfinedCall {
                 verb: "land",
-                args: json!({"branch": "feature", "tests": ["a.test", "b.test"]})
+                args: json!({"branch": "feature"})
             }
         );
+        let refused = confined(&["land", "feature", "--test", "a.test"])
+            .unwrap()
+            .unwrap_err();
+        assert!(refused.contains("--test"), "{refused}");
         assert_eq!(
             built(&[
                 "land",
@@ -1942,11 +2161,6 @@ mod confined_tests {
         for sub in ["ask", "ack", "cancel", "answer"] {
             assert!(confined(&["questions", sub, "q1"]).is_none(), "{sub}");
         }
-        // `answer` has no row, yet never runs in a head's cage: it goes to the socket; a worker without one keeps its route.
-        let words = &["answer", "q1", "text"][..];
-        assert_eq!(built(words).args, json!({ "argv": words }));
-        let os: Vec<OsString> = words.iter().map(OsString::from).collect();
-        assert!(confined_head_call_with_reader(&os, false, &mut std::io::empty()).is_none());
     }
 
     #[test]
@@ -2113,9 +2327,90 @@ mod confined_tests {
     }
 
     #[test]
+    fn a_heads_session_start_rotate_write_and_save_go_to_its_socket_as_frames_with_the_content_read_in_its_cage(
+    ) {
+        let start = built(&[
+            "session",
+            "start",
+            "shaper",
+            "--name",
+            "d",
+            "--for-question",
+            "q1",
+        ]);
+        assert_eq!(
+            (start.verb, start.args),
+            (
+                "session start",
+                json!({"persona": "shaper", "name": "d", "forQuestion": "q1"})
+            )
+        );
+        let rotate = built(&["session", "rotate", "secretary", "--name", "miu"]);
+        assert_eq!(
+            (rotate.verb, rotate.args),
+            (
+                "session rotate",
+                json!({"persona": "secretary", "name": "miu", "reason": "manual"})
+            )
+        );
+        let release = built(&[
+            "session",
+            "rotate",
+            "secretary",
+            "--name",
+            "miu",
+            "--reason",
+            "release",
+        ]);
+        assert_eq!(release.args["reason"], "release");
+        let os = |words: &[&str]| -> Vec<OsString> { words.iter().map(OsString::from).collect() };
+        let write = confined_head_call_with_reader(
+            &os(&["session", "write", "plans/backlog/p.md", "--base", "abc"]),
+            true,
+            &mut std::io::Cursor::new(b"new\n".to_vec()),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (write.verb, write.args),
+            (
+                "session write",
+                json!({"path": "plans/backlog/p.md", "content": "new\n", "base": "abc"})
+            )
+        );
+        let plain = built(&["session", "write", "plans/backlog/p.md"]);
+        assert!(
+            plain.args.get("base").is_none(),
+            "no base is sent unless --base names one"
+        );
+        let save = built(&["session", "save", "a.md", "b.md", "--message", "m"]);
+        assert_eq!(
+            (save.verb, save.args),
+            (
+                "session save",
+                json!({"paths": ["a.md", "b.md"], "message": "m"})
+            )
+        );
+        for (argv, why) in [
+            (&["session", "save", "a.md"][..], "--message"),
+            (
+                &["session", "save", "--message", "m"][..],
+                "at least one path",
+            ),
+            (&["session", "write"][..], "one path"),
+            (
+                &["session", "start", "shaper", "--name", "d", "--reason", "x"][..],
+                "flag-not-forwarded:--reason",
+            ),
+        ] {
+            let refused = confined(argv).unwrap().unwrap_err();
+            assert!(refused.contains(why), "{argv:?}: {refused}");
+        }
+    }
+
+    #[test]
     fn a_verb_the_contract_does_not_name_takes_its_own_route() {
         assert!(confined(&["worktree", "remove", "../w"]).is_none());
-        assert!(confined(&["session", "start", "lead"]).is_none());
         assert!(confined(&["questions", "ask"]).is_none());
         assert!(confined(&["supervisor", "tick"]).is_none());
         assert!(confined(&["config", "show"]).is_none());

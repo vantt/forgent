@@ -3,7 +3,7 @@
 //! admission decision records an `fgos.supervisor.wake` span.
 use crate::{
     keeper::{self, Action, Decision, Raise},
-    land::RefusedItem,
+    portfolio::RefusedItem,
     portfolio::{
         admission_hold, admission_verdict, collisions, head_name, order, supervisor_name, Plan,
         Verdict,
@@ -430,7 +430,7 @@ fn lead_target(role: &str) -> Option<(&str, &str)> {
 }
 
 /// A hand-started lead's short role: `lead:` and 1-64 of `[A-Za-z0-9_-]`. The host's `session stop` accepts the same
-/// pattern (`SHORT_LEAD_ROLE` in `src/session-host/head-stop.mjs`).
+/// pattern (`is_short_lead_role` in `apps/fgos/src/wiring/head_session/stop.rs`).
 pub fn is_short_lead_role(role: &str) -> bool {
     role.strip_prefix("lead:").is_some_and(|lane| {
         (1..=64).contains(&lane.len())

@@ -1250,8 +1250,9 @@ mod tests {
         let root = scratch();
         let child = throwaway(None);
         let mut record = child.record();
-        let start: u64 = record["startTime"].as_str().unwrap().parse().unwrap();
-        record["startTime"] = start.wrapping_add(1_000_000).to_string().into();
+        // A start time of another process, in whatever form the platform writes it (ticks, or seconds.micros).
+        let start = record["startTime"].as_str().unwrap().to_owned();
+        record["startTime"] = format!("9{start}").into();
         write_entry(
             &root,
             &json!({"pid": child.pid, "record": record, "port": 4170}),
@@ -1746,7 +1747,8 @@ mod tests {
         }
     }
 
-    /// Starts an orphan under `setsid`. With `ready`, the process ignores TERM and writes the file once it
+    /// Starts an orphan: a background job of a shell that exits at once, so the job is adopted by init (no
+    /// `setsid` binary is assumed: macOS has none). With `ready`, the process ignores TERM and writes the file once it
     /// does, so a signal sent before then cannot end it.
     #[cfg(unix)]
     fn throwaway(ready: Option<&Path>) -> Throwaway {
@@ -1757,7 +1759,7 @@ mod tests {
         let out = std::process::Command::new("sh")
             .args([
                 "-c",
-                "setsid \"$0\" -c \"$1\" </dev/null >/dev/null 2>&1 & echo $!",
+                "\"$0\" -c \"$1\" </dev/null >/dev/null 2>&1 & echo $!",
                 "sh",
                 &body,
             ])

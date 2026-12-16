@@ -368,6 +368,115 @@ fn lock_hold_is_refused_by_name_off_windows_and_checks_its_usage() {
 }
 
 #[test]
+fn the_beacon_modes_judge_write_and_clear_the_commit_activity_beacon() {
+    let dir = temp_dir("beacon").join(".fgos");
+    let fgos_dir = dir.to_string_lossy().into_owned();
+    let judge = |writer: &str| {
+        route(&[
+            "lock-fd",
+            "--protocol",
+            "2",
+            "--beacon-judge-write",
+            &fgos_dir,
+            "--writer",
+            writer,
+            "--writer-source",
+            "pre-commit",
+            "--window-ms",
+            "60000",
+        ])
+    };
+    let first = judge("42");
+    let v = json_line(&first);
+    assert_eq!(
+        (
+            first.status.code(),
+            v["result"].as_str(),
+            v["reason"].as_str()
+        ),
+        (Some(0), Some("allow"), Some("none"))
+    );
+    let record: Value =
+        serde_json::from_slice(&fs::read(fgos_holder_lock::beacon::beacon_path(&dir)).unwrap())
+            .unwrap();
+    assert_eq!(
+        (record["writer"]["id"].clone(), record["auditPid"].as_u64()),
+        (serde_json::json!(42), Some(u64::from(std::process::id())))
+    );
+    let other = judge("s2");
+    let v = json_line(&other);
+    assert_eq!(
+        (
+            other.status.code(),
+            v["result"].as_str(),
+            v["reason"].as_str()
+        ),
+        (Some(10), Some("refuse"), Some("other-writer-active"))
+    );
+    assert!(v["remainingMs"].as_i64().unwrap() > 0);
+    let clear = |writer: &str| {
+        let out = route(&[
+            "lock-fd",
+            "--protocol",
+            "2",
+            "--beacon-clear-own",
+            &fgos_dir,
+            "--writer",
+            writer,
+        ]);
+        assert_eq!(out.status.code(), Some(0));
+        json_line(&out)["result"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(clear("s2"), "not-owner");
+    assert_eq!(clear("42"), "cleared");
+    // A caller without an identity refuses its commit.
+    for args in [
+        vec![
+            "lock-fd",
+            "--protocol",
+            "2",
+            "--beacon-judge-write",
+            &fgos_dir,
+            "--window-ms",
+            "1",
+        ],
+        vec![
+            "lock-fd",
+            "--protocol",
+            "2",
+            "--beacon-judge-write",
+            &fgos_dir,
+            "--writer",
+            "",
+            "--window-ms",
+            "1",
+        ],
+        vec![
+            "lock-fd",
+            "--protocol",
+            "2",
+            "--beacon-judge-write",
+            &fgos_dir,
+            "--writer",
+            "s1",
+        ],
+        vec![
+            "lock-fd",
+            "--protocol",
+            "2",
+            "--shared-try",
+            "--writer",
+            "s1",
+        ],
+    ] {
+        let out = route(&args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(json_line(&out)["code"], "usage", "{args:?}");
+    }
+    let _ = fs::remove_dir_all(dir.parent().unwrap());
+}
+
+#[test]
 fn protocol_and_usage_errors_fail_closed() {
     let _serial = serial();
     // Protocol 1 is the retired lock protocol: every lock route refuses it and answers 2, so a payload of the

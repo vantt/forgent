@@ -4,26 +4,22 @@
   "invocation": {
     "argv": ["internal", "execution", "<op>", "--protocol", "1"],
     "request": "The first line of stdin: one JSON object, the op's payload.",
-    "answer": "One framed line on stdout: prefix, one JSON object, newline. Every other stdout line is an admission peer frame (contracts/admission-peer) or stray output and is never read as the answer.",
+    "answer": "One framed line on stdout: prefix, one JSON object, newline. Every other stdout line is a caller channel frame (contracts/admission-peer) or stray output and is never read as the answer.",
     "prefix": "\u001eFGOS-EXECUTION ",
     "ok": { "v": 1, "protocol": 1, "op": "string", "result": "the op's result" },
     "error": { "v": 1, "protocol": 1, "op": "string", "error": { "code": "usage | host-version-mismatch | invalid-request", "message": "string" } },
     "exit": { "0": "answered (a run-unit error result is an answer)", "2": "usage", "3": "host-version-mismatch: --protocol is not 1, checked before the op", "65": "invalid-request: the payload is not a JSON object or misses a field" },
-    "peer": "run-unit and custody (with admit) ask the caller's case admission port over this process's stdout (requests) and stdin (answers), after the request line. The caller serves it with serveAdmissionPeer; pipes only. End of stdin: the caller keeps stdin open until it read the answer, so a run-unit process whose stdin ends after the request line treats the caller as gone and settles nothing for it. On unix it exits at once (status 1, no answer, no exit handlers; the supervisor holds the lent attempt lock and cwd lease). On Windows the controller holds a writing attempt's cwd lease, so it does not exit: the unit run goes on to its end, its peer calls failing closed (peer-closed), and the process then ends normally."
+    "peer": "run-unit tells its caller two events (unitRunCreated, caseAdmitted) over this process's stdout (events) and stdin (acknowledgements), after the request line (packages/execution/contracts/admission-peer/admission-peer.v1.json); the caller acknowledges them with answerEventLine; pipes only. The case admission port is asked in this process (admission { root }), never over the channel. End of stdin: the caller keeps stdin open until it read the answer, so a run-unit process whose stdin ends after the request line treats the caller as gone and settles nothing for it. On unix it exits at once (status 1, no answer, no exit handlers; the supervisor holds the lent attempt lock and cwd lease). On Windows the controller holds a writing attempt's cwd lease, so it does not exit: the unit run goes on to its end, its events failing closed (peer-closed), and the process then ends normally."
   },
   "operations": {
     "run-unit": {
-      "payload": { "request": "the run-unit-request document (contracts/unit-run/run-unit.v1.json); an option outside its list is refused by name", "admission": "boolean: the caller serves a case admission port; without it the run has none. The two events (unitRunCreated, caseAdmitted) always reach the caller." },
+      "payload": { "request": "the run-unit-request document (contracts/unit-run/run-unit.v1.json); an option outside its list is refused by name", "admission": "{ root }: the host asks the Workflow's case port of the project at root in its own process; absent or false: the run has none; any other value is refused. The two events (unitRunCreated, caseAdmitted) always reach the caller." },
       "result": "the run-unit-result document: { ok: true, result } or { ok: false, error } (the door rethrows the error's class)"
     },
     "launch-session": {
       "payload": { "binding": "object: bind()'s answer for the head seat (executor, invocation?, model, tier, reasoningEffort?, leaseAccount?, pool?)", "runnerConfig": "object: the project's runner config (the default executor is applied by the host)", "key": "string: the head key; .fgos/assignments/<key>/runs/01 is the attempt directory, used once", "role": "string: head:<persona>-<name>", "grant": { "writes": "string[]", "mailbox": "boolean?", "peers": "boolean?" }, "opening": "string: typed verbatim into the pane", "ceilingMs": "number: the session's hard ceiling, positive", "env": "object<string,string>?: added to the agent's launch environment", "projectRoot": "string", "workdir": "string?: absolute path of a registered linked worktree of the project the attempt runs in; projectRoot when absent", "beside": "string|null: the live key of the session whose tab the new one opens next to", "display": "{ id, title }|null", "opts": "{ providerCapacityRuntimeDir? }?" },
       "result": { "placement": "{ host: 'terminal', key }: key is the attempt id", "runDir": "string", "attemptId": "string", "refused": "{ code, message, ...extra }: instead of the three fields above when the launch was refused (head-key-used, lease-refused with refusal, launch-unknown with launchState, or the code of the step that refused); the door rethrows it as an error carrying those fields" },
       "implementation": "launchSessionAttempt (src/runner/dispatch/session-attempt.mjs): engine transport_round::session_attempt over the host's AttemptDriver (apps/fgos/src/wiring/unit_run_host/session_attempt.rs); returns once the supervisor bound the attempt, never waits for the session to end (last at `85760c6f2`)"
-    },
-    "custody": {
-      "payload": { "fgosDir": "string", "worktree": "string, an existing directory", "admit": "object?, the proposal asked of the peer's admit before the command runs", "verify": { "command": "string", "timeoutMs": "number?", "subject": "string?, what ran as the answer text names it (default Gate command)" } },
-      "result": { "admission": "the peer's admit answer, when admit was given; a refused one runs nothing", "admissionError": "{ code, message }? the peer could not answer", "verified": "the verify answer, when the command ran", "outcome": "pass | findings | execution-failure, with verified", "answer": "what a loop's verify hook is told, with verified", "warnings": "string[]? custody-handoff-not-recorded", "custodyError": "{ code, message }? custody could not be taken" }
     },
     "verify": {
       "payload": { "command": "string", "cwd": "string", "timeoutMs": "number?" },
@@ -40,7 +36,7 @@
     "end-dead-attempt": {
       "payload": { "runDir": "string: the attempt directory <fgos>/assignments/<id>/runs/<NN>" },
       "result": { "ended": "boolean: true once the gate is judged dead and adopt ran", "unit": "string?: the scope stopped", "adopt": "the adopt verdict line ({ v, protocol, attemptDir, state, outcome?, pendingStep?, reason? })", "refused": "{ code: no-binding|supervisor-alive|domain-not-scope|scope-mismatch|domain-not-ended, message }: instead of ended; the only processes ever signalled are the attempt's own scope unit and the binding's own gate record (by pid and start identity)" },
-      "implementation": "end_dead_attempt in packages/run-supervisor/rust/src/controller/scope.rs; meant only for an explicit `fgos session stop` (src/session-host/head-stop.mjs is its one caller)"
+      "implementation": "end_dead_attempt in packages/run-supervisor/rust/src/controller/scope.rs; meant only for an explicit `fgos session stop`"
     },
     "stale-runs": {
       "payload": { "fgosDir": "string", "reconcile": "boolean" },

@@ -27,11 +27,9 @@ TAB_JSON=$(herdr tab create --workspace "$WORKSPACE_ID" --label "$TAB_LABEL" --n
 TAB_ID=$(echo "$TAB_JSON" | json_get "['result']['tab']['tab_id']")
 PANE1_ID=$(echo "$TAB_JSON" | json_get "['result']['root_pane']['pane_id']")
 
-# Pane 1 (tab's root pane): the runner loop. `--once` + runner.lock are
-# already idempotent (no new runner flag needed) — this just wraps the
-# existing verb in a poll-sleep shell loop.
-herdr pane rename "$PANE1_ID" "fgos-runner-loop"
-herdr pane run "$PANE1_ID" "cd '${REPO_ROOT}' && while true; do node bin/fgos-runner.mjs --once; sleep 5; done"
+# Pane 1 (tab's root pane): human door — plain interactive shell; intentionally
+# left unscripted, this pane IS where a human types the next fgos verb.
+herdr pane rename "$PANE1_ID" "human-door"
 
 # Pane 2: live tail of whichever .fgos log currently exists (glob, never
 # hardcode the filename — it can rotate/be created after this script runs).
@@ -40,20 +38,14 @@ PANE2_ID=$(echo "$PANE2_JSON" | json_get "['result']['pane']['pane_id']")
 herdr pane rename "$PANE2_ID" "fgos-tail-log"
 herdr pane run "$PANE2_ID" "tail -F '${REPO_ROOT}/.fgos/logs/'*.log"
 
-# Pane 3: human door — plain interactive shell; intentionally left
-# unscripted, this pane IS where a human types the next fgos verb.
-PANE3_JSON=$(herdr pane split "$PANE1_ID" --direction right --ratio 0.5 --no-focus)
+# Pane 3: dashboard + attention (poll status line + native notification on a
+# NEW question waiting on a person — see scripts/herdr-cockpit-notify.mjs).
+PANE3_JSON=$(herdr pane split "$PANE2_ID" --direction right --ratio 0.5 --no-focus)
 PANE3_ID=$(echo "$PANE3_JSON" | json_get "['result']['pane']['pane_id']")
-herdr pane rename "$PANE3_ID" "human-door"
-
-# Pane 4: dashboard + attention (poll status line + native notification on a
-# NEW awaiting-human item — see scripts/herdr-cockpit-notify.mjs).
-PANE4_JSON=$(herdr pane split "$PANE2_ID" --direction right --ratio 0.5 --no-focus)
-PANE4_ID=$(echo "$PANE4_JSON" | json_get "['result']['pane']['pane_id']")
-herdr pane rename "$PANE4_ID" "fgos-dashboard"
-herdr pane run "$PANE4_ID" "cd '${REPO_ROOT}' && node scripts/herdr-cockpit-notify.mjs --interval 5"
+herdr pane rename "$PANE3_ID" "fgos-dashboard"
+herdr pane run "$PANE3_ID" "cd '${REPO_ROOT}' && node scripts/herdr-cockpit-notify.mjs --interval 5"
 
 echo
 echo "Cockpit tab '$TAB_LABEL' ($TAB_ID) ready in workspace $WORKSPACE_ID."
-echo "Panes: fgos-runner-loop=$PANE1_ID  fgos-tail-log=$PANE2_ID  human-door=$PANE3_ID  fgos-dashboard=$PANE4_ID"
+echo "Panes: human-door=$PANE1_ID  fgos-tail-log=$PANE2_ID  fgos-dashboard=$PANE3_ID"
 echo "Focus it with: herdr tab focus $TAB_ID"

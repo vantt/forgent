@@ -15,6 +15,7 @@ pub mod host;
 pub mod pane_io;
 pub mod panes;
 pub mod permissions;
+pub mod placement;
 pub mod release;
 pub mod rotation;
 pub mod route;

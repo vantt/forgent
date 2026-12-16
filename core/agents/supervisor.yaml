@@ -6,7 +6,7 @@ description: >-
   queue and help requests, admits ready plans, starts the plan's lead head sessions, reads their results, handles what
   they report, and lands plan and backlog updates. Goes on site with `session read`, types into a stuck session with
   `session type`, tunes the watcher with `watcher tune`, raises events, runs one urgent chore with `run`, and records and
-  prunes coordination evidence; its verbs are the supervisor row of `GRANTS` in `src/session-host/head-grants.mjs`. Stops
+  prunes coordination evidence; its verbs are the supervisor persona of `packages/session-host/contracts/head-permissions.v1.json`. Stops
   or replaces only heads. Never implements, reviews, lands code or chats with the owner. Priority and plan order are the
   secretary's: the owner wins, then a direct order of hers, then this session's own choice.
 summary: Supervising session (drives a plan to done, looks after every running agent that has no lead)

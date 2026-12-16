@@ -4,24 +4,9 @@ severity: low
 patterns:
   - (?:from\s+|import\(\s*)['"](?:[^'"]*(?:runner/(?:dispatch|execution)|run-supervisor)/|\./(?:dispatch|execution)/)[^'"]*['"]
 allowed:
-  - path: src/setup/seat-binding-checks.mjs
-    count: 1
-    reason: "doctor row seat-binding-dry-bind, bridge:S6b: binds through the bind facade"
-  - path: src/setup/blind-steps-proven-pools.mjs
-    count: 1
-    reason: "doctor row blind-steps-use-proven-pools, bridge:S6b: explains a seat through the bind facade"
-  - path: src/runner/loop.mjs
-    count: 1
-    reason: "S7: the Work runner loop binds each Work item's seat through the bind facade"
   - path: src/workflow/definition.mjs
     count: 2
     reason: "S6b: the Workflow twins of run-timeout and outcome"
-  - path: scripts/lib/mailbox-live-confined.mjs
-    count: 1
-    reason: frozen mailbox live measurement module; reaches the Rust confinement driver through the seam, not the Node closure
-  - path: scripts/record-mailbox-hook-fixtures.mjs
-    count: 1
-    reason: mailbox fixture recorder; boots a worker session through the Node closure until the mailbox lane re-measures it
 debt: []
 retiredBy: "261124-1026-harden-next-round#T7: the Node payload goes, so every importer named above goes with it (the Workflow callers move earlier, in phase T6; the session-host tail of plan 261122-0118 is done); the frozen mailbox scripts re-measure before then"
 reason: src/native/execution-door.mjs is Execution's one Node seam; a Node file outside the old Execution directories that imports into them reaches past it, into facades or twins. Every such importer is named with the step that removes it, so a new one is a decision, not an accident

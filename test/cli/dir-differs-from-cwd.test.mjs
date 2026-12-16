@@ -8,8 +8,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-import { dirDiffersFromCwdWarning } from '../../src/workflow/dir-guard.mjs';
-
 const BIN_FGOS = path.resolve('bin/fgos.mjs');
 import { FIXTURE_ROOT, makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { writeTrivialWorkflow } from '../helpers/trivial-workflow.mjs';
@@ -39,13 +37,23 @@ function fgos(args, cwd) {
   return spawnFgos(BIN_FGOS, args, { cwd, encoding: 'utf8', env });
 }
 
+/** The dir-differs warning line a `workflow resume` run from `cwd` prints before it acts, or null. */
+function warningOf({ dir, cwd, worktree, env = {} }) {
+  const args = ['workflow', 'resume', 'wf-run-missing', '--foreground', ...(dir ? ['--dir', dir] : []), ...(worktree ? ['--worktree', worktree] : [])];
+  const base = { ...process.env, ...env };
+  delete base.CLAUDE_CODE_SESSION_ID;
+  if (!env.FGOS_WORKFLOW_ADVANCE_DETACHED) delete base.FGOS_WORKFLOW_ADVANCE_DETACHED;
+  const result = spawnFgos(BIN_FGOS, args, { cwd, encoding: 'utf8', env: base });
+  return result.stderr.split('\n').find((line) => line.includes('dir-differs-from-cwd')) ?? null;
+}
+
 test('a --dir in another repository than the working directory is reported with a fix', () => {
   const here = makeRepo('fgos-dir-here-');
   const there = makeRepo('fgos-dir-there-');
-  const warning = dirDiffersFromCwdWarning({ dir: there, cwd: here, env: {} });
-  assert.equal(warning.code, 'dir-differs-from-cwd');
-  assert.ok(warning.message.includes(there) && warning.message.includes(here), warning.message);
-  assert.ok(warning.fix.includes(`cd ${there}`), warning.fix);
+  const warning = warningOf({ dir: there, cwd: here });
+  assert.ok(warning, 'warned');
+  assert.ok(warning.includes(there) && warning.includes(here), warning);
+  assert.ok(warning.includes(`cd ${there}`), warning);
 });
 
 test('no warning when the project is the working directory, a linked worktree of it, or nested in it', () => {
@@ -57,7 +65,7 @@ test('no warning when the project is the working directory, a linked worktree of
   fs.mkdirSync(nested);
   execFileSync('git', ['init', '-b', 'main'], { cwd: nested, stdio: 'ignore' });
 
-  const check = (dir, cwd) => dirDiffersFromCwdWarning({ dir, cwd, env: {} });
+  const check = (dir, cwd) => warningOf({ dir, cwd });
   assert.equal(check(here, here), null);
   assert.equal(check(here, linked), null);
   assert.equal(check(linked, here), null);
@@ -71,11 +79,11 @@ test('no warning without --dir, with an explicit --worktree, outside a repositor
   const plain = makeFixtureDir('fgos-dir-plain-');
   made.push(plain);
 
-  assert.equal(dirDiffersFromCwdWarning({ cwd: here, env: {} }), null);
-  assert.equal(dirDiffersFromCwdWarning({ dir: there, worktree: there, cwd: here, env: {} }), null);
-  assert.equal(dirDiffersFromCwdWarning({ dir: plain, cwd: here, env: {} }), null);
-  assert.equal(dirDiffersFromCwdWarning({ dir: there, cwd: plain, env: {} }), null);
-  assert.equal(dirDiffersFromCwdWarning({ dir: there, cwd: here, env: { FGOS_WORKFLOW_ADVANCE_DETACHED: '1' } }), null);
+  assert.equal(warningOf({ cwd: here }), null);
+  assert.equal(warningOf({ dir: there, worktree: there, cwd: here }), null);
+  assert.equal(warningOf({ dir: plain, cwd: here }), null);
+  assert.equal(warningOf({ dir: there, cwd: plain }), null);
+  assert.equal(warningOf({ dir: there, cwd: here, env: { FGOS_WORKFLOW_ADVANCE_DETACHED: '1' } }), null);
 });
 
 test('workflow start from another project warns on stderr and in the output, and still runs', () => {

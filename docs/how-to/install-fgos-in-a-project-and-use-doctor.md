@@ -20,7 +20,7 @@ fgOS is installed in two layers. Do not mix them up.
 | Layer | What it is | Where it lives | Who changes it |
 |---|---|---|---|
 | Machine | `fgctl` (the bootstrap binary) and a release store of staged fgOS releases | `~/.local/bin/fgctl`, `${FGOS_STATE_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/fgos}/` | `install.sh`, `fgctl stage` |
-| Project | The release this project is pinned to, as a workspace activation plus a stable `fgos` shim | `<project>/.fgos/installation/` (`bin/fgos`, `bin/fgos-runner`, `activation.json`) | `fgctl init`, `fgctl upgrade`, `fgctl repair` |
+| Project | The release this project is pinned to, as a workspace activation plus a stable `fgos` shim | `<project>/.fgos/installation/` (`bin/fgos`, `activation.json`) | `fgctl init`, `fgctl upgrade`, `fgctl repair` |
 
 Rule of thumb from the architecture doc: `fgctl` selects and repairs the
 runtime; the project-local `fgos` runs project workflow semantics under the
@@ -284,7 +284,7 @@ manual step.
 | `confinement-orphaned-resources-reaped` | No confinement temp dirs are left by a dead process | `1 empty per-dispatch dir(s) left behind across /tmp/fgos-confinement -- run "fgos doctor --fix"` | tool | `fgos doctor --fix` |
 | `confinement-bwrap-platform` | The bwrap backend in the machine registry is enabled and its executable verified | the message names the broken state | you | Install or enable bubblewrap; re-run |
 | `confinement-probe-freshness` | The 8 confinement probes pass | names the failing probe | you | Fix the named probe's cause (usually bwrap or namespace permissions) |
-| `blind-steps-use-proven-pools` | Every blind Workflow unit's capability pool can only bind executors whose provider family and transport were proven blind by the live canary (claude and xai through herdr, openai through herdr or cli, glm and deepseek through cli; gemini is not proven) | `blind steps can bind executors not proven to keep a worker blind: <workflow>/<step>/<unit>: <executor> via <invocation> ...`; passes as not applicable when no unit is blind | you | Remove that executor from the capability's `prefer` pool for the blind step, or run the canary for that family and transport and add a row to `BLIND_PROVEN_PAIRS` in `src/setup/blind-steps-proven-pools.mjs` |
+| `blind-steps-use-proven-pools` | Every blind Workflow unit's capability pool can only bind executors whose provider family and transport were proven blind by the live canary (claude and xai through herdr, openai through herdr or cli, glm and deepseek through cli; gemini is not proven) | `blind steps can bind executors not proven to keep a worker blind: <workflow>/<step>/<unit>: <executor> via <invocation> ...`; passes as not applicable when no unit is blind | you | Remove that executor from the capability's `prefer` pool for the blind step, or run the canary for that family and transport and add a row to `BLIND_PROVEN_PAIRS` in `apps/fgos/src/wiring/doctor/workflow.rs` |
 | `confinement-blind-read` | A blind unit can be enforced (the bwrap backend hides peer run state from a worker) | `blind-read: fail (...)` names what the worker could still read; `backend-unsupported` means blind units are refused | you | Fix bwrap or namespace permissions, as for the probe row |
 | `confinement-strict-readiness` | Strict confinement is possible (all capabilities have known policies, bwrap ready) | `warning: strict confinement disabled (capability "x" missing confinement policy ...)` | info | Declare a policy per capability if you want strict mode |
 | `confinement-herdr-maturity` | Reports how far herdr confinement has converged | never fails | info | none |
@@ -318,9 +318,6 @@ This table is selective for the Event Store: it lists the one row a project owne
 |---|---|---|---|---|
 | `domain-registry-compiled` | Every `compiled.json` of the installed fgOS's domains exists, parses, carries the contract this fgOS reads and matches its YAML | `... -- run npm run build:domains` | you | `npm run build:domains` in the fgOS source; elsewhere reinstall fgOS. The row judges the installed fgOS, not the project |
 | `agent-type-names-unique` | Agent type names are unique within each tier the project supplies (`fgos/agents`, and `core/agents` when it ships one) | names the duplicate | you | Rename one. Tiers read from the installed release are judged by `npm test` |
-| `work-classification-vocabulary` | Open items' risk and kind match their domain's vocabulary | `N open item(s) outside their domain's classification` | you | Re-classify the named items |
-| `work-step-vocabulary` | No open item is stranded on a retired step | `2 open item(s) at a step their domain no longer registers` | you | Drain the named items; no verb relabels a live item's step |
-| `work-recorded-conflicts` | The Work view holds no recorded cross-machine conflicts | `warning: 1 recorded cross-machine conflict(s) on 1 item(s): build-cli` | you | Never fails. Run `fgos show <id>` to list the conflicts of an item: each is a change acknowledged on one machine that another machine's concurrent change kept from applying. Nothing resolves it automatically |
 | `root-drift` | No `fgw/<root>` branch is ahead of its target | `drifted root branch(es) need syncing: ... -- run fgos sync-root <root-id>` | you | `fgos sync-root <root-id>` |
 | `delivered-not-on-trunk` | Every handed-over item's branch is reachable from the trunk | names the item | you | Merge or catch up the named item |
 | `event-store-legacy-layout` | No tracked event file (`.fgos/events.jsonl`, `.fgos/events/`) is left in the main checkout | `event-store-migration-required: run fgos events migrate in the main checkout with writers stopped` | you | `fgos events migrate --check`, then `fgos events migrate`, with every writer stopped |
@@ -336,14 +333,12 @@ This table is selective for the Event Store: it lists the one row a project owne
 to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 `doc-current-path-missing`, `doc-source-unreachable`, `doc-near-duplicate`,
 `doc-provisional-aged`, `doc-topic-oversized`, `doc-role-underused`,
-`doc-source-conservation`) as `findings`, `fgos doc-registry --check` to see
-whether `docs/doc-registry.md` and `.json` are current, and `fgos doc-registry`
-to refresh them.
+`doc-source-conservation`) as `findings`.
 
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-126 rows, in the order the doctor runs them.
+122 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -373,9 +368,6 @@ to refresh them.
 | `agy-sub-homes-configured` | each agy sub-HOME an executor config or a gemini account of runner.llmAccounts names exists as a directory | none registered |
 | `curl-available` | curl resolves on PATH (fgctl init downloads releases through it); a missing curl only blocks the download paths | none registered |
 | `bwrap-available` | bwrap binary resolves on PATH and minimal smoke test (bwrap --ro-bind / / -- true) exits 0 | none registered |
-| `work-classification-vocabulary` | every open item's risk/kind matches its domain's declared classification vocabulary | none registered |
-| `work-step-vocabulary` | every open item sits at a step its own domain's Workflow still registers — no item stranded on a retired step | none registered |
-| `work-recorded-conflicts` | the Work view holds no recorded cross-machine conflicts: acknowledged changes a concurrent change from another machine kept from applying (warns, never fails) | none registered |
 | `root-drift` | every fgw/<root> branch is in sync with its real target — no unsynced drift left over from a leaf merge | none registered |
 | `delivered-not-on-trunk` | every item whose status says its work was handed over has its fgw/<id> branch reachable from the trunk | none registered |
 | `provider-capacity-state` | provider-capacity account leases/quarantine state is reportable; doctor never auto-clears quarantine | none registered |
@@ -396,7 +388,6 @@ to refresh them.
 | `stranded-timer-units` | managed timers: an fgOS-marked timer unit on this machine whose project directory or binary no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes exactly those units, reports only the removals that happened and names any failure, and never touches a unit without the fgOS marker | `fgos doctor --fix --only stranded-timer-units` |
 | `supervisor-events-unhandled` | project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails | none registered |
 | `supervision-pace` | project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself | none registered |
-| `land-gates-configured` | project supervision: when watcher.enabled is true, land.gates is not empty (every fgos land refuses land-gate-missing otherwise) | none registered |
 | `workflow-capabilities-configured` | no core/domain Workflow unit names a tool ability (a capability a kind: tool executor lists in for) whose tool is not present; any other capability is a label and passes | none registered |
 | `capability-serves-valid` | runner.capabilities' "serves" attribute sets are mutually distinct (I19); the schema states their shape | none registered |
 | `worker-slots-ceiling-usable` | workerSlots.ceiling is a positive integer, the number of worker seats per machine (a null or non-positive value leaves the seat pool without a usable size) | none registered |
@@ -469,8 +460,8 @@ to refresh them.
 | `git-repository-config` | Repository transport settings refused by Publication/Remote, and the Event Store mirror fetch mappings | `fgos doctor --fix --only git-publication-refspecs` |
 | `git-operation-journal` | Readable Git WAL under the controller activation fence (`git-fence-missing` when the fence is gone); open operations are `git-incidents`; warns on a pending chain whose writer nothing can prove dead | `fgos doctor --fix --only git-wal-dir` |
 | `git-incidents` | read-only pointer: open Git incidents, read and recovered through fgos git status / fgos git recover | none registered |
-| `workflow-case-binding-sentinel` | the worktree binding directory carries the host sentinel that tells a reader it is not a masked view | none registered |
-| `workflow-case-bindings` | every worktree binding record matches the ledger of its case, and every bound open case has its record | `fgos doctor --fix --only workflow-case-bindings` |
+| `workflow-case-binding-sentinel` | the worktree binding directory carries the host sentinel that tells a reader it is not a masked view | `fgos doctor --fix --only workflow-case-binding-sentinel` |
+| `workflow-case-bindings` | read-only pointer: binding records that disagree with their case ledgers (a record its ledger does not show, an unsettled record, a closed case still held, a bound open case with no record), named and pointed at fgos workflow status <case>; the owning case's hold settles them (a warning, never a failure) | none registered |
 | `semantic-search-model` | semantic-search: the embedding model every search space reads (fgos doc locate, the rules check, the backlog near-duplicate check) is complete under the machine model folder, every file at its pinned size and sha256; missing or corrupt files warn (a space still answers from text alone) and fgos doctor --fix fetches them from semanticSearch.modelSource | `fgos doctor --fix --only semantic-search-model-fetch` |
 | `semantic-search-index` | semantic-search: the state of the search index of every declared search space in this project; a pointer to fgos search-space status that warns with the number of spaces whose index exists and is not ready, and never fails | none registered |
 <!-- doctor-catalog:end -->

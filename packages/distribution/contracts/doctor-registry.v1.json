@@ -43,7 +43,7 @@
       "stranded-timer-units",
       "supervisor-events-unhandled",
       "supervision-pace",
-      "land-gates-configured",
+      "worker-slots-ceiling-usable",
       "config-parse",
       "config-schema",
       "config-legacy-shadowed",
@@ -145,7 +145,13 @@
       "seat-binding-route",
       "models-served-by-cli",
       "semantic-search-model",
-      "semantic-search-index"
+      "semantic-search-index",
+      "runner-patterns-config",
+      "workflow-capabilities-configured",
+      "seat-binding-dry-bind",
+      "blind-steps-use-proven-pools",
+      "workflow-case-binding-sentinel",
+      "workflow-case-bindings"
     ],
     "fixes": [
       "lock-dirs",
@@ -179,22 +185,15 @@
       "confinement-orphaned-resources-reaped",
       "credential-copies-retained",
       "runtime-socket-dir",
-      "semantic-search-model-fetch"
+      "semantic-search-model-fetch",
+      "workflow-case-binding-sentinel"
     ]
   },
   "layers": {
-    "src/runner/execution/bind.mjs": "S6b",
-    "src/runner/capability-config.mjs": "S6b",
-    "src/seat-binding/client.mjs": "S6b",
-    "src/setup/registrations.mjs": "S7",
     "src/state/drift-status.mjs": "S7",
-    "src/state/frontier.mjs": "S7",
     "src/state/replay.mjs": "S7",
     "src/state/store.mjs": "S7",
-    "src/state/domain-compile.mjs": "S7",
-    "src/workflow/case-bindings.mjs": "S6b",
-    "src/workflow/loader.mjs": "S6b",
-    "src/workflow/steps.mjs": "S6b"
+    "src/state/domain-compile.mjs": "S7"
   },
   "rows": [
     {
@@ -224,9 +223,8 @@
     {
       "id": "runner-patterns-config",
       "description": "project and global runner patterns configuration is present, well-formed, and cumulative",
-      "owner": "bridge:S6b",
-      "scope": "project",
-      "note": "reads the retired pattern keys and the shipped catalog of fgos-execution through the addon (src/native/execution-door.mjs) and the config through src/config/facade.mjs; no Node Execution layer is left, the body moves to Rust with the Workflow rows"
+      "owner": "rust:execution",
+      "scope": "project"
     },
     {
       "id": "executor-family-unique",
@@ -357,38 +355,6 @@
       "description": "bwrap binary resolves on PATH and minimal smoke test (bwrap --ro-bind / / -- true) exits 0",
       "owner": "rust:packaging",
       "scope": "machine"
-    },
-    {
-      "id": "work-classification-vocabulary",
-      "description": "every open item's risk/kind matches its domain's declared classification vocabulary",
-      "owner": "bridge:S7",
-      "scope": "project",
-      "judge": [
-        "src/state/store.mjs",
-        "src/state/replay.mjs",
-        "src/state/frontier.mjs"
-      ]
-    },
-    {
-      "id": "work-step-vocabulary",
-      "description": "every open item sits at a step its own domain's Workflow still registers — no item stranded on a retired step",
-      "owner": "bridge:S7",
-      "scope": "project",
-      "judge": [
-        "src/state/store.mjs",
-        "src/state/replay.mjs",
-        "src/state/frontier.mjs"
-      ]
-    },
-    {
-      "id": "work-recorded-conflicts",
-      "description": "the Work view holds no recorded cross-machine conflicts: acknowledged changes a concurrent change from another machine kept from applying (warns, never fails)",
-      "owner": "bridge:S7",
-      "scope": "project",
-      "judge": [
-        "src/state/store.mjs",
-        "src/state/replay.mjs"
-      ]
     },
     {
       "id": "root-drift",
@@ -526,21 +492,10 @@
       "scope": "machine"
     },
     {
-      "id": "land-gates-configured",
-      "description": "project supervision: when watcher.enabled is true, land.gates is not empty (every fgos land refuses land-gate-missing otherwise)",
-      "owner": "rust:supervision",
-      "scope": "project"
-    },
-    {
       "id": "workflow-capabilities-configured",
       "description": "no core/domain Workflow unit names a tool ability (a capability a kind: tool executor lists in for) whose tool is not present; any other capability is a label and passes",
-      "owner": "bridge:S6b",
-      "scope": "release",
-      "judge": [
-        "src/runner/capability-config.mjs",
-        "src/workflow/loader.mjs",
-        "src/workflow/steps.mjs"
-      ]
+      "owner": "rust:workflow",
+      "scope": "release"
     },
     {
       "id": "capability-serves-valid",
@@ -551,11 +506,8 @@
     {
       "id": "worker-slots-ceiling-usable",
       "description": "workerSlots.ceiling is a positive integer, the number of worker seats per machine (a null or non-positive value leaves the seat pool without a usable size)",
-      "owner": "bridge:S7",
-      "scope": "project",
-      "judge": [
-        "src/setup/registrations.mjs"
-      ]
+      "owner": "rust:supervision",
+      "scope": "project"
     },
     {
       "group": "config"
@@ -637,23 +589,14 @@
     {
       "id": "seat-binding-dry-bind",
       "description": "every seat of every Workflow unit, and every core capability (execute, code:implement, any capability declaring an agent pool) as a writing producer, binds under the committed config in a fixed headless session (no lease, nothing started); a policy refusal or a pool with no executor able to carry the confinement posture fails, no pool, account state, tier caps and shared families are information",
-      "owner": "bridge:S6b",
-      "scope": "release",
-      "judge": [
-        "src/runner/execution/bind.mjs",
-        "src/seat-binding/client.mjs",
-        "src/runner/capability-config.mjs"
-      ]
+      "owner": "rust:workflow",
+      "scope": "release"
     },
     {
       "id": "blind-steps-use-proven-pools",
       "description": "every blind Workflow unit can only bind executors whose provider family and transport were proven to keep a worker blind (read-only, no model call)",
-      "owner": "bridge:S6b",
-      "scope": "release",
-      "judge": [
-        "src/runner/execution/bind.mjs",
-        "src/seat-binding/client.mjs"
-      ]
+      "owner": "rust:workflow",
+      "scope": "release"
     },
     {
       "id": "executor-confinement",
@@ -892,20 +835,15 @@
     {
       "id": "workflow-case-binding-sentinel",
       "description": "the worktree binding directory carries the host sentinel that tells a reader it is not a masked view",
-      "owner": "bridge:S6b",
-      "scope": "project",
-      "judge": [
-        "src/workflow/case-bindings.mjs"
-      ]
+      "owner": "rust:workflow",
+      "scope": "project"
     },
     {
       "id": "workflow-case-bindings",
-      "description": "every worktree binding record matches the ledger of its case, and every bound open case has its record",
-      "owner": "bridge:S6b",
+      "description": "read-only pointer: binding records that disagree with their case ledgers (a record its ledger does not show, an unsettled record, a closed case still held, a bound open case with no record), named and pointed at fgos workflow status <case>; the owning case's hold settles them (a warning, never a failure)",
+      "owner": "rust:workflow",
       "scope": "project",
-      "judge": [
-        "src/workflow/case-bindings.mjs"
-      ]
+      "pointer": true
     },
     {
       "id": "semantic-search-model",
@@ -1014,8 +952,8 @@
       "owner": "rust:event-store"
     },
     {
-      "id": "workflow-case-bindings",
-      "owner": "bridge:S6b"
+      "id": "workflow-case-binding-sentinel",
+      "owner": "rust:workflow"
     },
     {
       "id": "git-driver-directories",

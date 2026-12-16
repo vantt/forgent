@@ -144,7 +144,6 @@ impl Scene {
                 }),
             },
         };
-        scene.gates("nothing/**", "true");
         scene
     }
 
@@ -153,15 +152,6 @@ impl Scene {
     fn with_near(mut self, near: Arc<NearRows>) -> Self {
         self.env.near = near;
         self
-    }
-
-    /// The project's one land gate: `run`, only for paths matching `when`.
-    fn gates(&self, when: &str, run: &str) {
-        fs::write(
-            self.project.join(".fgos/config.yaml"),
-            format!("land:\n  gates:\n    - run: {run:?}\n      when: [{when:?}]\n"),
-        )
-        .unwrap();
     }
 
     fn add(&self, input: &Value, persona: &str) -> Result<Value, AddRefusal> {
@@ -290,7 +280,7 @@ fn one_created_row_is_one_event_and_one_pending_file_and_no_commit() {
     assert_eq!(
         fs::read_to_string(scene.project.join("plans/backlog.md")).unwrap(),
         "old\n",
-        "the index is rendered by the next portfolio land"
+        "the index is rendered by the next `fgos backlog checkpoint`"
     );
     assert_eq!(
         (scene.head(), scene.commit_count(), scene.remote_tip()),
@@ -719,7 +709,7 @@ fn an_untracked_row_file_is_not_an_open_row() {
     let leftover = scene
         .project
         .join("plans/backlog/p-zzzzzzzzzz-left-by-a-killed-call.md");
-    // A recorded row is tracked only once a portfolio land commits it; commit it here as that land would.
+    // A recorded row is tracked only once a checkpoint commits it; commit it here as the checkpoint would.
     let landed_path = landed["path"].as_str().unwrap();
     let tracked_text = scene.pending_text(landed_path);
     fs::write(scene.project.join(landed_path), &tracked_text).unwrap();

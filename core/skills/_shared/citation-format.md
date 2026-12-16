@@ -109,5 +109,5 @@ to the area spec, or its explicitly mapped subcomponent spec when the area is sp
 Use `docs/platform/governance.md#decision-scope-to-holder-table` to resolve
 read-first, fact/rule and narrative homes, including renamed area scopes.
 `docs/decisions/index.md` remains a generated projection, not a narrative home.
-Scope is free text persisted verbatim by `fgos decision --scope`; this table is
+Scope is the free text a decision row carries verbatim; this table is
 reader routing, not a new scope enum or a second decision store.
