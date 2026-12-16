@@ -899,6 +899,7 @@ mod tests {
         // The machine id the Identity component mints for every project the setup prepared.
         let state = root.join("state");
         std::fs::create_dir_all(&state).unwrap();
+        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();

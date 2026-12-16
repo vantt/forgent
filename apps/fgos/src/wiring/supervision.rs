@@ -7908,6 +7908,7 @@ mod tests {
         // The store keeps its locks in an owner-only directory; a scratch clone has none, so the fixture makes one.
         let locks = root.join(".git/fgos/events/locks");
         std::fs::create_dir_all(&locks).unwrap();
+        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&locks, std::fs::Permissions::from_mode(0o700)).unwrap();
