@@ -202,7 +202,8 @@ fn an_idle_land_target_over_budget_loses_its_oldest_outputs_until_it_fits() {
         Trim::Trimmed {
             before: 301,
             after: 201,
-            removed: 1
+            removed: 1,
+            kept_slots: vec![]
         }
     );
     assert!(!land.join("debug/deps/oldest").exists());
@@ -267,7 +268,8 @@ fn a_head_target_is_listed_and_trimmed_to_its_own_budget_unless_a_process_uses_i
         vec![Trim::Trimmed {
             before: 301,
             after: 201,
-            removed: 1
+            removed: 1,
+            kept_slots: vec![]
         }]
     );
 }
@@ -294,7 +296,8 @@ fn a_target_under_its_budget_is_trimmed_while_free_disk_is_under_the_floor() {
         Trim::Trimmed {
             before: 301,
             after: 201,
-            removed: 1
+            removed: 1,
+            kept_slots: vec![]
         }
     );
     let (_root, land) = filled_land_target();
@@ -374,7 +377,8 @@ fn two_idle_targets_together_free_only_the_floor_shortfall() {
             Trim::Trimmed {
                 before: 301,
                 after: 101,
-                removed: 2
+                removed: 2,
+                kept_slots: vec![]
             },
             Trim::WithinBudget { bytes: 301 }
         ]
@@ -470,4 +474,96 @@ fn a_reap_removes_the_cargo_directory_of_a_closed_head_that_no_process_uses_and_
         std::fs::read_to_string(targets.join("head-unmarked/CACHEDIR.TAG")).unwrap(),
         fgos_git::CACHEDIR_TAG_SIGNATURE
     );
+}
+
+/// Adds a pool slot `<land>/pool/<k>` with a `CACHEDIR.TAG` and one 100-byte `deps` output per `(name, age in
+/// seconds)`.
+fn add_pool_slot(land: &Path, k: u32, outputs: &[(&str, u64)]) -> PathBuf {
+    let slot = land.join(format!("pool/{k}"));
+    let deps = slot.join("debug/deps");
+    std::fs::create_dir_all(&deps).unwrap();
+    std::fs::write(slot.join("CACHEDIR.TAG"), "").unwrap();
+    for (name, age) in outputs {
+        let file = deps.join(name);
+        std::fs::write(&file, [0u8; 100]).unwrap();
+        let when = std::time::SystemTime::now() - std::time::Duration::from_secs(*age);
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    }
+    slot
+}
+
+/// Owns the trim of the warm pool: its bytes count in the land target's size, and the oldest outputs across the
+/// root output and both slots go first. No earlier test puts bytes in the pool.
+#[test]
+fn an_over_budget_land_target_with_its_bytes_in_the_pool_loses_the_oldest_outputs_of_both_slots_first(
+) {
+    let (_root, land) = filled_land_target();
+    let zero = add_pool_slot(&land, 0, &[("zero-oldest", 9000), ("zero-new", 10)]);
+    let one = add_pool_slot(&land, 1, &[("one-old", 8000), ("one-new", 20)]);
+    let done = trim_to_budget(&land, 450, &|_| false);
+    assert_eq!(
+        done,
+        Trim::Trimmed {
+            before: 701,
+            after: 401,
+            removed: 3,
+            kept_slots: vec![]
+        }
+    );
+    assert!(!zero.join("debug/deps/zero-oldest").exists());
+    assert!(!one.join("debug/deps/one-old").exists());
+    assert!(!land.join("debug/deps/oldest").exists());
+    assert!(zero.join("debug/deps/zero-new").exists());
+    assert!(one.join("debug/deps/one-new").exists());
+    assert!(land.join("debug/deps/middle").exists());
+}
+
+/// Owns the held-slot rule: a slot the caller reports in use is kept whole and named in the answer, while the
+/// other slot is still trimmed.
+#[test]
+fn a_pool_slot_reported_in_use_is_kept_whole_while_the_other_slot_is_trimmed() {
+    let root = Scratch::new();
+    let land = root.0.join("cargo-target");
+    std::fs::create_dir_all(&land).unwrap();
+    std::fs::write(land.join("CACHEDIR.TAG"), "").unwrap();
+    let held = add_pool_slot(&land, 0, &[("held-old", 9000), ("held-new", 10)]);
+    let free = add_pool_slot(&land, 1, &[("free-old", 8000), ("free-new", 20)]);
+    let done = trim_to_budget(&land, 100, &|path| path == held);
+    assert_eq!(
+        done,
+        Trim::Trimmed {
+            before: 400,
+            after: 200,
+            removed: 2,
+            kept_slots: vec![held.clone()]
+        }
+    );
+    assert!(held.join("debug/deps/held-old").exists());
+    assert!(held.join("debug/deps/held-new").exists());
+    assert!(!free.join("debug/deps/free-old").exists());
+    assert!(!free.join("debug/deps/free-new").exists());
+}
+
+#[test]
+fn a_busy_root_with_idle_pool_slots_keeps_the_root_names_it_kept_and_trims_the_slots() {
+    let (_root, land) = filled_land_target();
+    let slot = add_pool_slot(&land, 0, &[("slot-old", 9000), ("slot-new", 10)]);
+    let done = trim_to_budget(&land, 300, &|path| path == land);
+    assert_eq!(
+        done,
+        Trim::Trimmed {
+            before: 501,
+            after: 301,
+            removed: 2,
+            kept_slots: vec![land.clone()]
+        }
+    );
+    assert!(land.join("debug/deps/oldest").exists());
+    assert!(!slot.join("debug/deps/slot-old").exists());
+    assert!(!slot.join("debug/deps/slot-new").exists());
 }

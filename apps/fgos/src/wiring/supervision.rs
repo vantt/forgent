@@ -4820,6 +4820,7 @@ fn run_land(
         "retries": landed.retries,
         "gatesRun": landed.gates_run,
         "gatesReused": landed.gates_reused,
+        "gatesSlotted": outside_steps_json(&landed.gates_slotted),
         "outsideSteps": outside_steps_json(&landed.outside_steps),
         "slotHeldMs": landed.slot_held_ms,
         "slotWaitMs": landed.slot_wait_ms,
@@ -4926,6 +4927,29 @@ fn refused_code(refusal: &CategorisedRefusal) -> String {
         .to_owned()
 }
 
+/// The `fgos.land.outside.*` measure of each kind of step a land timed before its merge slot: steps of one name
+/// summed, every `gate:<command>` step in `gate`, in the order each kind first ran. A step no measure names is left out.
+fn outside_measures(outside: &[TailStep]) -> Vec<(&'static str, u64)> {
+    let mut measures: Vec<(&'static str, u64)> = Vec::new();
+    for step in outside {
+        let measure = match step.name.as_str() {
+            "sync" => "fgos.land.outside.sync",
+            "target-wait" => "fgos.land.outside.target_wait",
+            "candidate" => "fgos.land.outside.candidate",
+            "door-files" => "fgos.land.outside.door_files",
+            "regenerate" => "fgos.land.outside.regenerate",
+            "slot-wait" => "fgos.land.outside.slot_wait",
+            name if name.starts_with("gate:") => "fgos.land.outside.gate",
+            _ => continue,
+        };
+        match measures.iter_mut().find(|(name, _)| *name == measure) {
+            Some((_, ms)) => *ms = ms.saturating_add(step.ms),
+            None => measures.push((measure, step.ms)),
+        }
+    }
+    measures
+}
+
 /// One land attempt in Observe under `fgos.land.attempt`: how it ended (landed, or the refusal code), how long it took
 /// from the call to the answer, and the plan it served, so time a plan loses to refused lands can be read without
 /// asking anyone. A lost record never changes what the land did.
@@ -4943,6 +4967,10 @@ fn record_land_attempt(
     };
     let subject_id = command.branch.clone().unwrap_or_else(|| "paths".to_owned());
     let mut measures = vec![("fgos.duration", elapsed.as_millis() as u64)];
+    // One measure per kind of step timed before the merge slot, repeated steps of a name summed, every gate in one.
+    for (measure, ms) in outside_measures(outside) {
+        measures.push((measure, ms));
+    }
     if let Ok(data) = result {
         if let Some(held) = data["slotHeldMs"].as_u64() {
             measures.push(("fgos.land.slot_held", held));
@@ -4988,37 +5016,27 @@ fn record_land_attempt(
     record.refs.clone_from(&refs);
     let door = record_door(root, payload_root);
     let _ = door.write(record);
-    // One record per gate that passed, so the step that costs the time is readable without the log.
-    if let Ok(data) = result {
-        let gates = data["gatesRun"].as_array().into_iter().flatten();
-        let times = data["gateMs"].as_array().into_iter().flatten();
-        for (gate, ms) in gates.zip(times) {
-            let (Some(gate), Some(ms)) = (gate.as_str(), ms.as_u64()) else {
-                continue;
-            };
-            let mut record = span_record(
-                "fgos.land.gate",
-                subject.clone(),
-                vec![("fgos.land.gate.step", gate.to_owned())],
-                vec![("fgos.duration", ms)],
-            );
-            record.refs.clone_from(&refs);
-            let _ = door.write(record);
-        }
-    }
-    // One record per step the land timed before its merge slot, in run order, delivered or refused. A gate step of a
-    // delivered land already has its record above. The record kind is the declared per-gate one: the step name is
-    // its attribute, `outside:<name>`.
-    let delivered = result.is_ok();
-    for step in outside {
-        if delivered && step.name.starts_with("gate:") {
-            continue;
-        }
+    // One record per gate run, so the step that costs the time is readable without the log: each gate run outside
+    // the merge slot (every attempt's, delivered or refused) and each a delivered land ran under it. A gate a later
+    // attempt took from an earlier one is not run again and has no record of its own.
+    let slotted: Vec<(String, u64)> = match result {
+        Ok(data) => data["gatesSlotted"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|g| Some((g["name"].as_str()?.to_owned(), g["ms"].as_u64()?)))
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    let ran_outside = outside
+        .iter()
+        .filter_map(|step| Some((step.name.strip_prefix("gate:")?.to_owned(), step.ms)));
+    for (gate, ms) in ran_outside.chain(slotted) {
         let mut record = span_record(
             "fgos.land.gate",
             subject.clone(),
-            vec![("fgos.land.gate.step", format!("outside:{}", step.name))],
-            vec![("fgos.duration", step.ms)],
+            vec![("fgos.land.gate.step", gate)],
+            vec![("fgos.duration", ms)],
         );
         record.refs.clone_from(&refs);
         let _ = door.write(record);
@@ -6983,6 +7001,7 @@ mod tests {
         let landed = Ok(json!({
             "slotHeldMs": 700, "retries": 1, "slotWaitMs": 250, "tailMs": 90,
             "gatesRun": ["cargo test", "npm test"], "gateMs": [1200, 3400],
+            "gatesSlotted": [{ "name": "cargo test", "ms": 1200 }],
         }));
         record_land_attempt(
             &root,
@@ -6995,9 +7014,22 @@ mod tests {
                     name: "candidate".to_owned(),
                     ms: 300,
                 },
+                // A gate an earlier attempt ran, then the delivering attempt's own: each run has one record.
+                TailStep {
+                    name: "gate:npm test".to_owned(),
+                    ms: 3000,
+                },
                 TailStep {
                     name: "slot-wait".to_owned(),
                     ms: 5,
+                },
+                TailStep {
+                    name: "gate:npm test".to_owned(),
+                    ms: 400,
+                },
+                TailStep {
+                    name: "slot-wait".to_owned(),
+                    ms: 7,
                 },
             ],
         );
@@ -7025,6 +7057,21 @@ mod tests {
         assert_eq!(ok.measures["fgos.land.retries"].as_u64(), Some(1));
         assert_eq!(ok.measures["fgos.land.slot_wait"].as_u64(), Some(250));
         assert_eq!(ok.measures["fgos.land.tail"].as_u64(), Some(90));
+        // One measure per kind of outside step: repeated steps sum, every gate step is in `gate`.
+        assert_eq!(
+            ok.measures["fgos.land.outside.candidate"].as_u64(),
+            Some(300)
+        );
+        assert_eq!(ok.measures["fgos.land.outside.gate"].as_u64(), Some(3400));
+        assert_eq!(
+            ok.measures["fgos.land.outside.slot_wait"].as_u64(),
+            Some(12)
+        );
+        assert!(!ok.measures.contains_key("fgos.land.outside.sync"));
+        assert_eq!(
+            refused.measures["fgos.land.outside.sync"].as_u64(),
+            Some(40)
+        );
         let mut gates: Vec<(String, u64)> = records
             .iter()
             .filter(|r| r.kind == "fgos.land.gate")
@@ -7040,11 +7087,8 @@ mod tests {
             gates,
             [
                 ("cargo test".to_owned(), 1200),
-                ("npm test".to_owned(), 3400),
-                // One record per step timed before the merge slot, the refused land's included.
-                ("outside:candidate".to_owned(), 300),
-                ("outside:slot-wait".to_owned(), 5),
-                ("outside:sync".to_owned(), 40),
+                ("npm test".to_owned(), 400),
+                ("npm test".to_owned(), 3000),
             ]
         );
         record_land_attempt(
