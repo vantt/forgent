@@ -3,17 +3,17 @@ name = "fgos-agent-context-engine"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Rule units: the schema, the when: key registry, composition, the compiled effective set with its digest, and the pkm store that checks them."
+description = "Rule units: the schema, the when: key registry, composition, the compiled effective set with its digest, and the store that checks them through the search spaces."
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
 # per file: 8 targets became 1. `autotests = false` turns off discovery, so every file is named by `#[path]` in
 # tests/all.rs; `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
 autotests = false
 
 [features]
-# The store adapter (index, in force, validate) is the only code that links pkm. A reader of the compiled set builds
-# with `--no-default-features` and links neither pkm nor the YAML reader.
+# The store adapter (index, in force, validate) is the only code that reaches the search spaces. A reader of the
+# compiled set builds with `--no-default-features` and links neither the search engine nor the YAML reader.
 default = ["store"]
-store = ["dep:pkm-core", "dep:fgos-yaml-doc"]
+store = ["dep:fgos-yaml-doc", "dep:fgos-semantic-search"]
 
 [dependencies]
 fgos-canonical-json = { path = "../../canonical-json/rust" }
@@ -21,13 +21,13 @@ fgos-durable-file = { path = "../../durable-file/rust" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
-# pkm is linked as a library, at the tag and with the features fgos-documentation links.
-pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.7.1", features = ["search"], optional = true }
 fgos-yaml-doc = { path = "../../yaml-doc/rust", optional = true }
+# The search spaces `rules` and `rows`: the one crate that links the search engine; only the store reaches it.
+fgos-semantic-search = { path = "../../semantic-search/rust", features = ["index"], optional = true }
 
 [dev-dependencies]
-# pkm's deterministic embedder, so the search tests need no 130 MB model; production always selects the real one.
-pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.7.1", features = ["search", "test-embedder"] }
+# The deterministic embedder through the search-space crate, so the tests need no 130 MB model.
+fgos-semantic-search = { path = "../../semantic-search/rust", features = ["index", "test-embedder"] }
 tempfile = "3"
 
 [[test]]

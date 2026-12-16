@@ -20,7 +20,7 @@ Pass the file, or `"$(cat <file>)"` where a verb takes only a value.
    fgos doc locate --draft-file .fgos/runtime/tmp/<id>-draft.md --json
    ```
    Optionally add `--area <value>` and `--question <value>`, and `--exact <string>` for a name or phrase the draft does
-   not backtick. If `state` is not ready or `partial` is true, run `fgos doc index status --wait <s>` once and locate
+   not backtick. If `state` is not ready or `partial` is true, run `fgos search-space status --space doc-locate --wait <s>` once and locate
    again. If it is still partial, continue: `mentions` is complete either way. Say so in the record.
 3. **Read, then decide.** Read one to three candidates around their `section`, **and every mention marked
    `missedBySearch`**. Decide `grow`, `ask`, `create` or `no-place`. Never decide from rank alone, and never from

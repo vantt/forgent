@@ -189,7 +189,7 @@ const NATIVE = COMMAND_REGISTRY.filter((entry) => entry.subcommands && entry.nat
 
 test('the drift scan covers the verbs that branch on a positional sub-verb', () => {
   assert.deepEqual(MULTI.map((e) => e.name).sort(), ['merge']);
-  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'doc', 'events', 'friction', 'gate', 'gateway', 'git', 'identity', 'knowledge', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'request', 'session', 'supervisor', 'topic', 'watcher', 'workflow', 'worktree']);
+  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'doc', 'events', 'friction', 'gate', 'gateway', 'git', 'identity', 'knowledge', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'request', 'search-space', 'session', 'supervisor', 'topic', 'watcher', 'workflow', 'worktree']);
 });
 
 // A verb that lists sub-verbs in `native` serves those in the Rust host: the Node handler holds no branch for them
@@ -263,7 +263,7 @@ test('the scanner sees what it claims to: known reads in known regions', () => {
 // `project_worktree_request` (apps/fgos/src/wiring/worktree.rs), which also names a flag through its two readers
 // `named_value(&call, "x", ..)` and `truthy(&call, "x")`.
 const RUST = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-// topic, knowledge, doc and workflow read their flags through local helpers (`request.arg(1, "x")`, `need("x", ..)`,
+// topic, knowledge, doc, workflow and search-space read their flags through local helpers (`request.arg(1, "x")`, `need("x", ..)`,
 // `field("x", ..)`, a name table) that no one pattern covers. That each sub-verb's schema equals the flags the argv
 // gate accepts is test/cli/unknown-flag-rejection.test.mjs's; here every schema flag must be named in the verb's
 // wiring (`named`), so a flag no handler reads any more is caught.
@@ -287,6 +287,11 @@ const NATIVE_SOURCES = {
     subs: RUST('apps/fgos/src/wiring/workflow.rs'),
     constant: 'SUBCOMMANDS',
     named: ['apps/fgos/src/wiring/workflow.rs'],
+  },
+  'search-space': {
+    subs: RUST('apps/fgos/src/wiring/search_space.rs'),
+    constant: 'SUBCOMMANDS',
+    named: ['apps/fgos/src/wiring/search_space.rs'],
   },
   agents: {
     subs: RUST('apps/fgos/src/wiring/agents.rs'),

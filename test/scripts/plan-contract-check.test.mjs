@@ -958,19 +958,30 @@ test('a lane: fast plan enforces every small rule with a fast-lane: error while 
   const globCode = fixtureMd.replace('  - plans/fast-lane-plan/**', '  - plans/fast-lane-plan/**\n  - src/**');
   assert.ok(checkFastText(globCode).some((e) => e.startsWith('fast-lane:') && e.includes('glob')));
 
-  // 4. Each guarded glob class (contracts, confinement, .fgos/config.yaml).
+  // 4. Each guarded glob class (contracts, confinement, .fgos/config.yaml, core/instructions/), including non-canonical forms.
   for (const guardedPath of [
     'packages/supervision/contracts/plan-vocabulary.v1.json',
     'packages/execution/engine/src/confinement/policy.rs',
     '.fgos/config.yaml',
+    '.fgos//config.yaml',
+    './ .fgos/config.yaml',
+    'core//instructions/x.md',
+    './ core/instructions/x.md',
   ]) {
     const guardedPlan = fixtureMd.replace('  - plans/fast-lane-plan/**', `  - plans/fast-lane-plan/**\n  - ${guardedPath}`);
     assert.ok(checkFastText(guardedPlan).some((e) => e.startsWith('fast-lane:') && e.includes('guarded')), guardedPath);
   }
 
-  // 5. A plans/ path outside its own directory.
+  // 5. A plans/ path outside its own directory, including non-canonical forms.
+  for (const otherPlan of [
+    'plans/other-plan/plan.md',
+    'plans//other-plan/plan.md',
+    './ plans/other-plan/plan.md',
+  ]) {
+    const outsidePlan = fixtureMd.replace('  - plans/fast-lane-plan/**', `  - plans/fast-lane-plan/**\n  - ${otherPlan}`);
+    assert.ok(checkFastText(outsidePlan).some((e) => e.startsWith('fast-lane:') && e.includes('plans/')), otherPlan);
+  }
   const outsidePlan = fixtureMd.replace('  - plans/fast-lane-plan/**', '  - plans/fast-lane-plan/**\n  - plans/other-plan/plan.md');
-  assert.ok(checkFastText(outsidePlan).some((e) => e.startsWith('fast-lane:') && e.includes('plans/')));
 
   // 6. A declare: row in the Authority map.
   const declareRow = fixtureMd.replace(
@@ -986,8 +997,42 @@ test('a lane: fast plan enforces every small rule with a fast-lane: error while 
   );
   assert.ok(checkFastText(beyondTable).some((e) => e.startsWith('fast-lane:') && e.includes('Beyond the rule')));
 
-  // 8. Without `lane`, none of these trigger fast-lane: errors.
-  for (const variant of [twoPhases, sevenFiles, globCode, outsidePlan, declareRow, beyondTable]) {
+  // 8. Directories, trailing-slash, uncanonicalizable and missing extensionless paths fail; an existing extensionless file passes.
+  const existingDir = fixtureMd.replace('  - plans/fast-lane-plan/**', '  - plans/fast-lane-plan/**\n  - packages');
+  assert.ok(checkFastText(existingDir).some((e) => e.startsWith('fast-lane:') && e.includes('concrete files')));
+
+  const nonCanonicalDir = fixtureMd.replace('  - plans/fast-lane-plan/**', '  - plans/fast-lane-plan/**\n  - ./ packages');
+  assert.ok(checkFastText(nonCanonicalDir).some((e) => e.startsWith('fast-lane:') && e.includes('concrete files')));
+
+  const trailingSlashFile = fixtureMd.replace('  - plans/fast-lane-plan/**', '  - plans/fast-lane-plan/**\n  - src/a.mjs/');
+  assert.ok(checkFastText(trailingSlashFile).some((e) => e.startsWith('fast-lane:') && e.includes('concrete files')));
+
+  const invalidEntry = fixtureMd.replace('  - plans/fast-lane-plan/**', '  - plans/fast-lane-plan/**\n  - ../outside.rs');
+  assert.ok(checkFastText(invalidEntry).some((e) => e.startsWith('fast-lane:') && e.includes('invalid')));
+
+  const missingExtensionless = fixtureMd.replace('  - plans/fast-lane-plan/**', '  - plans/fast-lane-plan/**\n  - src/missing_dir');
+  assert.ok(checkFastText(missingExtensionless).some((e) => e.startsWith('fast-lane:') && e.includes('concrete files')));
+
+  const existingExtensionless = fixtureMd.replace('  - plans/fast-lane-plan/**', '  - plans/fast-lane-plan/**\n  - LICENSE');
+  assert.deepEqual(checkFastText(existingExtensionless), []);
+
+  const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fast-lane-project-'));
+  fs.mkdirSync(path.join(projectRoot, 'plans', 'fast-lane-plan'), { recursive: true });
+  fs.mkdirSync(path.join(projectRoot, 'dir.with.dot'));
+  fs.writeFileSync(path.join(projectRoot, 'Makefile'), 'all:\n\techo ok\n');
+  const checkInProject = (entry) => {
+    fs.writeFileSync(
+      path.join(projectRoot, 'plans', 'fast-lane-plan', 'plan.md'),
+      fixtureMd.replace('  - plans/fast-lane-plan/**', `  - plans/fast-lane-plan/**\n  - ${entry}`),
+    );
+    return withLandRegen(['AGENTS.md'], () => checkPlanDir(path.join(projectRoot, 'plans', 'fast-lane-plan')).errors);
+  };
+  assert.ok(checkInProject('dir.with.dot').some((e) => e.startsWith('fast-lane:') && e.includes('concrete files')));
+  assert.ok(checkInProject('./ dir.with.dot').some((e) => e.startsWith('fast-lane:') && e.includes('concrete files')));
+  assert.deepEqual(checkInProject('Makefile'), []);
+
+  // 9. Without `lane`, none of these trigger fast-lane: errors.
+  for (const variant of [twoPhases, sevenFiles, globCode, existingDir, missingExtensionless, outsidePlan, declareRow, beyondTable]) {
     const normal = variant.replace('lane: fast\n', '');
     assert.deepEqual(checkFastText(normal).filter((e) => e.startsWith('fast-lane:')), []);
   }

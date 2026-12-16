@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Land and run fail early, cheaply and visibly; a head is woken when its ticket settles"
-status: running
+status: done
 priority: P0
 blockedBy: []
 base: 1ab5d85e5abd9b15c1d8043497507714ce87e384
@@ -39,8 +39,14 @@ footprint:
   - docs/platform/git/spec.md
   - docs/platform/runner/subcomponents/h-6979005beaf7/spec.md
   - changelog.d/261213-0816-land-and-run-fail-early-visible.md
+  - packages/distribution/rust/src/targets.rs
+  - packages/distribution/rust/tests/targets.rs
+  - apps/fgos/src/wiring/worktree.rs
+  - apps/fgos/src/wiring/unit_run_host/verify.rs
+  - packages/execution/engine/src/unit_run/verify.rs
+  - packages/supervision/rust/observe-kinds.json
 lead: head:lead-forgent-261213-0816-land-a-24bb6
-host: fg-server-sqs7es
+host: fg-server2-jdp2bv
 ---
 
 # Land and run fail early, cheaply and visibly; a head is woken when its ticket settles
@@ -269,14 +275,14 @@ cold-compile cause; the disk is ext4, so no reflink or copy-on-write clone exist
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Git: one gate candidate updated in place; read-only dirty-overlap check](phase-01-git-candidate-in-place.md) | - | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs | 1 | done |
-| 2 | [Ticket progress door, short-frame confined wait, unit run id at start](phase-02-ticket-progress-door.md) | - | packages/run-supervisor/rust/src/ticket_progress.rs, packages/run-supervisor/rust/src/head_request_names.rs, packages/run-supervisor/rust/src/lib.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/unit_run_host/host.rs | 1 | parked |
+| 2 | [Ticket progress door, short-frame confined wait, unit run id at start](phase-02-ticket-progress-door.md) | - | packages/run-supervisor/rust/src/ticket_progress.rs, packages/run-supervisor/rust/src/head_request_names.rs, packages/run-supervisor/rust/src/lib.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/unit_run_host/host.rs | 1 | done |
 | 3 | [Ticket view: 110 s wait, status line, progress, run failure message](phase-03-ticket-view.md) | - | src/session-host/head-request.mjs, bin/fgos.mjs, test/session-host/head-request.test.mjs | 1 | done |
 | 4 | [Keep a passed worker's work when its commit fails](phase-04-keep-passed-work.md) | - | packages/execution/engine/src/unit_run/run.rs, packages/execution/engine/tests/unit_run.rs | 1 | done |
 | 5 | [A dead worker settles its attempt early](phase-05-dead-worker-early.md) | - | packages/run-supervisor/rust/src/supervise.rs, packages/run-supervisor/rust/src/supervise/unix.rs, packages/run-supervisor/rust/tests/supervise_crash.rs, plans/261213-0816-land-and-run-fail-early-visible/reports/infra-failure-measure.md | 1 | done |
 | 6 | [Wake the owning head on settle; retire the lead's polling rule](phase-06-wake-on-settle.md) | 3 | src/session-host/head-request.mjs, test/session-host/head-request.test.mjs, core/skills/fgos-lead/SKILL.md | 2 | done |
-| 7 | [Land: step timing, progress, per-gate reuse, retry budget](phase-07-land-reuse-and-timing.md) | 2 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/supervision.rs, .fgos/config.yaml | 2 | ready |
-| 8 | [Land: one candidate, regenerate once, warm target pool, early refusal](phase-08-land-cheap-attempt.md) | 1, 7 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/supervision.rs, packages/holder-lock/contracts/lock-registry.v1.json, plans/261213-0816-land-and-run-fail-early-visible/reports/target-pool-measure.md | 3 | ready |
-| 9 | [Integration: specs, changelog, closing gate](phase-09-integration.md) | 4, 5, 6, 8 | docs/platform/supervision/spec.md, docs/platform/session-host/spec.md, docs/platform/run-supervisor/spec.md, docs/platform/git/spec.md, docs/platform/runner/subcomponents/h-6979005beaf7/spec.md, changelog.d/261213-0816-land-and-run-fail-early-visible.md, plans/261213-0816-land-and-run-fail-early-visible/reports/closing.md | 4 | ready |
+| 7 | [Land: step timing, progress, per-gate reuse, retry budget](phase-07-land-reuse-and-timing.md) | 2 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/supervision.rs, .fgos/config.yaml, `apps/fgos/src/wiring/unit_run_host/verify.rs`, `packages/execution/engine/src/unit_run/verify.rs`, `packages/execution/engine/tests/unit_run.rs`, `packages/supervision/rust/observe-kinds.json` | 2 | done |
+| 8 | [Land: one candidate, regenerate once, warm target pool, early refusal](phase-08-land-cheap-attempt.md) | 1, 7 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/supervision.rs, packages/holder-lock/contracts/lock-registry.v1.json, plans/261213-0816-land-and-run-fail-early-visible/reports/target-pool-measure.md, `packages/distribution/rust/src/targets.rs`, `packages/distribution/rust/tests/targets.rs`, `apps/fgos/src/wiring/worktree.rs` | 3 | done |
+| 9 | [Integration: specs, changelog, closing gate](phase-09-integration.md) | 4, 5, 6, 8 | docs/platform/supervision/spec.md, docs/platform/session-host/spec.md, docs/platform/run-supervisor/spec.md, docs/platform/git/spec.md, docs/platform/runner/subcomponents/h-6979005beaf7/spec.md, changelog.d/261213-0816-land-and-run-fail-early-visible.md, plans/261213-0816-land-and-run-fail-early-visible/reports/closing.md | 4 | done |
 
 Phase 6 was `draft` until the owner answered q-trjgk3ikyk (A) on 2026-12-13; every phase may start once its dependencies are done.
 
@@ -356,4 +362,5 @@ that the disk trim and ticket pruning remove.
 
 ## Outstanding questions
 
-- q-trjgk3ikyk (above) must be recorded and answered before phase 6 starts.
+None. q-w5f2isp5lu (which paths rerun the two land test gates) was answered A on 2026-12-16; the owner applied
+`reports/land-gates-when.patch`, landed as 4c6aadfd1c.
