@@ -634,15 +634,33 @@ export const LAND_CONFIG = {
   },
 };
 
+const canonicalizeWriteEntry = (raw) => nativeDoor().writeScope('canonicalize', { raw });
 const matchesWriteScope = (candidate, scope) => scope.length > 0 && nativeDoor().writeScope('matchesIncludingStore', { path: candidate, scope });
+
+function nonFileCodePathReason(raw, entry, projectRoot) {
+  if (raw.trim().endsWith('/')) return 'is a directory';
+  const segments = entry.split('/');
+  const safeRel = entry !== '' && !path.isAbsolute(entry) && !entry.includes('\\') && !entry.includes('\0') && !segments.includes('..');
+  if (safeRel) {
+    try {
+      const stat = fs.statSync(path.join(projectRoot, entry));
+      return stat.isDirectory() ? 'is a directory' : undefined;
+    } catch {
+      // Missing on disk: fall through to extension check.
+    }
+  }
+  const last = segments[segments.length - 1] ?? '';
+  if (last === '.' || last === '..' || !last.includes('.')) return 'has no extension and does not exist';
+  return undefined;
+}
 
 /**
  * Checks the fast-lane rules for a `lane: fast` plan at any status: at most `maxPhases` phases, at most `maxFiles`
  * concrete code paths (excluding `plans/<own dir>/` and generated `land.regenerate.files`), no glob code path, no
- * guarded path or `plans/` path outside its own directory, no `declare:` row in the Authority map, and no
- * Beyond-the-rule table. Every error starts with `fast-lane:` and names the rule.
+ * directory or missing extensionless path, no guarded path or `plans/` path outside its own directory, no `declare:`
+ * row in the Authority map, and no Beyond-the-rule table. Every error starts with `fast-lane:` and names the rule.
  */
-function checkFastLane(dir, meta, body, errors) {
+function checkFastLane(dir, meta, body, errors, projectRoot = process.cwd()) {
   const table = findPhaseTable(body);
   if (table && !table.ambiguous && table.rows.length > FAST_LANE.maxPhases) {
     errors.push(`fast-lane: phase table has ${table.rows.length} rows (maxPhases is ${FAST_LANE.maxPhases})`);
@@ -652,7 +670,7 @@ function checkFastLane(dir, meta, body, errors) {
     const ownPrefix = `${ownDir}/`;
     let regenFiles = [];
     try {
-      regenFiles = LAND_CONFIG.read();
+      regenFiles = LAND_CONFIG.read(projectRoot);
     } catch (e) {
       errors.push(`fast-lane: cannot read land.regenerate.files: ${e.message}`);
       return;
@@ -661,7 +679,14 @@ function checkFastLane(dir, meta, body, errors) {
     const generatedRegen = regenFiles.filter((g) => !/\/\*\*\/\*\.rs$/.test(g));
     const codePaths = [];
     for (const raw of meta.footprint) {
-      const entry = raw.trim().replace(/^\.\//, '').replace(/\/+$/, '');
+      let entry;
+      try {
+        entry = canonicalizeWriteEntry(raw);
+      } catch (err) {
+        if (String(err?.code ?? '').startsWith('git-addon-')) throw err;
+        errors.push(`fast-lane: footprint entry "${raw}" is invalid: ${err.message}`);
+        continue;
+      }
       if (entry === ownDir || entry.startsWith(ownPrefix)) continue;
       if (entry === 'plans' || entry.startsWith('plans/')) {
         errors.push(`fast-lane: footprint entry "${raw}" is a plans/ path outside ${ownPrefix}`);
@@ -677,6 +702,11 @@ function checkFastLane(dir, meta, body, errors) {
       }
       if (matchesWriteScope(entry, FAST_LANE.guarded)) {
         errors.push(`fast-lane: code path "${raw}" matches a guarded path`);
+        continue;
+      }
+      const dirReason = nonFileCodePathReason(raw, entry, projectRoot);
+      if (dirReason) {
+        errors.push(`fast-lane: code path "${raw}" ${dirReason} (code paths must name concrete files)`);
       }
     }
     if (codePaths.length > FAST_LANE.maxFiles) {
@@ -720,7 +750,11 @@ function legacyStatusErrors(status) {
  * @param {{ plansRoot?: string }} [opts] where the backlog rows are looked up; default the parent of `dir`
  * @returns {{ dir: string, legacy: boolean, unparseable?: boolean, meta: object, errors: string[] }} `legacy` is a plan without the contract marker
  */
-export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) } = {}) {
+export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)), projectRoot } = {}) {
+  const resolvedPlansRoot = path.resolve(plansRoot);
+  const resolvedProjectRoot = projectRoot
+    ? path.resolve(projectRoot)
+    : (path.basename(resolvedPlansRoot) === 'plans' ? path.dirname(resolvedPlansRoot) : process.cwd());
   const file = path.join(dir, 'plan.md');
   const errors = [];
   let parsed;
@@ -789,7 +823,7 @@ export function checkPlanDir(dir, { plansRoot = path.dirname(path.resolve(dir)) 
     if (typeof meta.lane !== 'string' || !LANES.includes(meta.lane)) {
       errors.push(`lane "${meta.lane}" is not one of ${LANES.join(', ')}`);
     } else if (meta.lane === 'fast') {
-      checkFastLane(dir, meta, body, errors);
+      checkFastLane(dir, meta, body, errors, resolvedProjectRoot);
     }
   }
   const warnings = phaseSizeWarnings(body, meta.status, dir);
