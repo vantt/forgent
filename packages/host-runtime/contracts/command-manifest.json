@@ -2477,7 +2477,7 @@
           ]
         },
         "widen": {
-          "description": "Record a pending widen of a plan's footprint by one or more paths, for a numbered acceptance criterion, which the next `fgos backlog checkpoint` writes into plan.md.",
+          "description": "Record a pending widen of a plan's footprint by one or more paths, for a numbered acceptance criterion, which the next `fgos backlog checkpoint` writes into plan.md. With `--withdraw`, take the named paths back out of the pending widens of the phase instead (a lead for its own plan, the supervisor for any; every path must be pending in that phase, else pending-widen-not-found and nothing changes; no commit, any plan status).",
           "parameters": {
             "type": "object",
             "properties": {
@@ -2498,7 +2498,11 @@
               },
               "criterion": {
                 "type": "integer",
-                "description": "The 1-based number of the acceptance criterion this widening serves."
+                "description": "The 1-based number of the acceptance criterion this widening serves. Required to record a widen; refused with --withdraw."
+              },
+              "withdraw": {
+                "type": "boolean",
+                "description": "Take the named paths back out of the pending widens of the phase instead of recording them."
               }
             },
             "positional": [
@@ -2507,12 +2511,12 @@
             "required": [
               "plan",
               "phase",
-              "path",
-              "criterion"
+              "path"
             ]
           },
           "examples": [
-            "fgos supervisor widen 261127-0143-widen-running-plan-footprint --phase 1 --path src/foo.rs --criterion 2"
+            "fgos supervisor widen 261127-0143-widen-running-plan-footprint --phase 1 --path src/foo.rs --criterion 2",
+            "fgos supervisor widen 261127-0143-widen-running-plan-footprint --phase 1 --path src/foo.rs --withdraw"
           ]
         },
         "fast-lane": {

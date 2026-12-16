@@ -225,15 +225,16 @@
         "phase": "string, required: the phase id to widen; must not start with '-'",
         "path": "string, optional: a repo-relative path to add to the footprint; repeatable or as paths",
         "paths": "array of strings, optional: repo-relative paths to add to the footprint; at least one path or paths is required",
-        "criterion": "integer, required: the 1-based number of the acceptance criterion this widening serves; at least 1"
+        "criterion": "integer, required unless withdraw: the 1-based number of the acceptance criterion this widening serves; at least 1; bad-args with withdraw",
+        "withdraw": "boolean, optional: take the named paths back out of the pending widens of the phase instead of recording them; every path must be pending in that phase (pending-widen-not-found otherwise); the same persona and own-plan rules apply"
       },
-      "does": "answers at once with a ticket (the request id) as land does: the route child writes the ticket file and starts a detached runner that runs the host verb `fgos supervisor widen <plan> --phase <phase> --path <paths...> --criterion <criterion> --json` to its end and rewrites the ticket; `request result` reads it. A lead or the supervisor: a lead's own plan is resolved from the envelope role (`planOfHead`) and `plan-not-own` is refused when the plan argument differs; the supervisor may widen any plan. Any other key is bad-args, and so is any string that becomes one argv token and starts with '-'. The lead's write grant is not widened",
+      "does": "answers at once with a ticket (the request id) as land does: the route child writes the ticket file and starts a detached runner that runs the host verb `fgos supervisor widen <plan> --phase <phase> --path <paths...> --criterion <criterion> --json` (with `--withdraw` in place of `--criterion` for a withdraw) to its end and rewrites the ticket; `request result` reads it. A lead or the supervisor: a lead's own plan is resolved from the envelope role (`planOfHead`) and `plan-not-own` is refused when the plan argument differs; the supervisor may widen any plan. Any other key is bad-args, and so is any string that becomes one argv token and starts with '-'. The lead's write grant is not widened",
       "data": {
         "ticket": "the request id",
         "state": "running"
       },
       "identity": "held",
-      "rule": "refusals (verb-failed detail): bad-args, role-mismatch (not a lead), plan-not-own, ticket-used, plan-not-found, plan-not-widenable, phase-not-found, criterion-not-found, footprint-entry-invalid"
+      "rule": "refusals (verb-failed detail): bad-args, role-mismatch (not a lead), plan-not-own, ticket-used, plan-not-found, plan-not-widenable, phase-not-found, criterion-not-found, footprint-entry-invalid, widen-breaks-plan, fast-lane-not-small, pending-widen-not-found, lock-busy"
     },
     "metrics record": {
       "args": {

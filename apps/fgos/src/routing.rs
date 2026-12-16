@@ -779,7 +779,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         "session save" => &["message"],
         "release run" => &["rollback", "keep-checkout"],
         "release check" => &["worktree", "keep-checkout", "no-reuse"],
-        "supervisor widen" => &["phase", "path", "criterion"],
+        "supervisor widen" => &["phase", "path", "criterion", "withdraw"],
         _ => &[],
     }
 }
@@ -1167,6 +1167,9 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                         format!("bad-args: --criterion needs a number, got {criterion}")
                     })?;
                     args.insert("criterion".to_owned(), json!(number));
+                }
+                if call.switch("withdraw")? {
+                    args.insert("withdraw".to_owned(), json!(true));
                 }
             }
             // The records themselves are read from stdin by the socket sender, which holds the stream.
@@ -2031,6 +2034,26 @@ mod confined_tests {
             ConfinedCall {
                 verb: "supervisor widen",
                 args: json!({"plan": "p", "phase": "2", "paths": ["a.md", "b/c.md", "d.md"], "criterion": 3})
+            }
+        );
+    }
+
+    #[test]
+    fn a_withdraw_widen_call_carries_the_switch_and_no_criterion() {
+        assert_eq!(
+            built(&[
+                "supervisor",
+                "widen",
+                "p",
+                "--phase",
+                "2",
+                "--path",
+                "a.md",
+                "--withdraw",
+            ]),
+            ConfinedCall {
+                verb: "supervisor widen",
+                args: json!({"plan": "p", "phase": "2", "paths": ["a.md"], "withdraw": true})
             }
         );
     }

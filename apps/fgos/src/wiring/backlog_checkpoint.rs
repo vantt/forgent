@@ -5,7 +5,8 @@
 //! One checkpoint, all under the merge slot (rank 20) and then `work-item-record` (rank 57), in rank order:
 //!
 //! 1. the main checkout is fast-forwarded to the remote tip (`fgos_land::sync_held`);
-//! 2. the pending footprint widens are written into each named `plan.md`;
+//! 2. the pending footprint widens are written into each named `plan.md`, one at a time; one that breaks its plan is
+//!    left out and named in the warnings (kept pending on an open plan, dropped on a closed one);
 //! 3. the plans turning `done` (the store calls them `done` and the tip's file does not; or an uncommitted portfolio
 //!    edit in the main checkout turns them `done`) are judged: each cited row closes, through the store when it knows
 //!    the row (the `plan-closed` condition), else through its file. A plan with a row that cannot close is held back:
@@ -30,9 +31,12 @@ use fgos_git::{Inspect, ObjectType, Oid, ReadObject};
 use fgos_land::land::{
     land_paths_held, sync_held, with_target_slot, HeldSlot, LandCommand, LandPorts,
 };
-use fgos_supervision::pending::{PendingFile, PendingFileStore, PendingPlan, PendingStore};
+use fgos_supervision::pending::{
+    PendingFile, PendingFileStore, PendingPlan, PendingStore, PendingWiden,
+};
 use fgos_supervision::plan_guard::{frontmatter_entries, string_key_in};
-use fgos_supervision::portfolio::{text_with_pending, BacklogRef, IndexError};
+use fgos_supervision::portfolio as plans;
+use fgos_supervision::portfolio::{read_plan, text_with_pending, BacklogRef, IndexError};
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::transition::TransitionCtx;
 use fgos_work_item::model::view::View;
@@ -559,6 +563,59 @@ struct Rendered {
     skipped: Vec<SkippedFile>,
 }
 
+/// What the project root holds at a repo-relative code path.
+fn path_kind(project_root: &Path, entry: &str) -> plans::PathKind {
+    if entry.is_empty()
+        || entry.starts_with('/')
+        || entry.contains(['\\', '\0'])
+        || entry.split('/').any(|seg| seg == "..")
+    {
+        return plans::PathKind::Missing;
+    }
+    match std::fs::metadata(project_root.join(entry)) {
+        Ok(meta) if meta.is_dir() => plans::PathKind::Dir,
+        Ok(_) => plans::PathKind::File,
+        Err(_) => plans::PathKind::Missing,
+    }
+}
+
+/// The one judge of a widen against its plan's own rules, used by the widen door and by the checkpoint: a fast-lane
+/// plan must stay small (`fast-lane-not-small`), and no unfinished phase may gain a blocking finding of the resource
+/// referee that `before` did not have (`widen-breaks-plan`). It lives here because the checkpoint is its lowest
+/// caller and cannot see the supervision wiring above it.
+pub fn widen_refusal(
+    main: &Path,
+    before: &plans::Plan,
+    after: &plans::Plan,
+) -> Option<plans::WidenRefusal> {
+    if after.is_fast() {
+        // The generated files a branch regenerates before land (`verify.regenerate.files`); unset or unreadable is
+        // none, which only judges the footprint stricter.
+        let generated: Vec<String> =
+            fgos_config::provider::effective_value(main, "verify.regenerate.files")
+                .ok()
+                .flatten()
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect();
+        if let Some(rule) =
+            plans::fast_lane_not_small(after, &generated, &|entry| path_kind(main, entry))
+        {
+            return Some(plans::WidenRefusal::FastLaneNotSmall(rule));
+        }
+    }
+    match fgos_supervision::portfolio_verdict::new_blocking_findings(before, after) {
+        Ok(found) if found.is_empty() => None,
+        Ok(found) => Some(plans::WidenRefusal::BreaksPlan(found.join("; "))),
+        Err(why) => Some(plans::WidenRefusal::BreaksPlan(format!(
+            "{}: {}",
+            why.code, why.detail
+        ))),
+    }
+}
+
 fn render(
     root: &Path,
     port: &CheckpointPort<'_>,
@@ -575,17 +632,59 @@ fn render(
         let Ok(text) = std::fs::read_to_string(root.join(&file)) else {
             continue;
         };
-        let applied = text_with_pending(&text, &plan.widens);
-        if applied.text != text {
-            door.put(&file, applied.text.as_bytes())
+        // The widens go in one at a time, oldest first, each judged against the text so far: one that breaks the plan
+        // is left out of the text and never stops the others.
+        let closed = read_plan(&plan.dir, &text)
+            .is_ok_and(|p| p.status == "done" || p.status == "withdrawn");
+        let mut current = text.clone();
+        let mut settled: Vec<PendingWiden> = Vec::new();
+        for widen in &plan.widens {
+            let one = text_with_pending(&current, std::slice::from_ref(widen));
+            if let Some((_, code)) = one.dropped.first() {
+                // A widen whose phase row is gone can never apply.
+                dropped.push(format!("{} phase {}: {code}", plan.dir, widen.phase));
+                settled.push(widen.clone());
+                continue;
+            }
+            let broken = match (
+                read_plan(&plan.dir, &current),
+                read_plan(&plan.dir, &one.text),
+            ) {
+                (Ok(before), Ok(after)) => widen_refusal(root, &before, &after),
+                _ => None,
+            };
+            if let Some(why) = broken {
+                let paths = widen.paths.join(", ");
+                if closed {
+                    // A closed plan can no longer be fixed by its lead: the widen is removed and named.
+                    dropped.push(format!(
+                        "{} phase {} dropped ({paths}): {why}",
+                        plan.dir, widen.phase
+                    ));
+                    settled.push(widen.clone());
+                } else {
+                    dropped.push(format!(
+                        "{} phase {} kept pending, left out of this checkpoint ({paths}): {why}; take it back with \
+                         `fgos supervisor widen {} --phase {} --path <path> --withdraw`",
+                        plan.dir, widen.phase, plan.dir, widen.phase
+                    ));
+                }
+                continue;
+            }
+            current = one.text;
+            settled.push(widen.clone());
+        }
+        if current != text {
+            door.put(&file, current.as_bytes())
                 .map_err(|why| refusal("checkpoint-plan-widen-failed", why))?;
             widened.push(plan.dir.clone());
         }
-        for (widen, code) in &applied.dropped {
-            dropped.push(format!("{} phase {}: {code}", plan.dir, widen.phase));
+        if !settled.is_empty() {
+            widens.push(PendingPlan {
+                dir: plan.dir,
+                widens: settled,
+            });
         }
-        // Applied and dropped widens settle alike: a dropped one can never apply.
-        widens.push(plan);
     }
     let mut committing: Vec<String> = dirty.to_vec();
     for dir in &widened {

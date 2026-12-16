@@ -189,6 +189,8 @@ pub enum WidenRefusal {
     RereadFailed(String),
     #[error("fast-lane-not-small: {0}")]
     FastLaneNotSmall(String),
+    #[error("widen-breaks-plan: {0}")]
+    BreaksPlan(String),
     #[error("{0}")]
     DocRefusal(Refusal),
 }
@@ -204,6 +206,7 @@ impl WidenRefusal {
             WidenRefusal::FootprintEntryInvalid(_) => "footprint-entry-invalid",
             WidenRefusal::RereadFailed(_) => "plan-reread-failed",
             WidenRefusal::FastLaneNotSmall(_) => "fast-lane-not-small",
+            WidenRefusal::BreaksPlan(_) => "widen-breaks-plan",
             WidenRefusal::DocRefusal(r) => r.rule,
         }
     }

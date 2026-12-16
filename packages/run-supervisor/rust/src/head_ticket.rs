@@ -221,23 +221,7 @@ fn is_code(text: &str) -> bool {
 /// line `fgos: <message> [<code>]`, `fgos: <code>: <message>` or `fgos: <message>` (the "invocation fault recorded"
 /// note after it is not the refusal). Either may be absent.
 pub fn refusal_of(stderr: &str, line: Option<&Value>) -> (Option<String>, Option<String>) {
-    let printed = stderr
-        .lines()
-        .rev()
-        .find(|l| l.starts_with("fgos: ") && !l.starts_with("fgos: invocation fault recorded"))
-        .map(|l| l[6..].trim().to_string());
-    let bracketed = printed.as_deref().and_then(|p| {
-        let (message, tail) = p.rsplit_once(" [")?;
-        let code = tail.strip_suffix(']')?;
-        is_code(code).then(|| (message.to_string(), code.to_string()))
-    });
-    let prefixed = match (&printed, &bracketed) {
-        (Some(p), None) => p
-            .split_once(": ")
-            .filter(|(code, _)| is_code(code))
-            .map(|(c, m)| (c.to_string(), m.to_string())),
-        _ => None,
-    };
+    let refusal = fgos_session_host::forwarder::read_refusal(stderr);
     let field = |key: &str| {
         line.and_then(|l| {
             l.get(key)
@@ -247,13 +231,10 @@ pub fn refusal_of(stderr: &str, line: Option<&Value>) -> (Option<String>, Option
         })
     };
     let code = field("code")
-        .or_else(|| bracketed.as_ref().map(|(_, c)| c.clone()))
-        .or_else(|| prefixed.as_ref().map(|(c, _)| c.clone()))
+        .or_else(|| refusal.as_ref().and_then(|r| r.code()).map(str::to_string))
         .filter(|c| is_code(c));
     let message = field("message")
-        .or_else(|| bracketed.as_ref().map(|(m, _)| m.clone()))
-        .or_else(|| prefixed.as_ref().map(|(_, m)| m.clone()))
-        .or(printed)
+        .or_else(|| refusal.as_ref().map(|r| r.message().to_string()))
         .filter(|m| !m.is_empty());
     (code, message)
 }
@@ -795,6 +776,16 @@ mod tests {
         assert_eq!(
             refusal_of("fgos: Run Failed With Words", None),
             (None, Some("Run Failed With Words".into()))
+        );
+        assert_eq!(
+            refusal_of(
+                "fgos: commit refused:\nERROR plan.md: overlap [commit-rejected]\nfgos: invocation fault recorded x",
+                None
+            ),
+            (
+                Some("commit-rejected".into()),
+                Some("commit refused:\nERROR plan.md: overlap".into())
+            )
         );
     }
 
