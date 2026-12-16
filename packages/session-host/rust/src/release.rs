@@ -926,7 +926,7 @@ pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
     names
 }
 
-/// The files `land.regenerate.files` declares, out of the `data` of `fgos config show --path land.regenerate.files
+/// The files `verify.regenerate.files` declares, out of the `data` of `fgos config show --path verify.regenerate.files
 /// --json` (`{value: [...]}`, a leaf possibly given as `{value: x}` with its provenance). Empty when none.
 pub fn regenerate_files(answer: &Value) -> Vec<String> {
     fn text(value: &Value) -> Option<String> {
