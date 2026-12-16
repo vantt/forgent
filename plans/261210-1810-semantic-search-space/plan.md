@@ -71,6 +71,14 @@ footprint:
   - core/skills/_shared/write-door.md
   - changelog.d/261210-semantic-search-space.md
   - changelog.d/261210-authority-locate-by-meaning.md
+  - packages/host-runtime/rust/src/catalog.rs
+  - test/cli/subcommand-flag-drift.test.mjs
+  - test/rust-host/vectors/envelope/version.json
+  - .agents/skills/_shared/write-door.md
+  - plugins/fgOS/skills/_shared/write-door.md
+  - test/setup/instruction-projections.test.mjs
+  - test/setup/skill-wrappers.test.mjs
+  - docs/reading-map.md
 lead: head:lead-forgent-261210-1810-semant-17c47
 host: fg-server2-jdp2bv
 base: e1da73d680f262974d010c77d5930047d3ac7751
@@ -82,8 +90,9 @@ Answers the settled discussion `ds-gp3bqjquhs` (owner direction C, 2026-12-10). 
 consumer judged on this base; it stays its own row and is phase 7, which runs only when phase 1 measures a gain
 (SS-D2, SS-D6).
 
-**Owner order 2026-12-10: this plan stays `draft`.** The planner does not set `ready`; the owner does, after reviewing
-the draft; every owner question is now answered in the store (see Owner questions).
+**Owner order 2026-12-16: land this plan** (recorded at `supervisor.maxLeads` in `.fgos/config.yaml`). It replaces the
+owner order of 2026-12-10 that kept the plan `draft` until the owner had reviewed it. All nine phases were built on the
+branch `plan/semantic-search-space` on the owner's other server; phase 6 lands them from `semantic-search-space/land`.
 
 Prior art (discussion F13): `5aa1ac01b2` added row search, `bd54bb0168` kept closed rows out of it; no "space" or
 registry concept ever existed and was removed. Reused: the shared model dir and the doctor model fetch, the "one pin,
@@ -187,7 +196,7 @@ steps. The seven platform views a declare re-renders are generated files: no pha
 | 4 | [Rules and rows on spaces rules and rows; rows own threshold](phase-04-context-engine-spaces.md) | 2 | packages/agent-context-engine/rust/src/**, packages/agent-context-engine/rust/tests/**, packages/agent-context-engine/contracts/refusals.v1.json, packages/agent-context-engine/pkm/**, apps/fgos/src/wiring/context_engine.rs, apps/fgos/src/wiring/context_engine/**, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/context_engine.rs, apps/fgos/tests/backlog_add.rs, docs/platform/agent-context-engine/spec.md | 2 | draft |
 | 5 | [Measure the rows threshold on the real backlog](phase-05-rows-threshold-measure.md) | 2 | plans/261210-1810-semantic-search-space/reports/measure-rows-threshold.md, plans/261210-1810-semantic-search-space/reports/rows-pairs.json | 2 | draft |
 | 7 | [Space authority: authority locate finds components by meaning](phase-07-authority-space.md) | 1, 2, 9 | packages/semantic-search/spaces.v1.json, packages/semantic-search/packs/**, packages/semantic-search/rust/**, packages/component-authority/rust/**, apps/fgos/src/wiring/authority.rs, docs/platform/component-authority/spec.md, docs/platform/semantic-search/spec.md, changelog.d/261210-authority-locate-by-meaning.md, plans/261210-1810-semantic-search-space/reports/authority-space.md | 2 | draft |
-| 6 | [Integration: merge, remove the last pkm lines, gates, one land](phase-06-integration.md) | 1, 3, 4, 5, 7, 8, 9 | packages/documentation/rust/Cargo.toml, packages/agent-context-engine/rust/Cargo.toml, apps/fgos/Cargo.toml, Cargo.lock, test/architecture.test.mjs, packages/semantic-search/spaces.v1.json, apps/fgos/src/main.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, packages/git/contracts/mutation-census.v1.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, docs/platform/semantic-search/spec.md, plans/261210-1810-semantic-search-space/reports/integration.md | 3 | draft |
+| 6 | [Integration: merge, remove the last pkm lines, gates, one land](phase-06-integration.md) | 1, 3, 4, 5, 7, 8, 9 | packages/documentation/rust/Cargo.toml, packages/agent-context-engine/rust/Cargo.toml, apps/fgos/Cargo.toml, Cargo.lock, test/architecture.test.mjs, packages/semantic-search/spaces.v1.json, apps/fgos/src/main.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, packages/git/contracts/mutation-census.v1.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, docs/platform/semantic-search/spec.md, plans/261210-1810-semantic-search-space/reports/integration.md, `packages/host-runtime/rust/src/catalog.rs`, `test/cli/subcommand-flag-drift.test.mjs`, `test/rust-host/vectors/envelope/version.json`, `.agents/skills/_shared/write-door.md`, `plugins/fgOS/skills/_shared/write-door.md`, `test/setup/instruction-projections.test.mjs`, `test/setup/skill-wrappers.test.mjs`, `docs/reading-map.md` | 3 | draft |
 
 Three waves instead of six (redrawn 2026-12-15): four phases at once in wave 1 (1, 2, 8, 9), four in wave 2 (3, 4,
 5, 7), then the one serial integration phase. Every phase is `draft` until the host step "pin and cache" has run:
