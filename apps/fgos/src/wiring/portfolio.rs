@@ -35,6 +35,17 @@ pub const ITEM_STATUSES: &[&str] = &[
     "dropped",
     "wontfix",
 ];
+
+/// Whether a row file may show `status`: a row status, or a layer-a status of the platform vocabulary. The store
+/// renders a row with the layer-b name it was set to (`fgos backlog set --status todo` shows `status: todo`); a
+/// domain with no layer b uses the layer-a names as b, and the coding domain's layer b declares them too.
+pub fn is_row_status(status: &str) -> bool {
+    ITEM_STATUSES.contains(&status)
+        || fgos_work_item::model::vocabulary::vocabulary()
+            .layer_a_statuses
+            .contains_key(status)
+}
+
 pub const ITEM_PRIORITIES: &[&str] = &["P0", "P1", "P2", "P3"];
 pub const ITEM_BODY_SECTIONS: &[&str] = &["Why", "Done when", "Notes"];
 
@@ -350,7 +361,7 @@ pub fn read_backlog_item(rel_path: &Path, text: &str) -> Result<BacklogItem, Por
     let status = scalar("status").ok_or_else(|| {
         PortfolioRefusal::KeyMissing(format!("{path_str}: missing required key 'status'"))
     })?;
-    if !ITEM_STATUSES.contains(&status.as_str()) {
+    if !is_row_status(&status) {
         return Err(PortfolioRefusal::StatusUnknown(format!(
             "{path_str}: unknown status '{status}'"
         )));
