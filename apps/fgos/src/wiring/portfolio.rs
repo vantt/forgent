@@ -1965,8 +1965,8 @@ fn search_near_rows(
 
 /// Opens one backlog row end to end: check the text, resolve the caller, mint the id, render the file text, refuse a near
 /// duplicate of an open row, and record the row through the backlog door: one `created` event plus the row's file as
-/// a pending portfolio file. No file is written into the tree, no commit, no merge-slot wait; the next portfolio land
-/// renders the file and the index. Answers `{id, path, version, pending, warnings}`. The near-duplicate search
+/// a pending portfolio file. No file is written into the tree, no commit, no merge-slot wait; the next
+/// `fgos backlog checkpoint` renders and lands the file and the index. Answers `{id, path, version, pending, warnings}`. The near-duplicate search
 /// reads the new row's text and sees the tracked rows and the pending ones. Nothing of the input reaches a shell or
 /// an argv.
 pub fn add_backlog_row(
@@ -2040,7 +2040,7 @@ pub fn add_backlog_row(
         }
         Err(why) => warnings.push(format!("dup-check-skipped: {why}")),
     }
-    // The row's file is never written into the tree: it waits as a pending file until the next portfolio land renders it.
+    // The row's file is never written into the tree: it waits as a pending file until the next `fgos backlog checkpoint` renders and lands it.
     let mut answer = (env.record)(
         root,
         &NewBacklogRow {
