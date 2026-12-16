@@ -181,10 +181,8 @@ function cliWithNativeSpy(t) {
     addon.EventStore.prototype.status = function (...args) { log('status'); return status.apply(this, args); };
     const maintain = addon.maintainEventStore;
     addon.maintainEventStore = function (...args) { log('maintain'); return maintain.apply(this, args); };
-    const call = addon.GitRecovery.prototype.call;
-    addon.GitRecovery.prototype.call = function (method, ...args) { if (method === 'listRetainedLand') log(method); return call.call(this, method, ...args); };
   `);
-  // The Land verbs and `rebuild` derive the repository from the cwd.
+  // `rebuild` derives the repository from the cwd.
   return (args, { dispatched = true, storeDir = true } = {}) => {
     fs.rmSync(spy, { force: true });
     const env = { ...process.env };
@@ -203,17 +201,6 @@ test('a CLI verb that opens the store runs its triggers through the crate policy
   // A command that hands its seals to a child skips the start trigger: only the end trigger reads facts and seals what is due.
   assert.deepEqual(cli(['rebuild'], { dispatched: false, storeDir: false }).calls, ['maintain'], 'a hand-off command runs the end trigger only');
   assert.equal(cli(['events', 'nonsense']).status, 4, 'a Node-run `events` call is refused: the verb runs in the host');
-});
-
-test('only a Land verb in a non-dispatched session sweeps retained Land candidates, at the end of the command', (t) => {
-  const cli = cliWithNativeSpy(t);
-  const sweeps = (args, options) => cli(args, { ...options, storeDir: false }).calls.filter((call) => call === 'listRetainedLand').length;
-  // A refusal still ends the command, so the sweep is proven without building a landable item.
-  for (const args of [['approve', 'tsk-absent'], ['sync-root', 'tsk-absent'], ['merge', 'next']]) {
-    assert.equal(sweeps(args, { dispatched: false }), 1, `${args[0]} sweeps once at its end`);
-    assert.equal(sweeps(args, { dispatched: true }), 0, `${args[0]} in a dispatched worker never sweeps`);
-  }
-  assert.equal(sweeps(['merge', 'list'], { dispatched: false }), 0, '`merge list` does not land: a verb that does not land never sweeps');
 });
 
 /** The fault records of a repository's invocation-fault log, oldest first. */

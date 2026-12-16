@@ -191,9 +191,6 @@
     ]
   },
   "layers": {
-    "src/state/drift-status.mjs": "S7",
-    "src/state/replay.mjs": "S7",
-    "src/state/store.mjs": "S7",
     "src/state/domain-compile.mjs": "S7"
   },
   "rows": [
@@ -356,28 +353,6 @@
       "description": "bwrap binary resolves on PATH and minimal smoke test (bwrap --ro-bind / / -- true) exits 0",
       "owner": "rust:packaging",
       "scope": "machine"
-    },
-    {
-      "id": "root-drift",
-      "description": "every fgw/<root> branch is in sync with its real target — no unsynced drift left over from a leaf merge",
-      "owner": "bridge:S7",
-      "scope": "project",
-      "judge": [
-        "src/state/store.mjs",
-        "src/state/replay.mjs",
-        "src/state/drift-status.mjs"
-      ]
-    },
-    {
-      "id": "delivered-not-on-trunk",
-      "description": "every item whose status says its work was handed over has its fgw/<id> branch reachable from the trunk",
-      "owner": "bridge:S7",
-      "scope": "project",
-      "judge": [
-        "src/state/store.mjs",
-        "src/state/replay.mjs",
-        "src/state/drift-status.mjs"
-      ]
     },
     {
       "id": "provider-capacity-state",

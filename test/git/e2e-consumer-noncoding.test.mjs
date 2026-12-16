@@ -14,7 +14,6 @@ import { fileURLToPath } from 'node:url';
 
 import { execFileSync } from 'node:child_process';
 
-import { landRunnerItem } from '../../src/runner/merge.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
 import { runAsOwner } from '../helpers/owner-and-agent-callers.mjs';
@@ -85,9 +84,9 @@ test('business-discussion completes on a detached HEAD without origin/HEAD and m
   assert.equal(fs.readFileSync(path.join(git, 'refs/heads/main'), 'utf8').trim(), tip);
 });
 
-test('a labelled noncoding writing fixture lands its one declared file on main', async () => {
+test('a labelled noncoding writing fixture commits its one declared file on its unit branch and moves no trunk', async () => {
   // Fixture, not a production route: a business capability whose Unit declares writes is committed
-  // by the runner onto its own branch, and that branch lands through Land exactly as a coding Unit's does.
+  // by the runner onto its own branch; landing that branch is the land door's (`fgos land`), as for a coding Unit.
   const dir = setupWorkflowFixtureRepo({
     prefix: 'fgos-consumer-writing-',
     readme: '# Business project',
@@ -120,9 +119,6 @@ test('a labelled noncoding writing fixture lands its one declared file on main',
   assert.equal(state.status, 'completed', JSON.stringify(state.steps));
   const { branch } = state.steps.plan.units.plan;
   assert.equal(git(['rev-parse', 'main']), before, 'the runner commits the unit branch and moves no trunk');
-  const landed = await landRunnerItem(dir, { id: 'plan', verify: 'true' }, { branch });
-  assert.equal(landed.outcome, 'merged', JSON.stringify(landed));
-  assert.equal(git(['show', 'main:business-plan.md']), '# Business plan');
-  assert.equal(git(['merge-base', '--is-ancestor', before, 'main']), '');
-  assert.notEqual(git(['rev-parse', 'main']), before);
+  assert.equal(git(['show', `${branch}:business-plan.md`]), '# Business plan');
+  assert.equal(git(['merge-base', '--is-ancestor', before, branch]), '');
 });

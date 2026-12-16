@@ -17,8 +17,6 @@ allowed:
     reason: asks the package which landed paths fall inside a footprint
   - path: src/state/graph-metrics.mjs
     count: 1
-  - path: src/state/graph-harness.mjs
-    count: 2
   - path: scripts/verify-fanout-overlap.mjs
     count: 2
     reason: "importer of the Work adapter surface: the verifier excludes children whose footprints conflict"

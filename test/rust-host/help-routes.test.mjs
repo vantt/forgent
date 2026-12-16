@@ -190,7 +190,6 @@ test('fgos <verb> --help --json through the host returns the manifest entry for 
     // an exact help token is help even where it would be a flag's value
     { args: ['metrics', 'coverage', '--by', '-h', '--json'], expected: { ...entryOf('metrics'), subcommands: { coverage: entryOf('metrics').subcommands.coverage } } },
     { args: ['version', '--x', '-h', '--json'], expected: entryOf('version') },
-    { args: ['approve', '--timeout', '--help', '--json'], expected: entryOf('approve') },
   ];
   for (const { args, expected } of cases) {
     assert.ok(expected, `no manifest entry for ${args[0]}`);
@@ -209,7 +208,6 @@ test('help never runs the verb: write and spawn forms, and a help token after a 
     ['worktree', 'create', '--help', '--json'],
     ['gateway', 'start', '-h'],
     ['run', 'do something', '--writes', 'x.txt', '--help', '--json'],
-    ['merge', 'next', '--help'],
     ['init', '--json', '-h'],
     ['init', '--foo', '-h'],
     ['init', '--', '-h'],

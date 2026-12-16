@@ -105,26 +105,6 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
   assert.ok(versionEnv.data.components?.legacyNode, 'components.legacyNode must be present');
   assert.equal(versionEnv.data.components.legacyNode.entry, 'bin/fgos.mjs');
 
-  // 9. merge list --json through the shim answers, and node bin/fgos.mjs refuses the same read
-  const shimReadyRes = runShim(shimFgos, ['merge', 'list', '--json'], {
-    cwd: tempProj,
-    env: { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: tempState, HOME: tempHome },
-    encoding: 'utf8',
-  });
-  assert.equal(shimReadyRes.status, 0, `shim merge list --json must exit 0: ${shimReadyRes.stderr}`);
-
-  // The checkout's own `node bin/fgos.mjs` is the npm channel: it ships no native addon, and Work reads the Event
-  // Store through it, so it refuses by name and points at fgctl. Only the shim (the activated release) answers.
-  // boundary: the claim is about the npm channel entry as a process (it refuses without the addon); only a real child observes it.
-  const nodeReadyRes = spawnSync('node', [path.resolve(REPO_ROOT, 'bin/fgos.mjs'), 'merge', 'list', '--json'], {
-    cwd: tempProj,
-    env: { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: tempState, HOME: tempHome },
-    encoding: 'utf8',
-  });
-  assert.notEqual(nodeReadyRes.status, 0, 'a Work read through the addon-less npm channel must refuse');
-  assert.match(nodeReadyRes.stderr, /git-addon-unavailable: addon not shipped on this channel: onboard this project with `fgctl init`/);
-  assert.equal(JSON.parse(shimReadyRes.stdout.trim()).contract, 'fgos.v1');
-
   // 10. Re-running init at the same digest is idempotent (R9) and skips stage_release entirely: a real process
   // holding the release store's install.lock through the kernel lock does not stop it.
   const holder = await holdLock('install', { lockRoot: path.join(tempState, 'locks') });

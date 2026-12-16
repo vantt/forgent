@@ -20,14 +20,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
 import { checkCompiledDomains } from '../state/domain-compile.mjs';
 import { resolveMainCheckoutRoot } from '../runner/paths.mjs';
-import { detectTrunk } from '../runner/worktree.mjs';
-import { listWork } from '../state/store.mjs';
-import { driftStatus, inspectRepo, unmergedDeliveries } from '../state/drift-status.mjs';
 import { readConfig } from '../config/facade.mjs';
-import { foldEvents } from '../state/replay.mjs';
 // Live, mutated-in-place arrays (never reassigned) so a registration added
 // after this module first evaluates — e.g. from a test, or from another
 // module imported later in the same process — is visible through every
@@ -62,51 +57,13 @@ export function registerCheck({ id, check }) {
     throw new Error(`registerCheck("${id}") requires a check function`);
   }
   // A check that throws (an unreadable store, a refused clone) fails its own row; it never stops the rest of the run.
-  DOCTOR_CHECKS.push({ id, check(cwd, run) {
+  DOCTOR_CHECKS.push({ id, check(cwd) {
     const failed = error => ({ passed: false, message: error.message });
     try {
-      const result = check(cwd, run);
+      const result = check(cwd);
       return result && typeof result.then === 'function' ? result.catch(failed) : result;
     } catch (error) { return failed(error); }
   } });
-}
-
-/**
- * One doctor run. Rows that need the same expensive fact (the Work view) ask the run for it: the first row
- * computes it, the rest reuse it, and a failure is remembered too, so a store that cannot be read is tried once.
- * A row called without a run (a test, a one-off) gets a private one and shares nothing.
- */
-export function createDoctorRun({ gitInspect = inspectRepo } = {}) {
-  const facts = new Map();
-  return {
-    gitInspect,
-    once(key, compute) {
-      if (!facts.has(key)) {
-        try { facts.set(key, { value: compute() }); } catch (error) { facts.set(key, { error }); }
-      }
-      const fact = facts.get(key);
-      if (fact.error) throw fact.error;
-      return fact.value;
-    },
-  };
-}
-
-/**
- * The Work view a doctor row judges, read through the Event Store facade once per run, or null when this project
- * has no Work store to read (no `.fgos`, or not a Git repository). Any other failure (a refused clone, damaged
- * history) throws and fails the rows that asked.
- */
-function doctorWorkView(root, run = createDoctorRun()) {
-  return run.once(`work-view:${root}`, () => {
-    const fgosDir = fgosDirFromRoot(root);
-    if (!fs.existsSync(fgosDir)) return null;
-    try {
-      return listWork(fgosDir);
-    } catch (error) {
-      if (error.code === 'event-store-no-repository') return null;
-      throw error;
-    }
-  });
 }
 
 /**
@@ -151,8 +108,7 @@ export function runFixes(cwd, fixes = FIX_REGISTRATIONS) {
  * One call of the host's Node rows bridge (src/setup/doctor-bridge.mjs): the bodies of the rows or fixes the
  * registry still gives to Node, run in the order the host asked and nothing else. `phase` is `fix` (every id is a
  * fix id; `onResult` gets `{ id, changed, message }` per fix) or `check` (every id is a row id; `onResult` gets
- * `{ id, passed, status?, message, fixCommand?, detail?, elapsedMs }` per row, judged with one shared run so rows that read
- * the same fact read it once). The level, the fix command of a failing row, `ok` and `next` are the host's: this
+ * `{ id, passed, status?, message, fixCommand?, detail?, elapsedMs }` per row, judged in order). The level, the fix command of a failing row, `ok` and `next` are the host's: this
  * function derives none of them. An id with no body here is a refusal of the whole call, never a silent skip.
  */
 export async function runBridged({ phase, ids, dir }, onResult) {
@@ -167,13 +123,12 @@ export async function runBridged({ phase, ids, dir }, onResult) {
   const bodies = ids.map((id) => DOCTOR_CHECKS.find((entry) => entry.id === id) ?? null);
   const missing = ids.filter((_, at) => bodies[at] === null);
   if (missing.length > 0) throw new Error(`no row body for ${missing.join(', ')}`);
-  const run = createDoctorRun();
   for (const { id, check } of bodies) {
     // A check may return its result directly or as a promise (one drives promise-based runner code). One that
     // returns nothing usable fails its own row, as one that throws does, and never ends the call.
     let result;
     const started = performance.now();
-    try { result = await check(dir, run); } catch (error) { result = { passed: false, message: error.message }; }
+    try { result = await check(dir); } catch (error) { result = { passed: false, message: error.message }; }
     if (typeof result?.passed !== 'boolean') result = { passed: false, message: `the row returned no verdict (${id})` };
     onResult({
       id,
@@ -261,170 +216,7 @@ registerCheck({
   check: () => checkDomainRegistryCompiled(),
 });
 
-// tsk-5m7 (docs/history/tsk-3bn-merge-conductor-harness-v2/): a real
-// actionable problem, same class as the hook/config checks above — a root
-// branch that's drifted ahead of its target with nothing having synced it
-// is exactly the failure mode tsk-3bn's own origin incident reproduced.
-// `passed: false` (not just an informational message) so it surfaces the
-// same way a stale-config or unwired-hook check does.
-// tsk-4qu: a SECOND drift class this check used to stay silent about. A leaf
-// always merges into `fgw/<root>` (graph-harness.mjs's mergeTier reads
-// `item.parent` alone, never the root's status), so a leaf approved after its
-// root already reached delivered/retrospective/cleanup/done lands its work on
-// a branch nothing will carry forward: driftStatus deliberately reports
-// `needsSync: false` for a resolved root (drift-status.mjs:93), which keeps it
-// out of mergeReadiness's `blockedOnSync` bucket, which is the only thing
-// `fgos merge next` auto-syncs (bin/fgos.mjs's merge-next branch). Observed
-// live twice before anyone noticed — tsk-4ns onto fgw/tsk-5wz, and tsk-53n
-// onto fgw/tsk-1o7 — with `fgos merge list` reporting every bucket empty
-// while real delivered work sat outside main.
-//
-// `needsSync` is deliberately NOT widened to cover this: `merge next` acts on
-// it by running a real `sync-root` git mutation unattended, and auto-merging
-// the branch of an item that is already closed out is a behavior change
-// nobody asked for on the riskiest path here. driftStatus already computes
-// the honest `aheadOfTarget` for these roots, so surfacing them is a filter
-// change, not new measurement.
-//
-// `wontfix` is excluded on purpose: an abandoned item's branch is SUPPOSED to
-// sit outside its target forever, so reporting it would be pure noise (a
-// repo-wide scan at the time of writing found 4 such branches, all
-// legitimate). `isResolvedStatus` alone cannot express this — it folds
-// `wontfix` in with the completed statuses by design — so the completed set
-// is spelled out here rather than widening frontier.mjs's exported surface
-// for one caller.
-const COMPLETED_ROOT_STATUSES = new Set(['delivered', 'retrospective', 'cleanup', 'done']);
-
-function checkRootDrift(cwd, run) {
-  const mainCheckout = resolveMainCheckout(cwd);
-  if (mainCheckout === null) {
-    return { passed: true, message: 'not inside a git checkout — nothing to check' };
-  }
-  const view = doctorWorkView(mainCheckout, run) ?? foldEvents([]);
-  const drift = driftStatus(mainCheckout, view, { trunk: detectTrunk(mainCheckout) });
-
-  const describe = ([id, status]) =>
-    `${id} (${status.branch} is ${status.aheadOfTarget} commit(s) ahead of ${status.target})`;
-
-  const needsSync = [];
-  const strandedAfterClose = [];
-  for (const entry of Object.entries(drift)) {
-    const [id, status] = entry;
-    // tsk-1l9 follow-up: `aheadOfTarget` answers "how many commits", not "is
-    // anything stranded". A root that only merged its target back into itself
-    // is many commits ahead carrying nothing, and a branch whose commits all
-    // landed by another route is a stale ref. Both were reported here as
-    // drift needing a sync, forever, with no sync able to clear them --
-    // fgw/tsk-4n7 and fgw/tsk-19y are exactly that shape today. Skipping them
-    // is a REPORTING change only: `needsSync` itself is untouched, so `fgos
-    // merge next`'s auto-sync path behaves exactly as before.
-    if (status.carriesContent === false) continue;
-    if (status.needsSync) {
-      needsSync.push(entry);
-    } else if (status.aheadOfTarget > 0 && COMPLETED_ROOT_STATUSES.has(view.work[id]?.status)) {
-      strandedAfterClose.push(entry);
-    }
-  }
-
-  if (needsSync.length === 0 && strandedAfterClose.length === 0) {
-    return { passed: true, message: 'no root branch is drifted ahead of its target' };
-  }
-
-  const parts = [];
-  if (needsSync.length > 0) {
-    parts.push(`drifted root branch(es) need syncing: ${needsSync.map(describe).join(', ')}`);
-  }
-  if (strandedAfterClose.length > 0) {
-    parts.push(
-      'root branch(es) closed out with work still outside their target — nothing will sync these '
-        + `automatically: ${strandedAfterClose.map(describe).join(', ')}`,
-    );
-  }
-  return {
-    passed: false,
-    message: `${parts.join('; ')} — run fgos sync-root <root-id>`,
-  };
-}
-
-
-registerCheck({
-  id: 'root-drift',
-  check: (cwd, run) => checkRootDrift(cwd, run),
-});
-
-// tsk-1l9: the LEAF-inclusive sibling of root-drift above. `root-drift` only
-// walks items that some other item calls `parent`, so an ordinary leaf marked
-// handed-over with its branch still off trunk is invisible to it — and
-// `delivered` is reachable through a bare `fgos move`, which merges nothing
-// and demands no proof that anything merged. Nothing else closes the gap:
-// `fgos stale`'s post-delivery bucket waits a three-day TTL and then reports
-// "forgotten", never "unmerged". It happened three times before this check
-// existed — tsk-4b2, then tsk-64h and tsk-2t5 together — each time losing
-// real, tested, reviewed work outside main until someone read the graph by
-// hand.
-//
-// Mechanical, no judgment: `git merge-base --is-ancestor fgw/<id> <trunk>`,
-// then a patch-id comparison to separate "this ref was never merged" from
-// "this work is missing". An item with no local branch is skipped rather than
-// flagged, since the branch is often cleaned up after a genuine merge; so is
-// a branch whose every commit already has a patch-equivalent on trunk, which
-// carried its content in by some other route and is only a stale ref.
-function checkDeliveredNotOnTrunk(cwd, run = createDoctorRun()) {
-  const mainCheckout = resolveMainCheckout(cwd);
-  if (mainCheckout === null) {
-    return { passed: true, message: 'not inside a git checkout — nothing to check' };
-  }
-  const view = doctorWorkView(mainCheckout, run) ?? foldEvents([]);
-  // One for-each-ref names every local fgw/* branch. unmergedDeliveries resolves a branch per delivered item,
-  // one git run each, and an item without a branch is skipped, so only items that have one are handed over.
-  const inspect = run.gitInspect(mainCheckout);
-  const branches = new Set(inspect.listBranches({ prefix: 'refs/heads/fgw/' }));
-  const work = Object.fromEntries(
-    Object.entries(view?.work ?? {}).filter(([, item]) => branches.has(`refs/heads/fgw/${item.id}`)),
-  );
-  const stranded = Object.keys(work).length === 0
-    ? {}
-    : unmergedDeliveries(mainCheckout, { ...view, work }, { trunk: detectTrunk(mainCheckout), inspect });
-  const entries = Object.entries(stranded);
-  if (entries.length === 0) {
-    return { passed: true, message: "every handed-over item's content is on the trunk" };
-  }
-
-  // Two causes, two fixes — see unmergedDeliveries' own comment. Reported
-  // separately so the reader is not sent to re-merge a leaf that already
-  // merged correctly into a root that simply has not synced yet.
-  const neverMerged = entries.filter(([, s]) => s.landedOn === null);
-  const awaitingRootSync = entries.filter(([, s]) => s.landedOn !== null);
-  const parts = [];
-  if (neverMerged.length > 0) {
-    parts.push(
-      `${neverMerged.length} item(s) marked handed-over whose branch merged nowhere: `
-        + `${neverMerged.map(([id, s]) => `${id} (${s.status}, ${s.branch}, ${s.unmatched} commit(s) not on trunk by patch-id)`).join(', ')}`
-        + ' — land the content through a new item, never by re-driving the closed item\'s status backward',
-    );
-  }
-  if (awaitingRootSync.length > 0) {
-    parts.push(
-      `${awaitingRootSync.length} item(s) landed on a root branch that has not reached the trunk: `
-        + `${awaitingRootSync.map(([id, s]) => `${id} (${s.status}, on ${s.landedOn})`).join(', ')}`
-        + ' — run fgos sync-root on the root, not on these',
-    );
-  }
-  return { passed: false, message: parts.join('; ') };
-}
-
-registerCheck({
-  id: 'delivered-not-on-trunk',
-  check: (cwd, run) => checkDeliveredNotOnTrunk(cwd, run),
-});
-
 // Run supervisor (docs/platform/run-supervisor/spec.md): the host routes with the containment driver agents
 // run in, the runtime socket directory, attempts nobody holds (and the units awaiting resume) and the
 // gate's kill grace with the cancel wait.
 // `dispatch.gateKillGraceMs` and `dispatch.cancelWaitMs` take their values from the dispatch section of the standard and are never written by setup.
-
-// The levels of ironLaw.level and the one an unreadable value degrades to at the gate itself
-// (src/verbs/merge/iron-law-level.mjs): a project that never sets it gets the refusing behavior, not the
-// permissive one. The schema (core/config-schema/ironLaw.schema.yaml) holds the same enum.
-export const IRON_LAW_LEVELS = Object.freeze(['ask', 'warn']);
-export const DEFAULT_IRON_LAW_LEVEL = 'ask';

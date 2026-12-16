@@ -70,16 +70,6 @@ import {
 
 
 
-test('a corrupt trailing line in the event log is reported as corrupt-log, exit 5', () => {
-  const cwd = tmpCwdFromTemplate();
-  addOk(cwd, 'before-corruption');
-  corruptEventStore(cwd);
-
-  const result = run(cwd, ['merge', 'list']);
-  assert.equal(result.status, 5);
-});
-
-
 test('an unknown verb is rejected as validation, exit 4, printing no stdout envelope, and its usage lists the verbs of the surface', () => {
   const cwd = tmpCwdFromTemplate();
   const result = run(cwd, ['bogus-verb']);

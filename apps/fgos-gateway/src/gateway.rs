@@ -285,15 +285,9 @@ impl IntoResponse for GatewayError {
 }
 
 /// tsk-4lf: how long `spawn_fgos_verb` waits before it gives up on a still-
-/// running `fgos` subprocess and kills it. Evidenced, not guessed:
-/// `src/runner/main-checkout-lock.mjs`'s own `DEFAULT_TTL_MS` comment
-/// measures ONE `mergeRunnerItem` verify/npm-ci hold at up to ~185s in
-/// practice; `approve` can run that hold TWICE inside one call (catchup
-/// worktree + merge worktree), so ~370s is this repo's own evidenced
-/// worst-case legitimate duration for the slowest verb this chokepoint
-/// spawns. 600s leaves real margin above that without ever mattering to a
-/// lightweight route (`list`/`ready`/`graph`/...), which finishes in
-/// milliseconds either way.
+/// running `fgos` subprocess and kills it. A ceiling, never reached by a
+/// healthy call: every route this chokepoint spawns (`questions`, `backlog
+/// query`, `session`, ...) finishes in milliseconds to seconds.
 const VERB_SPAWN_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// Poll interval for the `try_wait()` loop below — small enough that the
@@ -663,13 +657,6 @@ async fn post_question_answer(
     Ok(Json(data))
 }
 
-async fn post_work_approve(State(state): State<AppState>, AxPath(id): AxPath<String>) -> Result<Json<Value>, GatewayError> {
-    reject_leading_dash(&id, "id")?;
-    let args = vec!["approve".to_string(), id, "--json".to_string()];
-    let data = run_verb_blocking(state.gateway, args).await?;
-    Ok(Json(data))
-}
-
 /// `GET /v1/ready`: the backlog rows ready to start, from the item record's own view
 /// (`fgos backlog query ready`).
 async fn get_ready(State(state): State<AppState>) -> Result<Json<Value>, GatewayError> {
@@ -806,7 +793,6 @@ fn build_router_with_cap(gateway: Arc<dyn VerbGateway>, config: GatewayConfig, r
         .route("/questions", get(get_questions))
         .route("/questions/{id}", get(get_question_by_id))
         .route("/questions/{id}/answer", post(post_question_answer))
-        .route("/work/{id}/approve", post(post_work_approve))
         .route("/ready", get(get_ready))
         .route("/rollup/{id}", get(get_rollup))
         .route("/graph", get(get_graph))
@@ -1931,8 +1917,8 @@ mod tests {
 
     #[test]
     fn the_mutation_record_line_names_caller_method_and_path_only() {
-        let line = caller_record_line(&Caller("token:0123456789ab".into()), "POST", "/v1/work/tsk-1/approve");
-        assert_eq!(line, "fgOS gateway: token:0123456789ab POST /v1/work/tsk-1/approve");
+        let line = caller_record_line(&Caller("token:0123456789ab".into()), "POST", "/v1/questions/q-1/answer");
+        assert_eq!(line, "fgOS gateway: token:0123456789ab POST /v1/questions/q-1/answer");
     }
 
     #[test]

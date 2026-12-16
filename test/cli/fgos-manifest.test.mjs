@@ -66,7 +66,7 @@ test('manifest verb-name set equals the set of verbs runVerb() actually dispatch
 test('every registry entry has touchesState, externalEffect, paginated booleans, a store mode and the required keys', () => {
   const baseKeys = ['deprecated', 'description', 'examples', 'externalEffect', 'invoke', 'name', 'paginated', 'parameters', 'store', 'touchesState'];
   for (const entry of COMMAND_REGISTRY) {
-    const expectedKeys = [...baseKeys, ...(entry.native !== undefined ? ['native'] : []), ...(entry.subcommands !== undefined ? ['subcommands'] : []), ...(entry.guide !== undefined ? ['guide'] : []), ...(entry.retiredFlags !== undefined ? ['retiredFlags'] : []), ...['mutatesStore', 'landsWork', 'eventStoreChild'].filter((k) => entry[k] !== undefined)].sort();
+    const expectedKeys = [...baseKeys, ...(entry.native !== undefined ? ['native'] : []), ...(entry.subcommands !== undefined ? ['subcommands'] : []), ...(entry.guide !== undefined ? ['guide'] : []), ...(entry.retiredFlags !== undefined ? ['retiredFlags'] : []), ...['mutatesStore', 'eventStoreChild'].filter((k) => entry[k] !== undefined)].sort();
     assert.deepEqual(
       Object.keys(entry).sort(),
       expectedKeys,
@@ -95,11 +95,11 @@ test('every registry entry has touchesState, externalEffect, paginated booleans,
   }
 });
 
-const STORE_FIELDS = ['mutatesStore', 'landsWork', 'eventStoreChild'];
+const STORE_FIELDS = ['mutatesStore', 'eventStoreChild'];
 const SHAPE = /^[a-z][a-z0-9-]*( --[a-z][a-z0-9-]*(=true)?)?$/;
 const VECTORS = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../rust-host/fixtures/store-declaration-vectors.json'), 'utf8')).rows;
 
-test('mutatesStore, landsWork and eventStoreChild are true or a list of invocation shapes, and sit only on a verb that touches state', () => {
+test('mutatesStore and eventStoreChild are true or a list of invocation shapes, and sit only on a verb that touches state', () => {
   // Why no existing test proves it: the key-set test above only checks which keys exist, not their shape.
   for (const entry of COMMAND_REGISTRY) {
     for (const key of STORE_FIELDS) {
@@ -128,7 +128,6 @@ test('store declarations resolve every shared vector row the way the shell reads
     const { flags, positional } = parseArgs(row.argv);
     const label = `${row.verb} ${row.argv.join(' ')}`;
     assert.equal(declared(entry.mutatesStore, positional, flags), row.mutates, `${label}: mutatesStore`);
-    assert.equal(declared(entry.landsWork, positional, flags), row.landsWork, `${label}: landsWork`);
     assert.equal(declared(entry.eventStoreChild, positional, flags), row.eventStoreChild, `${label}: eventStoreChild`);
   }
   assert.equal(declared(undefined, [], undefined), false);
@@ -137,7 +136,7 @@ test('store declarations resolve every shared vector row the way the shell reads
 
 test('every shape list has vector rows on its true and its false side', () => {
   const rowsOf = (verb) => VECTORS.filter((row) => row.verb === verb);
-  const column = { mutatesStore: 'mutates', landsWork: 'landsWork', eventStoreChild: 'eventStoreChild' };
+  const column = { mutatesStore: 'mutates', eventStoreChild: 'eventStoreChild' };
   for (const entry of COMMAND_REGISTRY) {
     for (const key of STORE_FIELDS) {
       if (!Array.isArray(entry[key])) continue;
@@ -180,7 +179,7 @@ test('manifest entries of multi-sub-verb verbs carry subcommands whose keys matc
   assert.equal(manifest.schema_version, MANIFEST_SCHEMA_VERSION);
   const withSubs = manifest.commands.filter((c) => c.subcommands);
   const names = withSubs.map((c) => c.name).sort();
-  for (const required of ['agents', 'dispatch', 'gateway', 'merge', 'workflow']) {
+  for (const required of ['agents', 'dispatch', 'gateway', 'workflow']) {
     assert.ok(names.includes(required), `${required} has no subcommands in the manifest`);
   }
   for (const command of withSubs) {

@@ -74,18 +74,18 @@ function handSealsToChild(childHost) {
 /**
  * Run `fn` (a command's verb, its answer and its exit code) inside the Event Store lifecycle of spec §16, in this order:
  * the start trigger (only a dispatched worker, never the command that creates the store), the verb, the seal hand-off
- * to a child, the end trigger, then the Land release. Every step after the verb runs whether the verb returned or
- * threw, and the verb's result or error is returned or rethrown unchanged.
+ * to a child, then the end trigger. Every step after the verb runs whether the verb returned or threw, and the verb's
+ * result or error is returned or rethrown unchanged.
  *
  * Facts: `cwd` (the store's project root), `trustedMain` (as for `maintainEventStore`), `dispatched` (a dispatched
- * worker seals inline and never publishes or releases Land), `opensStore` (the verb opens the store: it carries both
- * triggers), `creating` (the verb creates the store: no start trigger), `landed` (the verb ran Land).
+ * worker seals inline and never publishes), `opensStore` (the verb opens the store: it carries both triggers),
+ * `creating` (the verb creates the store: no start trigger).
  * `childHost(root)` names the host that runs the seal and publish children (default: the project's active host).
- * Callbacks keep this layer free of the shell and of Work: `recordFault(faultClass, message)` receives a trigger error,
- * which never fails the command, and `releaseLand(trustedMain)` releases the candidates Work recorded.
+ * The callback keeps this layer free of the shell: `recordFault(faultClass, message)` receives a trigger error, which
+ * never fails the command.
  */
 export async function runWithEventStoreLifecycle(
-  { cwd, trustedMain = cwd, dispatched = false, opensStore = false, creating = false, landed = false, recordFault, releaseLand, childHost = resolveHostBin },
+  { cwd, trustedMain = cwd, dispatched = false, opensStore = false, creating = false, recordFault, childHost = resolveHostBin },
   fn,
 ) {
   if (!dispatched) processSealCoalescer.handOff();
@@ -104,18 +104,6 @@ export async function runWithEventStoreLifecycle(
   } finally {
     const sealChildError = handSealsToChild(childHost);
     if (sealChildError) recordFault('event-store-seal-child', `event-store-seal-child: ${sealChildError}`);
-    if (opensStore) {
-      trigger('event-store-end-trigger', { end: true });
-      // A dispatched worker never releases: only the clone owner's own session does (D13). A root that could not be
-      // read was recorded by the trigger above; there is nothing to release against.
-      if (landed && !dispatched) {
-        let root = null;
-        try { root = main(); } catch { /* recorded by the end trigger */ }
-        // The release is a trigger of the tail like the end trigger: its failure is recorded and never fails the command.
-        if (root) {
-          try { await releaseLand(root); } catch (cause) { recordFault('event-store-land-release', cause.code ?? cause.message); }
-        }
-      }
-    }
+    if (opensStore) trigger('event-store-end-trigger', { end: true });
   }
 }

@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "d6de684bb67623b8724c5568b8df7b10cd45adccb60e68e14bc634602624c25b",
+  "payloadDigest": "74a91602e5d584014c882a50ccaa80abfb35a136a5775c19952249a7b55b1c7a",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -14,10 +14,10 @@
     "apps/fgctl/tests/windows_holder_lock_gate.rs": "c1bfc1a2b6992cfe70c59acf9350a6da5fcce08033bb76fc1720d2c5df1091fa",
     "apps/fgos-gateway/build.rs": "0109e37c64e9474009c71bb3f3220496fad07dfd77b28c796f1f828c9d2d5671",
     "apps/fgos-gateway/src/cf_access.rs": "91dd9c6789d96baaf89d7b740ec56280c671b30a9cac9776bafe79c3d9cfd2ee",
-    "apps/fgos-gateway/src/gateway.rs": "dedfb45f6371405cdc361bd66e7504474148b0ee3ce1834deb21533c08808d5e",
+    "apps/fgos-gateway/src/gateway.rs": "266ab6f58f98e21687c96d33ea0a16d946388f9e4125074749ec96729bd4b728",
     "apps/fgos-gateway/src/lib.rs": "32d594b18ae0c15f09c3b06c69d82bb142f1370e6fffb6b95d104378b0ffa3fd",
     "apps/fgos-gateway/src/main.rs": "8184c8e2edfb686747243fbb2916582781687195d602fd63e5837b4383edc47e",
-    "apps/fgos-gateway/src/mcp.rs": "5377877ec53e081b360d6f52aa21971cf87d1704573546a519822abb6033744c",
+    "apps/fgos-gateway/src/mcp.rs": "fe6b93a1cba709f44414f49e12a18fc8b8e8a397840a631d8888182ded4651e6",
     "apps/fgos-gateway/src/ports.rs": "3378b0396cd9b115db64c72129254c7d3e19c24e2936cb91e1b8a996085beafc",
     "apps/fgos-gateway/src/remote_invocation.rs": "01b0f89737de047458a0467111e8088102118dfdc5f64c03ef0374e20dbf69a2",
     "apps/fgos/examples/identity-mint-machine.rs": "e5ae8784739511aa945f936188f9c3720174fa94fed32f56b7841f76a67f355e",
@@ -28,7 +28,7 @@
     "apps/fgos/src/invocation_doors.rs": "1658eb657cae586fb1932e2557aeb916a09bb5592565ff4495eb2517f4b1c30f",
     "apps/fgos/src/legacy_exec.rs": "e7ed21d01a4524ba8ab4d1fc15b1f8842e0c55709d18241bc6eabe98276433b3",
     "apps/fgos/src/main.rs": "8bb65c98d4a6d69ba70691d88586d59f272a0c2682a61461e93f84a11cdf3a09",
-    "apps/fgos/src/routing.rs": "2ccd318fd2516d3a70963ac1541581036f4793ac07e4500f442923fdb0a3b51a",
+    "apps/fgos/src/routing.rs": "5b84a8381fb3b3fb00002c4ac1c12503ab115a05c24fb03bddeeafea6c1d26f5",
     "apps/fgos/src/wiring/agents.rs": "d40cd43facea6c5d1e5a7b3363b8e69567f3ad7aa33b628eb269c935a88f06e4",
     "apps/fgos/src/wiring/attempt_step.rs": "5dade9079e7e99ca3f9bc2cf18d226583f96be2bf6cc590398ac93fded4b141f",
     "apps/fgos/src/wiring/authority.rs": "366d86f87ed7bd6b7a19b86c6e075cbba3ec100bc6d3b2025d8000ebd6c6dd3a",
@@ -205,7 +205,7 @@
     "apps/fgos/tests/windows_semantics_probe.rs": "ecb59690bbf1259baa1defb6417c24005138526bb565f216f9db3c2ad784d240",
     "apps/fgos/tests/windows_support/mod.rs": "051d6424420d37021b214c1232d5421b1e6a452ab7dff4c8bbeada74da76d52e",
     "apps/fgos/tests/workflow_verbs.rs": "d96287e431c85ed39f18cef82c1e66034b6a7badda644c19d9b123c662522556",
-    "bin/fgos.mjs": "1b675f7cf46aa6017ce58db505410ca429c4ea21dbc8f1726981c81d65547dd7",
+    "bin/fgos.mjs": "98401fa56817aca7565f6df26135420b47561666fbb971ac2fbdf31d9dd0040f",
     "core/skills/_shared/capability-catalog.md": "2efc2799306f3ea8db6077d7c3ae13564b98306bf13b7bd64e02ae231492f14a",
     "core/skills/_shared/capability-matching.md": "4963a7b8be73b02f8eeb87946f343509d36f46ea09a9abfe0b48419be5a495b3",
     "core/skills/_shared/catchup-self-recovery.md": "7c4bc5b060dd61c8a05360a8f0abb229691a52b8ec34b6ad025f79f79af97890",
@@ -262,7 +262,7 @@
     "domains/coding/skills/fgos-coding-implement/SKILL.md": "dea2c0d0ce03decc668d664e84664d4e00551da888d60c89f9c42d18351ecb1a",
     "domains/coding/skills/fgos-coding-implement/references/implement-and-collaboration.md": "1c389ed96e333a8a3c5b2ca6f4ce0d8fbd8f03f942e66c70c49065b248ea3113",
     "domains/coding/skills/fgos-coding-implement/references/return-mechanics.md": "62fe84c1ab76d7a7151ad5605681925ff54c848294a52e158ba2b233df010925",
-    "domains/coding/skills/fgos-coding-implement/references/verify-commit-and-iron-law.md": "184e0a8a9eb59cd36461e4062687f276afd774d8ca641b1b4bbf545748fbd673",
+    "domains/coding/skills/fgos-coding-implement/references/verify-commit-and-iron-law.md": "3e2aad19ce7b16533054ca568f0c8349055337a7b599bc1f216af42488798132",
     "domains/coding/skills/fgos-coding-implement/references/worker-contract-and-orient.md": "a75a5efa273dd119e32eebcd6dbf45c963d60e646c585dc8861669858dfe7aaf",
     "domains/coding/skills/fgos-coding-knowledge/SKILL.md": "23ba0b0bb533e030daac8545e3f0e53a44af895d2ea23d9d866a05161d96a893",
     "domains/coding/skills/fgos-coding-planning/SKILL.md": "823d81d9de8f15303740e9ce0c56a2504433f1b1de2ff998ac27b68cf9433f4b",
@@ -1620,7 +1620,7 @@
     "scripts/git-addon.mjs": "f004d096788be529a044c9185ce884559a4c9d91db0958523fff500371d55016",
     "scripts/git/e1-power-cut.mjs": "73da033846ea409abd7a8b36827aaf0a2caa6e6cd822878b5d332c536169ec9d",
     "scripts/git/e1-power-cut.sh": "9294ca1681c9569313424b95f063493bf2824fecfea8925e689c6b3fa649c04d",
-    "scripts/git/e3-bench.mjs": "1781a4e30cc0710a80448463ff72695fc185cca733343ae4a0b6d7bd1ce28916",
+    "scripts/git/e3-bench.mjs": "52b7d1599a5af478bbabbe07ef1099ccf20c5cf69417e47f68b8b3fec79cf813",
     "scripts/git/p-release-checks.sh": "9ae089938f475fa570beaa6fabcd770a0e10f7d1a3ec9ef8aa747a13fc9c2b2d",
     "scripts/git/p-space-resource.mjs": "31e12327e2782a769a341cb6819f7e1e24d63e78de732c1ad210e430433aad06",
     "scripts/git/p-space.sh": "9fc536fd05c049005dc37dbbeeff90979a2056d542012da0bc9677a12644b5f3",
@@ -1676,7 +1676,7 @@
     "scripts/verify-fanout-overlap.mjs": "b74a0ac9f350c5d62a47f3e3bf0896e9d142e5cbba15284527383d1b529ea435",
     "scripts/write-test-marker.mjs": "1445d9ed19f0fb35ddf6e94ecfc936423e97ac8f1cfe2a81da714535cf05867b",
     "scripts/write-wrapper-script.mjs": "e9e76f2b72329bb4dee9ec980db7a5df7515da3ff339e232466049de259d5c50",
-    "src/cli/command-registry.mjs": "43aa1af57fc9d03a34489f248380949b56e81a253b91ab3fb81a8976b070668f",
+    "src/cli/command-registry.mjs": "a6e64bcc4979f6ad8b2fec06ef970f1d3382c52aa65360f55b466c76f5779787",
     "src/cli/exit-codes.mjs": "55a68e5a0b03a38adced7ddc9bcfb60964db94b3b868e2c854b6a6a78fdb4964",
     "src/cli/flag-check.mjs": "336a0e94eaec59fa4c1f143b32a14334c1bd5f13d522ef8be4a5b570dc401b62",
     "src/cli/parse-args.mjs": "d4f71dbb91bc8d920995299b78d018efd1643328213a70d6e567a6b462163d66",
@@ -1690,7 +1690,7 @@
     "src/event-store/config.mjs": "e7edfd4464d84ac17b23023f3251cc9bb02c6302a28fa84e23d7330a72ac643c",
     "src/event-store/consumers.mjs": "7cafad33cf6ae353d67b5a3a10cf01cd40a1f8831a87aeca6ec07085ab8d6305",
     "src/event-store/index.mjs": "c2af3fb3e121a67a672bb61d0b8b831aae094b9386f28cb4950d90e374a1adbb",
-    "src/event-store/maintenance.mjs": "7104944180f174af2439405845f3b95b1098ae12fb958362c4112b59626b28ab",
+    "src/event-store/maintenance.mjs": "83d5722b5361ad6255a6fd9ed7eccd7eb8b349f6c950cf6707c57f8985e4372f",
     "src/event-store/native.mjs": "133d25efef11ec1ab265fa694ecd2321789b220c0cffcdf9ed8a26ba399a0756",
     "src/event-store/seal-coalescing.mjs": "84eae01cdf29251f7e50e06ffbac46ea949457adb7b3f4ed20bda542448bd2c3",
     "src/git/config.mjs": "a1e4050288f68c80586ff032e2d5a88b9dd9023ea7a5ba88c2bde3e95d220221",
@@ -1723,14 +1723,12 @@
     "src/native/execution-door.mjs": "4646b29189538f4475b4c9294541dbf55d7e0e29841fe198f840c7971c42e423",
     "src/native/host-bin-path.mjs": "d40479354aca0538559914cacc59a14dfbd01a211a3eb62827428f88748dc9e6",
     "src/native/host-bin.mjs": "c23fd6c746a03ebfa0ed9e349de150b7591673cc4b35b20dc091ebc2a28202b2",
-    "src/native/human-gate-door.mjs": "18075cbda28d4c91f2bb8c271615a98e04720b1a315ed7ef4f0c11ec9046327b",
     "src/native/legacy-view.mjs": "63b373dcfe4406ece71a8e6345b3a2e362280e2597fa597387e0fc8bfb324c8d",
     "src/native/payload-root.mjs": "1231aa5b558578ff592c5b071ee6dc151d738227534a76fcf355d7200183eb43",
     "src/native/process-identity.mjs": "2a9324b9f416af7dadfde723ea10526f97cbd3639d3b0a4abec2c970bd98d9b6",
     "src/native/proof-helpers.mjs": "9077e45fa8f2d5a9441d2640f1c6dcfc015f78d060a61a144a011344078621d8",
     "src/native/spawn-detached-fgos.mjs": "3761a295b1410bf26fb0fbd337a63bf6a13d3f633116a0c56e03935afcdc5262",
     "src/native/stop-processes-inside.mjs": "e10a7a5d0d06fbdff611086138e914969aea3813db3a301a0a72b4ad870613ff",
-    "src/observe/approve-fault-log.mjs": "f27ef4e7ecc099bc850d4c2bccaaa90668683ef5c2f5fe0c71cfbf34e66f3ef2",
     "src/observe/capped-jsonl-log.mjs": "7518c49805c839bb0e18c76f0688a1f814559bf06d4c172111af854f24590c78",
     "src/observe/friction-client.mjs": "324cd0847195b83cbc1704956d60d17eca141bc44f0c53e62e5196c155d0cab8",
     "src/observe/invocation-fault-log.mjs": "6f18d847f5e5cbbf716d30f36db43746804244f4feefd65eb07fe81428a35c35",
@@ -1738,7 +1736,6 @@
     "src/runner/agent-definitions.mjs": "1e86d8c1e2890890ee6df7fd91950a94bb746dc76d4d4729f8b92aaf0cc57e57",
     "src/runner/agent-roster.mjs": "d804253819952b9036c7f7cfa9e59973b964b5ab6c5f2ff6b9375eee8ea5f649",
     "src/runner/anti-loop.mjs": "feab88887c5951617d6f551d26ad27e07470a020100f9ac5cfd61399cad8d4b8",
-    "src/runner/attestation-guard.mjs": "a7fcde36b4580892f22f160fb4331bcdddfa483554c726b6d606f8e8707b35b4",
     "src/runner/capability-config.mjs": "3659c09d02063b52d9e3faec092e63ed128a03f60947e68dbb317d6eb16fb677",
     "src/runner/claim-liveness.mjs": "6a60575c5a5d949c4f44fd1186c0402d4f370c25b8c0dc39bf713f4cccbdc453",
     "src/runner/claim-port.mjs": "71e9f212219924e34aceb54cc7157a5acf962463317bab05094ce2a0f149ad68",
@@ -1747,10 +1744,7 @@
     "src/runner/execution/legacy-seat-read.mjs": "8126d8b92841f992d7347190cd11f2566ffcf60fb23d12b75caf318ebefef754",
     "src/runner/execution/outcome.mjs": "9f3805b7a49c2d2cc2ffcfbaedbb24a99f1246081081d10453a0708c61c9650e",
     "src/runner/github-adapter.mjs": "a4fa76d56ba75a2a0dc6db0a7b6fe89d1fcb7944ee070e0fa92fe72a1013f255",
-    "src/runner/goal-check.mjs": "bed1a778d1f702695160cab5896bb65a96e6c18c7a446ed6bc3b530c7b8ab66c",
-    "src/runner/iron-law-gate.mjs": "6f4b5ed3fee2bdd2566599201f20245594022283d647ba19b622c72a15a12ac0",
     "src/runner/main-checkout-activity.mjs": "d6f7169033c1fbdd46280d2075700aeda87f447ecc6fdb2da516be6ca3c0011f",
-    "src/runner/merge.mjs": "d84d5d2704e35c16328033035db0ee7c3e18a7bf6d716a9a1105d500c0d898e4",
     "src/runner/operation-capability.mjs": "09112f85fe94e2786d5f5a1d5cf1639e718ffe537413bb2a990185f6f5054a9f",
     "src/runner/paths.mjs": "a21fbf42970c6e0986d3fdfe3efd6a2c026e2ae3c12f7342c81ca456d028ddb7",
     "src/runner/prompt-templates.mjs": "fd027de3376fbdfe654f2a2b8599a384d88f9b5383a0161b0b9df7bca9de39b9",
@@ -1764,18 +1758,16 @@
     "src/seat-binding/client.mjs": "e9c10bfa72cb393ddcabc94aa1bb7fcb03f114239fa8c28b5272027f97124cb3",
     "src/setup/bin-discovery.mjs": "a74a97c8b3ff1d32e9a684f0815a16f2d6c8f4ee07a2788c55a94c949e67dd3f",
     "src/setup/doctor-bridge.mjs": "f8e8504e19393c5efd5587fabf69c48a86bb105f7a3b6dd440d5382cfa76651a",
-    "src/setup/registrations.mjs": "fc591b29d58f4c8e8b6b855b05074e8969d929d210b0af7b42613ce3d7616b92",
+    "src/setup/registrations.mjs": "36a5cb017ac337e9ca908e23d2271a99ea970213dcbdeabc71207a7fef4f6391",
     "src/state/consumer-event-gate.mjs": "a968d0f247c77e3c35f62ba31754c9ac3214827a220c1afd4f1c2eb2fd099221",
     "src/state/decision-question.mjs": "c289127afeabee2e52824c5762d9b16487a2002c645e33395037d1288e8bdba2",
     "src/state/dep-graph.mjs": "75f51cf42ac18bd405651145ee188ea5abee47f6161e72f3a75475f9694fa2fb",
     "src/state/domain-compile.mjs": "a688d41e2838350b1d21745e43f72c7fd246943898fa10bed2cc6b907bc72a5b",
     "src/state/domain-registry.mjs": "07c89fc7d18988f66bb83b9e49ad7f8e8779f60b75fe299da553b6d8c707604d",
-    "src/state/drift-status.mjs": "5f22a777686b0532d69e19d12bc956b2e6a20899bf13841a42abe7e3f66bfe8b",
     "src/state/envelope.mjs": "faf5419c15516ea0a3c2862a149708ce3df17cca40101dae71bf99eeaf93868e",
     "src/state/event-log.mjs": "ac7aed95cbf3a4c2caec0f4a891ec3fbcf4cc9e098b45695fff8966a41977d0b",
     "src/state/frontier.mjs": "88d19933106fff84c0551fe8e593e21e8fbb47b401e02ca9a8a6ec9106bc9b8d",
     "src/state/graph-adapter.mjs": "130234c5356f7f22430a658794b0b087afc2af9eff267cbd270fa0fbf4957183",
-    "src/state/graph-harness.mjs": "48978871f510a6c65828315bb70c870152ec1a6e00f1e4bea70be7eb32c63968",
     "src/state/graph-metrics.mjs": "2789ff1bcc37d0e94d4dc5584125a7cf73df86e87d1730da6ef8b5e02ca864f9",
     "src/state/handoff.mjs": "117159da4c13a00792661b4b1aa6af6592eeeb8486d7bcdc14c4da9fd1f83e00",
     "src/state/hot-lock.mjs": "8131e56bcfed917b5ca600842a1b82777fa4fadd9a6b597b967a65b7437c5603",
@@ -1795,10 +1787,6 @@
     "src/util/unique-tmp-tag.mjs": "712eb59d8753224dc3197af5739a3a01fa4188f0b60e6e8ed22a1854d8b68dde",
     "src/verbs/events/context.mjs": "6579eafcb90bf8a80d12b86e9ac132c6eb6e27f122942480b5062efbae181716",
     "src/verbs/events/rebuild.mjs": "3de5c86a59b66fd2428b0ae51481c74a7faf46136f51ae713c01cfd146631a4b",
-    "src/verbs/merge/approve.mjs": "1440b734c936e68d6f8ac745566fe08b064167b626447f6c334c6933b2fe3764",
-    "src/verbs/merge/iron-law-level.mjs": "8d87147aa219df5a83b72b0f52a1bbea796c98fdb9cc3d56aa91c1103feb8fb7",
-    "src/verbs/merge/merge.mjs": "99d6e028e757f5b95b4c5e0f2e49baa7abb126e07442e1225714cea619b09915",
-    "src/verbs/merge/sync-root.mjs": "c2b8d8fb240918084721e82a1b5d929f7d973bd9c62b21576d2c42e40a5470aa",
     "src/workflow/definition.mjs": "0dceebc35d37bd713a795eed819d410cbd8e5fc5bcb90288db1a3cf0f3a06fba",
     "src/workflow/guide-schema.mjs": "219f32c91c2f21bd21391ac35b0108f5fb5f953417f09755c50362475e55eaf7",
     "src/workflow/steps.mjs": "20e4aae949a5ec3483cc4c104953fcc390866198fde73b43d112a3a15f5eb272",
@@ -4854,99 +4842,99 @@
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 543,
+      "line": 527,
       "spawn": "checkoutInspect -> scripts/git/e3-bench.mjs:53",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 545,
+      "line": 529,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 547,
+      "line": 531,
       "spawn": "typedOperationRows -> scripts/git/e3-bench.mjs:304",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 561,
+      "line": 545,
       "spawn": "createGitPublication -> src/git/index.mjs:9",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 578,
+      "line": 562,
       "spawn": "createGitScopedCommit -> src/git/scoped-commit.mjs:7",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 682,
+      "line": 666,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 722,
+      "line": 706,
       "spawn": "walJournal -> scripts/git/e3-bench.mjs:50",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 732,
+      "line": 716,
       "spawn": "walJournal -> scripts/git/e3-bench.mjs:50",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 744,
+      "line": 728,
       "spawn": "walJournal -> scripts/git/e3-bench.mjs:50",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 749,
-      "spawn": "rollback -> scripts/git/e3-bench.mjs:833",
+      "line": 733,
+      "spawn": "rollback -> scripts/git/e3-bench.mjs:817",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 749,
-      "spawn": "rollback -> scripts/git/e3-bench.mjs:794",
+      "line": 733,
+      "spawn": "rollback -> scripts/git/e3-bench.mjs:778",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 849,
-      "spawn": "rollback -> scripts/git/e3-bench.mjs:833",
+      "line": 833,
+      "spawn": "rollback -> scripts/git/e3-bench.mjs:817",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 864,
+      "line": 848,
       "spawn": "createGitPublication -> src/git/index.mjs:9",
       "binary": "(configuration file data)",
       "class": "configured-binary"
     },
     {
       "path": "scripts/git/e3-bench.mjs",
-      "line": 879,
-      "spawn": "rollbackOnly -> scripts/git/e3-bench.mjs:849",
+      "line": 863,
+      "spawn": "rollbackOnly -> scripts/git/e3-bench.mjs:833",
       "binary": "(command-line arguments)",
       "class": "configured-binary"
     },
@@ -5014,7 +5002,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        "scripts/git/e3-bench.mjs:464"
+        "scripts/git/e3-bench.mjs:448"
       ],
       "class": "sandbox-door"
     },
@@ -5089,6 +5077,14 @@
       "class": "configured-binary"
     },
     {
+      "path": "src/event-store/native.mjs",
+      "line": 181,
+      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
+      "binary": "param loaderOptions",
+      "class": "uncalled-wrapper",
+      "function": "branchKey"
+    },
+    {
       "path": "src/git/index.mjs",
       "line": 10,
       "spawn": "Command::new <- packages/holder-lock/rust/src/semantics.rs:127",
@@ -5102,6 +5098,14 @@
       "binary": "param loaderOptions",
       "class": "uncalled-wrapper",
       "function": "versions"
+    },
+    {
+      "path": "src/git/sync.mjs",
+      "line": 7,
+      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
+      "binary": "param loaderOptions",
+      "class": "uncalled-wrapper",
+      "function": "createGitSync"
     },
     {
       "path": "src/git/worktree.mjs",
@@ -5198,34 +5202,6 @@
       "binary": "param opts",
       "class": "uncalled-wrapper",
       "function": "mergeGitHubPR"
-    },
-    {
-      "path": "src/runner/goal-check.mjs",
-      "line": 60,
-      "spawn": "runBorrowed",
-      "binary": "(env ComSpec)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/runner/goal-check.mjs",
-      "line": 164,
-      "spawn": "runCommand -> src/runner/goal-check.mjs:60",
-      "binary": "(consumer verify command (item.verify))",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/runner/merge.mjs",
-      "line": 889,
-      "spawn": "runInvariantChecks -> src/runner/goal-check.mjs:180",
-      "binary": "(config door value (readConfig({ projectRoot: repoRoot, sections: ['invariantChecks'] }).value.invariantChecks?.commands))",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/runner/merge.mjs",
-      "line": 919,
-      "spawn": "runInvariantChecks -> src/runner/goal-check.mjs:180",
-      "binary": "(config door value (readConfig({ projectRoot: repoRoot, sections: ['invariantChecks'] }).value.invariantChecks?.commands))",
-      "class": "configured-binary"
     },
     {
       "path": "src/seat-binding/client.mjs",

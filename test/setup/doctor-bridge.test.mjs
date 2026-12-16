@@ -33,7 +33,7 @@ test('a request that is not a phase, a list of ids and a directory is refused by
 
 test('an id with no body refuses the whole call and judges nothing', async () => {
   lines.length = 0;
-  const code = await serve(JSON.stringify({ phase: 'check', ids: ['root-drift', 'no-such-row'], dir: root }), collect());
+  const code = await serve(JSON.stringify({ phase: 'check', ids: ['domain-registry-compiled', 'no-such-row'], dir: root }), collect());
   assert.equal(code, 2);
   assert.equal(lines.length, 1);
   assert.match(lines[0], /"kind":"refusal".*no row body for no-such-row/);
@@ -41,11 +41,13 @@ test('an id with no body refuses the whole call and judges nothing', async () =>
 
 test('rows come back in the order asked, each as one line, and the call ends with its count', async () => {
   lines.length = 0;
-  const code = await serve(JSON.stringify({ phase: 'check', ids: ['domain-registry-compiled', 'root-drift'], dir: root }), collect());
+  const { registerCheck } = await import('../../src/setup/registrations.mjs');
+  registerCheck({ id: 'bridge-test-order', check: () => ({ passed: true, message: 'second' }) });
+  const code = await serve(JSON.stringify({ phase: 'check', ids: ['domain-registry-compiled', 'bridge-test-order'], dir: root }), collect());
   assert.equal(code, 0);
   const kinds = lines.map((line) => JSON.parse(line.slice(RESULT_PREFIX.length)));
   assert.deepEqual(kinds.map((entry) => entry.kind), ['row', 'row', 'end']);
-  assert.deepEqual(kinds.slice(0, 2).map((entry) => entry.id), ['domain-registry-compiled', 'root-drift']);
+  assert.deepEqual(kinds.slice(0, 2).map((entry) => entry.id), ['domain-registry-compiled', 'bridge-test-order']);
   assert.equal(kinds[2].count, 2);
   assert.equal(kinds[2].nodeVersion, process.version, 'the end line names the Node that ran the call');
   for (const entry of kinds.slice(0, 2)) assert.equal(typeof entry.passed, 'boolean');
@@ -73,12 +75,12 @@ test('a row that returns no verdict or throws fails its own row and never ends t
 });
 
 test('as a script: stdin in, prefixed lines out, and what a body prints never becomes a result', () => {
-  const request = JSON.stringify({ phase: 'check', ids: ['root-drift'], dir: root });
+  const request = JSON.stringify({ phase: 'check', ids: ['domain-registry-compiled'], dir: root });
   const run = spawnSync(process.execPath, [MODULE], { input: request, encoding: 'utf8', cwd: root });
   assert.equal(run.status, 0, run.stderr);
   const results = run.stdout.split('\n').filter((line) => line.startsWith(RESULT_PREFIX));
   assert.equal(results.length, 2);
-  assert.equal(JSON.parse(results[0].slice(RESULT_PREFIX.length)).id, 'root-drift');
+  assert.equal(JSON.parse(results[0].slice(RESULT_PREFIX.length)).id, 'domain-registry-compiled');
 });
 
 test('as a script: a malformed request exits 2 with one refusal line', () => {

@@ -118,18 +118,6 @@
     - path: src/verbs/events/context.mjs
       hexagon: use-case
       reason: "builds the events verbs' context from the event-store facts, config and prepared store"
-    - path: src/verbs/merge/approve.mjs
-      hexagon: use-case
-      reason: "the merge approve verb: lands a runner item's branch into its target through Land, or re-runs a pull-door item's own verify on the current tree"
-    - path: src/verbs/merge/iron-law-level.mjs
-      hexagon: use-case
-      reason: "the merge iron-law level judgement: reads the ask or warn level and records the skip at warn, shared by the merge verbs that gate on the Iron Law"
-    - path: src/verbs/merge/merge.mjs
-      hexagon: use-case
-      reason: "the merge list and merge next verbs: a pure read that ranks which proposed items are ready to merge now"
-    - path: src/verbs/merge/sync-root.mjs
-      hexagon: use-case
-      reason: "the merge sync-root verb: merges a root's branch tip into its real target without touching the root item's status"
   owns:
     - CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints
     - "auth, envelopes, visibility"
@@ -536,9 +524,6 @@
     - path: scripts/check-decision-citation-drift.mjs
       reason: repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect
       hexagon: infra
-    - path: src/state/drift-status.mjs
-      reason: read-only drift checks over item branches that inspect git directly, so it reaches an infra adapter
-      hexagon: infra
     - path: src/state/store.mjs
       reason: "Work's single mutation door: it catches up its consumer gate, locks, folds the stream tail and acknowledges staged writes through the event-store and lock adapters"
       hexagon: infra
@@ -893,9 +878,6 @@
       stack: T5-execution
       orchestration-ring: none
       reason: reads agent definitions for dispatch; it stands at the execution tier (stack T5-execution) and plays no orchestration role, so ring none
-    - path: src/runner/iron-law-gate.mjs
-      hexagon: infra
-      reason: "the iron-law risk and merge-consent gate; it calls the human-gate door adapter src/native/human-gate-door.mjs directly, so it reaches an infra adapter; removed by p-wqd7c2tfii"
     - path: src/runner/github-adapter.mjs
       hexagon: infra
       reason: external adapter invoking GitHub CLI and API operations for PR merges
@@ -904,9 +886,6 @@
       stack: T2-workspace
       orchestration-ring: none
       reason: git worktree and branch adapter for isolated runner claims and merges
-    - path: src/runner/goal-check.mjs
-      stack: T1-identity
-      reason: "the goal-check primitive: runs the item's own verify command through a shell in a given directory; it stands at the identity tier"
     - path: src/runner/repo-locks.mjs
       stack: T2-workspace
       reason: the one door to the runner's repo locks, the main checkout mutex; it takes real locks on the repository, so it stands at the workspace tier

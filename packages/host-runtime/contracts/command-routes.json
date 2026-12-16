@@ -18,17 +18,6 @@
     },
     "store": "none"
   },
-  "approve": {
-    "selector": "approve",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "lands_work": true
-  },
   "authority": {
     "selector": "authority",
     "route_kind": "native",
@@ -1109,22 +1098,6 @@
     ],
     "store": "none"
   },
-  "merge": {
-    "selector": "merge",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": [
-      "next"
-    ],
-    "lands_work": [
-      "next"
-    ]
-  },
   "metrics": {
     "selector": "metrics",
     "route_kind": "native",
@@ -1648,17 +1621,6 @@
       "done",
       "fast-lane"
     ]
-  },
-  "sync-root": {
-    "selector": "sync-root",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "lands_work": true
   },
   "topic": {
     "selector": "topic",

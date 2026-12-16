@@ -114,19 +114,16 @@ src/native/dispatch-depth.mjs
 src/native/dispatch-error.mjs
 src/native/door.mjs
 src/native/execution-door.mjs
-src/native/human-gate-door.mjs # reason: the one Node adapter to the human-gate door until plan 261124-1026 moves its callers to Rust
 src/native/legacy-view.mjs
 src/native/process-identity.mjs
 src/native/proof-helpers.mjs
 src/native/stop-processes-inside.mjs
-src/observe/approve-fault-log.mjs
 src/observe/friction-client.mjs
 src/observe/invocation-fault-log.mjs
 src/report/knowledge-resolver.mjs
 src/runner/agent-definitions.mjs
 src/runner/agent-roster.mjs
 src/runner/anti-loop.mjs
-src/runner/attestation-guard.mjs
 src/runner/capability-config.mjs
 src/runner/claim-liveness.mjs
 src/runner/claim-port.mjs
@@ -135,10 +132,7 @@ src/runner/execution/bind.mjs
 src/runner/execution/legacy-seat-read.mjs
 src/runner/execution/outcome.mjs
 src/runner/github-adapter.mjs
-src/runner/goal-check.mjs
-src/runner/iron-law-gate.mjs
 src/runner/main-checkout-activity.mjs
-src/runner/merge.mjs
 src/runner/operation-capability.mjs
 src/runner/paths.mjs
 src/runner/prompt-templates.mjs
@@ -157,12 +151,10 @@ src/state/consumer-event-gate.mjs
 src/state/decision-question.mjs
 src/state/dep-graph.mjs
 src/state/domain-registry.mjs
-src/state/drift-status.mjs
 src/state/envelope.mjs
 src/state/event-log.mjs
 src/state/frontier.mjs
 src/state/graph-adapter.mjs
-src/state/graph-harness.mjs
 src/state/graph-metrics.mjs
 src/state/handoff.mjs
 src/state/hot-lock.mjs
@@ -194,10 +186,6 @@ src/util/unique-tmp-tag.mjs
 src/config/yaml.mjs
 src/verbs/events/context.mjs
 src/verbs/events/rebuild.mjs
-src/verbs/merge/approve.mjs
-src/verbs/merge/iron-law-level.mjs
-src/verbs/merge/merge.mjs
-src/verbs/merge/sync-root.mjs
 src/workflow/definition.mjs
 src/workflow/guide-schema.mjs
 src/workflow/steps.mjs

@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import { acquireSync, createLockScope, HolderLockError } from '../../src/holder-lock/index.mjs';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { HOOK_TEST_SKIP } from '../helpers/main-checkout-hook-repo.mjs';
-import { landRunnerItem } from '../../src/runner/merge.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -294,36 +293,6 @@ test('tsk-386: createBranchRef with no baseRef at all resolves through detectTru
 });
 
 
-
-
-test('tsk-4yv: verifying an already-landed leaf removes the detached checkout it registered when dependency provisioning fails -- never leaks an unreclaimed detached checkout', async () => {
-  // Finding 7: this is specifically the DETACHED case (the verification
-  // checkout landRunnerItem stands up for a target no checkout holds) --
-  // reclaimOrphanedCheckout/checkoutPathForBranch are both branch-keyed and skip
-  // a `detached` worktree stanza entirely, so nothing else in the codebase
-  // would ever reclaim a leaked detached checkout. A repeated npm registry
-  // flake during approve would accumulate full checkouts under tmp
-  // indefinitely, exactly the scenario this fix closes.
-  const repoRoot = initTempRepo();
-  execFileSync('git', ['branch', '-M', 'main'], { cwd: repoRoot });
-  // Malformed JSON forces a real, deterministic, fully offline throw inside
-  // provisionDependencies (see the createWorktree sibling test above for
-  // why a nonexistent file: dependency does NOT reliably fail npm install).
-  fs.writeFileSync(path.join(repoRoot, 'package.json'), '{not valid json');
-  execFileSync('git', ['add', 'package.json'], { cwd: repoRoot });
-  execFileSync('git', ['commit', '-q', '-m', 'commit a malformed package.json'], { cwd: repoRoot });
-  activateGitFixture(repoRoot);
-  // The leaf already landed on its root: approve's retry path verifies the
-  // root branch's tree in a detached checkout, since no checkout holds it.
-  execFileSync('git', ['branch', 'fgw/broken-dep-leaf'], { cwd: repoRoot });
-  execFileSync('git', ['branch', 'fgw/broken-dep-root'], { cwd: repoRoot });
-  execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'unrelated main advance'], { cwd: repoRoot });
-
-  await assert.rejects(() => landRunnerItem(repoRoot, { id: 'broken-dep-leaf', verify: 'true' }, { target: 'fgw/broken-dep-root' }), (err) => err instanceof Error && /package\.json is not valid JSON/.test(err.message));
-
-  const listing = execFileSync('git', ['worktree', 'list', '--porcelain'], { cwd: repoRoot, encoding: 'utf8' });
-  assert.doesNotMatch(listing, /fgos-worktrees\/verify-/, 'the detached verification checkout must not remain registered after provisioning failed');
-});
 
 
 // --- .fgos/ exclusion (ADR0020, tsk-1an) -----------------------------------

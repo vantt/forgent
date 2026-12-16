@@ -83,9 +83,9 @@ spec states what an actor expects to be able to do, never how it is drawn.
   three human channels that grant a gate (`docs/platform/human-gate/spec.md`
   section 7). Over MCP, no bound function answers a question
   (an owner answer is consent; it is answered over REST with its source), and
-  `approve_work` is an agent channel: every verb MCP runs is marked
-  `FGOS_CALLER_CHANNEL=mcp`, the door never grants on it, and `approve_work`
-  is refused `merge-consent-missing` when no grant covers the diff.
+  MCP is an agent channel: every verb MCP runs is marked
+  `FGOS_CALLER_CHANNEL=mcp` and the door never grants on it. Merge consent
+  is asked by `fgos land`, which no gateway route or MCP function runs.
 - **Availability trigger (not a person's action).** The dashboard is reachable
   whenever the gateway process is running. Start and stop it with
   `fgos gateway start` and `fgos gateway stop`; it is detached from the CLI

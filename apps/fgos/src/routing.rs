@@ -3,7 +3,7 @@
 //! The route table (`command-routes.json`) is hand-edited data host-runtime owns, beside the verb manifest
 //! (`command-manifest.json`): which first positionals a `legacy-cli` selector serves natively
 //! (`native_subcommands`), the flags a native verb accepts, and the store declarations (`store`,
-//! `mutates_store`, `lands_work`, `event_store_child`) as shape lists. The tests below prove the two files agree. A call is read once, with the argument parser of the Node CLI
+//! `mutates_store`, `event_store_child`) as shape lists. The tests below prove the two files agree. A call is read once, with the argument parser of the Node CLI
 //! (`fgos_host_runtime::cli_args`), over the tokens after the verb; the rows of
 //! `test/rust-host/fixtures/store-declaration-vectors.json` are the contract both readers of a declaration
 //! answer.
@@ -59,9 +59,6 @@ pub struct CommandRouteDescriptor {
     /// Which invocations write the shared store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mutates_store: Option<Declaration>,
-    /// Which invocations run Land.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lands_work: Option<Declaration>,
     /// Which invocations are themselves a seal or publish child of the Event Store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_store_child: Option<Declaration>,
@@ -1230,11 +1227,6 @@ mod tests {
                 "mutates: {label}"
             );
             assert_eq!(
-                declared(&route.lands_work, &call),
-                row["landsWork"],
-                "landsWork: {label}"
-            );
-            assert_eq!(
                 declared(&route.event_store_child, &call),
                 row["eventStoreChild"],
                 "eventStoreChild: {label}"
@@ -1289,15 +1281,10 @@ mod tests {
     }
 
     #[test]
-    fn every_native_route_names_its_operation_and_its_sub_commands_and_none_lands_work() {
+    fn every_native_route_names_its_operation_and_its_sub_commands() {
         for route in command_routes().values() {
             if route.route_kind == "native" {
                 assert!(route.operation_id.is_some(), "{}", route.selector);
-                assert!(
-                    route.lands_work.is_none(),
-                    "{} lands work natively",
-                    route.selector
-                );
                 if route.subcommands == Some(true) {
                     assert!(
                         NATIVE_SUBCOMMANDS.iter().any(|(n, _)| *n == route.selector),
@@ -1305,13 +1292,6 @@ mod tests {
                         route.selector
                     );
                 }
-            }
-            for sub in route.native_subcommands.iter().flatten() {
-                assert!(
-                    !declared(&route.lands_work, &call(&route.selector, &[sub])),
-                    "{} {sub} lands work natively",
-                    route.selector
-                );
             }
         }
     }
@@ -1415,11 +1395,7 @@ mod tests {
                 ),
                 other => panic!("{name} route_kind {other}"),
             }
-            for declaration in [
-                &route.mutates_store,
-                &route.lands_work,
-                &route.event_store_child,
-            ] {
+            for declaration in [&route.mutates_store, &route.event_store_child] {
                 match declaration {
                     None | Some(Declaration::All(true)) => {}
                     Some(Declaration::Shapes(shapes)) => assert!(

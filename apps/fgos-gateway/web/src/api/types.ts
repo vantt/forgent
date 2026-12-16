@@ -29,25 +29,6 @@ export interface ErrorEnvelope {
   exitCode?: number
 }
 
-// components.schemas.WorkItem (fgos-gateway-api-v1.yaml:630-652).
-export interface WorkItem {
-  id: string
-  title: string
-  description?: string
-  kind: string
-  status: string
-  workflowStep?: string
-  size?: string
-  rigor?: string
-  risk?: string
-  domain?: string
-  parent?: string | null
-  deps?: string[]
-  footprint?: string[]
-  verify?: string
-  docsRef?: string | null
-}
-
 // components.schemas.Session (fgos-gateway-api-v1.yaml:654-661).
 export interface Session {
   sessionId: string

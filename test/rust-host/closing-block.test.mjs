@@ -22,7 +22,7 @@ useReleaseFixture();
 // fix of a failing one: a fail of a row a registered fix repairs names `fgos doctor --fix`.
 const CANNED = {
   ok: {},
-  pending: { 'root-drift': { passed: true, message: 'warning: drifted', fixCommand: 'fgos doctor --fix' } },
+  pending: { 'domain-registry-compiled': { passed: true, message: 'warning: compiled with drift', fixCommand: 'fgos doctor --fix' } },
   failing: {
     'domain-registry-compiled': { passed: false, message: 'the registry is not compiled' },
   },

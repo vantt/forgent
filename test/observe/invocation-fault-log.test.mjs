@@ -18,7 +18,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { StoreError, withFaultClass } from '../../src/util/store-error.mjs';
 import { argvShape, recordInvocationFault, redactMessage, resolveFaultLogPath } from '../../src/observe/invocation-fault-log.mjs';
 import { appendFaultRecord, FAULT_LOG_MAX_BYTES } from '../../src/observe/capped-jsonl-log.mjs';
-import { recordApprovePostSuccessFault } from '../../src/observe/approve-fault-log.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -122,15 +121,6 @@ test('withFaultClass marks an error that names no class, keeps one that has it, 
   await assert.rejects(withFaultClass('unknown-verb', async () => { throw new Error('late'); }), (err) => err.faultClass === 'unknown-verb');
   assert.equal(withFaultClass('arg-parse', () => 7), 7);
   assert.throws(() => withFaultClass('arg-parse', () => { throw 'a string'; }), (err) => err === 'a string');
-});
-
-test("a verb's own refusal is not a malformed call and is never recorded", () => {
-  const cwd = tmpGitCwd();
-  const result = run(cwd, ['approve', 'no-such-item']);
-
-  assert.equal(result.status, 4, `expected the refusal to still be a refusal: ${result.stderr}`);
-  assert.deepEqual(faultRecords(cwd), [], 'a correct refusal must leave no fault record');
-  assert.doesNotMatch(result.stderr, /invocation fault recorded/);
 });
 
 test('a malformed worktree call exits 4 as a validation refusal, never 1, and is not recorded', () => {
@@ -300,16 +290,6 @@ test('a fault log past its size cap drops its oldest half, keeps the newest reco
   assert.equal(before.at(-1), total - 1, 'the newest record is kept');
   assert.deepEqual(before, [...before].sort((a, b) => a - b), 'what is kept keeps its order');
   assert.ok(fs.statSync(logPath).size <= FAULT_LOG_MAX_BYTES + 2000);
-  assert.equal(fs.statSync(logPath).mode & 0o777, 0o600);
-  fs.rmSync(root, { recursive: true, force: true });
-});
-
-test('the approve post-success fault log shares the private, capped file rules', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-fault-approve-'));
-  fs.mkdirSync(path.join(root, '.fgos'));
-  const logPath = recordApprovePostSuccessFault(path.join(root, '.fgos'), { id: 'item-1', phase: 'post-merge', detail: 'lock busy' });
-  assert.ok(logPath);
-  assert.equal(JSON.parse(fs.readFileSync(logPath, 'utf8')).id, 'item-1');
   assert.equal(fs.statSync(logPath).mode & 0o777, 0o600);
   fs.rmSync(root, { recursive: true, force: true });
 });

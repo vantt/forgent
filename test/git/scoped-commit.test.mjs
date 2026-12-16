@@ -264,7 +264,7 @@ test('ScopedCommit answers config and formats from the stamp-proven facts instea
       assert.equal(probes(after.gitExecs,probe),0,`commit entry + post-hook ${probe}`);
     }
     assert.equal(before.gitExecCount + after.gitExecCount,23);
-    for (const phase of ['land-prepare','land-publish','land-legacy']) {
+    for (const phase of ['land-prepare','land-publish']) {
       assert.ok(census.phases[phase].gitExecCount > 0,phase);
     }
     assert.equal(census.phases['scoped-legacy'].gitExecCount,12);

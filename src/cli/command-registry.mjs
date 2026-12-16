@@ -5,7 +5,7 @@
 //
 // An entry is the manifest command with the route's store declarations under their registry names:
 // `store` ('none' | 'open' | 'read' | 'require'), `native` (true when the host serves the whole verb, or
-// the first positionals it serves), `mutatesStore`, `landsWork` and `eventStoreChild` (true, or a list
+// the first positionals it serves), `mutatesStore` and `eventStoreChild` (true, or a list
 // of invocation shapes `'<sub>'`, `'<sub> --<flag>'`, `'<sub> --<flag>=true'`) and `retiredFlags`.
 // apps/fgos/src/routing.rs proves the two files agree.
 
@@ -27,7 +27,6 @@ function entryOf(command) {
     store: route.store,
     ...(native !== undefined ? { native } : {}),
     ...(route.mutates_store !== undefined ? { mutatesStore: route.mutates_store } : {}),
-    ...(route.lands_work !== undefined ? { landsWork: route.lands_work } : {}),
     ...(route.event_store_child !== undefined ? { eventStoreChild: route.event_store_child } : {}),
     ...(route.retired_flags !== undefined ? { retiredFlags: route.retired_flags } : {}),
   };

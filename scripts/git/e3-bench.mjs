@@ -321,7 +321,6 @@ async function typedOperationRows(root, state, index, loader, samples, observer 
     return `from '${pathToFileURL(depFile).href}'`;
   }));
   const { commitUnitWork } = await import(pathToFileURL(baselineFile).href);
-  const { landRunnerItem } = await import('../../src/runner/merge.mjs');
   const make = label => {
     const repo = path.join(root, label); git(['init', '-q', '--initial-branch=main', repo]);
     git(['-C', repo, 'config', 'user.name', IDENTITY.name]); git(['-C', repo, 'config', 'user.email', IDENTITY.email]);
@@ -331,7 +330,7 @@ async function typedOperationRows(root, state, index, loader, samples, observer 
     prepareRepo(repo, path.join(repo, '.git'));
     return repo;
   };
-  const scoped = { legacy: [], port: [] }, land = { legacy: [], port: [] };
+  const scoped = { legacy: [], port: [] }, land = { port: [] };
   const prepare = [], publish = [];
   for (let i = 0; i < samples; i++) for (const mode of (i % 2 ? ['port', 'legacy'] : ['legacy', 'port'])) {
     const repo = make(`typed-commit-${mode}-${i}`), linked = `${repo}-linked`;
@@ -361,31 +360,14 @@ async function typedOperationRows(root, state, index, loader, samples, observer 
       if (out.status !== 'committed') throw new Error(JSON.stringify(out));
       scoped[mode].push(elapsed);
     } finally { claim.handle.release(); }
+    // The legacy Work Land path (src/runner/merge.mjs) is deleted with the Work verbs (phase 5f); Land is timed on the port only.
+    if (mode === 'legacy') continue;
     const main = make(`typed-land-${mode}-${i}`);
     const target = git(['-C',main,'rev-parse','HEAD']);
     git(['-C',main,'checkout','-qb','source']); fs.writeFileSync(path.join(main,'payload'),'producer\n'); git(['-C',main,'commit','-qam','producer']);
     const source = git(['-C',main,'rev-parse','HEAD']); git(['-C',main,'checkout','-q','main']);
     let elapsed;
-    if (mode === 'legacy') {
-      const start = performance.now();
-      // Identical already-verified source tree lets the existing merge path
-      // omit verify through its normal immutable-tree check.
-      const previousTmpdir = process.env.TMPDIR;
-      let out;
-      try {
-        // The existing merge path chooses os.tmpdir(): keep its candidate on
-        // the same fixture disk through the ordinary OS temp-directory input.
-        process.env.TMPDIR = root;
-        observer.begin('land-legacy');
-        out = await landRunnerItem(main,{id:`e3-${i}`,branchHeadAtReturn:source},{branch:'source',ownFileSet:['payload']});
-        observer.end('land-legacy');
-      } finally {
-        if (previousTmpdir === undefined) delete process.env.TMPDIR;
-        else process.env.TMPDIR = previousTmpdir;
-      }
-      elapsed = performance.now() - start;
-      if (out.outcome !== 'merged') throw new Error(JSON.stringify(out));
-    } else {
+    {
       const port = index.createGitLand({stateRoot:state,repoPath:main,trustedMain:main,writer:WRITER},loader);
       try {
         observer.begin('land-prepare');
@@ -404,12 +386,14 @@ async function typedOperationRows(root, state, index, loader, samples, observer 
     if (fs.readFileSync(path.join(main,'payload'),'utf8') !== 'producer\n') throw new Error('land checkout mismatch');
     land[mode].push(elapsed);
   }
-  // The budgets are absolute (e3-budgets.md); the ratio to the legacy path is reported, not budgeted.
+  // The budgets are absolute (e3-budgets.md); the ratio to the legacy path is reported, not budgeted (scoped commit only).
   const row = (runs, budgetMs) => {
     const legacy = stats(runs.legacy), port = stats(runs.port);
     return {legacy,port,budgetP95Ms:budgetMs,p95Ratio:port.p95 / legacy.p95,passed:port.p95 <= budgetMs,fixture:'one tracked payload; fresh linked producer / source descendant; same filesystem',verifyExcluded:true};
   };
-  return {scopedCommit:row(scoped,250),land:{...row(land,1600),prepare:stats(prepare),publish:stats(publish)}};
+  const port = stats(land.port);
+  const landRow = {port,budgetP95Ms:1600,passed:port.p95 <= 1600,fixture:'one tracked payload; source descendant; same filesystem',verifyExcluded:true};
+  return {scopedCommit:row(scoped,250),land:{...landRow,prepare:stats(prepare),publish:stats(publish)}};
 }
 
 // ---- the experiment ------------------------------------------------------------

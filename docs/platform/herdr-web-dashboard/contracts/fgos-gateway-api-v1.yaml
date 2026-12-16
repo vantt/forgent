@@ -165,18 +165,6 @@ paths:
         '200': { $ref: '#/components/responses/QuestionAnswerOk' }
         default: { $ref: '#/components/responses/Error' }
 
-  /work/{id}/approve:
-    parameters:
-      - $ref: '#/components/parameters/WorkId'
-    post:
-      operationId: approveWork
-      tags: [work]
-      summary: Merge an awaiting-approval item and move it to delivered (wraps `fgos approve`)
-      description: "Carries `externalEffect: true` in the CLI's own verb registry (may open/merge a real PR) — same meaning here."
-      responses:
-        '200': { $ref: '#/components/responses/WorkOk' }
-        default: { $ref: '#/components/responses/Error' }
-
   /ready:
     get:
       operationId: listReady
@@ -339,16 +327,6 @@ components:
       schema: { type: string }
       description: Store question id.
   responses:
-    WorkOk:
-      description: OK
-      content:
-        application/json:
-          schema:
-            allOf:
-              - $ref: '#/components/schemas/Envelope'
-              - type: object
-                properties:
-                  data: { $ref: '#/components/schemas/WorkItem' }
     QuestionsListOk:
       description: OK
       content:
@@ -420,31 +398,6 @@ components:
         data_hash: { type: string }
         data: {}
       description: CTR001's envelope, reused verbatim as the HTTP body (see this contract's top-level description).
-
-    WorkItem:
-      type: object
-      description: |
-        Subset of the work-item shape stable enough to publish here; the
-        authoritative shape is docs/platform/work-state/spec.md#3-work-item-data-dictionary (schema version
-        carried in the event log per decision 0007, not duplicated here
-        per 0011's own rule against re-deriving a schema this contract
-        does not own).
-      required: [id, title, kind, status]
-      properties:
-        id: { type: string }
-        title: { type: string }
-        description: { type: string }
-        kind: { type: string }
-        status: { type: string }
-        workflowStep: { type: string }
-        tier: { type: string }
-        risk: { type: string }
-        domain: { type: string }
-        parent: { type: string, nullable: true }
-        deps: { type: array, items: { type: string } }
-        footprint: { type: array, items: { type: string } }
-        verify: { type: string }
-        docsRef: { type: string, nullable: true, description: "Path under docs/history/ -- content readable via GET /work/{id}/docs (tsk-4id)." }
 
     Session:
       type: object

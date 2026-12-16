@@ -915,8 +915,7 @@ export function writeTimingReport(caseResults, reportPath = null) {
  * Builds the coverage floor case set (R5): one case per exit category, input channel and flag override.
  */
 export function generateCoverageFloorCases() {
-  // Work reads open the Event Store of the repository they run in, which must have been set up for it. The
-  // checkout under test is not such a repository, so the read cases run against a prepared scratch one.
+  // The read cases run against a prepared scratch repository, never the checkout under test.
   const readRepo = fs.mkdtempSync(path.join(os.tmpdir(), "fgos-harness-read-"));
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: readRepo });
   activateGitFixture(readRepo);
@@ -927,7 +926,7 @@ export function generateCoverageFloorCases() {
   // - stdout zero
   cases.push({
     id: "coverage-exit-category-stdout-zero",
-    args: ["merge", "list"],
+    args: ["questions", "--json"],
     cwd: readRepo,
     modes: ["semantic-json"],
     expectedExitCode: 0,
@@ -944,21 +943,20 @@ export function generateCoverageFloorCases() {
     ignoreChildren: true,
   });
 
-  // 3. A plain read both entries serve (`version` is native only, and `workflow` left the Node entry in
-  // HARDEN 3e, so the prepared read repository is the one read both still answer)
+  // 3. A plain read of the prepared read repository
   cases.push({
     id: "coverage-read-version",
-    args: ["merge", "list"],
+    args: ["questions", "--json"],
     cwd: readRepo,
     modes: ["semantic-json"],
     expectedExitCode: 0,
     ignoreChildren: true,
   });
 
-  // 4. Reads of the merge list
+  // 4. The same read again
   cases.push({
     id: "coverage-read-ready",
-    args: ["merge", "list"],
+    args: ["questions", "--json"],
     cwd: readRepo,
     modes: ["semantic-json"],
     expectedExitCode: 0,
@@ -968,7 +966,7 @@ export function generateCoverageFloorCases() {
   // 5. One validation failure
   cases.push({
     id: "coverage-validation-failure",
-    args: ["approve"],
+    args: ["backlog", "show"],
     cwd: os.tmpdir(),
     modes: ["exact-bytes"],
     expectedExitCode: 4,
@@ -996,7 +994,7 @@ export function generateCoverageFloorCases() {
   // 8. --dir flag override
   cases.push({
     id: "coverage-dir-flag-override",
-    args: ["merge", "list", "--dir", readRepo],
+    args: ["questions", "--json", "--dir", readRepo],
     modes: ["semantic-json"],
     expectedExitCode: 0,
     ignoreChildren: true,
@@ -1005,7 +1003,7 @@ export function generateCoverageFloorCases() {
   // 9. Caller cwd distinct from product root
   cases.push({
     id: "coverage-distinct-caller-cwd",
-    args: ["merge", "list", "--dir", readRepo],
+    args: ["questions", "--json", "--dir", readRepo],
     cwd: os.tmpdir(),
     modes: ["semantic-json"],
     expectedExitCode: 0,
@@ -1015,7 +1013,7 @@ export function generateCoverageFloorCases() {
   // 10. Stdin-consuming case
   cases.push({
     id: "coverage-stdin-consuming-case",
-    args: ["merge", "list"],
+    args: ["questions", "--json"],
     cwd: readRepo,
     stdin: "synthetic stdin payload\n",
     modes: ["semantic-json"],

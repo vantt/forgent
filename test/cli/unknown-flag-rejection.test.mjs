@@ -63,14 +63,6 @@ test('--dir, the flag the fgos shell function appends to every call, is accepted
   assert.doesNotMatch(result.stderr, /unknown flag/, 'the entry takes --dir; what the verb then answers about the directory is its own');
 });
 
-test('--name=value is refused with a pointer to the space form', () => {
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-equals-flag-'));
-  const result = spawnSync(process.execPath, [FGOS, 'approve', '--timeout=2'], { cwd, encoding: 'utf8' });
-  assert.equal(result.status, 4);
-  assert.match(result.stderr, /unknown flag "--timeout=2"/);
-  assert.match(result.stderr, /--timeout <value>/);
-});
-
 test('every native route carries the registry projection of its flags', () => {
   assert.ok(NATIVE_ROUTES.length > 0);
   for (const route of NATIVE_ROUTES) {

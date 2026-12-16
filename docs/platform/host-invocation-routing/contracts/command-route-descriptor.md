@@ -43,7 +43,6 @@ Minimum fields:
 | `subcommands`, `subcommand_flags`, `accepted_flags` | Native routes and native sub-verbs only: the flags each native sub-verb (or the whole verb) accepts: `dir`, `json`, `help`, the route's `retired_flags`, then the manifest parameters of that verb or sub-verb, in that order (a test in `apps/fgos/src/routing.rs` keeps the copy equal); the host rejects any other flag by name. |
 | `store` | Required on every route: what the verb needs of the project store, `none`, `open`, `read` or `require` (one registry value, read by the Node shell and the host). |
 | `mutates_store` | Optional: `true` for the whole verb, or the invocation shapes (`next`, `recover --action`) that write the store. |
-| `lands_work` | Optional: `true` or the invocation shapes that land work. A test in `apps/fgos/src/routing.rs` refuses a selector that lands work and is declared native (land release has no Rust owner). |
 | `event_store_child` | Optional: `true` or the invocation shapes (`seal`, `sync --opportunistic=true`) that are the Event Store's own child process and so never start the lifecycle trigger. |
 | `retired_flags` | Optional: flags the verb no longer takes; its handler refuses each with its own migration hint instead of the generic unknown-flag text. |
 
@@ -51,7 +50,7 @@ Minimum fields:
 
 - `command-routes.json` and `command-manifest.json` are the one hand-edited source, owned by `host-runtime`: a change that adds, removes or re-lanes a verb edits both. `src/cli/command-registry.mjs` only loads them for the legacy payload. No generator writes either file.
 - Help is not a route. `fgos --help`, `-h` and `<verb> --help` are answered by the host from `command-manifest.json` before the table is read.
-- The shape lists of `store`, `mutates_store`, `lands_work` and `event_store_child` are matched by the host and by the Node shell over the shared rows of `test/rust-host/fixtures/store-declaration-vectors.json`.
+- The shape lists of `store`, `mutates_store` and `event_store_child` are matched by the host and by the Node shell over the shared rows of `test/rust-host/fixtures/store-declaration-vectors.json`.
 - A descriptor may not name both routes as active.
 - A selector in one file and not the other fails the host's tests (`apps/fgos/src/help.rs`, `routing.rs`).
 - The flag lists and store fields are checked by tests beside `routing.rs`, never regenerated.
