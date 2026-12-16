@@ -755,6 +755,27 @@ fn a_conflict_whose_two_sides_differ_only_in_formatting_lands_regenerated() {
 }
 
 #[test]
+fn a_formatting_only_conflict_as_the_only_change_under_non_empty_when_lands_regenerated() {
+    let f = Fixture::new();
+    f.topic("topic", &[("code.rs", "fn   main()  {}\n")]);
+    f.move_remote("code.rs", "fn main() {}\n");
+    let cfg = LandConfig {
+        gates: vec![gate("true")],
+        regenerate: Some(Regenerate {
+            run: "sed 's/  */ /g' code.rs > code.rs.tmp && mv code.rs.tmp code.rs".into(),
+            files: vec!["*.rs".into()],
+            when: vec!["*.rs".into()],
+        }),
+    };
+    let out = f.land(&branch("topic"), &cfg).unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(
+        fs::read_to_string(f.main.join("code.rs")).unwrap(),
+        "fn main() {}\n"
+    );
+}
+
+#[test]
 fn a_conflict_whose_branch_copy_breaks_regeneration_refuses_as_conflict_naming_the_file() {
     let f = Fixture::new();
     f.topic("topic", &[("code.rs", "BROKEN\n")]);
@@ -788,7 +809,7 @@ fn a_conflict_whose_branch_copy_breaks_regeneration_refuses_as_conflict_naming_t
 }
 
 #[test]
-fn a_conflict_where_branch_deleted_a_reformatted_file_refuses_and_generated_file_lands() {
+fn a_conflict_where_branch_deleted_a_reformatted_file_refuses() {
     let f = Fixture::new();
     fs::create_dir_all(f.other.join("sub")).unwrap();
     f.move_remote("sub/code.rs", "base\n");
@@ -815,17 +836,19 @@ fn a_conflict_where_branch_deleted_a_reformatted_file_refuses_and_generated_file
         refusal.detail
     );
     assert_eq!(f.remote_tip(), before);
+}
 
-    // When the branch deleted a fully generated file, both sides regenerate it identically and land.
-    let f2 = Fixture::new();
-    git(&f2.main, &["checkout", "-qb", "topic"]);
-    git(&f2.main, &["rm", "-q", "census.txt"]);
-    fs::write(f2.main.join("src.txt"), "rebuilt\n").unwrap();
-    git(&f2.main, &["add", "src.txt"]);
-    git(&f2.main, &["commit", "-qm", "delete census"]);
-    git(&f2.main, &["checkout", "-q", "trunk"]);
-    f2.move_remote("census.txt", "trunk-census\n");
-    let cfg2 = LandConfig {
+#[test]
+fn a_conflict_where_branch_deleted_a_generated_file_lands_regenerated() {
+    let f = Fixture::new();
+    git(&f.main, &["checkout", "-qb", "topic"]);
+    git(&f.main, &["rm", "-q", "census.txt"]);
+    fs::write(f.main.join("src.txt"), "rebuilt\n").unwrap();
+    git(&f.main, &["add", "src.txt"]);
+    git(&f.main, &["commit", "-qm", "delete census"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    f.move_remote("census.txt", "trunk-census\n");
+    let cfg = LandConfig {
         gates: vec![gate("true")],
         regenerate: Some(Regenerate {
             run: "cp src.txt census.txt".into(),
@@ -833,10 +856,10 @@ fn a_conflict_where_branch_deleted_a_reformatted_file_refuses_and_generated_file
             when: Vec::new(),
         }),
     };
-    let out = f2.land(&branch("topic"), &cfg2).unwrap();
-    assert_eq!(out.main_sha, f2.remote_tip());
+    let out = f.land(&branch("topic"), &cfg).unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
     assert_eq!(
-        fs::read_to_string(f2.main.join("census.txt")).unwrap(),
+        fs::read_to_string(f.main.join("census.txt")).unwrap(),
         "rebuilt\n"
     );
 }
@@ -866,8 +889,7 @@ fn a_conflict_where_only_another_regenerated_file_differs_names_all_conflicted_f
 }
 
 #[test]
-fn a_conflict_with_empty_when_recompares_when_trunk_moves_and_carried_skips_regeneration() {
-    // Empty `when`: a trunk move during gating forces re-regeneration and re-comparison instead of `Outside::Carried`.
+fn a_conflict_with_empty_when_recompares_when_trunk_moves() {
     let f = Fixture::new();
     f.topic("topic", &[("code.rs", "fn   main()  {}\n")]);
     f.move_remote("code.rs", "fn  main()   {}\n");
@@ -890,30 +912,32 @@ fn a_conflict_with_empty_when_recompares_when_trunk_moves_and_carried_skips_rege
         4,
         "empty `when` must run both comparison passes on both attempts"
     );
+}
 
-    // Non-empty `when`: a trunk move outside `when`, `files`, and gate `when` reuses via `Outside::Carried` without regenerating again.
-    let f2 = Fixture::new();
-    f2.topic(
+#[test]
+fn a_conflict_with_non_empty_when_skips_regeneration_when_trunk_moves_outside_when() {
+    let f = Fixture::new();
+    f.topic(
         "topic",
         &[("src.txt", "topic-src\n"), ("code.rs", "fn   main()  {}\n")],
     );
-    f2.move_remote("code.rs", "fn  main()   {}\n");
-    let count2 = f2.temp.join("regen-count");
-    let cfg2 = LandConfig {
-        gates: vec![gate_when(&mover(&f2, true), &["src.txt"])],
+    f.move_remote("code.rs", "fn  main()   {}\n");
+    let count = f.temp.join("regen-count");
+    let cfg = LandConfig {
+        gates: vec![gate_when(&mover(&f, true), &["src.txt"])],
         regenerate: Some(Regenerate {
             run: format!(
                 "echo x >> {} && sed 's/  */ /g' code.rs > code.rs.tmp && mv code.rs.tmp code.rs",
-                count2.display()
+                count.display()
             ),
             files: vec!["*.rs".into()],
             when: vec!["src.txt".into()],
         }),
     };
-    let out2 = f2.land(&branch("topic"), &cfg2).unwrap();
-    assert_eq!(out2.retries, 1);
+    let out = f.land(&branch("topic"), &cfg).unwrap();
+    assert_eq!(out.retries, 1);
     assert_eq!(
-        fs::read_to_string(&count2).unwrap().lines().count(),
+        fs::read_to_string(&count).unwrap().lines().count(),
         2,
         "non-empty `when` moved outside `when` and `files` reuses the earlier comparison via Carried"
     );
@@ -3956,6 +3980,85 @@ fn a_conflict_in_the_index_the_door_does_not_regenerate_is_refused_as_an_undecla
     f.move_remote(INDEX, "trunk\n");
     let refusal = land_with_index(&f, &branch("topic")).unwrap_err();
     assert_eq!(refusal.code, "land-conflict-aborted");
+}
+
+#[test]
+fn a_conflicted_index_the_generator_settled_to_targets_bytes_lands_when_no_when_matches() {
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    f.topic(
+        "rows",
+        &[
+            (
+                PLAN_PATH,
+                &(plan_with_sources("running", &CITED) + "\nNote.\n"),
+            ),
+            (INDEX, "stale branch index\n"),
+        ],
+    );
+    git(&f.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+    fs::write(f.other.join(ITEM_B), item_text(ID_B, "in-flight")).unwrap();
+    let expected_index = fixture_index(&f.other, &[]).unwrap();
+    fs::write(f.other.join(INDEX), &expected_index).unwrap();
+    git(&f.other, &["add", "."]);
+    git(
+        &f.other,
+        &["commit", "-qm", "trunk updates item b and index"],
+    );
+    git(&f.other, &["push", "-q", "origin", "trunk"]);
+
+    let cfg = LandConfig {
+        gates: vec![gate("true")],
+        regenerate: Some(Regenerate {
+            run: "true".into(),
+            files: vec!["*.rs".into()],
+            when: vec!["src/**".into()],
+        }),
+    };
+    let out = land_with_index_config(&f, &row_branch_command(), &cfg, &counter(&f)).unwrap();
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(
+        git(&f.main, &["show", &format!("{}:{INDEX}", out.main_sha)]),
+        expected_index.trim_end()
+    );
+    assert!(git(&f.main, &["show", &format!("{}:{PLAN_PATH}", out.main_sha)]).contains("Note."));
+}
+
+#[test]
+fn a_conflict_in_a_door_written_row_file_prose_still_refuses_when_regenerated_bytes_differ() {
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    f.topic(
+        "rows",
+        &[
+            (PLAN_PATH, &plan_with_sources("done", &CITED)),
+            (ITEM_A, &(item_text(ID_A, "in-flight") + "\nbranch prose\n")),
+        ],
+    );
+    git(&f.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+    fs::write(
+        f.other.join(ITEM_A),
+        format!("{}\ntrunk prose\n", item_text(ID_A, "in-flight")),
+    )
+    .unwrap();
+    git(&f.other, &["add", "."]);
+    git(&f.other, &["commit", "-qm", "trunk prose"]);
+    git(&f.other, &["push", "-q", "origin", "trunk"]);
+    let before = f.remote_tip();
+
+    let cfg = LandConfig {
+        gates: vec![gate("true")],
+        regenerate: Some(Regenerate {
+            run: "true".into(),
+            files: vec!["plans/backlog/**".into()],
+            when: Vec::new(),
+        }),
+    };
+    let refusal =
+        land_with_index_config(&f, &row_branch_command(), &cfg, &counter(&f)).unwrap_err();
+    assert_eq!(refusal.code, "land-conflict-aborted");
+    assert!(refusal.detail.starts_with(ITEM_A), "{}", refusal.detail);
+    assert_eq!(f.remote_tip(), before);
 }
 
 fn counter(f: &Fixture) -> impl Fn() -> String + '_ {

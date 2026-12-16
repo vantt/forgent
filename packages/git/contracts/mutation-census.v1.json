@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "3c5a2953746a51eaf58f55b691a285da3d746e6942474327c04182336bd17098",
+  "payloadDigest": "fac67cdb1cbd914e94f4885a8c39b9d2d7add52cc893deeec7daa08a65e36306",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1378,7 +1378,7 @@
     "packages/supervision/rust/src/discussion_source.rs": "6e0593e924f46877d552f0c59734cd8162cdfb42d4475c1d1a0dd4f8d75a801a",
     "packages/supervision/rust/src/fast_lane.rs": "0b5a4418a833acb8cccb07d2931b1f682ccb0f4312fbca4993ba60c64c83e4e8",
     "packages/supervision/rust/src/keeper.rs": "65e0dbd5a17cb4977f6d6096a352bbe22073f61915295c74c82ccc576a7943bb",
-    "packages/supervision/rust/src/land.rs": "1b26f2d09713f94b579eb8848c7c64e6eec51925045e444e37322c19818f56d4",
+    "packages/supervision/rust/src/land.rs": "1a81d39b98dba966de0facb4c2c0d7b385b3b6dd66f6cee4fec4871e2e62fe09",
     "packages/supervision/rust/src/lib.rs": "be4dccd7649e2937361827871a936aaf7648e346c81c30cb2d27d9e677180f8b",
     "packages/supervision/rust/src/notify.rs": "2a8ce19013396e3a31c915a903c4762889cc3f902137279e6378c3deb84e8edd",
     "packages/supervision/rust/src/pending.rs": "f85a636e1f8fe06a30af6bf2ef19b8fe452e934481cb41a925fade0cbf5ebe9a",
@@ -1395,7 +1395,7 @@
     "packages/supervision/rust/tests/discussion_source.rs": "f7779de703c49c95344e4ee082ef27e26313503473cb1616594ad2cca8a4ad0f",
     "packages/supervision/rust/tests/fast_lane.rs": "a6d6bb2a2a5f357bf66d0ad89e0dd77097f95952b371ca931369dcaf280b6db8",
     "packages/supervision/rust/tests/keeper.rs": "4f435c3ddbcebd73cb8a24b614d4dcc0a960f5df34e9c9a3d3145f14ac114768",
-    "packages/supervision/rust/tests/land.rs": "4d77292e4b2eab0e3be1009fe345aa4968d85fcaa9d666709dacbc75dda4aa1f",
+    "packages/supervision/rust/tests/land.rs": "7d9810de3521c9cca088a1ab7307020c3a06d6e5bc6bbf74b8b1ed24b7973a1d",
     "packages/supervision/rust/tests/portfolio.rs": "da8791a6a44c768ced3065c028d434580f1979c95052e5418f486c5d8259d957",
     "packages/supervision/rust/tests/portfolio_verdict.rs": "5ef05b88053899f980d4381ffe0719ff96edff35ff5a3be345e81c40b9bce696",
     "packages/supervision/rust/tests/queue.rs": "e7b4b621e2cddd73a29158b3991d8c232a1b295c58c0760d9b5453af913eb502",
@@ -4682,7 +4682,7 @@
     },
     {
       "path": "packages/supervision/rust/src/land.rs",
-      "line": 576,
+      "line": 564,
       "spawn": "Command::new",
       "binary": "sh",
       "siteId": "run:25d220a7a72b3cc9770dc5e7a2a501f69e4f9f1c25c3287117e6517b573abee4",
@@ -4690,20 +4690,6 @@
       "class": "configured-binary",
       "reason": "a land.gates command line from the trusted main checkout's project config (land.schema.yaml, x-fgos-sensitivity: command), run through the POSIX shell's -c operand in the candidate checkout, like worktreeSetup.commands; the scanner's Rust path classifies a shell only by a literal",
       "retireWhen": "the scanner's Rust path classifies a shell whose script operand is configuration data as configured-binary, or land gates stop running through a shell"
-    },
-    {
-      "path": "packages/supervision/rust/src/land.rs",
-      "line": 6224,
-      "spawn": "Command::new",
-      "binary": "git",
-      "class": "rust-test"
-    },
-    {
-      "path": "packages/supervision/rust/src/land.rs",
-      "line": 6237,
-      "spawn": "Command::new",
-      "binary": "git",
-      "class": "rust-test"
     },
     {
       "path": "packages/supervision/rust/src/notify.rs",
@@ -4750,35 +4736,35 @@
     },
     {
       "path": "packages/supervision/rust/tests/land.rs",
-      "line": 1118,
+      "line": 1142,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
     },
     {
       "path": "packages/supervision/rust/tests/land.rs",
-      "line": 7496,
+      "line": 7599,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/supervision/rust/tests/land.rs",
-      "line": 7505,
+      "line": 7608,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/supervision/rust/tests/land.rs",
-      "line": 7524,
+      "line": 7627,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/supervision/rust/tests/land.rs",
-      "line": 7535,
+      "line": 7638,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
