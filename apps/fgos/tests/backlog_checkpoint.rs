@@ -29,9 +29,6 @@ mod backlog_door;
 #[path = "../src/wiring/backlog_host.rs"]
 mod backlog_host;
 #[allow(dead_code)]
-#[path = "../src/wiring/event_store_clone.rs"]
-mod event_store_clone;
-#[allow(dead_code)]
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
 #[allow(dead_code)]

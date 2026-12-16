@@ -1,10 +1,10 @@
-//! One clone's Event Store, opened the way every writer linked into the host
+//! One clone's Event Store, opened the way every writer linked into a binary (the host, a domain pack)
 //! opens it: the Git driver on the state root, the repository of the working
 //! directory, the store layout of its common directory, this machine's id and
 //! the shipped consumer registry. Identity's shared directory and the
 //! mailbox's cross-machine path both start here.
 
-use fgos_event_store::{
+use crate::{
     append::{append, AppendRequest, AppendResult, EventInput},
     cursor::Cursor,
     errors::{Error, ErrorCode},

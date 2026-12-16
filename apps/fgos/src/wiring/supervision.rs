@@ -2748,7 +2748,7 @@ fn keep_silent_sessions(rows: Vec<watcher::Row>, now: i64, silent_sec: i64) -> V
 }
 
 fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
-    let clone = super::event_store_clone::open(root)
+    let clone = fgos_event_store::clone::open(root)
         .map_err(|f| refused(f.reason, f.detail))?
         .ok_or_else(|| {
             refused(
@@ -3161,7 +3161,7 @@ pub fn watcher_enabled(root: &Path) -> bool {
 
 /// How many events the watcher raised are still unhandled; `None` when the project has no repository to hold a queue.
 pub fn unhandled_count(root: &Path) -> Result<Option<usize>, String> {
-    let Some(clone) = super::event_store_clone::open(root).map_err(|f| f.detail)? else {
+    let Some(clone) = fgos_event_store::clone::open(root).map_err(|f| f.detail)? else {
         return Ok(None);
     };
     let queue = Queue::open(&clone.layout, &clone.machine, &writer()).map_err(|e| e.to_string())?;
@@ -3447,7 +3447,7 @@ struct KeeperHistorySnapshot {
 impl KeeperHistory {
     fn snapshot(&self) -> Result<KeeperHistorySnapshot, String> {
         use fgos_event_store::layout::StreamId;
-        let clone = super::event_store_clone::open(&self.root)
+        let clone = fgos_event_store::clone::open(&self.root)
             .map_err(|e| e.detail)?
             .ok_or("event-store-no-repository")?;
         let stream = StreamId::parse("project").map_err(|e| e.to_string())?;
@@ -3497,9 +3497,9 @@ impl keeper::History for KeeperHistory {
         self.snapshot().map(|s| s.decisions)
     }
     fn record(&self, decision: &keeper::Decision) -> Result<(), String> {
-        use super::event_store_clone::AppendFault;
+        use fgos_event_store::clone::AppendFault;
         use fgos_event_store::{append::EventInput, layout::StreamId};
-        let clone = super::event_store_clone::open(&self.root)
+        let clone = fgos_event_store::clone::open(&self.root)
             .map_err(|e| e.detail)?
             .ok_or("event-store-no-repository")?;
         let stream = StreamId::parse("project").map_err(|e| e.to_string())?;

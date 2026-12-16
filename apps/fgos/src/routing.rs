@@ -9,7 +9,8 @@
 //! answer.
 
 use crate::wiring;
-use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue, ParsedArgs};
+pub use fgos_host_runtime::cli_args::Call;
+use fgos_host_runtime::cli_args::{FlagScalar, FlagValue, ParsedArgs, GLOBAL_FLAGS};
 #[cfg(any(unix, test))]
 use fgos_session_host::permissions;
 use serde::{Deserialize, Serialize};
@@ -202,120 +203,6 @@ pub enum Lane {
     Native { operation_id: String },
 }
 
-/// One call read once: the tokens after the verb, with the shared argument parser.
-pub struct Call {
-    first: Option<String>,
-    parsed: ParsedArgs,
-    /// The flags before a bare `--`: what follows it is positional for the native verbs' own parsers.
-    flags_scope: ParsedArgs,
-    /// The tokens after the first bare `--`: arguments, never flags.
-    after_separator: Vec<String>,
-    /// The tokens after the verb.
-    tokens: Vec<String>,
-}
-
-impl Call {
-    /// `cli_args[0]` is the verb; everything after it is the call. Tokens are decoded the way Node receives them.
-    pub fn new(cli_args: &[OsString]) -> Self {
-        let tokens: Vec<OsString> = cli_args
-            .iter()
-            .skip(1)
-            .map(|a| OsString::from(a.to_string_lossy().into_owned()))
-            .collect();
-        let before_separator = tokens
-            .iter()
-            .position(|t| t == "--")
-            .unwrap_or(tokens.len());
-        let parse = |tokens: &[OsString]| parse_args(tokens).unwrap_or_default();
-        let text = |tokens: &[OsString]| -> Vec<String> {
-            tokens
-                .iter()
-                .map(|t| t.to_string_lossy().into_owned())
-                .collect()
-        };
-        Self {
-            first: tokens.first().map(|t| t.to_string_lossy().into_owned()),
-            parsed: parse(&tokens),
-            flags_scope: parse(&tokens[..before_separator]),
-            after_separator: text(tokens.get(before_separator + 1..).unwrap_or_default()),
-            tokens: text(&tokens),
-        }
-    }
-
-    /// The call as the registry's declarations read it.
-    pub fn parsed(&self) -> &ParsedArgs {
-        &self.parsed
-    }
-
-    /// The flags and positionals before a bare `--`.
-    pub fn flags(&self) -> &ParsedArgs {
-        &self.flags_scope
-    }
-
-    /// The sub-command word of a verb: the first positional of the shared parser.
-    pub fn sub_word(&self) -> Option<&str> {
-        self.parsed.positional.first().map(String::as_str)
-    }
-
-    /// The arguments of a verb after its sub-command: the positionals before a bare `--`, then everything after it.
-    pub fn arguments(&self) -> Vec<String> {
-        self.flags_scope
-            .positional
-            .iter()
-            .skip(1)
-            .chain(&self.after_separator)
-            .cloned()
-            .collect()
-    }
-
-    /// The tokens after the verb with the sub-command taken out: what a verb's own flags and arguments are read from.
-    pub fn without_sub(&self) -> Vec<String> {
-        let sub_at = self.parsed.first_positional_at;
-        self.tokens
-            .iter()
-            .enumerate()
-            .filter(|(at, _)| Some(*at) != sub_at)
-            .map(|(_, token)| token.clone())
-            .collect()
-    }
-
-    /// The project the call is aimed at, as `--dir` names it. A bare `--dir` is the empty path, which the root door
-    /// refuses, as the Node CLI does.
-    pub fn named_dir(&self) -> Option<String> {
-        match self.flags_scope.flag("dir")? {
-            FlagValue::One(FlagScalar::Str(path)) => Some(path.clone()),
-            FlagValue::One(FlagScalar::Bool) | FlagValue::Many(_) => Some(String::new()),
-        }
-    }
-
-    /// The value of a flag that takes one: absent is `None`, a bare use is refused.
-    pub fn value(&self, name: &str) -> Result<Option<String>, String> {
-        match self.flags_scope.flag(name) {
-            None => Ok(None),
-            Some(FlagValue::One(FlagScalar::Str(text))) => Ok(Some(text.clone())),
-            Some(_) => Err(format!("--{name} requires a value")),
-        }
-    }
-
-    /// Whether a flag that takes no value is given: a use that took the next token as a value is refused, since
-    /// that token is a word of the call, not the flag's.
-    pub fn switch(&self, name: &str) -> Result<bool, String> {
-        match self.flags_scope.flag(name) {
-            None => Ok(false),
-            Some(FlagValue::One(FlagScalar::Bool)) => Ok(true),
-            Some(_) => Err(format!("--{name} takes no value")),
-        }
-    }
-
-    /// The first flag, in the order the Node CLI lists them, that is neither in `allowed` nor one every verb takes.
-    pub fn flag_outside(&self, allowed: &[&str]) -> Option<&str> {
-        self.flags_scope
-            .names_in_node_order()
-            .into_iter()
-            .find(|name| !allowed.contains(name) && !GLOBAL_FLAGS.contains(name))
-    }
-}
-
 /// Whether one shape of a declaration (`sub`, `sub --flag`, `sub --flag=true`) matches the parsed call: the first
 /// positional is `sub`, and the flag is present (or, with `=true`, exactly bare).
 fn shape_matches(shape: &str, parsed: &ParsedArgs) -> bool {
@@ -350,7 +237,7 @@ pub fn declared(declaration: &Option<Declaration>, call: &Call) -> bool {
 /// names (`every_route_but_hook_names_its_operation`).
 pub fn decide(route: &CommandRouteDescriptor, call: &Call) -> Lane {
     if route.selector == RAW_KIND_VERB {
-        let kind = call.first.as_deref();
+        let kind = call.first();
         return match kind.and_then(HookKind::named) {
             Some(kind) => Lane::HookProtocol(kind),
             None => Lane::HookRefused(kind.map(str::to_owned)),
@@ -467,9 +354,6 @@ fn sub_verb_refusal(verb: &str, available: &[&str], sub: Option<&str>) -> String
     }
 }
 
-/// The flags every verb accepts, which the unknown-flag text never lists among a verb's own.
-const GLOBAL_FLAGS: [&str; 3] = ["dir", "json", "help"];
-
 /// The first flag before a bare `--` that the route does not list. The name is the whole
 /// token after `--`, as the shared parser reads it (`--dir=/x` is the flag `dir=/x`).
 fn unknown_flag(route: &CommandRouteDescriptor, call: &Call) -> Option<String> {
@@ -481,7 +365,7 @@ fn unknown_flag(route: &CommandRouteDescriptor, call: &Call) -> Option<String> {
         (None, Some(flags)) => flags,
         (None, None) => return None,
     };
-    call.flags_scope
+    call.flags()
         .names_in_node_order()
         .into_iter()
         .find(|key| !accepted.iter().any(|f| f == key))
@@ -788,7 +672,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
 /// The first flag of the call named `name`, written `--name` or `--name=value`.
 fn named_with_value(call: &Call, name: &str) -> bool {
     let with_value = format!("{name}=");
-    call.flags_scope
+    call.flags()
         .names_in_node_order()
         .into_iter()
         .any(|n| n == name || n.starts_with(&with_value))
@@ -1424,7 +1308,7 @@ mod tests {
         ] {
             assert_eq!(
                 decide(route("hook"), &other),
-                Lane::HookRefused(other.first.clone())
+                Lane::HookRefused(other.first().map(str::to_owned))
             );
         }
         for sub in [

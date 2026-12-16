@@ -4,9 +4,9 @@
 //!
 //! Recording never fails on counts: it fails only when the event cannot be read or written.
 
-use super::event_store_clone::{self, AppendFault};
 use fgos_component_authority::check::{Measure, Report};
 use fgos_component_authority::Model;
+use fgos_event_store::clone::{self as event_store_clone, AppendFault};
 use fgos_event_store::{append::EventInput, layout::StreamId};
 use serde_json::json;
 use std::path::Path;

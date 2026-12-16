@@ -1,59 +1,14 @@
 //! CLI presenter for `apps/fgos`.
 //!
 //! Formats native kernel outcomes and errors for presentation to stdout/stderr.
-//! Emits exactly one `fgos.v1` envelope; the vectors under `test/rust-host/vectors/envelope/` pin its bytes.
+//! Emits exactly one `fgos.v1` envelope (`fgos_host_runtime::envelope`, shared with the domain pack binaries); the
+//! vectors under `test/rust-host/vectors/envelope/` pin its bytes, proven here with the host's `serde_json` features.
 
 use crate::cli_projector::ProjectError;
 use crate::invocation_doors::Ended;
+use fgos_host_runtime::envelope::wrap_envelope;
 use fgos_host_runtime::{CategorisedRefusal, ProviderError, ProviderOutcome};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::io::Write;
-use std::time::SystemTime;
-
-/// The fgos.v1 envelope wrapping semantic data.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct FgosV1Envelope<T> {
-    pub contract: String,
-    pub generated_at: String,
-    pub data_hash: String,
-    pub data: T,
-}
-
-/// Formats a SystemTime into ISO 8601 UTC string (YYYY-MM-DDTHH:mm:ss.sssZ).
-pub fn format_iso8601(time: SystemTime) -> String {
-    fgos_host_runtime::civil_time::format_system_time_utc(time)
-}
-
-/// Computes the sha256 hex digest of a compact JSON string.
-pub fn compute_data_hash(compact_json: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(compact_json.as_bytes());
-    format!("{:x}", hasher.finalize())
-}
-
-/// Wraps data into an `fgos.v1` envelope, pretty-printed with 2 spaces and trailing newline.
-pub fn wrap_envelope<T: Serialize>(
-    data: &T,
-    generated_at: Option<String>,
-) -> Result<String, String> {
-    let compact_json = serde_json::to_string(data)
-        .map_err(|e| format!("failed to serialize data to compact JSON: {}", e))?;
-    let data_hash = compute_data_hash(&compact_json);
-    let gen_at = generated_at.unwrap_or_else(|| format_iso8601(SystemTime::now()));
-
-    let envelope = FgosV1Envelope {
-        contract: "fgos.v1".to_string(),
-        generated_at: gen_at,
-        data_hash,
-        data,
-    };
-
-    let mut pretty_json = serde_json::to_string_pretty(&envelope)
-        .map_err(|e| format!("failed to serialize envelope to pretty JSON: {}", e))?;
-    pretty_json.push('\n');
-    Ok(pretty_json)
-}
 
 /// Presents a provider invocation failure on stderr and returns the process exit code.
 pub fn present_error(err: &ProviderError) -> i32 {
@@ -304,6 +259,8 @@ pub fn present_outcome(outcome: &ProviderOutcome, json: bool) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fgos_host_runtime::envelope::{compute_data_hash, format_iso8601};
+    use std::time::SystemTime;
 
     #[test]
     fn test_format_iso8601() {

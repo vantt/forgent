@@ -34,7 +34,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use super::event_store_clone::{self, EventStoreClone};
+use fgos_event_store::clone::{self as event_store_clone, EventStoreClone};
 
 /// The verbs that record a registry event.
 pub const OPERATION_ID: &str = "knowledge.write";
