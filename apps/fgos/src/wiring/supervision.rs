@@ -739,20 +739,39 @@ fn config_count(root: &Path, key: &str) -> Result<usize, String> {
         .ok_or_else(|| format!("config-invalid:{key}"))
 }
 
-/// The work-item record as admission and the pull read it, with the `source` entries of every discussion `plans`
-/// name. An unreadable record refuses (`work-item-unreadable:<code>`): it never reads as "no commitment".
+/// The work-item record as admission and the pull read it, with the `source` entries and the record status of every
+/// discussion under `plans/discussions/` (and of any other discussion `plans` name). An unreadable record refuses
+/// (`work-item-unreadable:<code>`): it never reads as "no commitment".
 fn work_facts(root: &Path, plans: &[Plan]) -> Result<fgos_supervision::pull_order::Work, String> {
     let view = super::backlog_host::view(root, "supervision-pull")
         .map_err(|r| format!("work-item-unreadable:{}", r.code))?;
-    let discussions = plans
+    let listed = std::fs::read_dir(root.join("plans/discussions"))
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|e| e.path().join("DISCUSSION.md").is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned());
+    let named = plans
         .iter()
         .flat_map(|p| p.source.iter())
         .filter_map(|s| fgos_supervision::discussion_source::discussion_dir(s))
-        .map(|dir| (dir.to_owned(), discussion_sources(root, dir)))
-        .collect();
+        .map(str::to_owned);
+    let mut discussions = std::collections::BTreeMap::new();
+    let mut discussion_status = std::collections::BTreeMap::new();
+    for dir in listed.chain(named) {
+        if let Some(status) = super::portfolio::discussion_id(&dir)
+            .and_then(|id| view.artifacts.get(&format!("discussion:{id}")))
+            .and_then(|a| a.status.clone())
+        {
+            discussion_status.insert(dir.clone(), status);
+        }
+        let sources = discussion_sources(root, &dir);
+        discussions.insert(dir, sources);
+    }
     Ok(fgos_supervision::pull_order::Work {
         view,
         discussions,
+        discussion_status,
         now: iso_of(now_secs()),
     })
 }
@@ -1121,6 +1140,13 @@ impl wake::Admission for HostAdmission {
 
     fn work(&self, plans: &[Plan]) -> Result<fgos_supervision::pull_order::Work, String> {
         work_facts(&self.root, plans)
+    }
+
+    fn goal_limits(&self) -> Result<fgos_supervision::pull_notice::GoalLimits, String> {
+        Ok(fgos_supervision::pull_notice::GoalLimits {
+            min_active: config_count(&self.root, "supervisor.goalListMinActive")?,
+            review_days: config_count(&self.root, "supervisor.goalListReviewDays")? as u64,
+        })
     }
 
     fn capacity_hold(&self) -> Option<String> {
@@ -4110,63 +4136,63 @@ fn discussion_sources(root: &Path, dir: &str) -> Vec<String> {
     .unwrap_or_default()
 }
 
-/// The seam's view of one artifact: `item` its record key, its work type and ceiling those of the first backlog row its
-/// `source` names, read through the work-item door (none known: empty work type, no ceiling).
+/// The seam's view of one artifact: `key` its record key, its work type and ceiling those of `item` (none known: empty
+/// work type, no ceiling).
 fn seam_item(
-    root: &Path,
-    item: &str,
+    key: &str,
     artifact: &str,
     status: &str,
-    source: &[String],
+    item: Option<&fgos_work_item::model::item::Item>,
 ) -> fgos_workflow::records::ItemFacts {
-    let row = source
-        .iter()
-        .filter(|s| s.starts_with("p-"))
-        .find_map(|id| {
-            super::backlog_host::row(root, "workflow-seam-reader", id)
-                .ok()
-                .flatten()
-        });
-    let text = |key: &str| {
-        row.as_ref()
-            .and_then(|r| r.get(key))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    };
     fgos_workflow::records::ItemFacts {
-        item: item.to_owned(),
-        work_type: text("work_type").unwrap_or_default(),
+        item: key.to_owned(),
+        work_type: item.map(|i| i.work_type.clone()).unwrap_or_default(),
         artifact: artifact.to_owned(),
         status: status.to_owned(),
-        ceiling: text("ceiling"),
+        ceiling: item.and_then(|i| i.ceiling.clone()),
     }
 }
 
-/// The items the seam chooses a next workflow for, one per hand-off DB6 cut 1 moves onto it: each ready plan (its
-/// lead) and each settled discussion no plan names (its planner). Bare items, open discussions and done plans are
-/// set C's pull, not fed here.
-pub(crate) fn seam_items(
+/// The pull at stage `plan` over the record, with the items open incidents on the queue name; an unopenable queue
+/// names no incident (incidents only move items up the order).
+pub(crate) fn preparation_pull(
     root: &Path,
     plans: &[Plan],
-    settled: &[String],
+    work: &fgos_supervision::pull_order::Work,
+) -> fgos_supervision::pull_order::Pull {
+    use fgos_supervision::pull_order;
+    let incidents = open_queue(root)
+        .map(|queue| wake::incident_items(&queue, work))
+        .unwrap_or_default();
+    let targets = pull_order::flow_targets(plans, work);
+    pull_order::pull_order(
+        &work.view,
+        &pull_order::PullFacts {
+            now: &work.now,
+            flow_targets: &targets,
+            incidents: &incidents,
+        },
+        pull_order::PLAN,
+    )
+}
+
+/// The items the seam chooses a next workflow for: each ready plan (its lead, which waits for admission), then the
+/// preparation pull (D16) in pull order: each committed item's settled discussion (its planner), open discussion (its
+/// shaper) or the bare item (`item:init`). An item whose ceiling does not reach `plan` is never fed.
+pub(crate) fn seam_items(
+    plans: &[Plan],
+    work: &fgos_supervision::pull_order::Work,
+    pull: &fgos_supervision::pull_order::Pull,
 ) -> Vec<fgos_workflow::records::ItemFacts> {
-    let ready = plans
-        .iter()
-        .filter(|p| p.status == "ready")
-        .map(|p| seam_item(root, &p.dir, "plan", "ready", &p.source));
-    let unplanned = settled
-        .iter()
-        .filter(|dir| !fgos_supervision::discussion_source::named_by_plan(dir, plans))
-        .map(|dir| {
-            seam_item(
-                root,
-                dir,
-                "discussion",
-                "settled",
-                &discussion_sources(root, dir),
-            )
-        });
-    ready.chain(unplanned).collect()
+    use fgos_supervision::pull_order;
+    let ready = plans.iter().filter(|p| p.status == "ready").map(|p| {
+        let item = pull_order::plan_items(p, work).into_iter().next();
+        seam_item(&p.dir, "plan", "ready", item)
+    });
+    let prepared = pull_order::preparation(plans, work, pull)
+        .into_iter()
+        .map(|p| seam_item(&p.key, p.artifact, &p.status, work.view.items.get(&p.item)));
+    ready.chain(prepared).collect()
 }
 
 /// The coding route table and the catalog it routes into: the project's definitions over the running payload's.
@@ -4195,9 +4221,10 @@ pub(crate) fn project_workflow_records(root: &Path) -> Result<Value, String> {
             root: root.to_path_buf(),
         }
         .read()?;
-        let (_, settled) = trunk_settled(root).map_err(|e| e.0)?;
+        let work = work_facts(root, &plans)?;
+        let pull = preparation_pull(root, &plans, &work);
         let (routes, catalog) = coding_routes(root)?;
-        Ok::<_, String>((seam_items(root, &plans, &settled), routes, catalog))
+        Ok::<_, String>((seam_items(&plans, &work, &pull), routes, catalog))
     })();
     match inputs {
         Ok((items, routes, catalog)) => {
@@ -4235,10 +4262,12 @@ fn keeper_workflow_cases(
     root: &Path,
     handle: &str,
     plans: &[Plan],
-    settled: &[String],
 ) -> Result<sources::WorkflowCases, sources::SourceError> {
     let (routes, catalog) = coding_routes(root).map_err(sources::SourceError)?;
-    let items = seam_items(root, plans, settled);
+    let work = work_facts(root, plans).map_err(sources::SourceError)?;
+    let pull = preparation_pull(root, plans, &work);
+    report_preparation_jumps(root, plans, &work, &pull);
+    let items = seam_items(plans, &work, &pull);
     let seam = fgos_workflow::records::Seam {
         items: &items,
         routes: &routes,
@@ -4249,6 +4278,35 @@ fn keeper_workflow_cases(
     keeper_form(&mut answer, &items, handle);
     serde_json::from_value::<sources::WorkflowCases>(answer)
         .map_err(|e| sources::SourceError(e.to_string()))
+}
+
+/// Records each item the preparation pull feeds ahead of the goal order (P0, its dependencies, a flow-blocker) as one
+/// `pull-jump` event, which the watcher closes itself: decided and reported, never asked (D19). A failed raise only
+/// loses a report, never a start.
+fn report_preparation_jumps(
+    root: &Path,
+    plans: &[Plan],
+    work: &fgos_supervision::pull_order::Work,
+    pull: &fgos_supervision::pull_order::Pull,
+) {
+    let events: Vec<_> = fgos_supervision::pull_order::preparation(plans, work, pull)
+        .into_iter()
+        .filter(|p| p.why.is_jump())
+        .map(|p| {
+            let text = format!(
+                "{}:{} prepared ahead of the goal order: {}",
+                p.artifact,
+                p.key,
+                p.why.detail()
+            );
+            fgos_supervision::pull_notice::jump_event(&p.item, p.why.code(), &text, &work.now)
+        })
+        .collect();
+    if !events.is_empty() {
+        if let Ok(queue) = open_queue(root) {
+            let _ = queue.raise(events);
+        }
+    }
 }
 
 /// Names each seam role record as this project's head for its item and keys it by [`seam_step`]; a lead record waits
@@ -4332,9 +4390,7 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             // Workflow's own read of every case and the seam's next workflow of each ready plan and settled
             // discussion, in process; unreadable is not empty.
             match (&settled, plans.as_ref()) {
-                (Ok((handle, settled)), Ok(plans)) => {
-                    keeper_workflow_cases(&self.root, handle, plans, settled)
-                }
+                (Ok((handle, _)), Ok(plans)) => keeper_workflow_cases(&self.root, handle, plans),
                 (Err(e), _) => Err(e.clone()),
                 (_, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
             }
@@ -6476,37 +6532,66 @@ mod tests {
         }
     }
 
+    // The wiring of the preparation pull onto the seam (D16): the order and the gate are owned by `preparation` in
+    // packages/supervision/rust/tests/pull_order.rs; this proves the mapping to the seam's item facts.
     #[test]
-    fn the_seam_is_fed_each_ready_plan_and_each_settled_discussion_no_plan_names() {
-        // A directory in no repository: no row and no discussion file can be read there.
-        let root = std::env::temp_dir().join(format!("fgos-seam-items-{}", std::process::id()));
+    fn the_seam_is_fed_each_ready_plan_then_the_preparation_pull_with_each_items_work_type_and_ceiling(
+    ) {
         let plans = [
             plan_fixture("261217-0100-ready", "ready", &["p-aaaaaaaaaa"]),
             plan_fixture("261217-0100-running", "running", &[]),
-            plan_fixture(
-                "261217-0100-planned",
-                "draft",
-                &["plans/discussions/ds-planned-x/DISCUSSION.md"],
-            ),
         ];
-        let settled = ["ds-planned-x".to_string(), "ds-open-y".to_string()];
-        let items = seam_items(&root, &plans, &settled);
-        let seen: Vec<(String, String, String)> = items
+        let item = |id: &str, ceiling: Option<&str>| -> fgos_work_item::model::item::Item {
+            serde_json::from_value(json!({
+                "id": id, "title": id, "domain": "coding", "work_type": "bug", "priority": "P2",
+                "area": "work", "status": "todo", "status_category": "todo", "created": "2026-12-01",
+                "ceiling": ceiling, "links": {},
+            }))
+            .unwrap()
+        };
+        let mut work = fgos_supervision::pull_order::Work {
+            now: "2026-12-17T00:00:00Z".into(),
+            ..Default::default()
+        };
+        for it in [
+            item("p-aaaaaaaaaa", Some("execute")),
+            item("p-bbbbbbbbbb", Some("plan")),
+            item("p-cccccccccc", None),
+        ] {
+            work.view.items.insert(it.id.clone(), it);
+        }
+        work.discussions
+            .insert("ds-open-y".into(), vec!["p-bbbbbbbbbb".into()]);
+        work.discussion_status
+            .insert("ds-open-y".into(), "settled".into());
+        let pull = fgos_supervision::pull_order::pull_order(
+            &work.view,
+            &fgos_supervision::pull_order::PullFacts {
+                now: &work.now,
+                flow_targets: &[],
+                incidents: &[],
+            },
+            fgos_supervision::pull_order::PLAN,
+        );
+        let items = seam_items(&plans, &work, &pull);
+        let seen: Vec<(&str, &str, &str, &str, Option<&str>)> = items
             .iter()
-            .map(|f| (f.item.clone(), f.artifact.clone(), f.status.clone()))
+            .map(|f| {
+                (
+                    f.item.as_str(),
+                    f.artifact.as_str(),
+                    f.status.as_str(),
+                    f.work_type.as_str(),
+                    f.ceiling.as_deref(),
+                )
+            })
             .collect();
         assert_eq!(
             seen,
             vec![
-                ("261217-0100-ready".into(), "plan".into(), "ready".into()),
-                ("ds-open-y".into(), "discussion".into(), "settled".into()),
+                ("261217-0100-ready", "plan", "ready", "bug", Some("execute")),
+                ("ds-open-y", "discussion", "settled", "bug", Some("plan")),
             ]
-        );
-        assert!(
-            items
-                .iter()
-                .all(|f| f.work_type.is_empty() && f.ceiling.is_none()),
-            "no row read: any work type, no ceiling"
         );
     }
 

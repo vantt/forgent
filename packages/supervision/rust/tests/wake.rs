@@ -1,5 +1,7 @@
 //! The wake door and the supervisor verbs over fake ports, one behaviour per test.
+use fgos_supervision::pull_notice::GoalLimits;
 use fgos_supervision::pull_order::Work;
+use fgos_supervision::queue::Raised;
 use fgos_supervision::{
     keeper::{self, Action, Caps, Decision, History, Input, Need, Players, Raise, Snapshot},
     portfolio::RefusedItem,
@@ -65,6 +67,9 @@ struct Fake {
     ceilings: Vec<(String, Option<String>)>,
     items: Vec<Item>,
     work_error: Option<String>,
+    /// Every id the fake queue ever raised (a handled one still answers `Duplicate`), and the goal-list limits.
+    raised: RefCell<Vec<RaisedEvent>>,
+    goal_limits: Option<GoalLimits>,
 }
 
 /// A work item as the record folds it.
@@ -186,6 +191,13 @@ impl Identity for Fake {
 impl Admission for Fake {
     fn machine(&self) -> Result<String, String> {
         Ok(M.to_owned())
+    }
+    fn goal_limits(&self) -> Result<GoalLimits, String> {
+        // Off unless a test sets them: most tests have no goal list.
+        Ok(self.goal_limits.unwrap_or(GoalLimits {
+            min_active: 0,
+            review_days: 3650,
+        }))
     }
     fn work(&self, plans: &[Plan]) -> Result<Work, String> {
         if let Some(code) = &self.work_error {
@@ -309,6 +321,19 @@ impl Portfolio for Fake {
 impl Drain for Fake {
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
         Ok(self.events.borrow().clone())
+    }
+    fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError> {
+        Ok(events
+            .into_iter()
+            .map(|e| {
+                if self.raised.borrow().iter().any(|r| r.id == e.id) {
+                    return Raised::Duplicate;
+                }
+                self.raised.borrow_mut().push(e.clone());
+                self.events.borrow_mut().push(e);
+                Raised::New
+            })
+            .collect())
     }
     fn mark_handled(&self, ids: &[String], by: &str) -> Result<usize, QueueError> {
         if let Some(code) = self.mark_error.get() {
@@ -1927,4 +1952,140 @@ fn admission_starts_nothing_without_the_claim() {
         *record.log.borrow(),
         ["claim plan:ready-plan head:lead-a tip1"]
     );
+}
+
+/// Every event of `kind` the fake queue ever raised, handled or not.
+fn raised_of(f: &Fake, kind: &str) -> Vec<RaisedEvent> {
+    f.raised
+        .borrow()
+        .iter()
+        .filter(|e| e.kind == kind)
+        .cloned()
+        .collect()
+}
+
+fn p0(mut p: Plan) -> Plan {
+    p.priority = "P0".into();
+    p
+}
+
+// Criterion 7 (D18): no other test raises the goal-list reminder.
+#[test]
+fn an_unhealthy_goal_list_raises_one_owner_notice_across_wakes_and_admission_goes_on() {
+    let mut f = admission_fixture(4, 4);
+    f.goal_limits = Some(GoalLimits {
+        min_active: 1,
+        review_days: 30,
+    });
+    f.wake();
+    f.wake();
+    let notices = raised_of(&f, "owner-notice");
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].subject, "work:goal-list#pull-goal-list");
+    assert!(
+        notices[0].reason.contains("below-n"),
+        "{}",
+        notices[0].reason
+    );
+    assert!(
+        !f.admitted.borrow().is_empty(),
+        "the pull goes on without goals"
+    );
+    // The notice is left for the supervisor, never closed by the watcher.
+    assert!(f
+        .handled
+        .borrow()
+        .iter()
+        .all(|(id, _)| *id != notices[0].id));
+}
+
+// Criterion 13 (D19): the P0-over-a-waiting-flow-blocker and goal-order-fights-graph reminders, each once.
+#[test]
+fn a_p0_over_a_waiting_flow_blocker_and_a_goal_order_that_fights_the_graph_each_raise_one_notice() {
+    let mut f = admission_fixture(4, 4);
+    f.plans = vec![
+        p0(plan("urgent", "ready")),
+        running("working", Some("head:lead-working")),
+    ];
+    f.live_roles.borrow_mut().push("head:lead-working".into());
+    f.activity.set(Some(Activity::Busy));
+    let mut goal = item("g1", "P2", "2026-11-01", None, &[], &[]);
+    goal.work_type = "goal".into();
+    goal.goal_rank = Some(1);
+    goal.active = Some(true);
+    goal.reviewed = Some("2026-12-16".into());
+    let mut first = item("first", "P2", "2026-11-01", Some("plan"), &[], &["later"]);
+    first.goal = Some("g1".into());
+    f.items = vec![
+        item(
+            "it-working",
+            "P2",
+            "2026-11-01",
+            Some("execute"),
+            &["plans/working/plan.md"],
+            &["blocker"],
+        ),
+        item("blocker", "P2", "2026-11-02", Some("plan"), &[], &[]),
+        goal,
+        first,
+        item("later", "P2", "2026-12-01", Some("plan"), &[], &[]),
+    ];
+    f.wake();
+    f.wake();
+    let mut subjects: Vec<String> = raised_of(&f, "owner-notice")
+        .into_iter()
+        .map(|e| e.subject)
+        .collect();
+    subjects.sort();
+    assert_eq!(
+        subjects,
+        vec![
+            "work:first#pull-order-fights-graph".to_owned(),
+            "work:it-urgent#pull-p0-over-flow-blocker".to_owned(),
+        ]
+    );
+}
+
+// Criterion 13 (D19, D21): a flow-blocker plan held for room is recorded on the first wake and named to the owner
+// once from the second; no lead is stopped for it.
+#[test]
+fn a_flow_blocker_plan_held_for_room_across_wakes_raises_one_notice_and_stops_no_lead() {
+    let mut f = admission_fixture(4, 0);
+    f.plans = vec![
+        plan("fixer", "ready"),
+        running("working", Some("head:lead-working")),
+    ];
+    f.live_roles.borrow_mut().push("head:lead-working".into());
+    f.activity.set(Some(Activity::Busy));
+    f.items = vec![item(
+        "it-working",
+        "P2",
+        "2026-11-01",
+        Some("execute"),
+        &["plans/working/plan.md"],
+        &["it-fixer"],
+    )];
+    f.wake();
+    assert!(
+        raised_of(&f, "owner-notice").is_empty(),
+        "one wake is no wait yet"
+    );
+    let marks = raised_of(&f, "pull-jump");
+    assert_eq!(marks.len(), 1);
+    assert!(
+        f.handled
+            .borrow()
+            .iter()
+            .any(|(id, by)| *id == marks[0].id && by == "watcher"),
+        "a jump record is closed by the watcher, never asked"
+    );
+    f.wake();
+    f.wake();
+    let notices = raised_of(&f, "owner-notice");
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(
+        notices[0].subject,
+        "work:it-fixer#pull-flow-blocker-waiting"
+    );
+    assert!(f.stopped.borrow().is_empty() && f.admitted.borrow().is_empty());
 }

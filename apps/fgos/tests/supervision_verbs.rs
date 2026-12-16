@@ -327,7 +327,9 @@ fn text(out: &Output) -> String {
 
 /// The config of a project whose watcher runs the one local definition, takes no action on a raised row, and ticks
 /// in full on every call (the idle interval is the shortest the schema allows).
-const WATCHER_CONFIG: &str = "# @fgos:v1\nwatcher:\n  idleIntervalSec: 1\n  definitions:\n    - defs/discussion-settled.query.json\n  defaultAction: none\nland:\n  gates:\n    - run: \"true\"\n";
+// The scenes keep no goal list, so the goal-list reminder is off (`goalListMinActive: 0`): its event would wake the
+// supervisor in every scene. The reminder's owning proof is the wake tests of the supervision crate.
+const WATCHER_CONFIG: &str = "# @fgos:v1\nwatcher:\n  idleIntervalSec: 1\n  definitions:\n    - defs/discussion-settled.query.json\n  defaultAction: none\nsupervisor:\n  goalListMinActive: 0\nland:\n  gates:\n    - run: \"true\"\n";
 
 /// The machine config that switches the watcher on.
 const WATCHER_ON: &str = "# @fgos:v1\nwatcher:\n  enabled: true\n";
@@ -432,8 +434,8 @@ fn a_full_tick_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
     let off = Scene::new(
         "defaults-off",
         &WATCHER_CONFIG.replace(
-            "  defaultAction: none\nland:",
-            "  defaultAction: none\n  questionDefaultAfterMinutes: 0\nland:",
+            "  defaultAction: none\nsupervisor:",
+            "  defaultAction: none\n  questionDefaultAfterMinutes: 0\nsupervisor:",
         ),
     );
     let on = Scene::new("defaults-on", WATCHER_CONFIG);
@@ -1022,7 +1024,11 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         return;
     }
     let config = format!(
-        "{WATCHER_CONFIG}supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\nauthority:\n  modelDir: model\n"
+        "{}authority:\n  modelDir: model\n",
+        WATCHER_CONFIG.replace(
+            "supervisor:\n",
+            "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n"
+        )
     );
     let scene = Scene::new("fast-lane", &config);
     let _heads = scene.serve_heads();
@@ -1770,7 +1776,10 @@ fn a_land_below_the_disk_floor_is_refused_capacity_held_and_makes_no_candidate()
         eprintln!("skip: a_land_below_the_disk_floor_is_refused_capacity_held_and_makes_no_candidate: running under the fgOS gate");
         return;
     }
-    let config = format!("{WATCHER_CONFIG}supervisor:\n  diskFreeFloorGb: 100000000\n");
+    let config = WATCHER_CONFIG.replace(
+        "supervisor:\n",
+        "supervisor:\n  diskFreeFloorGb: 100000000\n",
+    );
     let scene = Scene::new("land-floor", &config);
     let project = scene.project();
     git(&project, &["checkout", "-q", "-b", "topic"]);

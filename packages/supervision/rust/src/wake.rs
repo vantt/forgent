@@ -7,10 +7,12 @@ use crate::{
     portfolio::{
         admission_hold, admission_verdict, collisions, head_name, supervisor_name, Plan, Verdict,
     },
+    pull_notice::{jump_event, notices, GoalLimits, PULL_JUMP},
     pull_order::{
-        admission_order, commitment_hold, flow_targets, pull_order, PullFacts, Work, EXECUTE,
+        admission_order, commitment_hold, flow_targets, plan_item, pull_order, Pull, PullFacts,
+        Work, EXECUTE, PLAN,
     },
-    queue::{Queue, QueueError, RaisedEvent},
+    queue::{Queue, QueueError, Raised, RaisedEvent},
     supervisor::{fast_lead_load, lead_load, lead_slot_free},
 };
 
@@ -21,6 +23,8 @@ pub const CAPACITY_KINDS: [&str; 2] = ["lane-freed", "plan-priority-changed"];
 pub trait Drain {
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError>;
     fn mark_handled(&self, ids: &[String], by: &str) -> Result<usize, QueueError>;
+    /// Raise `events`; an id the queue already holds (handled or not) answers `Duplicate` and is not raised again.
+    fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError>;
 }
 impl Drain for Queue {
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
@@ -28,6 +32,9 @@ impl Drain for Queue {
     }
     fn mark_handled(&self, ids: &[String], by: &str) -> Result<usize, QueueError> {
         Queue::mark_handled(self, ids, by)
+    }
+    fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError> {
+        Queue::raise(self, events)
     }
 }
 
@@ -160,6 +167,8 @@ pub trait Admission {
     /// The work-item record as admission and the pull read it, with the discussion sources of the discussions
     /// `plans` name. Unreadable refuses: an unread record never means "no commitment".
     fn work(&self, plans: &[Plan]) -> Result<Work, String>;
+    /// The goal-list limits the pull's reminder reads (`supervisor.goalListMinActive`, `supervisor.goalListReviewDays`).
+    fn goal_limits(&self) -> Result<GoalLimits, String>;
     /// Why this machine has no room for another lead now: the measured free memory or disk against its floor,
     /// naming both; `None` when both floors are met or a fact is unknown.
     fn capacity_hold(&self) -> Option<String> {
@@ -603,6 +612,9 @@ fn admit_ready(
         EXECUTE,
     );
     admission_order(&mut plans, &work, &pull);
+    // Jumps admitted, and jump plans held for room (first sight of a wait), reported once each through the queue.
+    let mut reports: Vec<RaisedEvent> = Vec::new();
+    let mut held_jumps: Vec<String> = Vec::new();
     let mut reserved_lanes = 0;
     for i in 0..plans.len() {
         if plans[i].status != "ready" {
@@ -653,8 +665,22 @@ fn admit_ready(
                     },
                 )
             });
+        let jump = plan_item(&plans[i], &work, &pull).and_then(|item| {
+            pull.why(&item)
+                .filter(|w| w.is_jump())
+                .map(|w| (item, w.clone()))
+        });
         let reason = if let Some((reason, needs_judgement)) = hold {
             judgement |= needs_judgement;
+            if let Some((item, why)) = jump.as_ref().filter(|_| waits_for_room(&reason)) {
+                let text = format!(
+                    "plan:{} {} waits for room: {reason}",
+                    plans[i].dir,
+                    why.detail()
+                );
+                reports.push(jump_event(item, "waiting", &text, &work.now));
+                held_jumps.push(item.clone());
+            }
             reason
         } else {
             match ports.admission.admit(&plans[i], &role) {
@@ -685,6 +711,14 @@ fn admit_ready(
                     plans[i].lead = Some(role.clone());
                     reserved_lanes += 1;
                     outcome = "admitted";
+                    if let Some((item, why)) = &jump {
+                        let text = format!(
+                            "plan:{} admitted ahead of the goal order: {}",
+                            plans[i].dir,
+                            why.detail()
+                        );
+                        reports.push(jump_event(item, why.code(), &text, &work.now));
+                    }
                     "admitted".to_owned()
                 }
             }
@@ -700,15 +734,64 @@ fn admit_ready(
             break;
         }
     }
+    judgement |= !report_pull(ports, &work, &targets, &incidents, reports, &held_jumps);
     judgement
 }
 
+/// A hold that only means "no room now": the next freed slot takes the plan (D21).
+fn waits_for_room(reason: &str) -> bool {
+    reason == "held-max-leads" || reason == "held-no-lane" || reason.starts_with("held-low-")
+}
+
+/// Raises this wake's jump reports, then the owner reminders (D18, D19) over the pull at stage `plan`: a jump plan
+/// held for room is "waiting across wakes" once its first-sight mark was already raised by an earlier wake. Answers
+/// whether every raise went through; a failed raise leaves the wake for judgement, never a lost reminder.
+fn report_pull(
+    ports: &Ports,
+    work: &Work,
+    targets: &[String],
+    incidents: &[String],
+    reports: Vec<RaisedEvent>,
+    held_jumps: &[String],
+) -> bool {
+    let Ok(limits) = ports.admission.goal_limits() else {
+        return false;
+    };
+    let marks: Vec<String> = reports.iter().map(|e| e.subject.clone()).collect();
+    let Ok(answers) = ports.queue.raise(reports) else {
+        return false;
+    };
+    let waiting: Vec<String> = held_jumps
+        .iter()
+        .filter(|item| {
+            marks.iter().zip(&answers).any(|(subject, answer)| {
+                *subject == format!("work:{item}") && *answer == Raised::Duplicate
+            })
+        })
+        .cloned()
+        .collect();
+    let pull: Pull = pull_order(
+        &work.view,
+        &PullFacts {
+            now: &work.now,
+            flow_targets: targets,
+            incidents,
+        },
+        PLAN,
+    );
+    let events: Vec<RaisedEvent> = notices(&work.view, &pull, &work.now, &limits, &waiting)
+        .iter()
+        .map(|n| n.event(&work.now))
+        .collect();
+    ports.queue.raise(events).is_ok()
+}
+
 /// The event kinds the pull raises itself; they name items but are no incident.
-pub const PULL_KINDS: [&str; 2] = ["pull-jump", "owner-notice"];
+pub const PULL_KINDS: [&str; 2] = [PULL_JUMP, crate::pull_notice::OWNER_NOTICE];
 
 /// The items open incidents on the queue name: an unhandled event (not one the pull raised) whose subject is an item
 /// id, alone or as `work:<id>[#<gate>]`. An unreadable queue names none: incidents only move items up the order.
-fn incident_items(queue: &dyn Drain, work: &Work) -> Vec<String> {
+pub fn incident_items(queue: &dyn Drain, work: &Work) -> Vec<String> {
     let mut items: Vec<String> = queue
         .unhandled()
         .unwrap_or_default()
@@ -802,7 +885,11 @@ fn decide(ports: &Ports, s: &Settings, needs_judgement: bool) -> WakeOutcome {
     if !needs_judgement {
         let ids: Vec<String> = unhandled
             .iter()
-            .filter(|e| CAPACITY_KINDS.contains(&e.kind.as_str()) || e.kind == "plan-became-ready")
+            .filter(|e| {
+                CAPACITY_KINDS.contains(&e.kind.as_str())
+                    || e.kind == "plan-became-ready"
+                    || e.kind == PULL_JUMP
+            })
             .map(|e| e.id.clone())
             .collect();
         if !ids.is_empty() {

@@ -14,6 +14,16 @@ properties:
     type: integer
     minimum: 0
     x-fgos-scope: both
+  goalListMinActive:
+    description: "Fewest active goals the owner's goal list should hold (ds-3in4yb5thk D5): when fewer are active, the wake's pull raises one owner-notice event (ref work:goal-list#pull-goal-list) for the supervisor to ask from, and goes on through the goal-less slot. 0 turns the check off. In goals."
+    type: integer
+    minimum: 0
+    x-fgos-scope: both
+  goalListReviewDays:
+    description: "Days after which an active goal's reviewed date counts as expired: the wake's pull then raises the goal-list owner notice (the same one event as goalListMinActive). In days."
+    type: integer
+    minimum: 1
+    x-fgos-scope: both
   memoryFreeFloorMb:
     description: "Free-memory floor in MiB (MemAvailable of the machine): below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor; the counts (maxLeads, workerSlots.ceiling) stay upper bounds. 0 sets no floor; a machine that cannot read its memory is never held."
     type: integer

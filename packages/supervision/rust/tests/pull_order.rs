@@ -1,6 +1,9 @@
 //! The pull order: the owning proof of the key chain (P0, flow-blocker, goal-less slot, goal order, tie-break), the
 //! ceiling gate per stage, and the two reminder facts. Pure over a work-item view built item by item.
-use fgos_supervision::pull_order::{pull_order, reaches, Pull, PullFacts, Why, EXECUTE, PLAN};
+use fgos_supervision::portfolio::Plan;
+use fgos_supervision::pull_order::{
+    preparation, pull_order, reaches, Prepared, Pull, PullFacts, Why, Work, EXECUTE, PLAN,
+};
 use fgos_work_item::model::item::Item;
 use fgos_work_item::model::view::View;
 
@@ -225,5 +228,82 @@ fn the_reminder_facts_name_a_p0_over_a_waiting_flow_blocker_and_a_goal_order_tha
     assert_eq!(
         pull.order_fights_graph,
         vec![("first".to_owned(), "later".to_owned())]
+    );
+}
+
+fn plan_answering(dir: &str, status: &str, item: &str) -> Plan {
+    Plan {
+        dir: dir.into(),
+        title: dir.into(),
+        status: status.into(),
+        priority: "P2".into(),
+        created: "2026-11-01".into(),
+        blocked_by: vec![],
+        footprint: vec![],
+        source: vec![item.into()],
+        lead: None,
+        host: None,
+        lane: None,
+        phases: vec![],
+    }
+}
+
+fn prepared(work: &Work, plans: &[Plan]) -> Vec<(String, &'static str, String)> {
+    let pull = order(&work.view, &[], &[], PLAN);
+    preparation(plans, work, &pull)
+        .into_iter()
+        .map(
+            |Prepared {
+                 key,
+                 artifact,
+                 status,
+                 ..
+             }| (key, artifact, status),
+        )
+        .collect()
+}
+
+// Criterion 2 (D14, D16): no other test proves which committed items are prepared, at which artifact, in which order.
+#[test]
+fn committed_items_without_a_plan_are_prepared_in_pull_order_at_their_latest_artifact_and_no_ceiling_is_never_prepared(
+) {
+    let mut none = item("none", "2026-10-01");
+    none.ceiling = None;
+    let mut work = Work {
+        view: view(vec![
+            none,
+            item("bare", "2026-11-03"),
+            item("settled-item", "2026-11-01"),
+            item("open-item", "2026-11-02"),
+            item("planned-item", "2026-10-15"),
+            item("paused-item", "2026-10-20"),
+        ]),
+        now: NOW.into(),
+        ..Work::default()
+    };
+    for (dir, id, status) in [
+        ("ds-aaaaaaaaaa-s", "settled-item", "settled"),
+        ("ds-bbbbbbbbbb-o", "open-item", "open"),
+        ("ds-cccccccccc-p", "paused-item", "paused"),
+    ] {
+        work.discussions.insert(dir.into(), vec![id.into()]);
+        work.discussion_status.insert(dir.into(), status.into());
+    }
+    let plans = [plan_answering("planned", "draft", "planned-item")];
+    assert_eq!(
+        prepared(&work, &plans),
+        vec![
+            (
+                "ds-aaaaaaaaaa-s".to_owned(),
+                "discussion",
+                "settled".to_owned()
+            ),
+            (
+                "ds-bbbbbbbbbb-o".to_owned(),
+                "discussion",
+                "open".to_owned()
+            ),
+            ("bare".to_owned(), "item", "init".to_owned()),
+        ]
     );
 }

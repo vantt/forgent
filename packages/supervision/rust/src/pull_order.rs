@@ -309,8 +309,10 @@ pub fn pull_order(view: &View, facts: &PullFacts, stage: &str) -> Pull {
 #[derive(Debug, Clone, Default)]
 pub struct Work {
     pub view: View,
-    /// The `source` entries of each discussion directory a plan names, read by the host from its `DISCUSSION.md`.
+    /// The `source` entries of each discussion directory, read by the host from its `DISCUSSION.md`.
     pub discussions: BTreeMap<String, Vec<String>>,
+    /// Each discussion directory's status on the work-item record (`open`, `settled`, ...).
+    pub discussion_status: BTreeMap<String, String>,
     /// A full UTC timestamp.
     pub now: String,
 }
@@ -406,4 +408,65 @@ pub fn admission_order(plans: &mut [Plan], work: &Work, pull: &Pull) {
         (!p.is_fast(), at, p.created.clone(), p.dir.clone())
     };
     plans.sort_by_cached_key(key);
+}
+
+/// One record the preparation pull feeds the workflow seam with (D16): `key` names the record (a discussion directory,
+/// or the bare item's id), `artifact` and `status` are what the seam routes on, `item` is the pulled item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prepared {
+    pub key: String,
+    pub artifact: &'static str,
+    pub status: String,
+    pub item: String,
+    pub why: Why,
+}
+
+/// The preparation pull (D16), in the order of `pull` (computed at stage `plan`): every pulled item no `draft`,
+/// `ready` or running plan answers, at its latest artifact. A settled discussion naming it that no plan names yet goes
+/// to its planner, an open one to its shaper; an item no discussion names is a bare item at `item:init`. A discussion
+/// in any other state (paused) holds its items. Each discussion is fed once, at its first pulled item.
+pub fn preparation(plans: &[Plan], work: &Work, pull: &Pull) -> Vec<Prepared> {
+    let answered: BTreeSet<String> = plans
+        .iter()
+        .filter(|p| matches!(p.status.as_str(), "draft" | "ready" | "running"))
+        .flat_map(|p| plan_items(p, work).into_iter().map(|i| i.id.clone()))
+        .collect();
+    let mut fed: BTreeSet<String> = BTreeSet::new();
+    let mut out = Vec::new();
+    for pulled in &pull.pulled {
+        if answered.contains(&pulled.item) {
+            continue;
+        }
+        let naming: Vec<&String> = work
+            .discussions
+            .iter()
+            .filter(|(_, ids)| ids.contains(&pulled.item))
+            .map(|(dir, _)| dir)
+            .collect();
+        let status = |dir: &str| work.discussion_status.get(dir).map(String::as_str);
+        let next = if naming.is_empty() {
+            Some((pulled.item.clone(), "item", "init"))
+        } else if let Some(dir) = naming.iter().find(|d| {
+            status(d) == Some("settled") && !crate::discussion_source::named_by_plan(d, plans)
+        }) {
+            Some(((*dir).clone(), "discussion", "settled"))
+        } else {
+            naming
+                .iter()
+                .find(|d| status(d) == Some("open"))
+                .map(|dir| ((*dir).clone(), "discussion", "open"))
+        };
+        if let Some((key, artifact, status)) = next {
+            if fed.insert(key.clone()) {
+                out.push(Prepared {
+                    key,
+                    artifact,
+                    status: status.to_owned(),
+                    item: pulled.item.clone(),
+                    why: pulled.why.clone(),
+                });
+            }
+        }
+    }
+    out
 }
