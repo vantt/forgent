@@ -2319,7 +2319,7 @@
     {
       "name": "supervisor",
       "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane>",
-      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the phase land writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
+      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2477,7 +2477,7 @@
           ]
         },
         "widen": {
-          "description": "Record a pending widen of a plan's footprint by one or more paths, for a numbered acceptance criterion; the phase land writes it into plan.md.",
+          "description": "Record a pending widen of a plan's footprint by one or more paths, for a numbered acceptance criterion, which the next `fgos backlog checkpoint` writes into plan.md.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -2545,7 +2545,7 @@
     {
       "name": "land",
       "invoke": "fgos land <branch> | fgos land --paths <a,b> --message <text> | fgos land --catch-up",
-      "description": "Land work on the target branch, served natively by the Rust host under the merge slot: a branch land fast-forwards or squashes the branch onto the target, a paths land commits exactly the named paths with --message. The configured gates (`land.gates`) run first and a project with none refuses `land-gate-missing`; every --test path must pass. A lead's paths land passes --footprint (from its plan, set by the request route, never by a person) and a changed footprint is refused `footprint-change-refused`. `--catch-up` takes no branch and no other flag: under the target's merge slot it fetches and fast-forwards the checked-out main checkout to origin (nothing committed or pushed) and answers `land-target-ahead` when that checkout is ahead of origin. From inside a confined head the call goes through its request socket, and the socket forwards `--catch-up` for the supervisor persona alone, with no other flag.",
+      "description": "Land work on the target branch, served natively by the Rust host under the merge slot: a branch land fast-forwards or squashes the branch onto the target, a paths land commits exactly the named paths with --message. Land is a trunk transaction only: it runs no gate, test or regenerate command and reads no plan or backlog file, so verify in the branch's own worktree before landing. A branch land is refused `land-base-overlap` when a commit that entered the target since the branch's base changed a path the branch changed to different bytes (rebase, re-verify, land again). `--test` is retired and refused with a hint. A lead's branch land passes --footprint (from its plan, set by the request route, never by a person). `--catch-up` takes no branch and no other flag: under the target's merge slot it fetches and fast-forwards the checked-out main checkout to origin (nothing committed or pushed) and answers `land-target-ahead` when that checkout is ahead of origin. From inside a confined head the call goes through its request socket, which refuses a plan-file change the head may not make before any land starts, and forwards `--catch-up` for the supervisor persona alone, with no other flag.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2561,13 +2561,9 @@
             "type": "string",
             "description": "The commit message; required with --paths."
           },
-          "test": {
-            "type": "string",
-            "description": "A test path that must pass before the land; repeatable or a comma list."
-          },
           "footprint": {
             "type": "string",
-            "description": "The plan footprint a lead is held to (comma list); set by the request route."
+            "description": "The plan footprint a lead's branch land is held to (comma list); set by the request route."
           },
           "target": {
             "type": "string",
@@ -2580,6 +2576,10 @@
           "catch-up": {
             "type": "boolean",
             "description": "Fast-forward the main checkout to origin under the merge slot instead of landing; takes no other argument."
+          },
+          "acknowledge-iron-law": {
+            "type": "boolean",
+            "description": "Confirm a failing test preceded a change the Iron Law flags, so the land's merge consent lets it through."
           }
         },
         "positional": [
@@ -2590,7 +2590,7 @@
       "examples": [
         "fgos land plan-x",
         "fgos land --catch-up",
-        "fgos land --paths plans/backlog/<id>-<slug>.md --message \"docs: backlog item\" --test test/x.test.mjs"
+        "fgos land --paths plans/backlog/<id>-<slug>.md --message \"docs: backlog item\""
       ],
       "touchesState": true,
       "externalEffect": true,
@@ -2984,8 +2984,8 @@
     },
     {
       "name": "backlog",
-      "invoke": "fgos backlog <add|set|link|claim|show|query|import> ...",
-      "description": "Backlog work items on the work-item event stream (served natively by the Rust host): \"add\" opens a row, \"set\" and \"link\" change its facts and relations, \"import\" takes the edits made in a row file, \"claim\" acquires, advances or releases a plan/discussion claim on origin, \"show\" and \"query\" read the view. Writes are recorded as events; claim also writes Git objects and pushes its claim ref. Reads need no write authority.",
+      "invoke": "fgos backlog <add|set|link|claim|show|query|import|checkpoint> ...",
+      "description": "Backlog work items on the work-item event stream (served natively by the Rust host): \"add\" opens a row, \"set\" and \"link\" change its facts and relations, \"import\" takes the edits made in a row file, \"checkpoint\" renders the work-item files and lands them, \"claim\" acquires, advances or releases a plan/discussion claim on origin, \"show\" and \"query\" read the view. Writes are recorded as events; checkpoint also commits and pushes the rendered files, and claim also writes Git objects and pushes its claim ref. Reads need no write authority.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2999,7 +2999,8 @@
               "claim",
               "show",
               "query",
-              "import"
+              "import",
+              "checkpoint"
             ]
           }
         },
@@ -3017,7 +3018,7 @@
       ],
       "subcommands": {
         "add": {
-          "description": "Create one backlog row: the host caps and checks the text, refuses a near duplicate of an open row by naming it, mints the id, and records one work-item.created event (status proposed, today (UTC) as created, the caller's role and handle as createdBy) plus a pending file for the row; nothing is committed and plans/backlog.md is untouched until a later land carries the pending file. Answers {id, path, version, pending, warnings}; a search that cannot run keeps the row and adds the warning dup-check-skipped. Any id, created or createdBy in the input is dropped. Refusals: section-missing, text-over-cap, status-not-proposed, priority-owner-only (P0 is the secretary's), near-duplicate, caller-unresolved.",
+          "description": "Create one backlog row: the host caps and checks the text, refuses a near duplicate of an open row by naming it, mints the id, and records one work-item.created event (status proposed, today (UTC) as created, the caller's role and handle as createdBy) plus a pending file for the row; nothing is committed and plans/backlog.md is untouched until the next `fgos backlog checkpoint` lands the pending file. Answers {id, path, version, pending, warnings}; a search that cannot run keeps the row and adds the warning dup-check-skipped. Any id, created or createdBy in the input is dropped. Refusals: section-missing, text-over-cap, status-not-proposed, priority-owner-only (P0 is the secretary's), near-duplicate, caller-unresolved.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -3236,6 +3237,18 @@
           },
           "examples": [
             "fgos backlog import plans/backlog/p-abc123-example.md"
+          ]
+        },
+        "checkpoint": {
+          "description": "Bring the rendered work-item files on the trunk up to the event record and land them, for the secretary after a batch of backlog writes and the supervisor once per wake that saw a fact written (granted to those two personas only). Under the target's merge slot and then the work-item record lock it loads the hand edits made in each rendered file (a file whose edit is invalid is skipped and named, the rest go on), renders plan frontmatter, plans/backlog.md, archive moves, pending row files and pending widens, closes the items a plan turning done cites, lands exactly those paths in one commit and settles. Answers {landed, mainSha?, paths, closed, widens, skipped, warnings}; nothing to render answers landed false.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos backlog checkpoint",
+            "fgos backlog checkpoint --json"
           ]
         }
       },

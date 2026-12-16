@@ -1,7 +1,8 @@
 //! Cargo target directories this project's lanes created outside any worktree: which lane each belongs to, whether
 //! a process uses it, and the one way a closed lane's target is removed (`cargo clean --target-dir`, never a hand
 //! delete). The shared land target (`fgos_git::LAND_CARGO_TARGET`) is listed and never reaped whole; it is trimmed to
-//! a size budget instead (`trim_to_budget`), oldest build outputs first, only while no process uses it.
+//! a size budget instead (`trim_to_budget`), oldest build outputs first, only while no process uses it. Its
+//! `pool/<k>` children, left by the retired land gate pool, are listed as leftovers and reaped.
 //!
 //! Where targets live: `<worktrees>/targets/<lane>` and `<worktrees>/<lane>-target`, beside the linked worktrees.
 //! A lane is open while a registered worktree carries its name (one name containing the other counts: keeping a
@@ -21,7 +22,7 @@ pub enum TargetKind {
     /// warm build; trimmed to its own budget, and reaped once no process uses it and nothing was built within the
     /// idle age.
     Head,
-    /// A lane's own target.
+    /// A lane's own target, or a `pool/<k>` leftover of the land target.
     Lane,
 }
 
@@ -30,7 +31,7 @@ pub enum TargetKind {
 pub struct Target {
     pub dir: PathBuf,
     pub kind: TargetKind,
-    /// The lane the directory is named for (none for the land target).
+    /// The lane the directory is named for (none for the shared targets and the land target's `pool/<k>` leftovers).
     pub lane: Option<String>,
     /// A registered worktree carries the lane's name.
     pub lane_open: bool,
@@ -126,6 +127,18 @@ pub fn list(
                 in_use: in_use(dir),
             });
         }
+    }
+    // `<land target>/pool/<k>`: the warm targets of the retired land gate pool. Nothing builds into them any more,
+    // so they are leftovers no lane owns, reaped like a closed lane's target once no process uses them.
+    for (dir, _) in lanes_in(&land_target.join("pool"), "") {
+        let in_use = in_use(&dir);
+        targets.push(Target {
+            dir,
+            kind: TargetKind::Lane,
+            lane: None,
+            lane_open: false,
+            in_use,
+        });
     }
     let found = lanes_in(&worktrees.join("targets"), "")
         .into_iter()

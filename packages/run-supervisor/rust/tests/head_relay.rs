@@ -6,7 +6,9 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use fgos_run_supervisor::head_relay::{relay, Caller, CallerPlan, Ceilings, Refusal, RelayPorts};
+use fgos_run_supervisor::head_relay::{
+    relay, Caller, CallerPlan, Ceilings, PlanFileLand, Refusal, RelayPorts,
+};
 use fgos_run_supervisor::head_ticket;
 use serde_json::{json, Value};
 
@@ -92,6 +94,24 @@ impl RelayPorts for Fake {
 
     fn stop_self(&self) -> bool {
         true
+    }
+
+    /// Refuses with `planFileRefuses.code` only when the frame asks about exactly `planFileRefuses.when`, so a vector
+    /// also proves which plan-file change the frame names.
+    fn plan_file_change(&self, land: &PlanFileLand<'_>) -> Result<(), Refusal> {
+        let asked = match land {
+            PlanFileLand::Paths { paths, footprint } => {
+                json!({ "paths": paths, "footprint": footprint })
+            }
+            PlanFileLand::Branch { branch } => json!({ "branch": branch }),
+        };
+        let refuses = &self.fixture["planFileRefuses"];
+        match refuses["code"].as_str() {
+            Some(code) if refuses["when"] == asked => {
+                Err(Refusal::new(code, "refused by the guard"))
+            }
+            _ => Ok(()),
+        }
     }
 }
 
