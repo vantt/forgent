@@ -1,5 +1,12 @@
 # Phase 8 — Verb data, Node callers
 
+**Re-plan 261217.** Node is gone: no `command-registry.mjs`, `decision-index.mjs`,
+`subcommand-flag-drift.test.mjs`, or native/Node split in `cli-entry.mjs` (requirements 3, 5, 7 are moot). The route
+row has no `route_kind`: `{"selector":"coding","pack":"coding","owner_path":"domains/coding/pack.yaml",
+"compatibility_tests":["apps/fgos/tests/pack_route.rs"],"store":"none"}`. Left: the two JSON files,
+`explain-command-route.mjs` (+ `test/rust-host/command-routes.test.mjs`), `plan-contract-check.mjs` (+ test),
+`test/architecture.test.mjs`, `confinement_policy.rs` fixture strings. Committed with phases 2 and 6.
+
 Wave 2: after Plan 1 lands (Plan 1 edits the same two data files); needs phase 2's `pack.yaml` text.
 <!-- Updated: harden rebase 2026-12-15 - rewritten: harden `2a167d7ad7` made the verb manifest and route table
 hand-edited data and deleted the generator, its annotations file and its drift check -->

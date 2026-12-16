@@ -1,5 +1,9 @@
 # Phase 7 — Host state users and old paths
 
+**Re-plan 261217.** The clone and envelope moves (items 1-2) were done in phase 1 with their callers. Left here:
+`portfolio.rs` area rule, `supervision.rs` + `fast_lane.rs`, `backlog-door.v1.json`, and their tests. Committed before
+phase 2 (the host still links the crate until 2+6+8).
+
 Wave 2: after Plan 1 lands; needs phases 1, 2, 5 merged. Owns the fast-lane check change (moved from phase 5). Same compile unit as phase 6 (disjoint files).
 
 ## Context links

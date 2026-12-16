@@ -1,5 +1,9 @@
 # Phase 4 — Distribution, staging, doctor row
 
+**Re-plan 261217.** The release is manifest v2: the content payload sits at `share/fgos/` (not
+`libexec/legacy-node/`), listed by the host's `internal source-payload` from `package.json` `files`. The dev host builds
+`fgos` and `fgos-node-addon`; the pack is one more `--package`. Release-tree assertions use `share/fgos/domains/...`.
+
 Wave 1. Depends on nothing for coding; its e2e cases need phase 2's binary (run them after merging phase 2, or in phase 10).
 
 ## Context links

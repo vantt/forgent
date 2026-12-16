@@ -1,5 +1,8 @@
 # Phase 5 — Owners without the model
 
+**Re-plan 261217.** Unchanged; `owners.rs` still imports `fgos_component_authority::Model` and
+`authority_model_dir::model_dir`.
+
 Wave 1, runs beside Plan 1 (no file shared with Plan 1). Depends on nothing. Small; one implementer.
 <!-- Updated: Plan 1 reconcile 2026-12-15 - the fast-lane part moved to phase 7 (wave 2): Plan 1 phase 5 edits
 `packages/supervision/rust/src/fast_lane.rs` and `tests/fast_lane.rs` (the plan generator, `:164-224`) -->

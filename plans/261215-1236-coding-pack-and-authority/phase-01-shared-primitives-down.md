@@ -1,5 +1,15 @@
 # Phase 1 — Shared primitives down
 
+**Re-plan 261217.** Done in one commit with its callers (no twin path at any commit): the envelope moves to
+`fgos_host_runtime::envelope` and `cli_presenter.rs` imports it; the clone moves to `fgos_event_store::clone` and its
+users (`identity_log`, `mailbox_sync`, `mailbox_body`, `supervision`, `knowledge`, `session_write_publish`,
+`authority_score`) and the four `#[path]` test copies (`backlog_add`, `backlog_door`, `backlog_checkpoint`,
+`session_write_publish`) switch to it. Added: the call reader `Call` (and `GLOBAL_FLAGS`) moves from `routing.rs` to
+`fgos_host_runtime::cli_args`, so the pack parses its argv with the host's reader instead of a copy (door
+`parse-cli-arguments`). The envelope vector and serialization tests stay in `cli_presenter.rs`: they pin what the host
+prints with its `serde_json` features (`preserve_order`, `arbitrary_precision`), which `fgos-host-runtime` alone lacks.
+`packs.rs` also gains `parse(text, …)` (the pack reads its embedded copy) and `subs`/`verb_names`.
+
 Wave 1. Depends on nothing. One implementer. Crates: `fgos-event-store`, `fgos-host-runtime`.
 
 ## Context links
