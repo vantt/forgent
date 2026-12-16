@@ -273,7 +273,7 @@ runner:
     memoryMax: 16G
   # @fgos:doc Runner-wide confinement setting.
   confinement:
-    # @fgos:doc When true a confined write seat may run the exact land.regenerate.run command string of the effective config (owner question q-t4msjydzwk option A; on by default since 2026-12-15, owner). Default: true.
+    # @fgos:doc When true a confined write seat may run the exact verify.regenerate.run command string of the effective config (owner question q-t4msjydzwk option A; on by default since 2026-12-15, owner). Default: true.
     # @fgos:why [377978eb-8ec2-4413-944d-22e6e639be05] owner question q-t4msjydzwk option A (2026-12-13): on in this project; owner 2026-12-15 confirmed confined seats must regenerate
     regenerateChain: true
     # @fgos:doc When true a run carrying --plan <dir> binds the plan's effective footprint writable instead of only --writes and records changed paths outside --writes as selfWidened (owner question q-t4msjydzwk, option A). Default: false.
