@@ -1677,7 +1677,8 @@
         "plan",
         "phase",
         "path",
-        "criterion"
+        "criterion",
+        "withdraw"
       ]
     },
     "store": "open",

@@ -15,7 +15,6 @@ use fgos_host_runtime::{
 };
 use fgos_supervision::portfolio_verdict::{self, Claim, Unit};
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::ffi::OsString;
 use std::future::Future;
@@ -40,10 +39,8 @@ pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
     health: None,
 };
 
-/// The policy the door applies when `--policy` is not given: the floor (which the referee always runs) plus the
-/// declared layers valid. Data, not code; this repository ships no policy file.
-const DEFAULT_POLICY: &str = r#"{"rules":[{"check":"declared-layers-valid"}]}"#;
-const DEFAULT_POLICY_SOURCE: &str = "shipped-default";
+/// The policy source echoed when `--policy` is not given (the ruleset lives in `portfolio_verdict`).
+const DEFAULT_POLICY_SOURCE: &str = portfolio_verdict::PLAN_POLICY_SOURCE;
 
 /// Longest value printed from an input file, in bytes: the entry limit of the contract.
 const MAX_PRINTED_BYTES: usize = fgos_resource_referee::MAX_ENTRY_BYTES;
@@ -405,37 +402,12 @@ fn units_of_file(doc: &Value) -> Result<Vec<Unit>, Refused> {
     Ok(units)
 }
 
-/// The units of a plan: one per phase, its footprint entries as `path` claims, its wave as the declared layer.
+/// The units of a plan: one per phase (see `portfolio_verdict::units_of_phases`), each phase id checked first.
 fn units_of_plan(plan: &fgos_supervision::portfolio::Plan) -> Result<Vec<Unit>, Refused> {
-    plan.phases
-        .iter()
-        .enumerate()
-        .map(|(i, phase)| {
-            check_id(&phase.id, i, "phase")?;
-            // A finished phase is still a node (a dependsOn on it is not dangling) but claims nothing.
-            let ended = phase.status == "done" || phase.status == "withdrawn";
-            Ok(Unit {
-                id: phase.id.clone(),
-                claims: if ended {
-                    None
-                } else {
-                    Some(
-                        phase
-                            .footprint
-                            .iter()
-                            .map(|entry| Claim {
-                                space: "path".into(),
-                                reference: entry.clone(),
-                            })
-                            .collect(),
-                    )
-                },
-                read_only: ended,
-                depends_on: phase.depends_on.clone(),
-                layer: Some(u64::from(phase.wave)),
-            })
-        })
-        .collect()
+    for (i, phase) in plan.phases.iter().enumerate() {
+        check_id(&phase.id, i, "phase")?;
+    }
+    Ok(portfolio_verdict::units_of_phases(plan))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -503,10 +475,7 @@ fn load(request: &ResourceCheckRequest) -> Result<Loaded, Refused> {
 
 /// The shipped ruleset and its identity, shared by file checks and live admission.
 fn default_policy() -> (Value, Value) {
-    (
-        serde_json::from_str(DEFAULT_POLICY).expect("the shipped policy is valid JSON"),
-        json!({"source": DEFAULT_POLICY_SOURCE, "sha256": format!("{:x}", Sha256::digest(DEFAULT_POLICY.as_bytes()))}),
-    )
+    portfolio_verdict::plan_policy()
 }
 
 /// The ruleset and the identity the verdict echoes: the policy file when given, else the shipped default.
@@ -968,7 +937,7 @@ mod tests {
 
     #[test]
     fn the_shipped_policy_is_the_floor_plus_declared_layers_valid() {
-        let policy: Value = serde_json::from_str(DEFAULT_POLICY).unwrap();
+        let policy: Value = serde_json::from_str(portfolio_verdict::PLAN_RULESET).unwrap();
         assert_eq!(
             policy,
             json!({"rules": [{"check": "declared-layers-valid"}]})

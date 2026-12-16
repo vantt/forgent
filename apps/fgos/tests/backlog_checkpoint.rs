@@ -4198,6 +4198,8 @@ mod driver {
         asks: RefCell<Vec<Vec<PlanRows>>>,
         loads: RefCell<Vec<(Vec<ClosingRow>, Vec<String>, Vec<String>)>>,
         settled: RefCell<Vec<Settled>>,
+        /// The widens each settle was told to clear.
+        settled_widens: RefCell<Vec<Vec<PendingPlan>>>,
         /// Whether the merge slot was still held when settle ran.
         slot_held_at_settle: Cell<Option<bool>>,
     }
@@ -4218,6 +4220,7 @@ mod driver {
                 asks: RefCell::default(),
                 loads: RefCell::default(),
                 settled: RefCell::default(),
+                settled_widens: RefCell::default(),
                 slot_held_at_settle: Cell::new(None),
             }
         }
@@ -4293,6 +4296,7 @@ mod driver {
                 let trunk = fgos_git::RefName::parse("refs/heads/trunk").unwrap();
                 let busy = driver.acquire_merge_slot(repo, &trunk, 0).is_err();
                 record.slot_held_at_settle.set(Some(busy));
+                record.settled_widens.borrow_mut().push(s.widens.to_vec());
                 record.settled.borrow_mut().push((
                     s.files.iter().map(|f| f.path.clone()).collect(),
                     s.widens.iter().map(|p| p.dir.clone()).collect(),
@@ -4705,6 +4709,150 @@ mod driver {
                     record.settled.borrow()[0].1,
                     vec![DEMO.to_owned()],
                     "applied and dropped widens settle alike"
+                );
+            },
+        );
+    }
+
+    fn plan_with_two_phases(extra: &str, status: &str, phase_one: &str) -> String {
+        format!(
+            "---\ntitle: demo\n{extra}status: {status}\npriority: P1\ncreated: 2026-11-01\nfootprint:\n  - src/**\n---\n\n## Acceptance criteria\n\n1. One.\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `{phase_one}` | 1 | running |\n| 2 | b | - | `src/b.rs` | 1 | draft |\n"
+        )
+    }
+
+    fn widen_of(path: &str) -> PendingWiden {
+        PendingWiden {
+            phase: "1".into(),
+            paths: vec![path.into()],
+            criterion: 1,
+        }
+    }
+
+    #[test]
+    fn a_widen_that_breaks_an_open_plan_stays_pending_and_never_stops_the_valid_one() {
+        scene_in_child(
+            "a_widen_that_breaks_an_open_plan_stays_pending_and_never_stops_the_valid_one",
+            |scene| {
+                let second = "260102-0000-second";
+                let second_path = format!("plans/{second}/plan.md");
+                for dir in [DEMO, second] {
+                    fs::create_dir_all(scene.project.join(format!("plans/{dir}"))).unwrap();
+                    fs::write(
+                        scene.project.join(format!("plans/{dir}/plan.md")),
+                        plan_with_two_phases("", "running", "src/a.rs"),
+                    )
+                    .unwrap();
+                }
+                commit_all(scene, "two plans with two phases");
+                let mut record = Record::new(&[], &knows_every_row);
+                // `src/b.rs` is phase 2's own file in the same wave: phase 1 may not take it too.
+                record.widens = vec![
+                    PendingPlan {
+                        dir: DEMO.into(),
+                        widens: vec![widen_of("src/b.rs")],
+                    },
+                    PendingPlan {
+                        dir: second.into(),
+                        widens: vec![widen_of("src/c.rs")],
+                    },
+                ];
+                let out = run(scene, &record).unwrap();
+                assert_eq!(out.widens, [second], "{out:?}");
+                let landed = committed(scene, &second_path);
+                let phase_one = landed.lines().find(|l| l.starts_with("| 1 |")).unwrap();
+                assert!(phase_one.contains("src/c.rs"), "{landed}");
+                let untouched = committed(scene, PLAN_PATH);
+                let phase_one = untouched.lines().find(|l| l.starts_with("| 1 |")).unwrap();
+                assert!(!phase_one.contains("src/b.rs"), "{untouched}");
+                let warning = out.warnings.join("\n");
+                assert!(
+                    warning.contains(DEMO)
+                        && warning.contains("widen-breaks-plan")
+                        && warning.contains("kept pending")
+                        && warning.contains("--withdraw"),
+                    "{warning}"
+                );
+                assert_eq!(
+                    *record.settled_widens.borrow(),
+                    vec![vec![PendingPlan {
+                        dir: second.into(),
+                        widens: vec![widen_of("src/c.rs")],
+                    }]],
+                    "the breaking widen is not settled, so the store keeps it"
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_withdrawn_widen_path_is_not_written_into_the_plan_and_the_kept_one_is() {
+        scene_in_child(
+            "a_withdrawn_widen_path_is_not_written_into_the_plan_and_the_kept_one_is",
+            |scene| {
+                fs::create_dir_all(scene.project.join(format!("plans/{DEMO}"))).unwrap();
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_two_phases("", "running", "src/a.rs"),
+                )
+                .unwrap();
+                commit_all(scene, "plan with two phases");
+                let store = fgos_supervision::pending::PendingStore::under(&scene.project);
+                store
+                    .record(
+                        DEMO,
+                        &PendingWiden {
+                            phase: "1".into(),
+                            paths: vec!["src/kept.rs".into(), "src/gone.rs".into()],
+                            criterion: 1,
+                        },
+                    )
+                    .unwrap();
+                store
+                    .withdraw(DEMO, "1", &["src/gone.rs".to_owned()])
+                    .unwrap();
+                let mut record = Record::new(&[], &knows_every_row);
+                record.widens = store.read_all().unwrap();
+                let out = run(scene, &record).unwrap();
+                assert_eq!(out.widens, [DEMO], "{out:?}");
+                let plan = committed(scene, PLAN_PATH);
+                assert!(plan.contains("src/kept.rs"), "{plan}");
+                assert!(!plan.contains("src/gone.rs"), "{plan}");
+            },
+        );
+    }
+
+    #[test]
+    fn a_widen_that_breaks_a_closed_fast_plan_is_dropped_and_named_beside_the_valid_one() {
+        scene_in_child(
+            "a_widen_that_breaks_a_closed_fast_plan_is_dropped_and_named_beside_the_valid_one",
+            |scene| {
+                fs::create_dir_all(scene.project.join(format!("plans/{DEMO}"))).unwrap();
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    "---\ntitle: demo\nlane: fast\nstatus: done\npriority: P1\ncreated: 2026-11-01\nfootprint:\n  - src/a.rs\n---\n\n## Acceptance criteria\n\n1. One.\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | `src/a.rs` | 1 | done |\n",
+                )
+                .unwrap();
+                commit_all(scene, "closed fast plan");
+                let mut record = Record::new(&[], &knows_every_row);
+                record.widens = vec![PendingPlan {
+                    dir: DEMO.into(),
+                    widens: vec![widen_of(".fgos/config.yaml"), widen_of("src/ok.rs")],
+                }];
+                let out = run(scene, &record).unwrap();
+                let plan = committed(scene, PLAN_PATH);
+                assert!(plan.contains("src/ok.rs"), "{plan}");
+                assert!(!plan.contains(".fgos/config.yaml"), "{plan}");
+                let warning = out.warnings.join("\n");
+                assert!(
+                    warning.contains("fast-lane-not-small")
+                        && warning.contains("dropped")
+                        && warning.contains(".fgos/config.yaml"),
+                    "{warning}"
+                );
+                assert_eq!(
+                    record.settled_widens.borrow()[0][0].widens.len(),
+                    2,
+                    "a closed plan's breaking widen is removed with the applied one"
                 );
             },
         );
