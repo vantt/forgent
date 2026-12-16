@@ -1254,7 +1254,8 @@ mod tests {
         );
         assert!(
             check.message.contains(&format!(
-                "runs/01 (the release that wrote it was removed ({} is gone)",
+                "{} (the release that wrote it was removed ({} is gone)",
+                Path::new("runs").join("01").display(),
                 gone.display()
             )),
             "{}",

@@ -82,7 +82,19 @@ impl Project {
         let text = value.to_string();
         let root = serde_json::to_string(&self.0.to_string_lossy()).unwrap();
         let root = &root[1..root.len() - 1];
-        serde_json::from_str(&text.replace(root, "<ROOT>")).unwrap()
+        let mut value: Value = serde_json::from_str(&text.replace(root, "<ROOT>")).unwrap();
+        slash_rooted_paths(&mut value);
+        value
+    }
+}
+
+/// The recorded vectors spell every path below the root with `/`; a Windows run joins them with `\`.
+fn slash_rooted_paths(value: &mut Value) {
+    match value {
+        Value::String(text) if text.starts_with("<ROOT>") => *text = text.replace('\\', "/"),
+        Value::Array(items) => items.iter_mut().for_each(slash_rooted_paths),
+        Value::Object(map) => map.values_mut().for_each(slash_rooted_paths),
+        _ => {}
     }
 }
 
