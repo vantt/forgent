@@ -9,7 +9,11 @@
 //! - `verb`: the whole checkpoint over the real record (`StoreItemLog`) and the real index generator, and a head's
 //!   `session write` of a portfolio file (`publish_within`, `publish_edit`).
 // The land refusal is the land door's by-value error; the proofs return it as it is.
-#![allow(clippy::result_large_err, clippy::type_complexity)]
+#![allow(
+    clippy::result_large_err,
+    clippy::type_complexity,
+    clippy::duplicated_attributes
+)]
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
@@ -4759,6 +4763,395 @@ mod driver {
                 assert_eq!(err.code, "checkpoint-row-invalid", "{err:?}");
                 assert!(err.detail.contains("p-hhhhhhhhhh"), "{err:?}");
                 assert_eq!(scene.remote_tip(), tip, "nothing lands");
+            },
+        );
+    }
+
+    // ---- rows a plan turning done closes through their file, and the regenerated index ----------------------------
+    //
+    // The record knows none of the rows here, so each closes through its file (as on a trunk the store has not
+    // imported yet); re-expressed from the legacy land door's index and cited-item proofs.
+
+    fn unknown_all(plan: &PlanRows) -> PlanClose {
+        PlanClose {
+            unknown: plan.rows.clone(),
+            refused: None,
+        }
+    }
+
+    /// `paths` sorted, as `changed_in_tip` lists them.
+    fn sorted(paths: &[&str]) -> Vec<String> {
+        let mut paths: Vec<String> = paths.iter().map(|p| p.to_string()).collect();
+        paths.sort();
+        paths
+    }
+
+    fn changed_in_tip(scene: &RepoScene) -> Vec<String> {
+        let mut changed: Vec<String> = git(
+            &scene.project,
+            &["show", "--name-only", "--format=", "trunk"],
+        )
+        .lines()
+        .map(str::to_owned)
+        .collect();
+        changed.sort();
+        changed
+    }
+
+    /// The trunk's index made stale on purpose, so a checkpoint that regenerates it has a change to carry.
+    fn stale_index_on_trunk(scene: &RepoScene) {
+        fs::write(scene.project.join(INDEX), "stale\n").unwrap();
+        commit_all(scene, "stale index");
+    }
+
+    #[test]
+    fn a_plan_that_turns_done_closes_its_cited_items_and_regenerates_the_index_in_one_commit() {
+        scene_in_child(
+            "a_plan_that_turns_done_closes_its_cited_items_and_regenerates_the_index_in_one_commit",
+            |scene| {
+                running_plan_with_items(scene);
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_sources("done", &CITED),
+                )
+                .unwrap();
+                let record = Record::new(&[], &unknown_all);
+                let out = run(scene, &record).unwrap();
+                assert_eq!(
+                    changed_in_tip(scene),
+                    sorted(&[INDEX, ITEM_A, ITEM_B, PLAN_PATH]),
+                    "{out:?}"
+                );
+                assert_eq!(committed(scene, ITEM_A), item_text(ID_A, "done").trim());
+                assert_eq!(committed(scene, ITEM_B), item_text(ID_B, "done").trim());
+                assert_eq!(
+                    committed(scene, INDEX),
+                    "p-aaaaaaaaaa-first.md done\np-bbbbbbbbbb-second.md done"
+                );
+                let mut closed = out.closed.clone();
+                closed.sort();
+                assert_eq!(closed, [ID_A, ID_B]);
+            },
+        );
+    }
+
+    #[test]
+    fn a_legacy_id_does_not_match_the_file_of_a_longer_id_that_it_prefixes() {
+        scene_in_child(
+            "a_legacy_id_does_not_match_the_file_of_a_longer_id_that_it_prefixes",
+            |scene| {
+                running_plan_with_items(scene);
+                // `p-aaaaaaaa` is a legacy shape that prefixes `p-aaaaaaaaaa-first.md`: not its file. A legacy id
+                // with no file of its own needs no closing.
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_sources("done", &["p-aaaaaaaa"]),
+                )
+                .unwrap();
+                let out = run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                assert!(out.warnings.is_empty() && out.closed.is_empty(), "{out:?}");
+                assert_eq!(
+                    committed(scene, ITEM_A),
+                    item_text(ID_A, "in-flight").trim()
+                );
+                assert!(committed(scene, PLAN_PATH).contains("status: done"));
+            },
+        );
+    }
+
+    #[test]
+    fn a_plan_edit_that_is_not_a_turn_to_done_touches_no_item() {
+        scene_in_child(
+            "a_plan_edit_that_is_not_a_turn_to_done_touches_no_item",
+            |scene| {
+                running_plan_with_items(scene);
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_sources("running", &CITED) + "\nNote.\n",
+                )
+                .unwrap();
+                let record = Record::new(&[], &unknown_all);
+                run(scene, &record).unwrap();
+                assert_eq!(changed_in_tip(scene), sorted(&[PLAN_PATH]));
+                assert!(record.asks.borrow().is_empty());
+                // Already done at the tip: a later edit of the done plan changes no item, even one reopened since.
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_sources("done", &CITED),
+                )
+                .unwrap();
+                run(scene, &record).unwrap();
+                fs::write(scene.project.join(ITEM_A), item_text(ID_A, "in-flight")).unwrap();
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_sources("done", &CITED) + "\nMore.\n",
+                )
+                .unwrap();
+                run(scene, &record).unwrap();
+                assert_eq!(
+                    committed(scene, ITEM_A),
+                    item_text(ID_A, "in-flight").trim()
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn one_new_row_lands_with_the_regenerated_index_only() {
+        scene_in_child(
+            "one_new_row_lands_with_the_regenerated_index_only",
+            |scene| {
+                running_plan_with_items(scene);
+                fs::write(
+                    scene.project.join(OTHER_ROW),
+                    item_text("p-hhhhhhhhhh", "proposed"),
+                )
+                .unwrap();
+                run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                assert_eq!(changed_in_tip(scene), sorted(&[INDEX, OTHER_ROW]));
+                assert!(committed(scene, INDEX).contains("p-hhhhhhhhhh-other.md proposed"));
+            },
+        );
+    }
+
+    #[test]
+    fn a_discussion_edit_lands_with_the_regenerated_index() {
+        scene_in_child(
+            "a_discussion_edit_lands_with_the_regenerated_index",
+            |scene| {
+                running_plan_with_items(scene);
+                stale_index_on_trunk(scene);
+                let discussion = "plans/discussions/ds-aaaaaaaaaa-x/DISCUSSION.md";
+                fs::create_dir_all(scene.project.join("plans/discussions/ds-aaaaaaaaaa-x"))
+                    .unwrap();
+                fs::write(scene.project.join(discussion), "---\ntitle: d\n---\n").unwrap();
+                run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                assert_eq!(changed_in_tip(scene), sorted(&[discussion, INDEX]));
+                assert_eq!(
+                    committed(scene, INDEX),
+                    "p-aaaaaaaaaa-first.md in-flight\np-bbbbbbbbbb-second.md proposed"
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_change_outside_the_portfolio_is_not_the_checkpoints_and_leaves_the_index_alone() {
+        scene_in_child(
+            "a_change_outside_the_portfolio_is_not_the_checkpoints_and_leaves_the_index_alone",
+            |scene| {
+                running_plan_with_items(scene);
+                stale_index_on_trunk(scene);
+                fs::write(scene.project.join("a"), "changed\n").unwrap();
+                let out = run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                assert!(!out.landed, "{out:?}");
+                assert_eq!(committed(scene, INDEX), "stale");
+                assert_eq!(
+                    fs::read_to_string(scene.project.join("a")).unwrap(),
+                    "changed\n"
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_hand_edited_index_is_replaced_by_the_generators_bytes() {
+        scene_in_child(
+            "a_hand_edited_index_is_replaced_by_the_generators_bytes",
+            |scene| {
+                running_plan_with_items(scene);
+                stale_index_on_trunk(scene);
+                fs::write(scene.project.join(INDEX), "hand edit\n").unwrap();
+                run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                let two_rows = "p-aaaaaaaaaa-first.md in-flight\np-bbbbbbbbbb-second.md proposed";
+                assert_eq!(committed(scene, INDEX), two_rows);
+                assert_eq!(
+                    fs::read_to_string(scene.project.join(INDEX))
+                        .unwrap()
+                        .trim(),
+                    two_rows
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_cited_item_with_uncommitted_edits_closes_with_its_edits_kept() {
+        scene_in_child(
+            "a_cited_item_with_uncommitted_edits_closes_with_its_edits_kept",
+            |scene| {
+                running_plan_with_items(scene);
+                let edited = item_text(ID_B, "proposed").replace("Because.", "Because, edited.");
+                fs::write(scene.project.join(ITEM_B), &edited).unwrap();
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_sources("done", &CITED),
+                )
+                .unwrap();
+                run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                let landed = committed(scene, ITEM_B);
+                assert!(
+                    landed.contains("status: done") && landed.contains("Because, edited."),
+                    "{landed}"
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn items_already_marked_done_in_the_tree_land_with_the_plan_that_closes_them() {
+        scene_in_child(
+            "items_already_marked_done_in_the_tree_land_with_the_plan_that_closes_them",
+            |scene| {
+                running_plan_with_items(scene);
+                // As an interrupted checkpoint leaves them: the items already say done, the plan too.
+                fs::write(scene.project.join(ITEM_A), item_text(ID_A, "done")).unwrap();
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_sources("done", &CITED),
+                )
+                .unwrap();
+                run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                assert_eq!(committed(scene, ITEM_A), item_text(ID_A, "done").trim());
+                assert_eq!(committed(scene, ITEM_B), item_text(ID_B, "done").trim());
+            },
+        );
+    }
+
+    #[test]
+    fn a_source_that_looks_like_a_backlog_id_but_is_not_minted_holds_its_plan_while_other_shapes_pass(
+    ) {
+        scene_in_child(
+            "a_source_that_looks_like_a_backlog_id_but_is_not_minted_holds_its_plan_while_other_shapes_pass",
+            |scene| {
+                running_plan_with_items(scene);
+                fs::write(scene.project.join(PLAN_PATH), plan_with_sources("done", &["p-aaaaaaaaaa", "p-short"])).unwrap();
+                let out = run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                let warning = out.warnings.join("\n");
+                assert!(warning.contains("checkpoint-plan-source-invalid") && warning.contains("p-short"), "{warning}");
+                assert_eq!(committed(scene, ITEM_A), item_text(ID_A, "in-flight").trim());
+                // Shapes that are not backlog ids are not items the checkpoint closes.
+                fs::write(scene.project.join(PLAN_PATH), plan_with_sources("done", &["p-aaaaaaaaaa", "pbi-12", "legacy-7"])).unwrap();
+                let out = run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                assert!(out.warnings.is_empty(), "{out:?}");
+                assert_eq!(committed(scene, ITEM_A), item_text(ID_A, "done").trim());
+            },
+        );
+    }
+
+    #[test]
+    fn a_dropped_cited_item_is_left_as_it_is() {
+        scene_in_child("a_dropped_cited_item_is_left_as_it_is", |scene| {
+            running_plan_with_items(scene);
+            let dropped = "plans/backlog/p-cccccccccc-third.md";
+            fs::write(
+                scene.project.join(dropped),
+                item_text("p-cccccccccc", "dropped"),
+            )
+            .unwrap();
+            commit_all(scene, "dropped item");
+            fs::write(
+                scene.project.join(PLAN_PATH),
+                plan_with_sources("done", &["p-aaaaaaaaaa", "p-cccccccccc"]),
+            )
+            .unwrap();
+            run(scene, &Record::new(&[], &unknown_all)).unwrap();
+            assert_eq!(
+                committed(scene, dropped),
+                item_text("p-cccccccccc", "dropped").trim()
+            );
+            assert_eq!(committed(scene, ITEM_A), item_text(ID_A, "done").trim());
+        });
+    }
+
+    #[test]
+    fn a_plan_turning_done_whose_cited_items_are_all_done_still_regenerates_the_index() {
+        scene_in_child(
+            "a_plan_turning_done_whose_cited_items_are_all_done_still_regenerates_the_index",
+            |scene| {
+                running_plan_with_items(scene);
+                fs::write(scene.project.join(ITEM_A), item_text(ID_A, "done")).unwrap();
+                fs::write(scene.project.join(ITEM_B), item_text(ID_B, "done")).unwrap();
+                commit_all(scene, "items done");
+                stale_index_on_trunk(scene);
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_sources("done", &CITED),
+                )
+                .unwrap();
+                run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                assert_eq!(changed_in_tip(scene), sorted(&[INDEX, PLAN_PATH]));
+                assert_eq!(
+                    committed(scene, INDEX),
+                    "p-aaaaaaaaaa-first.md done\np-bbbbbbbbbb-second.md done"
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_legacy_id_that_names_an_item_file_is_closed_and_a_malformed_p_entry_holds_the_plan() {
+        scene_in_child(
+            "a_legacy_id_that_names_an_item_file_is_closed_and_a_malformed_p_entry_holds_the_plan",
+            |scene| {
+                running_plan_with_items(scene);
+                let legacy = "plans/backlog/p-0123abcd-legacy.md";
+                fs::write(
+                    scene.project.join(legacy),
+                    item_text("p-0123abcd", "proposed"),
+                )
+                .unwrap();
+                commit_all(scene, "legacy item");
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_sources("done", &["p-0123abcd", "p-XYZ"]),
+                )
+                .unwrap();
+                let out = run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                let warning = out.warnings.join("\n");
+                assert!(
+                    warning.contains("checkpoint-plan-source-invalid") && warning.contains("p-XYZ"),
+                    "{warning}"
+                );
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_sources("done", &["p-0123abcd"]),
+                )
+                .unwrap();
+                run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                assert_eq!(
+                    committed(scene, legacy),
+                    item_text("p-0123abcd", "done").trim()
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_new_item_and_the_plan_that_cites_it_close_in_the_same_commit() {
+        scene_in_child(
+            "a_new_item_and_the_plan_that_cites_it_close_in_the_same_commit",
+            |scene| {
+                running_plan_with_items(scene);
+                fs::write(
+                    scene.project.join(OTHER_ROW),
+                    item_text("p-hhhhhhhhhh", "proposed"),
+                )
+                .unwrap();
+                fs::write(
+                    scene.project.join(PLAN_PATH),
+                    plan_with_sources("done", &["p-hhhhhhhhhh"]),
+                )
+                .unwrap();
+                run(scene, &Record::new(&[], &unknown_all)).unwrap();
+                assert_eq!(
+                    changed_in_tip(scene),
+                    sorted(&[INDEX, OTHER_ROW, PLAN_PATH])
+                );
+                assert_eq!(
+                    committed(scene, OTHER_ROW),
+                    item_text("p-hhhhhhhhhh", "done").trim()
+                );
             },
         );
     }
