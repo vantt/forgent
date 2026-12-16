@@ -170,7 +170,6 @@ fn every_former_iron_law_module_path_still_trips_the_iron_law_under_this_reposit
     let former = [
         "packages/execution/rust/src/bind.rs",
         "packages/execution/engine/src/unit_run/mod.rs",
-        "bin/fgos.mjs",
         "apps/fgos/src/main.rs",
         "apps/fgos/src/wiring/backlog_door.rs",
         "packages/work-item/rust/src/model/transition.rs",

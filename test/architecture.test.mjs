@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import { parseYaml } from '../scripts/lib/yaml.mjs';
-import { invokeHost } from '../src/native/host-bin.mjs';
+import { invokeHost } from '../scripts/lib/host-bin.mjs';
 import { lexSource } from '../scripts/lib/js-source-lexer.mjs';
 import { lexRust, rustTestRanges } from '../scripts/lib/rust-source.mjs';
 import path from 'node:path';
@@ -1759,16 +1759,6 @@ test('door check: a Node import past the Execution seam into the old Execution d
   assert.equal(doorHits(row, 'src/runner/seeded.mjs', "import { x } from './dispatch/run-timeout.mjs';\n").length, 1, 'a sibling of the closure under src/runner');
   assert.equal(doorHits(row, 'src/runner/dispatch/seeded.mjs', "import { x } from '../../run-supervisor/cancel-registry.mjs';\n").length, 1, 'no allowance is left for the closure itself');
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "import { x } from '../native/execution-door.mjs';\n"), [], 'the seam itself');
-});
-
-test('door check: a new importer of the Execution seam or a second spawn of its host route fails; each named caller passes', () => {
-  const row = execRow("Execution's Node seam");
-  for (const e of row.allowed) assert.match(e.reason, /^(S6b|S7|plan 261122-0118|doctor row|the seam itself)/, `${e.path} names its owner step`);
-  for (const text of ["import { runUnitInHost } from '../native/execution-door.mjs';\n", "const door = await import('../../native/execution-door.mjs');\n", "spawn(bin, ['internal', 'execution', op]);\n"]) {
-    assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
-  }
-  for (const { path: named } of row.allowed) assert.deepEqual(doorHits(row, named, "spawn(bin, ['internal', 'execution', op]);\n"), [], `${named} is a named caller and passes`);
-  assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "// see src/native/execution-door.mjs\n"), []);
 });
 
 test('door rows of the doctor registry and Node from the packaging verbs reject a second path and accept their own', () => {

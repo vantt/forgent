@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { createHash } from 'node:crypto';
-import { loadNativeAddon, nativeHelperExe, canonicalJson, replaceDurably, installOnce } from '../../src/native/door.mjs';
+import { loadNativeAddon, nativeHelperExe, canonicalJson, replaceDurably, installOnce } from '../../scripts/lib/native-door.mjs';
 import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 const require = createRequire(import.meta.url);
 const built = ensureGitAddon();
@@ -195,7 +195,6 @@ test('a staged release resolves its own addon without PATH or cwd fallback, and 
       const payload = channel === 'release' ? path.join(releaseRoot, 'libexec/legacy-node') : releaseRoot;
       fs.mkdirSync(path.join(payload, 'native'), { recursive: true });
       // Stage the source payload the loaders read, as the release does.
-      fs.cpSync(path.join(root,'src'),path.join(payload,'src'),{recursive:true});
       fs.cpSync(path.join(root,'scripts/lib'),path.join(payload,'scripts/lib'),{recursive:true});
       const nativePath = path.join(payload, 'native/fgos.node');
       fs.copyFileSync(built.addon, nativePath);
@@ -211,7 +210,7 @@ test('a staged release resolves its own addon without PATH or cwd fallback, and 
       } else {
         // The descriptor beside the payload is not a channel the door reads: it refuses, naming that no addon is shipped.
         const probe = `import {loadNativeAddon} from ${JSON.stringify(new URL(`file://${path.join(payload, 'scripts/lib/native-door.mjs')}`).href)}; try { loadNativeAddon({hostBin:null}); } catch(e) { console.log(e.code); }`;
-        const door = `import {selfRecord} from ${JSON.stringify(new URL(`file://${path.join(payload, 'src/native/process-identity.mjs')}`).href)}; try { console.log(typeof selfRecord().pid); } catch(e) { console.log(e.code + ': ' + e.message); }`;
+        const door = `import {selfRecord} from ${JSON.stringify(new URL(`file://${path.join(payload, 'scripts/lib/native-door.mjs')}`).href)}; try { console.log(typeof selfRecord().pid); } catch(e) { console.log(e.code + ': ' + e.message); }`;
         assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', probe], { encoding: 'utf8' }).trim(), 'git-addon-not-shipped');
         assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', door], { cwd: os.tmpdir(), encoding: 'utf8' }).trim(), 'process-door-not-shipped: process-door-not-shipped: onboard this project with fgctl init');
       }

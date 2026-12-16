@@ -24,9 +24,6 @@ export function write(name, body) {
   fs.writeFileSync(path.join(outDir, name), `${JSON.stringify(body, null, 2)}\n`);
 }
 
-// The native door first: loading it from inside the config/yaml import cycle fails on a missing export.
-await import('../../src/native/door.mjs');
-
 export const scratch = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
 // SECTION: config (layering from the contract over core/config-standard/dispatch.yaml; no dead import)

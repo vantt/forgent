@@ -149,7 +149,7 @@ that cannot be named is possible.
 
 `graph` is below the door and below the Work adapter and imports nothing from either (design principle 2).
 The door plan adds src/state/graph-adapter.mjs (a new file, not yet in the tree) in the `domain` layer, which reaches the package through the
-kernel door `src/native/door.mjs` and maps Work items to this input.
+kernel door `src/native/door.mjs` (deleted after a28dd8a668) and maps Work items to this input.
 
 The ordering and cycle code in the repository today, and what this plan does with it:
 

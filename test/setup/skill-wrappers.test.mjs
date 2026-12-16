@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { uniqueTmpTag } from '../../src/util/unique-tmp-tag.mjs';
+import { uniqueTmpTag } from '../../scripts/lib/fs-safe.mjs';
 
 import {
   generateWrapperContent,

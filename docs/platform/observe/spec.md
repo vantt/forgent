@@ -94,7 +94,7 @@ Ownership rows owned by `observe`: each thing a component declares it owns, with
 Mọi verb `metrics` đọc cờ qua một ngữ pháp (`packages/observe/rust/src/flags.rs`): `--k v` và `--k=v`, `--json` được nhận và không làm gì (đầu ra luôn là envelope JSON); cờ lạ, thiếu giá trị, đối số thừa hay số sai là lỗi có tên `metrics <verb>: <lý do>`.
 
 Bảng route (`packages/host-runtime/contracts/command-routes.json`) đánh dấu `route_kind: native` cho `metrics` và `friction`: payload Node từ chối chạy trực tiếp với exit 4. Đó là trường khai báo duy nhất của "native".
-Mọi component Node hoặc ngôn ngữ ngoài gọi qua helper `src/native/host-bin.mjs` (`invokeHost`).
+Mọi component Node hoặc ngôn ngữ ngoài gọi qua helper `scripts/lib/host-bin.mjs` (`invokeHost`).
 
 ## 5. Mục theo làn (Sub-spec sections)
 

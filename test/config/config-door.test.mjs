@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { abiShortfall, combinedAbiMatches, fromDoorJson, nativeDoor } from '../../src/native/door.mjs';
+import { abiShortfall, combinedAbiMatches, fromDoorJson, nativeDoor } from '../../scripts/lib/native-door.mjs';
 import { initFixtureRepo } from '../helpers/git-fixture.mjs';
 
 // The door resolves the main checkout through a Git driver that keeps its directories under the state root.

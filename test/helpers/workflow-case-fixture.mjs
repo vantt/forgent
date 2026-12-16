@@ -6,9 +6,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runDirOf } from '../../src/native/execution-door.mjs';
+import { nativeDoor } from '../../scripts/lib/native-door.mjs';
 import { makeFixtureDir } from './fixture-dir.mjs';
 import { statusWorkflow } from './workflow-status.mjs';
+
+/** A case's run directory, as the Execution crate names it. */
+const runDirOf = (mainRoot, caseId) => nativeDoor().execution.runDirOf({ mainRoot, caseId });
 
 export const FRAME = Object.freeze({ dispatches: 8, mutatingDispatches: 4, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: 'standard' });
 

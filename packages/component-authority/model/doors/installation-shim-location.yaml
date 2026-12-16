@@ -8,11 +8,8 @@ patterns:
   - "['\"]\\.fgos['\"],\\s*['\"]installation['\"]"
   - \.join\("installation"\)
 allowed:
-  - path: src/native/host-bin-path.mjs
-    count: 11
-    reason: the one Node reader; two of the matches are refusal messages that name activation.json as text
   - path: scripts/lib/host-bin.mjs
-    reason: the host locator, the script-local copy for repository tooling and the git hook, which load no src module (harden-next-round 5o); its src twin retires with the Node payload (5p)
+    reason: the one Node reader, the host locator of repository tooling and the git hook (harden-next-round 5o)
   - path: packages/distribution/rust/src/init.rs
     count: 17
   - path: packages/distribution/rust/src/lib.rs
@@ -46,5 +43,5 @@ allowed:
   - path: scripts/fgos-shell-integration.sh
     count: 1
     reason: "a shell script the user sources: it reads the project's activation record to find the activated release"
-retiredBy: "261124-1026-harden-next-round#T7: the Node reader (src/native/host-bin-path.mjs) retires with the Node payload; no herdr or other Rust debt is left"
-reason: distribution writes the record and the shim, the host reads them; in Node only host-bin-path knows where they are; core/skills/_shared/fgos-cli-fallback.md names the shim path in prose as a known markdown copy
+retiredBy: "lasting: distribution writes the record and the shim and the host reads them; the Node payload reader is gone, and the scripts and launchers listed find the host the way a consumer's shell does"
+reason: distribution writes the record and the shim, the host reads them; in Node only scripts/lib/host-bin.mjs knows where they are; core/skills/_shared/fgos-cli-fallback.md names the shim path in prose as a known markdown copy

@@ -6,4 +6,4 @@ patterns:
 allowed: []
 debt: []
 retiredBy: "261124-1026-harden-next-round#T7: the Node payload goes, so every importer named above goes with it (the Workflow callers move earlier, in phase T6; the session-host tail of plan 261122-0118 is done); the frozen mailbox scripts re-measure before then"
-reason: src/native/execution-door.mjs is Execution's one Node seam; a Node file outside the old Execution directories that imports into them reaches past it, into facades or twins. Every such importer is named with the step that removes it, so a new one is a decision, not an accident
+reason: Execution has no Node seam since the Node payload went; a Node file that imports into the old Execution directories would revive a facade or a twin, so a new one is a decision, not an accident

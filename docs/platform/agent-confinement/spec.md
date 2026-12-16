@@ -546,7 +546,7 @@ mục đó. Danh sách là dữ liệu của contract, không phải code của 
   đúng thứ tự của nó: `$XDG_RUNTIME_DIR` khi là đường dẫn tuyệt đối, nếu không thì
   `$CLAUDE_CODE_TMPDIR`, nếu không thì thư mục tạm `TMPDIR`/`TMP`/`TEMP`/`/tmp`; hàm
   `resolveClaudeSocketBase`, đọc runtime dir qua đúng một cửa `userRuntimeDir` của
-  `userRuntimeDir` của addon đồng bộ trong `src/native/execution-door.mjs`, bọc
+  `userRuntimeDir` của addon đồng bộ (cửa Node `src/native/execution-door.mjs` (deleted after a28dd8a668) đã xoá), bọc
   `packages/run-supervisor/rust/src/controller/runtime_dir.rs`, cửa mà `resolveRuntimeSocketDir`
   cũng dùng). Claude Code
   giữ ở đây một control socket cho mỗi phiên đang mở (`<pid>.sock`). Đo trên Claude Code 2.1.309: một

@@ -172,7 +172,7 @@ The implementation picks one candidate. Either way:
 
 ## 10. Node door
 
-Node reaches the component through the one combined native addon, as it already reaches Git, Event Store, Process, Durable File and Canonical JSON (`src/native/door.mjs`). Owner decision 2026-10-22: native door, not a JSON projection and not a spawned process.
+Node reaches the component through the one combined native addon, as it already reaches Git, Event Store, Process, Durable File and Canonical JSON (`scripts/lib/native-door.mjs` for repository tooling; the payload's `src/native/door.mjs` (deleted after a28dd8a668)). Owner decision 2026-10-22: native door, not a JSON projection and not a spawned process.
 
 - The addon gains a `yaml` namespace; the `addon.versions()` marker check in `door.mjs` names it in the same change.
 - `src/config/yaml.mjs` (deleted after b9912669cd) keeps its name and its `parseYaml(text, { filename })` signature for the `tool` profile, and becomes a thin call into the addon. Its 12 importers do not change.

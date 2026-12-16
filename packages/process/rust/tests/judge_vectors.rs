@@ -1,6 +1,4 @@
-//! The judge against the shared vector file. The same file drives the Node
-//! test (`test/process/process-facts-vectors.test.mjs`), so there is exactly
-//! one judgement table.
+//! The judge against the shared vector file, the one judgement table.
 
 use std::collections::HashMap;
 

@@ -235,7 +235,6 @@
   stack: T1-identity
   orchestration-ring: none
   paths:
-    - src/identity/
     - packages/identity/rust/
     - packages/identity/
   exceptions:
@@ -597,7 +596,6 @@
   stack: T0-native
   orchestration-ring: none
   paths:
-    - src/native/
     - packages/process/rust/
   exceptions: []
   owns:
@@ -620,8 +618,7 @@
   hexagon: kernel
   stack: T0-native
   orchestration-ring: none
-  paths:
-    - src/util/unique-tmp-tag.mjs
+  paths: []
   owns:
     - pure foundation utilities
     - common path and text helpers
