@@ -990,31 +990,6 @@ fn add_backlog_row(scene: &Scene, title: &str) -> String {
     id
 }
 
-/// The repository's own authority model, copied untracked into `scene` at `model/` (which `authority.modelDir` names).
-fn seed_authority_model(scene: &Scene) {
-    fn copy(from: &Path, to: &Path) {
-        fs::create_dir_all(to).unwrap();
-        for entry in fs::read_dir(from).unwrap() {
-            let entry = entry.unwrap();
-            let target = to.join(entry.file_name());
-            if entry.file_type().unwrap().is_dir() {
-                copy(&entry.path(), &target);
-            } else {
-                fs::copy(entry.path(), target).unwrap();
-            }
-        }
-    }
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    copy(
-        &repo.join("packages/component-authority/model"),
-        &scene.project().join("model"),
-    );
-    let exclude = scene.project().join(".git/info/exclude");
-    let mut text = fs::read_to_string(&exclude).unwrap();
-    text.push_str("model/\n");
-    fs::write(exclude, text).unwrap();
-}
-
 // No other test proves the fast-lane verb's wiring: it is new (plan 261213-0816-fast-lane-and-unblocking,
 // criterion 2). The renderer, the refusals and the slot rule are owned by the supervision crate's tests.
 #[test]
@@ -1023,16 +998,12 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         eprintln!("skip: fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the_plan_ready: running under the fgOS gate");
         return;
     }
-    let config = format!(
-        "{}authority:\n  modelDir: model\n",
-        WATCHER_CONFIG.replace(
-            "supervisor:\n",
-            "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n"
-        )
+    let config = WATCHER_CONFIG.replace(
+        "supervisor:\n",
+        "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n",
     );
     let scene = Scene::new("fast-lane", &config);
     let _heads = scene.serve_heads();
-    seed_authority_model(&scene);
     // A normal plan holds the one maxLeads slot: only the fast-lane reserve is free.
     scene.data(&[
         "backlog",

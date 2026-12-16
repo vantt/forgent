@@ -356,68 +356,21 @@ fn each_broken_cap_or_rule_is_refused_by_its_own_code_and_writes_nothing() {
     );
 }
 
-/// Copies the fgOS component model into the scene's project, as a project that keeps one has it.
-fn keep_the_component_model(scene: &Scene) {
-    fn copy_tree(from: &Path, to: &Path) {
-        fs::create_dir_all(to).unwrap();
-        for entry in fs::read_dir(from).unwrap() {
-            let entry = entry.unwrap();
-            let target = to.join(entry.file_name());
-            if entry.file_type().unwrap().is_dir() {
-                copy_tree(&entry.path(), &target);
-            } else {
-                fs::copy(entry.path(), target).unwrap();
-            }
-        }
-    }
-    copy_tree(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/component-authority/model"),
-        &scene.project.join(".fgos/authority/model"),
-    );
-}
-
+// The area rule left the core (plan 261215-1236-coding-pack-and-authority): `area` is a free label, so a word that
+// names no component is recorded as any other (the refusals `area-not-a-component` and `area-model-unreadable` are
+// retired with it). Choosing a component for a code row is the coding pack's `fgos coding authority locate`.
 #[test]
-fn an_area_that_names_no_component_is_refused_with_the_nearest_ids_and_writes_nothing() {
-    let scene = Scene::new("area-refusal");
-    keep_the_component_model(&scene);
-    let before = scene.row_files();
-    let tip = scene.remote_tip();
-    let mut input = row("A row");
-    input["area"] = json!("supervisionn");
-    let refusal = scene.add(&input, "lead").expect_err("the area is refused");
-    assert_eq!(refusal.code, "area-not-a-component");
-    assert!(
-        refusal.detail.contains("supervision"),
-        "names the nearest component id: {}",
-        refusal.detail
-    );
-    assert_eq!(scene.row_files(), before);
-    assert_eq!(scene.remote_tip(), tip);
-    // A component id and the word `unplaced` are both accepted.
-    for area in ["supervision", "unplaced"] {
-        let mut ok = row(&format!("A row placed as {area}"));
-        ok["area"] = json!(area);
-        scene.add(&ok, "lead").expect("the area is accepted");
+fn a_row_with_any_area_label_is_recorded() {
+    let scene = Scene::new("area-label");
+    for area in ["supervisionn", "unplaced", "marketing launch"] {
+        let mut input = row(&format!("A row labelled {area}"));
+        input["area"] = json!(area);
+        let answer = scene
+            .add(&input, "lead")
+            .expect("any area label is accepted");
+        let text = scene.pending_text(answer["path"].as_str().unwrap());
+        assert!(text.contains(area), "{text}");
     }
-}
-
-#[test]
-fn a_corrupt_component_model_refuses_the_row_instead_of_accepting_any_area() {
-    let scene = Scene::new("area-corrupt-model");
-    keep_the_component_model(&scene);
-    fs::write(
-        scene.project.join(".fgos/authority/model/components.yaml"),
-        "components: [unterminated\n",
-    )
-    .unwrap();
-    let before = scene.row_files();
-    let mut input = row("A row");
-    input["area"] = json!("anything-at-all");
-    let refusal = scene
-        .add(&input, "lead")
-        .expect_err("a corrupt model refuses");
-    assert_eq!(refusal.code, "area-model-unreadable");
-    assert_eq!(scene.row_files(), before);
 }
 
 #[test]

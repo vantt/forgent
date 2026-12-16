@@ -76,37 +76,32 @@ fn plan_citing(dir: &str, status: &str, source: &str) -> Plan {
 }
 
 #[test]
-fn a_row_not_open_already_in_a_live_plans_source_or_without_a_component_area_is_refused_by_name() {
-    let components = vec!["supervision".to_owned()];
-    assert_eq!(check(&row(), &[], &components), Ok(()));
+fn a_row_not_open_or_already_in_a_live_plans_source_is_refused_by_name_and_any_area_is_taken() {
+    assert_eq!(check(&row(), &[]), Ok(()));
 
     let mut done = row();
     done.status = "done".into();
-    assert_eq!(
-        check(&done, &[], &components).unwrap_err().code(),
-        "row-not-open"
-    );
+    assert_eq!(check(&done, &[]).unwrap_err().code(), "row-not-open");
 
     let cited = [plan_citing("261213-1200-x", "draft", "p-abcdef2345")];
     assert!(matches!(
-        check(&row(), &cited, &components),
+        check(&row(), &cited),
         Err(FastLaneRefusal::RowAlreadyPlanned(_))
     ));
     let withdrawn = [plan_citing("261213-1200-x", "withdrawn", "p-abcdef2345")];
-    assert_eq!(check(&row(), &withdrawn, &components), Ok(()));
+    assert_eq!(check(&row(), &withdrawn), Ok(()));
 
-    let mut elsewhere = row();
-    elsewhere.area = Some("not-a-component".into());
-    assert_eq!(
-        check(&elsewhere, &[], &components).unwrap_err().code(),
-        "row-area-not-a-component"
-    );
-    let mut none = row();
-    none.area = None;
-    assert_eq!(
-        check(&none, &[], &components).unwrap_err().code(),
-        "row-area-not-a-component"
-    );
+    // The area is a free label the plan prints: any non-blank one is taken, `unplaced` included; a blank one is not.
+    for label in ["not-a-component", "unplaced"] {
+        let mut elsewhere = row();
+        elsewhere.area = Some(label.into());
+        assert_eq!(check(&elsewhere, &[]), Ok(()), "{label}");
+    }
+    for blank in [None, Some(" ".to_owned())] {
+        let mut none = row();
+        none.area = blank;
+        assert_eq!(check(&none, &[]).unwrap_err().code(), "row-area-missing");
+    }
 }
 
 #[test]

@@ -5247,15 +5247,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
     let host = HostPortfolio { root: main.clone() };
     let (mut plans, unreadable, _) =
         wake::Portfolio::read_all(&host).map_err(|e| refused("portfolio-unreadable", e))?;
-    let model = fgos_component_authority::Model::load_dir_if_present(
-        &super::authority_model_dir::model_dir(&main)
-            .map_err(|e| refused("authority-model-unreadable", e))?,
-    )
-    .map_err(|e| refused("authority-model-unreadable", e.to_string()))?;
-    let components: Vec<String> = model
-        .map(|m| m.components.iter().map(|c| c.id.clone()).collect())
-        .unwrap_or_default();
-    fast_lane::check(&row, &plans, &components).map_err(|why| refused(why.code(), why))?;
+    fast_lane::check(&row, &plans).map_err(|why| refused(why.code(), why))?;
 
     let now = now_secs();
     let name = fgos_convention::convention_name(&fgos_convention::NameInput {

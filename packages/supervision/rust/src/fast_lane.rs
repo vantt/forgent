@@ -13,7 +13,7 @@ pub struct Row {
     pub title: String,
     pub status: String,
     pub priority: String,
-    /// The component the row names (`area`); `None` when it names none.
+    /// The row's `area` label, printed into the plan; `None` when it names none.
     pub area: Option<String>,
     /// The row's Why: the plan's Outcome.
     pub why: String,
@@ -62,8 +62,8 @@ pub enum FastLaneRefusal {
     RowNotOpen(String),
     #[error("row-already-planned: {0}")]
     RowAlreadyPlanned(String),
-    #[error("row-area-not-a-component: {0}")]
-    RowAreaNotAComponent(String),
+    #[error("row-area-missing: {0}")]
+    RowAreaMissing(String),
 }
 
 impl FastLaneRefusal {
@@ -72,14 +72,15 @@ impl FastLaneRefusal {
         match self {
             FastLaneRefusal::RowNotOpen(_) => "row-not-open",
             FastLaneRefusal::RowAlreadyPlanned(_) => "row-already-planned",
-            FastLaneRefusal::RowAreaNotAComponent(_) => "row-area-not-a-component",
+            FastLaneRefusal::RowAreaMissing(_) => "row-area-missing",
         }
     }
 }
 
-/// Whether the fast lane may take `row`: it is `open`, no plan that is not `withdrawn` cites it in `source`, and its
-/// `area` is a component of the authority model (`components`).
-pub fn check(row: &Row, plans: &[Plan], components: &[String]) -> Result<(), FastLaneRefusal> {
+/// Whether the fast lane may take `row`: it is `open`, no plan that is not `withdrawn` cites it in `source`, and it
+/// names an `area`. The area is a free label the plan text prints (`unplaced` included); only a blank one is refused,
+/// so the plan never prints an empty area.
+pub fn check(row: &Row, plans: &[Plan]) -> Result<(), FastLaneRefusal> {
     if row.status != "open" {
         return Err(FastLaneRefusal::RowNotOpen(format!(
             "{} is {}",
@@ -96,12 +97,8 @@ pub fn check(row: &Row, plans: &[Plan], components: &[String]) -> Result<(), Fas
         )));
     }
     match &row.area {
-        Some(area) if components.iter().any(|c| c == area) => Ok(()),
-        Some(area) => Err(FastLaneRefusal::RowAreaNotAComponent(format!(
-            "{}: area {area:?} is not a component of the authority model",
-            row.id
-        ))),
-        None => Err(FastLaneRefusal::RowAreaNotAComponent(format!(
+        Some(area) if !area.trim().is_empty() => Ok(()),
+        _ => Err(FastLaneRefusal::RowAreaMissing(format!(
             "{}: the row names no area",
             row.id
         ))),

@@ -173,7 +173,6 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (PORTFOLIO, "add_backlog_row"),
                 (PORTFOLIO, "read_row_text"),
                 (PORTFOLIO, "read_request_input"),
-                (PORTFOLIO, "area_refusal"),
                 (PORTFOLIO, "format_backlog_item"),
                 (PORTFOLIO, "render_backlog_item"),
                 (CHECKS, "check_classification"),
