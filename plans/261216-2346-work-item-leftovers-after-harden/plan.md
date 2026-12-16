@@ -24,6 +24,9 @@ footprint:
   - packages/holder-lock/contracts/lock-registry.v1.json
   - docs/platform/work-state/spec.md
   - changelog.d/261216-2346-backlog-query-read-path.md
+keepOpen:
+  - p-razedv4um5
+  - p-pdh4ucw27i
 source:
   - p-3ulx4375vx
   - p-razedv4um5
