@@ -449,7 +449,7 @@ Trước `workflow start`, conductor (ví dụ `fgos-cook`) chạy `fgos workflo
 
 ## 9. Component, hợp đồng và kích thước (đo 2026-12-15, sau khi T6 đóng)
 
-Workflow chạy trong host Rust (D-ADR0092, mục 5.6): crate `packages/workflow/rust` giữ mọi quyết định, `apps/fgos/src/wiring/workflow*.rs` là cửa verb. Node chỉ còn bộ ba kernel định nghĩa (`definition.mjs`, `guide-schema.mjs`, `steps.mjs`, 860 dòng) cho caller T7 còn lại; nó đi cùng T7. Ngân sách Node của quyết định 71 hết hiệu lực vì code Node đã xoá. Cột "Gốc Node" là `wc -l` tại điểm rẽ nhánh `b7c0fa4f77`; cột "Rust" là `wc -l` dòng production (test nằm riêng ở `packages/workflow/rust/tests` và `apps/fgos/tests/workflow_verbs.rs`). Báo cáo đóng T6: `plans/261124-1026-harden-next-round/reports/phase-03k-close.md`.
+Workflow chạy trong host Rust (D-ADR0092 (Workflow moves to Rust in its own crate), mục 5.6): crate `packages/workflow/rust` giữ mọi quyết định, `apps/fgos/src/wiring/workflow*.rs` là cửa verb. Node chỉ còn bộ ba kernel định nghĩa (`definition.mjs`, `guide-schema.mjs`, `steps.mjs`, 860 dòng) cho caller T7 còn lại; nó đi cùng T7. Ngân sách Node của quyết định 71 hết hiệu lực vì code Node đã xoá. Cột "Gốc Node" là `wc -l` tại điểm rẽ nhánh `b7c0fa4f77`; cột "Rust" là `wc -l` dòng production (test nằm riêng ở `packages/workflow/rust/tests` và `apps/fgos/tests/workflow_verbs.rs`). Báo cáo đóng T6: `plans/261124-1026-harden-next-round/reports/phase-03k-close.md`.
 
 | Component | Quyết định (một authority) | Hợp đồng và port | File Rust | Gốc Node | Rust |
 |---|---|---|---|---|---|
