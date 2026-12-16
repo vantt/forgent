@@ -129,7 +129,8 @@ fn bsd_info(pid: ProcId) -> Result<libc::proc_bsdinfo, Observed> {
         libc::proc_pidinfo(
             raw,
             libc::PROC_PIDTBSDINFO,
-            0,
+            // A non-zero argument lets the kernel answer for a zombie too, whose start time its spawner still reads.
+            1,
             &mut info as *mut _ as *mut libc::c_void,
             size,
         )

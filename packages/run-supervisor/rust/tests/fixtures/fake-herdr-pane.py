@@ -10,6 +10,10 @@ that a test edits while it runs:
 
   explain.json   the screen detector's verdict, answered by `agent explain`
   screen.txt     what `pane read` prints
+  screen.after-brief.txt
+                 what `pane read` prints once the brief has been typed (two entries in sent.jsonl), in place of
+                 screen.txt: a test can set the screen the agent shows after the brief before the pane exists,
+                 without racing the clock
   explain.run<N>.json, screen.run<N>.txt
                  the same for the N-th `pane run` of this fake (1 = the first command started in
                  a pane), when present: a test script for a chain of attempts
@@ -190,7 +194,9 @@ if (group, action) == ("pane", "process-info"):
         live = [{"argv": ["sh"], "cmdline": "sh", "cwd": "/", "name": "sh", "pid": shell}]
     say({"process_info": {"foreground_process_group_id": live[0]["pid"], "foreground_processes": live, "pane_id": TARGET, "shell_pid": shell}, "type": "pane_process_info"})
 if (group, action) == ("pane", "read"):
-    sys.stdout.write(scoped("screen", ".txt") + read(f"probe.{TARGET}.txt"))
+    brief_typed = len(read("sent.jsonl").splitlines()) >= 2
+    after = read("screen.after-brief.txt", None) if brief_typed else None
+    sys.stdout.write((scoped("screen", ".txt") if after is None else after) + read(f"probe.{TARGET}.txt"))
     sys.exit(0)
 if (group, action) == ("pane", "send-text"):
     log("sent.jsonl", json.dumps({"kind": "text", "text": rest[1]}))

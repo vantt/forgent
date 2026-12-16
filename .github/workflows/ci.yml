@@ -381,6 +381,10 @@ jobs:
     # tạm không chặn, hoãn theo quyết định owner 2026-12-08, bật lại khi Windows/macOS xanh
     continue-on-error: true
     timeout-minutes: 60
+    env:
+      # macOS's default temp directory is about 50 bytes long, and a unix socket path under it passes the
+      # 104 bytes of sun_path; the suites build their socket paths under the temp directory.
+      TMPDIR: /private/tmp
     steps:
       - uses: actions/checkout@v4
         with:
