@@ -124,6 +124,10 @@ jobs:
         if: runner.os == 'Windows'
         run: echo 'RUSTFLAGS=-C link-arg=/Brepro' >> "$GITHUB_ENV"
 
+      - name: Show Linux build host toolchain
+        if: runner.os == 'Linux'
+        run: dpkg-query -W gcc-11 g++-11 libc6-dev binutils | sed 's/^/  /'
+
       - uses: ./.github/actions/pkm-build-env
         with:
           pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
@@ -147,13 +151,11 @@ jobs:
           if-no-files-found: error
 
       - name: Resolve staged addon path
-        if: matrix.target == 'x86_64-pc-windows-msvc'
         id: staged-addon
         run: |
           echo "path=$(node -pe "const m=JSON.parse(require('fs').readFileSync('dist/tree/manifest.json')); 'dist/tree/' + m.components.nativeAddon.path")" >> "$GITHUB_OUTPUT"
 
-      - name: Upload windows-msvc staged addon file
-        if: matrix.target == 'x86_64-pc-windows-msvc'
+      - name: Upload staged addon file
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-prefix }}-shipped-addon-file-${{ matrix.target }}
@@ -225,24 +227,28 @@ jobs:
         if: runner.os == 'Windows'
         run: echo 'RUSTFLAGS=-C link-arg=/Brepro' >> "$GITHUB_ENV"
       # Same workspace feature graph, independent machine and Cargo outputs; no cache.
+      - name: Show Linux build host toolchain
+        if: runner.os == 'Linux'
+        run: dpkg-query -W gcc-11 g++-11 libc6-dev binutils | sed 's/^/  /'
+
       - uses: ./.github/actions/pkm-build-env
         with:
           pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
       - run: cargo build --locked --release --workspace
       - name: Record independent digest
-        run: node --input-type=module -e "import fs from 'node:fs'; import {hashFile,nativeAddonLibraryName} from './scripts/lib/release-artifact.mjs'; fs.writeFileSync('addon-digest.txt',hashFile('target/release/'+nativeAddonLibraryName())+'\n');"
+        id: independent-addon
+        run: node --input-type=module -e "import fs from 'node:fs'; import {hashFile,nativeAddonLibraryName,normalizeNativeAddon} from './scripts/lib/release-artifact.mjs'; const file='target/release/'+nativeAddonLibraryName(); normalizeNativeAddon(file); fs.writeFileSync('addon-digest.txt',hashFile(file)+'\n'); fs.appendFileSync(process.env.GITHUB_OUTPUT,'path='+file+'\n');"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-prefix }}-independent-addon-${{ matrix.target }}
           path: addon-digest.txt
           if-no-files-found: error
 
-      - name: Upload windows-msvc independent addon file
-        if: matrix.target == 'x86_64-pc-windows-msvc'
+      - name: Upload independent addon file
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-prefix }}-independent-addon-file-${{ matrix.target }}
-          path: target/release/fgos_node_addon.dll
+          path: ${{ steps.independent-addon.outputs.path }}
           if-no-files-found: error
           retention-days: 3
 
