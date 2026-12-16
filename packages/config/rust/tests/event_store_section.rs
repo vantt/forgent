@@ -73,10 +73,7 @@ fn every_numeric_key_refuses_a_value_under_its_minimum_or_that_is_no_integer() {
         );
     }
     assert!(
-        read(Some(
-            json!({"sync": {"intervalSec": 0}})
-        ))
-        .is_ok(),
+        read(Some(json!({"sync": {"intervalSec": 0}}))).is_ok(),
         "0 is the minimum of the sync timer"
     );
     assert!(

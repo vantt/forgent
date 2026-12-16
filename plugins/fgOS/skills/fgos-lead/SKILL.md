@@ -45,24 +45,28 @@ status, or when a file's meaning changes for a later session (a decision, a corr
 2. Read `plan.md` (outcome, footprint, phase table) and the phase files of the next wave. Phases not `done` and whose
    dependencies are done form the wave.
 3. Read the plan's domain doctrine `domains/<domain>/AGENTS.md` (`domains/coding/AGENTS.md` when the plan names no
-   domain) to load the domain's standing doctrine, and follow its land-ready close step before the closing gate. You carry
+   domain) to load the domain's standing doctrine, and follow its pre-land verification before every branch land. You carry
    no domain knowledge here: the doctrine names the commands, this skill names none of them.
 
 ## Per wave
 
-For each phase of the wave whose footprint is disjoint from the others in it:
+The plan integrates on one **plan branch**, `<plan slug>/plan`, checked out in one plan-branch worktree
+`<plan dir name>-plan` that you create once, before the first wave. A phase never lands on the target by itself: the
+plan branch lands at a land point (step 5), and pushing the plan branch after each merge into it is what makes a
+finished phase durable. A **sequential** phase (one that cannot start before the previous one ends) runs in the
+plan-branch worktree, one commit per phase, with no worktree of its own. The **parallel** phases of one wave (disjoint
+footprints) each run in their own worktree and branch, forked from the plan branch tip. A plan with one phase (a fast
+plan included) needs no separate plan branch: that phase's branch is the plan branch.
 
-1. Before creating a phase worktree, look for `<plan dir name>-p<NN>` in `git worktree list` and reuse it when it is
-   there (a lead that slept, or a restarted one, finds its unlanded work in it; the brief or the wake handoff names
-   plan and phase); create one only when it is absent. Nothing stores a copy of the path. To create:
-   `fgos worktree create <path> --branch <name>`. The path is absolute, in the sibling worktrees directory of the
-   project (`<parent of the project root>/<project directory name>-worktrees/`, e.g.
-   `/home/me/projects/forgent-worktrees/`), never inside the project root or your plan directory. One worktree per
-   phase: reuse the one worktree for later units of the same phase (run inside it with `--sync <trunk>` when it must
-   catch up with the trunk tip instead of creating a fresh worktree); a fix unit after the land needs a new worktree,
-   because the land may have removed the phase's worktree. Its last segment must be unique in the repository
-   (git keys the worktree by it) and is named from the plan and phase: `<plan dir name>-p<NN>`. The branch is
-   `<plan slug>/p<NN>`.
+1. Before creating a worktree, look for it in `git worktree list` and reuse it when it is there (a lead that slept, or
+   a restarted one, finds its unmerged work in it; the brief or the wake handoff names plan and phase); create one only
+   when it is absent. Nothing stores a copy of the path. The plan-branch worktree is `<plan dir name>-plan` on branch
+   `<plan slug>/plan` (`fgos worktree create <path> --branch <plan slug>/plan --base <target>`); a parallel phase's is
+   `<plan dir name>-p<NN>` on branch `<plan slug>/p<NN>` (`fgos worktree create <path> --branch <plan slug>/p<NN> --base
+   <plan slug>/plan`). The path is absolute, in the sibling worktrees directory of the project
+   (`<parent of the project root>/<project directory name>-worktrees/`, e.g. `/home/me/projects/forgent-worktrees/`),
+   never inside the project root or your plan directory. Its last segment must be unique in the repository (git keys the
+   worktree by it). Reuse one worktree for every unit of the same phase.
    A refusal: Rule: driver-discipline (in AGENTS.md; set in .fgos/instructions/effective/rules.json). A refused verb is reported in the plan file or with
    `fgos questions ask`; never investigate it in the host's source. A lock refusal is neither of those: `lock-busy` is
    read on its ticket and `lock-unavailable` is raised as coordination-help (Land refusals, below).
@@ -72,24 +76,41 @@ For each phase of the wave whose footprint is disjoint from the others in it:
    answered.
 3. Read the outcome with `fgos request result <id> --wait <seconds>` (at most 110; one status line every 10 s). A failed ticket's `code` and `message` (with `argv` and `stderrTail`) say why; read it, never retry blind.
    After starting a `run` or `land` ticket you may end your turn: the runner mails you when it settles, and you then read the ticket. A watcher wake that finds the ticket still `running` means read it again.
-4. Review each result with a `code-reviewer` subagent on `git diff origin/main...HEAD` of the branch, with the phase
-   file as the spec. Fix blocking findings through another unit (reusing the phase worktree).
-5. Land with `fgos land <branch> [--test <path>...]` (name the tests the phase file lists). After a successful branch
-   land, the clean worktree is automatically removed (`worktreesRemoved`). Removal also accepts a tip whose tree
-   equals a commit on the target that the tip does not contain, so a squash land's clean worktree is removed; content
-   that never reached the target is refused as `worktree-delivery-unproven`. Hand any worktree
-   the land kept (`worktreesKept`) to the supervisor by name (raise an event with `fgos supervisor raise --kind
-   coordination-help --ref plan:<dir> --reason "worktree kept: <path> (<refusal code>)"`). Never run a hand-made land
-   script and never edit the mutation census by hand.
-   Before the final land, run the close step of the plan's domain doctrine (above), then the closing gate with
-   `fgos release check --worktree <path>`; it checks the worktree's committed tip (the ticket's `result.tip`), so commit first: uncommitted edits are not checked. The gate proves no new red against trunk at the branch point, not trunk-wide green; red you did not cause goes to a trunk-red owner, and each `[live-proof]` criterion becomes one named follow-up row. At close, follow the cleanup,
+4. Review each result with a `code-reviewer` subagent on the phase's own diff (`git diff <plan slug>/plan...HEAD` of a
+   parallel phase's branch, the phase's commit on the plan branch for a sequential one), with the phase file as the
+   spec. Fix blocking findings through another unit (reusing the phase worktree). When a parallel phase passes the
+   phase verification its domain doctrine names and its review, merge its branch into the plan branch (a unit in the
+   plan-branch worktree), remove its worktree at once (`fgos worktree remove <path> --delivered-to <plan slug>/plan`),
+   and push the plan branch. After a wave, the plan branch carries the integration verification of
+   `../_shared/plan-contract.md` section 4 on the combined tree.
+5. **Land point.** The plan branch lands on the target with `fgos land <plan slug>/plan`, after the pre-land
+   verification of the plan's domain doctrine (read at Start step 3) on the plan branch: the land door runs no check
+   of its own, so that verification is what proves the branch. The default land point is the end of the
+   last wave; you may land earlier at the end of a wave whose combined tree passes the closing gate and leaves the
+   target coherent (no later wave must still change what this wave left half-done), and you say in your report which
+   you chose and why. **Refreshing** the plan branch against the target is a step of the domain doctrine; its timing is
+   yours: between waves and once before a land point, never while a parallel phase worktree of this plan is live (a
+   phase branch never refreshes itself: it forks from the already refreshed tip). After a successful land the clean
+   worktree is automatically removed (`worktreesRemoved`). Removal also accepts a tip whose tree equals a commit on the
+   target that the tip does not contain, so a squash land's clean worktree is removed; content that never reached the
+   target is refused as `worktree-delivery-unproven`. Hand any worktree the land kept (`worktreesKept`) to the
+   supervisor by name (raise an event with `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason
+   "worktree kept: <path> (<refusal code>)"`). Never run a hand-made land script and never edit the mutation census by
+   hand.
+   Before the final land, the domain doctrine's pre-land verification ends with the closing gate
+   `fgos release check --worktree <path>`; it checks the worktree's committed tip (the ticket's `result.tip`), so commit first: uncommitted edits are not checked. The gate proves no new red against the target at the branch point, not target-wide green; red you did not cause goes to a trunk-red owner, and each `[live-proof]` criterion becomes one named follow-up row. At close, follow the cleanup,
    debt-recording and done steps of the unit `ready-plan-runs-unattended` (Rule: in AGENTS.md; set in
    .fgos/instructions/effective/rules.json).
 6. Record each phase's progress through the door, not in the phase table: `fgos backlog set plan:<dir>#phase-<id>
-   --status done` after its land, `--status parked --reason <why> --lifts <lifter>` to park it. `fgos land --paths` is for
-the plan directory's text (the phase file's note, a decision, a corrected brief), never for a status. To park a phase,
-   raise the event above as well. After the last phase set the plan `done` with `fgos backlog set plan:<dir> --status
-   done` once every merge-provable core criterion has evidence and is on main (the unit above), and the plan's `keepOpen` is on main too: any portfolio land may render `done` and close the rows, and a closed row cannot be reopened.
+   --status done` once the phase is merged into the plan branch and verified there, `--status parked --reason <why>
+   --lifts <lifter>` to park it. `fgos land --paths` is for
+   the plan directory's text (the phase file's note, a decision, a corrected brief), never for a status; the head land frame
+   refuses such a land when it changes the plan's footprint, its host while it runs, or drops its contract marker. To park a phase,
+   raise the event above as well. The plan is `done` only after its last land point is on the target: set it with
+   `fgos backlog set plan:<dir> --status done` once every merge-provable core criterion has evidence and is on main (the
+   unit above), and the plan's `keepOpen` is on main too.
+   You hold no checkpoint grant: the supervisor's next `fgos backlog checkpoint` renders the plan `done`, closes the
+   items it cites, writes pending widens into `plan.md` and lands them, and a closed row cannot be reopened.
 
 Run the Node tests the phase names outside the unit's sandbox when the unit could not run them; stage explicit paths;
 never SIGKILL a test run.
@@ -102,9 +123,10 @@ phase, footprint the plan directory only. Read the row (`fgos backlog show <id>`
 1. Widen once: `fgos supervisor widen <dir> --phase 1 --path <p> [--path <p> ...] --criterion 1`, naming every path
    the change needs, and read its ticket.
 2. One unit in one phase worktree, one `code-reviewer` review, at most one fix unit for blocking findings.
-3. The closing gate is `fgos land <branch> --test <path>...` with the tests the change touches; a fast plan runs no
-   `fgos release check`. After the land set the plan `done` (`fgos backlog set plan:<dir> --status done`); the land closes
-   the row, so a `keepOpen` the plan needs must be on main before that `done`.
+3. The closing gate is the domain doctrine's pre-land verification without its closing gate step, then
+   `fgos land <branch>`; a fast plan runs no `fgos release check`. After the
+   land set the plan `done` (`fgos backlog set plan:<dir> --status done`); the next checkpoint closes the row, so a
+   `keepOpen` the plan needs must be on main before that `done`.
 
 Escalate instead when the widen answers `fast-lane-not-small`, the change needs an owner question, a new contract or
 component, or a blocking finding remains after the fix unit: set the plan `withdrawn`
@@ -128,9 +150,9 @@ and keep the worktree. The row then goes the full path; nothing is lost.
 | Code | Do |
 |---|---|
 | `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos request result <id> --wait 110`, then retry the run; otherwise ask the owner in the five-part form (`../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
-| `land-gate-missing` | the project has no `land.gates`: ask the owner with `fgos questions ask` |
 | `land-outside-footprint` | the branch changed a path outside the footprint: fix the branch; if the path is needed to meet the plan's acceptance, widen it with `fgos supervisor widen` as above, never the owner |
-| `land-conflict-aborted` | the trunk moved under the branch and land will not merge it for you: land merges and never rebases (supervision spec PS-3), so merge the trunk into the branch. In the phase worktree run `fgos run "merge the trunk into this phase branch; resolve conflicts per the phase file" --sync <trunk> --writes <the phase's footprint paths> --worktree <path>` (a run always takes one prompt); the conflicted paths join the worker's scope. Read the ticket with `fgos request result <id> --wait 110`, then land again. Never rebase, and never resolve the conflict by hand in the main checkout |
+| `land-conflict-aborted` | the land door did not take the branch because the target moved and the branch no longer applies cleanly; it changes no branch for you. Bring the branch up to the target and redo the verification exactly as the plan's domain doctrine says (its pre-land verification), as a unit in the phase worktree: `fgos run "<bring this phase branch up to the target and re-verify per the domain doctrine; the phase file>" --sync <trunk> --writes <the phase's footprint paths> --worktree <path>` (a run always takes one prompt); the conflicted paths join the worker's scope. Read the ticket with `fgos request result <id> --wait 110`, then land again. Never resolve the conflict by hand in the main checkout. After two refusals of this code on one branch raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "land-conflict-aborted twice: <paths>"` |
+| `land-base-overlap` | the target changed, since the branch's base, a path the branch also changed (the detail names the paths and the target's commits); nothing was pushed. Bring the branch up to the target and redo the verification exactly as the plan's domain doctrine says, as a unit in the phase worktree as for `land-conflict-aborted`, then land again. After two refusals of this code on one branch raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "land-base-overlap twice: <paths>"` |
 | `land-recovery-required` | raise it for the supervisor, which holds `fgos git recover` |
 | `lock-busy` | the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 110` (a busy `session write`, and a land waiting for the merge slot at its start, wait up to the 15-minute ceiling `BUSY_CEILING_MS`); never an owner question |
 | `lock-unavailable` | the lock cannot be taken at all, not contention: raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "lock-unavailable <lock>: <reason and cause>"`; never an owner question |
@@ -153,8 +175,8 @@ In the status-report shape of `../_shared/owner-communication.md`. Put the full 
 
 A repeatable fact you learned that must not be lost is a backlog row, and you open it yourself with `fgos backlog add --input -`
 (one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`, `priority`; the door mints the id, stamps
-`createdBy` from your own Identity and leaves the row's file pending for the next portfolio land, which also renders the
-index). `fgos session write` on `plans/backlog/*` edits a row's prose, never a fact; a row's facts are `fgos backlog
+`createdBy` from your own Identity and leaves the row's file pending until the next `fgos backlog checkpoint` renders
+and lands it with the index). `fgos session write` on `plans/backlog/*` edits a row's prose, never a fact; a row's facts are `fgos backlog
 set|link`, and the link to the work it came out of is written in the same breath: `fgos backlog link <new id>
 --discovered-from <the row the plan answers>`. Mail the secretary only for a row that needs the owner's own
 wording.

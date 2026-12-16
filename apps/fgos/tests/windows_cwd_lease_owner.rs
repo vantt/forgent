@@ -25,6 +25,14 @@ use fgos_run_supervisor::controller::launch::{
 };
 use serde_json::{json, Map, Value};
 
+/// The tests of this file run one at a time: `std::process::Command` starts a child that inherits every inheritable
+/// handle of the process, so a test spawning `node` while another one has a borrowed command's pipe ends open would
+/// hand it the write end and keep that pipe open after the borrowed job ended.
+fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn scratch() -> PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -181,6 +189,7 @@ fn declare_on_channel(owner: &std::path::Path, domain: &Value) -> Result<Value, 
 
 #[test]
 fn a_writing_attempt_declares_its_job_on_the_lease_the_controller_holds() {
+    let _serial = one_at_a_time();
     let scope = LockScope::seeded(Vec::new()).unwrap();
     let cwd = scratch();
     let custody = custody_of(&scope, &cwd);
@@ -256,6 +265,7 @@ fn a_writing_attempt_declares_its_job_on_the_lease_the_controller_holds() {
 
 #[test]
 fn the_lease_channel_answers_a_later_declaration_while_the_attempt_runs() {
+    let _serial = one_at_a_time();
     let scope = LockScope::seeded(Vec::new()).unwrap();
     let cwd = scratch();
     let custody = custody_of(&scope, &cwd);
@@ -314,6 +324,7 @@ fn the_lease_channel_answers_a_later_declaration_while_the_attempt_runs() {
 
 #[test]
 fn a_command_runs_as_a_borrower_of_the_custody_and_reports_its_exit() {
+    let _serial = one_at_a_time();
     let scope = LockScope::seeded(Vec::new()).unwrap();
     let cwd = scratch();
     let custody = custody_of(&scope, &cwd);

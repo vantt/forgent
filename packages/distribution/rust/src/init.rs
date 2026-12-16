@@ -3245,7 +3245,9 @@ mod tests {
             "{}",
             not_ready.text
         );
-        assert!(noop_block(&f).contains("Note: The Event Store is not available on this platform yet"));
+        assert!(
+            noop_block(&f).contains("Note: The Event Store is not available on this platform yet")
+        );
     }
 
     #[test]

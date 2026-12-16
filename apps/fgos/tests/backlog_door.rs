@@ -1431,7 +1431,7 @@ fn show_reports_corrupt_render_ledger_without_overwriting_it() {
     );
     let err = backlog_host::RenderLedger::record(
         &scene.project,
-        &[fgos_supervision::land::RenderedBlob {
+        &[backlog_host::RenderedBlob {
             target: "p-bbbbbbbbbb".into(),
             path: "plans/backlog/p-bbbbbbbbbb-row.md".into(),
             sha: "0".repeat(40),

@@ -236,13 +236,18 @@ mod tests {
 
         let all = source.read_outcomes_report(&dir, None).unwrap();
         assert!(all.outcomes.is_empty());
-        assert!(all.settlement.is_none() && all.learning.is_none() && all.missing_outcome_nag.is_none());
+        assert!(
+            all.settlement.is_none() && all.learning.is_none() && all.missing_outcome_nag.is_none()
+        );
         let one = source.read_outcomes_report(&dir, Some("tsk-1")).unwrap();
         assert_eq!(one.outcomes.len(), 1);
         assert_eq!(one.outcomes[0].id, "tsk-1");
         assert!(one.outcomes[0].actual.is_none());
         let signals = source.read_entropy_signals(&dir).unwrap();
-        assert_eq!(signals.missing_actual + signals.stale_doing + signals.stage_entry, 0);
+        assert_eq!(
+            signals.missing_actual + signals.stale_doing + signals.stage_entry,
+            0
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

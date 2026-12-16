@@ -31,7 +31,7 @@
     "test/config/committed-config-render.test.mjs": 1,
     "test/config/config-door.test.mjs": 1,
     "test/config/facade.test.mjs": 1.2,
-    "test/config/land-regenerate-formats-rust.test.mjs": 0.4,
+    "test/config/verify-regenerate-formats-rust.test.mjs": 0.4,
     "test/convention/definition-files.test.mjs": 0.1,
     "test/convention/seat-id.test.mjs": 0.3,
     "test/distribution/native-addon.test.mjs": 41.1,

@@ -196,10 +196,10 @@ hook.
 
 | Guarded step | Subject | Door call |
 |---|---|---|
-| Discovery advance out of the context gate (`src/intake/discovery.mjs` (deleted before 468c61e7a6)): the locked-context path and a clear verdict out of the exploring-phase step | `context`, `work:<id>#contextApprove`, writes = the item's footprint | `require` |
-| Materialize of a plan's children (`resolvePlan` in `src/intake/plan.mjs` (deleted before 468c61e7a6)), before any child is written | `plan`, `work:<id>#validateApprove`, writes = footprint plus each child's | `require`, then one `ask` and an `awaiting-human` park carrying `askId`; a `need-human` verdict always asks |
-| Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs` (retired; last at `68bf1a0b5c`)) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
-| `fgos land` of a branch onto the trunk, at the start of every attempt before a candidate is built (the consent port of `packages/supervision/rust/src/land.rs`, wired in `apps/fgos/src/wiring/human_gate.rs`). A land onto another branch and a paths land are not asked | `merge`, `work:<branch>` (a character a ref segment does not take reads `-`), facts and digest of the branch's own real diff from its merge base with the trunk | the Iron Law (`risk::iron_law`), then `merge_consent` in process |
+| Discovery advance out of the context gate (`src/intake/discovery.mjs`): the locked-context path and a clear verdict out of the exploring-phase step | `context`, `work:<id>#contextApprove`, writes = the item's footprint | `require` (removed in `471aa547aa`) |
+| Materialize of a plan's children (`resolvePlan` in `src/intake/plan.mjs`), before any child is written | `plan`, `work:<id>#validateApprove`, writes = footprint plus each child's | `require`, then one `ask` and an `awaiting-human` park carrying `askId`; a `need-human` verdict always asks (removed in `471aa547aa`) |
+| Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs` (retired; last at `3fda0e6433`)) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
+| `fgos land` of a branch onto the trunk, at the start of every attempt before a candidate is built (the consent port of `packages/land/rust/src/land.rs`, wired in `apps/fgos/src/wiring/human_gate.rs`). A land onto another branch and a paths land are not asked | `merge`, `work:<branch>` (a character a ref segment does not take reads `-`), facts and digest of the branch's own real diff from its merge base with the trunk | the Iron Law (`risk::iron_law`), then `merge_consent` in process |
 
 At the land the Iron Law refuses `iron-law-unacknowledged` for a changed path in an `ironLaw: true` class, unless the
 caller passes `--acknowledge-iron-law` or `ironLaw.level` is exactly `warn` (the land goes on and says so on stderr).
@@ -265,7 +265,7 @@ and adds no second storage form), so a gate there could never be approved.
 
 **Behaviour.** `workflow start` outside a repository refuses a Workflow whose definition can stop at a human gate (a
 step with `gate.kind: human`, or a guide row guarded `human-consent`) before any run exists, with code
-`event-store-no-repository` and a message that says to run `git init` (`src/workflow/case-start.mjs` (retired; last at `68bf1a0b5c`)). A read-only
+`event-store-no-repository` and a message that says to run `git init` (`src/workflow/case-start.mjs` (retired; last at `3fda0e6433`)). A read-only
 Workflow with no human gate still runs there. Proof: `test/git/e2e-consumer-noncoding.test.mjs`, "outside a repository
 a gated Workflow is refused at start, naming git init, and a gate-less read-only one completes". No fallback store was
 built: an unguarded consent outside a repository would be a second consent source.
@@ -289,8 +289,8 @@ built: an unguarded consent outside a repository would be a second consent sourc
   budget, risk class) rather than a byte digest, except at merge; the hook is one channel of three, and a plain-chat
   answer is not a grant; the merge-time check on the real diff stays mandatory and may ask late.
 - **2026-10-30 — owner decision 56** («1a 2a 3a 4a»): Q1 (a) the legacy `.fgos/gate-bypass.json` fallback is deleted;
-  Q2 (a) the heavy word list moves into `src/intake/classify.mjs` (deleted before 468c61e7a6) as a size hint that blocks nothing and
-  src/intake/risk-keywords.mjs is deleted (`414bfbaf0a`); Q3 (a) the same-OS-user limit is accepted, every grant records its channel
+  Q2 (a) the heavy word list moves into `src/intake/classify.mjs` as a size hint that blocks nothing and (removed in `471aa547aa`)
+  src/intake/risk-keywords.mjs is deleted (`29b49ae11f`); Q3 (a) the same-OS-user limit is accepted, every grant records its channel
   and session, and this spec states the limit (section 7); Q4 (a) a small generic `riskPaths` set ships in the bundled
   standard. As built, the merge check asks on deletions, reach outside the worktree and `high` classes; size does not
   ask at merge (section 5).

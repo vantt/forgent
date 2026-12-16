@@ -15,7 +15,7 @@ import {
   IDENTITY,
   KEEP_OPEN_REQUIRED_FROM,
   HOST_REFEREE,
-  LAND_CONFIG,
+  VERIFY_CONFIG,
   LANES,
   QUESTIONS,
   REFEREE,
@@ -893,10 +893,10 @@ test('a ready plan whose source cites a backlog row with unreadable frontmatter 
 
 const FAST_LANE_FIXTURE = fileURLToPath(new URL('./fixtures/fast-lane-plan', import.meta.url));
 const withLandRegen = (files, fn) => {
-  const before = LAND_CONFIG.read;
-  LAND_CONFIG.reset();
-  LAND_CONFIG.read = typeof files === 'function' ? files : () => files;
-  try { return fn(); } finally { LAND_CONFIG.read = before; LAND_CONFIG.reset(); }
+  const before = VERIFY_CONFIG.read;
+  VERIFY_CONFIG.reset();
+  VERIFY_CONFIG.read = typeof files === 'function' ? files : () => files;
+  try { return fn(); } finally { VERIFY_CONFIG.read = before; VERIFY_CONFIG.reset(); }
 };
 const withIdentityHosts = (hosts, fn) => {
   const before = IDENTITY.read;
@@ -933,7 +933,7 @@ test('a lane: fast plan enforces every small rule with a fast-lane: error while 
     return withLandRegen(regen, () => checkPlanDir(path.join(r, 'fast-lane-plan')).errors);
   };
 
-  // Up to 6 concrete code paths plus own plan dir and generated land.regenerate.files pass; formatter globs (**/*.rs) do not exempt .rs files.
+  // Up to 6 concrete code paths plus own plan dir and generated verify.regenerate.files pass; formatter globs (**/*.rs) do not exempt .rs files.
   const sixPlusRegen = fixtureMd.replace(
     '  - plans/fast-lane-plan/**',
     '  - plans/fast-lane-plan/**\n  - AGENTS.md\n  - .agents/skills/fgos-lead/SKILL.md\n  - src/a.mjs\n  - src/b.mjs\n  - src/c.mjs\n  - src/d.mjs\n  - src/e.mjs\n  - src/f.mjs',
@@ -947,7 +947,7 @@ test('a lane: fast plan enforces every small rule with a fast-lane: error while 
   );
   assert.ok(checkFastText(twoPhases).some((e) => e.startsWith('fast-lane:') && e.includes('2 rows')));
 
-  // 2. More than 6 code paths (including Rust files even when packages/**/*.rs is in land.regenerate.files).
+  // 2. More than 6 code paths (including Rust files even when packages/**/*.rs is in verify.regenerate.files).
   const sevenFiles = fixtureMd.replace(
     '  - plans/fast-lane-plan/**',
     '  - plans/fast-lane-plan/**\n  - packages/a/1.rs\n  - packages/a/2.rs\n  - packages/a/3.rs\n  - packages/a/4.rs\n  - packages/a/5.rs\n  - packages/a/6.rs\n  - packages/a/7.rs',

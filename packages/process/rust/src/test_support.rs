@@ -14,6 +14,26 @@ use std::time::Duration;
 const BUSY_TRIES: usize = 50;
 const BUSY_PAUSE: Duration = Duration::from_millis(20);
 
+/// Sets the modification time of a file or a directory. Windows refuses a time change through a read-only handle
+/// and refuses to open a directory without backup semantics, so the handle asks for attribute-write access there.
+pub fn set_modified(path: &std::path::Path, at: std::time::SystemTime) {
+    let mut open = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        open.access_mode(FILE_WRITE_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
+    }
+    #[cfg(not(windows))]
+    open.read(true);
+    open.open(path)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(at))
+        .unwrap();
+}
+
 /// Copies `from` to `to` with mode 0755 through `install`, which runs as its own process.
 #[cfg(unix)]
 pub fn install_executable(from: &Path, to: &Path) {

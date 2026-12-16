@@ -245,7 +245,6 @@ pub fn project_cli_invocation(
         crate::wiring::supervision::TICK_OPERATION_ID
         | crate::wiring::supervision::SUPERVISOR_READ_OPERATION_ID
         | crate::wiring::supervision::SUPERVISOR_WRITE_OPERATION_ID
-        | crate::wiring::supervision::LAND_OPERATION_ID
         | crate::wiring::supervision::SLOTS_OPERATION_ID => (
             ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
             Box::new(crate::wiring::supervision::project_request(
@@ -253,6 +252,10 @@ pub fn project_cli_invocation(
                 args,
                 root?,
             )?),
+        ),
+        crate::wiring::land::OPERATION_ID => (
+            ContractRef::from_static("land.run.request", "1.0.0"),
+            Box::new(crate::wiring::land::project_request(args, root?)?),
         ),
         crate::wiring::doc_locate::LOCATE_OPERATION_ID => (
             ContractRef::from_static("doc.locate.request", "1.0.0"),

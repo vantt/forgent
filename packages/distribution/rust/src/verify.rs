@@ -1177,8 +1177,18 @@ mod tests {
         // Every byte read is what a stamp stands on: the same tree verifies fully and stamps.
         let full = verify_release_files(&root, &manifest).unwrap();
         assert!(full.manifest_digest().is_some());
-        write_release_stamp(&root, &full).unwrap();
-        assert!(root.join(STAMP_FILE_NAME).exists());
+        // A stamp is proof only where the filesystem keeps a change time a user cannot set back; elsewhere none
+        // is ever written.
+        if stamps_are_proof() {
+            write_release_stamp(&root, &full).unwrap();
+            assert!(root.join(STAMP_FILE_NAME).exists());
+        } else {
+            assert!(matches!(
+                write_release_stamp(&root, &full),
+                Err(VerificationError::StampUnavailable)
+            ));
+            assert!(!root.join(STAMP_FILE_NAME).exists());
+        }
     }
 
     /// One staged release's manifest: a single declared payload row, and the legacy node declaring `legacy_digest`

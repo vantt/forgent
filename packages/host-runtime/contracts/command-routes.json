@@ -145,6 +145,11 @@
         "dir",
         "json",
         "help"
+      ],
+      "checkpoint": [
+        "dir",
+        "json",
+        "help"
       ]
     },
     "store": "open",
@@ -153,7 +158,8 @@
       "set",
       "link",
       "claim",
-      "import"
+      "import",
+      "checkpoint"
     ]
   },
   "can-i": {
@@ -976,15 +982,18 @@
       "dir",
       "json",
       "help",
+      "test",
       "branch",
       "paths",
       "message",
-      "test",
       "footprint",
       "target",
       "squash",
       "catch-up",
       "acknowledge-iron-law"
+    ],
+    "retired_flags": [
+      "test"
     ],
     "store": "open",
     "mutates_store": true

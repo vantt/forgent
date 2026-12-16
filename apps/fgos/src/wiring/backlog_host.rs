@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use fgos_identity::shared::EntryLog;
-use fgos_supervision::land::RenderedBlob;
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::view::View;
@@ -228,6 +227,19 @@ pub fn hold_write(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
             code: refusal.code.clone(),
             detail: refusal_text(&refusal),
         })
+}
+
+/// A rendered file's blob: the store target it renders, its path, its text and git blob sha, the target's version
+/// and the store's position (events read) at render time. Recorded once the checkpoint is published; they are the
+/// last render the next reverse load diffs against, and the position says which events came after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RenderedBlob {
+    pub target: String,
+    pub path: String,
+    pub sha: String,
+    pub text: String,
+    pub version: String,
+    pub position: u64,
 }
 
 /// The last render of one store target: what the checkpoint wrote, the target's version and the store's position then.

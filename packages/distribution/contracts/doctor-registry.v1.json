@@ -296,12 +296,6 @@
       "scope": "machine"
     },
     {
-      "id": "land-gates-configured",
-      "description": "project supervision: when watcher.enabled is true, land.gates is not empty (every fgos land refuses land-gate-missing otherwise)",
-      "owner": "rust:supervision",
-      "scope": "project"
-    },
-    {
       "id": "workflow-capabilities-configured",
       "description": "no core/domain Workflow unit names a tool ability (a capability a kind: tool executor lists in for) whose tool is not present; any other capability is a label and passes",
       "owner": "rust:workflow",

@@ -904,7 +904,16 @@ mod posix {
             check(libc::posix_spawnattr_setsigdefault(&mut attr.0, &default))?;
         }
 
+        // Every descriptor a dup2 action reads from: the descriptors the child is given.
+        #[cfg(target_os = "macos")]
+        let action_sources: Vec<libc::c_int> = sources
+            .iter()
+            .chain(&child_ends)
+            .map(AsRawFd::as_raw_fd)
+            .collect();
         let pid = spawn_exec(
+            #[cfg(target_os = "macos")]
+            &action_sources,
             #[cfg(target_os = "macos")]
             above,
             #[cfg(target_os = "macos")]
@@ -936,6 +945,7 @@ mod posix {
 
     #[allow(clippy::too_many_arguments)]
     fn spawn_exec(
+        #[cfg(target_os = "macos")] action_sources: &[libc::c_int],
         #[cfg(target_os = "macos")] above: libc::c_int,
         #[cfg(target_os = "macos")] need_fork: bool,
         #[cfg(target_os = "macos")] lead: MappedLead,
@@ -950,7 +960,16 @@ mod posix {
         #[cfg(target_os = "macos")]
         if need_fork {
             return spawn_via_setexec(
-                above, lead, control, program, actions, attr, flags, argv_ptrs, envp_ptrs,
+                action_sources,
+                above,
+                lead,
+                control,
+                program,
+                actions,
+                attr,
+                flags,
+                argv_ptrs,
+                envp_ptrs,
             );
         }
         // SAFETY: attr is initialised.
@@ -991,6 +1010,7 @@ mod posix {
     #[cfg(target_os = "macos")]
     #[allow(clippy::too_many_arguments)]
     fn spawn_via_setexec(
+        action_sources: &[libc::c_int],
         above: libc::c_int,
         lead: MappedLead,
         control: MappedControl,
@@ -1031,6 +1051,20 @@ mod posix {
                     libc::_exit(127);
                 }
             };
+            // SETEXEC makes the kernel close every close-on-exec descriptor before it runs the file actions, so
+            // a dup2 reading a close-on-exec source would fail with EBADF. The source is therefore inherited
+            // here, in the forked child only (the caller's copy stays close-on-exec so no other child gets it);
+            // `POSIX_SPAWN_CLOEXEC_DEFAULT` still closes it at exec once the dup2 actions are done.
+            for fd in action_sources {
+                // SAFETY: fcntl on a descriptor this child holds; async-signal-safe.
+                if unsafe { libc::fcntl(*fd, libc::F_SETFD, 0) } < 0 {
+                    fail(
+                        io::Error::last_os_error()
+                            .raw_os_error()
+                            .unwrap_or(libc::EIO),
+                    );
+                }
+            }
             if lead == MappedLead::Session && unsafe { libc::setsid() } < 0 {
                 fail(
                     io::Error::last_os_error()

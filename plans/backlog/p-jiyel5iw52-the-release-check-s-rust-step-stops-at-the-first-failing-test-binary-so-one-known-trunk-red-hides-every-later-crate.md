@@ -21,3 +21,5 @@ With one failing test in an early crate, the release check still runs every sele
 # Notes
 
 The same mailbox_body test failed in two release checks in a row, both with TMPDIR=/var/tmp/r, which may help row p-gh6ihriifc.
+
+2026-12-16, a separate trunk red recorded here only because `fgos backlog add` refused it its own row as a near duplicate of this one: on main 96ff21f04f `cargo fmt --all --check` reports differences in 10 Rust files (apps/fgos/src: routing.rs, wiring/doc_locate.rs, wiring/knowledge_views.rs; apps/fgos/tests: head_relay.rs, questions_head.rs, supervision_verbs.rs; packages/documentation/rust: src/knowledge/decision_index.rs, tests/knowledge_indexes.rs, tests/knowledge_lints.rs; packages/git/rust/src/lib.rs). The land door no longer formats or regenerates, so nothing repairs it by itself. Fixing it means running the formatter and regenerating the git mutation census in the same change. It does not need the fix of this row; split it out once the duplicate check allows it.

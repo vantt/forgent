@@ -10,8 +10,10 @@ domain: coding | stage: executing | role: implementer | requires-skill: fgos-cod
 ## Output
 - Code (and test) changes matching the plan's own file list, one commit
   (or a small coherent sequence) on the item's branch.
-- Never hand-edit a file listed in `land.regenerate.files`; run the
-  `land.regenerate.run` chain from `.fgos/config.yaml` to regenerate it.
+- Never hand-edit generated content written by `verify.regenerate.run`;
+  run the chain from `.fgos/config.yaml` to regenerate it. Merge any
+  conflict in hand-written content by hand, including every source file
+  the command only formats, Rust included.
 - The item's own `verify` command running green.
 
 ## Gates

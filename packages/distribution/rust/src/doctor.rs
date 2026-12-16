@@ -1138,7 +1138,10 @@ mod tests {
         );
         let rows = report.checks.unwrap();
         assert_eq!(rows[1].status.as_deref(), Some("fail"));
-        assert_eq!(rows[1].message.as_deref(), Some("the store is not readable"));
+        assert_eq!(
+            rows[1].message.as_deref(),
+            Some("the store is not readable")
+        );
         assert_eq!(rows[1].fix, Some(FixField::Nobody(())));
         assert_eq!(
             rows[0].status.as_deref(),

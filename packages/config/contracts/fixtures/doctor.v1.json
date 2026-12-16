@@ -307,6 +307,34 @@
    }
   },
   {
+   "id": "retired-section-is-named-retired",
+   "why": "spec 13: a section the migration contract retires (land, split off the land door) is kept, reported as an unknown key and named retired",
+   "input": {
+    "files": {
+     "project/.fgos/config.yaml": [
+      "land:",
+      "  # @fgos:why [vantt] mine",
+      "  gates: []"
+     ]
+    },
+    "writer": {
+     "session": "vantt"
+    }
+   },
+   "expect": {
+    "rows": [
+     [
+      "config-unknown-key",
+      "project:config.yaml",
+      "land"
+     ]
+    ],
+    "details": {
+     "config-unknown-key land": "retired"
+    }
+   }
+  },
+  {
    "id": "redundant-value-says-whether-a-note-would-go",
    "why": "spec 11: equal to the standard; a note on it needs the acknowledgement",
    "input": {

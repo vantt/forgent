@@ -9,6 +9,45 @@ use crate::portfolio_verdict::{portfolio_verdict, EvalRefusal};
 
 use fgos_yaml_doc::{parse, CommentLoss, Profile, Refusal, Segment, Value};
 
+/// One backlog item a refusal names and the rule it broke.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefusedItem {
+    pub item: String,
+    pub rule: String,
+}
+
+/// Why the backlog index could not be generated: the prose, whether a committed row itself is invalid
+/// (a bad field or a duplicate id, as opposed to an unreadable portfolio), and the structured `{item, rule}` pairs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexError {
+    pub detail: String,
+    pub row_invalid: bool,
+    pub items: Vec<RefusedItem>,
+}
+
+impl From<String> for IndexError {
+    fn from(detail: String) -> Self {
+        Self {
+            detail,
+            row_invalid: false,
+            items: Vec::new(),
+        }
+    }
+}
+
+/// What a plan `source` entry is, as the one owner of backlog id shapes classifies it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BacklogRef {
+    /// A freshly minted id (`p-<10 base32>`).
+    Minted,
+    /// A pre-minting id shape that rows still carry; it names an item file when one exists.
+    Legacy,
+    /// Starts like a backlog id (`p-`) but is neither minted nor legacy.
+    Invalid,
+    /// Not a backlog reference (a discussion path or any other source).
+    NotBacklog,
+}
+
 const VOCABULARY_JSON: &str = include_str!("../../contracts/plan-vocabulary.v1.json");
 
 /// The shared plan vocabulary.
@@ -1009,7 +1048,7 @@ pub enum PathKind {
 
 /// The first smallness rule of `fastLane` (vocabulary) a `lane: fast` plan breaks, worded for
 /// `fast-lane-not-small: <rule>`; `None` for a plan without `lane: fast` or one that is small. Code paths are the
-/// footprint entries outside the plan's own `plans/<dir>/` and outside `generated` (`land.regenerate.files`); a
+/// footprint entries outside the plan's own `plans/<dir>/` and outside `generated` (`verify.regenerate.files`); a
 /// formatter glob there (`<dir>/**/*.rs`) rewrites hand-written sources, so it exempts none. A code path must name
 /// a concrete file (never a glob, an existing directory, or a missing path whose last segment has no dot). The plan
 /// check (`scripts/plan-contract-check.mjs`) applies the same rules to the plan file.

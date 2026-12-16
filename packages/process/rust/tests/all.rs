@@ -32,3 +32,6 @@ mod signal_identity;
 
 #[path = "spawn_fds_leak.rs"]
 mod spawn_fds_leak;
+
+#[path = "spawn_session_stdio.rs"]
+mod spawn_session_stdio;

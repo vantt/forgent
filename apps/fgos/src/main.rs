@@ -208,7 +208,7 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::supervision::TICK_DESCRIPTOR,
     wiring::supervision::SUPERVISOR_READ_DESCRIPTOR,
     wiring::supervision::SUPERVISOR_WRITE_DESCRIPTOR,
-    wiring::supervision::LAND_DESCRIPTOR,
+    wiring::land::DESCRIPTOR,
     wiring::supervision::SLOTS_DESCRIPTOR,
     wiring::migrate::DESCRIPTOR,
     wiring::authority::DESCRIPTOR,
@@ -558,7 +558,6 @@ fn main() {
         wiring::supervision::TICK_DESCRIPTOR,
         wiring::supervision::SUPERVISOR_READ_DESCRIPTOR,
         wiring::supervision::SUPERVISOR_WRITE_DESCRIPTOR,
-        wiring::supervision::LAND_DESCRIPTOR,
         wiring::supervision::SLOTS_DESCRIPTOR,
     ] {
         service.register_provider(Arc::new(
@@ -568,6 +567,9 @@ fn main() {
             ),
         ));
     }
+    service.register_provider(Arc::new(wiring::land::LandProvider::new(
+        active_payload_root,
+    )));
     service.register_provider(Arc::new(wiring::lock_status::LockStatusProvider::new()));
     service.register_provider(Arc::new(wiring::head_relay::RequestResultProvider::new()));
     service.register_provider(Arc::new(
@@ -644,6 +646,10 @@ fn main() {
                 },
             )
             .with_door(Arc::new(|root, call, caller| {
+                // The checkpoint takes the merge slot before the record lock, so it is not a door call.
+                if call.sub == "checkpoint" {
+                    return wiring::backlog_checkpoint::run(root, caller);
+                }
                 wiring::backlog_host::run_call(root, active_payload_root, call, caller)
             })),
         ));

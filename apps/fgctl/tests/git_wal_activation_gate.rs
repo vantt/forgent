@@ -107,7 +107,10 @@ fn stage_candidate(root: &Path, wal: bool, version: u32) {
         }
     }
     let (payload, payload_file): (&[u8], &str) = if version == 1 {
-        (b"console.log('fixture');\n", "libexec/legacy-node/bin/fgos.mjs")
+        (
+            b"console.log('fixture');\n",
+            "libexec/legacy-node/bin/fgos.mjs",
+        )
     } else {
         (b"# shipped content\n", "share/fgos/core/README.md")
     };
@@ -124,7 +127,8 @@ fn stage_candidate(root: &Path, wal: bool, version: u32) {
         m["components"]["nativeAddon"] = serde_json::json!({"path":"native/fgos.node","digest":format!("{:x}",Sha256::digest(addon)),"target":"linux-x64","napiVersion":8,"capabilities":["git-wal-v1"],"crateChecksums":{}});
         m["files"].as_array_mut().unwrap().push(serde_json::json!({"path":"native/fgos.node","kind":"file","digest":hash(addon),"mode":"644","class":"immutable-runtime"}));
     } else {
-        m["components"]["payload"] = serde_json::json!({"root":"share/fgos","digest":"sha256:pending"});
+        m["components"]["payload"] =
+            serde_json::json!({"root":"share/fgos","digest":"sha256:pending"});
         m["artifactDigest"] = serde_json::json!("sha256:pending");
         let parsed = fgos_distribution::manifest::parse_manifest_str(&m.to_string()).unwrap();
         m["components"]["payload"]["digest"] =

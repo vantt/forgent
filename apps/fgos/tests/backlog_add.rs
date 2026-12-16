@@ -27,7 +27,7 @@ mod identity_log;
 mod portfolio;
 
 use fgos_agent_context_engine::store::EmbedderChoice;
-use portfolio::{AddCaller, AddRefusal, BacklogAddEnv, NearRows, RowSearch};
+use portfolio::{AddCaller, AddRefusal, AdvisedRow, BacklogAddEnv, NearRows, RowNear, RowSearch};
 use serde_json::{json, Value};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -144,7 +144,6 @@ impl Scene {
                 }),
             },
         };
-        scene.gates("nothing/**", "true");
         scene
     }
 
@@ -153,15 +152,6 @@ impl Scene {
     fn with_near(mut self, near: Arc<NearRows>) -> Self {
         self.env.near = near;
         self
-    }
-
-    /// The project's one land gate: `run`, only for paths matching `when`.
-    fn gates(&self, when: &str, run: &str) {
-        fs::write(
-            self.project.join(".fgos/config.yaml"),
-            format!("land:\n  gates:\n    - run: {run:?}\n      when: [{when:?}]\n"),
-        )
-        .unwrap();
     }
 
     fn add(&self, input: &Value, persona: &str) -> Result<Value, AddRefusal> {
@@ -290,7 +280,7 @@ fn one_created_row_is_one_event_and_one_pending_file_and_no_commit() {
     assert_eq!(
         fs::read_to_string(scene.project.join("plans/backlog.md")).unwrap(),
         "old\n",
-        "the index is rendered by the next portfolio land"
+        "the index is rendered by the next `fgos backlog checkpoint`"
     );
     assert_eq!(
         (scene.head(), scene.commit_count(), scene.remote_tip()),
@@ -488,7 +478,10 @@ fn a_row_that_restates_an_open_row_is_refused_naming_it_and_leaves_no_file() {
         first["path"].as_str().unwrap().to_owned(),
     );
     // The search answers the first row for the next one; it gets the candidate's text and no file exists for it.
-    let answer = (near_id.clone(), near_path.clone());
+    let answer = RowNear {
+        duplicate: Some((near_id.clone(), near_path.clone())),
+        advice: Vec::new(),
+    };
     let scene = scene.with_near(Arc::new(move |root, id, path, text| {
         assert!(
             !root.join(path).exists(),
@@ -496,7 +489,7 @@ fn a_row_that_restates_an_open_row_is_refused_naming_it_and_leaves_no_file() {
         );
         assert!(String::from_utf8_lossy(text).contains(id));
         assert!(path.contains(id));
-        Ok(Some(answer.clone()))
+        Ok(answer.clone())
     }));
     let before = scene.row_files();
     let again = scene
@@ -599,7 +592,7 @@ fn concurrent_writers_through_the_record_lock_end_with_one_accepted_and_the_rest
     // Six writers read the same base (the row's one `created` event) and race to set it. The record's write lock
     // makes each one's read, check and append a single section, so exactly one is accepted and every other is
     // refused `stale-base-version`; the stream then holds the created event plus only the accepted write.
-    let scene = Scene::new("record-lock").with_near(Arc::new(|_, _, _, _| Ok(None)));
+    let scene = Scene::new("record-lock").with_near(Arc::new(|_, _, _, _| Ok(RowNear::default())));
     let added = scene
         .add(&row("Open a row without mail"), "shaper")
         .unwrap();
@@ -649,11 +642,87 @@ fn concurrent_writers_through_the_record_lock_end_with_one_accepted_and_the_rest
 
 #[test]
 fn a_row_unlike_every_open_row_is_created_without_a_warning() {
-    let scene = Scene::new("distinct").with_near(Arc::new(|_, _, _, _| Ok(None)));
+    let scene = Scene::new("distinct").with_near(Arc::new(|_, _, _, _| Ok(RowNear::default())));
     let answer = scene
         .add(&row("Open a row without mail"), "shaper")
         .unwrap();
     assert_eq!(answer["warnings"], json!([]), "{answer}");
+}
+
+#[test]
+fn a_row_with_advised_near_rows_is_created_and_answers_their_warnings_in_order() {
+    let scene = Scene::new("advised-rows").with_near(Arc::new(|_, _, _, _| {
+        Ok(RowNear {
+            duplicate: None,
+            advice: vec![
+                AdvisedRow {
+                    id: "p-aaaaaaaaaa".to_owned(),
+                    path: "plans/backlog/p-aaaaaaaaaa-first.md".to_owned(),
+                    score: 0.942,
+                },
+                AdvisedRow {
+                    id: "p-bbbbbbbbbb".to_owned(),
+                    path: "plans/backlog/p-bbbbbbbbbb-second.md".to_owned(),
+                    score: 0.915,
+                },
+            ],
+        })
+    }));
+    let answer = scene
+        .add(&row("Open a row with near advice"), "shaper")
+        .unwrap();
+    assert_eq!(
+        answer["warnings"],
+        json!([
+            "near-row: p-aaaaaaaaaa (plans/backlog/p-aaaaaaaaaa-first.md) scores 0.942: if it is the same work, extend that row and close this one",
+            "near-row: p-bbbbbbbbbb (plans/backlog/p-bbbbbbbbbb-second.md) scores 0.915: if it is the same work, extend that row and close this one"
+        ]),
+        "{answer}"
+    );
+    assert_eq!(scene.events().len(), 1);
+    assert_eq!(scene.pending().len(), 1);
+}
+
+#[test]
+fn the_real_search_reaches_advice_for_an_open_row_in_the_advice_band() {
+    let mut scene = Scene::new("real-search-advice");
+    scene.env.near = portfolio::model_search(RowSearch {
+        model_dir: scene.project.parent().unwrap().join("models"),
+        embedder: EmbedderChoice::Fake,
+    });
+    let shared = "Never pin a provider, model, executor, or tier in a plan; dispatch resolves them when the unit runs.";
+    let mut first_row = row("Open a row without mail");
+    first_row["why"] = json!(shared);
+    first_row["notes"] = json!("First draft from the shaper session.");
+    let first = scene.add(&first_row, "shaper").unwrap();
+    let (first_id, first_path) = (
+        first["id"].as_str().unwrap().to_owned(),
+        first["path"].as_str().unwrap().to_owned(),
+    );
+
+    let mut second_row = row("Open a row without mail");
+    second_row["why"] = json!(shared);
+    second_row["doneWhen"] =
+        json!("A head opens its own row with one verb and the row lands cleanly.");
+    second_row["notes"] = json!("First draft from the shaper session.");
+    let second = scene.add(&second_row, "lead").unwrap();
+    assert_eq!(second["pending"], json!(true), "{second}");
+    let warnings = second["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{second}");
+    let warning = warnings[0].as_str().unwrap();
+    assert!(warning.starts_with("near-row: "), "{warning}");
+    assert!(warning.contains(&first_id), "{warning}");
+    assert!(warning.contains(&first_path), "{warning}");
+    let score: f32 = warning
+        .split(" scores ")
+        .nth(1)
+        .and_then(|rest| rest.split(':').next())
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((0.91..0.956).contains(&score), "{warning}");
+    assert_eq!(scene.events().len(), 2);
+    assert_eq!(scene.pending().len(), 2);
 }
 
 #[test]
@@ -719,7 +788,7 @@ fn an_untracked_row_file_is_not_an_open_row() {
     let leftover = scene
         .project
         .join("plans/backlog/p-zzzzzzzzzz-left-by-a-killed-call.md");
-    // A recorded row is tracked only once a portfolio land commits it; commit it here as that land would.
+    // A recorded row is tracked only once a checkpoint commits it; commit it here as the checkpoint would.
     let landed_path = landed["path"].as_str().unwrap();
     let tracked_text = scene.pending_text(landed_path);
     fs::write(scene.project.join(landed_path), &tracked_text).unwrap();

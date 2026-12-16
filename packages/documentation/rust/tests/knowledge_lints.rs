@@ -320,8 +320,7 @@ fn two_active_docs_in_one_slot_and_a_topic_over_its_limit_fail() {
 }
 
 #[test]
-fn a_provisional_doc_untouched_for_over_thirty_days_is_a_warning_and_an_unreadable_time_is_named()
-{
+fn a_provisional_doc_untouched_for_over_thirty_days_is_a_warning_and_an_unreadable_time_is_named() {
     let mut view = View::default();
     topic(&mut view, "t1");
     let provisional = |id, updated| D {

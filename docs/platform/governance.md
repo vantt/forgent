@@ -576,6 +576,7 @@ strings do not get renamed in historical decisions. The generated
 | host-surface<br>Host And Surface Layer | `docs/platform/README.md` | `docs/platform/README.md` |
 | human-gate<br>human gate door<br>gate-bypass level | `docs/platform/human-gate/spec.md` | `docs/platform/human-gate/spec.md` |
 | identity<br>writer-identity<br>machine-identity-mint | `docs/platform/identity/spec.md` | `docs/platform/identity/spec.md` |
+| land<br>land door<br>fgos land<br>trunk transaction | `docs/platform/land/spec.md` | `docs/platform/land/spec.md` |
 | launch-gate<br>agent-launch-gate<br>gate-process-root | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
 | observe<br>decision-kind:observe<br>observability-telemetry<br>friction-repository<br>scorecard-metrics<br>agent feedback loop | `docs/platform/observe/spec.md` | `docs/platform/observe/decisions/` |
 | packaging-distribution<br>decision-kind:packaging-distribution<br>distribution<br>setup-doctor-distribution<br>release-distribution<br>Setup, Doctor, And Distribution Health | `docs/platform/packaging-distribution/spec.md` | `docs/platform/packaging-distribution/decisions/` |

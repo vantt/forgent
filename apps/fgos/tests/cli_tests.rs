@@ -766,7 +766,12 @@ fn gate_check_project(base: &Path) -> PathBuf {
     )
     .unwrap();
     let row = gate_check_command(base)
-        .args(["backlog", "import", base.join("row.md").to_str().unwrap(), "--json"])
+        .args([
+            "backlog",
+            "import",
+            base.join("row.md").to_str().unwrap(),
+            "--json",
+        ])
         .current_dir(&project)
         .output()
         .unwrap();
@@ -812,7 +817,10 @@ fn gate_check_answers_natively_with_no_node_child() {
     // A backlog row carries no size, so no level covers it and the context gate asks a person.
     let parsed: serde_json::Value = serde_json::from_slice(&context.stdout).unwrap();
     assert_eq!(parsed["data"]["decision"], "ask");
-    assert_eq!(parsed["data"]["reasons"], serde_json::json!(["size-not-covered"]));
+    assert_eq!(
+        parsed["data"]["reasons"],
+        serde_json::json!(["size-not-covered"])
+    );
 
     let plan = check(&[
         "--gate",
@@ -4436,10 +4444,7 @@ fn init_moves_an_older_releases_json_config_in_order_keeps_the_token_and_a_secon
         return;
     }
     let world = InitWorld::new("fgos_init_legacy");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_legacy_node",
-        "cat >/dev/null",
-    );
+    let (node_dir, path) = scripted_node("fgos_init_legacy_node", "cat >/dev/null");
     write_legacy_config(&world);
 
     let output = world.init(&path, &["--json"]);
@@ -4485,10 +4490,7 @@ fn init_moves_an_older_releases_json_config_in_order_keeps_the_token_and_a_secon
 #[test]
 fn init_never_replaces_a_private_token_that_differs_and_stops_before_the_later_steps() {
     let world = InitWorld::new("fgos_init_differs");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_differs_node",
-        "cat >/dev/null",
-    );
+    let (node_dir, path) = scripted_node("fgos_init_differs_node", "cat >/dev/null");
     write_legacy_config(&world);
     let private = world.home.join(".fgos/private");
     fs::create_dir_all(&private).unwrap();
@@ -4535,10 +4537,7 @@ fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_r
 {
     use std::os::unix::fs::PermissionsExt;
     let world = InitWorld::new("fgos_init_readonly");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_readonly_node",
-        "cat >/dev/null",
-    );
+    let (node_dir, path) = scripted_node("fgos_init_readonly_node", "cat >/dev/null");
     write_legacy_config(&world);
     let global = world.home.join(".fgos");
     fs::set_permissions(&global, fs::Permissions::from_mode(0o500)).unwrap();

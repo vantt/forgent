@@ -96,10 +96,19 @@ impl Scene {
         .unwrap();
         let scene = Self { root };
         let row = scene.run(
-            &["backlog", "import", scene.root.join("row.md").to_str().unwrap(), "--json"],
+            &[
+                "backlog",
+                "import",
+                scene.root.join("row.md").to_str().unwrap(),
+                "--json",
+            ],
             b"",
         );
-        assert_eq!(row.code, 0, "the row is recorded: {} {}", row.stdout, row.stderr);
+        assert_eq!(
+            row.code, 0,
+            "the row is recorded: {} {}",
+            row.stdout, row.stderr
+        );
         scene
     }
 

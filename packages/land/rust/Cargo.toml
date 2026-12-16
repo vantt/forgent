@@ -1,0 +1,20 @@
+[package]
+name = "fgos-land"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Test targets are declared by hand below; `test/scripts/rust-test-targets.test.mjs` guards that no test file falls
+# outside them.
+autotests = false
+
+[dependencies]
+fgos-git = { path = "../../git/rust" }
+fgos-holder-lock = { path = "../../holder-lock/rust" }
+fgos-write-scope = { path = "../../write-scope" }
+sha2 = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+# The transaction suite: real git fixtures against a bare remote, one binary.
+[[test]]
+name = "land"

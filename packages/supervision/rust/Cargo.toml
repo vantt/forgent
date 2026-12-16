@@ -37,10 +37,6 @@ path = "tests/all.rs"
 [[test]]
 name = "fast_lane"
 
-# sets process-global env (`std::env::set_var`); in the footprint of two running plans
-[[test]]
-name = "land"
-
 # in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
 [[test]]
 name = "portfolio"

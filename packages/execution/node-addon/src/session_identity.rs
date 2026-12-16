@@ -1,6 +1,8 @@
 //! Writer identity marshaling: the rule and the attempt-id contract live in `fgos-identity`.
 use crate::{check, error};
-use fgos_identity::{launcher_env, mint_attempt_writer_id, resolve_current, InvalidAttemptId, ENV_ORDER};
+use fgos_identity::{
+    launcher_env, mint_attempt_writer_id, resolve_current, InvalidAttemptId, ENV_ORDER,
+};
 use napi::Result;
 use napi_derive::napi;
 use serde_json::{json, Value};

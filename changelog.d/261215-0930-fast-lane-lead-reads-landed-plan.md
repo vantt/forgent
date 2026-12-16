@@ -1,1 +1,0 @@
-- Fixed: `fgos supervisor fast-lane` starts the lead of the plan it just landed instead of refusing it `grant-invalid`: the land pushes by URL, which left the remote-tracking ref one land behind, so the door catches the trunk up again before the lead reads its plan at the trunk tip.

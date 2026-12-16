@@ -22,6 +22,12 @@ const DOCUMENTATION_DECLARATION: EmbeddedDeclaration = EmbeddedDeclaration {
     json: fgos_documentation::OBSERVE_KINDS,
 };
 
+/// The land attempt `fgos.land.attempt` and the land refusal names, declared by `fgos-land`.
+const LAND_DECLARATION: EmbeddedDeclaration = EmbeddedDeclaration {
+    label: "fgos-land",
+    json: fgos_land::OBSERVE_KINDS,
+};
+
 /// The per-start record `fgos.start.context`, declared by `fgos-agent-start-context`.
 const START_CONTEXT_DECLARATION: EmbeddedDeclaration = EmbeddedDeclaration {
     label: "fgos-agent-start-context",
@@ -41,6 +47,7 @@ pub fn embedded_declarations() -> Vec<EmbeddedDeclaration> {
         super::observe_sources::SOURCES_DECLARATION,
         QUESTIONS_DECLARATION,
         SUPERVISION_DECLARATION,
+        LAND_DECLARATION,
         DOCUMENTATION_DECLARATION,
         START_CONTEXT_DECLARATION,
     ]
@@ -74,6 +81,7 @@ mod tests {
         assert!(registry.kind("fgos.question.answered").is_some());
         assert!(registry.kind("fgos.watcher.tick").is_some());
         assert!(registry.kind("fgos.supervisor.wake").is_some());
+        assert!(registry.kind("fgos.land.attempt").is_some());
         assert!(registry.kind("fgos.discussion.status").is_some());
         assert!(registry.kind("fgos.doc.locate").is_some());
         assert!(registry

@@ -519,7 +519,11 @@ mod tests {
         let running = scratch.0.join("target-debug-fgctl");
         let installed = install(&scratch.0, b"installed");
         let machine_dir = scratch.0.join("machine");
-        let name = installed.file_name().unwrap();
+        // The installed file carries the platform's own name: `fgctl.exe` on Windows.
+        let name = if cfg!(windows) { "fgctl.exe" } else { "fgctl" };
+        if cfg!(windows) {
+            std::fs::rename(&installed, machine_dir.join(name)).unwrap();
+        }
         let expected = machine_dir.join(name);
         assert_eq!(machine_fgctl_in(Some(&machine_dir), &running), expected);
         assert_eq!(

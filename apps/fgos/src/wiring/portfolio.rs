@@ -181,7 +181,7 @@ pub struct PortfolioReport {
     pub ok: bool,
     pub errors: Vec<String>,
     /// The backlog items among `errors` that name one, each with the rule it broke.
-    pub refused_items: Vec<fgos_supervision::land::RefusedItem>,
+    pub refused_items: Vec<fgos_supervision::portfolio::RefusedItem>,
     pub warnings: Vec<String>,
     pub items: Vec<BacklogItem>,
     pub discussions: Vec<Discussion>,
@@ -741,7 +741,7 @@ pub enum CommitIndexError {
     /// one with the rule each broke.
     Invalid {
         detail: String,
-        items: Vec<fgos_supervision::land::RefusedItem>,
+        items: Vec<fgos_supervision::portfolio::RefusedItem>,
     },
 }
 
@@ -802,7 +802,7 @@ pub fn generate_backlog_index_for_commit(
     let mut seen = std::collections::HashSet::new();
     for it in &items {
         if !seen.insert(it.id.as_str()) {
-            refused.push(fgos_supervision::land::RefusedItem {
+            refused.push(fgos_supervision::portfolio::RefusedItem {
                 item: it.id.clone(),
                 rule: "duplicate-id".to_owned(),
             });
@@ -827,8 +827,8 @@ pub fn generate_backlog_index_for_commit(
 }
 
 /// How a plan `source` entry reads to the land door: the one place the id shapes are decided.
-pub fn classify_backlog_ref(src: &str) -> fgos_supervision::land::BacklogRef {
-    use fgos_supervision::land::BacklogRef;
+pub fn classify_backlog_ref(src: &str) -> fgos_supervision::portfolio::BacklogRef {
+    use fgos_supervision::portfolio::BacklogRef;
     if is_valid_backlog_id(src) {
         BacklogRef::Minted
     } else if is_legacy_backlog_id(src) {
@@ -891,8 +891,8 @@ pub(super) fn backlog_index(
     repo: &fgos_git::RepoHandle,
     root: &Path,
     committing: &[String],
-) -> Result<String, fgos_supervision::land::IndexError> {
-    use fgos_supervision::land::IndexError;
+) -> Result<String, fgos_supervision::portfolio::IndexError> {
+    use fgos_supervision::portfolio::IndexError;
     let tracked = tracked_item_paths(driver, repo)
         .map_err(|cause| IndexError::from(format!("write-status-unreadable: {cause}")))?;
     generate_backlog_index_for_commit(root, &tracked, committing).map_err(|why| match why {
@@ -1224,7 +1224,7 @@ pub fn check_portfolio(
                 if it.area == UNPLACED_AREA {
                     unplaced.push(it.id.as_str());
                 } else if !area_names_component(&model, &it.area) {
-                    refused_items.push(fgos_supervision::land::RefusedItem {
+                    refused_items.push(fgos_supervision::portfolio::RefusedItem {
                         item: it.id.clone(),
                         rule: "area-not-a-component".to_owned(),
                     });
@@ -1261,7 +1261,7 @@ pub fn check_portfolio(
         for src in &d.source {
             if names_backlog_item(src) {
                 if !item_ids.contains(src.as_str()) {
-                    refused_items.push(fgos_supervision::land::RefusedItem {
+                    refused_items.push(fgos_supervision::portfolio::RefusedItem {
                         item: src.clone(),
                         rule: "unknown-source".to_owned(),
                     });
@@ -1283,7 +1283,7 @@ pub fn check_portfolio(
         for src in &p.source {
             if names_backlog_item(src) {
                 if !item_ids.contains(src.as_str()) {
-                    refused_items.push(fgos_supervision::land::RefusedItem {
+                    refused_items.push(fgos_supervision::portfolio::RefusedItem {
                         item: src.clone(),
                         rule: "unknown-source".to_owned(),
                     });
@@ -1307,7 +1307,7 @@ pub fn check_portfolio(
             let citing_d = discussions.iter().any(|d| d.source.contains(&it.id));
             let citing_p = plans.iter().any(|p| p.source.contains(&it.id));
             if !citing_d && !citing_p {
-                refused_items.push(fgos_supervision::land::RefusedItem {
+                refused_items.push(fgos_supervision::portfolio::RefusedItem {
                     item: it.id.clone(),
                     rule: "in-flight-uncited".to_owned(),
                 });
@@ -1364,7 +1364,7 @@ pub fn check_portfolio(
         if it.status == "done" {
             for p in &citing_plans {
                 if p.status == "running" {
-                    refused_items.push(fgos_supervision::land::RefusedItem {
+                    refused_items.push(fgos_supervision::portfolio::RefusedItem {
                         item: it.id.clone(),
                         rule: "drift-done-item-plan-running".to_owned(),
                     });
@@ -1386,7 +1386,7 @@ pub fn check_portfolio(
                 .iter()
                 .any(|d| d.status == "open" || d.status == "paused");
             if !has_active_disc {
-                refused_items.push(fgos_supervision::land::RefusedItem {
+                refused_items.push(fgos_supervision::portfolio::RefusedItem {
                     item: it.id.clone(),
                     rule: "drift-in-flight-plans-ended".to_owned(),
                 });
@@ -1442,8 +1442,16 @@ pub const WRITE_OPERATION_ID: &str = "backlog.write";
 pub const READ_OPERATION_ID: &str = "backlog.read";
 
 /// The sub-commands `backlog` serves.
-pub const BACKLOG_SUBCOMMANDS: &[&str] =
-    &["add", "set", "link", "show", "query", "import", "claim"];
+pub const BACKLOG_SUBCOMMANDS: &[&str] = &[
+    "add",
+    "set",
+    "link",
+    "show",
+    "query",
+    "import",
+    "claim",
+    "checkpoint",
+];
 
 /// The sub-commands that only read; the others write, and only a write needs write authority.
 const READ_SUBCOMMANDS: &[&str] = &["show", "query"];
@@ -1643,16 +1651,30 @@ pub struct RowSearch {
     pub embedder: EmbedderChoice,
 }
 
+/// One open row offered as advice by the near-duplicate search: its id, repo-relative path, and cosine score.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AdvisedRow {
+    pub id: String,
+    pub path: String,
+    pub score: f32,
+}
+
+/// What the near-duplicate search over open rows answers: the row that refuses the candidate (if any) and the
+/// non-refusing rows close enough to advise, best first.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RowNear {
+    pub duplicate: Option<(String, String)>,
+    pub advice: Vec<AdvisedRow>,
+}
+
 /// The near-duplicate search over open rows, as the door asks it: `(repository root, new row id, new row path, new row
-/// file text)` to the `(id, path)` of the open row at or above the refusal threshold, none, or why the search cannot
-/// run. The new row's file is not written anywhere.
-pub type NearRows =
-    dyn Fn(&Path, &str, &str, &[u8]) -> Result<Option<(String, String)>, String> + Send + Sync;
+/// file text)` to [`RowNear`], or why the search cannot run. The new row's file is not written anywhere.
+pub type NearRows = dyn Fn(&Path, &str, &str, &[u8]) -> Result<RowNear, String> + Send + Sync;
 
 /// The real search: the row index over the project's rows and the embedding model.
 pub fn model_search(search: RowSearch) -> std::sync::Arc<NearRows> {
     std::sync::Arc::new(move |root, id, rel_path, text| {
-        near_duplicate(root, &search, id, rel_path, text)
+        search_near_rows(root, &search, id, rel_path, text)
     })
 }
 
@@ -1901,16 +1923,17 @@ pub fn backlog_row_ids(root: &Path) -> Result<std::collections::BTreeSet<String>
         .collect())
 }
 
-/// The open row nearest in meaning to the row `rel_path` whose file text is `text` (not written anywhere), when it is
-/// at or above the refusal threshold of the search space `rows`: `Ok(None)` when none is; `Err` with the reason when the search cannot run.
-/// Rows recorded but not yet landed are searched too.
-fn near_duplicate(
+/// The open rows nearest in meaning to the row `rel_path` whose file text is `text` (not written anywhere): the row
+/// at or above the refusal threshold of the search space `rows` (if any), plus up to three non-refusing rows from
+/// the advice floor up, best first; `Err` with the reason when the search cannot run. Rows recorded but not yet
+/// landed are searched too.
+fn search_near_rows(
     root: &Path,
     search: &RowSearch,
     id: &str,
     rel_path: &str,
     text: &[u8],
-) -> Result<Option<(String, String)>, String> {
+) -> Result<RowNear, String> {
     let open = open_rows(root, id).map_err(|why| format!("cannot list the open rows: {why}"))?;
     let home = StoreHome {
         project_root: root.to_path_buf(),
@@ -1918,19 +1941,32 @@ fn near_duplicate(
         embedder: search.embedder,
     };
     let near = nearest_rows(&home, rel_path, text, &open).map_err(|e| e.0)?;
-    let Some(duplicate) = near.duplicate() else {
-        return Ok(None);
+    let path_of = |row_id: &str| {
+        open.iter()
+            .find(|row| row.id == row_id)
+            .map(|row| row.path.clone())
     };
-    Ok(open
+    let duplicate = near
+        .duplicate()
+        .and_then(|hit| path_of(&hit.id).map(|path| (hit.id.clone(), path)));
+    let advice = near
+        .advice()
         .into_iter()
-        .find(|row| row.id == duplicate.id)
-        .map(|row| (row.id, row.path)))
+        .filter_map(|hit| {
+            path_of(&hit.id).map(|path| AdvisedRow {
+                id: hit.id.clone(),
+                path,
+                score: hit.score,
+            })
+        })
+        .collect();
+    Ok(RowNear { duplicate, advice })
 }
 
 /// Opens one backlog row end to end: check the text, resolve the caller, mint the id, render the file text, refuse a near
 /// duplicate of an open row, and record the row through the backlog door: one `created` event plus the row's file as
-/// a pending portfolio file. No file is written into the tree, no commit, no merge-slot wait; the next portfolio land
-/// renders the file and the index. Answers `{id, path, version, pending, warnings}`. The near-duplicate search
+/// a pending portfolio file. No file is written into the tree, no commit, no merge-slot wait; the next
+/// `fgos backlog checkpoint` renders and lands the file and the index. Answers `{id, path, version, pending, warnings}`. The near-duplicate search
 /// reads the new row's text and sees the tracked rows and the pending ones. Nothing of the input reaches a shell or
 /// an argv.
 pub fn add_backlog_row(
@@ -1980,7 +2016,10 @@ pub fn add_backlog_row(
     let _held = (env.hold)(root)?;
     let mut warnings = Vec::new();
     match (env.near)(root, &created.id, &path, created.content.as_bytes()) {
-        Ok(Some((row_id, row_path))) => {
+        Ok(RowNear {
+            duplicate: Some((row_id, row_path)),
+            ..
+        }) => {
             return Err(AddRefusal::new(
                 "near-duplicate",
                 format!(
@@ -1988,10 +2027,20 @@ pub fn add_backlog_row(
                 ),
             ));
         }
-        Ok(None) => {}
+        Ok(RowNear {
+            duplicate: None,
+            advice,
+        }) => {
+            for row in advice {
+                warnings.push(format!(
+                    "near-row: {} ({}) scores {:.3}: if it is the same work, extend that row and close this one",
+                    row.id, row.path, row.score
+                ));
+            }
+        }
         Err(why) => warnings.push(format!("dup-check-skipped: {why}")),
     }
-    // The row's file is never written into the tree: it waits as a pending file until the next portfolio land renders it.
+    // The row's file is never written into the tree: it waits as a pending file until the next `fgos backlog checkpoint` renders and lands it.
     let mut answer = (env.record)(
         root,
         &NewBacklogRow {
@@ -2131,6 +2180,23 @@ pub fn project_backlog_request(
         }
     };
     let positional: Vec<String> = parsed.positional[1..].to_vec();
+    // `checkpoint` takes nothing: it renders and lands the whole portfolio of the clone.
+    if sub == "checkpoint" {
+        if !positional.is_empty() {
+            return Err(refuse(
+                "bad-args: backlog checkpoint takes no argument".to_owned(),
+            ));
+        }
+        return Ok(BacklogRequest {
+            root,
+            input: None,
+            stdin,
+            door: Some(DoorCall {
+                sub,
+                ..DoorCall::default()
+            }),
+        });
+    }
     let most = if sub == "query" { 2 } else { 1 };
     if positional.is_empty() || positional.len() > most {
         let what = match sub.as_str() {

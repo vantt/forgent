@@ -32,7 +32,9 @@ impl Scratch {
             SERIAL.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        Scratch(std::fs::canonicalize(&dir).unwrap())
+        Scratch(fgos_process::path::plain_path(
+            &std::fs::canonicalize(&dir).unwrap(),
+        ))
     }
 }
 
@@ -508,6 +510,10 @@ fn stub_runner(bin: &Path) -> Value {
     "defaults": { "tier": "standard" } })
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "the fixture is a POSIX shell script or command line, which Windows does not run"
+)]
 #[test]
 fn a_seat_binds_to_the_executor_the_machine_can_start() {
     let scratch = Scratch::new("bind");
@@ -561,6 +567,10 @@ fn account_reads_over_an_empty_store_find_nothing_to_rotate_or_audit() {
     );
 }
 
+#[cfg_attr(
+    windows,
+    ignore = "the fixture is a POSIX shell script or command line, which Windows does not run"
+)]
 #[test]
 fn door_choices_refuse_what_the_calling_door_has_no_authority_for_before_a_run_exists() {
     let scratch = Scratch::new("doors");
@@ -893,6 +903,10 @@ fn the_report_digest_of_an_attempt_names_its_bytes_or_is_null() {
 
 // ---- verify -------------------------------------------------------------------------------------------------
 
+#[cfg_attr(
+    windows,
+    ignore = "the fixture is a POSIX shell script or command line, which Windows does not run"
+)]
 #[test]
 fn a_verify_command_passes_or_finds_and_runs_under_the_custody_it_is_given() {
     use fgos_execution_engine::unit_run::verify::Verdict;
@@ -1027,7 +1041,7 @@ fn resolve_command_applies_regenerate_chain_only_for_write_seats() {
     std::fs::create_dir_all(main.join(".fgos")).unwrap();
     std::fs::write(
         main.join(".fgos/config.yaml"),
-        "# @fgos:v1\nrunner:\n  confinement:\n    regenerateChain: true\nland:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills\"\n    files: [\"AGENTS.md\"]\n",
+        "# @fgos:v1\nrunner:\n  confinement:\n    regenerateChain: true\nverify:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills\"\n    files: [\"AGENTS.md\"]\n",
     )
     .unwrap();
     let cfg = json!({
@@ -1152,7 +1166,7 @@ fn dispatch_seat_regen_body() {
     git(&tree, &["merge", "-q", "trunk"]);
     std::fs::write(
         main.join(".fgos/config.yaml"),
-        "# @fgos:v1\nrunner:\n  confinement:\n    regenerateChain: true\nland:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills\"\n    files: [\"AGENTS.md\"]\n",
+        "# @fgos:v1\nrunner:\n  confinement:\n    regenerateChain: true\nverify:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills\"\n    files: [\"AGENTS.md\"]\n",
     )
     .unwrap();
 

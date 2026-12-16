@@ -52,10 +52,7 @@ pub struct DecideRequest {
 impl DecideRequest {
     fn has_selector(&self) -> bool {
         let set = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.is_empty());
-        set(&self.executor_id)
-            || set(&self.purpose)
-            || set(&self.assignment)
-            || self.needs_soul
+        set(&self.executor_id) || set(&self.purpose) || set(&self.assignment) || self.needs_soul
     }
 }
 

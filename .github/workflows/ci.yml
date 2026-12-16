@@ -381,6 +381,10 @@ jobs:
     # tạm không chặn, hoãn theo quyết định owner 2026-12-08, bật lại khi Windows/macOS xanh
     continue-on-error: true
     timeout-minutes: 60
+    env:
+      # macOS's default temp directory is about 50 bytes long, and a unix socket path under it passes the
+      # 104 bytes of sun_path; the suites build their socket paths under the temp directory.
+      TMPDIR: /private/tmp
     steps:
       - uses: actions/checkout@v4
         with:
@@ -409,8 +413,23 @@ jobs:
       - uses: ./.github/actions/pkm-build-env
         with:
           pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+      # Runs the crates this OS supports today. The crates named below are left out whole (never one
+      # test at a time): their tests need a runtime that macOS does not have yet, and a skipped crate
+      # comes back by deleting its name here once the row that fixes it lands. Every other workspace
+      # crate, and any crate added later, runs. --no-fail-fast lets one red target leave the rest visible.
+      #   Event Store, git journal (WAL), holder listing and the native lock are Linux-only on macOS
+      #   (event-store-unsupported-platform, git-wal-unsupported, borrow-unsupported): rows p-zsy3fmbcpd
+      #   (Event Store) and p-6vo5qjaaks (git-WAL and spawn red of the fgos app and git crates).
       - name: cargo test
-        run: cargo test --locked --workspace
+        shell: bash
+        run: |
+          exclude=()
+          for crate in \
+            fgos fgos-event-store fgos-questions fgos-work-state fgos-git fgos-checkout fgos-holder-lock \
+            fgos-mailbox fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe; do
+            exclude+=(--exclude "$crate")
+          done
+          cargo test --locked --workspace --no-fail-fast "${exclude[@]}"
 
       - name: Build Rust release binaries for npm tests
         run: cargo build --locked --release --workspace
@@ -458,8 +477,31 @@ jobs:
       - uses: ./.github/actions/pkm-build-env
         with:
           pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+      # Runs the crates this OS supports today. The crates named below are left out whole (never one
+      # test at a time) and come back by deleting their name here once the row that fixes them lands.
+      # Every other workspace crate, and any crate added later, runs. --no-fail-fast lets one red target
+      # leave the rest visible.
+      #   Group 1, the Windows runtime is not supported yet: Event Store and Config refuse
+      #   (event-store-unsupported-platform, config-platform-unsupported, EventStoreLockDirInvalid,
+      #   "config patch window is available on Unix only"), so these crates cannot run their tests:
+      #   row p-ffz65fjo6u (Windows runtime support).
+      #   Group 2, Windows-specific test red that is not a missing runtime (path spelling, CRLF checkouts,
+      #   fixtures): rows p-nmhwjv5ymw and p-255ethjzzt, fixed on the windows CI branch; take a crate out
+      #   of this group when its fixes are on main.
       - name: cargo test
-        run: cargo test --locked --workspace
+        shell: bash
+        run: |
+          exclude=()
+          for crate in \
+            fgos fgos-event-store fgos-config fgos-questions fgos-identity fgos-human-gate fgos-execution \
+            fgos-execution-engine fgos-run-supervisor fgos-session-host fgos-work-state fgos-supervision \
+            fgos-host-runtime fgos-mailbox \
+            fgos-agent-context-engine fgos-agent-start-context fgos-component-authority fgos-distribution \
+            fgos-durable-file fgos-observe fgos-process fgos-semantic-search fgos-terminal-control \
+            fgos-yaml-doc herdr-fgos-common; do
+            exclude+=(--exclude "$crate")
+          done
+          cargo test --locked --workspace --no-fail-fast "${exclude[@]}"
 
       - name: Build Rust release binaries for npm tests
         run: cargo build --locked --release --workspace

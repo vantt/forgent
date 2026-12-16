@@ -564,6 +564,10 @@ fn bin_cache_message(done: &fgos_distribution::bin_cache::Refreshed) -> String {
 mod tests {
     use super::*;
 
+    #[cfg_attr(
+        windows,
+        ignore = "the shell rc detector reads PowerShell profiles on Windows and never bash files"
+    )]
     #[test]
     fn a_shell_rc_line_sourcing_a_missing_integration_script_is_a_warning_that_passes() {
         let fixture = crate::wiring::doctor::testkit::Fixture::new("shell-rc-row");

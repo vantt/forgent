@@ -544,6 +544,7 @@ dependencies = [
  "fgos-host-runtime",
  "fgos-human-gate",
  "fgos-identity",
+ "fgos-land",
  "fgos-mailbox",
  "fgos-mailbox-core",
  "fgos-observe",
@@ -856,6 +857,18 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "fgos-land"
+version = "0.2.0"
+dependencies = [
+ "fgos-git",
+ "fgos-holder-lock",
+ "fgos-write-scope",
+ "serde_json",
+ "sha2",
+ "thiserror",
 ]
 
 [[package]]

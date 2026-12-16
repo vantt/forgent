@@ -136,10 +136,19 @@ fn the_golden_unit_results_carry_the_facts_the_outcome_rules_derive() {
             continue;
         }
         seen += 1;
-        let data = &serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).unwrap()["data"];
+        let data = &serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap())
+            .unwrap()["data"];
         let results = data["results"].as_array().unwrap();
-        assert_eq!(json!(outcome::evaluations_of(results)), data["evaluations"], "{name}: evaluations");
-        assert_eq!(json!(outcome::infrastructure(data)), data["infrastructure"], "{name}: infrastructure");
+        assert_eq!(
+            json!(outcome::evaluations_of(results)),
+            data["evaluations"],
+            "{name}: evaluations"
+        );
+        assert_eq!(
+            json!(outcome::infrastructure(data)),
+            data["infrastructure"],
+            "{name}: infrastructure"
+        );
         for result in results {
             assert_eq!(
                 json!(outcome::is_infrastructure(text(&result["outcome"]))),
@@ -148,16 +157,27 @@ fn the_golden_unit_results_carry_the_facts_the_outcome_rules_derive() {
                 result["seat"]
             );
         }
-        let out_of_scope: Vec<String> =
-            data["outOfScope"].as_array().unwrap().iter().map(|v| text(v).to_string()).collect();
+        let out_of_scope: Vec<String> = data["outOfScope"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| text(v).to_string())
+            .collect();
         let final_outcome = text(&data["outcome"]);
-        assert_eq!(outcome::outcome_after_scope_rule(final_outcome, &out_of_scope), final_outcome, "{name}: the outcome is already final");
+        assert_eq!(
+            outcome::outcome_after_scope_rule(final_outcome, &out_of_scope),
+            final_outcome,
+            "{name}: the outcome is already final"
+        );
         assert_eq!(
             data["started"]["value"],
             json!(final_outcome != outcome::NOT_STARTED_OUTCOME),
             "{name}: only a run that never started says so"
         );
-        assert!(!(data["infrastructure"] == json!(true) && !out_of_scope.is_empty()), "{name}: a path outside the scope is never infrastructure");
+        assert!(
+            !(data["infrastructure"] == json!(true) && !out_of_scope.is_empty()),
+            "{name}: a path outside the scope is never infrastructure"
+        );
     }
     assert!(seen > 0, "no golden unit result under {}", dir.display());
 }

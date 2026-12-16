@@ -307,6 +307,58 @@ impl PendingFileStore {
 }
 
 #[cfg(test)]
+mod pending_widen_tests {
+    //! The widen store's own proofs (moved from the retired land suite, whose door used to read and clear it).
+    use super::*;
+
+    fn scratch(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "fgos-pending-widens-{label}-{}-{}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn widen(phase: &str, path: &str) -> PendingWiden {
+        PendingWiden {
+            phase: phase.into(),
+            paths: vec![path.into()],
+            criterion: 1,
+        }
+    }
+
+    #[test]
+    fn a_widen_recorded_after_the_read_survives_the_clear() {
+        let store = PendingStore::under(&scratch("clear-keeps"));
+        let first = widen("1", "lib/one.rs");
+        store.record("p", &first).unwrap();
+        store.record("p", &widen("1", "lib/late.rs")).unwrap();
+        store.clear("p", std::slice::from_ref(&first)).unwrap();
+        assert_eq!(store.read("p").unwrap(), [widen("1", "lib/late.rs")]);
+    }
+
+    #[test]
+    fn an_unreadable_widen_is_skipped_with_a_warning_and_left_in_place() {
+        let root = scratch("unreadable");
+        let store = PendingStore::under(&root);
+        store.record("p", &widen("1", "lib/one.rs")).unwrap();
+        let broken = root.join(PENDING_DIR).join("p/0-broken.json");
+        std::fs::write(&broken, "{not json").unwrap();
+        let (plans, warnings) = store.read_all_with_warnings().unwrap();
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].widens, [widen("1", "lib/one.rs")]);
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            warnings[0].contains("pending-widen-skipped") && warnings[0].contains("0-broken.json")
+        );
+        assert!(broken.exists(), "the file is left for a person");
+    }
+}
+
+#[cfg(test)]
 mod pending_file_tests {
     use super::*;
 

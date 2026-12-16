@@ -268,7 +268,7 @@ runner:
     memoryMax: 16G
   # @fgos:doc Runner-wide confinement setting.
   confinement:
-    # @fgos:doc When true a confined write seat may run the exact land.regenerate.run command string of the effective config (owner question q-t4msjydzwk option A; on by default since 2026-12-15, owner). Default: true.
+    # @fgos:doc When true a confined write seat may run the exact verify.regenerate.run command string of the effective config (owner question q-t4msjydzwk option A; on by default since 2026-12-15, owner). Default: true.
     # @fgos:why [377978eb-8ec2-4413-944d-22e6e639be05] owner question q-t4msjydzwk option A (2026-12-13): on in this project; owner 2026-12-15 confirmed confined seats must regenerate
     regenerateChain: true
     # @fgos:doc When true a run carrying --plan <dir> binds the plan's effective footprint writable instead of only --writes and records changed paths outside --writes as selfWidened (owner question q-t4msjydzwk, option A). Default: false.
@@ -315,82 +315,23 @@ mailbox:
     # @fgos:doc Wake sends that took effect by one verified sender session on another machine to one recipient, never reset. In wakes. Smaller than the local cap because a confirmed machine key is all that stands behind it; a starting value, not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 5.
     # @fgos:why [c160549d-8032-4983-8e07-2306ae9a1c26] owner agreed 2026-11-05 (đồng ý), re-confirmed 2026-11-28: lost when the local config was stashed for the 2026-11-09 pull; main did not carry it
     remoteLifetimeCap: 50
-# @fgos:doc Remote, timers and retry limit of the event store.
+# @fgos:doc Remote and timers of the event store.
 eventStore:
   # @fgos:doc The sync timer of the event store.
   sync:
     # @fgos:doc Seconds between syncs with the remote; 0 turns the timer off. Minimum: 0. Default: 300.
     # @fgos:why [d1289d42-7a12-4c3e-a3bc-dc1d687aaf99] owner 2026-11-06: cross-machine mail should arrive in about a minute; an empty fetch measured 0.64 s
     intervalSec: 60
-# @fgos:doc How a finished plan branch lands on the trunk: the gates it must pass and the files it regenerates.
-land:
-  # @fgos:doc Gates a landing runs, each a command and optional path globs; a gate with when runs only if a landed path matches one, and without when it always runs. A gate command may use {tests}, {plans}, {crates} (a `-p <package>` pair per changed Rust crate; a gate using {crates} is skipped when no crate changed) and {base} (the trunk commit the candidate is built on), and a gate output line starting with `land-report: ` is listed in the land outcome. Default: [].
-  # @fgos:why [39631fb7-af40-41d5-8e8b-18afb8376e42] heads-stable phase 3: the land door runs the plan contract check on every landed plan (p-erwx4t7gl6); restored on release edf91f57, which carries the land-door addon fix p01c (deaedf06d)
-  gates:
-    # The plan contract check is first: it takes seconds, so a malformed plan fails the land before any test runs.
-    - run: node scripts/plan-contract-check.mjs {plans}
-      when:
-        - plans/*/plan.md
-        - plans/*/phase-*.md
-    # @fgos:why plan 261205-2102 decision D1, owner answer q-ibpo55wijp (A), restored by plan 261209-1124 after owner answer q-2afhok23um (A): the land door refuses an import edge a diff adds that breaks any declared layering rule, and reports old edges on touched files without blocking; it runs the activated host (release 2026-12-09 substitutes {base} and serves the verb) and packages/** covers the model directory packages/component-authority/model
-    - run: fgos authority check --diff {base}
-      when:
-        - src/**
-        - bin/**
-        - packages/**
-        - apps/**
-        - domains/**
-    # @fgos:why p-gfdhojihyf, owner decision q-bazhsottln (option A): the land door runs the citation-drift check on backlog and docs paths, after three incidents (2026-11-19, 11-26, 12-01) of rows citing unglossed discussion-local ids
-    - run: node scripts/check-decision-citation-drift.mjs
-      when:
-        - plans/backlog/**
-        - docs/**
-    # Cheap checks run before the test gates, so a red one refuses the land in seconds and its refusal names the repair.
-    - run: cargo fmt --all --check
-      when:
-        - apps/**/*.rs
-        - packages/**/*.rs
-        - test/**/*.rs
-    - run: node scripts/run-tests.mjs test/architecture.test.mjs test/setup/git-mutation-census.test.mjs test/scripts/doc-health.test.mjs test/scripts/check-decision-citation-drift.test.mjs test/rust-host/command-routes.test.mjs test/cli/fgos-manifest.test.mjs {tests}
-      when:
-        - src/**
-        - apps/**
-        - packages/**
-        - bin/**
-        - scripts/**
-        - test/**
-        # @fgos:why the architecture test scans core/, domains/ and .githooks/ and reads the Cargo manifests, so a move there must rerun this gate when only the gates whose paths changed rerun
-        - core/**
-        - domains/**
-        - .githooks/**
-        - plugins/**
-        - herdr-dashboard/**/*.rs
-        - Cargo.toml
-        - packages/**/Cargo.toml
-    # @fgos:why owner decision q-4xaqvkcthy (option A): the land door runs cargo test on the Rust crates the land changes, so a broken crate fails the land and not the later release check
-    - run: cargo test {crates}
-      when:
-        - apps/**/*.rs
-        - packages/**/*.rs
-        - test/**/*.rs
-        # @fgos:why crate tests read core/ definitions and schemas, the docs/ tree, test fixtures, package.json, the workspace manifests and Cargo.lock at run time, so a move there must rerun this gate when only the gates whose paths changed rerun; plans/ stays out because a plans-only land runs no crate test either (no crate changed)
-        - core/**
-        - docs/**
-        - test/**
-        - package.json
-        - Cargo.toml
-        - Cargo.lock
-        - packages/**/Cargo.toml
-        - apps/**/Cargo.toml
-        - herdr-dashboard/**/Cargo.toml
-  # @fgos:doc The command that regenerates derived files after a landing, with the files it rewrites; null runs none.
+# @fgos:doc How a change is verified before it lands: the command that regenerates derived files and the files it rewrites.
+verify:
+  # @fgos:doc The command that regenerates derived files before a change lands, with the files it rewrites; null runs none.
   # @fgos:why [74bda49f-655f-46ea-b76a-7a230bb878a6] restore land.regenerate for code paths only (when globs, 0414ccf9b); heads have cargo on PATH (timer re-rendered)
   regenerate:
     # @fgos:doc Shell command that regenerates the files.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries, and the component views from the model (owner answer q-vzneisaq66 A)
     # @fgos:why [4b2dc25b-8a78-4c4d-99f5-8cb3c0a9d372] cargo fmt runs first: the census records Rust source positions, so it must scan formatted code, or a second run changes the census again (land-regenerate-failed: regeneration is not stable; seen 2026-12-11, owner approved the change)
     run: cargo fmt --all && npm run build:skills && node scripts/git-one-door-scan.mjs --root . --write-census && fgos authority render
-    # @fgos:doc Repo-relative files or globs the command rewrites; a glob covers every file it matches in the candidate before or after the run.
+    # @fgos:doc Repo-relative files or globs the command rewrites; a glob covers every file it matches before or after the run.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land also regenerates the AGENTS.md rules block from the rule units it carries (owner approved 2026-12-02), and the seven component views (owner answer q-vzneisaq66 A)
     files:
       - packages/git/contracts/mutation-census.v1.json
@@ -410,7 +351,7 @@ land:
       - apps/**/*.rs
       - packages/**/*.rs
       - test/**/*.rs
-    # @fgos:doc Path globs; the command runs only if a landed path matches one. Absent runs it on every landing.
+    # @fgos:doc Path globs; the command runs only if a changed path matches one. Absent runs it on every change.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries
     when:
       - src/**
@@ -487,6 +428,11 @@ release:
       - check
       - --all
       - --record
+    # @fgos:why [plan 261215-1220-land-trunk-transaction-only] the land door runs no gate any more; the format check was a land gate and no other release check covers it
+    - - cargo
+      - fmt
+      - --all
+      - --check
   # @fgos:doc The rollout command, a list of words run with no shell from the project root; null means the project declares no release.
   # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner order: forgent release recipe per heads-operate phase 6 (apply fgctl upgrade, probe head-grant-probe, rollback fgctl repair, reversible)
   apply:

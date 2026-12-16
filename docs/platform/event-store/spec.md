@@ -604,7 +604,7 @@ Not removed here: stripping `.fgos` from worktrees and the general `fgos-write-r
 
 **Observe and `fgos-work-state`.** They read events through the crate (`work_source.rs:470-480` today reads files). Observe's own stores become `local` streams in a later change.
 
-**Porting store.** Retired (504f57e768): porting state left the platform for the distill skill ([distillery spec](../distillery/spec.md)), so no porting consumer or gate remains; events already in the `project:porting` stream are taken over once by the skill's migration script.
+**Porting store.** Retired (e12649b6f1): porting state left the platform for the distill skill ([distillery spec](../distillery/spec.md)), so no porting consumer or gate remains; events already in the `project:porting` stream are taken over once by the skill's migration script.
 
 ## 21. Setup, doctor and configuration
 
@@ -748,7 +748,7 @@ Both tasks ran on 2026-10-17 in run `wf-run-1792224866445-9a03a834`. Their findi
 | 6 | none | open: p-bjxsvxtrhk, the legacy importer and its parity check were removed in b6927cce91, so this item cannot run as written |
 | 7 | none | open: p-bjxsvxtrhk, the rollback export was removed in b6927cce91, so this item cannot run as written |
 | 8 | `scripts/event-store/v-spawn-bench.mjs` host run 2026-10-20 (p95 43.5 ms at 20 sessions, 0 spawns), `test/event-store/no-spawn-in-gate.test.mjs` for part (a); `node scripts/event-store/v-spawn-bench.mjs --cli-append` stages a release from the measured tree into a private state root, activates it with `fgctl init`, then appends through the `fgos` CLI at 1, 10 and 20 sessions and compares each p95 with the section 17 baseline | open: p-4cwsrjwf5f; part (b) measured by the `--cli-append` host run of 2026-12-04 (main 17a347fef9, ext4, 40 samples per row, 0 errors; p95 ms at 1/10/20 sessions: claim 365.7/810.6/1479.0, move 339.3/693.1/1187.5, settle 440.7/1374.8/2575.8); move misses the section 17 baseline at 1, 10 and 20 sessions and settle at 10 and 20; report `plans/261203-1922-tiers-0-3-late-rows/reports/phase-07-event-store-gate-measurements.md` |
-| 9 | `test/distribution/native-addon.test.mjs`, `packages/distribution/rust/tests/native_addon.rs`; activation refuses a linux-x64 payload without `components.nativeAddon` | open, waiting on p-ychq22hffn (needs a windows-x64 host): no windows-x64 addon build result exists |
+| 9 | `test/distribution/native-addon.test.mjs`, `packages/distribution/rust/tests/native_addon.rs` (retired; last at `bebe5a70f5`); activation refuses a linux-x64 payload without `components.nativeAddon` | open, waiting on p-ychq22hffn (needs a windows-x64 host): no windows-x64 addon build result exists |
 | 10 | `plans/reports/verification-261021-1202-git-e1-and-event-store-power-loss.md`: PASS 20/20 on ext4 (`scripts/event-store/power-loss.sh`); doctor prints the filesystem guarantee level (`apps/fgos/src/wiring/doctor/event_store.rs`) | open, waiting on p-ychq22hffn (needs macOS, Windows and WSL2 hosts): APFS, NTFS and WSL2 stay unmeasured |
 | 11 | `test/event-store/door.test.mjs`, `door-fixtures.test.mjs`, `no-spawn-in-gate.test.mjs` | no |
 | 12 | `test/event-store/topologies.test.mjs`; `--separate-git-dir` and absorbed submodules refused by decision (decision 2026-10-20) | no |

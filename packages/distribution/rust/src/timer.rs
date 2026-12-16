@@ -2323,9 +2323,9 @@ mod tests {
         std::fs::create_dir_all(w.units()).unwrap();
         let unit = |marker: &str, bin: &Path, dir: &Path| {
             format!(
-                "# {marker}\n[Service]\nExecStart=\"{}\" hook mailbox-sync --dir \"{}\" --remote \"origin\"\n",
-                bin.display(),
-                dir.display()
+                "# {marker}\n[Service]\nExecStart={} hook mailbox-sync --dir {} --remote \"origin\"\n",
+                quote(&bin.to_string_lossy()),
+                quote(&dir.to_string_lossy())
             )
         };
         let marker = schedule.marker();
