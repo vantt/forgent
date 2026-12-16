@@ -3449,8 +3449,9 @@ impl Lander<'_> {
                 Err(refusal) => return Err(refusal),
             };
         }
-        // The attempt regenerated once, outside the slot, on this same target, or carried an earlier regeneration's
-        // files with reused gates: either way they are already in this merge result and never regenerate here.
+        // The attempt regenerated once (or twice when a conflict in a listed file remained), outside the slot, on this
+        // same target, or carried an earlier regeneration's files with reused gates: either way they are already in this
+        // merge result and never regenerate here.
         let regenerated_now = regenerated.to_vec();
         // Reused gates ran on a tree holding these files; a merge result without them was not gated.
         if whole && !already_in(&files, &regenerated_now) {
@@ -3807,6 +3808,22 @@ impl Lander<'_> {
         Ok(())
     }
 
+    fn run_regenerate_command(
+        &self,
+        candidate: &LandCandidate,
+        regen: &Regenerate,
+        id: &str,
+    ) -> Result<(), LandRefusal> {
+        self.run_logged(
+            &candidate.worktree,
+            &regen.run,
+            &regen.run,
+            id,
+            "land-regenerate-failed",
+        )?;
+        Ok(())
+    }
+
     /// Run the regeneration command in the candidate worktree. `Some(files)` when a regenerated file
     /// differs from the candidate's committed bytes, and then holds only the files whose bytes differ; the
     /// worktree is restored to the committed bytes.
@@ -3816,13 +3833,7 @@ impl Lander<'_> {
         regen: &Regenerate,
         id: &str,
     ) -> Result<Option<Vec<LandFile>>, LandRefusal> {
-        self.run_logged(
-            &candidate.worktree,
-            &regen.run,
-            &regen.run,
-            id,
-            "land-regenerate-failed",
-        )?;
+        self.run_regenerate_command(candidate, regen, id)?;
         self.collect_regenerated(candidate, regen)
     }
 
@@ -3837,14 +3848,8 @@ impl Lander<'_> {
         conflict_names: &[&str],
     ) -> Result<Option<Vec<LandFile>>, LandRefusal> {
         let run_one = || {
-            self.run_logged(
-                &candidate.worktree,
-                &regen.run,
-                &regen.run,
-                id,
-                "land-regenerate-failed",
-            )
-            .map_err(|err| refuse_unsettled_conflicts(conflict_names, Some(err)))?;
+            self.run_regenerate_command(candidate, regen, id)
+                .map_err(|err| refuse_unsettled_conflicts(conflict_names, Some(err)))?;
             self.collect_regenerated(candidate, regen)
         };
         let first = run_one()?;

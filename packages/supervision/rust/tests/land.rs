@@ -734,31 +734,10 @@ fn a_conflict_whose_target_copy_breaks_regeneration_refuses_as_conflict_naming_t
 }
 
 #[test]
-fn a_conflict_whose_two_sides_differ_only_in_formatting_lands_regenerated() {
-    let f = Fixture::new();
-    f.topic("topic", &[("code.rs", "fn   main()  {}\n")]);
-    f.move_remote("code.rs", "fn  main()   {}\n");
-    let cfg = LandConfig {
-        gates: vec![gate("true")],
-        regenerate: Some(Regenerate {
-            run: "sed 's/  */ /g' code.rs > code.rs.tmp && mv code.rs.tmp code.rs".into(),
-            files: vec!["*.rs".into()],
-            when: Vec::new(),
-        }),
-    };
-    let out = f.land(&branch("topic"), &cfg).unwrap();
-    assert_eq!(out.main_sha, f.remote_tip());
-    assert_eq!(
-        fs::read_to_string(f.main.join("code.rs")).unwrap(),
-        "fn main() {}\n"
-    );
-}
-
-#[test]
 fn a_formatting_only_conflict_as_the_only_change_under_non_empty_when_lands_regenerated() {
     let f = Fixture::new();
     f.topic("topic", &[("code.rs", "fn   main()  {}\n")]);
-    f.move_remote("code.rs", "fn main() {}\n");
+    f.move_remote("code.rs", "fn  main()   {}\n");
     let cfg = LandConfig {
         gates: vec![gate("true")],
         regenerate: Some(Regenerate {
