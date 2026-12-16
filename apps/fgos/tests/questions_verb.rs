@@ -1,5 +1,5 @@
-//! `fgos questions` as a process: the list over a real store with the Work section from a stubbed Node bridge,
-//! the fail-open list when the bridge fails, an unknown `--open`, and an ask / show / answer / ack round trip.
+//! `fgos questions` as a process: the list over a real store with the Work section (the open Workflow gates), an
+//! unknown `--open`, and an ask / show / answer / ack round trip.
 //! The rules behind each verb (shape, ref, who may answer, the fold) are owned by the crate's tests
 //! (`packages/questions/rust/tests/`); this file proves the wiring of the binary over them.
 #![cfg(target_os = "linux")]
@@ -34,15 +34,12 @@ fn digest(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
 }
 
-/// A release whose legacy payload holds only a doctor bridge that prints `bridge_body` (a Node script body).
-fn release_with_bridge(root: &Path, bridge_body: &str) {
+/// A release whose legacy payload holds only an entry that exits 0: no `questions` call reaches it.
+fn release(root: &Path) {
     let release = root.join("release");
     fs::create_dir_all(release.join("bin")).unwrap();
-    fs::create_dir_all(release.join("src/setup")).unwrap();
     let entry = b"process.exit(0);\n";
-    let bridge = bridge_body.as_bytes();
     fs::write(release.join("bin/fgos.mjs"), entry).unwrap();
-    fs::write(release.join("src/setup/doctor-bridge.mjs"), bridge).unwrap();
     let file = |path: &str, bytes: &[u8]| {
         serde_json::json!({
             "path": path, "kind": "file", "digest": digest(bytes), "mode": "755", "class": "legacy-node",
@@ -55,7 +52,7 @@ fn release_with_bridge(root: &Path, bridge_body: &str) {
         "requires": { "node": ">=18" },
         "target": { "os": "linux", "arch": "x64" },
         "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
-        "files": [file("bin/fgos.mjs", entry), file("src/setup/doctor-bridge.mjs", bridge)],
+        "files": [file("bin/fgos.mjs", entry)],
     });
     let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
     manifest["artifactDigest"] = serde_json::json!(digest(canonical.as_bytes()));
@@ -66,23 +63,6 @@ fn release_with_bridge(root: &Path, bridge_body: &str) {
     .unwrap();
 }
 
-/// A bridge that answers the `work-questions` request with one `fgos ask` item. The Work section's open gate comes
-/// from Workflow's own read of the case ledgers ([`GATED_CASE`]), never from the bridge.
-const BRIDGE_WITH_WORK: &str = r#"
-const prefix = '\u001eFGOS-DOCTOR-BRIDGE ';
-const line = (body) => process.stdout.write(prefix + JSON.stringify(body) + '\n');
-let input = '';
-process.stdin.on('data', (chunk) => { input += chunk; });
-process.stdin.on('end', () => {
-  const request = JSON.parse(input);
-  if (request.phase !== 'work-questions') { line({ kind: 'refusal', message: 'unexpected phase ' + request.phase }); return; }
-  line({ kind: 'data', data: {
-    asks: [{ ref: 'work:tsk-1', title: 'A task', question: 'Which module?', answerDoor: 'fgos answer tsk-1 --text "<answer>"' }],
-  } });
-  line({ kind: 'end', count: 1 });
-});
-"#;
-
 /// The ledger of case `case-1`, parked on its `approve` gate: the open gate the Work section lists.
 const GATED_CASE: &str = concat!(
     r#"{"seq":1,"ts":"2026-01-01T00:00:00.000Z","type":"workflow.start","payload":{"workflowRunId":"case-1","workflowId":"gated","workflow":{"id":"gated","steps":[{"id":"approve","units":[],"gate":{"mode":"consent","question":"Ship it?"}}]}}}"#,
@@ -90,9 +70,6 @@ const GATED_CASE: &str = concat!(
     r#"{"seq":2,"ts":"2026-01-01T00:00:00.000Z","type":"gate.park","payload":{"stepId":"approve","question":"Ship it?"}}"#,
     "\n",
 );
-
-/// A bridge that dies before it answers.
-const BRIDGE_THAT_FAILS: &str = "process.stderr.write('bridge broke\\n'); process.exit(3);\n";
 
 /// A decided question whose options reveal the display: the recommended one is not the first the asker wrote, and
 /// one label is lettered by hand with a letter that is not the letter of its place on screen.
@@ -104,7 +81,7 @@ struct Scene {
 }
 
 impl Scene {
-    fn new(tag: &str, bridge: &str) -> Self {
+    fn new(tag: &str) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
             "fgos-questions-verb-{tag}-{}-{}",
@@ -139,12 +116,10 @@ impl Scene {
             }
         }
         fgos_identity::machine::mint_here(&root.join("state")).unwrap();
-        if bridge == BRIDGE_WITH_WORK {
-            let case = project.join(".fgos/workflow-runs/case-1");
-            fs::create_dir_all(&case).unwrap();
-            fs::write(case.join("events.jsonl"), GATED_CASE).unwrap();
-        }
-        release_with_bridge(&root, bridge);
+        let case = project.join(".fgos/workflow-runs/case-1");
+        fs::create_dir_all(&case).unwrap();
+        fs::write(case.join("events.jsonl"), GATED_CASE).unwrap();
+        release(&root);
         Self { root }
     }
 
@@ -212,7 +187,7 @@ fn a_blank_default_is_refused_by_the_ask_door_and_nothing_is_stored() {
     // one and the `Default if no answer:` line is never printed empty. The refusal itself, stage by stage, is owned
     // by the crate test `a_blank_default_is_refused_even_where_the_default_is_optional`; this proves the door
     // carries it out to the caller.
-    let scene = Scene::new("blank-default", BRIDGE_WITH_WORK);
+    let scene = Scene::new("blank-default");
     let blank = QUESTION.replace("fold into one after two days", "   ");
     let asked = scene.run(
         &["questions", "ask", "--ref", "plan:p", "--input", "-"],
@@ -226,9 +201,9 @@ fn a_blank_default_is_refused_by_the_ask_door_and_nothing_is_stored() {
     );
     let listed = scene.run(&["questions"], b"");
     assert!(listed.status.success(), "list: {listed:?}");
-    // Nothing was stored: the only needs-you count left is the work section's own two rows.
+    // Nothing was stored: the only needs-you count left is the work section's own gate.
     assert!(
-        text(&listed).starts_with("needs you: 2\n"),
+        text(&listed).starts_with("needs you: 1\n"),
         "{}",
         text(&listed)
     );
@@ -240,15 +215,15 @@ fn the_list_puts_the_needs_you_count_first_then_the_store_rows_then_the_work_sec
         eprintln!("skip: the_list_puts_the_needs_you_count_first_then_the_store_rows_then_the_work_section: running under the fgOS gate");
         return;
     }
-    let scene = Scene::new("list", BRIDGE_WITH_WORK);
+    let scene = Scene::new("list");
     let id = scene.ask();
 
     let out = scene.run(&["questions"], b"");
     assert!(out.status.success(), "list: {out:?}");
     let listed = text(&out);
     let lines: Vec<&str> = listed.lines().collect();
-    // One open store question, one open gate and one `fgos ask` item wait for the owner.
-    assert_eq!(lines[0], "needs you: 3", "{listed}");
+    // One open store question and one open gate wait for the owner.
+    assert_eq!(lines[0], "needs you: 2", "{listed}");
     assert!(lines[1].starts_with(&id), "{listed}");
     for part in [
         "Which store do we use?",
@@ -260,71 +235,19 @@ fn the_list_puts_the_needs_you_count_first_then_the_store_rows_then_the_work_sec
     ] {
         assert!(lines[1].contains(part), "{part} in {}", lines[1]);
     }
-    assert_eq!(lines[2], "work (2):", "{listed}");
+    assert_eq!(lines[2], "work (1):", "{listed}");
     assert!(lines[3].contains("workflow:case-1#approve"), "{listed}");
-    assert!(lines[4].contains("work:tsk-1"), "{listed}");
 
     let json = scene.run(&["questions", "--json"], b"");
     assert!(json.status.success(), "json: {json:?}");
     let doc: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
-    assert_eq!(doc["data"]["needsYou"], 3);
+    assert_eq!(doc["data"]["needsYou"], 2);
     assert_eq!(doc["data"]["questions"][0]["id"], id.as_str());
     assert_eq!(doc["data"]["questions"][0]["recommended"], "fold into one");
     assert_eq!(
         doc["data"]["work"]["gates"][0]["ref"],
         "workflow:case-1#approve"
     );
-    assert_eq!(doc["data"]["work"]["asks"][0]["ref"], "work:tsk-1");
-
-    // A gate park is listed once, as its question: once the human gate door asks about tsk-1, its `fgos ask` item
-    // leaves the Work section and the count.
-    let gate = scene.run(
-        &[
-            "questions",
-            "ask",
-            "--ref",
-            "work:tsk-1#validateApprove",
-            "--input",
-            "-",
-        ],
-        QUESTION.as_bytes(),
-    );
-    assert!(gate.status.success(), "gate ask: {gate:?}");
-    let out = scene.run(&["questions"], b"");
-    let listed = text(&out);
-    assert!(listed.starts_with("needs you: 3\n"), "{listed}");
-    assert!(listed.contains("work (1):"), "{listed}");
-    assert!(!listed.contains("work:tsk-1  "), "{listed}");
-    let json = scene.run(&["questions", "--json"], b"");
-    let doc: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
-    assert_eq!(doc["data"]["work"]["asks"], serde_json::json!([]));
-}
-
-#[test]
-fn a_failing_bridge_leaves_the_store_listed_and_says_why_the_work_is_missing() {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_failing_bridge_leaves_the_store_listed_and_says_why_the_work_is_missing: running under the fgOS gate");
-        return;
-    }
-    let scene = Scene::new("failing-bridge", BRIDGE_THAT_FAILS);
-    let id = scene.ask();
-
-    let out = scene.run(&["questions"], b"");
-    assert_eq!(out.status.code(), Some(0), "fail-open: {out:?}");
-    let listed = text(&out);
-    assert!(listed.starts_with("needs you: 1\n"), "{listed}");
-    assert!(listed.contains(&id), "{listed}");
-    assert!(
-        listed
-            .lines()
-            .any(|l| l.starts_with("work-sources: unavailable ")),
-        "{listed}"
-    );
-
-    let json = scene.run(&["questions", "--json"], b"");
-    let doc: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
-    assert!(doc["data"]["work"]["unavailable"].is_string(), "{doc}");
-    assert_eq!(doc["data"]["questions"][0]["id"], id.as_str());
 }
 
 #[test]
@@ -333,7 +256,7 @@ fn the_retired_open_flag_is_an_unknown_flag_and_an_unknown_sub_command_is_refuse
         eprintln!("skip: the_retired_open_flag_is_an_unknown_flag_and_an_unknown_sub_command_is_refused: running under the fgOS gate");
         return;
     }
-    let scene = Scene::new("unknown", BRIDGE_WITH_WORK);
+    let scene = Scene::new("unknown");
 
     let open = scene.run(&["questions", "--open"], b"");
     assert_eq!(open.status.code(), Some(4), "{open:?}");
@@ -355,7 +278,7 @@ fn the_retired_open_flag_is_an_unknown_flag_and_an_unknown_sub_command_is_refuse
 #[test]
 fn a_question_is_asked_and_shown_through_the_binary_and_answered_and_acknowledged_when_no_agent_cli_is_an_ancestor(
 ) {
-    let scene = Scene::new("round-trip", BRIDGE_WITH_WORK);
+    let scene = Scene::new("round-trip");
     let id = scene.ask();
 
     let shown = scene.run(&["questions", "show", &id], b"");
@@ -470,7 +393,7 @@ fn a_read_after_a_checkpoint_folds_only_the_events_after_it() {
     // leaves the file as it is; so a file that survives later reads (the inode is unchanged) proves they
     // folded only the events after the checkpoint. The store's own rules for what a checkpoint may continue
     // from are owned by the event-store crate; this proves the questions verbs use it.
-    let scene = Scene::new("checkpointed", BRIDGE_WITH_WORK);
+    let scene = Scene::new("checkpointed");
     let first = scene.ask();
     // A read writes a checkpoint only for history the store has sealed; local-only entries are re-read cheaply.
     seal_questions(&scene);
@@ -513,7 +436,7 @@ fn list_and_show_print_a_defaulted_question_with_state_defaulted_the_default_tak
     };
     use fgos_git::{GitDriver, ResolveRepo};
 
-    let scene = Scene::new("defaulted-display", BRIDGE_WITH_WORK);
+    let scene = Scene::new("defaulted-display");
     let id = scene.ask();
     let driver = GitDriver::new(&scene.root.join("state")).unwrap();
     let repo = match driver

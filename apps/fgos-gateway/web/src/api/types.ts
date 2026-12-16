@@ -81,13 +81,6 @@ export interface StoreQuestionRow {
   answerCommand?: string
 }
 
-export interface WorkAskRow {
-  ref: string
-  title?: string
-  question: string
-  answerDoor: string
-}
-
 export interface WorkGateRow {
   ref: string
   question: string
@@ -96,8 +89,7 @@ export interface WorkGateRow {
 
 export interface QuestionsWork {
   gates?: WorkGateRow[]
-  asks?: WorkAskRow[]
-  // Set when the Work layer could not be read; the store questions still list.
+  // Set when the gates could not be read; the store questions still list.
   unavailable?: string
 }
 

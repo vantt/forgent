@@ -3,8 +3,7 @@
 //!
 //! 1. the machine id (`fgos-identity`);
 //! 2. the legacy JSON config an older release left, moved to the files the Config component reads (`fgos-config`);
-//! 3. on platforms with an Event Store: the lock directories, then the Work store (the one step Node still owns,
-//!    asked of the payload through the Node rows bridge until the Work layer moves);
+//! 3. on platforms with an Event Store: its lock directories;
 //! 4. the outside instruction text of the project, held and cut from its files before anything composes or
 //!    writes instruction files (`wiring::outside_text`); its summary is in the answer;
 //! 5. the harness coexistence manifest;
@@ -15,15 +14,14 @@
 //! 9. the recovery of an interrupted Git operation (`fgos-git`).
 //!
 //! Only the first three steps refuse; every later one is fail-safe, so a quirk there still leaves `.fgos/`
-//! initialised. The order lives in [`run`], over the [`Steps`] port; [`Live`] is the port's one adapter.
+//! initialised, and no step starts Node. The order lives in [`run`], over the [`Steps`] port; [`Live`] is the port's
+//! one adapter.
 
-use super::doctor::bridge::{Fault, NodeBridge};
 use crate::cli_projector::ProjectError;
-use fgos_distribution::doctor::RowOwner;
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, JsonOutcome,
     OperationId, OperationProvider, OperationRequest, ProviderDescriptor, ProviderError,
-    ProviderLifecycle, ProviderOutcome, VerbAnswer,
+    ProviderLifecycle, ProviderOutcome,
 };
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -51,7 +49,7 @@ pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
     health: None,
 };
 
-const WORK_STORE_NOTE: &str = "Work is not available on this platform yet: the Event Store runs on Linux only, so fgOS installs and activates here but the Work verbs refuse.";
+const EVENT_STORE_NOTE: &str = "The Event Store is not available on this platform yet: it runs on Linux only, so fgOS installs and activates here but the verbs that record events refuse.";
 
 /// What a person needs to know after the global file moved: older releases on this machine read that file.
 #[cfg(any(unix, test))]
@@ -115,12 +113,9 @@ const FENCE_MISSING_WAL: &str = "git-fence-missing; run `fgctl init` (or `fgctl 
 pub trait Steps {
     fn mint_machine_id(&self) -> Result<(), StepFailure>;
     fn settle_legacy_config(&self, root: &Path) -> Result<Legacy, StepFailure>;
-    /// Whether this platform has an Event Store, and with it a Work store to create.
-    fn work_store_supported(&self) -> bool;
+    /// Whether this platform has an Event Store, and with it lock directories to prepare.
+    fn event_store_supported(&self) -> bool;
     fn prepare_store_directories(&self, root: &Path) -> Result<(), StepFailure>;
-    fn create_work_store(&self, root: &Path) -> Result<(), StepFailure>;
-    /// The signal that ended the Work step early, once one did.
-    fn interrupted(&self) -> Option<i32>;
     /// Holds the outside instruction text of the project and cuts it from its files, before anything composes or
     /// writes instruction files. `Ok(None)` when there was nothing to report.
     fn capture_outside_text(&self, root: &Path) -> Result<Option<Value>, String>;
@@ -149,9 +144,9 @@ pub struct InitData {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub legacy_config_warning: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub work_store: Option<&'static str>,
+    pub event_store: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub work_store_note: Option<&'static str>,
+    pub event_store_note: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outside_text: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -167,33 +162,20 @@ pub struct InitData {
     pub git_recovery_warning: Option<String>,
 }
 
-/// How a call ended: with its data, or ended by a signal while the Work step ran.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Done {
-    Data(Box<InitData>),
-    Interrupted(i32),
-}
-
 /// Creates the store of the project at `root` through `steps`, in the order of the module's header.
-pub fn run(steps: &dyn Steps, root: &Path) -> Result<Done, CategorisedRefusal> {
+pub fn run(steps: &dyn Steps, root: &Path) -> Result<InitData, CategorisedRefusal> {
     let data_dir = root.join(".fgos");
     steps.mint_machine_id().map_err(StepFailure::refusal)?;
     let legacy = steps
         .settle_legacy_config(root)
         .map_err(StepFailure::refusal)?;
-    // The Work store is built on the Event Store, which exists on Linux only: elsewhere init settles the machine
-    // and the project around it and leaves the store out.
-    let work_store = steps.work_store_supported();
-    if work_store {
+    // The Event Store exists on Linux only: elsewhere init settles the machine and the project around it and
+    // leaves its directories out.
+    let event_store = steps.event_store_supported();
+    if event_store {
         steps
             .prepare_store_directories(root)
             .map_err(StepFailure::refusal)?;
-        if let Err(failure) = steps.create_work_store(root) {
-            return match steps.interrupted() {
-                Some(signal) => Ok(Done::Interrupted(signal)),
-                None => Err(failure.refusal()),
-            };
-        }
     }
     let (outside_text, outside_text_warning) = match steps.capture_outside_text(root) {
         Ok(summary) => (summary, None),
@@ -220,14 +202,14 @@ pub fn run(steps: &dyn Steps, root: &Path) -> Result<Done, CategorisedRefusal> {
             )),
         ),
     };
-    Ok(Done::Data(Box::new(InitData {
+    Ok(InitData {
         dir: data_dir,
         detected_harnesses,
         legacy_config: (!legacy.steps.is_empty()).then_some(legacy.steps),
         legacy_config_note: legacy.note,
         legacy_config_warning: legacy.warning,
-        work_store: (!work_store).then_some("unsupported-platform"),
-        work_store_note: (!work_store).then_some(WORK_STORE_NOTE),
+        event_store: (!event_store).then_some("unsupported-platform"),
+        event_store_note: (!event_store).then_some(EVENT_STORE_NOTE),
         outside_text,
         outside_text_warning,
         config,
@@ -235,50 +217,17 @@ pub fn run(steps: &dyn Steps, root: &Path) -> Result<Done, CategorisedRefusal> {
         git_wal_warning,
         git_recovery,
         git_recovery_warning,
-    })))
-}
-
-/// The exit categories an error of the Node side can carry; a name outside this list is an unexpected failure.
-const CATEGORIES: [&str; 8] = [
-    "precondition",
-    "conflict",
-    "validation",
-    "corrupt-log",
-    "lock-timeout",
-    "session-fail",
-    "merge-fail",
-    "not-found",
-];
-
-/// The failure of the Work store step as the person sees it: the text and category of a refusal the payload
-/// gave, or what kept the payload from answering.
-fn work_store_failure(fault: Fault) -> StepFailure {
-    match fault {
-        Fault::Refused { message, category } => StepFailure {
-            category: category
-                .as_deref()
-                .and_then(|name| CATEGORIES.into_iter().find(|known| *known == name)),
-            message,
-        },
-        Fault::NodeMissing(cause) => StepFailure {
-            category: Some("precondition"),
-            message: format!(
-                "the Work store needs Node 18 or newer, which is not available ({cause}); install it and run fgos init again"
-            ),
-        },
-        Fault::Failed(cause) => StepFailure::plain(format!("the Work store step failed: {cause}")),
-    }
+    })
 }
 
 /// The adapter over the real machine: the components named in the module header.
 pub struct Live {
     state_root: PathBuf,
-    bridge: NodeBridge,
 }
 
 impl Live {
-    pub fn new(state_root: PathBuf, bridge: NodeBridge) -> Self {
-        Self { state_root, bridge }
+    pub fn new(state_root: PathBuf) -> Self {
+        Self { state_root }
     }
 }
 
@@ -297,7 +246,7 @@ impl Steps for Live {
         legacy::settle(root).map_err(StepFailure::plain)
     }
 
-    fn work_store_supported(&self) -> bool {
+    fn event_store_supported(&self) -> bool {
         fgos_event_store::lifecycle::platform_supported()
     }
 
@@ -305,16 +254,6 @@ impl Steps for Live {
         super::doctor::event_store::prepare_store_directories(root, &self.state_root)
             .map(|_| ())
             .map_err(StepFailure::plain)
-    }
-
-    fn create_work_store(&self, root: &Path) -> Result<(), StepFailure> {
-        self.bridge
-            .work_store_init(root)
-            .map_err(work_store_failure)
-    }
-
-    fn interrupted(&self) -> Option<i32> {
-        RowOwner::interrupted(&self.bridge)
     }
 
     fn capture_outside_text(&self, root: &Path) -> Result<Option<Value>, String> {
@@ -585,7 +524,7 @@ mod legacy {
 
 /// One call end to end: a home to write the machine files under, a project root that is not a broad one, then the
 /// steps.
-pub fn serve(request: &InitRequest, steps: &dyn Steps) -> Result<Done, CategorisedRefusal> {
+pub fn serve(request: &InitRequest, steps: &dyn Steps) -> Result<InitData, CategorisedRefusal> {
     let Some(home) = fgos_config::machine::home_dir(env_lookup) else {
         return Err(CategorisedRefusal::new(
             "precondition",
@@ -636,24 +575,18 @@ impl OperationProvider for InitProvider {
                     ProviderError::SemanticValidation("input is not InitRequest".into())
                 })?
                 .clone();
-            // The Work step starts and waits for a child process: never on the async worker.
+            // The steps write files and run Git: never on the async worker.
             let served = tokio::task::spawn_blocking(move || {
-                let live = Live::new(fgos_holder_lock::state_root().0, NodeBridge::new());
+                let live = Live::new(fgos_holder_lock::state_root().0);
                 serve(&request, &live)
             })
             .await
             .map_err(|error| ProviderError::ProviderFailed(error.to_string()))?;
             let answered: Box<dyn std::any::Any + Send> = match served {
-                Ok(Done::Data(data)) => Box::new(JsonOutcome(
-                    serde_json::to_value(*data)
+                Ok(data) => Box::new(JsonOutcome(
+                    serde_json::to_value(data)
                         .map_err(|error| ProviderError::ProviderFailed(error.to_string()))?,
                 )),
-                // Ended by a signal: nothing is printed, the process ends as a signalled one does.
-                Ok(Done::Interrupted(signal)) => Box::new(VerbAnswer {
-                    data: Value::Null,
-                    exit: 128 + signal,
-                    text: Some(String::new()),
-                }),
                 Err(refusal) => Box::new(refusal),
             };
             Ok(ProviderOutcome::completed(
@@ -673,15 +606,13 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         calls: RefCell<Vec<&'static str>>,
-        work_store: bool,
+        event_store: bool,
         fail_at: Option<&'static str>,
         legacy: Legacy,
         harnesses: Vec<Value>,
         config: Option<Value>,
         headless: bool,
         recovery: Option<Result<Option<Value>, String>>,
-        interrupted: Option<i32>,
-        work_failure: Option<StepFailure>,
         wal_failure: Option<String>,
     }
 
@@ -706,18 +637,11 @@ mod tests {
             self.note("legacy-config")?;
             Ok(self.legacy.clone())
         }
-        fn work_store_supported(&self) -> bool {
-            self.work_store
+        fn event_store_supported(&self) -> bool {
+            self.event_store
         }
         fn prepare_store_directories(&self, _: &Path) -> Result<(), StepFailure> {
             self.note("lock-dirs")
-        }
-        fn create_work_store(&self, _: &Path) -> Result<(), StepFailure> {
-            self.note("work-store")?;
-            self.work_failure.clone().map_or(Ok(()), Err)
-        }
-        fn interrupted(&self) -> Option<i32> {
-            self.interrupted
         }
         fn capture_outside_text(&self, _: &Path) -> Result<Option<Value>, String> {
             self.calls.borrow_mut().push("outside-text");
@@ -745,17 +669,14 @@ mod tests {
         }
     }
 
-    fn data(done: Result<Done, CategorisedRefusal>) -> InitData {
-        match done.expect("init ran") {
-            Done::Data(data) => *data,
-            other => panic!("{other:?}"),
-        }
+    fn data(done: Result<InitData, CategorisedRefusal>) -> InitData {
+        done.expect("init ran")
     }
 
     #[test]
-    fn the_steps_run_in_the_order_of_the_module_and_the_work_store_after_the_lock_directories() {
+    fn the_steps_run_in_the_order_of_the_module() {
         let fake = Fake {
-            work_store: true,
+            event_store: true,
             ..Fake::default()
         };
         data(run(&fake, Path::new("/p")));
@@ -765,7 +686,6 @@ mod tests {
                 "machine-id",
                 "legacy-config",
                 "lock-dirs",
-                "work-store",
                 "outside-text",
                 "coexistence",
                 "config-files",
@@ -793,7 +713,7 @@ mod tests {
     }
 
     #[test]
-    fn without_an_event_store_the_work_steps_are_left_out_and_the_answer_says_so() {
+    fn without_an_event_store_its_directories_are_left_out_and_the_answer_says_so() {
         let fake = Fake::default();
         let answer = data(run(&fake, Path::new("/p")));
         assert_eq!(
@@ -809,24 +729,19 @@ mod tests {
                 "git-recovery"
             ]
         );
-        assert_eq!(answer.work_store, Some("unsupported-platform"));
+        assert_eq!(answer.event_store, Some("unsupported-platform"));
         assert!(answer
-            .work_store_note
+            .event_store_note
             .unwrap()
-            .starts_with("Work is not available on this platform"));
+            .starts_with("The Event Store is not available on this platform"));
     }
 
     #[test]
-    fn only_the_machine_id_the_legacy_settle_and_the_work_steps_refuse_and_nothing_after_them_runs()
-    {
-        for (at, ran) in [
-            ("machine-id", 1),
-            ("legacy-config", 2),
-            ("lock-dirs", 3),
-            ("work-store", 4),
-        ] {
+    fn only_the_machine_id_the_legacy_settle_and_the_lock_directories_refuse_and_nothing_after_them_runs(
+    ) {
+        for (at, ran) in [("machine-id", 1), ("legacy-config", 2), ("lock-dirs", 3)] {
             let fake = Fake {
-                work_store: true,
+                event_store: true,
                 fail_at: Some(at),
                 ..Fake::default()
             };
@@ -835,58 +750,6 @@ mod tests {
             assert_eq!(refusal.exit_code(), 1);
             assert_eq!(fake.calls().len(), ran, "{at}");
         }
-    }
-
-    #[test]
-    fn a_work_store_refusal_keeps_the_category_the_payload_named() {
-        let fake = Fake {
-            work_store: true,
-            work_failure: Some(work_store_failure(Fault::Refused {
-                message: "lock held".into(),
-                category: Some("lock-timeout".into()),
-            })),
-            ..Fake::default()
-        };
-        let refusal = run(&fake, Path::new("/p")).unwrap_err();
-        assert_eq!(
-            (refusal.category, refusal.message.as_str()),
-            ("lock-timeout", "lock held")
-        );
-        assert_eq!(refusal.exit_code(), 7);
-        let unnamed = work_store_failure(Fault::Refused {
-            message: "boom".into(),
-            category: Some("not-a-category".into()),
-        });
-        assert_eq!(unnamed.refusal().exit_code(), 1);
-    }
-
-    #[test]
-    fn a_missing_node_is_a_missing_precondition_and_a_failed_payload_an_unexpected_failure() {
-        let missing = work_store_failure(Fault::NodeMissing("no such file".into())).refusal();
-        assert_eq!(missing.exit_code(), 2);
-        assert!(
-            missing.message.contains("Node 18 or newer"),
-            "{}",
-            missing.message
-        );
-        let failed = work_store_failure(Fault::Failed("no answer within 600 s".into())).refusal();
-        assert_eq!(failed.exit_code(), 1);
-        assert!(failed.message.starts_with("the Work store step failed:"));
-    }
-
-    #[test]
-    fn a_signal_during_the_work_step_ends_the_call_as_a_signalled_process_does() {
-        let fake = Fake {
-            work_store: true,
-            work_failure: Some(StepFailure::plain("killed")),
-            interrupted: Some(15),
-            ..Fake::default()
-        };
-        assert_eq!(run(&fake, Path::new("/p")), Ok(Done::Interrupted(15)));
-        assert_eq!(
-            fake.calls(),
-            ["machine-id", "legacy-config", "lock-dirs", "work-store"]
-        );
     }
 
     #[test]
@@ -936,7 +799,7 @@ mod tests {
         };
         let plain = serde_json::to_value(data(run(
             &Fake {
-                work_store: true,
+                event_store: true,
                 ..Fake::default()
             },
             Path::new("/p"),
@@ -965,8 +828,8 @@ mod tests {
                 "legacyConfig",
                 "legacyConfigNote",
                 "legacyConfigWarning",
-                "workStore",
-                "workStoreNote",
+                "eventStore",
+                "eventStoreNote",
                 "config",
                 "gitHeadless",
                 "gitRecovery"

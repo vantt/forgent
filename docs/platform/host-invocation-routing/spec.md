@@ -76,7 +76,7 @@ This is implemented preview behavior for the native `version -> distribution.bui
 
 While a selector is `legacy-cli`, the Rust CLI adapter may recognize only the checked selector and must preserve provider-owned arguments as `OsString`. It must not parse provider-owned flags, mint implementation-shaped `legacy.<verb>` operation IDs, wrap legacy output in a second `fgos.v1` envelope, or route the invocation through `InvocationService`.
 
-The one other path from a native verb to Node is the doctor rows bridge: `fgos doctor` and the Work store step of `fgos init` start one bounded `src/setup/doctor-bridge.mjs` child of the legacy payload for the rows and the step that layers S5 to S7 still own in Node. It is no selector and no route, it speaks only the typed contract `packages/distribution/contracts/doctor-bridge.v1.json`, a `doors` row bans every other Node spawn from the native packaging verbs, and S7 deletes it with its last row.
+The one other path from a native verb to Node is the doctor rows bridge: `fgos doctor` starts one bounded `src/setup/doctor-bridge.mjs` child of the legacy payload for the rows that layers S5 to S7 still own in Node. It is no selector and no route, it speaks only the typed contract `packages/distribution/contracts/doctor-bridge.v1.json`, a `doors` row bans every other Node spawn from the native packaging verbs, and S7 deletes it with its last row.
 
 ## 6. Unknowns
 

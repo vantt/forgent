@@ -2729,7 +2729,7 @@
       ],
       "subcommands": {
         "list": {
-          "description": "The open questions, one line each (id, headline, recommended option, what it blocks, age, answer command) behind a \"needs you: N\" count, then the open Workflow gates and `fgos ask` items. When the Work layer cannot be read the list says `work-sources: unavailable <reason>` and still exits 0. The default sub-command.",
+          "description": "The open questions, one line each (id, headline, recommended option, what it blocks, age, answer command) behind a \"needs you: N\" count, then the open Workflow gates. When the gates cannot be read the list says `work-sources: unavailable <reason>` and still exits 0. The default sub-command.",
           "parameters": {
             "type": "object",
             "properties": {

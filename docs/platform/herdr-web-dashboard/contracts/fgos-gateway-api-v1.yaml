@@ -113,10 +113,9 @@ paths:
       summary: Everything waiting on the owner (wraps `fgos questions list --json`)
       description: |
         One list, one count. `data.questions` are the owner-question store's open questions (headline,
-        recommended option, `blocks`, age, in plan-priority then age order); `data.work` carries the Work
-        layer's `asks` (Work items parked on a question; no route answers them) and `gates` (each with
-        its `fgos workflow answer` command in `answerDoor`), or `{unavailable: <reason>}` when the Work
-        layer could not be read. `data.needsYou` counts all of them. The verb owns the set and the order;
+        recommended option, `blocks`, age, in plan-priority then age order); `data.work` carries the open
+        Workflow `gates` (each with its `fgos workflow answer` command in `answerDoor`), or
+        `{unavailable: <reason>}` when they could not be read. `data.needsYou` counts all of them. The verb owns the set and the order;
         the gateway adds nothing. There is NO MCP binding for these routes: answering is an owner action
         taken over REST, never a tool an agent can call through the gateway's MCP surface.
       responses:
@@ -340,13 +339,12 @@ components:
                     type: object
                     required: [needsYou, questions]
                     properties:
-                      needsYou: { type: integer, description: "Count of everything waiting: store questions, asks and gates." }
+                      needsYou: { type: integer, description: "Count of everything waiting: store questions and gates." }
                       questions: { type: array, items: { type: object }, description: "Open store questions: id, state, headline, blocks, stage, ref, askedAt, age, asker, recommended." }
                       work:
                         type: object
-                        description: "The Work layer's waiting items, or `{unavailable}` when it could not be read."
+                        description: "The open Workflow gates, or `{unavailable}` when they could not be read."
                         properties:
-                          asks: { type: array, items: { type: object, description: "ref, title, question, answerDoor" } }
                           gates: { type: array, items: { type: object, description: "ref, question, answerDoor" } }
                           unavailable: { type: string }
     QuestionOk:

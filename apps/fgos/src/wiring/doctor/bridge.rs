@@ -7,13 +7,7 @@
 //! stdout; the contract is `packages/distribution/contracts/doctor-bridge.v1.json`. Stray output of a body is
 //! never read as a result because only prefixed lines count, and a crash keeps the results already produced.
 //!
-//! The same door carries two more requests until the Work layer moves. `work-store-init` is the Work store `fgos
-//! init` creates (`work_store_init`): no rows, an `end` line when the store was made, a refusal line with the
-//! error's text and exit category when it was not. `work-questions` is the read behind `fgos questions` of what waits for the owner in
-//! the Work layer (`work_questions`): one `data` line with the `fgos ask` items, a refusal line
-//! when a read failed, and a bounded deadline of its own.
-//!
-//! The child is a bounded helper of one doctor run (or of one init), not a legacy route: it gets a fresh recursion guard
+//! The child is a bounded helper of one doctor run, not a legacy route: it gets a fresh recursion guard
 //! (a guard the host inherited does not stop it), leads its own process group so a deadline or a signal reaches
 //! its whole tree, and writes no fault or lifecycle record. When Node is missing, the call fails, or the
 //! deadline passes, every row of the call is a failure naming the cause and `next` names it once.
@@ -36,12 +30,6 @@ const BRIDGE_MODULE: &str = "src/setup/doctor-bridge.mjs";
 pub const CHECK_DEADLINE: Duration = Duration::from_secs(30);
 /// How long one call that runs a run of bridged fixes may run (the same bound; each fix is a small repair).
 pub const FIX_DEADLINE: Duration = Duration::from_secs(30);
-/// How long the Work store step of `fgos init` may run: it rebuilds the view from the whole log, which grows with
-/// the project, so the bound is generous; a stuck child still never outlives its caller.
-pub const WORK_STORE_DEADLINE: Duration = Duration::from_secs(600);
-/// How long the read of `fgos questions` may run: it lists case ledgers and folds the Work view, a few hundred
-/// milliseconds on a project; a list that waits longer prints `work-sources: unavailable` instead.
-pub const WORK_QUESTIONS_DEADLINE: Duration = Duration::from_secs(15);
 /// How much of the child's stderr a failure shows.
 const STDERR_EXCERPT: usize = 400;
 
@@ -55,9 +43,6 @@ enum Line {
         result: RowResult,
     },
     Fix(FixResult),
-    Data {
-        data: serde_json::Value,
-    },
     End {
         count: usize,
         #[serde(default, rename = "nodeVersion")]
@@ -65,8 +50,6 @@ enum Line {
     },
     Refusal {
         message: String,
-        #[serde(default)]
-        category: Option<String>,
     },
 }
 
@@ -77,11 +60,8 @@ pub enum Fault {
     NodeMissing(String),
     /// The call failed after it started: no payload, a crash, a deadline.
     Failed(String),
-    /// The Node side refused the call and said why; `category` is the error's exit category when it had one.
-    Refused {
-        message: String,
-        category: Option<String>,
-    },
+    /// The Node side refused the call and said why.
+    Refused(String),
 }
 
 impl Fault {
@@ -92,7 +72,7 @@ impl Fault {
                 "Node is not available ({cause}); the doctor rows of the layers still written in Node need Node 18 or newer"
             ),
             Fault::Failed(cause) => format!("the Node rows bridge failed: {cause}"),
-            Fault::Refused { message, .. } => {
+            Fault::Refused(message) => {
                 format!("the Node rows bridge failed: it refused the call: {message}")
             }
         }
@@ -108,7 +88,7 @@ impl Fault {
             Fault::Failed(cause) => {
                 format!("the Node rows bridge failed ({cause}); run fgos doctor again")
             }
-            Fault::Refused { message, .. } => format!(
+            Fault::Refused(message) => format!(
                 "the Node rows bridge failed (it refused the call: {message}); run fgos doctor again"
             ),
         }
@@ -123,8 +103,6 @@ pub struct NodeBridge {
     launch: Launch,
     check_deadline: Duration,
     fix_deadline: Duration,
-    work_store_deadline: Duration,
-    work_questions_deadline: Duration,
     /// A dry run: a Node fix is listed as one that would run and is never called.
     dry_run: bool,
     /// What the calls so far showed of the Node that runs the bridge.
@@ -196,8 +174,6 @@ impl NodeBridge {
             launch,
             check_deadline,
             fix_deadline,
-            work_store_deadline: WORK_STORE_DEADLINE,
-            work_questions_deadline: WORK_QUESTIONS_DEADLINE,
             dry_run: false,
             node: std::sync::Mutex::new(NodeFact::Unknown),
         }
@@ -206,14 +182,6 @@ impl NodeBridge {
     /// The same bridge in dry-run mode (or not): a Node fix is listed as "would run" and never called.
     pub fn dry_run(mut self, dry_run: bool) -> Self {
         self.dry_run = dry_run;
-        self
-    }
-
-    /// The same bridge with its own deadline for the `work-questions` read; only the deadline test sets it, production
-    /// keeps the default.
-    #[cfg(all(test, unix))]
-    pub fn with_work_questions_deadline(mut self, deadline: Duration) -> Self {
-        self.work_questions_deadline = deadline;
         self
     }
 
@@ -239,31 +207,6 @@ impl NodeBridge {
             .lock()
             .expect("the node fact is never held across a panic")
             .clone()
-    }
-
-    /// Creates the Work store of the project at `root` (`fgos init`'s one step Node still owns): `Ok` once the
-    /// payload said it was made, the fault otherwise (a refusal carries the error's text and category).
-    pub fn work_store_init(&self, root: &Path) -> Result<(), Fault> {
-        match self.call(root, "work-store-init", &[], self.work_store_deadline) {
-            (_, None) => Ok(()),
-            (_, Some(fault)) => Err(fault),
-        }
-    }
-
-    /// What waits for the owner in the Work layer of the project at `root`: `{asks}` as the payload read them (the
-    /// `fgos ask` items). The fault names why the read failed; a refusal
-    /// carries the payload's text.
-    pub fn work_questions(&self, root: &Path) -> Result<serde_json::Value, Fault> {
-        match self.call(root, "work-questions", &[], self.work_questions_deadline) {
-            (_, Some(fault)) => Err(fault),
-            (lines, None) => lines
-                .into_iter()
-                .find_map(|line| match line {
-                    Line::Data { data } => Some(data),
-                    _ => None,
-                })
-                .ok_or_else(|| Fault::Failed("it answered without the data line".to_owned())),
-        }
     }
 
     /// One call: the lines the child produced, and why it did not finish when it did not. The child runs under the
@@ -317,7 +260,7 @@ impl NodeBridge {
         let stderr = String::from_utf8_lossy(&stderr).into_owned();
         let mut lines = Vec::new();
         let mut ended = false;
-        let mut refused: Option<(String, Option<String>)> = None;
+        let mut refused: Option<String> = None;
         for raw in String::from_utf8_lossy(&stdout).lines() {
             let Some(json) = raw.strip_prefix(RESULT_PREFIX) else {
                 continue;
@@ -332,10 +275,10 @@ impl NodeBridge {
                         self.remember_node(NodeFact::Version(version));
                     }
                 }
-                Ok(Line::Refusal { message, category }) => refused = Some((message, category)),
+                Ok(Line::Refusal { message }) => refused = Some(message),
                 Ok(line) => lines.push(line),
                 Err(error) => {
-                    refused = Some((format!("an unreadable result line ({error})"), None));
+                    refused = Some(format!("an unreadable result line ({error})"));
                 }
             }
         }
@@ -345,8 +288,8 @@ impl NodeBridge {
                 deadline.as_secs(),
                 excerpt(&stderr)
             )))
-        } else if let Some((message, category)) = refused {
-            Some(Fault::Refused { message, category })
+        } else if let Some(message) = refused {
+            Some(Fault::Refused(message))
         } else if !ended {
             Some(Fault::Failed(format!(
                 "it stopped before it finished ({}){}",
@@ -596,87 +539,6 @@ mod tests {
     }
 
     #[test]
-    fn the_work_store_step_sends_its_phase_with_no_ids_and_succeeds_on_an_end_line() {
-        let dir = std::env::temp_dir().join(format!("fgos-bridge-work-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let seen = dir.join("request.json");
-        let bridge = scripted(
-            &format!("cat > '{}'; {}", seen.display(), end(0)),
-            Duration::from_secs(20),
-        );
-        assert_eq!(bridge.work_store_init(Path::new("/project")), Ok(()));
-        let request: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(request["phase"], "work-store-init");
-        assert_eq!(request["ids"], serde_json::json!([]));
-        assert_eq!(request["dir"], "/project");
-    }
-
-    #[test]
-    fn the_work_questions_request_has_no_ids_and_reads_one_data_line_or_the_fault() {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-bridge-questions-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let seen = dir.join("request.json");
-        let bridge = scripted(
-            &format!(
-                "cat > '{}'; {}; {}",
-                seen.display(),
-                line(r#"{"kind":"data","data":{"gates":[],"asks":[{"ref":"work:tsk-1"}]}}"#),
-                end(1)
-            ),
-            Duration::from_secs(20),
-        );
-        assert_eq!(
-            bridge.work_questions(Path::new("/main")),
-            Ok(serde_json::json!({ "gates": [], "asks": [{ "ref": "work:tsk-1" }] }))
-        );
-        let request: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&seen).unwrap()).unwrap();
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(request["phase"], "work-questions");
-        assert_eq!(request["ids"], serde_json::json!([]));
-        assert_eq!(request["dir"], "/main");
-
-        let refused = scripted(
-            &format!(
-                "cat >/dev/null; {}",
-                line(r#"{"kind":"refusal","message":"corrupt-log"}"#)
-            ),
-            Duration::from_secs(20),
-        );
-        assert!(matches!(
-            refused.work_questions(Path::new("/main")),
-            Err(Fault::Refused { .. })
-        ));
-        let slow = scripted("cat >/dev/null; sleep 30", Duration::from_secs(20))
-            .with_work_questions_deadline(Duration::from_millis(300));
-        assert!(matches!(
-            slow.work_questions(Path::new("/main")),
-            Err(Fault::Failed(_))
-        ));
-    }
-
-    #[test]
-    fn a_refused_work_store_step_carries_the_error_text_and_its_category() {
-        let bridge = scripted(
-            &format!(
-                "cat >/dev/null; {}",
-                line(r#"{"kind":"refusal","message":"lock held","category":"lock-timeout"}"#)
-            ),
-            Duration::from_secs(20),
-        );
-        assert_eq!(
-            bridge.work_store_init(Path::new("/p")),
-            Err(Fault::Refused {
-                message: "lock held".into(),
-                category: Some("lock-timeout".into())
-            })
-        );
-    }
-
-    #[test]
     fn a_node_that_starts_and_never_ends_the_call_is_a_failed_fact_and_a_later_version_replaces_it()
     {
         let crashed = scripted(
@@ -696,39 +558,6 @@ mod tests {
         // A version already seen is not displaced by a later failed call.
         crashed.remember_node(NodeFact::Failed("later".into()));
         assert_eq!(crashed.node_fact(), NodeFact::Version("v22.0.0".into()));
-    }
-
-    #[test]
-    fn a_work_store_step_that_stops_without_an_end_line_or_cannot_start_is_a_fault() {
-        let crashed = scripted(
-            "cat >/dev/null; echo boom >&2; exit 3",
-            Duration::from_secs(20),
-        );
-        assert!(matches!(
-            crashed.work_store_init(Path::new("/p")),
-            Err(Fault::Failed(cause)) if cause.contains("stopped before it finished") && cause.contains("boom")
-        ));
-        let missing = NodeBridge::with(
-            Box::new(|| Ok(Command::new("fgos-no-such-node-binary-for-the-bridge"))),
-            Duration::from_secs(5),
-            Duration::from_secs(5),
-        );
-        assert!(matches!(
-            missing.work_store_init(Path::new("/p")),
-            Err(Fault::NodeMissing(_))
-        ));
-    }
-
-    #[test]
-    fn a_work_store_step_that_hangs_is_ended_at_its_own_deadline() {
-        let mut bridge = scripted("cat >/dev/null; sleep 30", Duration::from_secs(60));
-        bridge.work_store_deadline = Duration::from_millis(300);
-        let started = Instant::now();
-        assert!(matches!(
-            bridge.work_store_init(Path::new("/p")),
-            Err(Fault::Failed(cause)) if cause.contains("no answer within")
-        ));
-        assert!(started.elapsed() < Duration::from_secs(20));
     }
 
     #[test]
@@ -902,16 +731,8 @@ mod contract_tests {
                         "{name}"
                     );
                 }
-                Line::Data { data } => {
-                    assert_eq!(&body["data"], &data, "{name}");
-                }
-                Line::Refusal { message, category } => {
+                Line::Refusal { message } => {
                     assert_eq!(body["message"], message.as_str(), "{name}");
-                    assert_eq!(
-                        body.get("category").and_then(|c| c.as_str()),
-                        category.as_deref(),
-                        "{name}"
-                    );
                 }
             }
         }

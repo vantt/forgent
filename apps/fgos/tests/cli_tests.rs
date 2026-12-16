@@ -4425,13 +4425,13 @@ fn bridge_node(prefix: &str, request: &Path, answer: &str) -> (PathBuf, String) 
 
 #[cfg(target_os = "macos")]
 #[test]
-fn init_on_macos_installs_and_names_the_work_store_unsupported() {
+fn init_on_macos_installs_and_names_the_event_store_unsupported() {
     let world = InitWorld::new("fgos_init_macos");
     let request = world.base.join("request.json");
     let (node_dir, path) = bridge_node("fgos_init_macos_node", &request, BRIDGE_END_LINE);
 
     let answer = world.data(&world.init(&path, &["--json"]));
-    assert_eq!(answer["workStore"], "unsupported-platform");
+    assert_eq!(answer["eventStore"], "unsupported-platform");
     for file in ["config.yaml", "coexistence.json"] {
         assert!(world.fgos_file(file).is_file(), "{file}");
     }
@@ -4440,12 +4440,11 @@ fn init_on_macos_installs_and_names_the_work_store_unsupported() {
     let _ = fs::remove_dir_all(node_dir);
 }
 
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
 #[cfg(target_os = "linux")]
 #[test]
-fn init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_the_work_store() {
+fn init_makes_the_machine_and_project_files_in_process_and_never_starts_node() {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_the_work_store: running under the fgOS gate");
+        eprintln!("skip: init_makes_the_machine_and_project_files_in_process_and_never_starts_node: running under the fgOS gate");
         return;
     }
     let world = InitWorld::new("fgos_init_fresh");
@@ -4457,17 +4456,14 @@ fn init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_th
     assert_eq!(first["detectedHarnesses"], serde_json::json!([]));
     assert_eq!(first["config"]["project"]["created"], true);
     assert_eq!(first["config"]["global"]["created"], true);
-    assert!(first.get("workStore").is_none(), "{first}");
+    assert!(first.get("eventStore").is_none(), "{first}");
     for file in ["config.yaml", "coexistence.json"] {
         assert!(world.fgos_file(file).is_file(), "{file}");
     }
     assert!(world.state.join("machine-id").is_file());
     assert!(world.home.join(".fgos/config.yaml").is_file());
-    let asked: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&request).unwrap()).unwrap();
-    assert_eq!(asked["phase"], "work-store-init");
-    assert_eq!(asked["ids"], serde_json::json!([]));
-    assert_eq!(asked["dir"], world.project.to_str().unwrap());
+    // The Node on PATH records any request it gets: init sent none.
+    assert!(!request.exists(), "init started Node");
 
     let second = world.data(&world.init(&path, &[]));
     assert_eq!(second["config"]["project"]["created"], false);
@@ -4478,7 +4474,7 @@ fn init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_th
 
 /// After a fresh `init` the Git journal exists and is trusted, so the first doctor of the project finds the
 /// `git-operation-journal` row passing and has no Git fix to name.
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
+// Linux only: the Event Store, whose lock directories init prepares, exists there alone.
 #[cfg(target_os = "linux")]
 #[test]
 fn after_a_fresh_init_the_git_journal_row_passes_and_no_git_fix_is_named() {
@@ -4665,7 +4661,7 @@ fn init_never_replaces_a_private_token_that_differs_and_stops_before_the_later_s
     let _ = fs::remove_dir_all(&node_dir);
 }
 
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
+// Linux only: the Event Store, whose lock directories init prepares, exists there alone.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_refuses_it_by_name()
@@ -4703,48 +4699,14 @@ fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_r
     let _ = fs::remove_dir_all(&node_dir);
 }
 
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
-fn a_refusal_of_the_work_store_keeps_the_payloads_text_and_exit_category_and_the_later_steps_do_not_run(
-) {
-    let world = InitWorld::new("fgos_init_refused");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_refused_node",
-        r#"cat >/dev/null
-printf '\036FGOS-DOCTOR-BRIDGE {"kind":"refusal","message":"lock-timeout: the project lock stayed held","category":"lock-timeout"}\n'
-exit 2"#,
-    );
-    let output = world.init(&path, &[]);
-    assert_eq!(output.status.code(), Some(7));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr).trim(),
-        "fgos: lock-timeout: the project lock stayed held"
-    );
-    assert!(output.stdout.is_empty());
-    assert!(
-        !world.fgos_file("coexistence.json").exists(),
-        "a later step ran"
-    );
-    assert!(
-        world.state.join("machine-id").is_file(),
-        "an earlier step did not"
-    );
-    let _ = fs::remove_dir_all(&world.base);
-    let _ = fs::remove_dir_all(&node_dir);
-}
-
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
-#[cfg(target_os = "linux")]
-#[test]
-fn init_without_node_is_a_missing_precondition_after_the_steps_that_need_none() {
+fn init_without_node_on_path_runs_every_step() {
     let world = InitWorld::new("fgos_init_nonode");
     let output = world.init(&path_without_node(), &[]);
-    assert_eq!(output.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("Node 18 or newer"), "{stderr}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(world.state.join("machine-id").is_file());
-    assert!(!world.fgos_file("coexistence.json").exists());
+    assert!(world.fgos_file("coexistence.json").is_file());
     let _ = fs::remove_dir_all(&world.base);
 }
 

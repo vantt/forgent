@@ -68,7 +68,7 @@ spec states what an actor expects to be able to do, never how it is drawn.
   on any device that can reach the machine. The first interaction is always
   sign-in; there is no anonymous view (mandatory token auth from v1, not deferred to a later version).
 - **Retired: the taskboard and the task detail.** They rendered the Work list
-  (`fgos list`), one item's Work logs (`fgos show`) and its narrative files; the
+  (`fgos list`), one item's Work logs (`fgos show`; both deleted in ff458fddbb) and its narrative files; the
   Work verbs are deleted (D-ADR0093 (delete Work: its store, status machine and verbs)) and the item record has no list view, so
   both screens, `GET /work`, `GET /work/{id}`, `GET /work/{id}/docs`,
   `GET /state/digest` and the MCP `list_work`/`get_work` functions were
@@ -76,7 +76,7 @@ spec states what an actor expects to be able to do, never how it is drawn.
   plan `261124-1026-harden-next-round`). A board can return on the item record
   when someone asks for it.
 - **Open "questions needing answer".** The landing surface once signed in: the list of everything currently
-  waiting on a person — `fgos ask` items and the owner-question store's
+  waiting on a person — the open Workflow gates and the owner-question store's
   questions, which include the human gate door's gate questions (refs
   `work:<id>#<gate>` and `case:<run>#<step>`). An answer here is recorded with
   `via` `gateway:<caller>`, the writer and the machine, and it is one of the

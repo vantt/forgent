@@ -170,7 +170,6 @@
     "test/parity/read-parity.test.mjs": 8.4,
     "test/parity/step-parity.test.mjs": 20.9,
     "test/plugins/terminal-skill-attach.test.mjs": 2.3,
-    "test/portfolio/work-questions.test.mjs": 1.1,
     "test/process/process-facts-vectors.test.mjs": 0.3,
     "test/repo/ci-workflow-advisory-legs.test.mjs": 0.3,
     "test/repo/tracked-shell-scripts.test.mjs": 0.1,

@@ -162,14 +162,14 @@ test('init ends on Ready and one runnable next step, exits 0 and completes the t
     assert.equal(lines.length, 2);
     assert.equal(transactionStatus(state), 'complete');
     // `init` creates the Git journal, so a fresh project's first doctor is clean: init, then one doctor run.
-    assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check'], 'init always runs (it asks the bridge for the Work store)');
+    assert.deepEqual(calls(log), ['doctor check'], 'init asks no Node, so the bridge sees only the one doctor run');
     fs.rmSync(log);
 
     for (const args of [['init', '--from', release.dir], ['upgrade', '--from', release.dir]]) {
       const again = runFgctlRaw(args, { cwd: proj, stateHome: state, env });
       assert.equal(again.status, 0, `${args[0]}: ${again.stderr}`);
       assert.match(again.stdout, /^nothing to do: fgOS (.+ )?already active, doctor ok\nNext: .*fgos run "<prompt>"\n$/, args[0]);
-      assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check'], `${args[0]} runs init and one doctor`);
+      assert.deepEqual(calls(log), ['doctor check'], `${args[0]} runs init and one doctor`);
       fs.rmSync(log);
     }
     assert.equal(transactionStatus(state), 'complete');
@@ -177,7 +177,7 @@ test('init ends on Ready and one runnable next step, exits 0 and completes the t
     const repaired = runFgctlRaw(['repair'], { cwd: proj, stateHome: state, env });
     assert.equal(repaired.status, 0, repaired.stderr);
     assert.match(repaired.stdout, /^Ready: fgOS (.+ )?active /, 'repair re-publishes, so it is never a no-op');
-    assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check']);
+    assert.deepEqual(calls(log), ['doctor check']);
   });
 });
 
@@ -193,7 +193,7 @@ test('a doctor that still names a fix runs doctor --fix (its fixes, then its row
     assert.match(again.stdout, /^Ready: already up to date at /);
     // No fix is bridged any more, so the --fix run reaches the bridge only for its rows: three row judgments, the
     // first doctor's, the --fix run's and the second doctor's.
-    assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check', 'doctor check', 'doctor check']);
+    assert.deepEqual(calls(log), ['doctor check', 'doctor check', 'doctor check']);
   });
 });
 
