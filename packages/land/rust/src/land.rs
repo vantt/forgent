@@ -6,8 +6,8 @@
 //! land commits exactly the named paths of the main checkout under the same slot and pushes them.
 //!
 //! All Git goes through the `fgos-git` ports. The door runs no command, reads no plan, backlog, discussion or
-//! rendered file, and writes no work-item record: verification (tests, fmt, regenerate, plan contract) happens
-//! before land, in the branch's own worktree. It never invents a lock, a writer identity or an operation id.
+//! rendered file, and writes no work-item record: verification (what the plan's domain doctrine asks)
+//! happens before land, in the branch's own worktree. It never invents a lock, a writer identity or an operation id.
 // LandRefusal is the public by-value error every land caller and test matches on, and refusals are rare, so boxing it buys nothing.
 #![allow(clippy::result_large_err)]
 use fgos_git::{
@@ -49,8 +49,8 @@ pub struct LandCommand {
     /// base must match it, or the land refuses `land-outside-footprint` (a tracked `.fgos/` file only when listed
     /// literally). A `derived` path passes. A paths land does not read it.
     pub footprint: Option<Vec<String>>,
-    /// Globs of the generated files the caller regenerates before land (the host fills them from
-    /// `verify.regenerate.files`). A derived path never counts as a base overlap and passes the footprint; a textual
+    /// Globs of the generated files the caller produces again before land (the host fills them from the project's
+    /// verify config). A derived path never counts as a base overlap and passes the footprint; a textual
     /// conflict in one still refuses `land-conflict-aborted`, naming the repair.
     pub derived: Vec<String>,
     /// Target branch name; absent resolves the project trunk.
@@ -277,7 +277,7 @@ pub struct TrunkChange {
     pub deletes: Vec<String>,
     /// How many lines the diff adds or removes.
     pub changed_lines: u64,
-    /// `git patch-id --stable` of the diff, `empty` for a diff with no content. A clean rebase keeps it; any
+    /// `git patch-id --stable` of the diff, `empty` for a diff with no content. Replaying the same change on a new base keeps it; any
     /// change to the content changes it.
     pub digest: String,
     /// `LandCommand.acknowledge_iron_law`, as the caller gave it.
@@ -1045,7 +1045,7 @@ impl Lander<'_> {
     }
 
     /// Every path the branch changed since `base` matches the caller's footprint (a tracked `.fgos/` file only
-    /// when listed literally), or is a derived file the caller regenerated.
+    /// when listed literally), or is a derived file the caller produced.
     fn require_in_footprint(
         &self,
         base: &Oid,
@@ -1102,8 +1102,8 @@ impl Lander<'_> {
             "land-base-overlap",
             format!(
                 "commits that entered {target_branch} since the branch's base {} changed paths the branch changed, \
-                 to other bytes: {}; target commits that touched them: {}; rebase onto {target_branch}, re-verify, \
-                 land again",
+                 to other bytes: {}; target commits that touched them: {}; refresh the branch against {target_branch} \
+                 and redo verification as the plan's domain doctrine says, then land again",
                 base.as_str(),
                 counted.join(", "),
                 if commits.is_empty() {
@@ -1506,7 +1506,8 @@ impl Lander<'_> {
             let mut detail = conflicted.join(", ");
             if !derived.is_empty() {
                 detail = format!(
-                    "{detail}; {} generated: take the target's copy, regenerate, commit, land again",
+                    "{detail}; {} derived: refresh the branch against the target and produce these files again as the plan's \
+                     domain doctrine says, then land again",
                     derived.join(", ")
                 );
             }
