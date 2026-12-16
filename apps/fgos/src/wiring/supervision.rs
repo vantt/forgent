@@ -1,14 +1,14 @@
-//! The host provider behind `fgos watcher tick`, `fgos supervisor wake|plans|queue|handled|done`, `fgos land` and
-//! `fgos slots`: it resolves the project, reads the config values the verbs take (`watcher.*`, `supervisor.maxLeads`,
-//! `land.*`, `workerSlots.ceiling`) through the config door, builds the ports of the `fgos-supervision` crate and
-//! calls it. It decides nothing: detection, the queue, the wake rule, the landing and the lane view are the crates'.
+//! The host provider behind `fgos watcher tick`, `fgos supervisor wake|plans|queue|handled|done` and `fgos slots`: it
+//! resolves the project, reads the config values the verbs take (`watcher.*`, `supervisor.maxLeads`,
+//! `workerSlots.ceiling`) through the config door, builds the ports of the `fgos-supervision` crate and calls it. It
+//! decides nothing: detection, the queue, the wake rule and the lane view are the crates'. A land it decides on
+//! (`supervisor fast-lane`) runs through the land component's own root (`wiring/land.rs`).
 //!
 //! Ports that name an adapter in the plan run the host's own verbs (`metrics query --def`, `questions`,
 //! `session start`, `mailbox send`) as child processes of this binary, so each verb keeps one door; the rest are
 //! in-process reads of the owner (Identity directory, Git door, Event Store, the question store).
 
 use super::agents::PayloadRoot;
-mod land_refusal;
 use crate::routing::Call;
 use fgos_config::provider::effective_value;
 use fgos_git::{
@@ -19,12 +19,9 @@ use fgos_host_runtime::{
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
     ProviderOutcome, VerbAnswer,
 };
+use fgos_land::land::LandCommand;
 use fgos_observe::record::store::RecordDoor;
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
-use fgos_supervision::land::{
-    land_with, ConsentRefusal, LandCommand, LandHooks, LandPorts, ShellRunner, TailStep,
-    TrunkChange,
-};
 use fgos_supervision::notify::MailboxNotifier;
 use fgos_supervision::pending::{PendingStore, PendingWiden};
 use fgos_supervision::portfolio::{self, Plan};
@@ -44,7 +41,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const TICK_OPERATION_ID: &str = "watcher.tick";
 pub const SUPERVISOR_READ_OPERATION_ID: &str = "supervisor.read";
 pub const SUPERVISOR_WRITE_OPERATION_ID: &str = "supervisor.write";
-pub const LAND_OPERATION_ID: &str = "land.run";
 pub const SLOTS_OPERATION_ID: &str = "slots.read";
 
 /// The sub-commands `fgos watcher` serves.
@@ -106,8 +102,6 @@ pub const SUPERVISOR_WRITE_DESCRIPTOR: ProviderDescriptor = descriptor(
     "supervisor.write.request",
     "supervisor.write.outcome",
 );
-pub const LAND_DESCRIPTOR: ProviderDescriptor =
-    descriptor(LAND_OPERATION_ID, "land.run.request", "land.run.outcome");
 pub const SLOTS_DESCRIPTOR: ProviderDescriptor = descriptor(
     SLOTS_OPERATION_ID,
     "slots.read.request",
@@ -138,9 +132,6 @@ pub enum Verb {
     Footprint(String),
     /// `supervisor fast-lane <row>`: render the row as a one-phase `lane: fast` plan and admit it.
     FastLane(String),
-    Land(LandCommand),
-    /// `land --catch-up`: the main checkout's fast-forward to origin alone, under the merge slot.
-    LandCatchUp,
     Slots,
     Tune(TuneCommand),
     /// `session list`: live, sleeping and retired heads (`head_session::list`).
@@ -211,7 +202,6 @@ impl SupervisionRequest {
             | Verb::Footprint(_)
             | Verb::SessionList
             | Verb::SessionRead { .. } => SUPERVISOR_READ_OPERATION_ID,
-            Verb::Land(_) | Verb::LandCatchUp => LAND_OPERATION_ID,
             Verb::Slots => SLOTS_OPERATION_ID,
         }
     }
@@ -226,7 +216,6 @@ fn refused(code: &str, detail: impl std::fmt::Display) -> CategorisedRefusal {
     let message = format!("{detail} [{code}]");
     match code {
         "events-unhandled"
-        | "land-gate-missing"
         | "target-not-stuck"
         | "dialog-open"
         | "busy"
@@ -260,8 +249,7 @@ fn queue_refusal(error: QueueError) -> CategorisedRefusal {
 // ---------------------------------------------------------------------------------------------
 // Reading a call
 
-/// `fgos watcher tick`, `supervisor <sub> [ids]`, `land [<branch>] [--paths a,b] ...` and `slots`, read with the
-/// shared parser. A flag a verb does not take was refused before this runs.
+/// `fgos watcher tick`, `supervisor <sub> [ids]` and `slots`, read with the shared parser. A flag a verb does not take was refused before this runs.
 pub fn project_request(
     operation: &str,
     args: &[std::ffi::OsString],
@@ -340,15 +328,6 @@ pub fn project_request(
                 )))
             }
         },
-        "land" if call.switch("catch-up").map_err(validation)? => {
-            if call.flag_outside(&["catch-up", "json"]).is_some()
-                || !call.flags().positional.is_empty()
-            {
-                return Err(validation("land --catch-up takes no other argument"));
-            }
-            Verb::LandCatchUp
-        }
-        "land" => Verb::Land(land_command(&call)?),
         _ if operation == SLOTS_OPERATION_ID => Verb::Slots,
         other => return Err(validation(format!("no supervision verb named {other}"))),
     };
@@ -595,7 +574,7 @@ fn head_session_verb(
 }
 
 /// The list a flag carries: one value per use, each split on commas (the way the request route writes them).
-fn list_of(call: &Call, name: &str) -> Result<Vec<String>, CategorisedRefusal> {
+pub(super) fn list_of(call: &Call, name: &str) -> Result<Vec<String>, CategorisedRefusal> {
     list_in(call.flags(), name)
 }
 
@@ -639,39 +618,6 @@ fn list_in(
             .collect()),
         Some(_) => Err(validation(format!("--{name} needs a value"))),
     }
-}
-
-fn land_command(call: &Call) -> Result<LandCommand, CategorisedRefusal> {
-    let positional = call.flags().positional.clone();
-    let branch = match (
-        positional.as_slice(),
-        call.value("branch").map_err(validation)?,
-    ) {
-        ([], flag) => flag,
-        ([one], None) => Some(one.clone()),
-        _ => return Err(validation("land takes one branch")),
-    };
-    let paths = list_of(call, "paths")?;
-    let paths = (!paths.is_empty()).then_some(paths);
-    if branch.is_some() == paths.is_some() {
-        return Err(validation("land needs exactly one of a branch and --paths"));
-    }
-    let footprint = list_of(call, "footprint")?;
-    let message = call.value("message").map_err(validation)?;
-    if paths.is_some() && message.is_none() {
-        return Err(validation("land --paths needs --message"));
-    }
-    Ok(LandCommand {
-        message: message.unwrap_or_else(|| format!("land {}", branch.as_deref().unwrap_or(""))),
-        branch,
-        paths,
-        tests: repeated_list_of(call, "test")?,
-        footprint: (!footprint.is_empty()).then_some(footprint),
-        target: call.value("target").map_err(validation)?,
-        squash: call.switch("squash").map_err(validation)?,
-        acknowledge_iron_law: call.switch("acknowledge-iron-law").map_err(validation)?,
-        pending_widens: Vec::new(),
-    })
 }
 
 fn widen_command(
@@ -2551,8 +2497,7 @@ fn below_disk_floor(main: &Path) -> bool {
     fgos_process::facts::capacity_hold_from(None, 0, free, floor).is_some()
 }
 
-/// Frees the finished land chains of this writer and of writers proven dead, and the gate candidates whose
-/// builder is gone, through the git driver's two doors.
+/// Frees the finished land chains of this writer and of writers proven dead, through the git driver's door.
 fn sweep_candidates(main: &Path) -> Result<(), String> {
     let Some((driver, repo)) = GitDriver::open_at(main).map_err(|e| e.cause)? else {
         return Ok(());
@@ -2560,10 +2505,9 @@ fn sweep_candidates(main: &Path) -> Result<(), String> {
     let (state, _) = fgos_holder_lock::state_root();
     let own = super::git_incidents::own_writer();
     let dead = super::git_incidents::writer_is_dead(&state);
-    let chains = driver.free_retained_land_chains(&repo, &own, &dead);
-    let gates = driver.free_dead_gate_candidates(&repo, &own);
-    chains.map(|_| ())?;
-    gates.map(|_| ()).map_err(|e| e.cause)
+    driver
+        .free_retained_land_chains(&repo, &own, &dead)
+        .map(|_| ())
 }
 
 /// Runs one `fgos worktree ...` verb in process, from the main checkout.
@@ -2766,7 +2710,7 @@ fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
 // ---------------------------------------------------------------------------------------------
 // Telemetry: one record per tick and per wake, through the Observe write door
 
-fn record_door(root: &Path, payload_root: PayloadRoot) -> RecordDoor {
+pub(super) fn record_door(root: &Path, payload_root: PayloadRoot) -> RecordDoor {
     RecordDoor::new(
         root.to_path_buf(),
         super::observe_declarations::embedded_declarations(),
@@ -3161,13 +3105,6 @@ pub fn pace_findings(root: &Path, payload_root: PayloadRoot) -> Result<Vec<Strin
 /// Whether the watcher is switched on for this project.
 pub fn watcher_enabled(root: &Path) -> bool {
     config_value(root, "watcher.enabled") == Some(Value::Bool(true))
-}
-
-/// Whether `land.gates` names no gate (every `fgos land` then refuses `land-gate-missing`).
-pub fn land_gates_empty(root: &Path) -> bool {
-    config_value(root, "land.gates")
-        .and_then(|v| v.as_array().map(Vec::is_empty))
-        .unwrap_or(true)
 }
 
 /// How many events the watcher raised are still unhandled; `None` when the project has no repository to hold a queue.
@@ -4756,7 +4693,7 @@ fn tick_json(r: &watcher::TickReport) -> Value {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Landing and lanes
+// Lanes and the land's helpers
 
 static OPERATIONS: AtomicU64 = AtomicU64::new(0);
 
@@ -4794,430 +4731,6 @@ pub(super) fn worktree_removal_refusal_code(refusal: &CategorisedRefusal) -> Str
     } else {
         refusal.category.to_string()
     }
-}
-
-/// `slot_wait_ms` bounds the wait for the target's merge slot; it is the caller's, because a caller that holds an
-/// uncommitted edit in the main checkout must not sit on a held slot while that edit waits.
-/// Writes the land's current step into the running head ticket's progress sidecar; a no-op outside a ticket.
-fn land_progress(phase: &str, gate: Option<&str>, attempt: u32) {
-    let mut fields = serde_json::Map::new();
-    fields.insert("phase".to_owned(), json!(phase));
-    fields.insert("gate".to_owned(), gate.map_or(Value::Null, |g| json!(g)));
-    fields.insert("attempt".to_owned(), json!(attempt));
-    fgos_run_supervisor::ticket_progress::record(&fields);
-}
-
-/// The steps a land timed outside its merge slot as the answer carries them.
-fn outside_steps_json(steps: &[TailStep]) -> Value {
-    Value::Array(
-        steps
-            .iter()
-            .map(|step| json!({ "name": step.name, "ms": step.ms }))
-            .collect(),
-    )
-}
-
-/// `name ms` for each step, in run order, on one line.
-fn step_line(steps: &[TailStep]) -> String {
-    steps
-        .iter()
-        .map(|s| format!("{} {} ms", s.name, s.ms))
-        .collect::<Vec<_>>()
-        .join(", ")
-}
-
-/// Runs the land. `outside` receives the steps the land timed before its merge slot, whether it was delivered or
-/// refused, so the caller's record carries them even when the answer is a refusal.
-fn run_land(
-    root: &Path,
-    command: &LandCommand,
-    slot_wait_ms: u64,
-    outside: &mut Vec<TailStep>,
-) -> Result<Value, CategorisedRefusal> {
-    // A land builds a candidate checkout and runs its gates: below the machine's free-disk floor it is refused
-    // before anything is made, and the land asks the same again before each attempt's candidate.
-    let capacity = || {
-        fgos_run_supervisor::controller::launch::worker_start_hold(root).map(|hold| {
-            format!("{hold}; a watcher tick frees disk, `fgos git recover` frees candidates now")
-        })
-    };
-    if let Some(hold) = capacity() {
-        return Err(refused("capacity-held", hold));
-    }
-    let main = fgos_git::main_checkout_root(root)
-        .map_err(|e| refused("land-root-unreadable", e.cause))?
-        .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;
-    let (state, _) = fgos_holder_lock::state_root();
-    let helper = fgos_holder_lock::HelperExe::current()
-        .map_err(|e| refused("land-git-unavailable", e.to_string()))?;
-    // The trunk boundary: the Iron Law and the human gate door's merge consent, on the branch's own diff.
-    let consent = |change: &TrunkChange| {
-        let subject = super::human_gate::land_subject(
-            &change.branch,
-            &change.writes,
-            &change.deletes,
-            change.changed_lines,
-            &change.digest,
-        );
-        super::human_gate::land_consent(&main, &subject, change.acknowledge_iron_law).map_err(
-            |refusal| ConsentRefusal {
-                code: refusal.code,
-                detail: refusal.detail,
-            },
-        )
-    };
-    let driver = GitDriver::new(&state)
-        .map_err(|e| refused("land-git-unavailable", e.cause))?
-        .with_helper(helper);
-    let repo = match driver
-        .resolve_repo(&main, &main)
-        .map_err(|e| refused("land-git-unavailable", e.cause))?
-    {
-        fgos_git::ResolveRepo::Repository(repo) => repo,
-        fgos_git::ResolveRepo::NotARepository => {
-            return Err(refused("land-root-not-a-repository", main.display()))
-        }
-    };
-    let grant = RemoteGrant {
-        name: "origin".to_owned(),
-        pinned_url: Inspect::remote_url(&driver, &repo, "origin")
-            .map_err(|e| refused("land-remote-unreadable", e.cause))?,
-    };
-    let config = effective_land_config(&main)?;
-    let writer = writer();
-    let next = || operation_id("land");
-    let log_dir = state_dir(&main, "land");
-    let index = |root: &Path, committing: &[String]| {
-        super::portfolio::backlog_index(&driver, &repo, root, committing)
-    };
-    let remove_worktree = |path: &Path, target: &str| -> Result<(), String> {
-        super::worktree::remove_delivered(&main, &path.to_string_lossy(), target, true)
-            .map(|_| ())
-            .map_err(|refusal| worktree_removal_refusal_code(&refusal))
-    };
-    // Identity's proof, the one `fgos git recover` trusts: a session counts as dead only when Identity holds it and
-    // its agent head and CLI process are judged gone.
-    let writer_is_dead = super::git_incidents::writer_is_dead(&state);
-    // The widens waiting for their phase ride into the plan.md this land commits; they are cleared only once
-    // the land is published, so a refused land leaves them where every footprint reader still finds them.
-    let store = pending_store(&main);
-    let mut command = command.clone();
-    let (pending_widens, pending_warnings) = store
-        .read_all_with_warnings()
-        .map_err(|e| refused("pending-widen-unreadable", e))?;
-    command.pending_widens = pending_widens;
-    // Outside text that changed or is not held is a warning, read before the land: it never changes the outcome.
-    let mut pending_warnings = pending_warnings;
-    pending_warnings.extend(super::outside_text::check_lines(root));
-    // The backlog port is composed once for every land (`fgos land --paths`, a branch land, a head's publish): the
-    // index generator and the portfolio checkpoint.
-    #[allow(clippy::result_large_err)]
-    let landed = super::session_write_publish::with_backlog_port(&main, &writer, &index, |port| {
-        let ports = LandPorts {
-            git: &driver,
-            repo: &repo,
-            remote: &grant,
-            writer: &writer,
-            operation_id: &next,
-            runner: &ShellRunner,
-            writer_is_dead: &writer_is_dead,
-            log_dir: &log_dir,
-            wait_ms: 30_000,
-            slot_wait_ms,
-            backlog_index: Some(port),
-            worktree_removal: Some(&remove_worktree),
-            load_1m: Some(&fgos_process::facts::load_average_1m),
-            capacity: Some(&capacity),
-            consent: Some(&consent),
-        };
-        let run = land_with(
-            &command,
-            &config,
-            &ports,
-            LandHooks {
-                progress: Some(&land_progress),
-                now: None,
-            },
-        );
-        *outside = run.outside_steps;
-        run.result
-    })
-    .map_err(|why| {
-        let mut detail = why.detail_with_note();
-        // A refused land's answer names the steps it reached, so the time it spent is readable without the log.
-        if !outside.is_empty() {
-            detail.push_str(&format!("\nsteps reached: {}", step_line(outside)));
-        }
-        refused(&why.code, detail)
-    })?;
-    // What follows the land call still belongs to its tail: `tail_ms` is the land's own tail plus this.
-    let returned = std::time::Instant::now();
-    let clear_started = std::time::Instant::now();
-    for plan in &landed.widens_settled {
-        // The land is published; a clear that fails leaves an entry the next land finds already covered.
-        let _ = store.clear(&plan.dir, &plan.widens);
-    }
-    let clear_ms = elapsed_ms(clear_started);
-    let build_started = std::time::Instant::now();
-    let mut outcome_json = json!({
-        "mainSha": landed.main_sha,
-        "landedPaths": landed.landed_paths,
-        "retries": landed.retries,
-        "gatesRun": landed.gates_run,
-        "gatesReused": landed.gates_reused,
-        "outsideSteps": outside_steps_json(&landed.outside_steps),
-        "slotHeldMs": landed.slot_held_ms,
-        "slotWaitMs": landed.slot_wait_ms,
-        "gateMs": landed.gate_ms,
-        "gateReports": landed.gate_reports,
-        "worktreesRemoved": landed.worktrees_removed,
-        "worktreesKept": landed.worktrees_kept.iter().map(|k| json!({
-            "path": k.path,
-            "code": k.code,
-        })).collect::<Vec<_>>(),
-    });
-    // No disk trim here: the watcher's disk sweep owns it (`tend_disk`), behind the same merge-slot guard, so a
-    // land's answer never waits on deleting build output.
-    if let Some(err) = &landed.worktree_list_error {
-        outcome_json["worktreeListError"] = json!(err);
-    }
-    if let Some(warning) = &landed.push_record_warning {
-        outcome_json["pushRecordWarning"] = json!(warning);
-    }
-    if let Some(warning) = &landed.checkout_warning {
-        outcome_json["checkoutWarning"] = json!(warning);
-    }
-    if let Some(note) = &landed.retained_note {
-        outcome_json["retainedNote"] = json!(note);
-    }
-    if let Some(warning) = &landed.checkpoint_warning {
-        outcome_json["checkpointWarning"] = json!(warning);
-    }
-    // A lead recreates a deleted branch from the tip the land names, and reads why a branch was kept.
-    if let Some(deleted) = &landed.branch_deleted {
-        outcome_json["branchDeleted"] = json!(deleted);
-    }
-    if let Some(kept) = &landed.branch_kept {
-        outcome_json["branchKept"] = json!(kept);
-    }
-    if !landed.widens_settled.is_empty() {
-        outcome_json["widensSettled"] = json!(landed
-            .widens_settled
-            .iter()
-            .map(|p| json!({ "plan": p.dir, "widens": p.widens.len() }))
-            .collect::<Vec<_>>());
-    }
-    if !pending_warnings.is_empty() {
-        outcome_json["warnings"] = json!(pending_warnings);
-    }
-    if !landed.widens_dropped.is_empty() {
-        outcome_json["widensDropped"] = json!(landed.widens_dropped);
-    }
-    // The one source of the post-merge time: the steps the land timed, then the two this door ran. `tailMs`
-    // (the `fgos.land.tail` measure) is read after the last of them, so the steps never sum past it.
-    let mut steps: Vec<Value> = landed
-        .tail_steps
-        .iter()
-        .map(|step| json!({ "name": step.name, "ms": step.ms }))
-        .collect();
-    steps.push(json!({ "name": "clear-widens", "ms": clear_ms }));
-    steps.push(json!({ "name": "build-result", "ms": elapsed_ms(build_started) }));
-    outcome_json["tailSteps"] = Value::Array(steps);
-    outcome_json["tailMs"] = json!(landed.tail_ms + elapsed_ms(returned));
-    outcome_json["journalEntries"] = json!(landed.journal_entries);
-    outcome_json["load1m"] = json!(landed.load_1m_centi.map(|centi| centi as f64 / 100.0));
-    Ok(outcome_json)
-}
-
-fn elapsed_ms(started: std::time::Instant) -> u64 {
-    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-/// The plan a land serves, read from what the command names: a path under `plans/<dir>/` (a plan, never a backlog,
-/// discussion, report or handoff directory), else a plan directory name inside the branch. None when it names none.
-fn land_plan(command: &LandCommand) -> Option<String> {
-    let is_plan_dir = |name: &str| {
-        let bytes = name.as_bytes();
-        bytes.len() > 12
-            && bytes[..6].iter().all(u8::is_ascii_digit)
-            && bytes[6] == b'-'
-            && bytes[7..11].iter().all(u8::is_ascii_digit)
-            && bytes[11] == b'-'
-    };
-    for path in command.paths.iter().flatten() {
-        if let Some(rest) = path.strip_prefix("plans/") {
-            let name = rest.split('/').next().unwrap_or_default();
-            if is_plan_dir(name) {
-                return Some(format!("plans/{name}"));
-            }
-        }
-    }
-    let branch = command.branch.as_deref()?;
-    let start = branch
-        .char_indices()
-        .map(|(i, _)| i)
-        .find(|&i| is_plan_dir(&branch[i..]) && (i == 0 || branch.as_bytes()[i - 1] == b'/'))?;
-    let name = branch[start..].split('/').next().unwrap_or_default();
-    Some(format!("plans/{name}"))
-}
-
-/// The code `refused` put at the end of a refusal's message, `refused` when it carries none.
-fn refused_code(refusal: &CategorisedRefusal) -> String {
-    refusal
-        .message
-        .rsplit_once(" [")
-        .and_then(|(_, tail)| tail.strip_suffix(']'))
-        .unwrap_or("refused")
-        .to_owned()
-}
-
-/// One land attempt in Observe under `fgos.land.attempt`: how it ended (landed, or the refusal code), how long it took
-/// from the call to the answer, and the plan it served, so time a plan loses to refused lands can be read without
-/// asking anyone. A lost record never changes what the land did.
-fn record_land_attempt(
-    root: &Path,
-    payload_root: PayloadRoot,
-    command: &LandCommand,
-    result: &Result<Value, CategorisedRefusal>,
-    elapsed: std::time::Duration,
-    outside: &[TailStep],
-) {
-    let outcome = match result {
-        Ok(_) => "landed".to_owned(),
-        Err(refusal) => refused_code(refusal),
-    };
-    let subject_id = command.branch.clone().unwrap_or_else(|| "paths".to_owned());
-    let mut measures = vec![("fgos.duration", elapsed.as_millis() as u64)];
-    if let Ok(data) = result {
-        if let Some(held) = data["slotHeldMs"].as_u64() {
-            measures.push(("fgos.land.slot_held", held));
-        }
-        if let Some(wait) = data["slotWaitMs"].as_u64() {
-            measures.push(("fgos.land.slot_wait", wait));
-        }
-        if let Some(tail) = data["tailMs"].as_u64() {
-            measures.push(("fgos.land.tail", tail));
-        }
-        if let Some(retries) = data["retries"].as_u64() {
-            measures.push(("fgos.land.retries", retries));
-        }
-    }
-    let subject = SubjectRef {
-        kind: "branch".to_owned(),
-        id: subject_id,
-    };
-    let mut record = span_record(
-        "fgos.land.attempt",
-        subject.clone(),
-        vec![("fgos.land.outcome", outcome.clone())],
-        measures,
-    );
-    // The attempt spans the call to the answer; `ts` is its start.
-    let ended = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64);
-    if let Some(start) = fgos_host_runtime::civil_time::format_unix_millis_rfc3339(
-        ended - elapsed.as_millis() as i64,
-        0,
-    ) {
-        record.end_ts = Some(record.ts.clone());
-        record.ts = start;
-    }
-    let mut refs = Vec::new();
-    if let Some(plan) = land_plan(command) {
-        refs.push(SubjectRef {
-            kind: "plan".to_owned(),
-            id: plan,
-        });
-    }
-    record.refs.clone_from(&refs);
-    let door = record_door(root, payload_root);
-    let _ = door.write(record);
-    // One record per gate that passed, so the step that costs the time is readable without the log.
-    if let Ok(data) = result {
-        let gates = data["gatesRun"].as_array().into_iter().flatten();
-        let times = data["gateMs"].as_array().into_iter().flatten();
-        for (gate, ms) in gates.zip(times) {
-            let (Some(gate), Some(ms)) = (gate.as_str(), ms.as_u64()) else {
-                continue;
-            };
-            let mut record = span_record(
-                "fgos.land.gate",
-                subject.clone(),
-                vec![("fgos.land.gate.step", gate.to_owned())],
-                vec![("fgos.duration", ms)],
-            );
-            record.refs.clone_from(&refs);
-            let _ = door.write(record);
-        }
-    }
-    // One record per step the land timed before its merge slot, in run order, delivered or refused. A gate step of a
-    // delivered land already has its record above. The record kind is the declared per-gate one: the step name is
-    // its attribute, `outside:<name>`.
-    let delivered = result.is_ok();
-    for step in outside {
-        if delivered && step.name.starts_with("gate:") {
-            continue;
-        }
-        let mut record = span_record(
-            "fgos.land.gate",
-            subject.clone(),
-            vec![("fgos.land.gate.step", format!("outside:{}", step.name))],
-            vec![("fgos.duration", step.ms)],
-        );
-        record.refs.clone_from(&refs);
-        let _ = door.write(record);
-    }
-    // A land the machine's capacity floor refused: the reason (`held-low-disk`, `held-low-memory`) is the
-    // measure, so holds can be counted per reason across the doors that share this kind.
-    if outcome == "capacity-held" {
-        let reason = result
-            .as_ref()
-            .err()
-            .and_then(|refusal| refusal.message.split(':').next())
-            .unwrap_or("unknown")
-            .to_owned();
-        let mut record = span_record(
-            "fgos.intake.hold",
-            subject,
-            vec![
-                ("fgos.intake.door", "land".to_owned()),
-                ("fgos.intake.reason", reason),
-            ],
-            vec![],
-        );
-        record.refs = refs;
-        let _ = door.write(record);
-    }
-}
-
-/// The root the land's records are kept under: the project's main checkout, found before the land runs because a
-/// delivered branch land removes the worktree it was called from, and a record kept there would go with it.
-fn land_record_root(root: &Path) -> PathBuf {
-    fgos_git::main_checkout_root(root)
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| root.to_path_buf())
-}
-
-/// `land --catch-up`: the one catch-up composition (`session_write_publish`) for the checked-out branch of the main
-/// checkout, waiting for the merge slot to the ceiling. A checkout ahead of its target is `land-target-ahead`.
-fn run_land_catch_up(root: &Path) -> Result<(), CategorisedRefusal> {
-    let main = fgos_git::main_checkout_root(root)
-        .map_err(|e| refused("land-root-unreadable", e.cause))?
-        .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;
-    super::session_write_publish::catch_up_main_within(
-        &main,
-        &writer(),
-        fgos_holder_lock::BUSY_CEILING_MS,
-    )
-    .map_err(|e| match e {
-        fgos_run_supervisor::route::CatchUpRefusal::BranchAhead(detail) => {
-            refused("land-target-ahead", detail)
-        }
-        fgos_run_supervisor::route::CatchUpRefusal::Busy { code, detail } => refused(&code, detail),
-        fgos_run_supervisor::route::CatchUpRefusal::Refused(why) => refused(&why.code, why.detail),
-    })
 }
 
 fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRefusal> {
@@ -5305,10 +4818,14 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
     let candidate_plan = portfolio::plan_on_record(candidate_plan, &record);
     // A fast-lane plan stays small: the widened footprint is judged by the fast-lane rules before anything is recorded.
     if candidate_plan.is_fast() {
-        let generated = effective_land_config(&main)?
-            .regenerate
-            .map(|r| r.files)
-            .unwrap_or_default();
+        // The generated files a branch regenerates before land (`verify.regenerate.files`); unset or unreadable is
+        // none, which only judges the footprint stricter.
+        let generated: Vec<String> = config_value(&main, "verify.regenerate.files")
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
         if let Some(rule) = portfolio::fast_lane_not_small(&candidate_plan, &generated) {
             let why = portfolio::WidenRefusal::FastLaneNotSmall(rule);
             return Err(refused(why.code(), why));
@@ -5374,7 +4891,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         .map_err(|e| refused("land-root-unreadable", e.cause))?
         .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;
     // The portfolio and the admission decision read the trunk tip: catch it up first, as the widen door does.
-    run_land_catch_up(root)?;
+    super::land::run_catch_up(root)?;
 
     let show = super::portfolio::DoorCall {
         sub: "show".to_owned(),
@@ -5502,7 +5019,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         message: format!("plan(fast-lane): {row_id} as {}", rendered.dir),
         ..LandCommand::default()
     };
-    let landed = match run_land(
+    let landed = match super::land::run_land(
         root,
         &command,
         fgos_holder_lock::BUSY_CEILING_MS,
@@ -5534,7 +5051,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
     }
     // The lead reads its plan at the trunk tip, and the land pushed by URL, which leaves the remote-tracking ref one
     // land behind: catch up once more so the tip holds the plan this land made.
-    run_land_catch_up(root)?;
+    super::land::run_catch_up(root)?;
     wake::Admission::admit(&admission, &candidate, &role).map_err(|refusal| {
         refused(
             &format!("admission-claim-refused:{}", refusal.code),
@@ -5605,22 +5122,6 @@ fn pending_store(root: &Path) -> PendingStore {
         .flatten()
         .unwrap_or_else(|| root.to_path_buf());
     PendingStore::under(&main)
-}
-
-/// `land.gates` and `land.regenerate`, read once as the one config value `land`.
-fn effective_land_config(
-    main: &Path,
-) -> Result<fgos_supervision::land::LandConfig, CategorisedRefusal> {
-    let section = effective_value(main, "land")
-        .map_err(|r| {
-            refused(
-                "land-config-unreadable",
-                format!("{}: {}", r.reason, r.detail),
-            )
-        })?
-        .unwrap_or(Value::Null);
-    super::session_write_publish::land_config_of(&json!({ "land": section }))
-        .map_err(|detail| refused("land-config-unreadable", detail))
 }
 
 fn run_slots(root: &Path) -> Value {
@@ -6569,42 +6070,6 @@ pub fn answer(
             supervisor::done(&queue).map_err(queue_refusal)?;
             Ok(done(supervisor::done_json(), "done".to_owned()))
         }
-        Verb::Land(command) => {
-            let started = std::time::Instant::now();
-            let record_root = land_record_root(root);
-            let mut outside = Vec::new();
-            let result = run_land(
-                root,
-                command,
-                fgos_holder_lock::BUSY_CEILING_MS,
-                &mut outside,
-            );
-            let elapsed = started.elapsed();
-            record_land_attempt(
-                &record_root,
-                payload_root,
-                command,
-                &result,
-                elapsed,
-                &outside,
-            );
-            land_refusal::record(&record_root, payload_root, command, &result, elapsed);
-            let data = result?;
-            let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
-            if let Some(warning) = data["checkoutWarning"].as_str() {
-                text.push_str(&format!("\nwarning: {warning}"));
-            }
-            for warning in data["warnings"].as_array().into_iter().flatten() {
-                if let Some(warning) = warning.as_str() {
-                    text.push_str(&format!("\nwarning: {warning}"));
-                }
-            }
-            Ok(done(data, text))
-        }
-        Verb::LandCatchUp => {
-            run_land_catch_up(root)?;
-            Ok(done(json!({ "caughtUp": true }), "caught up".to_owned()))
-        }
         Verb::Widen(command) => {
             let data = run_widen(root, command)?;
             let text = if data["pending"].as_bool() == Some(true) {
@@ -6907,24 +6372,6 @@ mod tests {
         assert_eq!(
             (calls, out.unwrap_err().code.as_str()),
             (1, "verb-not-granted")
-        );
-    }
-
-    #[test]
-    fn the_lands_progress_callback_writes_its_phase_gate_and_attempt_under_a_ticket() {
-        let dir = scratch_root("land-progress");
-        let file = dir.join("t1.progress");
-        let name = fgos_run_supervisor::head_request_names::HEAD_TICKET_PROGRESS_ENV;
-        std::env::set_var(name, &file);
-        land_progress("gate", Some("cargo test"), 2);
-        land_progress("pushing", None, 2);
-        std::env::remove_var(name);
-        let written: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-        assert_eq!(written["phase"], "pushing");
-        assert_eq!(written["attempt"], 2);
-        assert!(
-            written.get("gate").is_none(),
-            "a phase with no gate clears it"
         );
     }
 
@@ -7243,148 +6690,6 @@ mod tests {
             "only a gone manager has an episode"
         );
         let _ = std::fs::remove_dir_all(&runtime);
-    }
-
-    #[test]
-    fn a_land_serves_the_plan_its_paths_or_branch_name_and_none_for_other_plans_directories() {
-        let paths = |p: &[&str]| LandCommand {
-            paths: Some(p.iter().map(|s| (*s).to_owned()).collect()),
-            ..LandCommand::default()
-        };
-        let branch = |b: &str| LandCommand {
-            branch: Some(b.to_owned()),
-            ..LandCommand::default()
-        };
-        assert_eq!(
-            land_plan(&paths(&["docs/x.md", "plans/261209-1124-gate/plan.md"])).as_deref(),
-            Some("plans/261209-1124-gate")
-        );
-        assert_eq!(
-            land_plan(&paths(&["plans/backlog/p-1.md", "plans/reports/r.md"])),
-            None
-        );
-        assert_eq!(
-            land_plan(&branch("work/261209-1124-gate/p01")).as_deref(),
-            Some("plans/261209-1124-gate")
-        );
-        assert_eq!(land_plan(&branch("feat/observe-plan-refs")), None);
-    }
-
-    #[test]
-    fn a_land_attempt_is_recorded_with_how_it_ended_how_long_it_took_its_waits_gates_and_plan() {
-        use fgos_observe::RecordSource;
-        fn no_payload() -> Result<PathBuf, String> {
-            Err("no payload".into())
-        }
-        let root = scratch_root("land-attempt");
-        let command = LandCommand {
-            branch: Some("work/261209-1124-gate/p01".to_owned()),
-            ..LandCommand::default()
-        };
-        let refused_land: Result<Value, CategorisedRefusal> =
-            Err(refused("land-conflict-aborted", "the trunk moved"));
-        record_land_attempt(
-            &root,
-            no_payload,
-            &command,
-            &refused_land,
-            std::time::Duration::from_millis(1500),
-            &[TailStep {
-                name: "sync".to_owned(),
-                ms: 40,
-            }],
-        );
-        let landed = Ok(json!({
-            "slotHeldMs": 700, "retries": 1, "slotWaitMs": 250, "tailMs": 90,
-            "gatesRun": ["cargo test", "npm test"], "gateMs": [1200, 3400],
-        }));
-        record_land_attempt(
-            &root,
-            no_payload,
-            &command,
-            &landed,
-            std::time::Duration::from_millis(4000),
-            &[
-                TailStep {
-                    name: "candidate".to_owned(),
-                    ms: 300,
-                },
-                TailStep {
-                    name: "slot-wait".to_owned(),
-                    ms: 5,
-                },
-            ],
-        );
-        let records = fgos_observe::record::store::RecordStoreSource
-            .records(&root, &fgos_observe::Window::default())
-            .unwrap();
-        let attempts: Vec<_> = records
-            .iter()
-            .filter(|r| r.kind == "fgos.land.attempt")
-            .collect();
-        assert_eq!(attempts.len(), 2);
-        let by = |outcome: &str| {
-            attempts
-                .iter()
-                .find(|r| r.attrs["fgos.land.outcome"] == AttrValue::Str(outcome.to_owned()))
-                .unwrap_or_else(|| panic!("no attempt that ended {outcome}"))
-        };
-        let refused = by("land-conflict-aborted");
-        assert_eq!(refused.measures["fgos.duration"].as_u64(), Some(1500));
-        assert_eq!(refused.subject.id, "work/261209-1124-gate/p01");
-        assert_eq!(refused.refs[0].id, "plans/261209-1124-gate");
-        assert!(refused.end_ts.is_some());
-        let ok = by("landed");
-        assert_eq!(ok.measures["fgos.land.slot_held"].as_u64(), Some(700));
-        assert_eq!(ok.measures["fgos.land.retries"].as_u64(), Some(1));
-        assert_eq!(ok.measures["fgos.land.slot_wait"].as_u64(), Some(250));
-        assert_eq!(ok.measures["fgos.land.tail"].as_u64(), Some(90));
-        let mut gates: Vec<(String, u64)> = records
-            .iter()
-            .filter(|r| r.kind == "fgos.land.gate")
-            .map(|r| {
-                let AttrValue::Str(step) = &r.attrs["fgos.land.gate.step"] else {
-                    panic!("gate step is a string")
-                };
-                (step.clone(), r.measures["fgos.duration"].as_u64().unwrap())
-            })
-            .collect();
-        gates.sort();
-        assert_eq!(
-            gates,
-            [
-                ("cargo test".to_owned(), 1200),
-                ("npm test".to_owned(), 3400),
-                // One record per step timed before the merge slot, the refused land's included.
-                ("outside:candidate".to_owned(), 300),
-                ("outside:slot-wait".to_owned(), 5),
-                ("outside:sync".to_owned(), 40),
-            ]
-        );
-        record_land_attempt(
-            &root,
-            no_payload,
-            &command,
-            &Err(CategorisedRefusal::new(
-                "validation",
-                "held-low-disk: 5 GiB free, floor 20 GiB [capacity-held]",
-            )),
-            std::time::Duration::from_millis(3),
-            &[],
-        );
-        let after = fgos_observe::record::store::RecordStoreSource
-            .records(&root, &fgos_observe::Window::default())
-            .unwrap();
-        let holds: Vec<_> = after
-            .iter()
-            .filter(|r| r.kind == "fgos.intake.hold")
-            .collect();
-        assert_eq!(holds.len(), 1);
-        assert_eq!(
-            holds[0].attrs["fgos.intake.reason"],
-            AttrValue::Str("held-low-disk".to_owned())
-        );
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     // The watcher owns retry semantics; this boundary proof owns the real run-door argv,
@@ -8251,37 +7556,5 @@ mod tests {
         assert!(refuse_done_while_release_runs(&root, role).is_ok());
         drop(held);
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn a_land_call_with_repeated_test_flags_keeps_every_test_path() {
-        let argv = |tokens: &[&str]| {
-            tokens
-                .iter()
-                .map(std::ffi::OsString::from)
-                .collect::<Vec<_>>()
-        };
-        let repeated = Call::new(&argv(&[
-            "land",
-            "feature",
-            "--test",
-            "tests/one.test.mjs",
-            "--test",
-            "tests/two.test.mjs",
-        ]));
-        assert_eq!(
-            land_command(&repeated).unwrap().tests,
-            vec!["tests/one.test.mjs", "tests/two.test.mjs"]
-        );
-        let comma_joined = Call::new(&argv(&[
-            "land",
-            "feature",
-            "--test",
-            "tests/one.test.mjs,tests/two.test.mjs",
-        ]));
-        assert_eq!(
-            land_command(&comma_joined).unwrap().tests,
-            vec!["tests/one.test.mjs", "tests/two.test.mjs"]
-        );
     }
 }

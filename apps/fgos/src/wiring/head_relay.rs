@@ -21,9 +21,12 @@ use std::time::Duration;
 
 use fgos_git::{GitDriver, Inspect, PathValue, RefName, RefValue, RepoHandle, TrunkFact};
 use fgos_process::spawn::{run_bounded_command, Outcome as BoundedOutcome};
-use fgos_run_supervisor::head_relay::{relay, Caller, CallerPlan, Ceilings, Refusal, RelayPorts};
+use fgos_run_supervisor::head_relay::{
+    relay, Caller, CallerPlan, Ceilings, PlanFileLand, Refusal, RelayPorts,
+};
 use fgos_run_supervisor::head_request_names::{HEAD_TICKET_ENV, HEAD_TICKET_PROGRESS_ENV};
 use fgos_run_supervisor::head_ticket;
+use fgos_supervision::plan_guard::{self, PlanRules};
 use fgos_supervision::portfolio;
 use serde_json::{json, Value};
 
@@ -262,6 +265,196 @@ impl RelayPorts for HostPorts<'_> {
             self.root().as_os_str().to_owned(),
         ];
         spawn_host_detached(&args, self.root()).is_ok()
+    }
+
+    fn plan_file_change(&self, land: &PlanFileLand<'_>) -> Result<(), Refusal> {
+        plan_file_change_in(self.root(), land)
+    }
+}
+
+/// The plan-file guard of a head's land, judged before any ticket: each `plans/<dir>/plan.md` the land would change
+/// goes to `plan_guard::plan_file_change` with the bytes the trunk tip holds and the bytes the land would commit; the
+/// first refusal answers with the guard's own code. A paths land is judged on the changed files of the main checkout
+/// its named paths (files, directories or globs) select, as the scoped commit selects them: the host and marker rules,
+/// and the footprint rule for a lead. A branch land is judged on the plan files the branch changed since its merge base
+/// with the trunk, trunk tip against branch tip, with the marker rule alone, so a marker the trunk added after the
+/// branch's base never refuses a branch that did not touch that plan.
+fn plan_file_change_in(root: &Path, land: &PlanFileLand<'_>) -> Result<(), Refusal> {
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
+    let (driver, repo) = open_repo(&main)?;
+    plan_file_change_at(&driver, &repo, land)
+}
+
+/// [`plan_file_change_in`] on an open main checkout.
+fn plan_file_change_at(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    land: &PlanFileLand<'_>,
+) -> Result<(), Refusal> {
+    let main = repo.trusted_main_root().to_path_buf();
+    let tip = trunk_tip(driver, repo)?;
+    let unreadable = |file: &str, why: String| {
+        refusal(
+            "plan-not-found",
+            format!("{file} cannot be read for the plan-file guard: {why}"),
+        )
+    };
+    let judge = |file: &str, new: Option<Vec<u8>>, rules: PlanRules| {
+        let trunk = blob_bytes(driver, repo, &tip, file).map_err(|why| unreadable(file, why))?;
+        plan_guard::plan_file_change(file, trunk.as_deref(), new.as_deref(), rules)
+            .map_err(|r| refusal(&r.code, r.detail))
+    };
+    match land {
+        PlanFileLand::Paths { paths, footprint } => {
+            let rules = PlanRules {
+                footprint: *footprint,
+                host: true,
+                marker: true,
+            };
+            for file in changed_plan_files(driver, repo, paths)? {
+                let new = match std::fs::read(main.join(&file)) {
+                    Ok(bytes) => Some(bytes),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(e) => return Err(unreadable(&file, e.to_string())),
+                };
+                judge(&file, new, rules)?;
+            }
+        }
+        PlanFileLand::Branch { branch } => {
+            let rules = PlanRules {
+                marker: true,
+                ..PlanRules::default()
+            };
+            let head = tip_of(driver, repo, &format!("refs/heads/{branch}")).ok_or_else(|| {
+                refusal(
+                    "land-branch-unknown",
+                    format!("branch {branch} is not a local branch of this project"),
+                )
+            })?;
+            let base = driver
+                .compare_commits(repo, &tip, &head)
+                .ok()
+                .and_then(|facts| facts["mergeBase"].as_str().map(str::to_owned))
+                .and_then(|base| fgos_git::Oid::parse(&base, repo.object_format()).ok())
+                .ok_or_else(|| {
+                    refusal(
+                        "land-branch-unknown",
+                        format!("branch {branch} shares no history with the trunk"),
+                    )
+                })?;
+            for file in changed_between(driver, repo, &base, &head)?
+                .into_iter()
+                .filter(|path| plan_guard::is_plan_file(path))
+            {
+                let new =
+                    blob_bytes(driver, repo, &head, &file).map_err(|why| unreadable(&file, why))?;
+                judge(&file, new, rules)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The plan files among the main checkout's changes (staged, unstaged and untracked, deletions included) that the
+/// named paths select: a file path, a directory or a glob, matched as the land's scoped commit matches them.
+fn changed_plan_files(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    named: &[String],
+) -> Result<Vec<String>, Refusal> {
+    let failed = |why: String| {
+        refusal(
+            "plan-not-found",
+            format!("the main checkout's changes cannot be read: {why}"),
+        )
+    };
+    let mut files = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = driver
+            .status(
+                repo,
+                fgos_git::Untracked::All,
+                fgos_git::Submodules::IgnoreDirty,
+                fgos_git::Ignored::Excluded,
+                cursor,
+                4096,
+            )
+            .map_err(|e| failed(e.cause))?;
+        for entry in &page.entries {
+            let path = String::from_utf8_lossy(&entry.path).into_owned();
+            if !plan_guard::is_plan_file(&path) || files.contains(&path) {
+                continue;
+            }
+            if fgos_write_scope::matches(&entry.path, named)
+                .map_err(|e| refusal("bad-args", e.to_string()))?
+            {
+                files.push(path);
+            }
+        }
+        match page.next_cursor {
+            Some(next) if !page.complete => cursor = Some(next),
+            _ => break,
+        }
+    }
+    Ok(files)
+}
+
+/// Every path that differs between two commits, every page.
+fn changed_between(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    before: &fgos_git::Oid,
+    after: &fgos_git::Oid,
+) -> Result<Vec<String>, Refusal> {
+    let mut paths = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = driver
+            .diff(
+                repo,
+                fgos_git::DiffSides::Objects(before, after),
+                &fgos_git::DiffScope::default(),
+                cursor,
+                4096,
+            )
+            .map_err(|e| {
+                refusal(
+                    "plan-not-found",
+                    format!("the branch's changes cannot be read: {}", e.cause),
+                )
+            })?;
+        paths.extend(
+            page.entries
+                .iter()
+                .map(|e| String::from_utf8_lossy(&e.path).into_owned()),
+        );
+        match page.next_cursor {
+            Some(next) if !page.complete => cursor = Some(next),
+            _ => break,
+        }
+    }
+    Ok(paths)
+}
+
+/// The bytes of `path` at `revision`: `None` when it is absent there, an error when it cannot be read as a file.
+fn blob_bytes(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    revision: &fgos_git::Oid,
+    path: &str,
+) -> Result<Option<Vec<u8>>, String> {
+    let read = driver
+        .read_paths_at(repo, revision, &[path.as_bytes().to_vec()], MAX_PLAN_BYTES)
+        .map_err(|e| e.cause)?;
+    match read.into_iter().next().map(|r| r.value) {
+        Some(PathValue::Blob(bytes)) => Ok(Some(bytes)),
+        Some(PathValue::Absent) | None => Ok(None),
+        Some(PathValue::NotABlob(kind)) => Err(format!("it is a {kind:?}, not a file")),
+        Some(PathValue::Error(e)) => Err(e.cause),
     }
 }
 
@@ -1427,6 +1620,147 @@ impl OperationProvider for RequestResultProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    }
+
+    fn plan_text(footprint: &str, marked: bool) -> String {
+        let marker = if marked { "contract: plan-v1\n" } else { "" };
+        format!("---\n{marker}title: demo\nstatus: running\nfootprint:\n  - {footprint}\n---\n\n# Demo\n")
+    }
+
+    // No other test reaches the port: the frame vectors fake it and the guard's tests read bytes only. It owns the
+    // port's wiring: which changed plan files a paths land's named paths select, and which files a branch land changed
+    // since its merge base, each read against the trunk tip.
+    #[test]
+    #[cfg(unix)]
+    fn the_plan_file_port_judges_the_plan_files_a_land_would_change_against_the_trunk_tip() {
+        let root = std::env::temp_dir().join(format!("fgos-plan-file-port-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let root = std::fs::canonicalize(root).unwrap();
+        let state = root.join("state");
+        std::fs::create_dir_all(&state).unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let root = root.join("project");
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["config", "user.email", "t@example.com"]);
+        git(&root, &["config", "user.name", "t"]);
+        let (own, other) = (
+            "plans/261216-0000-own/plan.md",
+            "plans/261216-0001-other/plan.md",
+        );
+        for file in [own, other] {
+            std::fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        }
+        std::fs::write(root.join(own), plan_text("src/**", true)).unwrap();
+        std::fs::write(root.join(other), plan_text("docs/**", false)).unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "plans"]);
+        let base = git(&root, &["rev-parse", "HEAD"]);
+        // Its own state root: other tests of this process point FGOS_STATE_ROOT at scratch they remove.
+        let driver = GitDriver::new(&state).unwrap();
+        let repo = match driver.resolve_repo(&root, &root).unwrap() {
+            fgos_git::ResolveRepo::Repository(repo) => repo,
+            fgos_git::ResolveRepo::NotARepository => panic!("a repository"),
+        };
+        let plan_file_change_in =
+            |_: &Path, land: &PlanFileLand<'_>| plan_file_change_at(&driver, &repo, land);
+
+        // A lead's paths land, its plan named through the directory, that widens the footprint is refused.
+        std::fs::write(root.join(own), plan_text("src/**\n  - lib/**", true)).unwrap();
+        let dir = vec!["plans/261216-0000-own".to_owned()];
+        let lead = PlanFileLand::Paths {
+            paths: &dir,
+            footprint: true,
+        };
+        let refused = plan_file_change_in(&root, &lead).unwrap_err();
+        assert_eq!(
+            refused.code, "footprint-change-refused",
+            "{}",
+            refused.message
+        );
+        // The same change by a head held to the host and marker rules only passes, as does a land not selecting it.
+        let head = PlanFileLand::Paths {
+            paths: &dir,
+            footprint: false,
+        };
+        assert!(plan_file_change_in(&root, &head).is_ok());
+        let docs = vec!["docs/**".to_owned()];
+        assert!(plan_file_change_in(
+            &root,
+            &PlanFileLand::Paths {
+                paths: &docs,
+                footprint: true
+            }
+        )
+        .is_ok());
+        // Dropping the marker through a glob is refused for any head.
+        std::fs::write(root.join(own), plan_text("src/**", false)).unwrap();
+        let glob = vec!["plans/*/plan.md".to_owned()];
+        let refused = plan_file_change_in(
+            &root,
+            &PlanFileLand::Paths {
+                paths: &glob,
+                footprint: false,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(
+            refused.code, "plan-contract-marker-removed",
+            "{}",
+            refused.message
+        );
+        git(&root, &["checkout", "-q", "--", own]);
+
+        // A branch that drops its own plan's marker is refused; one that leaves the plan files alone passes, even
+        // after the trunk marked another plan the branch never touched.
+        git(&root, &["checkout", "-q", "-b", "drops", &base]);
+        std::fs::write(root.join(own), plan_text("src/**", false)).unwrap();
+        git(&root, &["commit", "-qam", "drop the marker"]);
+        git(&root, &["checkout", "-q", "-b", "elsewhere", &base]);
+        std::fs::write(root.join("note.md"), "note\n").unwrap();
+        git(&root, &["add", "note.md"]);
+        git(&root, &["commit", "-qm", "note"]);
+        git(&root, &["checkout", "-q", "main"]);
+        std::fs::write(root.join(other), plan_text("docs/**", true)).unwrap();
+        git(&root, &["commit", "-qam", "mark the other plan"]);
+        let refused =
+            plan_file_change_in(&root, &PlanFileLand::Branch { branch: "drops" }).unwrap_err();
+        assert_eq!(
+            refused.code, "plan-contract-marker-removed",
+            "{}",
+            refused.message
+        );
+        assert!(plan_file_change_in(
+            &root,
+            &PlanFileLand::Branch {
+                branch: "elsewhere"
+            }
+        )
+        .is_ok());
+        let unknown =
+            plan_file_change_in(&root, &PlanFileLand::Branch { branch: "nope" }).unwrap_err();
+        assert_eq!(unknown.code, "land-branch-unknown");
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
 
     fn plans(rows: &[(&str, &str)]) -> Vec<(String, String)> {
         rows.iter()

@@ -43,7 +43,6 @@
       "stranded-timer-units",
       "supervisor-events-unhandled",
       "supervision-pace",
-      "land-gates-configured",
       "worker-slots-ceiling-usable",
       "config-parse",
       "config-schema",
@@ -491,12 +490,6 @@
       "description": "project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself",
       "owner": "rust:supervision",
       "scope": "machine"
-    },
-    {
-      "id": "land-gates-configured",
-      "description": "project supervision: when watcher.enabled is true, land.gates is not empty (every fgos land refuses land-gate-missing otherwise)",
-      "owner": "rust:supervision",
-      "scope": "project"
     },
     {
       "id": "workflow-capabilities-configured",

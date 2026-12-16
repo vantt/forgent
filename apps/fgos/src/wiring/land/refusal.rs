@@ -1,8 +1,10 @@
-//! Why a land ended refused, recorded where every land ends (`Verb::Land`), never at the many sites that refuse.
-//! One friction (`fgos friction rank` shows it, the refusal code is its class) and one `fgos.land.refusal` metric.
-//! A side channel: it takes the answer by reference and returns nothing, so a lost record changes nothing.
+//! A land's refusals: the exit category each code carries (`refused`), and why a land ended refused, recorded where
+//! every land ends (`LandVerb::Run`), never at the many sites that refuse: one friction (`fgos friction rank` shows
+//! it, the refusal code is its class) and one `fgos.land.refusal` metric. The record is a side channel: it takes the
+//! answer by reference and returns nothing, so a lost record changes nothing.
 
-use super::{record_door, refused_code, span_record, CategorisedRefusal, LandCommand, PayloadRoot};
+use super::super::supervision::{record_door, span_record};
+use super::{CategorisedRefusal, LandCommand, PayloadRoot};
 use fgos_observe::friction::{record_unless_recent, FrictionInput};
 use fgos_observe::record::types::SubjectRef;
 use serde_json::Value;
@@ -14,13 +16,30 @@ use std::time::Duration;
 /// is still there an hour later; every attempt still leaves its own `fgos.land.refusal` metric, which is the count.
 const FRICTION_WINDOW: Duration = Duration::from_secs(30 * 60);
 
-/// The land step a refusal code belongs to; a code no step claims was raised before any gate ran.
+/// A refusal the land names by code: `<detail> [<code>]`, the exit category the code carries. A base overlap is a
+/// conflict with the trunk; a retired flag or a malformed call is the caller's; any other code is unexpected.
+pub(super) fn refused(code: &str, detail: impl std::fmt::Display) -> CategorisedRefusal {
+    let message = format!("{detail} [{code}]");
+    match code {
+        "land-base-overlap" => CategorisedRefusal::new("conflict", message),
+        "flag-retired" | "bad-args" => CategorisedRefusal::new("validation", message),
+        _ => CategorisedRefusal::unexpected(message),
+    }
+}
+
+/// The code `refused` put at the end of a refusal's message, `refused` when it carries none.
+pub(super) fn code_of(refusal: &CategorisedRefusal) -> String {
+    refusal
+        .message
+        .rsplit_once(" [")
+        .and_then(|(_, tail)| tail.strip_suffix(']'))
+        .unwrap_or("refused")
+        .to_owned()
+}
+
+/// The land step a refusal code belongs to; a code no step claims was raised before the merge.
 fn step_of(code: &str) -> &'static str {
     match code {
-        "land-regenerate-failed" => "regenerate",
-        "land-gate-failed" | "land-gate-missing" | "land-test-unknown" | "land-test-unrunnable" => {
-            "gate"
-        }
         "land-conflict-aborted" | "land-retries-exhausted" | "land-target-ahead" => "fast-forward",
         "land-remote-outcome-unknown"
         | "land-remote-diverged"
@@ -47,7 +66,7 @@ pub(super) fn record(
     elapsed: Duration,
 ) {
     let Err(refusal) = result else { return };
-    let code = refused_code(refusal);
+    let code = code_of(refusal);
     let step = step_of(&code);
     let scope = command.branch.clone().unwrap_or_else(|| "paths".to_owned());
     let (producer, ticket) = match ticket_of_env() {
@@ -115,7 +134,7 @@ mod tests {
     }
 
     fn refused_land(code: &str) -> Result<Value, CategorisedRefusal> {
-        Err(super::super::refused(code, "the slot is held"))
+        Err(refused(code, "the slot is held"))
     }
 
     #[test]
@@ -169,17 +188,32 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    // No other test reads the category or step a land code carries: the crate owns when each code is raised.
+    #[test]
+    fn a_base_overlap_is_a_conflict_at_the_prepare_step_and_a_conflict_abort_is_at_the_fast_forward(
+    ) {
+        let overlap = refused("land-base-overlap", "a.rs changed on the trunk");
+        assert_eq!(
+            (overlap.category, code_of(&overlap).as_str()),
+            ("conflict", "land-base-overlap")
+        );
+        assert_eq!(step_of("land-base-overlap"), "prepare");
+        assert_eq!(step_of("land-conflict-aborted"), "fast-forward");
+        assert_eq!(step_of("land-paths-push-rejected"), "push");
+        assert_eq!(refused("merge-slot-busy", "held").category, "unexpected");
+    }
+
     #[test]
     fn a_recorder_that_cannot_write_neither_panics_nor_touches_the_answer() {
         let root = scratch("unwritable");
         // A file where the store's directory belongs: every write under it fails.
         std::fs::write(root.join(".fgos"), "not a directory").unwrap();
         let command = LandCommand::default();
-        let answer = refused_land("land-regenerate-failed");
+        let answer = refused_land("land-conflict-aborted");
         record(&root, no_payload, &command, &answer, Duration::from_secs(1));
         assert_eq!(
             answer.unwrap_err().message,
-            "the slot is held [land-regenerate-failed]"
+            "the slot is held [land-conflict-aborted]"
         );
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -109,6 +109,7 @@ mod tests {
                 "fgos-host-sources",
                 "fgos-questions",
                 "fgos-supervision",
+                "fgos-land",
                 "fgos-documentation",
                 "fgos-agent-start-context"
             ]

@@ -1,5 +1,5 @@
 //! The supervision verbs as processes: `watcher tick`, `supervisor wake|plans|queue|handled|done`, `land`, `slots`,
-//! the confined call of a contract verb through a request socket, and the three supervision doctor rows. Every
+//! the confined call of a contract verb through a request socket, and the supervision doctor rows. Every
 //! rule behind a verb (detection, the queue, the wake rule, the landing, the lane view) is owned by the
 //! `fgos-supervision` and run-supervisor crates; this file proves the wiring of the binary over them, on a real
 //! repository with a bare remote and a private state root.
@@ -600,10 +600,9 @@ fn age_worktree(project: &Path, path: &Path, name: &str) {
 }
 
 #[test]
-fn a_tick_below_the_disk_floor_frees_dead_candidates_and_idle_delivered_worktrees_and_keeps_the_rest(
-) {
+fn a_tick_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_the_rest() {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_tick_below_the_disk_floor_frees_dead_candidates_and_idle_delivered_worktrees_and_keeps_the_rest: running under the fgOS gate");
+        eprintln!("skip: a_tick_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_the_rest: running under the fgOS gate");
         return;
     }
     let config = format!("{WATCHER_CONFIG}cleanup:\n  diskFreeFloorGb: 100000000\n");
@@ -611,7 +610,6 @@ fn a_tick_below_the_disk_floor_frees_dead_candidates_and_idle_delivered_worktree
     let project = scene.project();
     let worktrees = scene.root.join("project-worktrees");
     fs::create_dir_all(&worktrees).unwrap();
-    let tip = git(&project, &["rev-parse", "HEAD"]);
     for name in ["idle", "fresh", "used", "undelivered"] {
         let path = worktrees.join(name);
         git(
@@ -643,36 +641,6 @@ fn a_tick_below_the_disk_floor_frees_dead_candidates_and_idle_delivered_worktree
     .unwrap();
     fs::write(head_target.join("debug/deps/big.bin"), vec![0u8; 1 << 20]).unwrap();
 
-    // A gate candidate whose builder has exited.
-    let candidate = project.join(".fgos/runtime/git-candidates/gc-dead");
-    fs::create_dir_all(candidate.parent().unwrap()).unwrap();
-    git(
-        &project,
-        &[
-            "worktree",
-            "add",
-            "-q",
-            "--detach",
-            candidate.to_str().unwrap(),
-            &tip,
-        ],
-    );
-    let mut builder = Command::new("sleep").arg("120").spawn().unwrap();
-    let mut record = fgos_process::facts::identity_of(fgos_process::ProcId(builder.id()))
-        .unwrap()
-        .to_record()
-        .to_json();
-    record["gateTarget"] = tip.clone().into();
-    builder.kill().unwrap();
-    builder.wait().unwrap();
-    let owners = project.join(".git/fgos/git/gate-owners");
-    fs::create_dir_all(&owners).unwrap();
-    for dir in [owners.parent().unwrap(), &owners] {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    let owner = owners.join("gc-dead.json");
-    fs::write(&owner, serde_json::to_vec(&record).unwrap()).unwrap();
-
     let first = first_tick(&scene);
     assert_eq!(first["mode"], "active", "{first}");
     let alive = |name: &str| worktrees.join(name).is_dir();
@@ -681,16 +649,14 @@ fn a_tick_below_the_disk_floor_frees_dead_candidates_and_idle_delivered_worktree
         alive("fresh"),
         alive("used"),
         alive("undelivered"),
-        candidate.exists(),
-        owner.exists(),
         head_target.join("debug/deps/big.bin").exists(),
     );
     let listing = git(&project, &["worktree", "list", "--porcelain"]);
     assert_eq!(
         after_first,
-        (false, true, true, true, false, false, false),
-        "frees the dead candidate, removes only the idle delivered worktree, keeps the fresh, the used and the \
-         undelivered one, and trims the head target: {listing}"
+        (false, true, true, true, false),
+        "removes only the idle delivered worktree, keeps the fresh, the used and the undelivered one, and trims \
+         the head target: {listing}"
     );
 
     std::thread::sleep(std::time::Duration::from_millis(1200));
@@ -1079,7 +1045,7 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
     assert!(dir.ends_with(&format!("-fast-{first}")), "{dir}");
     let tip = git(&remote, &["rev-parse", "main"]);
     assert_eq!(git(&remote, &["rev-parse", "main~1"]), before, "one commit");
-    // The land's checkpoint renders the record into the same commit; the plan record is in it.
+    // One paths land carries the rendered plan record; land itself renders nothing.
     let files = git(&remote, &["show", "--name-only", "--format=", &tip]);
     for file in [
         format!("plans/{dir}/phase-01-fast-lane.md"),
@@ -1602,9 +1568,9 @@ fn one_malformed_plan_is_named_and_does_not_hide_the_other_plans() {
 }
 
 #[test]
-fn land_gates_a_branch_pushes_it_and_fast_forwards_local_main() {
+fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: land_gates_a_branch_pushes_it_and_fast_forwards_local_main: running under the fgOS gate");
+        eprintln!("skip: land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config: running under the fgOS gate");
         return;
     }
     let scene = Scene::new("land", WATCHER_CONFIG);
@@ -1621,6 +1587,17 @@ fn land_gates_a_branch_pushes_it_and_fast_forwards_local_main() {
     assert_eq!(landed["mainSha"], remote_tip, "{landed}");
     assert_eq!(landed["landedPaths"], serde_json::json!(["src.txt"]));
     assert_eq!(git(&project, &["rev-parse", "refs/heads/main"]), remote_tip);
+    // Land is a trunk transaction only: the answer names no gate, and its steps are transaction steps.
+    for gone in [
+        "gatesRun",
+        "gatesReused",
+        "gateMs",
+        "gateReports",
+        "widensSettled",
+        "checkpointWarning",
+    ] {
+        assert!(landed.get(gone).is_none(), "{gone}: {landed}");
+    }
     // The answer names the deleted branch with its tip, so a lead can recreate it; a kept branch would carry
     // `branchKept` with its reason instead.
     let topic_tip = landed["branchDeleted"].as_str().unwrap_or_else(|| {
@@ -1648,15 +1625,21 @@ fn land_gates_a_branch_pushes_it_and_fast_forwards_local_main() {
         "{kept}"
     );
 
-    // With no gate the same verb refuses before touching anything.
+    // A project with no land setting at all lands the same way: land reads no gate list.
     let ungated = Scene::new("land-gateless", "# @fgos:v1\n");
-    git(&ungated.project(), &["checkout", "-q", "-b", "topic"]);
-    let refused = ungated.run(&["land", "topic", "--json"]);
-    assert!(!refused.status.success());
-    assert!(
-        text(&refused).contains("land-gate-missing"),
-        "{}",
-        text(&refused)
+    let project = ungated.project();
+    git(&project, &["checkout", "-q", "-b", "topic"]);
+    fs::write(project.join("src.txt"), "topic\n").unwrap();
+    git(&project, &["commit", "-qam", "topic"]);
+    git(&project, &["checkout", "-q", "main"]);
+    let landed = ungated.data(&["land", "topic", "--json"]);
+    assert_eq!(
+        landed["mainSha"],
+        git(
+            &ungated.root.join("remote.git"),
+            &["rev-parse", "refs/heads/main"]
+        ),
+        "{landed}"
     );
 }
 
@@ -2092,7 +2075,7 @@ fn a_confined_land_goes_through_the_request_socket_and_never_runs_the_native_ver
         serde_json::json!({"type": "REPLY", "result": "done", "data": {"ticket": "t1", "state": "running"}}),
     );
     let out = scene
-        .command(&["land", "feature", "--test", "a.test", "--json"])
+        .command(&["land", "feature", "--json"])
         .env("FGOS_CONFINED", "1")
         .env("FGOS_HEAD_REQUEST_SOCKET", &socket)
         .output()
@@ -2100,10 +2083,7 @@ fn a_confined_land_goes_through_the_request_socket_and_never_runs_the_native_ver
     assert!(out.status.success(), "{}", text(&out));
     let request = server.join().unwrap();
     assert_eq!(request["verb"], "land");
-    assert_eq!(
-        request["args"],
-        serde_json::json!({"branch": "feature", "tests": ["a.test"]})
-    );
+    assert_eq!(request["args"], serde_json::json!({"branch": "feature"}));
     let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(printed["ticket"], "t1");
 }
@@ -2837,21 +2817,6 @@ fn the_unhandled_events_row_warns_with_the_count_and_passes_when_the_queue_is_em
 }
 
 #[test]
-fn the_land_gates_row_warns_when_the_watcher_is_on_and_no_gate_is_set() {
-    let on = Scene::new("doctor-gates-on", "# @fgos:v1\n");
-    on.set_global(WATCHER_ON);
-    let row = row_text(&doctor_row(&on, "land-gates-configured"));
-    assert!(row.contains("land-gate-missing"), "{row}");
-    let gated = Scene::new(
-        "doctor-gates-ok",
-        "# @fgos:v1\nland:\n  gates:\n    - run: \"true\"\n",
-    );
-    gated.set_global(WATCHER_ON);
-    let row = row_text(&doctor_row(&gated, "land-gates-configured"));
-    assert!(!row.contains("land-gate-missing"), "{row}");
-}
-
-#[test]
 fn the_pace_row_is_not_judged_while_the_watcher_is_off_and_names_a_failed_read_when_it_is_on() {
     let off = Scene::new("doctor-pace-off", WATCHER_CONFIG);
     assert!(row_text(&doctor_row(&off, "supervision-pace")).contains("not judged"));
@@ -2901,17 +2866,17 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
     }
     let scene = Scene::new("catch-up-race", WATCHER_CONFIG);
     let project = scene.project();
-    let started = scene.root.join("gate-started");
+    let started = scene.root.join("commit-started");
     fs::write(project.join("note.txt"), "note\n").unwrap();
-    // The paths land holds the merge slot through a slow gate.
+    // The paths land holds the merge slot through a slow commit: a pre-commit hook marks its start and sleeps.
+    let hook = project.join(".git/hooks/pre-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
     fs::write(
-        project.join(".fgos/config.yaml"),
-        WATCHER_CONFIG.replace(
-            "run: \"true\"",
-            &format!("run: \"touch {}; sleep 5\"", started.display()),
-        ),
+        &hook,
+        format!("#!/bin/sh\ntouch '{}'\nsleep 5\n", started.display()),
     )
     .unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     let holder = scene
         .command(&[
             "land",
@@ -2925,12 +2890,12 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    // The gate runs while the land holds the merge slot: wait for its marker instead of a fixed sleep.
+    // The commit runs while the land holds the merge slot: wait for its marker instead of a fixed sleep.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !started.exists() {
         assert!(
             std::time::Instant::now() < deadline,
-            "the gate never started"
+            "the commit never started"
         );
         std::thread::sleep(std::time::Duration::from_millis(50));
     }

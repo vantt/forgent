@@ -38,6 +38,8 @@ fgos-durable-file = { path = "../../packages/durable-file/rust" }
 fgos-questions = { path = "../../packages/questions/rust" }
 # The paths land a head's `session write` is published through.
 fgos-supervision = { path = "../../packages/supervision/rust" }
+# The land door behind `fgos land`: the trunk transaction alone.
+fgos-land = { path = "../../packages/land/rust" }
 # The planner door `fgos resource-check`: the path-collision rule, the graph facts and the judge over them.
 fgos-write-scope = { path = "../../packages/write-scope" }
 fgos-graph = { path = "../../packages/graph/rust" }
