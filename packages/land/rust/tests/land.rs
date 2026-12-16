@@ -434,6 +434,76 @@ fn move_remote_before_push(f: &Fixture, once: bool) {
     fs::write(f.temp.join("before-push"), script).unwrap();
 }
 
+/// Makes the shim move the remote trunk and fast-forward the main checkout's trunk to it right before the attempt's
+/// merge-tree (or only the first time with `once`), the way another land taking the merge slot first does: the target
+/// then changes between what the attempt read and its slotted prepare.
+fn move_target_before_the_slotted_prepare(f: &Fixture, once: bool) {
+    let guard = if once {
+        let done = f.temp.join("moved-target-once");
+        format!("[ -e {d} ] && exit 0; touch {d}\n", d = done.display())
+    } else {
+        String::new()
+    };
+    let script = format!(
+        "{guard}cd {o} && git pull -q --ff-only origin trunk && echo x >> moved-target && git add . && git commit -qm moved \
+         && git push -q origin trunk && git -C {m} fetch -q origin trunk && git -C {m} merge -q --ff-only FETCH_HEAD\n",
+        o = f.other.display(),
+        m = f.main.display()
+    );
+    fs::write(f.temp.join("before-merge-tree"), script).unwrap();
+}
+
+// Why no existing test proves it: the slotted prepare losing a race on the local target is a different loss from a
+// rejected push. It reads the target again without spending a retry: after one re-read, the land still survives
+// `MAX_RETRIES` (3) lost pushes and ends delivered.
+#[test]
+fn the_target_moving_before_the_slotted_prepare_is_read_again_without_spending_a_retry() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    move_target_before_the_slotted_prepare(&f, true);
+    let count = f.temp.join("pushes");
+    let o = f.other.display();
+    fs::write(
+        f.temp.join("before-push"),
+        format!(
+            "n=$(cat {c} 2>/dev/null || echo 0); n=$((n+1)); echo $n > {c}\n[ $n -le 3 ] || exit 0\n\
+             cd {o} && git pull -q --ff-only origin trunk && echo x >> pushed && git add . && git commit -qm moved \
+             && git push -q origin trunk\n",
+            c = count.display()
+        ),
+    )
+    .unwrap();
+    let out = f.land(&branch("topic")).unwrap();
+    assert_eq!(
+        out.retries, 4,
+        "three lost pushes and one re-read, and the re-read spent no retry"
+    );
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip());
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+}
+
+#[test]
+fn a_target_that_moves_under_every_slot_first_attempt_ends_after_sixteen_rereads_with_nothing_landed(
+) {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    move_target_before_the_slotted_prepare(&f, false);
+    let refusal = f.land(&branch("topic")).unwrap_err();
+    assert_eq!(refusal.code, "land-retries-exhausted");
+    assert!(
+        refusal
+            .detail
+            .contains("the target moved under 17 attempts to take the merge slot"),
+        "{}",
+        refusal.detail
+    );
+    assert!(!git_ok(
+        &f.main,
+        &["merge-base", "--is-ancestor", "topic", "trunk"]
+    ));
+}
+
 #[test]
 fn a_land_onto_a_dirty_main_checkout_path_refuses_before_building_a_candidate() {
     // Owns: the early dirty-overlap refusal. The rule the prepare applies refuses at the start of the attempt, so
@@ -1427,10 +1497,13 @@ fn install_git_shim() -> &'static Path {
 cmd=''; dir=''
 for a in "$@"; do
   case "$a" in
-    push|ls-remote) [ -z "$cmd" ] && cmd=$a ;;
+    push|ls-remote|merge-tree) [ -z "$cmd" ] && cmd=$a ;;
     */remote.git) dir=$(dirname "$a") ;;
   esac
 done
+# A merge-tree names no remote: it runs in the fixture's main checkout, whose parent holds the hook files.
+if [ "$cmd" = merge-tree ] && [ -z "$dir" ]; then dir=$(dirname "$(pwd)"); fi
+if [ "$cmd" = merge-tree ] && [ -f "$dir/before-merge-tree" ]; then sh "$dir/before-merge-tree" >/dev/null 2>&1; fi
 mode=$(cat "$dir/fault-mode" 2>/dev/null)
 if [ "$cmd" = push ] && [ -f "$dir/before-push" ]; then sh "$dir/before-push" >/dev/null 2>&1; fi
 case "$cmd:$mode" in
