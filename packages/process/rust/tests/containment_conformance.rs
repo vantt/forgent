@@ -97,7 +97,7 @@ fn workload(w: Workload) -> SpawnSpec {
         // the setsid + double-fork escapee.
         Workload::Tree(dir) => common::spec([
             "sh", "-c",
-            "if command -v setsid >/dev/null 2>&1; then r() { setsid \"$@\"; }; else r() { perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' \"$@\"; }; fi; loop='while :; do sleep 1; done'; for i in $(seq 1 15); do sh -c \"$loop\" member \"$1/member\" & done; r sh -c \"$loop\" member \"$1/member\" & (r sh -c \"$loop\" escape \"$1/escape\" &); wait",
+            "if command -v setsid >/dev/null 2>&1; then r() { setsid \"$@\"; }; else r() { perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' \"$@\"; }; fi; loop='while :; do sleep 1; done'; for i in $(seq 1 15); do sh -c \"$loop\" member \"$1/member\" & done; r sh -c \"$loop\" member \"$1/member\" & (r sh -c \"$loop\" escape \"$1/escape\" &); : > \"$1/escaped\"; wait",
             "sh", &dir.display().to_string(),
         ]),
         Workload::Sleeper => common::spec(["sleep", "600"]),
@@ -169,7 +169,13 @@ fn tree_ends(driver: &dyn ContainmentDriver, props: &Props) {
     #[cfg(unix)]
     {
         let start = Instant::now();
-        while common::running(&member) < 16 || common::running(&escape) < 1 {
+        // The escapee counts as escaped once its launching subshell has exited and it was handed to init;
+        // before that it is still a child of the tree, and a slow runner can scan it there.
+        let escaped_marker = dir.join("escaped");
+        while common::running(&member) < 16
+            || common::running(&escape) < 1
+            || !escaped_marker.exists()
+        {
             assert!(
                 start.elapsed() < Duration::from_secs(20),
                 "tree never started"
