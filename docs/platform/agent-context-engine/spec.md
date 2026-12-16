@@ -148,9 +148,12 @@ language pack and does not keep the cosine). The unit itself and rules not in fo
 The backlog write door's near-duplicate search (`fgos backlog add`) is the same adapter over the search space `rows`:
 the open rows are handed in as the space's whole corpus (a mirror the space keeps; no row file is written into the
 project tree), the new row is asked by its note, and the best hit at or above the threshold of the space `rows`
-refuses the row. That threshold is the `rows` declaration's own (0.93, `provisional` until measured on a real
-backlog); the row search never reads the `rules` threshold, because a score is only comparable inside the space that
-measured it. A search that cannot run is a warning of the door, never a refusal.
+refuses the row. That threshold is the `rows` declaration's own (0.956, measured in
+`plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md`); the row search
+never reads the `rules` threshold, because a score is only comparable inside the space that measured it. Below `0.956`
+down to `ROW_ADVISE_MIN` (`0.91`, measured in the same report), the search returns up to three hits best first as
+non-blocking advice (`RowMatches::advice`), which the door reports in `warnings`. A search that cannot run is a
+warning of the door, never a refusal.
 
 `check` takes the units to search: `fgos internal context-engine check --paths <unit paths>` (repository paths, newline
 separated in one value; an empty value names none), so a hook searches only the staged units. Without `--paths` every

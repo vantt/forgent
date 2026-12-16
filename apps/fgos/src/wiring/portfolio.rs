@@ -1643,16 +1643,30 @@ pub struct RowSearch {
     pub embedder: EmbedderChoice,
 }
 
+/// One open row offered as advice by the near-duplicate search: its id, repo-relative path, and cosine score.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AdvisedRow {
+    pub id: String,
+    pub path: String,
+    pub score: f32,
+}
+
+/// What the near-duplicate search over open rows answers: the row that refuses the candidate (if any) and the
+/// non-refusing rows close enough to advise, best first.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RowNear {
+    pub duplicate: Option<(String, String)>,
+    pub advice: Vec<AdvisedRow>,
+}
+
 /// The near-duplicate search over open rows, as the door asks it: `(repository root, new row id, new row path, new row
-/// file text)` to the `(id, path)` of the open row at or above the refusal threshold, none, or why the search cannot
-/// run. The new row's file is not written anywhere.
-pub type NearRows =
-    dyn Fn(&Path, &str, &str, &[u8]) -> Result<Option<(String, String)>, String> + Send + Sync;
+/// file text)` to [`RowNear`], or why the search cannot run. The new row's file is not written anywhere.
+pub type NearRows = dyn Fn(&Path, &str, &str, &[u8]) -> Result<RowNear, String> + Send + Sync;
 
 /// The real search: the row index over the project's rows and the embedding model.
 pub fn model_search(search: RowSearch) -> std::sync::Arc<NearRows> {
     std::sync::Arc::new(move |root, id, rel_path, text| {
-        near_duplicate(root, &search, id, rel_path, text)
+        search_near_rows(root, &search, id, rel_path, text)
     })
 }
 
@@ -1901,16 +1915,17 @@ pub fn backlog_row_ids(root: &Path) -> Result<std::collections::BTreeSet<String>
         .collect())
 }
 
-/// The open row nearest in meaning to the row `rel_path` whose file text is `text` (not written anywhere), when it is
-/// at or above the refusal threshold of the search space `rows`: `Ok(None)` when none is; `Err` with the reason when the search cannot run.
-/// Rows recorded but not yet landed are searched too.
-fn near_duplicate(
+/// The open rows nearest in meaning to the row `rel_path` whose file text is `text` (not written anywhere): the row
+/// at or above the refusal threshold of the search space `rows` (if any), plus up to three non-refusing rows from
+/// the advice floor up, best first; `Err` with the reason when the search cannot run. Rows recorded but not yet
+/// landed are searched too.
+fn search_near_rows(
     root: &Path,
     search: &RowSearch,
     id: &str,
     rel_path: &str,
     text: &[u8],
-) -> Result<Option<(String, String)>, String> {
+) -> Result<RowNear, String> {
     let open = open_rows(root, id).map_err(|why| format!("cannot list the open rows: {why}"))?;
     let home = StoreHome {
         project_root: root.to_path_buf(),
@@ -1918,13 +1933,26 @@ fn near_duplicate(
         embedder: search.embedder,
     };
     let near = nearest_rows(&home, rel_path, text, &open).map_err(|e| e.0)?;
-    let Some(duplicate) = near.duplicate() else {
-        return Ok(None);
+    let path_of = |row_id: &str| {
+        open.iter()
+            .find(|row| row.id == row_id)
+            .map(|row| row.path.clone())
     };
-    Ok(open
+    let duplicate = near
+        .duplicate()
+        .and_then(|hit| path_of(&hit.id).map(|path| (hit.id.clone(), path)));
+    let advice = near
+        .advice()
         .into_iter()
-        .find(|row| row.id == duplicate.id)
-        .map(|row| (row.id, row.path)))
+        .filter_map(|hit| {
+            path_of(&hit.id).map(|path| AdvisedRow {
+                id: hit.id.clone(),
+                path,
+                score: hit.score,
+            })
+        })
+        .collect();
+    Ok(RowNear { duplicate, advice })
 }
 
 /// Opens one backlog row end to end: check the text, resolve the caller, mint the id, render the file text, refuse a near
@@ -1980,7 +2008,10 @@ pub fn add_backlog_row(
     let _held = (env.hold)(root)?;
     let mut warnings = Vec::new();
     match (env.near)(root, &created.id, &path, created.content.as_bytes()) {
-        Ok(Some((row_id, row_path))) => {
+        Ok(RowNear {
+            duplicate: Some((row_id, row_path)),
+            ..
+        }) => {
             return Err(AddRefusal::new(
                 "near-duplicate",
                 format!(
@@ -1988,7 +2019,17 @@ pub fn add_backlog_row(
                 ),
             ));
         }
-        Ok(None) => {}
+        Ok(RowNear {
+            duplicate: None,
+            advice,
+        }) => {
+            for row in advice {
+                warnings.push(format!(
+                    "near-row: {} ({}) scores {:.3}: if it is the same work, extend that row and close this one",
+                    row.id, row.path, row.score
+                ));
+            }
+        }
         Err(why) => warnings.push(format!("dup-check-skipped: {why}")),
     }
     // The row's file is never written into the tree: it waits as a pending file until the next portfolio land renders it.

@@ -27,7 +27,7 @@ mod identity_log;
 mod portfolio;
 
 use fgos_agent_context_engine::store::EmbedderChoice;
-use portfolio::{AddCaller, AddRefusal, BacklogAddEnv, NearRows, RowSearch};
+use portfolio::{AddCaller, AddRefusal, AdvisedRow, BacklogAddEnv, NearRows, RowNear, RowSearch};
 use serde_json::{json, Value};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -488,7 +488,10 @@ fn a_row_that_restates_an_open_row_is_refused_naming_it_and_leaves_no_file() {
         first["path"].as_str().unwrap().to_owned(),
     );
     // The search answers the first row for the next one; it gets the candidate's text and no file exists for it.
-    let answer = (near_id.clone(), near_path.clone());
+    let answer = RowNear {
+        duplicate: Some((near_id.clone(), near_path.clone())),
+        advice: Vec::new(),
+    };
     let scene = scene.with_near(Arc::new(move |root, id, path, text| {
         assert!(
             !root.join(path).exists(),
@@ -496,7 +499,7 @@ fn a_row_that_restates_an_open_row_is_refused_naming_it_and_leaves_no_file() {
         );
         assert!(String::from_utf8_lossy(text).contains(id));
         assert!(path.contains(id));
-        Ok(Some(answer.clone()))
+        Ok(answer.clone())
     }));
     let before = scene.row_files();
     let again = scene
@@ -599,7 +602,7 @@ fn concurrent_writers_through_the_record_lock_end_with_one_accepted_and_the_rest
     // Six writers read the same base (the row's one `created` event) and race to set it. The record's write lock
     // makes each one's read, check and append a single section, so exactly one is accepted and every other is
     // refused `stale-base-version`; the stream then holds the created event plus only the accepted write.
-    let scene = Scene::new("record-lock").with_near(Arc::new(|_, _, _, _| Ok(None)));
+    let scene = Scene::new("record-lock").with_near(Arc::new(|_, _, _, _| Ok(RowNear::default())));
     let added = scene
         .add(&row("Open a row without mail"), "shaper")
         .unwrap();
@@ -649,11 +652,45 @@ fn concurrent_writers_through_the_record_lock_end_with_one_accepted_and_the_rest
 
 #[test]
 fn a_row_unlike_every_open_row_is_created_without_a_warning() {
-    let scene = Scene::new("distinct").with_near(Arc::new(|_, _, _, _| Ok(None)));
+    let scene = Scene::new("distinct").with_near(Arc::new(|_, _, _, _| Ok(RowNear::default())));
     let answer = scene
         .add(&row("Open a row without mail"), "shaper")
         .unwrap();
     assert_eq!(answer["warnings"], json!([]), "{answer}");
+}
+
+#[test]
+fn a_row_with_advised_near_rows_is_created_and_answers_their_warnings_in_order() {
+    let scene = Scene::new("advised-rows").with_near(Arc::new(|_, _, _, _| {
+        Ok(RowNear {
+            duplicate: None,
+            advice: vec![
+                AdvisedRow {
+                    id: "p-aaaaaaaaaa".to_owned(),
+                    path: "plans/backlog/p-aaaaaaaaaa-first.md".to_owned(),
+                    score: 0.942,
+                },
+                AdvisedRow {
+                    id: "p-bbbbbbbbbb".to_owned(),
+                    path: "plans/backlog/p-bbbbbbbbbb-second.md".to_owned(),
+                    score: 0.915,
+                },
+            ],
+        })
+    }));
+    let answer = scene
+        .add(&row("Open a row with near advice"), "shaper")
+        .unwrap();
+    assert_eq!(
+        answer["warnings"],
+        json!([
+            "near-row: p-aaaaaaaaaa (plans/backlog/p-aaaaaaaaaa-first.md) scores 0.942: if it is the same work, extend that row and close this one",
+            "near-row: p-bbbbbbbbbb (plans/backlog/p-bbbbbbbbbb-second.md) scores 0.915: if it is the same work, extend that row and close this one"
+        ]),
+        "{answer}"
+    );
+    assert_eq!(scene.events().len(), 1);
+    assert_eq!(scene.pending().len(), 1);
 }
 
 #[test]

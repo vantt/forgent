@@ -65,12 +65,21 @@ fn files_under(dir: &Path) -> Vec<String> {
 #[test]
 fn a_thread_space_reaches_ready_and_scores_a_note_against_the_declared_threshold() {
     let project = Project::new();
-    let session = ready_rows(&project, &three_rows());
+    // A longer shared body keeps the id and title from pulling the deterministic embedder below 0.956.
+    let shared = format!("{PIN}\n\n{PIN}\n\n{PIN}");
+    let session = ready_rows(
+        &project,
+        &[
+            row("CAND", &shared),
+            row("P1", &shared),
+            row("P2", UNRELATED),
+        ],
+    );
     assert_eq!(session.space().as_str(), ROWS);
     assert_eq!(session.worker_start(), &WorkerStart::InProcess);
     assert_eq!(session.status().state, IndexState::Ready);
     let threshold = session.threshold().unwrap().value;
-    assert_eq!(threshold, 0.93);
+    assert_eq!(threshold, 0.956);
 
     // Asked by note: cosines, the measure the threshold is declared in. The same sentence is at or above it, an
     // unrelated row far below.
@@ -156,7 +165,7 @@ fn the_profile_carries_the_declared_threshold_and_profile_and_packs_are_written_
         "the owner's text comes first"
     );
     assert!(
-        profile.ends_with("audit:\n  implicit: {min: 0.93}\n"),
+        profile.ends_with("audit:\n  implicit: {min: 0.956}\n"),
         "{profile}"
     );
     assert_eq!(

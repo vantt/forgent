@@ -97,7 +97,7 @@ The declared spaces:
 |---|---|---|---|---|---|---|---|
 | `doc-locate` | document-identity | Which maintained document already holds this draft, and where would new content go? | `fgos doc locate` | `tree`: the project's `docs/` directory; the profile is rendered from the corpus on each call; every note of the tree is searched | `external`, 600 s | none: the space ranks and refuses nothing by score | `note` |
 | `rules` | agent-context-engine | Which rule in force says nearly the same as this rule unit? | `internal` (the rules check at write time) | `tree`: the project root; a fixed profile includes the three rule roots only | `thread`, 0 | 0.93, measured (`plans/261130-0940-any-agent-row-and-planner-claim/plan.md`) | `note` |
-| `rows` | agent-context-engine | Which open backlog row is nearly the same work as this new row? | `internal` (the near-duplicate check when a row is opened) | `mirror`: the open backlog rows the caller hands in; fixed profile | `thread`, 0 | 0.93, `provisional` | `note` |
+| `rows` | agent-context-engine | Which open backlog row is nearly the same work as this new row? | `internal` (the near-duplicate check when a row is opened) | `mirror`: the open backlog rows the caller hands in; fixed profile | `thread`, 0 | 0.956, measured (`plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md`) | `note` |
 | `authority` | component-authority | Which component of the authority model owns the work this sentence describes? | `fgos authority locate` | `mirror`: the one file `components.yaml` of the project's authority model directory, handed in by the host; fixed profile; contracts and doors are not indexed | `thread`, 0 | 0.93, `provisional` | `unit` |
 
 The file is the truth; this table is orientation. A test of the component reads the file and asserts these values.
@@ -270,8 +270,9 @@ All spaces share one embedding model. It is the only thing they share.
 
 - The first question after an upgrade that moves or reformats an index pays one rebuild (about 20 minutes for
   `doc-locate` on the fgOS corpus). A worker started by the previous release exits by itself after its idle time.
-- A `provisional` threshold is a carried-over number, not a measured one. The `rows` threshold stays `provisional`
-  until it is measured on the real backlog.
+- A `provisional` threshold is a carried-over number, not a measured one. On `rows`, no score separates duplicates
+  from distinct rows cleanly (two distinct rows scored 0.963 and 0.964 on later text), so the `0.956` threshold
+  refuses near copies only and the door advises on rows from `0.91` up to it.
 - No score of space `authority` separates a right component from a wrong one: on the measured set the best row of a
   wrong answer scored as high as the best row of a right one. Its threshold is therefore a cut on the length of the
   list (section 3), and it stays `provisional`.
@@ -300,7 +301,7 @@ never zero.
 | First-query time, `rows` | about 4 to 5 s; 3.8 s for a later process on a built index | 2026-12-15, 60 real backlog rows plus the candidate, debug build | `plans/261210-1810-semantic-search-space/reports/integration.md` |
 | Index size on disk, per space | `doc-locate` 99 MB; `authority` 2.6 MB plus 0.5 MB graph index | 2026-12-15, the corpora named in the rows above and the 52-component model | `plans/261210-1810-semantic-search-space/reports/integration.md`, `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
 | Per-worktree index: does each linked worktree build its own index of a space? | Yes. The index lives under the checkout the call stands in; only the model folder is shared | 2026-12-15 | `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
-| `rows` threshold measured on the real backlog (replaces `provisional`) | no separating value found; 0.93 stays `provisional` | 2026-12-15, 72 labelled pairs over 110 rows | `plans/261210-1810-semantic-search-space/reports/measure-rows-threshold.md` |
+| `rows` threshold measured on the real backlog (replaces `provisional`) | 0.956 (refuses 8/20 tier 1 duplicates, 0/42 distinct pairs); advice floor 0.91, top 3 (names 9–10 of the 12 let through) | 2026-12-16, 72 labelled pairs across 459 open/filed rows | `plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md` |
 | Size of the `fgos` unit test binary before and after the semantic-search plan | 516.3 MB before, 530.2 MB after (+13.9 MB, +2.7%) | 2026-12-16, commits `45d3f907a6` (before) and `9746bceb2c` (the plan's land), default test profile, x86_64 Linux, the same machine | `plans/261216-1433-fast-p-nsvu76fsx7/reports/lead-261216-1443-rules-first-query-and-binary-size.md` |
 
 ## 13. Lịch sử quyết định
@@ -350,6 +351,13 @@ Later directions:
   phase that built the space and reported, not asked. How the hits change the answer of `fgos authority locate` is
   component authority's rule ([component authority spec](../component-authority/spec.md), section 3.1). Source:
   [authority space report](../../../plans/261210-1810-semantic-search-space/reports/authority-space.md).
+- **2026-12-16: `rows` moves to the measured threshold `0.956`, with advice from `0.91` at the backlog door.**
+  Repeating the measurement on the 72 labelled pairs confirmed that no single score separates all duplicates from
+  distinct rows, so the refusal threshold moves from `provisional` `0.93` to `0.956` (zero distinct pairs refused in the
+  labelled set) and `fgos backlog add` returns up to three non-refusing rows from `0.91` up to `0.956` in `warnings`.
+  Source:
+  [measure-advice-floor.md](../../../plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md)
+  and [plan 261216-1503](../../../plans/261216-1503-rows-duplicate-threshold-measured-with-advice/plan.md).
 
 ## 14. Related files
 
