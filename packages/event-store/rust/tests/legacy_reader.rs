@@ -132,6 +132,29 @@ fn the_tracked_fence_is_read_once_per_head_commit_however_often_the_store_reads(
     );
 }
 #[test]
+fn a_read_of_a_stream_the_legacy_history_holds_no_events_of_reads_neither_the_fence_nor_the_legacy_tree() {
+    // Why no other test proves it: the tests above read `project`, whose events the legacy files hold.
+    let f = Fixture::new();
+    let mut h = f.handle();
+    let line = |seq: u32| format!("{{\"ts\":\"2026-01-01T00:00:00.000Z\",\"seq\":{seq}}}\n");
+    fenced_legacy(&f, &mut h, &[("events.jsonl", line(1).into_bytes())]);
+    let p = f.port(&mut h, "refs/fgos/events/test-aa");
+    let counting = CountingPort::new(&p);
+    let streams = [StreamId::parse("project:work-item").unwrap()];
+    let got = read(
+        &counting,
+        &f.repo,
+        request(&f, &streams, &Cursor::default()),
+    )
+    .unwrap();
+    assert!(got.legacy.is_empty());
+    assert_eq!(got.cursor.legacy_digest, None);
+    assert_eq!(counting.fence.get(), 0, "no fence is read");
+    assert_eq!(counting.many.get(), 0, "no legacy file or seal is read");
+    assert_eq!(counting.trees.get(), 0, "the legacy tree is not listed");
+    assert_eq!(counting.refs.get(), 1, "the ref tips are still observed");
+}
+#[test]
 fn every_legacy_file_of_a_commit_is_read_through_one_git_read_however_many_files_it_holds() {
     let f = Fixture::new();
     let mut h = f.handle();

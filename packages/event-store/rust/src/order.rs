@@ -36,10 +36,11 @@ fn dependencies(e: &Envelope) -> Vec<Position> {
 /// `base` is trusted previously emitted coverage. Project placement contracts
 /// promoted events into their promote node; other branch events stay hidden.
 pub fn order(input: &[Envelope], base: &Positions, project: bool) -> Result<Ordered, Error> {
-    order_retained(input, base, project, None, true)
+    order_retained(input.to_vec(), base, project, None, true)
 }
+/// Orders `input`, which it takes by value: every event is moved into the answer, never copied.
 pub(crate) fn order_retained(
-    input: &[Envelope],
+    input: Vec<Envelope>,
     base: &Positions,
     project: bool,
     view: Option<&VerifiedView>,
@@ -52,12 +53,13 @@ pub(crate) fn order_retained(
         .collect();
     let mut unique = BTreeMap::new();
     for e in input {
-        if verified.get(e.h.as_str()).copied() != Some(e) {
+        if verified.get(e.h.as_str()).copied() != Some(&e) {
             e.validate()?;
         }
-        let pos = (stream_key(e), e.seq);
-        if let Some(old) = unique.insert(pos, e.clone()) {
-            if old.h != e.h {
+        let pos = (stream_key(&e), e.seq);
+        let h = e.h.clone();
+        if let Some(old) = unique.insert(pos, e) {
+            if old.h != h {
                 return Err(Error::new(
                     ErrorCode::EventStoreSeqConflict,
                     "two hashes at one stream position",
@@ -100,13 +102,16 @@ pub(crate) fn order_retained(
         .enumerate()
         .map(|(i, e)| ((stream_key(e), e.seq), i))
         .collect();
-    // First obtain a causal ordering of promote claims, independent of input
-    // enumeration, before assigning each branch position to its first claim.
     let singles: Vec<Vec<usize>> = (0..events.len()).map(|i| vec![i]).collect();
-    let preliminary = sort_nodes(&events, &positions, &singles, base)?;
+    // Without a promote every retained event is project scoped and its own
+    // block, so the order of the singles is the answer: it is sorted once.
+    let promoted = project && events.iter().any(|e| e.event_type == "store.promote");
     let mut blocks = Vec::new();
     let mut assigned = BTreeSet::new();
-    if project {
+    if promoted {
+        // First obtain a causal ordering of promote claims, independent of input
+        // enumeration, before assigning each branch position to its first claim.
+        let preliminary = sort_nodes(&events, &positions, &singles, base)?;
         for &i in preliminary.0.iter().chain(&preliminary.1) {
             let e = &events[i];
             if e.event_type != "store.promote" {
@@ -157,9 +162,12 @@ pub(crate) fn order_retained(
         blocks = singles;
     }
     let (indices, held, missing) = sort_nodes(&events, &positions, &blocks, base)?;
+    // The blocks partition the events, so each one is taken exactly once.
+    let mut slots: Vec<Option<Envelope>> = events.into_iter().map(Some).collect();
+    let mut take = |i: &usize| slots[*i].take().expect("an event is in one block");
     let mut result = Ordered {
-        events: indices.iter().map(|i| events[*i].clone()).collect(),
-        deferred: held.iter().map(|i| events[*i].clone()).collect(),
+        events: indices.iter().map(&mut take).collect(),
+        deferred: held.iter().map(&mut take).collect(),
         missing,
         concurrent: Vec::new(),
     };
