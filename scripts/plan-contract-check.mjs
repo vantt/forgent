@@ -692,15 +692,15 @@ function checkPlacements(rows, errors) {
 }
 
 /**
- * Where the check reads `land.regenerate.files`, once per process through the one config door (`src/config/facade.mjs`).
+ * Where the check reads `verify.regenerate.files`, once per process through the one config door (`src/config/facade.mjs`).
  * A test replaces `read` and calls `reset` around its case.
  */
-export const LAND_CONFIG = {
+export const VERIFY_CONFIG = {
   cache: undefined,
   read(projectRoot = process.cwd()) {
     if (this.cache === undefined) {
       try {
-        const files = readConfig({ projectRoot, sections: ['land'] }).value.land?.regenerate?.files ?? [];
+        const files = readConfig({ projectRoot, sections: ['verify'] }).value.verify?.regenerate?.files ?? [];
         this.cache = { files: Array.isArray(files) ? files : [] };
       } catch (err) {
         this.cache = { error: err };
@@ -736,7 +736,7 @@ function nonFileCodePathReason(raw, entry, projectRoot) {
 
 /**
  * Checks the fast-lane rules for a `lane: fast` plan at any status: at most `maxPhases` phases, at most `maxFiles`
- * concrete code paths (excluding `plans/<own dir>/` and generated `land.regenerate.files`), no glob code path, no
+ * concrete code paths (excluding `plans/<own dir>/` and generated `verify.regenerate.files`), no glob code path, no
  * directory or missing extensionless path, no guarded path or `plans/` path outside its own directory, no `declare:`
  * row in the Authority map, and no Beyond-the-rule table. Every error starts with `fast-lane:` and names the rule.
  */
@@ -750,9 +750,9 @@ function checkFastLane(dir, meta, body, errors, projectRoot = process.cwd()) {
     const ownPrefix = `${ownDir}/`;
     let regenFiles = [];
     try {
-      regenFiles = LAND_CONFIG.read(projectRoot);
+      regenFiles = VERIFY_CONFIG.read(projectRoot);
     } catch (e) {
-      errors.push(`fast-lane: cannot read land.regenerate.files: ${e.message}`);
+      errors.push(`fast-lane: cannot read verify.regenerate.files: ${e.message}`);
       return;
     }
     // Formatter globs (`**/*.rs`) keep Rust sources as real code paths rather than exempting them from maxFiles or guarded.
