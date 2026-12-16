@@ -577,12 +577,20 @@ fn a_project_file_that_still_holds_the_retired_land_section_reads_and_moves_noth
         ]}),
     );
     let snap = snap.unwrap_or_else(|e| panic!("a file holding land: was refused: {e:?}"));
-    let land = snap
+    let land: Vec<_> = snap
         .origins
         .iter()
-        .find(|o| format_path(&o.path) == "land")
-        .expect("the land section keeps an origin");
-    assert!(!land.described, "land is described by no schema any more");
+        .filter(|o| o.path.first() == Some(&Segment::Key("land".into())))
+        .collect();
+    assert!(!land.is_empty(), "the land section keeps its origins");
+    assert!(
+        land.iter().all(|o| !o.described),
+        "land is described by no schema any more"
+    );
+    assert_eq!(
+        at(&snap.value, "land.regenerate.run"),
+        Some(&json!("node scripts/regen.mjs"))
+    );
     assert_eq!(at(&snap.value, "verify.regenerate"), Some(&Value::Null));
     let _ = fs::remove_dir_all(&dir);
 }
