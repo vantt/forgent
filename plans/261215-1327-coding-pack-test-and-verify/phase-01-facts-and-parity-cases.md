@@ -1,5 +1,7 @@
 # Phase 1 — Facts inventory and parity cases
 
+> Re-plan 261217: inventory confirmed on main `6ee377a190` (no selector change since Plan 2 phase 4). The harness replays cases in a scratch clone under `$TMPDIR` (its own main checkout, a copy of the live dep map), not a linked worktree: the Rust side reads `verify.tests` from the trusted main checkout.
+
 Wave 1. Depends on Plan 2 landed. One implementer, text + one scratch harness in the plan directory. No source edits.
 
 ## Context links

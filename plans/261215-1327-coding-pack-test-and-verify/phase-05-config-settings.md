@@ -1,5 +1,7 @@
 # Phase 5 — Config keys and settings reader
 
+> Re-plan 261217: as written; stop-check holds (`protectedConfigPaths` contains `verify` on main).
+
 Wave 1. Depends on Plan 1 (section `verify` exists, incl. its project-config step B) and Plan 2 (pack depends on
 `fgos-config` feature `host-provider`). One implementer.
 

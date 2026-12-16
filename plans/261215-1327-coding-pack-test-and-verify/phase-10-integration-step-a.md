@@ -1,5 +1,7 @@
 # Phase 10 — Integration A: compile, parity, land, release
 
+> Re-plan 261217: steps 1-7 run on this branch (parity, regenerate, tests, dev-host smoke); land A, `fgos release run`, activation and step 10 are host steps of the landing session. A2 is folded into A when the activated release tolerates the keys (checked here).
+
 Wave 3. Depends on phases 1-9. Owner: the plan's lead (unconfined) in the integration worktree; the build steps may
 run in a write seat. Step A adds the verbs and keys; nothing calls them yet; the Node selector stays.
 

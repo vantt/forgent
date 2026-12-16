@@ -1,5 +1,7 @@
 # Phase 6 — Host child env constant and `--` ordering
 
+> Re-plan 261217: shrunk. Harden deleted the recursion guard (no Rust user of `RECURSION_GUARD_VAR` remains), and there is no `child_exec.rs`: `child_env.rs` holds `HOST_BIN_VAR` and `scrub_host_set` removes only `FGOS_HOST_BIN`; `pack_exec.rs` and the pack's `host.rs` use the constant; `--dir` before `--` and the sub-less verb case stay.
+
 Wave 1. Depends on Plan 2 landed (`apps/fgos/src/{child_exec.rs,pack_exec.rs}` exist). One implementer. Small.
 <!-- Updated: Rebase on harden-next-round 2026-12-15 --> Line numbers below are the harden end state (`plan/harden-next-round` `f46d942c4a`
 ∪ `plan/harden-next-round-side` `d59cfa87d6`); re-check them on main at start.

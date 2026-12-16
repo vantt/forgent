@@ -1,5 +1,7 @@
 # Phase 11 — fgOS project switch and deletions (step B)
 
+> Re-plan 261217: NOT DONE on this branch (step B). Needs step A's release activated first; carried as named debt in the closing report.
+
 Prepared in wave 1 on its own branch (text only) as **two commits**: commit 1 = the `verify.tests` / `verify.checks`
 values (requirement 1, first two bullets), landed by phase 10 step 9 ("A2"); commit 2 = everything else, landed in
 step B (phase 13). One implementer. <!-- Updated: Red Team 2026-12-15 -->

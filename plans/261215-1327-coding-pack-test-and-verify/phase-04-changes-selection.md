@@ -1,5 +1,7 @@
 # Phase 4 — Changes and selection rules
 
+> Re-plan 261217: as written; the git reads extend the pack's one git adapter (`src/authority/git.rs` `Checkout`: diff entries, status, merge base, tree, text at a commit) instead of a second paging loop.
+
 Wave 1. Depends on Plan 2 landed. One implementer.
 
 ## Context links

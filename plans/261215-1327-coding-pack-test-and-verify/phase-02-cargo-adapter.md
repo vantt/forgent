@@ -1,5 +1,7 @@
 # Phase 2 — Cargo adapter
 
+> Re-plan 261217: as written. Test files are `#[path]` modules of `tests/all.rs` (`autotests = false`); the fixture workspace is built in a temp dir by the test (a committed fixture would get a `Cargo.lock` written by `cargo metadata`).
+
 Wave 1. Depends on Plan 2 landed (crate exists). One implementer. Pure module plus one process test.
 
 ## Context links
