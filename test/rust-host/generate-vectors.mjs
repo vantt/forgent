@@ -2,15 +2,14 @@
 // generate-vectors.mjs — generates golden envelope vectors and differential
 // serialization corpus for Rust host cross-runtime compatibility (P03, P08).
 //
-// R1: Imports wrapEnvelope directly from src/state/envelope.mjs.
-// NEVER shells out to bin/fgos.mjs.
+// The envelope bytes the Rust presenter must print (apps/fgos/src/cli_presenter.rs owns that proof);
+// the version vector carries the verbs of the command manifest, so a new verb regenerates it.
 
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { wrapEnvelope } from "../../src/state/envelope.mjs";
 import { commandManifest } from "../helpers/command-manifest.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -20,30 +19,10 @@ export const DEFAULT_SERIALIZATION_DIR = path.join(__dirname, "vectors/serializa
 // Deterministic reference timestamp for reproducible vector generation
 export const FIXED_TIMESTAMP = "2026-09-10T17:00:00.000Z";
 
-/**
- * Temporarily stub Date so wrapEnvelope's new Date().toISOString()
- * produces a deterministic reference timestamp for golden vectors.
- */
-export function withDeterministicDate(timestamp, fn) {
-  const OriginalDate = globalThis.Date;
-  class MockDate extends OriginalDate {
-    constructor(...args) {
-      if (args.length === 0) {
-        super(timestamp);
-      } else {
-        super(...args);
-      }
-    }
-    static now() {
-      return new OriginalDate(timestamp).getTime();
-    }
-  }
-  globalThis.Date = MockDate;
-  try {
-    return fn();
-  } finally {
-    globalThis.Date = OriginalDate;
-  }
+/** The `fgos.v1` envelope of `data` at `generatedAt`, key order as the Rust presenter prints it. */
+function envelopeOf(data, generatedAt) {
+  const dataHash = createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  return { contract: "fgos.v1", generated_at: generatedAt, data_hash: dataHash, data };
 }
 
 /**
@@ -62,7 +41,7 @@ export function generateEnvelopeVectors() {
 
   const versionCompact = JSON.stringify(versionData);
   const versionHash = createHash("sha256").update(versionCompact).digest("hex");
-  const versionEnvelope = withDeterministicDate(FIXED_TIMESTAMP, () => wrapEnvelope(versionData));
+  const versionEnvelope = envelopeOf(versionData, FIXED_TIMESTAMP);
   const versionEnvelopeBytes = `${JSON.stringify(versionEnvelope, null, 2)}\n`;
 
   vectors.set("version.json", {
@@ -107,7 +86,7 @@ export function generateEnvelopeVectors() {
 
   const listCompact = JSON.stringify(listData);
   const listHash = createHash("sha256").update(listCompact).digest("hex");
-  const listEnvelope = withDeterministicDate(FIXED_TIMESTAMP, () => wrapEnvelope(listData));
+  const listEnvelope = envelopeOf(listData, FIXED_TIMESTAMP);
   const listEnvelopeBytes = `${JSON.stringify(listEnvelope, null, 2)}\n`;
 
   vectors.set("list.json", {

@@ -106,13 +106,12 @@
     - cấu hình
     - configuration-system
     - effective-config
-  meaning: "Configuration authority: project and global config, schema and facade."
+  meaning: "Configuration authority: project and global config and schema."
   summary: "Resolves project and global configuration files against schemas into effective configuration snapshots."
   hexagon: infra
   stack: T1-identity
   orchestration-ring: none
   paths:
-    - src/config/
     - packages/config/rust/
     - packages/config/
   exceptions:
@@ -121,14 +120,12 @@
       stack: T2-workspace
   owns:
     - "configuration files, schemas, and effective config snapshot"
-    - config facade src/config/facade.mjs
   mustNotOwn:
     - secrets storage
     - lock implementations
     - yaml parsing
   spec: docs/platform/config/spec.md
   status: live
-  reason: src/config/facade.mjs still exists at HEAD.
 - id: convention
   canonical: convention
   aliases:
@@ -141,13 +138,8 @@
   stack: T1-identity
   orchestration-ring: none
   paths:
-    - src/convention/
     - packages/convention/rust/
     - packages/convention/
-  exceptions:
-    - path: src/convention/fgos-file-registry.mjs
-      hexagon: kernel
-      reason: "pure path.join/path.basename over the well-known .fgos file names, no fs or git; a leaf every tier reads, so it stays kernel inside the domain-layer convention component (placement: p-3kjg52xfaa)"
   owns:
     - artifact placement rules
     - path conventions and slugs
@@ -193,7 +185,6 @@
   stack: T2-workspace
   orchestration-ring: none
   paths:
-    - src/git/
     - packages/git/rust/
     - packages/git/
     - scripts/git-one-door-scan.mjs
@@ -208,10 +199,7 @@
     - event stream interpretation
   spec: docs/platform/git/spec.md
   status: live
-  exceptions:
-    - path: src/git/git-paths.mjs
-      hexagon: kernel
-      reason: "pure parser of the path lists git prints, no process or file access; kernel inside the infra git component (placement: p-3kjg52xfaa)"
+  exceptions: []
 - id: holder-lock
   canonical: holder-lock
   aliases:
@@ -224,7 +212,6 @@
   stack: T1-identity
   orchestration-ring: none
   paths:
-    - src/holder-lock/
     - packages/holder-lock/rust/
     - packages/holder-lock/
   owns:
@@ -455,10 +442,7 @@
   hexagon: domain
   stack: T8-delivery
   orchestration-ring: launcher
-  # src/state/ stays while Work's item store retires: its unrelated stores are backlog row p-ldv3buicjb's;
-  # the rest is the frozen Work store, deleted by the last of sets A, B, C.
   paths:
-    - src/state/
     - packages/work-state/
     - packages/work-item/
     - docs/platform/work-state/
@@ -467,9 +451,6 @@
     - path: scripts/check-decision-citation-drift.mjs
       reason: repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect
       hexagon: infra
-    - path: src/state/envelope.mjs
-      reason: fgos.v1 output envelope; pure, with no filesystem, no network and no knowledge of .fgos
-      hexagon: kernel
     - path: packages/work-state/rust/src/lib.rs
       reason: resolves the project root and legacy files on disk with std::fs, so it reaches the file system as an adapter
       hexagon: infra
@@ -628,7 +609,6 @@
     - terminal control
   spec: docs/platform/process/spec.md
   status: live
-  reason: "The claim \"never kills by bare pid\" is false at HEAD: src/holder-lock/index.mjs sweepProcessGroup sends kill(-pgid) / process.kill at :442; the debt lives in doors/process-control-signal.json."
 - id: platform-foundations
   canonical: platform-foundations
   aliases:
@@ -641,7 +621,6 @@
   stack: T0-native
   orchestration-ring: none
   paths:
-    - src/util/store-error.mjs
     - src/util/unique-tmp-tag.mjs
   owns:
     - pure foundation utilities
@@ -713,31 +692,7 @@
   stack: T8-delivery
   orchestration-ring: launcher
   paths:
-    - src/runner/
     - docs/platform/runner/
-  exceptions:
-    - path: src/runner/paths.mjs
-      hexagon: infra
-      stack: T2-workspace
-      orchestration-ring: none
-      reason: resolves repository and .fgos paths through filesystem and git adapters
-    - path: src/runner/rigor.mjs
-      hexagon: kernel
-      stack: T0-native
-      orchestration-ring: none
-      reason: canonical demand-side rigor scale constants; they play no orchestration role, so they sit at none and every ring may read them
-    - path: src/runner/agent-definitions.mjs
-      stack: T5-execution
-      orchestration-ring: none
-      reason: reads agent definitions for dispatch; it stands at the execution tier (stack T5-execution) and plays no orchestration role, so ring none
-    - path: src/runner/worktree.mjs
-      hexagon: infra
-      stack: T2-workspace
-      orchestration-ring: none
-      reason: git worktree and branch adapter for isolated runner claims and merges
-    - path: src/runner/worker-log.mjs
-      hexagon: infra
-      reason: the sole writer of .fgos/logs; it appends worker dispatch logs to disk (file work); it does this work itself, so it is an adapter
   owns:
     - runner paths and repo locks
     - agent definitions and rigor rules

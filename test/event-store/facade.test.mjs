@@ -7,7 +7,6 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { loadNativeAddon } from '../../scripts/lib/native-door.mjs';
-import { inHotSection } from '../helpers/hot-section.mjs';
 import { writeGlobalConfig } from '../helpers/config-fixture.mjs';
 import { coded, storeOf } from './phase07-fixture.mjs';
 import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
@@ -86,30 +85,18 @@ test('native prepared authority binds append identity and has no raw constructor
   assert.equal(result.ack.lastSeq, 1);
 });
 
-test('hot-section release is one-shot and nested sections preserve the process guard', async () => {
-  const { enterHotLock, hotLockDepth } = await import('../../src/holder-lock/hot-guard.mjs');
-  const outer = enterHotLock();
-  const inner = enterHotLock();
-  try {
-    inner(); inner();
-    assert.equal(hotLockDepth(), 1);
-    assert.throws(() => execFileSync(process.execPath, ['-e', '']), { code: 'exec-under-hot-lock' });
-  } finally { inner(); outer(); outer(); }
-  assert.equal(hotLockDepth(), 0);
-});
-
 test('ownOrigin is explicitly absent until the first local append', t => {
   const { store } = fixture(t);
   assert.equal(store.ownOrigin, null);
   store.admitWrites([]);
-  inHotSection(() => store.append('project', [event], {}, 'fixture', [60]));
+  store.append('project', [event], {}, 'fixture', [60]);
   assert.equal(typeof store.ownOrigin, 'string');
   assert.ok(store.ownOrigin.length > 0);
 });
 
 test('write admission is asked of Git outside the gate and never by a read; a gate write that skipped it is refused', t => {
   const { store } = fixture(t);
-  const inGate = () => inHotSection(() => store.append('project', [event], {}, 'fixture', [60]));
+  const inGate = () => store.append('project', [event], {}, 'fixture', [60]);
   // A read never settles admission, so the gate (rank 60) still has to be told first.
   store.read();
   assert.throws(inGate, { code: 'event-store-admission-required' });

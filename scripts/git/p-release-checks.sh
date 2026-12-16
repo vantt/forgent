@@ -59,8 +59,9 @@ check live-process-rollback node scripts/git/e3-bench.mjs rollback --root "$WORK
 # Stale global npm `fgos merge`: spec §12 needs the protocol bump to refuse it. The old package must
 # speak a different lock protocol than the new host, or nothing refuses its legacy writer.
 if [ -n "$STALE" ]; then
-  protocol_of() { node --input-type=module -e "console.log((await import('$1/src/holder-lock/protocol.mjs')).PROTOCOL)"; }
-  old_protocol="$(protocol_of "$STALE")" new_protocol="$(protocol_of "$CHECKOUT")"
+  # The stale package still carries its Node facade; this checkout's protocol is the holder-lock crate's.
+  old_protocol="$(node --input-type=module -e "console.log((await import('$STALE/src/holder-lock/protocol.mjs')).PROTOCOL)")"
+  new_protocol="$(sed -n 's/^pub const PROTOCOL: u64 = \([0-9]*\);$/\1/p' "$CHECKOUT/packages/holder-lock/rust/src/route.rs")"
   check stale-npm-protocol-bump test "$old_protocol" != "$new_protocol"
   echo "  stale package protocol $old_protocol, this release $new_protocol" | tee -a "$VERDICTS"
 else

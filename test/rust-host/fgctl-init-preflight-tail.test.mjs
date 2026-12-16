@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { computeArtifactDigest, hashFile } from '../../scripts/lib/release-artifact.mjs';
-import { holdLock } from './fgctl-lock-holder.mjs';
+import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { useReleaseFixture, releaseDirName, fixture, runFgctl, runShim, withoutActiveRelease, removeTree, removeStateHome, restampRelease, injectTailFailure } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
@@ -139,7 +139,7 @@ test('P7 (red-team HIGH): a hostile candidate that passes every static preflight
     // preflight used to run <candidate>/bin/fgos. Nothing else in that
     // window may execute candidate code.
     const installDir = path.join(tempProj, '.fgos', 'installation');
-    const holder = await holdLock('activation', { fgosDir: path.join(tempProj, '.fgos') });
+    const holder = await holdLockInChild('activation', { fgosDir: path.join(tempProj, '.fgos') });
     let res;
     try {
       res = runFgctl(['init', '--from', hostileReleaseDir], {
@@ -148,7 +148,7 @@ test('P7 (red-team HIGH): a hostile candidate that passes every static preflight
         env: { HOME: tempHome },
       });
     } finally {
-      await holder.kill();
+      holder.child.kill('SIGKILL'); await holder.exited;
     }
 
     assert.notEqual(res.status, 0, 'init must stop at the held activation lock');

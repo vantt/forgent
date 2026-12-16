@@ -988,7 +988,7 @@ fn check_prefer_targets(runner: &Value, source_label: &str) -> Check {
 }
 
 /// A persona is named by the bare name inside its `agent.<name>.yaml`, under Convention's agent-name rule.
-fn persona_name_is_valid(name: &str) -> bool {
+pub(crate) fn persona_name_is_valid(name: &str) -> bool {
     let rules = packaged_rules();
     rules
         .definition_file("agent-file")

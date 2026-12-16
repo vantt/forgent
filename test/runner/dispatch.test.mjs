@@ -3,8 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveInvocationRoot } from '../../src/runner/paths.mjs';
-import { parseYaml } from '../../src/config/yaml.mjs';
+import { parseYaml } from '../../scripts/lib/yaml.mjs';
 
 // Live cases only: each reads committed project config and/or the standard
 // runner.yaml. No import from the dead Node dispatch/run-supervisor table in
@@ -58,8 +57,7 @@ test('the worker grant, from the machine default and from the standard confined 
   assert.ok(!args.some((arg) => /git (add|commit)/.test(arg)), 'no git add/commit grant on the default executor');
   assert.ok(!args.includes('--dangerously-skip-permissions'));
 
-  const { root } = resolveInvocationRoot({ cwd: process.cwd() });
-  const standardFilename = path.join(root, 'core', 'config-standard', 'runner.yaml');
+  const standardFilename = path.resolve(import.meta.dirname, '..', '..', 'core', 'config-standard', 'runner.yaml');
   const standard = parseYaml(fs.readFileSync(standardFilename, 'utf8'), { filename: standardFilename });
   const bwrapInvocation = standard.runner?.executors?.claude?.invocations?.find((inv) => inv.id === 'claude-cli-bwrap');
   assert.ok(bwrapInvocation, 'claude-cli-bwrap invocation found');

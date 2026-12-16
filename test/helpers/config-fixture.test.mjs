@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { readConfig, readMachineConfig } from '../../src/config/facade.mjs';
 import {
   capabilityServedBy,
   tasteServedBy,
@@ -24,6 +23,7 @@ import {
   plainConfig,
   projectConfigPath,
   readGlobalConfig,
+  readEffectiveConfig,
   readProjectConfig,
   writeGlobalConfig,
   writeProjectConfig,
@@ -41,7 +41,7 @@ const mkRepo = () => {
 // There is no list of tests allowed to write a config file by hand: byte-exact and malformed
 // content goes through the raw writers, and test/architecture.test.mjs fails any other write.
 
-test('a config written by the helper is read back equal by the helper readers and accepted by the product facade, for both scopes', () => {
+test('a config written by the helper is read back equal by the helper readers and accepted by the host config read, for both scopes', () => {
   const value = { runner: { timeoutMs: 120000 } };
   const dir = mkRepo();
   const home = mkTemp();
@@ -51,8 +51,8 @@ test('a config written by the helper is read back equal by the helper readers an
   assert.deepEqual(readGlobalConfig(home), { runner: { timeoutMs: 180000 } });
   assert.equal(projectConfigPath(dir), path.join(dir, '.fgos', 'config.yaml'));
   assert.equal(globalConfigPath(home), path.join(home, '.fgos', 'config.yaml'));
-  assert.equal(readConfig({ projectRoot: dir, globalDir: path.join(home, '.fgos') }).value.runner.timeoutMs, 120000);
-  assert.equal(readMachineConfig({ globalDir: path.join(home, '.fgos') }).value.runner.timeoutMs, 180000);
+  assert.equal(readEffectiveConfig(dir, 'runner.timeoutMs', { home }), 120000);
+  assert.equal(readEffectiveConfig(mkTemp(), 'runner.timeoutMs', { home }), 180000);
 });
 
 test('a raw write lands byte for byte, and the readers return an empty config for an absent file', () => {

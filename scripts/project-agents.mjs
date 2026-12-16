@@ -4,13 +4,13 @@
 // (.claude/agents/<name>.md). tsk-slq / D24 / D33.
 //
 // Canonical root location (D5, D24, docs/history/agent-executor-agent-definitions/CONTEXT.md):
-// lives at core/agents/ and domains/<name>/agents/ (the tiers the agent-definitions door reads) --
-// NOT under .fgos/. .fgos/ is reserved exclusively for the runner's own
-// state store: src/runner/worktree.mjs's createWorktree() unconditionally
-// wipes .fgos/ from every freshly-created worktree (ADR0020), and
-// src/runner/merge.mjs rejects any merge that stages a change under
-// .fgos/ outright (outcome 'fgos-write-rejected'). A canonical root
-// living inside .fgos/ could never survive a worktree cycle or be merged.
+// lives at core/agents/ and domains/<name>/agents/ (the tiers `fgos agents list` reads) --
+// NOT under .fgos/, which holds machine state that a worktree does not carry and a land refuses to stage.
+//
+// The listing is the host's (`fgos agents list --json`, through scripts/lib/host-bin.mjs): which files are
+// personas, which name wins, and what is wrong with each (the file stem is an agent-name, the declared name is
+// the stem, the rigor is on the scale). A source checkout runs its own host: ensureAddonForScript stages the
+// working tree's host and points FGOS_HOST_BIN and the active release at this checkout.
 //
 // Tool-scope field authority (D1, docs/history/agent-executor-agent-definitions/CONTEXT.md):
 // the source yaml's `tool-scope` list IS the authoritative, harness-enforced
@@ -30,13 +30,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { RIGOR_VALUES } from '../src/runner/rigor.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
 import { parseYaml } from './lib/yaml.mjs';
 import { composeStart, startText } from './lib/start-context.mjs';
-import { scanAgentTiers } from '../src/runner/agent-definitions.mjs';
-import { identifierProblem } from '../src/convention/identifier-rules.mjs';
+import { invokeHost } from './lib/host-bin.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const TARGET_DIR = path.join(REPO_ROOT, '.claude', 'agents');
@@ -77,11 +75,6 @@ function validateDefinition(name, def) {
   if (!Array.isArray(def['tool-scope']) || def['tool-scope'].length === 0 || def['tool-scope'].some((t) => typeof t !== 'string' || !t.trim())) {
     throw new AgentDefinitionError(`agents/${name}.yaml's tool-scope must be a non-empty list of tool-name strings.`);
   }
-  if (!RIGOR_VALUES.includes(def.rigor)) {
-    throw new AgentDefinitionError(
-      `agents/${name}.yaml's rigor "${def.rigor}" is not one of ${RIGOR_VALUES.join('/')}.`,
-    );
-  }
   // skills (tsk-397 D20): optional, but when present must be a real list
   // of non-empty skill name strings -- same shape discipline tool-scope
   // already gets above.
@@ -91,21 +84,30 @@ function validateDefinition(name, def) {
 }
 
 /**
- * Every agent-definition YAML file the agent-definitions door lists (workspace `fgos/agents`, the
- * domains' `agents/`, core `agents/`) under repoRoot.
+ * Every persona file `fgos agents list` finds under repoRoot (the project's `fgos/agents`, the domains' `agents/`,
+ * `core/agents`), in lookup order. A file the host judges wrong and a name two files claim (D33) are each refused
+ * by name.
  */
 export function findAgentYamlFiles(repoRoot) {
-  return scanAgentTiers({ projectRoot: repoRoot, installRoot: repoRoot }).flatMap(({ entries }) => entries.map(({ name, file, rel }) => ({
-    source: path.posix.dirname(rel),
-    filePath: file,
-    fileName: path.basename(file),
+  const root = path.resolve(repoRoot);
+  const listing = invokeHost(['agents', 'list', '--json', '--worktree', root], { dir: root, timeoutMs: 60_000 });
+  const refusals = [
+    ...listing.agents.flatMap(({ source, problems }) => problems.map((problem) => `${source}: ${problem}`)),
+    ...listing.agents.filter(({ shadows }) => shadows.length > 0)
+      .map(({ name, source, shadows }) => `duplicate agent-type name "${name}" found in multiple files: ${[source, ...shadows].join(', ')} (D33)`),
+    ...listing.duplicates.map(({ name, files }) => `duplicate agent-type name "${name}" found in multiple files: ${files.join(', ')} (D33)`),
+  ];
+  if (refusals.length > 0) throw new AgentDefinitionError(refusals.join('\n'));
+  return listing.agents.map(({ name, source }) => ({
     name,
-  })));
+    source: path.posix.dirname(source),
+    filePath: path.join(root, ...source.split('/')),
+  }));
 }
 
 /**
- * Checks one definition before it is projected: the fields it needs, no platform name, the file stem as its name,
- * and every value the agent file splices in on one line. The file's text is the start-context composer's (delivery
+ * Checks one definition before it is projected, beyond what the host's listing judged: the fields it needs, no
+ * platform name, and every value the agent file splices in on one line. The file's text is the start-context composer's (delivery
  * `agent-file`, packages/agent-start-context/rust/src/agent_file.rs); it names no model: a persona's `rigor` says how
  * careful it is, never how strong a model it needs, and the agent inherits the model of the session that runs it.
  */
@@ -114,9 +116,6 @@ export function checkAgentDefinition(name, sourceYamlText, sourcePath = `agents/
   assertPlatformAgnostic(name, sourceYamlText);
   validateDefinition(name, def);
 
-  // The file stem is the output name (agent-name rule of the Convention contract); a declared name must be it.
-  if (identifierProblem('agent-name', name) !== null) throw new AgentDefinitionError(`${sourcePath}: file stem "${name}" is not a valid agent-name.`);
-  if (def.name !== name) throw new AgentDefinitionError(`${sourcePath}: declares name ${JSON.stringify(def.name)} but its file stem is "${name}".`);
   const boundary = def.decision_boundary;
   const spliced = [
     ['description', def.description], ['summary', def.summary], ['persona.voice', def.persona.voice],
@@ -126,42 +125,6 @@ export function checkAgentDefinition(name, sourceYamlText, sourcePath = `agents/
     ...boundary.must_escalate.map((t) => ['decision_boundary.must_escalate', t]),
   ];
   for (const [field, value] of spliced) assertSingleLine(sourcePath, field, value);
-}
-
-/**
- * D33: Resolves duplicate agent-type names globally across all sources.
- * Throws AgentDefinitionError if two sources define the same name.
- */
-export function resolveAgentFiles(agentFiles, repoRoot = REPO_ROOT) {
-  const nameToEntries = new Map();
-  for (const file of agentFiles) {
-    let agentName = file.name;
-    try {
-      const sourceYamlText = fs.readFileSync(file.filePath, 'utf8');
-      const def = parseYaml(sourceYamlText, { filename: file.filePath });
-      if (def && typeof def.name === 'string') {
-        agentName = def.name;
-      }
-    } catch {}
-    const relPath = path.relative(repoRoot, file.filePath);
-    const entry = { ...file, agentName, relPath };
-    if (!nameToEntries.has(agentName)) {
-      nameToEntries.set(agentName, []);
-    }
-    nameToEntries.get(agentName).push(entry);
-  }
-
-  const resolved = [];
-  for (const [agentName, entries] of nameToEntries.entries()) {
-    if (entries.length > 1) {
-      throw new AgentDefinitionError(
-        `duplicate agent-type name "${agentName}" found in multiple files: ${entries.map((e) => e.relPath).join(', ')} (D33)`
-      );
-    }
-    resolved.push(entries[0]);
-  }
-
-  return resolved;
 }
 
 /**
@@ -192,7 +155,7 @@ export function projectAll(agentFiles, { repoRoot = REPO_ROOT, targetDir = TARGE
 }
 
 function main() {
-  const agentFiles = resolveAgentFiles(findAgentYamlFiles(REPO_ROOT), REPO_ROOT);
+  const agentFiles = findAgentYamlFiles(REPO_ROOT);
   if (agentFiles.length === 0) {
     console.log(`no agent yaml files found -- nothing to project.`);
     return;

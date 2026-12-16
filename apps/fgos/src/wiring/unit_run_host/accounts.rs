@@ -1,7 +1,7 @@
 //! The provider accounts a unit run binds and leases from: the bind over the live lease state, the pinned accounts
 //! a run may not start on, the rotation a failed seat may take, and the lease receipt audit. The rules are the
 //! accounts module's and the bind facade's; the machine (PATH, herdr, the home directory) is the seat-binding
-//! route's [`HostMachine`], so a run binds exactly as `fgos internal seat-binding` does.
+//! door's [`HostMachine`], so a run binds on the same machine as every other seat decision of the host.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -72,7 +72,7 @@ pub fn with_lease_overlay<T>(
 }
 
 /// The session a bind runs in and the machine it reads, from the `{ headless, hasNativeAgent, postureAtLaunch,
-/// pathEnv, herdrPresent }` the run states (the seat-binding route reads the same fields).
+/// pathEnv, herdrPresent }` the run states (the seat-binding door reads the same fields).
 fn session_and_machine(session: &Value) -> (BindSession, HostMachine) {
     let flag = |key: &str| session.get(key) == Some(&Value::Bool(true));
     let bind = BindSession {

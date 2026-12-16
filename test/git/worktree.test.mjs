@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
-import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
+import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 import { fixture } from './worktree-fixture.mjs';
 for (const backend of ['files','reftable']) test(`Worktree create, move, guarded remove (${backend})`, { skip: process.platform === 'win32' }, () => {
   const f = fixture(backend); const worker = path.join(f.temp,'worker'); const moved = path.join(f.temp,'moved');
@@ -17,7 +17,7 @@ for (const backend of ['files','reftable']) test(`Worktree create, move, guarded
     assert.throws(()=>f.port.createDetached({path:path.join(f.temp,'alias','nested'),operationId:'symlink-nested'}),/nested/);
     assert.throws(()=>f.port.create({path:path.join(f.temp,'other'),branch:'topic',operationId:'used'}),/branch-in-use/);
     for (const lockName of ['main-checkout','event-append']) {
-      const acquired=acquireSync(createLockScope(),lockName,{fgosDir:f.fgosDir,eventOpenRoot:f.temp});
+      const acquired=acquireHere(lockName,{fgosDir:f.fgosDir,eventOpenRoot:f.temp});
       assert.equal(acquired.result,'acquired');
       try { assert.throws(()=>f.port.createDetached({path:path.join(f.temp,lockName),operationId:lockName},[acquired.handle]),/lock-order-violation/); } finally { acquired.handle.release(); }
     }
@@ -72,7 +72,7 @@ test('Worktree custody requires the actual holder', {skip:process.platform==='wi
   let handle;
   try {
     f.port.createDetached({path:worker,operationId:'create'});
-    const acquired=acquireSync(createLockScope(),'dispatch-cwd',{fgosDir:f.fgosDir,cwd:worker});
+    const acquired=acquireHere('dispatch-cwd',{fgosDir:f.fgosDir,cwd:worker});
     assert.equal(acquired.result,'acquired'); handle=acquired.handle;
     const remove={path:worker,expectedTip:f.tip,deliveredTo:f.tip,evidenceDigest:'a'.repeat(64),operationId:'custody-remove'};
     assert.throws(()=>f.port.remove(remove),/custody/);

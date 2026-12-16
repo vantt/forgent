@@ -1,47 +1,72 @@
-// Hold one registry lock in a real child process, so a test can see another
-// process holding it and then SIGKILL that holder.
+// Registry locks as a test sees them from outside: where a lock file lives, whether it is free, and a real
+// child process that holds one. The holder is the host's own `probe-holder` role
+// (`fgos internal holder-lock-helper probe-holder`, packages/holder-lock/rust/src/helper.rs), so the lock is
+// taken by the holder-lock crate exactly as an fgOS process takes it.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { spawn, spawnSync } from 'node:child_process';
+import { nativeDoor } from '../../scripts/lib/native-door.mjs';
+import { resolveActiveHostBin } from '../../scripts/lib/host-bin.mjs';
+import { holdLock, lockPath } from '../../scripts/lib/git-ports.mjs';
 
-const HOLDER_LOCK_MOD = fileURLToPath(new URL('../../src/holder-lock/index.mjs', import.meta.url));
+export { lockPath };
+
+/** Whether nobody holds lock `name` right now (a lock file that was never created is free). */
+export function lockIsFree(name, params = {}) {
+  const file = lockPath(name, params);
+  if (!fs.existsSync(file)) return true;
+  return nativeDoor().holderLock.probe(file).result === 'free';
+}
+
+/** The processes holding lock `name` as the kernel shows them: `{ kind: 'list', holders }` or `{ kind: 'unlistable', reason }`. */
+export function lockHolders(name, params = {}) {
+  return nativeDoor().holderLock.holders(path.resolve(lockPath(name, params)), name);
+}
 
 /**
- * Starts a child that acquires `name` with `params` and keeps it until killed or until its parent dies (the parent holds the child's stdin; closing it ends the child).
- * Resolves once the lock is held: `{ child, exited }`, where `exited` resolves
- * when the child is gone.
+ * Takes lock `name` in this process through the addon, as an fgOS process does: the held lock of
+ * `scripts/lib/git-ports.mjs` (`fd`, `release`, lendable to a Git port call) plus `borrow`, which runs a command
+ * as the lock's borrower: the description at slot 3 and `FGOS_LOCK_FD=<name>:3`, so a hook in it can prove it runs
+ * under the holder.
+ */
+export function takeLockHere(name, params = {}) {
+  const held = holdLock(lockPath(name, params), name);
+  held.borrow = (command, args, { cwd, env = process.env } = {}) =>
+    spawnSync(command, args, { cwd, encoding: 'utf8', env: { ...env, FGOS_LOCK_FD: `${name}:3` }, stdio: ['ignore', 'pipe', 'pipe', held.fd] });
+  return held;
+}
+
+/** `takeLockHere` in the answer shape of an acquisition: `{ result: 'acquired', handle }`. */
+export const acquireHere = (name, params = {}) => ({ result: 'acquired', handle: takeLockHere(name, params) });
+
+/**
+ * Starts a child that takes lock `name` (`params` fill its path) and holds it until it is killed, for at most the
+ * role's lifetime bound (60 s). Resolves once the lock is held: `{ child, exited }`, where `exited` resolves when the
+ * child is gone.
  */
 export async function holdLockInChild(name, params, { readyTimeoutMs = 10000 } = {}) {
-  const readyPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-lock-holder-')), 'ready');
-  const child = spawn(process.execPath, ['--input-type=module', '-e', `
-    import fs from 'node:fs';
-    import { acquireSync, createLockScope } from ${JSON.stringify(HOLDER_LOCK_MOD)};
-    const res = acquireSync(createLockScope('holder'), ${JSON.stringify(name)}, ${JSON.stringify(params)});
-    if (res.result !== 'acquired') process.exit(3);
-    fs.writeFileSync(${JSON.stringify(readyPath)}, 'held');
-    // The parent keeps the write end of stdin; when the parent dies the pipe closes and the holder goes with it.
-    process.stdin.on('end', () => process.exit(0));
-    process.stdin.on('error', () => process.exit(0));
-    process.stdin.resume();
-  `], { stdio: ['pipe', 'ignore', 'ignore'] });
-  child.stdin.on('error', () => {});
+  const file = lockPath(name, params);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const { bin } = resolveActiveHostBin({ cwd: process.cwd() });
+  assert.ok(bin, 'holding a lock in a child needs the host binary (FGOS_HOST_BIN)');
+  const child = spawn(bin, ['internal', 'holder-lock-helper', 'probe-holder', '--path', file], { stdio: ['ignore', 'pipe', 'pipe'] });
   const exited = new Promise((resolve) => child.once('exit', resolve));
-  const deadline = Date.now() + readyTimeoutMs;
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  const ready = new Promise((resolve, reject) => {
+    child.stdout.once('data', resolve);
+    child.once('exit', (code) => reject(new Error(`the holder child exited (${code}) without taking ${name}: ${stderr}`)));
+  });
+  let timer;
   try {
-    while (!fs.existsSync(readyPath)) {
-      if (child.exitCode !== null) assert.fail(`the holder child exited (${child.exitCode}) without taking ${name}`);
-      if (Date.now() >= deadline) {
-        child.kill('SIGKILL');
-        assert.fail(`the holder child never took ${name}`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    await Promise.race([ready, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`the holder child never took ${name}`)), readyTimeoutMs); })]);
+  } catch (err) {
+    child.kill('SIGKILL');
+    assert.fail(err.message);
   } finally {
-    fs.rmSync(path.dirname(readyPath), { recursive: true, force: true });
+    clearTimeout(timer);
   }
   return { child, exited };
 }

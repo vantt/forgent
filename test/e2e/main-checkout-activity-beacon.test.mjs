@@ -4,8 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { acquireSync, runBorrowed, createLockScope } from '../../src/holder-lock/index.mjs';
-import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
+import { holdLockInChild, takeLockHere } from '../helpers/hold-lock-in-child.mjs';
 import { git, initRepoWithHook, commitAsSession, sessionEnv, HOOK_TEST_SKIP } from '../helpers/main-checkout-hook-repo.mjs';
 
 /** The beacon the hook leaves (packages/holder-lock/contracts/main-checkout-activity.v1.json). */
@@ -36,9 +35,8 @@ test('a commit on main leaves a beacon and no lock record behind, so main is fre
   assert.equal(commit.status, 0, commit.stderr);
   assert.equal(readBeaconFile(repoRoot).writer.id, 'session-a');
 
-  const res = acquireSync(createLockScope('claim'), 'main-checkout', { fgosDir });
-  assert.equal(res.result, 'acquired', 'the hook must not keep the main-checkout mutex');
-  res.handle.release();
+  // Taking the mutex fails the test when the hook kept it.
+  takeLockHere('main-checkout', { fgosDir }).release();
 });
 
 test('the same writer commits again inside its window; another writer is refused; a refused commit writes no beacon', { skip }, () => {
@@ -80,16 +78,15 @@ test('an fgOS commit under the mutex it holds neither checks nor writes the beac
   assert.equal(commitAsSession(repoRoot, { FGOS_SESSION_ID: 'session-a', ...WINDOW }).status, 0);
   const beaconBefore = fs.readFileSync(beaconPath(fgosDir), 'utf8');
 
-  const res = acquireSync(createLockScope('land'), 'main-checkout', { fgosDir });
-  assert.equal(res.result, 'acquired');
+  const held = takeLockHere('main-checkout', { fgosDir });
   try {
     fs.writeFileSync(path.join(repoRoot, 'land.txt'), 'land\n');
     git(repoRoot, ['add', 'land.txt']);
     // session-b would be refused by the beacon of session-a: the borrow is what lets it through.
-    const own = runBorrowed(res.handle, { command: 'git', args: ['commit', '-q', '-m', 'land'], cwd: repoRoot, env: sessionEnv({ FGOS_SESSION_ID: 'session-b' }) });
-    assert.equal(own.exit, 0, own.stderr);
+    const own = held.borrow('git', ['commit', '-q', '-m', 'land'], { cwd: repoRoot, env: sessionEnv({ FGOS_SESSION_ID: 'session-b' }) });
+    assert.equal(own.status, 0, own.stderr);
   } finally {
-    res.handle.release();
+    held.release();
   }
   assert.equal(fs.readFileSync(beaconPath(fgosDir), 'utf8'), beaconBefore);
   assert.match(log(repoRoot), /land/);

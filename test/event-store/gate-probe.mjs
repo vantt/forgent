@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { loadNativeAddon } from '../../scripts/lib/native-door.mjs';
 import { storeOf } from './phase07-fixture.mjs';
-import { inHotSection } from '../helpers/hot-section.mjs';
 import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -34,12 +33,9 @@ try {
   }
   // The gate never asks Git for write admission; its consumer settles it before entering.
   store.admitWrites([]);
-  inHotSection(() => {
-    assert.throws(() => execFileSync(process.execPath, ['-e', '']), { code: 'exec-under-hot-lock' });
-    fs.writeSync(2, 'ES_GATE_BEGIN\n');
-    const result = store.append('project', [event], {}, 'gate-writer', [60]);
-    assert.equal(result.ack.lastSeq, recovering ? 2 : 1);
-    assert.equal(store.readInGate(result.ack.origin, 'project', 0).events.length, recovering ? 2 : 1);
-    fs.writeSync(2, 'ES_GATE_END\n');
-  });
+  fs.writeSync(2, 'ES_GATE_BEGIN\n');
+  const result = store.append('project', [event], {}, 'gate-writer', [60]);
+  assert.equal(result.ack.lastSeq, recovering ? 2 : 1);
+  assert.equal(store.readInGate(result.ack.origin, 'project', 0).events.length, recovering ? 2 : 1);
+  fs.writeSync(2, 'ES_GATE_END\n');
 } finally { fs.rmSync(temp, { recursive: true, force: true }); }

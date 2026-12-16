@@ -10,8 +10,5 @@ patterns:
 allowed:
   - path: packages/observe/rust/src/invocation_fault.rs
     count: 3
-  - path: src/convention/fgos-file-registry.mjs
-    count: 1
 debt: []
-retiredBy: "S7: the payload's file registry (src/convention/fgos-file-registry.mjs) retires with the Node payload"
-reason: "the fault record has one writer, the host's (fgos_observe::invocation_fault), which reads its argv shape, redaction and log path rows from test/rust-host/fixtures/invocation-fault-vectors.json; the payload's file registry (src/convention/fgos-file-registry.mjs) names the log file until the payload retires. A second writer names the log file or spells an argv-shape or capped-append helper"
+reason: "the fault record has one writer, the host's (fgos_observe::invocation_fault), which reads its argv shape, redaction and log path rows from test/rust-host/fixtures/invocation-fault-vectors.json. A second writer names the log file or spells an argv-shape or capped-append helper"

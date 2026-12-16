@@ -1,17 +1,28 @@
 // packaged-definitions.mjs - the release's own definition tiers (domain task-specs, workflow stage
 // operations) judged against this checkout. A shipped release cannot change after build, so these
 // are release tests, not readiness: `npm test` runs them, `fgos doctor` never does. The tiers a
-// project supplies stay on their doctor rows (src/setup/registrations.mjs).
+// project supplies stay on their doctor rows.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 import { ownedSkillNames } from '../../scripts/lib/skill-wrappers.mjs';
 import { domainCatalog } from '../../scripts/lib/domain-dirs.mjs';
-import { INSTALL_ROOT, readAgentDefinition, scanAgentTiers } from '../../src/runner/agent-definitions.mjs';
-import { RIGOR_VALUES } from '../../src/runner/rigor.mjs';
-import { resolveTaskSpecPath } from '../../src/runner/paths.mjs';
+import { invokeHost } from '../../scripts/lib/host-bin.mjs';
+import { parseYaml } from '../../scripts/lib/yaml.mjs';
+
+/** This checkout: the install whose definitions these release tests judge. */
+export const INSTALL_ROOT = path.resolve(import.meta.dirname, '..', '..');
+
+const readContract = (rel) => JSON.parse(fs.readFileSync(path.join(INSTALL_ROOT, rel), 'utf8'));
+// Live owner of the rigor scale: the Unit contract the Rust validator answers.
+const RIGOR_VALUES = readContract('packages/execution/contracts/core-unit/unit.v1.json').rigorValues;
+
+/** Where a domain's (or core's) task-spec of `specId` lives under `root`. */
+function resolveTaskSpecPath(domain, specId, root) {
+  const dir = domain === 'core' ? path.join('core', 'task-specs') : path.join('domains', domain, 'task-specs');
+  return path.join(root, dir, specId.endsWith('.md') ? specId : `${specId}.md`);
+}
 
 // The domains this install ships, as the work-item door reads them: each domains/<d>/compiled.json, its registry with
 // its workflows (the YAML as written; the Rust definition loader's normalisation adds nothing these checks read).
@@ -25,10 +36,7 @@ const DOMAINS = Object.fromEntries(domainCatalog({ payloadRoot: INSTALL_ROOT }).
 ensureScriptAddon();
 
 // Live owner: packages/execution/contracts/execution-contract/contract.json (Rust POLICY_PATCH_FIELDS mirrors it).
-const POLICY_PATCH_FIELDS = new Set(
-  JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../packages/execution/contracts/execution-contract/contract.json', import.meta.url)), 'utf8'))
-    .constants.policyPatchFields,
-);
+const POLICY_PATCH_FIELDS = new Set(readContract('packages/execution/contracts/execution-contract/contract.json').constants.policyPatchFields);
 
 
 function allTaskSpecs(cwd) {
@@ -86,12 +94,17 @@ function parseTaskSpecHeaderFields(headerLine) {
   return res;
 }
 
-// The definition files the one door resolves for `cwd`, in its tier order. A name is listed once: the first tier
-// that holds it wins, as listAgents resolves it. A name defined twice inside one tier is the agent-type-names-unique row's finding.
+// The definition files `fgos agents list` resolves for `cwd`, in its tier order (the project's `fgos/agents`, the
+// installed domains' `agents/`, `core/agents`). A name is listed once: the first tier that holds it wins. A name
+// defined twice inside one tier is the agent-type-names-unique row's finding.
 export function allAgentYamlFiles(cwd) {
-  const seen = new Set();
-  return scanAgentTiers({ projectRoot: cwd }).flatMap((tier) => tier.entries)
-    .filter(({ name }) => !seen.has(name) && seen.add(name));
+  const root = path.resolve(cwd);
+  const { agents } = invokeHost(['agents', 'list', '--json', '--worktree', root], { dir: root, timeoutMs: 60_000 });
+  return agents.map(({ name, source }) => ({
+    name,
+    rel: source,
+    file: path.join(source.startsWith('domains/') ? INSTALL_ROOT : root, ...source.split('/')),
+  }));
 }
 
 // Reads every agent file once and maps agent name to the skills it declares. A file that cannot be
@@ -108,11 +121,15 @@ export function readAgentSkills(agentFiles) {
       problems.push(`${rel}: cannot be read (${error.message})`);
       continue;
     }
-    const { error, name: declared, skills } = readAgentDefinition(text, { filename: rel });
-    if (error) {
-      problems.push(`${rel}: ${error}`);
+    let definition;
+    try {
+      definition = parseYaml(text, { filename: rel });
+    } catch (error) {
+      problems.push(`${rel}: ${error.message}`);
       continue;
     }
+    const declared = typeof definition?.name === 'string' ? definition.name : null;
+    const skills = Array.isArray(definition?.skills) ? definition.skills.filter((skill) => typeof skill === 'string') : [];
     agentSkillsMap.set(declared ?? file.name, new Set(skills));
   }
   return { agentSkillsMap, problems };

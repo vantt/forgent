@@ -1,6 +1,5 @@
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
-import { resolveFgosFile, FGOS_FILE } from '../../src/convention/fgos-file-registry.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,7 +23,7 @@ import { activateGitFixture } from '../helpers/git-fixture.mjs';
 // and their OWN separate lock -- never actually sharing one, which is not
 // how a real fgOS checkout is configured (`fgos setup` wires
 // core.hooksPath exactly once, and `fgos pick`'s worktree creation never
-// touches it again -- see src/runner/worktree.mjs). This fixture instead
+// touches it again). This fixture instead
 // wires hooksPath ONCE, on the main root, as an ABSOLUTE path -- mirroring
 // what this real repo's own checkout was actually observed to have
 // (tsk-sir CONTEXT.md D7) -- so the worktree inherits the exact same
@@ -57,7 +56,7 @@ function initSharedAbsoluteHooksPathFixture() {
   // below checks it out into the worktree the same way it would for real,
   // before ADR0020's own fs.rmSync strip ever runs.
   fs.mkdirSync(path.join(mainRoot, '.fgos'), { recursive: true });
-  const stateJsonPath = resolveFgosFile(path.join(mainRoot, '.fgos'), FGOS_FILE.STATE);
+  const stateJsonPath = path.join(mainRoot, '.fgos', 'cache', 'state.json');
   fs.mkdirSync(path.dirname(stateJsonPath), { recursive: true });
   fs.writeFileSync(stateJsonPath, '{}\n');
   fs.writeFileSync(path.join(mainRoot, '.gitignore'), '.fgos/locks/\n');
@@ -288,7 +287,7 @@ test('tsk-2cl: a normal commit is unaffected when rev-parse succeeds (regression
 //
 // The real near-miss this guard exists to catch: a linked worktree never
 // keeps a working-tree copy of `.fgos/` (ADR0020's own fs.rmSync strip,
-// `src/runner/worktree.mjs`'s `createWorktree`), so a bare `git add -A`
+// done when the worktree is created), so a bare `git add -A`
 // there stages every `.fgos/` file as deleted. This guard must fire
 // UNCONDITIONALLY -- in the worktree (the "away from home" case
 // hookRunsAtHome would otherwise skip every other guard for) AND in the
@@ -297,7 +296,7 @@ test('tsk-2cl: a normal commit is unaffected when rev-parse succeeds (regression
 
 test('tsk-56u: a worktree commit staging a .fgos/ deletion (git add -A after the ADR0020 strip) is refused', () => {
   const { worktreeRoot } = initSharedAbsoluteHooksPathFixture();
-  const fgosFile = resolveFgosFile(path.join(worktreeRoot, '.fgos'), FGOS_FILE.STATE);
+  const fgosFile = path.join(worktreeRoot, '.fgos', 'cache', 'state.json');
   assert.equal(fs.existsSync(fgosFile), true, 'setup: .fgos/cache/state.json must be tracked and checked out into the worktree');
 
   // ADR0020's own strip, reproduced by hand (createWorktree isn't invoked
@@ -337,7 +336,7 @@ test('tsk-56u: a legitimate .fgos/ addition/modification (never a deletion) is u
 
   // What fgOS's own state-writing verbs do: add/modify .fgos/ content
   // directly, never delete it. The guard must never fire here.
-  fs.writeFileSync(resolveFgosFile(path.join(mainRoot, '.fgos'), FGOS_FILE.STATE), '{"changed":true}\n');
+  fs.writeFileSync(path.join(mainRoot, '.fgos', 'cache', 'state.json'), '{"changed":true}\n');
   fs.writeFileSync(path.join(mainRoot, '.fgos', 'new-file.json'), '{}\n');
   execFileSync('git', ['add', '.fgos/cache/state.json', '.fgos/new-file.json'], { cwd: mainRoot });
 
@@ -350,7 +349,7 @@ test('tsk-56u: a legitimate .fgos/ addition/modification (never a deletion) is u
 
 test('tsk-5pb: a worktree commit staging a .fgos/ modification on a worker branch is refused', () => {
   const { worktreeRoot } = initSharedAbsoluteHooksPathFixture();
-  fs.writeFileSync(resolveFgosFile(path.join(worktreeRoot, '.fgos'), FGOS_FILE.STATE), '{"modified":true}\n');
+  fs.writeFileSync(path.join(worktreeRoot, '.fgos', 'cache', 'state.json'), '{"modified":true}\n');
   execFileSync('git', ['add', '.fgos/cache/state.json'], { cwd: worktreeRoot });
 
   const result = spawnSync('git', ['commit', '-q', '-m', 'oops: modified .fgos file on worker branch'], { cwd: worktreeRoot, encoding: 'utf8' });
@@ -363,7 +362,7 @@ test('tsk-5pb: a worktree commit staging a .fgos/ modification on a worker branc
 test('tsk-5pb: the same staged .fgos/ modification is allowed on main (not a fgw/* branch)', () => {
   const { mainRoot } = initSharedAbsoluteHooksPathFixture();
 
-  fs.writeFileSync(resolveFgosFile(path.join(mainRoot, '.fgos'), FGOS_FILE.STATE), '{"modified":true}\n');
+  fs.writeFileSync(path.join(mainRoot, '.fgos', 'cache', 'state.json'), '{"modified":true}\n');
   execFileSync('git', ['add', '.fgos/cache/state.json'], { cwd: mainRoot });
 
   const result = spawnSync('git', ['commit', '-q', '-m', 'legitimate main checkout .fgos write'], { cwd: mainRoot, encoding: 'utf8' });
