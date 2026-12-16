@@ -4110,6 +4110,12 @@ mod tests {
         );
         fx.lay(&files);
         let env = fx.env();
+        // Where the config door refuses the project (Windows has no Config yet), the opt-in is unknown and the
+        // mailbox rows are left exactly as they are: the earlier mailbox command stays, untouched.
+        let mailbox_left = matches!(
+            mailbox_opt_in(&fx.root, &env).unwrap(),
+            MailboxOptIn::Refused { .. }
+        );
         install_hook(&fx.root, "codex", &env).unwrap();
         let text = std::fs::read_to_string(fx.root.join(".codex/hooks.json")).unwrap();
         let installed: Value = serde_json::from_str(&text).unwrap();
@@ -4136,16 +4142,24 @@ mod tests {
         assert_eq!(commands_in("SessionStart", KIND_SESSION).len(), 1);
         assert_eq!(commands_in("PreToolUse", KIND_DISPATCH).len(), 1);
         assert_eq!(commands_in("PreToolUse", KIND_DECISION).len(), 1);
-        assert_eq!(commands_in("Stop", KIND_MAILBOX).len(), 1);
+        assert_eq!(
+            commands_in("Stop", KIND_MAILBOX).len(),
+            usize::from(!mailbox_left)
+        );
         assert_eq!(
             installed["hooks"]["SessionStart"].as_array().unwrap().len(),
             1
         );
         assert_eq!(installed["hooks"]["Stop"].as_array().unwrap().len(), 2);
-        assert!(
-            !text.contains(&format!("\"{old_shim}")) && !text.contains("other project"),
-            "{text}"
-        );
+        assert!(!text.contains("other project"), "{text}");
+        if mailbox_left {
+            assert!(
+                text.contains("hook mailbox --cli codex --event stop"),
+                "{text}"
+            );
+        } else {
+            assert!(!text.contains(&format!("\"{old_shim}")), "{text}");
+        }
         uninstall_agent_hooks(&fx.root, true).unwrap();
         let after = std::fs::read_to_string(fx.root.join(".codex/hooks.json")).unwrap_or_default();
         assert!(!after.contains("fgos"), "{after}");
