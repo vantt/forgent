@@ -127,7 +127,7 @@ fn a_vietnamese_and_an_english_description_of_atomic_writes_both_rank_durable_fi
 #[test]
 fn locate_resolves_old_component_ids_to_successors_and_returns_all_four_layerings() {
     for (query, expected_id, expected_scope) in [
-        ("work-driver", "runner", "core"),
+        ("execution-runner-top", "runner", "core"),
         ("herdr-web-dashboard", "fgos-gateway", "core"),
         ("host-invocation-routing", "host-runtime", "core"),
         ("coding-domain", "coding-domain", "domain"),
