@@ -627,7 +627,8 @@
     - lifecycle writes
     - direct process control
   spec: docs/platform/platform-foundations.md
-  status: live
+  status: designed
+  reason: Its Node helpers under src/ were deleted by harden-next-round; the laws stay in the spec and a Rust home for the shared helpers is named debt p-iumxmviudu.
 - id: execution-core
   canonical: execution-core
   aliases:

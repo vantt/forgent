@@ -95,8 +95,8 @@ flowchart TD
   - `questions`: Stores and manages structured owner questions from asking through answer receipt.
 - `kernel`: Pure shared primitives and core state/schema foundations of fgOS itself with no external I/O adapters.
   - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
-  - `platform-foundations`: Holds platform foundation laws L1-L10 and shared low-level path, formatting, and helper utilities.
   - `canonical-json`: Encodes JSON values into deterministic RFC 8785 canonical byte sequences for hashing and signing.
+  - `yaml-document`: Parses, edits, and merges YAML documents losslessly while preserving comments and source positions.
 
 Distinct from: stack ranks capability dependencies between components; hexagon ranks adapter vs core boundaries inside and across components.
 
@@ -167,8 +167,8 @@ flowchart TD
   - `convention`: Generates deterministic artifact names and checks repository path placement conformance.
 - `T0-native`: process facts, native door and shared leaves
   - `process`: Determines OS process liveness by identity and delivers controlled termination signals.
-  - `platform-foundations`: Holds platform foundation laws L1-L10 and shared low-level path, formatting, and helper utilities.
   - `containment-port`: Defines the OS-neutral process domain port and containment guarantees for each worker attempt.
+  - `durable-file`: Provides crash-safe atomic file writes using temporary files, fsync, and atomic rename.
 
 Distinct from: hexagon ranks inner core vs outer adapter role; stack ranks bottom-up capability dependency tiers between components. orchestration-ring ranks orchestration decision scope.
 
@@ -614,7 +614,7 @@ Component registry rows from the model, one per component and subcomponent, sort
 | `launch-gate` | `run-supervisor` | infra | T4-agent-runtime | none | live | agent process gate, env scrub application, and hard ceiling enforcement | supervisor adoption; seat assignment | `docs/platform/run-supervisor/spec.md` |
 | `observe` | — | infra | T3-event | none | live | friction repository and metrics collection; case lifecycle journals and telemetry; Measurement and scorecard calculation across substrate entities (run, session, executor, case, work); case lifecycle and snapshot journals, written as record kinds through RecordDoor under .fgos/observe/records/; independent friction repository (.fgos/observe/friction/); writer shards; store locks (.fgos/observe/.lock); snapshots; declaring ObservationSource / LegacyFrictionSource traits | work item status mutation; work item status/stage mutation; dispatch governance; RunResult confidence truth; Agent Coordination session lifecycle; direct dispatch governance | `docs/platform/observe/spec.md` |
 | `packaging-distribution` | — | infra | T9-surface | surface | live | packaging, release artifacts, and distribution; doctor readiness registry and check execution; setup and global/project config precedence; config defaults, config merge; install/upgrade/distribution health; required binaries/services/directories; doctor checks/fixes registry | runtime lifecycle truth; state store writes; domain workflow execution; Domain behavior; lifecycle mutation; dispatch or evidence truth | `docs/platform/packaging-distribution/spec.md` |
-| `platform-foundations` | — | kernel | T0-native | none | live | pure foundation utilities; common path and text helpers | domain-specific logic; lifecycle writes; direct process control | `docs/platform/platform-foundations.md` |
+| `platform-foundations` | — | kernel | T0-native | none | designed | pure foundation utilities; common path and text helpers | domain-specific logic; lifecycle writes; direct process control | `docs/platform/platform-foundations.md` |
 | `process` | — | infra | T0-native | none | live | process liveness judgement; process signalling and process domain facts | attempt supervision; run lifecycle; terminal control | `docs/platform/process/spec.md` |
 | `questions` | — | domain | T3-event | none | live | owner question shape and states; questions verbs and receipt hook | workflow gates; wake-up of idle asker | `docs/platform/questions/spec.md` |
 | `resource-referee` | — | kernel | T0-native | none | live | resource referee evaluation and claim arbitration | resource locking; filesystem state | `docs/platform/resource-referee/spec.md` |
