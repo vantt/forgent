@@ -134,7 +134,7 @@ guarded by the plan-file rules.
   disjoint paths stays the trunk verifier's (`p-ch3ylgdvwj`). Evidence that the landed tree is the verified tree is a
   follow-up (plan AC9). Backlog row `p-d6wynl7pgu` (reverse load scoped to the diff) is superseded: land runs no
   reverse load.
-- PS-3 of the supervision spec ("land merges and does not rebase") binds this door: it has no rebase port (RUL104, better not bigger: no new mechanism). It
+- PS-3 of the supervision spec ("land merges and does not rebase") binds this door: it has no rebase port, by RUL104 (better not bigger: no new mechanism). It
   does not bind the agent, which refreshes its own branch with plain git in its worktree before calling land.
 - Earlier decisions about the door (PS-2 merge slot, PS-6 paths land, the push outcomes, the landed worktree's removal)
   are recorded in the supervision spec's decision history, where the door lived until this split.
