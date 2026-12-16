@@ -103,7 +103,7 @@ Workspace activation is strictly local to the workspace. It is not a repository-
 
 ## 6. Resolver Rule
 
-Resolution code accepts activation only if it can safely resolve the release manifest and executable entry under the active release path. Node-side tier-zero resolution is implemented in `src/setup/bin-discovery.mjs`.
+Resolution code accepts activation only if it can safely resolve the release manifest and executable entry under the active release path. Node-side tier-zero resolution is implemented in `src/setup/bin-discovery.mjs` (deleted after bebe5a70f5).
 
 ## 7. Evidence
 
@@ -111,7 +111,7 @@ Resolution code accepts activation only if it can safely resolve the release man
 | --- | --- |
 | Activation struct frozen and documented | `packages/distribution/rust/src/init.rs` (`WorkspaceActivationBinding`, `ActivationBinding`) |
 | Stable shim reads activation | `packages/distribution/rust/src/init.rs` (`SHIM_FGOS_BODY`, `SHIM_FGOS_RUNNER_BODY`) |
-| Shell/runtime resolver checks activation | `src/setup/bin-discovery.mjs`, `scripts/fgos-shell-integration.sh` |
+| Shell/runtime resolver checks activation | `src/setup/bin-discovery.mjs` (deleted after bebe5a70f5), `scripts/fgos-shell-integration.sh` |
 | Init, repair, and upgrade tests exercise activation | `test/rust-host/fgctl-init.test.mjs`, `test/rust-host/fgctl-upgrade.test.mjs` |
 | Schema golden tests (full, minimal, forward-compat) | `packages/distribution/rust/tests/schema_golden.rs`, `packages/distribution/rust/tests/goldens/activation-binding-*.json` |
 

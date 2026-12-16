@@ -370,7 +370,7 @@ Config key `dispatch.cancelWaitMs` (milliseconds, minimum 1000, standard value 1
 
 `fgos doctor --fix` creates the runtime socket directory (0700) when missing (the `runtime-socket-dir` fix).
 
-Doctor checks (registered in `src/setup/registrations.mjs`; levels follow the doctor convention: `passed: false` fails, a `warning:` prefix warns):
+Doctor checks (registered in `src/setup/registrations.mjs` (deleted after bebe5a70f5); levels follow the doctor convention: `passed: false` fails, a `warning:` prefix warns):
 
 | Check | Does | Result |
 |---|---|---|

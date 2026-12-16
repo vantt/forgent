@@ -191,15 +191,14 @@ test('development host carries and loads the addon from its per-invocation manif
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-dev-addon-'));
   try {
     const repo = path.join(temp, 'checkout');
-    fs.cpSync(path.join(root, 'src'), path.join(repo, 'src'), {recursive: true});
     // The dev-host door and the libraries it imports.
-    for (const file of ['scripts/run-rust-dev-host.mjs', 'scripts/lib/dev-host-manifest.mjs', 'scripts/lib/git-addon-stage.mjs', 'scripts/ort-static.mjs', 'scripts/lib/release-artifact.mjs', 'scripts/lib/release-targets.mjs', 'Cargo.lock']) {
+    for (const file of ['scripts/run-rust-dev-host.mjs', 'scripts/lib/dev-host-manifest.mjs', 'scripts/lib/git-addon-stage.mjs', 'scripts/ort-static.mjs', 'scripts/lib/release-artifact.mjs', 'scripts/lib/release-targets.mjs', 'scripts/lib/native-door.mjs', 'scripts/lib/host-bin.mjs', 'scripts/lib/fs-safe.mjs', 'Cargo.lock']) {
       fs.mkdirSync(path.dirname(path.join(repo, file)), {recursive: true});
       fs.copyFileSync(path.join(root, file), path.join(repo, file));
     }
     fs.writeFileSync(path.join(repo, 'package.json'), '{"type":"module"}');
     fs.mkdirSync(path.join(repo, 'bin'));
-    fs.writeFileSync(path.join(repo, 'bin/fgos.mjs'), `import fs from 'node:fs'; import {loadNativeAddon} from '../src/git/native.mjs'; const m=JSON.parse(fs.readFileSync(process.env.FGOS_ACTIVE_MANIFEST_PATH)); console.log(JSON.stringify({versions:loadNativeAddon().versions(),component:m.components.nativeAddon,files:m.files}));`);
+    fs.writeFileSync(path.join(repo, 'bin/fgos.mjs'), `import fs from 'node:fs'; import {loadNativeAddon} from '../scripts/lib/native-door.mjs'; const m=JSON.parse(fs.readFileSync(process.env.FGOS_ACTIVE_MANIFEST_PATH)); console.log(JSON.stringify({versions:loadNativeAddon().versions(),component:m.components.nativeAddon,files:m.files}));`);
     const ortCache = path.join(temp, 'cache');
     seedVerifiedOrtCache({XDG_CACHE_HOME: ortCache});
     const cargo = path.join(temp, 'cargo');

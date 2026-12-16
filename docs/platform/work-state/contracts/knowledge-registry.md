@@ -15,7 +15,6 @@ Last reviewed: 2026-10-23
 Related:
 - docs/platform/work-state/spec.md
 - packages/documentation/rust/src/knowledge/enduser_index.rs
-- src/setup/registrations.mjs
 ```
 
 Owner: Work-state (existing `src/state/knowledge-registry.mjs` (deleted in c59e306753) registry and projection boundary)
