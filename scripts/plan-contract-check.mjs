@@ -15,13 +15,12 @@
 // Exit codes: 0 clean, 1 contract error, 2 usage or unreadable input.
 import fs from 'node:fs';
 import path from 'node:path';
-import { cutFrontmatter, readFrontmatter } from '../src/config/yaml.mjs';
-import { readConfig } from '../src/config/facade.mjs';
+import { cutFrontmatter, readFrontmatter } from './lib/yaml.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { nativeDoor } from '../src/native/door.mjs';
-import { invokeHost, resolveHostBin } from '../src/native/host-bin.mjs';
+import { nativeDoor } from './lib/native-door.mjs';
+import { invokeHost, resolveHostBin } from './lib/host-bin.mjs';
 
 // The YAML door and the write-scope package both answer through the native addon; a checkout stages its own.
 ensureAddonForScript();
@@ -692,7 +691,7 @@ function checkPlacements(rows, errors) {
 }
 
 /**
- * Where the check reads `land.regenerate.files`, once per process through the one config door (`src/config/facade.mjs`).
+ * Where the check reads `land.regenerate.files`, once per process through the host's config door (`fgos config show`).
  * A test replaces `read` and calls `reset` around its case.
  */
 export const LAND_CONFIG = {
@@ -700,7 +699,7 @@ export const LAND_CONFIG = {
   read(projectRoot = process.cwd()) {
     if (this.cache === undefined) {
       try {
-        const files = readConfig({ projectRoot, sections: ['land'] }).value.land?.regenerate?.files ?? [];
+        const files = invokeHost(['config', 'show', '--path', 'land.regenerate.files', '--json'], { dir: projectRoot }).value ?? [];
         this.cache = { files: Array.isArray(files) ? files : [] };
       } catch (err) {
         this.cache = { error: err };

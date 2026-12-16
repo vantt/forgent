@@ -45,7 +45,7 @@ import { lexSource } from './lib/js-source-lexer.mjs';
 import { lexRust, rustTestRanges } from './lib/rust-source.mjs';
 import { READ_VERBS, STANDALONE_SKILL_CLASS, hookVerb, shellRunsGit, standaloneSkillOf } from './lib/git-spawn-match.mjs';
 import { repositoryDirs, repositoryFiles } from './lib/git-dir-layout.mjs';
-import { createGitInspect, gitPortOptions } from '../src/git/inspect.mjs';
+import { createGitInspect, gitPortOptions } from './lib/git-ports.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The hooks directory `npm run setup:hooks` wires as core.hooksPath (scripts/install-git-hooks.mjs).

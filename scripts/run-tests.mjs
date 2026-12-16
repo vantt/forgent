@@ -29,11 +29,9 @@ import { lexSource } from './lib/js-source-lexer.mjs';
 import { spec as specReporter, tap as tapReporter } from 'node:test/reporters';
 import { refusalAdvice } from './lib/test-file-watchdog.mjs';
 import { parseShard, partitionFiles, repoRelative, shardLoads } from './lib/test-shards.mjs';
-import { readMachineConfig } from '../src/config/facade.mjs';
-import { uniqueTmpTag } from '../src/util/unique-tmp-tag.mjs';
-import { loadNativeAddon, nativeDoor } from '../src/native/door.mjs';
-import { judge, scan, selfRecord } from '../src/native/process-identity.mjs';
-import { processesInside, stopProcessesInside } from '../src/native/stop-processes-inside.mjs';
+import { uniqueTmpTag } from './lib/fs-safe.mjs';
+import { invokeHost } from './lib/host-bin.mjs';
+import { judge, loadNativeAddon, nativeDoor, processesInside, scan, selfRecord, stopProcessesInside } from './lib/native-door.mjs';
 
 export { REPO_ROOT };
 export const DEFAULT_TEST_ROOT = path.join(REPO_ROOT, 'test');
@@ -219,12 +217,13 @@ export function vanishedCases(files, cwd, countsLog, forwardedArgs = [], read = 
 }
 
 /**
- * The effective `release.gate.memoryPercent` (global-only, so the machine config answers), read through the config door;
- * null when the config cannot be read, in which case the run is uncapped rather than capped at a number invented here.
+ * The effective `release.gate.memoryPercent` (global-only, so the machine config answers), read through the host's
+ * config door (`fgos config show`); null when the config cannot be read, in which case the run is uncapped rather than
+ * capped at a number invented here.
  */
-export function configuredMemoryPercent(read = readMachineConfig) {
+export function configuredMemoryPercent(read = () => invokeHost(['config', 'show', '--path', 'release.gate.memoryPercent', '--json'], { dir: REPO_ROOT }).value) {
   try {
-    const percent = read({ sections: ['release'] })?.value?.release?.gate?.memoryPercent;
+    const percent = read();
     return Number.isInteger(percent) && percent >= 1 && percent <= 100 ? percent : null;
   } catch {
     return null;
@@ -870,8 +869,6 @@ export function runSelectedTests(files, {
   }
   const childEnv = buildTestEnv(env);
   const runner = systemdRun !== undefined ? systemdRun : spawn === spawnSync ? userScopeRunner(childEnv) : null;
-  // The config door reads through the native addon: load the staged one first, or the cap reads as unset.
-  if (runner && memoryPercent === undefined) { try { loadRunnerDoor(childEnv); } catch { /* the cap then reads as unset */ } }
   const percent = memoryPercent !== undefined ? memoryPercent : runner ? configuredMemoryPercent() : null;
   // An explicit --test-concurrency wins; otherwise the concurrency is sized from the last measured peak.
   const explicitConcurrency = forwardedConcurrency(forwardedArgs);

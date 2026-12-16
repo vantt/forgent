@@ -753,14 +753,8 @@
   orchestration-ring: none
   paths:
     - src/util/normalize-path.mjs
-    - src/util/refuse-symlink.mjs
-    - src/util/slug.mjs
     - src/util/store-error.mjs
     - src/util/unique-tmp-tag.mjs
-  exceptions:
-    - path: src/util/refuse-symlink.mjs
-      reason: refuses a path that is a symlink by inspecting it with the filesystem (file work); it does this work itself, so it is an adapter
-      hexagon: infra
   owns:
     - pure foundation utilities
     - common path and text helpers

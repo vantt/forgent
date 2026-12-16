@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { nativeAddonLibraryName, hashFile, computeArtifactDigest } from './release-artifact.mjs';
 import { devHostEnv, devHostManifest } from './dev-host-manifest.mjs';
-import { loadNativeAddon } from '../../src/native/door.mjs';
+import { loadNativeAddon } from './native-door.mjs';
 import { ensureOrtStatic } from '../ort-static.mjs';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');

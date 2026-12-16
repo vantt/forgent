@@ -44,7 +44,7 @@ import { isMainModule } from './lib/is-main-module.mjs';
 import { listAnchors } from './list-doc-anchors.mjs';
 import { inspectRepo } from './lib/git-ports.mjs';
 import { clickable, relatedLinks, localDestination, headerBlock } from './lib/doc-links.mjs';
-import { invokeHost, resolveHostBin } from '../src/native/host-bin.mjs';
+import { invokeHost, resolveHostBin } from './lib/host-bin.mjs';
 
 const GOVERNANCE = 'docs/platform/governance.md';
 // The one verb the listing hides on purpose: the host-to-payload protocol entry.

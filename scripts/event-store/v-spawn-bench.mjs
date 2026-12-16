@@ -6,7 +6,7 @@ import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
-import { resolveActiveHostBin } from '../../src/native/host-bin-path.mjs';
+import { resolveActiveHostBin } from '../lib/host-bin.mjs';
 import { inspectRepo } from '../lib/git-ports.mjs';
 import { sandboxGit } from '../lib/sandbox-git.mjs';
 
@@ -127,7 +127,7 @@ const dir=process.argv[1]; initStore(dir); for(const id of JSON.parse(process.ar
 // project with `fgctl init`, the project's own door. Nothing outside `root` is written: FGOS_STATE_ROOT is private.
 async function stageActivatedRelease({ checkout, root, env }) {
   const { buildRustDistribution, releaseOutputDir } = await import('../build-rust-distribution.mjs');
-  const { activationHostBin, installationDir } = await import('../../src/native/host-bin-path.mjs');
+  const { activationHostBin } = await import('../lib/host-bin.mjs');
   // The release tree builder refuses an output inside the checkout, so the tree lives in a temp dir that is
   // removed once `fgctl init` has copied it into the fixture's store.
   const releaseDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-bench-release-')), 'release');
@@ -137,7 +137,7 @@ async function stageActivatedRelease({ checkout, root, env }) {
     const init = spawnSync(path.join(releaseOutputDir(checkout), 'fgctl'), ['init', '--from', releaseDir], { cwd: root, env, encoding: 'utf8' });
     // Exit 2 with a list of checks that need the user still means the release is activated.
     if (init.status !== 0 && init.status !== 2) throw new Error(`fgctl init failed (${init.status}): ${(init.stderr || init.stdout || '').trim().split('\n').slice(-3).join(' | ')}`);
-    const { bin, reason } = activationHostBin(installationDir(root));
+    const { bin, reason } = activationHostBin(path.join(root, '.fgos', 'installation'));
     if (!bin) throw new Error(`activated release has no host: ${reason}`);
     const hostReal = fs.realpathSync(bin);
     const releaseRoot = path.dirname(path.dirname(hostReal));

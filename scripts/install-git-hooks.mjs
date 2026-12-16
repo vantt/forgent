@@ -8,9 +8,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { createGitInspect, gitPortOptions } from '../src/git/inspect.mjs';
-import { createGitRepositoryConfig } from '../src/git/config.mjs';
-import { nativeError } from '../src/git/native.mjs';
+import { createGitInspect, createGitRepositoryConfig, gitPortOptions, nativeError } from './lib/git-ports.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 
 function hooksContext(cwd) {

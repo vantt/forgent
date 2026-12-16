@@ -9,8 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { resolveActiveHostBin } from '../../src/native/host-bin-path.mjs';
-import { probe } from '../../src/holder-lock/index.mjs';
+import { resolveActiveHostBin } from '../../scripts/lib/host-bin.mjs';
+import { nativeDoor } from '../../scripts/lib/native-door.mjs';
 import {
   acquireFullSuiteQueue,
   HEAVY_CRATES,
@@ -49,6 +49,9 @@ function tmpDir(prefix) {
 }
 
 const quiet = { log: () => {}, env: {} };
+
+/** The queue's lock under `lockRoot`, judged by a fresh description's shared try. */
+const probe = (lockRoot) => nativeDoor().holderLock.probe(path.join(lockRoot, 'full-suite.lock'));
 
 // A process that takes the queue through the real lib, starts a long-lived
 // child of its own (as the suite's children are), prints both pids, and
@@ -112,11 +115,11 @@ test('isHeavyRun calls a 100-file chosen run and a whole-workspace rust scope he
 test('acquires a free queue as a kernel lock under lockRoot; release frees it and is idempotent', { skip: NEEDS_HOST }, () => {
   const lockRoot = tmpDir('full-suite-queue-');
   const release = acquireFullSuiteQueue({ ...quiet, lockRoot });
-  assert.equal(probe('full-suite', { lockRoot }).result, 'held');
+  assert.equal(probe(lockRoot).result, 'held');
   release();
-  assert.equal(probe('full-suite', { lockRoot }).result, 'free');
+  assert.equal(probe(lockRoot).result, 'free');
   release();
-  assert.equal(probe('full-suite', { lockRoot }).result, 'free');
+  assert.equal(probe(lockRoot).result, 'free');
 });
 
 test('a second run waits on a live holder, announcing its pid once; the holder SIGKILLed lets it in within one poll, and the holder\'s own child never kept the queue', { skip: NEEDS_HOST_POSIX }, async () => {
@@ -144,7 +147,7 @@ test('a second run waits on a live holder, announcing its pid once; the holder S
   assert.ok(acquiredAt - killedAt <= 2 * POLL_MS, `waiter entered ${acquiredAt - killedAt} ms after the kill; one ${POLL_MS} ms poll plus spawn time is the bound`);
   assert.match(waiter.out.stderr, /queue acquired after \d+s/);
   assert.equal((await waiter.exited).code, 0);
-  assert.equal(probe('full-suite', { lockRoot }).result, 'free', 'the waiter released on exit');
+  assert.equal(probe(lockRoot).result, 'free', 'the waiter released on exit');
 });
 
 test('never takes the lock when switched off or when a parent run already holds it', { skip: NEEDS_HOST_POSIX }, async () => {
@@ -155,7 +158,7 @@ test('never takes the lock when switched off or when a parent run already holds 
   for (const env of [{ [QUEUE_SWITCH_ENV]: 'off' }, { [QUEUE_HELD_ENV]: '1' }]) {
     const release = acquireFullSuiteQueue({ env, lockRoot, log: () => {}, sleep: () => assert.fail('must not wait') });
     release();
-    assert.equal(probe('full-suite', { lockRoot }).result, 'held', 'the other holder still has the queue');
+    assert.equal(probe(lockRoot).result, 'held', 'the other holder still has the queue');
   }
   process.kill(pid, 'SIGKILL');
   await holder.exited;

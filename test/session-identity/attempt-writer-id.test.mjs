@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { launcherEnv, mintAttemptWriterId, WriterIdentityError } from '../../src/identity/session-identity.mjs';
-import { computeSha256Digest } from '../../src/native/proof-helpers.mjs';
+import { computeSha256Digest } from '../helpers/sha256-digest.mjs';
 
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

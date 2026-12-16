@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { canonicalJson, computeSha256Digest } from '../../src/native/proof-helpers.mjs';
+import { canonicalJson, computeSha256Digest } from '../helpers/sha256-digest.mjs';
 import { commandManifest } from '../helpers/command-manifest.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

@@ -7,9 +7,8 @@ import { nativeAddonLibraryName } from './lib/release-artifact.mjs';
 import { devHostEnv, devHostManifest } from './lib/dev-host-manifest.mjs';
 import { gitAddonDirectory } from './lib/git-addon-stage.mjs';
 import { ensureOrtStatic } from './ort-static.mjs';
-import { processesInside } from '../src/native/stop-processes-inside.mjs';
-import { scan } from '../src/native/process-identity.mjs';
-import { refuseSymlink } from '../src/util/refuse-symlink.mjs';
+import { processesInside, scan } from './lib/native-door.mjs';
+import { refuseSymlink } from './lib/fs-safe.mjs';
 
 const checkoutRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 

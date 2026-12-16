@@ -9,7 +9,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs, scopeMemoryFile } from '../../scripts/lib/test-file-watchdog.mjs';
 import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo } from '../../scripts/run-tests.mjs';
-import { observe, selfRecord } from '../../src/native/process-identity.mjs';
+import { observe, selfRecord } from '../../scripts/lib/native-door.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV } from '../../scripts/lib/full-suite-queue.mjs';
 import { run as runAffected } from '../../scripts/test-affected.mjs';
@@ -198,9 +198,9 @@ test('runTests spawns node --test with the discovered files as argv elements and
 });
 
 test('the test run starts inside a memory-capped systemd scope when one can be made, at the configured release.gate.memoryPercent, and plain otherwise', () => {
-  assert.equal(configuredMemoryPercent(() => ({ value: { release: { gate: { memoryPercent: 35 } } } })), 35);
+  assert.equal(configuredMemoryPercent(() => 35), 35);
   assert.equal(configuredMemoryPercent(() => { throw new Error('unreadable'); }), null);
-  assert.equal(configuredMemoryPercent(() => ({ value: { release: { gate: {} } } })), null);
+  assert.equal(configuredMemoryPercent(() => undefined), null);
   const argv = ['--test', 'a.test.mjs'];
   assert.deepEqual(cappedRunCommand('/fake/node', argv), ['/fake/node', argv]);
   assert.deepEqual(cappedRunCommand('/fake/node', argv, { systemdRun: '/usr/bin/systemd-run' }), ['/fake/node', argv]);
@@ -1517,7 +1517,7 @@ for (const pauseAfterKill of [false, true]) {
       // No fake process table, source pin, or production-only testing seam:
       // the nested runner, supervisor, and detached child all run for real.
       const watchdogPath = fileURLToPath(new URL('../../scripts/lib/test-file-watchdog.mjs', import.meta.url));
-      const doorUrl = new URL('../../src/native/door.mjs', import.meta.url).href;
+      const doorUrl = new URL('../../scripts/lib/native-door.mjs', import.meta.url).href;
       const preload = write(root, 'pause-watchdog.mjs', `
 import fs from 'node:fs';
 if (process.argv[1] === ${JSON.stringify(watchdogPath)}) {
