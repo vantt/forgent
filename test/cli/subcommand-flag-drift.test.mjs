@@ -188,7 +188,8 @@ const MULTI = COMMAND_REGISTRY.filter((entry) => entry.subcommands && entry.nati
 const NATIVE = COMMAND_REGISTRY.filter((entry) => entry.subcommands && entry.native === true);
 
 test('the drift scan covers the verbs that branch on a positional sub-verb', () => {
-  assert.deepEqual(MULTI.map((e) => e.name).sort(), ['merge']);
+  // The payload serves no multi-verb since merge left (harden 5f), so the Node scan below has nothing to read.
+  assert.deepEqual(MULTI.map((e) => e.name).sort(), []);
   assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'doc', 'events', 'friction', 'gate', 'gateway', 'git', 'identity', 'knowledge', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'request', 'search-space', 'session', 'supervisor', 'topic', 'watcher', 'workflow', 'worktree']);
 });
 
@@ -238,9 +239,6 @@ for (const entry of MULTI) {
 }
 
 test('the scanner sees what it claims to: known reads in known regions', () => {
-  const merge = subRegions('merge', verbCase('merge'), ['list', 'next']);
-  const nextReads = regionReads(merge.regions.next, 'probe');
-  for (const name of ['acknowledge-iron-law', 'timeout', 'no-timeout', 'wait', 'no-wait']) assert.ok(nextReads.has(name), name);
   const session = NATIVE_SOURCES.session.shared();
   for (const name of ['name', 'role', 'wake-at', 'base', 'no-enter']) assert.ok(rustFlags(session).has(name), name);
 });
