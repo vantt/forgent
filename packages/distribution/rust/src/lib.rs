@@ -89,7 +89,7 @@ pub struct LegacyNodeComponentRuntime {
 #[serde(rename_all = "camelCase")]
 pub struct ComponentsInfoRuntime {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native_addon: Option<manifest::NativeAddonComponent>,
+    pub native_addon: Option<serde_json::Value>,
     /// Present for a release whose payload is the Node package.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legacy_node: Option<LegacyNodeComponentRuntime>,

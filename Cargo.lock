@@ -679,7 +679,6 @@ dependencies = [
  "fgos-process",
  "flate2",
  "libc",
- "semver",
  "serde",
  "serde_json",
  "sha2",

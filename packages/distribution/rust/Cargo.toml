@@ -8,7 +8,6 @@ rust-version.workspace = true
 autotests = false
 
 [dependencies]
-semver = "1"
 fgos-git = { path = "../../git/rust" }
 fgos-durable-file = { path = "../../durable-file/rust" }
 fgos-host-runtime = { path = "../../host-runtime/rust" }
