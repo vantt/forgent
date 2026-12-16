@@ -246,7 +246,7 @@
           "kind": "dir"
         },
         {
-          "path": "assignments/B/runs/3",
+          "path": "assignments/Z/runs/3",
           "kind": "dir"
         },
         {
@@ -257,13 +257,13 @@
       "expect": {
         "workflowRuns": [],
         "assignmentRuns": [
-          "assignments/B/runs/3",
+          "assignments/Z/runs/3",
           "assignments/a/runs/2",
           "assignments/b/runs/1",
           "assignments/é/runs/4"
         ],
         "openAttempts": [
-          "assignments/B/runs/3",
+          "assignments/Z/runs/3",
           "assignments/a/runs/2",
           "assignments/b/runs/1",
           "assignments/é/runs/4"

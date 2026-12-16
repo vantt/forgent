@@ -1745,7 +1745,8 @@ mod tests {
         }
     }
 
-    /// Starts an orphan under `setsid`. With `ready`, the process ignores TERM and writes the file once it
+    /// Starts an orphan: a background job of a shell that exits at once, so the job is adopted by init (no
+    /// `setsid` binary is assumed: macOS has none). With `ready`, the process ignores TERM and writes the file once it
     /// does, so a signal sent before then cannot end it.
     #[cfg(unix)]
     fn throwaway(ready: Option<&Path>) -> Throwaway {
@@ -1756,7 +1757,7 @@ mod tests {
         let out = std::process::Command::new("sh")
             .args([
                 "-c",
-                "setsid \"$0\" -c \"$1\" </dev/null >/dev/null 2>&1 & echo $!",
+                "\"$0\" -c \"$1\" </dev/null >/dev/null 2>&1 & echo $!",
                 "sh",
                 &body,
             ])
