@@ -1006,7 +1006,8 @@
       "footprint",
       "target",
       "squash",
-      "catch-up"
+      "catch-up",
+      "acknowledge-iron-law"
     ],
     "store": "open",
     "mutates_store": true
