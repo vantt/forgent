@@ -7,7 +7,7 @@ Re-planned 2026-12-16: no longer parked. Set A's record is on main (`261125-2137
 artifacts with `status`, `stage` and `ceiling` (`packages/work-item/rust/src/model/item.rs`), and stage derivation
 already clamps at the ceiling (`model/stage.rs` `Derived.clamped`, `query/ready.rs` `past_ceiling`). The projection is
 Rust since HNR 3e (`0c485b93e0`, land point 1): `packages/workflow/rust/src/records.rs` `workflow_records`, read in
-process by the keeper (`apps/fgos/src/wiring/supervision.rs` l.4101) and by `fgos workflow records`.
+process by the keeper (`apps/fgos/src/wiring/supervision.rs` l.4103) and by `fgos workflow records`.
 
 ## Inputs
 - `packages/workflow/rust/src/records.rs` (`records_of_case`, `workflow_records`: `{ records, closedItems }`).
@@ -40,7 +40,7 @@ process by the keeper (`apps/fgos/src/wiring/supervision.rs` l.4101) and by `fgo
    supervisor reads the listed routes from the table. Never guess.
 6. Wiring: `workflow_records` takes the item facts as an argument. `fgos workflow records` (`wiring/workflow.rs`)
    reads open items through the work-item door and passes them in, so the seam's records are visible and testable.
-   The keeper's call (`wiring/supervision.rs` l.4101) passes no items in this commit, so the keeper's behaviour is
+   The keeper's call (`wiring/supervision.rs` l.4103) passes no items in this commit, so the keeper's behaviour is
    unchanged until phase 6 switches it in the same commit that deletes the old hand-offs (DB6: no shim, no double
    start). The engine still knows no portfolio: it decides one item from that item's facts.
 7. "Stopped at ceiling": the item display shows it when the derived stage is clamped. Reuse `Derived.clamped`; if

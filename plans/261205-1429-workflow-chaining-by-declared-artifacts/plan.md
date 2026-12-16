@@ -5,7 +5,7 @@ status: draft
 priority: P1
 blockedBy:
   - 261124-1026-harden-next-round
-base: a28dd8a66803fa77bd94c05f61800ff1a7df0dd9
+base: c9fcea9e4e8f52bed53023d069561ace220b063a
 footprint:
   - plans/261205-1429-workflow-chaining-by-declared-artifacts/**
   - packages/workflow/rust/src/definition/**
@@ -61,6 +61,17 @@ plan's deletions: "a plan that finds it gone after this one lands shrinks". So c
 fan-out move is moot, and what remains is the new design: the declared in/out/runner, the six workflows, the route
 table, the seam with its ceiling check, and cut 1. `base` is `a28dd8a668` (the tip of `plan/hnr-lp2`, which holds both
 HNR land points); the final base is main once HNR land point 2 is there, which is why the plan is `blockedBy` HNR.
+
+**Refreshed 2026-12-17 on main `c9fcea9e4e`.** HNR land point 2 is on main (`f751cc10c4` deleted the last `src/`
+modules, `6843667507` closed the program), so the `blockedBy` is met. `git log a28dd8a668..c9fcea9e4e` touches no
+footprint path except `packages/component-authority/model/components.yaml` (other rows; the `runner` row still carries
+alias `work-driver`, l.686) and `domains/coding/slice-kinds.yaml` (outside the footprint). Every fact below was
+re-checked: `DEFAULT_GUIDE = "coding/feature"` (`propose/mod.rs:27`), `sources::Discussions` (`sources.rs:122`,
+registered at `wiring/supervision.rs:4144`), the keeper's `workflow_records` call (`wiring/supervision.rs:4103`),
+`admit_ready`'s lead start (`wake.rs:669`), `workflowFor: {}` and `defaultWorkflow: feature` (`registry.yaml:107-108`).
+Parallel plan `261216-2346-work-item-leftovers-after-harden` changes only the `fgos backlog query` read path; it shares
+`packages/work-item/rust/tests/**` and `docs/platform/work-state/spec.md` with phases 5 and 7, touched here in small
+separate hunks; whichever lands second rebases.
 
 ## Outcome
 
@@ -226,7 +237,7 @@ closing report repeats them under owner ideas.
 | The new head keys change the normalized JSON of definitions that do not use them, shifting `guideSha256` of running cases | Keys are optional and emitted only when present; the recorded vectors in `packages/workflow/contracts/definition/validate.v1.json` replay unchanged (`cargo test -p fgos-workflow --test definition`). |
 | Two sources start one lead (the `plans` source already projects a `lead` need for every running plan) | Phase 6's keeper test drives a ready plan through admission and asserts exactly one lead start; an unadmitted ready plan yields none. |
 | Cut 1 drops a planner start the old source made | Phase 6 moves the owning proofs of `sources::Discussions` (`packages/supervision/rust/tests/sources.rs`, `standing_order_source.rs` cap interplay) to a seam-driven keeper test, naming them in the commit. |
-| HNR land point 2 gains commits after `a28dd8a668` that touch these paths | Re-run `git log a28dd8a668..main -- <footprint>` when the plan goes for `ready` and rebase the base. |
+| Main gains commits after `c9fcea9e4e` that touch these paths | `git fetch && git rebase origin/main` at every phase boundary. |
 
 Rollback: each phase lands as one commit on main; `git revert <commit>` of that phase undoes it, newest first. No
 phase touches state outside the worktree before land.

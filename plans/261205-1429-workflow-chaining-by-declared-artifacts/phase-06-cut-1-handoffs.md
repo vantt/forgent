@@ -6,7 +6,7 @@ DB3 (the supervisor only triggers runners within caps through `workflow-cases`),
 
 Re-planned 2026-12-16 against the code as it is now:
 - The keeper's `discussions` source is `sources::Discussions` in `packages/supervision/rust/src/sources.rs`
-  (l.115-163, since `7ad8424d5a`), registered in `apps/fgos/src/wiring/supervision.rs` (l.4116-4200, with a cap block
+  (l.115-163, since `7ad8424d5a`), registered in `apps/fgos/src/wiring/supervision.rs` (l.4144-4200, with a cap block
   that counts its planners for the standing-orders source). `discussion_source.rs` is no longer the keeper source: it
   is the `fgos.discussion.status` observe record source (`apps/fgos/src/wiring/metrics_sources.rs`) and the `settled()`
   reader that the standing-orders source also uses. It stays.
@@ -14,7 +14,7 @@ Re-planned 2026-12-16 against the code as it is now:
 - The `plans` source (`sources::Plans`) already projects a `lead` role need for every running plan whose lead is not
   live, and the keeper starts any role need (`wake.rs` l.317).
 - `src/session-host/head-start.mjs` is gone (HNR); nothing Node is touched.
-- The fast-lane door's lead start (`wiring/supervision.rs` l.5122) stays (plan non-goal).
+- The fast-lane door's lead start (`wiring/supervision.rs` l.5128) stays (plan non-goal).
 
 ## Inputs
 - Phase 5 on main: `workflow-cases` carries item records with `needs: {kind: role, ref: planner}` for a settled
