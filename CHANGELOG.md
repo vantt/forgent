@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.33] - 2026-12-16
+
+- Fixed: the release packager builds the native addon with the same workspace selection as the release build, so the staged Linux addon and the independent rebuild are the same bytes and the digest comparison passes.
+
 ## [v0.2.0-rc.32] - 2026-12-16
 
 - Changed: `fgos authority locate` also finds components by meaning. It asks the new search space `authority` (the component rows of the project's authority model, one entry per component) and puts the components found there into the places the text rank gave to components; a component found only by meaning is added with `matchedOn: "semantic"`. A component the sentence names stays first, and contract and door rows keep the places the text rank gives them. The answer says which rank it used under `ranking.components` (`meaning` or `text`); when the embedding model is missing or the index is not ready within 20 seconds it answers by text and gives the reason under `ranking.reason`, and it never fails because of the search. The first call in a checkout builds the index under `.fgos/runtime/` (a few seconds) and may answer by text; later calls take about a second longer than before.

@@ -1,1 +1,0 @@
-- Fixed: the release packager builds the native addon with the same workspace selection as the release build, so the staged Linux addon and the independent rebuild are the same bytes and the digest comparison passes.
