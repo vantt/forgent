@@ -49,14 +49,14 @@ test('package.json no longer registers the check:events-seq npm script', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(pkg.scripts, 'check:events-seq'), false);
 });
 
-test('no remaining production source (src/, scripts/) imports the retired contiguity modules', () => {
+test('no remaining production source (scripts/) imports the retired contiguity modules', () => {
   // Scoped to real import-specifier couplings (a quoted module path after
   // `from`/`import(`), not free-floating prose -- other production files
   // (e.g. src/state/replay.mjs) legitimately
   // still cite the retired module BY NAME in a doc-comment as historical
   // design precedent, without importing anything from it; that citation is
   // narrative, not a functional coupling, and is out of this test's scope.
-  const PRODUCTION_DIRS = ['src', 'scripts'];
+  const PRODUCTION_DIRS = ['scripts']; // src/ is gone (harden-next-round acceptance 8)
   const BANNED_PATTERNS = [/from\s+['"][^'"]*events-jsonl-contiguity\.mjs['"]/, /from\s+['"][^'"]*check-events-seq-contiguity\.mjs['"]/];
 
   function walk(dir, out) {

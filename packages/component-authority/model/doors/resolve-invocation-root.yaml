@@ -21,5 +21,5 @@ allowed:
 debt:
   - path: apps/fgos/src/wiring/mailbox_root.rs
     reason: the mailbox picks its record root (the main checkout from CLAUDE_PROJECT_DIR or the cwd) separately from the invocation root, so a hook call needs no Git process; one door once the mailbox verbs move
-retiredBy: "261124-1026-harden-next-round#T7: the mailbox-verb move (apps/fgos/src/wiring/mailbox_verbs.rs): mailbox_root.rs joins the invocation-root door when the mailbox verbs move"
+retiredBy: "p-vj7naljiqw: mailbox_root.rs joins the invocation-root door"
 reason: which project and which .fgos a call acts on is decided once, in fgos-git, for Node (through the addon) and the host. Patterns name the definitions of a root decision, not their callers (narrowed from the call names, to cover the same job exactly)

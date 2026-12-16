@@ -15,5 +15,5 @@ allowed:
     count: 1
     reason: the runner config check is derived here from the contracts under packages/execution/contracts
 debt: []
-retiredBy: "261124-1026-harden-next-round#T7: the Node execution door and its addon bridge go with the Node payload (phase 3k already removed their executor-fact carriers)"
+retiredBy: "lasting: fgos-execution derives every executor fact; the Node execution door and its addon bridge went with the Node payload"
 reason: the facts about an executor (its family, lookup, confinement, credential store, effort levels, posture, account inventory, config shape) are derived once, in the fgos-execution crate, over executor-model.v1.json and its vectors. launch runs in the host since S6a; each Node definition left is a declared twin proven on the same vectors

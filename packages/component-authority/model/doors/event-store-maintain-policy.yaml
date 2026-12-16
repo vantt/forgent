@@ -12,5 +12,5 @@ allowed:
     count: 1
     reason: the addon entry that answers the crate's outcome to Node
 debt: []
-retiredBy: "261124-1026-harden-next-round#T7: the Node adapter retires with the Node payload"
+retiredBy: "lasting: fgos-event-store decides seal and publish; the Node adapter went with the Node payload"
 reason: "whether a trigger seals and a publish is due is decided once, in fgos-event-store, from the `eventStore` section fgos-config reads. The host mailbox hook keeps its own stamp schedule (apps/fgos/src/wiring/mailbox_hook.rs): it decides when to take mail, a different job from publishing events, and shares only the interval and remote reads"

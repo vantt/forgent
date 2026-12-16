@@ -17,7 +17,6 @@ import { commandManifest } from '../helpers/command-manifest.mjs';
 import { DEFAULT_DOMAIN, domainCatalog } from '../../scripts/lib/domain-dirs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SRC_DIR = path.resolve(__dirname, '../../src');
 
 /** Every prose string a reader of `fgos --help`/`--help --json` can see:
  * the verb's own description plus each parameter's, and the same for each sub-verb. */
@@ -42,35 +41,13 @@ function describedStrings() {
   return out;
 }
 
-function sourceFiles(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((ent) => {
-    const full = path.join(dir, ent.name);
-    if (ent.isDirectory()) return sourceFiles(full);
-    return ent.isFile() && full.endsWith('.mjs') ? [full] : [];
-  });
-}
-
-// A judge* identifier is defined somewhere under src/ if any file declares it
-// (function/const/let/class) -- deliberately NOT counting a mere mention, so a
-// name that survives only inside a "judgeX is retired" comment reads as gone.
-function definedJudgeNames() {
-  const defined = new Set();
-  const declaration = /(?:export\s+)?(?:async\s+)?(?:function|const|let|class)\s+(judge[A-Za-z0-9_]*)\b/g;
-  for (const file of sourceFiles(SRC_DIR)) {
-    const source = fs.readFileSync(file, 'utf8');
-    for (const match of source.matchAll(declaration)) defined.add(match[1]);
-  }
-  return defined;
-}
-
-test('no registry description names a judge* function that no longer exists in src/', () => {
-  const defined = definedJudgeNames();
-  assert.ok(defined.size > 0, 'no judge* declarations found under src/ -- this guard needs updating');
+// The Node judge* functions lived under src/, which is gone (harden-next-round acceptance 8): every judge
+// now lives in a Rust crate under a snake_case name, so a camelCase judgeX in registry prose names a retired
+// function.
+test('no registry description names a retired camelCase judge* function', () => {
   const offenders = [];
   for (const { where, text } of describedStrings()) {
-    for (const match of text.matchAll(/\bjudge[A-Z][A-Za-z0-9_]*/g)) {
-      if (!defined.has(match[0])) offenders.push(`${where} names "${match[0]}"`);
-    }
+    for (const match of text.matchAll(/\bjudge[A-Z][A-Za-z0-9_]*/g)) offenders.push(`${where} names "${match[0]}"`);
   }
   assert.deepEqual(offenders, [], `registry prose names retired judge function(s):\n${offenders.join('\n')}`);
 });

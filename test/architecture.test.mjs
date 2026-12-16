@@ -1666,7 +1666,7 @@ test('door check: a seat composition or a second call of the ranking function ou
 
 test('door check: a Node or Rust twin of an executor derivation fails outside its owner, passes as declared debt, and passes in the crate', () => {
   const row = execRow('derive executor facts');
-  assert.match(row.retiredBy, /T7/);
+  assert.match(row.retiredBy, /^lasting:/);
   assert.deepEqual(row.debt, []);
   for (const text of ['export function familyOf() {}\n', 'export const lookupExecutor = () => 1;\n', 'function readLlmAccounts() {}\n', 'function detectHerdrPresent() {}\n']) {
     assert.equal(doorHits(row, 'src/runner/seeded.mjs', text).length, 1, text);
@@ -1752,7 +1752,7 @@ test('door check: a unit is run only by the engine and the host callers of its o
 
 test('door check: a Node import past the Execution seam into the old Execution directories fails outside the named callers', () => {
   const row = execRow('Node callers reach Execution only through its seam, never into the Node Execution closure');
-  assert.match(row.retiredBy, /mailbox lane|S6b|S7|261122-0118/);
+  assert.match(row.retiredBy, /^lasting:/);
   for (const text of ["import { bind } from '../runner/execution/bind.mjs';\n", "const m = await import('../../src/runner/dispatch/run-timeout.mjs');\n", "import { requestCancel } from '../run-supervisor/cancel-registry.mjs';\n"]) {
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }
