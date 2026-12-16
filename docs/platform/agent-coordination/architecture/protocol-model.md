@@ -113,7 +113,7 @@ mandatory declared-operation, transition or evidence constraints. The existing
 This compatibility path remains mandatory for Work-attached declared workflows.
 Adding an agent-led path must not weaken or reinterpret it. The current Work
 driver resolves the legal normalized operations, preserves their primary default
-and refuses an undeclared request (`src/runner/operation-choice.mjs:733-761`);
+and refuses an undeclared request (`src/runner/operation-choice.mjs:733-761`); (removed in `471aa547aa`)
 declared Assignment creation independently requires a legal operation and its
 TaskSpec (`src/runner/dispatch/assignment.mjs:328-345`). These are primary (retired; last at `85760c6f2`)
 compatibility and legality obligations, not a revival of the retired engine.

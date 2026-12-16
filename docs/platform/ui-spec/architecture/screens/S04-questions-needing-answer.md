@@ -36,7 +36,7 @@ Superseded by: None
 ## Purpose
 
 One list of everything currently waiting on a person: owner-question store
-questions, `fgos ask` items and gates. The screen renders exactly what
+questions, `fgos ask` items and gates. The screen renders exactly what (removed in `3c685f853b`)
 `GET /v1/questions` returns and makes no other list call. The answer door
 stays per kind, but the person sees one screen and one count.
 
@@ -88,7 +88,7 @@ preselected, and a note field. Answering posts `{option?, text?}` to
 `POST /v1/questions/{id}/answer`; the verb's refusal (already answered, not
 the owner) shows under the question.
 
-A Work item parked on a question is shown with its question and has no answer control: the Work answer route (`POST /v1/work/{id}/answer`) was removed with `fgos answer`.
+A Work item parked on a question is shown with its question and has no answer control: the Work answer route (`POST /v1/work/{id}/answer`) was removed with `fgos answer`. (removed in `3c685f853b`)
 Gates only show their `fgos workflow answer` command, because the Work
 layer is on hold.
 

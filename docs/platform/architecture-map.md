@@ -444,8 +444,8 @@ dependency-rule: adapter phụ thuộc domain, domain phụ thuộc mỗi chất
 | Tầng | Phận sự một dòng | File thật |
 |---|---|---|
 | Host Adapter | *ổ cắm*: nội dung config + hook đặc-thù-harness; **không có code trong repo** — code chỉ có port | runner config (executor claude CLI…), hooks |
-| Entry Surface | cửa vào mỏng — parse, gọi xuống, in kết quả + exit code | `bin/fgos.mjs` · `bin/fgos-runner.mjs` |
-| Use-case | dàn trình tự nghiệp vụ — "làm gì trước, gì sau" | `src/runner/loop.mjs` |
+| Entry Surface | cửa vào mỏng — parse, gọi xuống, in kết quả + exit code | `bin/fgos.mjs` · `bin/fgos-runner.mjs` (removed in `6943966d04`) |
+| Use-case | dàn trình tự nghiệp vụ — "làm gì trước, gì sau" | `src/runner/loop.mjs` (removed in `6943966d04`) |
 | Infra | cổng side-effect, mỗi loại đúng một cửa | `store.mjs` · `worktree.mjs` · `dispatch.mjs` |
 | Domain | luật thuần — transition, ready, fold, recovery-matrix, anti-loop | `fsm` · `frontier` · `replay` · `recovery` · `anti-loop` |
 | State Kernel | chất liệu bền — schema + event log + views | `events.mjs` · `work.mjs` · JSONL |
@@ -648,7 +648,7 @@ Component registry rows from the model, one per component and subcomponent, sort
 | Slice | Component con dự kiến (nhà) | Contracts | PBI |
 |---|---|---|---|
 | friction capture | fold friction (Domain) + điểm ghi tại park/halt (Use-case) | CTR002 | STR3-S2 |
-| `fgos submit` + auto-classify | verb (Entry) + use-case intake (Use-case) | **CTR001 port đầu tiên tại đây** (nay đủ mọi verb, STR37), CTR002 | STR14 |
+| `fgos submit` + auto-classify | verb (Entry) + use-case intake (Use-case) | **CTR001 port đầu tiên tại đây** (nay đủ mọi verb, STR37), CTR002 | STR14 (removed in `471aa547aa`) |
 | runner sơ khởi clarify/discovery | use-case (Use-case) | CTR003, CTR004 | STR15 |
 | planner/decomposer | use-case (Use-case) — tag **control**, decide-altitude, không bao giờ là worker | CTR002 | STR16 |
 | PR adapter + merge policy | adapter (Infra) + policy (Use-case) | CTR005 | STR17 |
@@ -1071,7 +1071,7 @@ nguyên định dạng hiện tại, không đầu tư đổi tên/migrate (khun
 
 #### Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)
 
-Các ADR dưới đây được di dời nguyên văn từ `docs/decisions/` (tsk-1lv-4, D5) -- corpus đó đã retired, `state.decisions` (qua `fgos decision --scope`) giữ record ngắn làm nguồn thật, phần narrative đầy đủ sống ở đây. Thứ tự theo số ADR gốc.
+Các ADR dưới đây được di dời nguyên văn từ `docs/decisions/` (tsk-1lv-4, D5) -- corpus đó đã retired, `state.decisions` (qua `fgos decision --scope`) giữ record ngắn làm nguồn thật, phần narrative đầy đủ sống ở đây. Thứ tự theo số ADR gốc. (removed in `3c685f853b`)
 
 
 ##### D-ADR0010 — Bản đồ kiến trúc là bản chuẩn

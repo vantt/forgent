@@ -295,9 +295,9 @@ Component-Outer Boundary Note's responsibilities.
 
 Forbidden dependencies for all eight:
 
-- no `Work` lifecycle mutation (`pick`, `return`, `claim`, `take`): enforced by the A4 guard in `test/architecture.test.mjs`. Work driving orchestration lives exclusively in Work Driver (`src/runner/loop.mjs`, `src/runner/fanout-batch.mjs`);
+- no `Work` lifecycle mutation (`pick`, `return`, `claim`, `take`): enforced by the A4 guard in `test/architecture.test.mjs`. Work driving orchestration lives exclusively in Work Driver (`src/runner/loop.mjs`, `src/runner/fanout-batch.mjs`); (removed in `6943966d04`)
 - no event store append (`appendEvent`): audit dispatch logging was isolated to `src/runner/dispatch-log.mjs` (deleted in 5cf4fd52f) outside dispatch core (module removed with `dispatch log`, decision 0062; `fgos run` records provenance under `.fgos/assignments/<unitRunId>/`);
-- no semantic Workflow/domain operation lookup in the strictly decoupled dispatch core. Work-layer lookups belong to `src/runner/work-compat.mjs` and `src/runner/operation-choice.mjs`; caller-derived hints enter the compiler. Historical compatibility re-exports and an `infra` manifest label are not current ownership proof. See the A4 guard in `test/architecture.test.mjs`.
+- no semantic Workflow/domain operation lookup in the strictly decoupled dispatch core. Work-layer lookups belong to `src/runner/work-compat.mjs` and `src/runner/operation-choice.mjs`; caller-derived hints enter the compiler. Historical compatibility re-exports and an `infra` manifest label are not current ownership proof. See the A4 guard in `test/architecture.test.mjs`. (removed in `471aa547aa`)
 - no semantic operation choice;
 - no direct protocol/skill/domain executor launch;
 - no RunResult confidence decision (owned by the Run Result Evaluator);
@@ -351,7 +351,7 @@ target-state sections are reconciled with implementation.
 | --- | --- | --- |
 | Dispatch Core | `src/runner/dispatch/**` (`cli.mjs`, `plan.mjs`, `resolve.mjs`, `prepare.mjs`, `settlement.mjs`, `reconcile-cli-spawn.mjs`, `herdr-reconcile.mjs` (former module; removed from main before source capture, not a current owner), `proof-helpers.mjs`, `assignment-runner.mjs`, `confinement/**`, `transport.mjs`, `herdr-round.mjs`, `brief.mjs`, `assignment.mjs`, `runtime-inspection.mjs`) | Execution allocation, plan compilation, confinement and adapter execution. Boundary tests prohibit Work lifecycle mutation/imports; they do not prohibit every textual occurrence of `claim`. |
 | Work Driver Compatibility | `src/runner/work-compat.mjs` | Work-layer capability/prompt lookup helpers; not a dispatch-core semantic owner or evidence of an `infra` manifest registration. |
-| Workflow Operation Selection | `src/runner/operation-choice.mjs` | `chooseStageOperation` and `executeDriverOperationChoice` retain their historical export names while selecting current Workflow step operations and consuming hardened RunResult. |
-| Work Driver | `src/runner/loop.mjs`, `src/runner/fanout-batch.mjs` | Work lifecycle orchestration and batch driving. A Run's dispatch claim is not Work intake/approval authority; no current `OccupancyPort` API is implied. |
+| Workflow Operation Selection | `src/runner/operation-choice.mjs` | `chooseStageOperation` and `executeDriverOperationChoice` retain their historical export names while selecting current Workflow step operations and consuming hardened RunResult. (removed in `471aa547aa`) |
+| Work Driver | `src/runner/loop.mjs`, `src/runner/fanout-batch.mjs` | Work lifecycle orchestration and batch driving. A Run's dispatch claim is not Work intake/approval authority; no current `OccupancyPort` API is implied. (removed in `6943966d04`) |
 | Audit Seam | removed (`src/runner/dispatch-log.mjs` (deleted in 5cf4fd52f), decision 0062) | Audit event logging (`logExecutorDispatch`) was isolated from dispatch core; `fgos run` now records provenance under `.fgos/assignments/<unitRunId>/`. |
 

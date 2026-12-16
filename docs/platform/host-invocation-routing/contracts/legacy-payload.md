@@ -24,7 +24,7 @@ Superseded by: None recorded
 
 ## 1. Contract
 
-The legacy payload identity is `legacy-node`. The source file [../../../../bin/fgos.mjs](../../../../bin/fgos.mjs) remains unmoved and unrenamed while it exists. The payload is the current npm package as `package.json` `files` defines it and includes `bin/fgos.mjs` and `bin/fgos-runner.mjs`.
+The legacy payload identity is `legacy-node`. The source file [../../../../bin/fgos.mjs](../../../../bin/fgos.mjs) remains unmoved and unrenamed while it exists. The payload is the current npm package as `package.json` `files` defines it and includes `bin/fgos.mjs` and `bin/fgos-runner.mjs`. (removed in `6943966d04`)
 
 In a staged release, packaging stages the payload whole under the release manifest's `components.legacyNode.root`, with entry `components.legacyNode.entry`.
 

@@ -309,9 +309,9 @@ operator records explicit completion-unknown recovery.
 | local `fgos init` | `workspacePolicy(workspaceId)` | schema adoption only when granted | none by default | projections/config defaults | `workspace:<workspaceId>`, `projection:<workspaceId>` | unrelated workspace roots | `workspace-policy-unwritable`, `projection-conflict` |
 | `fgos doctor` | all declared read roots | none | none | none | read-only | all writes | `topology-ambiguous` warning/refusal depending check |
 | `fgos doctor --fix` | workspace policy + projection ledger | only fixes declared safe state | repair coordination only when declared | safe projection/config repair | class-specific locks | immutable payload, unrelated workspace | `fix-not-authorized` |
-| `fgos submit` | `workspacePolicy(workspaceId)` | append to `workHistoryRoot(workStateId)` | none | none except declared projection | `work-state:<workStateId>` | main/product files | `work-state-unavailable`, `policy-ambiguous` |
-| `fgos pick` / `take` | workspace policy + work view | optional durable status event | claim/assignment state | worker worktree creation | `coordination:<workStateId>`, optional `repository-git` | main product files | `claim-conflict`, `worktree-unavailable` |
-| `fgos return` | workspace policy + worktree branch | append return/result event | release claim | worker branch only | `work-state:<workStateId>`, `coordination:<workStateId>` | main product files before approve | `claim-mismatch`, `branch-dirty` |
+| `fgos submit` | `workspacePolicy(workspaceId)` | append to `workHistoryRoot(workStateId)` | none | none except declared projection | `work-state:<workStateId>` | main/product files | `work-state-unavailable`, `policy-ambiguous` (removed in `471aa547aa`) |
+| `fgos pick` / `take` | workspace policy + work view | optional durable status event | claim/assignment state | worker worktree creation | `coordination:<workStateId>`, optional `repository-git` | main product files | `claim-conflict`, `worktree-unavailable` (removed in `6943966d04`) |
+| `fgos return` | workspace policy + worktree branch | append return/result event | release claim | worker branch only | `work-state:<workStateId>`, `coordination:<workStateId>` | main product files before approve | `claim-mismatch`, `branch-dirty` (removed in `6943966d04`) |
 | `fgos approve` | main workspace policy + work view | append approval/merge result | cleanup claim/session | main checkout through merge only | `repository-git`, `work-state:<workStateId>` | worker-only state roots | `main-dirty`, `merge-busy` |
 | runner dispatch | workspace policy + work view | assignment/result events as granted | assignment claims | worker workspace | per-assignment lease, `coordination:<workStateId>` | long-lived activation lease | `slots-full`, `assignment-conflict` |
 | event append/replay | none or policy read for validation | append only | none | derived view only | `work-state:<workStateId>` | workspace content except checkpoint | `event-lock-timeout`, `corrupt-log` |
@@ -327,7 +327,7 @@ have pass/fail tests:
    activation bindings but reuse the same machine release store.
 2. A worker branch edits `.fgos/config.json`; dispatch/doctor for that worktree
    reads the edited config, while main remains unchanged.
-3. `fgos submit` from a worker reads workspace policy but appends to the shared
+3. `fgos submit` from a worker reads workspace policy but appends to the shared (removed in `471aa547aa`)
    `workStateId` hot history without dirtying main.
 4. Two workers append events concurrently; no lost update occurs, and no hot
    event file appears as main checkout dirty.

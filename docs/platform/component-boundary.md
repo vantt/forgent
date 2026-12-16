@@ -117,7 +117,7 @@ Ownership rows, one per component and subcomponent, sorted by id. <!-- rendered 
 | `session-rotation` | — | infra | T2-workspace | none | live | session rotation mechanics; session handoff contract | work lifecycle writes; identity minting | 0 | `docs/platform/session-host/spec.md` | `packages/session-host/rust/src/rotation/` |
 | `supervision` | — | use-case | T8-delivery | orchestrator | live | project supervisor orchestration; plan admission and the pending footprint widen records; portfolio status and plan lane pool; the land door that merges a plan branch through the git and lock ports | work item state writes; git mutation primitives and the merge-slot lock (owned by git and holder-lock) | 0 | `docs/platform/supervision/spec.md` | `packages/supervision/`, `core/watcher/`, `core/skills/fgos-supervisor/`, `core/config-standard/supervisor.yaml`, `core/config-standard/watcher.yaml`, `scripts/plan-contract-check.mjs` |
 | `terminal-control` | — | infra | T2-workspace | none | live | terminal pane allocation and lifecycle; multiplexer driver port | run supervision; containment; agent protocol | 1 | `docs/platform/terminal-control/spec.md` | `packages/terminal-control/rust/`, `packages/terminal-control/` |
-| `work-item` | — | domain | T8-delivery | launcher | live | work item identity, status, and stage; structured item facts as Event Store events; the `fgos backlog` door and the item view and its queries; related refs, context refs, document refs; human gates on an item; plan and discussion claim facts and the `fgos backlog claim` verb; the frozen Work store (read-only until the item-record plans delete it) | Work's frozen runner claim and return; Work lifecycle verbs; unit execution; assignment membership; git merge and worktree mutation; Agent runtime; executor choice; evidence confidence; coding merge/worktree/technical approval | 2 | `docs/platform/work-state/spec.md` | `src/state/`, `src/intake/`, `packages/work-state/`, `packages/work-item/`, `docs/platform/work-state/`, `scripts/check-decision-citation-drift.mjs` |
+| `work-item` | — | domain | T8-delivery | launcher | live | work item identity, status, and stage; structured item facts as Event Store events; the `fgos backlog` door and the item view and its queries; related refs, context refs, document refs; human gates on an item; plan and discussion claim facts and the `fgos backlog claim` verb; the frozen Work store (read-only until the item-record plans delete it) | Work's frozen runner claim and return; Work lifecycle verbs; unit execution; assignment membership; git merge and worktree mutation; Agent runtime; executor choice; evidence confidence; coding merge/worktree/technical approval | 2 | `docs/platform/work-state/spec.md` | `src/state/`, `src/intake/`, `packages/work-state/`, `packages/work-item/`, `docs/platform/work-state/`, `scripts/check-decision-citation-drift.mjs` (removed in `471aa547aa`) |
 | `workflow` | — | infra | T6-workflow | driver | live | workflow guide and case ledger; admission port implementation; reservations and route events | git mutation; work status; locks; unit execution | 5 | `docs/platform/workflow/spec.md` | `src/workflow/`, `packages/workflow/`, `docs/platform/workflow/` |
 | `write-door` | `documentation` | domain | T8-delivery | none | designed | documentation write procedure and template enforcement | document identity axes; admission policy | 0 | `docs/platform/documentation/subcomponents/write-door/spec.md` | `docs/platform/documentation/subcomponents/write-door/` |
 | `write-scope` | — | kernel | T0-native | none | live | write scope parsing, overlap detection, and set-level collisions | git commit enforcement; filesystem access | 1 | `docs/platform/write-scope/spec.md` | `packages/write-scope/` |
@@ -816,7 +816,7 @@ Dispatch should not:
 - decide which semantic operation should happen;
 - inspect sibling Assignments to implement cohort diversity;
 - infer task success from output text;
-- move Work lifecycle (driving fanout batches and mutating Work state via `pick`/`return` belongs strictly to Work Driver `src/runner/fanout-batch.mjs`);
+- move Work lifecycle (driving fanout batches and mutating Work state via `pick`/`return` belongs strictly to Work Driver `src/runner/fanout-batch.mjs`); (removed in `6943966d04`)
 - append audit event logs directly (delegated to `src/runner/dispatch-log.mjs` (deleted in 5cf4fd52f), since removed with `dispatch log`, decision 0062);
 - implement team cognition or protocol graph rules.
 
@@ -1093,8 +1093,8 @@ Likely additional or more explicit boundaries:
 
 4. Work Driver And Automation Engine.
 
-   Existing code under `src/runner/loop.mjs`,
-   `src/runner/operation-choice.mjs`, runner recovery/anti-loop
+   Existing code under `src/runner/loop.mjs`, (removed in `6943966d04`)
+   `src/runner/operation-choice.mjs`, runner recovery/anti-loop (removed in `471aa547aa`)
    helpers, and the stage pool selectors decides which work is ready, which
    legal operation to attempt, when to dispatch, and when to park or halt. This
    should not be folded into Work Lifecycle truth. A cleaner boundary is:
@@ -1105,7 +1105,7 @@ Likely additional or more explicit boundaries:
 
    Existing code under `src/runner/worktree.mjs`, `src/runner/merge.mjs`,
    `src/verbs/merge/approve.mjs`, `src/state/graph-harness.mjs`,
-   `src/state/drift-status.mjs`, `src/state/cleanup-harness.mjs`,
+   `src/state/drift-status.mjs`, `src/state/cleanup-harness.mjs`, (removed in `ff458fddbb`)
    `src/runner/iron-law-gate.mjs`, and repository adapters owns worktree,
    branch, merge readiness, drift, cleanup, verification, and approval gates.
    Architecturally this should be discussed as a subcomponent of Coding Domain
@@ -1134,7 +1134,7 @@ Likely additional or more explicit boundaries:
 8. Knowledge, Learning, And Documentation Registry.
 
    Existing code under `src/state/knowledge-registry.mjs`,
-   `src/report/knowledge-resolver.mjs`, `src/report/item-trace.mjs`, and
+   `src/report/knowledge-resolver.mjs`, `src/report/item-trace.mjs`, and (removed in `ff458fddbb`)
    `src/evolve/**` owns retrospective knowledge, topic/doc slots, trace, and
    learning outputs. This is
    lifecycle-adjacent and evidence-adjacent, but it is not Agent Coordination.
@@ -1146,7 +1146,7 @@ Naming risks found during the scan:
 - `session.mjs` manages git checkout sessions, not coordination sessions.
 - `graph-harness.mjs` and `cleanup-harness.mjs` are not ADR-007 domain
   harnesses; they are merge/readiness and cleanup lifecycle gates.
-- `operation-choice.mjs` lives at `src/runner/operation-choice.mjs`, but its responsibility is closer
+- `operation-choice.mjs` lives at `src/runner/operation-choice.mjs`, but its responsibility is closer (removed in `471aa547aa`)
   to Work Driver / Workflow Interpreter than to Dispatch Control Plane.
 - `assignment-runner.mjs` and `result-ladder.mjs` carry some result
   interpretation behavior in the dispatch path. The target authority split

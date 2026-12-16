@@ -52,9 +52,9 @@ runner đọc bảng này để biết vào từ đâu — không có một đi�
 
 | Vai trò tương lai | Đọc gì trước | Vào ở đâu | Không được làm |
 |---|---|---|---|
-| Skill khởi tạo backlog (đề xuất work item mới) | `docs/platform/work-state/spec.md#3-work-item-data-dictionary` (schema work) | `fgos add` — CLI, một cửa ghi | Không tự ghi nhật ký sự kiện (Event Store) |
-| Skill giám sát vòng runner (dashboard/report) | `fgos list` / `fgos ready` (đọc, không ghi, per request-class D1) | Đọc `state.json` hoặc gọi `ready` | Không suy luận frontier bằng danh sách tay — luôn derive (RUL5 (platform-foundations)) |
-| Skill duyệt đề xuất (review `proposed` → `done`) | Nhánh `fgw/<id>` + báo cáo worker | `fgos move <id> --to done --expect proposed` | Không tự động merge khi review chưa chạy (per D4 — người/vòng review quyết) |
+| Skill khởi tạo backlog (đề xuất work item mới) | `docs/platform/work-state/spec.md#3-work-item-data-dictionary` (schema work) | `fgos add` — CLI, một cửa ghi | Không tự ghi nhật ký sự kiện (Event Store) (removed in `471aa547aa`) |
+| Skill giám sát vòng runner (dashboard/report) | `fgos list` / `fgos ready` (đọc, không ghi, per request-class D1) | Đọc `state.json` hoặc gọi `ready` | Không suy luận frontier bằng danh sách tay — luôn derive (RUL5 (platform-foundations)) (removed in `ff458fddbb`) |
+| Skill duyệt đề xuất (review `proposed` → `done`) | Nhánh `fgw/<id>` + báo cáo worker | `fgos move <id> --to done --expect proposed` | Không tự động merge khi review chưa chạy (per D4 — người/vòng review quyết) (removed in `0cc9002e66`) |
 | Worker kế tiếp trong chain con (agent nối tiếp) | Chính work item đã dispatch (title/kind/refs/verify) | Nhận đúng bốn phần prompt ở trên, không phần nào khác | Không tự gọi `fgos`; không giả định trạng thái ngoài những gì prompt nói |
 | Executor mới (đổi agent CLI, ví dụ `codex exec`) | config `runner` section (`fgos config explain runner.executor`) — `executor.command`/`args`, template `{prompt}`/`{model}` | Sửa config, không sửa `dispatch.mjs` | Không nối chuỗi prompt vào một lệnh shell (luôn argv, `shell: false`) |
 

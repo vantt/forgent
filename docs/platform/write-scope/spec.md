@@ -238,7 +238,7 @@ patterns match only definitions of the rule (`export function pathsOverlap`, `fo
 - Reading the file system, resolving symlinks, or folding case or Unicode.
 - A policy about which collisions are acceptable.
 - Replacing `globsMeet` or the path-matching copies in `src/runner/merge.mjs:163` and
-  `src/runner/frozen-judge.mjs:52`; both are recorded follow-ups.
+  `src/runner/frozen-judge.mjs:52`; both are recorded follow-ups. (removed in `6943966d04`)
 
 ## 11. Lịch sử quyết định
 

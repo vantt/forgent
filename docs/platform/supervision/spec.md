@@ -53,7 +53,7 @@ fgOS coordinates the plans of the project it runs on with no person sitting by. 
 - The lane pool read (`fgos slots`) and the lane count.
 
 ### Must not own
-- Work items or the Work frontier (`fgos ready`, `schedule`). The portfolio is plan frontmatter only.
+- Work items or the Work frontier (`fgos ready`, `schedule`). The portfolio is plan frontmatter only. (removed in `ff458fddbb`)
 - Git mutation. `fgos land` composes the Git ports (Remote, Land, ScopedCommit); it adds no Git primitive and no rebase.
 - Session start. Session Host and `fgos session start` start the lead, planner and supervisor.
 - Config storage. Keys live in `core/config-standard` and `core/config-schema`.

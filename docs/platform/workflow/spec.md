@@ -113,7 +113,7 @@ N1 ràng **hai cửa thi hành** (`fgos run`, `fgos workflow start`). Nó **khô
 | **Playbook proposer** (bộ đề xuất playbook) | bộ đề xuất của chính harness cho guide mà mọi điểm đều listed-routes-only; đề xuất qua admission, không bao giờ là cửa thi hành | `advanceWorkflowRun` hôm nay |
 | **Case verbs** | start, status (projection), answer (gắn digest subject), resume, close (mới) | `fgos workflow start|status|answer|resume` |
 | **Execution Core** | Unit, `bind()`, cửa `fgos run`, pattern, confinement, receipt verify | `src/runner/execution/**` |
-| **Work driver loop** | vòng chọn Work item; không bao giờ chọn activity bên trong một case | `bin/fgos-runner.mjs`, `src/runner/loop.mjs` |
+| **Work driver loop** | vòng chọn Work item; không bao giờ chọn activity bên trong một case | `bin/fgos-runner.mjs`, `src/runner/loop.mjs` (removed in `6943966d04`) |
 
 Tách `src/workflow/runner.mjs` (retired; last at `68bf1a0b5c`) theo năm vai là việc của commit viết lại vòng lặp (mục 9), không phải đổi tên riêng; đổi tên vật lý `src/runner/**` hay `fgos-runner` là ý tưởng F13.
 
@@ -211,7 +211,7 @@ Ownership rows owned by `workflow`: each thing a component declares it owns, wit
 **Execution Core** giữ mọi thứ đang có và **sở hữu giao diện AdmissionPort**, không bao giờ sở hữu quyết định admission:
 - port có ba phép hoặc tương đương: phân giải binding của worktree đích, admit một đề xuất, settle một reservation;
 - `runUnit` nhận port qua options (cùng hình với cách nó đã nhận policy và đã từ chối trước `bind()` cho operation không khai);
-- **mọi** caller `runUnit` có `writes` tiêm port **ngay khi land**: `bin/fgos.mjs` cho `fgos run`, Playbook proposer cho `fgos workflow start`, và các đường Work đang chạy hôm nay (Work driver loop, chọn operation, fanout, `fgos plan --validate`). Với đường Work, port là cài đặt thật của Workflow: tra binding của worktree claim, trả `unbound` khẳng định khi không case nào ràng — không stub. "Khi cutover coding" chỉ còn nghĩa: Unit của Work bắt đầu gọi tên case và activity;
+- **mọi** caller `runUnit` có `writes` tiêm port **ngay khi land**: `bin/fgos.mjs` cho `fgos run`, Playbook proposer cho `fgos workflow start`, và các đường Work đang chạy hôm nay (Work driver loop, chọn operation, fanout, `fgos plan --validate`). Với đường Work, port là cài đặt thật của Workflow: tra binding của worktree claim, trả `unbound` khẳng định khi không case nào ràng — không stub. "Khi cutover coding" chỉ còn nghĩa: Unit của Work bắt đầu gọi tên case và activity; (removed in `471aa547aa`)
 - cài đặt port nhận tuỳ chọn **một lần giữ `advance` đang có**: có thì không bao giờ acquire lại (Playbook proposer gọi `runUnit` trong lúc giữ `advance` suốt đời); không có thì mỗi phép acquire `advance` thử một lần;
 - **fail-closed theo cấu trúc:** Unit ghi file (`writes` khác rỗng) tới `runUnit` mà không có port là lỗi; ghi đứng riêng chỉ hợp lệ khi port trả **khẳng định** `unbound`; "thiếu adapter" không bao giờ là `unbound`;
 - port được tiêm ở cửa phải **còn có mặt ở cổng ghi** (nơi kiểm lại consent gắn subject lúc hiệu ứng): spec khoá đường tiêm này, không giả định nó tự trôi qua stack; một port rơi mất trong lúc chạy ghế làm phép kiểm thứ hai thành vô hiệu;
