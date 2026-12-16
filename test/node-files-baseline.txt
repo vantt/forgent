@@ -25,6 +25,7 @@ scripts/herdr-cockpit-notify.mjs
 scripts/identity-ids-unique.mjs
 scripts/install-git-hooks.mjs
 scripts/lib/dev-host-manifest.mjs
+scripts/lib/domain-dirs.mjs
 scripts/lib/doc-links.mjs
 scripts/lib/fgos-write-witness.mjs
 scripts/lib/fs-safe.mjs # reason: moved from src/util/refuse-symlink.mjs and copied from src/util/unique-tmp-tag.mjs (HARDEN 5o), not new logic; repository tooling stops importing src/
@@ -108,8 +109,6 @@ src/runner/rigor.mjs
 src/runner/worker-log.mjs
 src/runner/worktree.mjs
 src/state/envelope.mjs
-src/state/domain-compile.mjs
-src/convention/domain-dirs.mjs
 src/convention/fgos-file-registry.mjs
 src/git/git-paths.mjs
 src/native/host-bin.mjs

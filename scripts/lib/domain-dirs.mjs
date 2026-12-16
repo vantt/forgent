@@ -1,18 +1,19 @@
-// domain-dirs.mjs — the one walk over a `domains/` directory and the one domain catalog. KERNEL leaf: node:fs,
-// node:path and node:url only.
+// domain-dirs.mjs — the repo tooling's one walk over a `domains/` directory and its one domain catalog: the skill
+// wrappers, the domain registry build and the tests read the payload's domains through it. node:fs, node:path and
+// node:url only. The host reads a domain through its own compiled registry (fgos_work_item), never through this.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** The fgOS payload this process runs: the directory above `src/`. Domain doctrine is read from here and nowhere
+/** The fgOS payload this script belongs to: the directory above `scripts/`. Domain doctrine is read from here and nowhere
  * else (owner decision 79 Q4); a project's own `domains/` directory is never doctrine. */
 export const PAYLOAD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** The domain every item without an explicit `domain` field belongs to: the one place the Node payload names it
- * (the Rust side's one place is `fgos_work_item::render::DEFAULT_DOMAIN`). */
+/** The domain every item without an explicit `domain` field belongs to, as the repo tooling names it (the host's one
+ * place is `fgos_work_item::render::DEFAULT_DOMAIN`). */
 export const DEFAULT_DOMAIN = 'coding';
 
-/** The contract a `compiled.json` carries; the reader refuses another major version by name. */
+/** The contract a `compiled.json` carries; the host's reader refuses another major version by name. */
 export const DOMAIN_COMPILED_CONTRACT = Object.freeze({ id: 'domain-compiled', version: 1 });
 
 /**
@@ -59,17 +60,4 @@ export function domainCatalog({ payloadRoot = PAYLOAD_ROOT } = {}) {
     };
   });
   return { root: payloadRoot, domainsDir, domains };
-}
-
-/**
- * The parsed `compiled.json` at `compiledPath`. A file with no `contract`, or one whose id or major version is not
- * this reader's, is refused by name: the Work lifecycle never runs on a registry form it does not know.
- */
-export function readCompiledDomain(compiledPath) {
-  const compiled = JSON.parse(fs.readFileSync(compiledPath, 'utf8'));
-  const { id, version } = compiled?.contract ?? {};
-  if (id !== DOMAIN_COMPILED_CONTRACT.id || version !== DOMAIN_COMPILED_CONTRACT.version) {
-    throw new Error(`${compiledPath}: unsupported compiled domain contract ${JSON.stringify(compiled?.contract ?? null)}; this fgOS reads ${DOMAIN_COMPILED_CONTRACT.id} version ${DOMAIN_COMPILED_CONTRACT.version}, run npm run build:domains`);
-  }
-  return compiled;
 }

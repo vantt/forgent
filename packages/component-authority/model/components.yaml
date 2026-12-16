@@ -146,9 +146,6 @@
     - packages/convention/rust/
     - packages/convention/
   exceptions:
-    - path: src/convention/domain-dirs.mjs
-      hexagon: infra
-      reason: walks domains/ and reads compiled domain files through node:fs, so it is an adapter inside the domain-ranked convention component; old Node owned by p-rdl2guk75f
     - path: src/convention/fgos-file-registry.mjs
       hexagon: kernel
       reason: "pure path.join/path.basename over the well-known .fgos file names, no fs or git; a leaf every tier reads, so it stays kernel inside the domain-layer convention component (placement: p-3kjg52xfaa)"
@@ -1248,7 +1245,7 @@
   orchestration-ring: none
   paths:
     - scripts/build-domain-registry.mjs
-    - src/state/domain-compile.mjs
+    - scripts/lib/domain-dirs.mjs
   exceptions: []
   owns:
     - "runtime definition registry, domain and workflow loader, workflow definition validation"

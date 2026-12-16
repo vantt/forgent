@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 import { ownedSkillNames } from '../../scripts/lib/skill-wrappers.mjs';
-import { domainCatalog, readCompiledDomain } from '../../src/convention/domain-dirs.mjs';
+import { domainCatalog } from '../../scripts/lib/domain-dirs.mjs';
 import { INSTALL_ROOT, readAgentDefinition, scanAgentTiers } from '../../src/runner/agent-definitions.mjs';
 import { RIGOR_VALUES } from '../../src/runner/rigor.mjs';
 import { resolveTaskSpecPath } from '../../src/runner/paths.mjs';
@@ -18,7 +18,7 @@ import { resolveTaskSpecPath } from '../../src/runner/paths.mjs';
 const DOMAINS = Object.fromEntries(domainCatalog({ payloadRoot: INSTALL_ROOT }).domains
   .filter(({ compiledPath }) => fs.existsSync(compiledPath))
   .map(({ name, compiledPath }) => {
-    const { registry = {}, workflows = {} } = readCompiledDomain(compiledPath);
+    const { registry = {}, workflows = {} } = JSON.parse(fs.readFileSync(compiledPath, 'utf8'));
     return [name, { ...registry, workflows }];
   }));
 

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { domainCatalog } from '../../src/convention/domain-dirs.mjs';
+import { domainCatalog } from '../../scripts/lib/domain-dirs.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 // A repo-relative file wrapped onto one line, so a sentence that a skill wraps across lines still matches as one sentence.

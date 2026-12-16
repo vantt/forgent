@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { checkCompiledDomains, compileDomain } from '../../src/state/domain-compile.mjs';
+import { checkCompiledDomains, compileDomain } from '../../scripts/build-domain-registry.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

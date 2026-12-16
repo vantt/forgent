@@ -327,8 +327,8 @@ section 3.1; this section holds only what is about domain data and doctrine.
   carries no managed block of a code-intelligence tool and no prose that
   `domains/coding/instructions/worktree-safety.md` already projects; each rule was
   diff-checked against its owner before it left.
-- **One list of domains.** `listDomainDirs(domainsDir)` (`src/convention/domain-dirs.mjs`,
-  a kernel leaf) returns the sorted names of the domain directories under a `domains/`
+- **One list of domains.** `listDomainDirs(domainsDir)` (`scripts/lib/domain-dirs.mjs`,
+  the repo tooling's walk; the host reads compiled domains itself) returns the sorted names of the domain directories under a `domains/`
   folder; an absent folder is an empty list. Setup, runner, workflow and the build
   scripts call it. One hand-written walk remains, `loadDomainsFromDisk` in
   `src/state/domain-registry.mjs` (deleted after e7cb13c089), owned by Work and filed as backlog item

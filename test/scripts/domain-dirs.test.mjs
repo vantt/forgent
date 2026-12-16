@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PAYLOAD_ROOT, domainCatalog, listDomainDirs, readCompiledDomain } from '../../src/convention/domain-dirs.mjs';
+import { PAYLOAD_ROOT, domainCatalog, listDomainDirs } from '../../scripts/lib/domain-dirs.mjs';
 
 function tmpDir(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-domain-dirs-'));
@@ -51,16 +51,4 @@ test('domainCatalog with no argument answers the running payload, not the direct
   assert.equal(domainCatalog().root, PAYLOAD_ROOT);
   assert.equal(PAYLOAD_ROOT, path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
   assert.ok(domainCatalog().domains.some((domain) => domain.name === 'coding'));
-});
-
-test('readCompiledDomain refuses a file with no contract or another version by name, and reads version 1', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-compiled-contract-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const file = path.join(dir, 'compiled.json');
-  fs.writeFileSync(file, JSON.stringify({ registry: {}, workflows: {} }));
-  assert.throws(() => readCompiledDomain(file), /unsupported compiled domain contract null.*domain-compiled version 1/);
-  fs.writeFileSync(file, JSON.stringify({ contract: { id: 'domain-compiled', version: 2 }, registry: {}, workflows: {} }));
-  assert.throws(() => readCompiledDomain(file), /unsupported compiled domain contract .*"version":2/);
-  fs.writeFileSync(file, JSON.stringify({ contract: { id: 'domain-compiled', version: 1 }, registry: {}, workflows: {} }));
-  assert.equal(readCompiledDomain(file).contract.version, 1);
 });

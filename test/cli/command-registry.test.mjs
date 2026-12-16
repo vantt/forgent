@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commandManifest } from '../helpers/command-manifest.mjs';
-import { DEFAULT_DOMAIN, domainCatalog, readCompiledDomain } from '../../src/convention/domain-dirs.mjs';
+import { DEFAULT_DOMAIN, domainCatalog } from '../../scripts/lib/domain-dirs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SRC_DIR = path.resolve(__dirname, '../../src');
@@ -83,7 +83,7 @@ test('no registry description names a step the default domain has retired', () =
   // The steps of the default domain's default workflow that an item can be at (the ones that play a phase), read from
   // the compiled file the work-item door reads.
   const { compiledPath } = domainCatalog().domains.find((d) => d.name === DEFAULT_DOMAIN);
-  const { registry, workflows } = readCompiledDomain(compiledPath);
+  const { registry, workflows } = JSON.parse(fs.readFileSync(compiledPath, 'utf8'));
   const steps = workflows[registry.defaultWorkflow].steps.filter((step) => step.phase).map((step) => step.id);
   assert.ok(steps.length > 0, `domain "${DEFAULT_DOMAIN}" has no walkable step -- this guard needs updating`);
   assert.equal(steps.includes('clarify'), false, 'clarify must stay retired for this guard to mean anything');

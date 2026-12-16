@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { describeYamlError, parseYaml } from '../config/yaml.mjs';
-import { domainCatalog } from '../convention/domain-dirs.mjs';
+import { domainCatalog } from '../../scripts/lib/domain-dirs.mjs';
 import { RunnerConfigError } from '../native/execution-door.mjs';
 import { definitionFileName } from '../convention/definition-names.mjs';
 

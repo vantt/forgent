@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fgosDirFromRoot } from '../convention/fgos-file-registry.mjs';
-import { DEFAULT_DOMAIN } from '../convention/domain-dirs.mjs';
+import { DEFAULT_DOMAIN } from '../../scripts/lib/domain-dirs.mjs';
 import { NO_GIT_DOOR_CODES, createGitInspect, gitPortOptions, readRepoFacts, worktreeDoor } from '../git/inspect.mjs';
 import { branchNameFor, checkoutPathForBranch, realpathOrSelf } from './worktree.mjs';
 
