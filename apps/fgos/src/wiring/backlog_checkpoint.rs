@@ -2357,15 +2357,20 @@ pub fn checkpoint_load(
             // the tip) cannot be distinguished from an intentional hand revert to that same earlier value. It is
             // treated as an unrendered store write so the store wins (via `BothSides` + `with_reverted`) without
             // filing a false owner question; once a ledger exists, or via `fgos backlog set`, reverts are explicit.
-            if classified.iter().any(|c| c.verdict == Verdict::BothSides) {
+            // Such a field is the store's own earlier value, not an edit, so it is never refused either: a row the
+            // store closed on another machine reads as a move back from `wontfix` the table refuses, and refusing
+            // it would keep the row's file in the open directory while the render archives the row.
+            let disputed = |v: &Verdict| matches!(v, Verdict::BothSides | Verdict::Refuse(_));
+            if classified.iter().any(|c| disputed(&c.verdict)) {
                 let snapshots = prior_field_snapshots(&events, &target, scope);
-                for c in &classified {
-                    if c.verdict == Verdict::BothSides
+                for c in classified.iter_mut() {
+                    if disputed(&c.verdict)
                         && c.change.now.as_ref() == tip_fields.get(&c.change.field)
                         && snapshots
                             .iter()
                             .any(|snap| snap.get(&c.change.field) == c.change.now.as_ref())
                     {
+                        c.verdict = Verdict::BothSides;
                         unrendered_tip_fields.insert(c.change.field.clone());
                     }
                 }
@@ -2734,6 +2739,10 @@ pub fn checkpoint_load(
         .collect();
     let mut index_paths = paths.clone();
     for mv in archive_moves(&view, &paths) {
+        // A skipped file keeps its place as well as its bytes: moving its row would leave the id in both directories.
+        if skipped.iter().any(|s| s.path == mv.from) {
+            continue;
+        }
         let Some((_, text)) = item_texts.get(&mv.id) else {
             continue;
         };

@@ -1424,6 +1424,79 @@ mod load {
         };
     }
 
+    /// The load over `committing` with the scene's committed files as the tip, written nowhere.
+    fn load_over(scene: &Scene, committing: &[String]) -> Checkpoint {
+        let committed = scene.committed.borrow().clone();
+        let base = |p: &str| Ok(committed.get(p).cloned());
+        let caller = fixture_caller();
+        scene
+            .with_door(|_, env| {
+                load_of(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing,
+                        pending: &[],
+                        closing: &[],
+                        judged: &[],
+                        caller: &caller,
+                        base: &base,
+                        reverse_only: false,
+                    },
+                )
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_row_closed_on_another_machine_moves_to_the_archive_once() {
+        // Why no existing test owns it: the archive move was only proven for a row this machine rendered. A row closed
+        // on another machine reaches this one with no ledger entry and its file still open; its stale status read as a
+        // refused hand edit from `wontfix`, the file was skipped and the archive copy written beside it (duplicate id).
+        let scene = rendered_row("closed-elsewhere");
+        set_status(&scene, "wontfix");
+        fs::remove_file(scene.main.join(".fgos/cache/work-render.json")).unwrap();
+        let answer = scene.land(&[]).unwrap();
+        assert!(answer.skipped.is_empty(), "{:?}", answer.skipped);
+        assert!(answer
+            .files
+            .iter()
+            .any(|f| f.path == PATH && f.bytes.is_none()));
+        assert!(!scene.main.join(PATH).exists());
+        assert!(scene.read(ARCHIVED).contains("status: wontfix"));
+        assert_eq!(scene.item().status, "wontfix", "the store keeps its value");
+        assert!(scene.asked.borrow().is_empty(), "nothing was asked");
+    }
+
+    #[test]
+    fn a_skipped_file_of_a_closed_row_is_not_moved_to_the_archive() {
+        // Why no existing test owns it: a skip kept the open file but the archive move still wrote its twin.
+        let scene = rendered_row("skipped-not-moved");
+        set_status(&scene, "wontfix");
+        let edited = scene
+            .read(PATH)
+            .lines()
+            .filter(|l| !l.starts_with("title:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        scene.write(PATH, &edited);
+        let answer = load_over(&scene, &[PATH.to_owned()]);
+        assert!(
+            answer.skipped.iter().any(|s| s.path == PATH),
+            "{:?}",
+            answer.skipped
+        );
+        assert!(
+            answer
+                .files
+                .iter()
+                .all(|f| f.path != PATH && f.path != ARCHIVED),
+            "{:?}",
+            answer.files.iter().map(|f| &f.path).collect::<Vec<_>>()
+        );
+    }
+
     #[test]
     fn empty_ledger_classifies_hand_edit_already_on_tip_instead_of_overwriting_it() {
         let scene = rendered_row("empty-ledger-tip");
