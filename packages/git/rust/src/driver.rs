@@ -5167,7 +5167,7 @@ mod tests {
         #[cfg(windows)]
         let (copy, script) = (
             other_dir.0.join("git-copy.cmd"),
-            format!("@echo off\r\n\"{}\" %*\r\n", real.display()),
+            format!("@echo off\r\n\"{}\" %*\r\n", plain_path(&real).display()),
         );
         fs::write(&copy, script).unwrap();
         #[cfg(unix)]
