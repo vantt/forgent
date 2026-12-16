@@ -272,8 +272,11 @@ impl Scene {
             rules.join("rules.json"),
         )
         .unwrap();
-        // The agent a head runs: named `claude` for its terminal adapter, it only waits.
-        let bin = self.root.join("bin");
+        // The agent a head runs: named `claude` for its terminal adapter, it only waits. It lives under the cargo
+        // target, not the scene's temp dir: a confined launch's /tmp is private to it.
+        let bin = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(self.root.file_name().expect("scene root has a name"))
+            .join("bin");
         fs::create_dir_all(&bin).unwrap();
         fs::write(bin.join("claude"), "#!/bin/sh\nexec sleep 300\n").unwrap();
         fs::set_permissions(bin.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
