@@ -14,6 +14,20 @@ mod config_memo;
 
 pub(crate) const PATH_LIMIT: usize = 64 * 1024 * 1024;
 const DIFF_LIMIT: usize = 50 * 1024 * 1024;
+/// What a Git child may take. A read of the object store or the refs is `PLUMBING_DEADLINE`. A command that reads the
+/// state of every tracked file is `TREE_WALK_DEADLINE`, the deadline the checkout door gives its own index and tree
+/// writes: on a checkout whose files the page cache no longer holds, `status` over 15,000 tracked files measured
+/// 10 to 15 s at a load average of 50 against 0.03 s warm, so under heavier load it passed 30 s.
+const PLUMBING_DEADLINE: Duration = Duration::from_secs(30);
+const TREE_WALK_DEADLINE: Duration = Duration::from_secs(120);
+/// The deadline of one checked read, by what it walks.
+fn read_deadline(args: &[&str]) -> Duration {
+    if args.first() == Some(&"status") {
+        TREE_WALK_DEADLINE
+    } else {
+        PLUMBING_DEADLINE
+    }
+}
 /// How often a contained call rechecks its output limit while it waits.
 const OVERFLOW_CHECK: Duration = Duration::from_millis(10);
 const STDERR_LIMIT: usize = 64 * 1024;
@@ -285,7 +299,8 @@ fn output_limit_failure(
 /// Where one invocation's time went. A `git-timeout` carries it so the step that ran out of time reads from one
 /// failure: `prepare` (hook and policy checks before any spawn), `spawn` (containment create and child start) and
 /// `run` (the child, from start until it exited or was stopped). A borrowed run has no separate spawn step: the
-/// holder spawns inside its own run, so its whole call is `run`.
+/// holder spawns inside its own run, so its whole call is `run`. `detail.command` names the Git command that ran
+/// (its subcommand and flags, no values), as a capture ceiling does.
 #[derive(Clone, Copy, Default)]
 struct StepTimes {
     prepare: Duration,
@@ -293,7 +308,7 @@ struct StepTimes {
     run: Duration,
 }
 impl StepTimes {
-    fn stamp(self, mut e: OperationError, step: &'static str) -> OperationError {
+    fn stamp(self, mut e: OperationError, step: &'static str, command: String) -> OperationError {
         let steps = serde_json::json!({
             "step": step,
             "prepare_ms": self.prepare.as_millis() as u64,
@@ -305,6 +320,7 @@ impl StepTimes {
             _ => serde_json::Map::new(),
         };
         detail.insert("steps".into(), steps);
+        detail.insert("command".into(), command.into());
         e.detail = Some(Box::new(serde_json::Value::Object(detail)));
         e
     }
@@ -859,7 +875,7 @@ impl GitDriver {
             Some(h),
             true,
             PATH_LIMIT,
-            Duration::from_secs(120),
+            TREE_WALK_DEADLINE,
             input,
         );
         if hooks {
@@ -1280,7 +1296,7 @@ impl GitDriver {
             } else {
                 PATH_LIMIT
             },
-            Duration::from_secs(30),
+            read_deadline(args),
         )?;
         if out.success {
             return Ok(out.stdout);
@@ -1583,7 +1599,7 @@ impl GitDriver {
                             run: ran.elapsed(),
                             ..Default::default()
                         };
-                        times.stamp(e, "run")
+                        times.stamp(e, "run", command_label(args.iter().copied(), false))
                     } else {
                         e
                     }
@@ -1728,7 +1744,11 @@ impl GitDriver {
                 spawn: spawn_took,
                 run: start.elapsed(),
             }
-            .stamp(child_failure("git-timeout", "contained"), "run"));
+            .stamp(
+                child_failure("git-timeout", "contained"),
+                "run",
+                command_label(args.iter().copied(), false),
+            ));
         }
         // The child may have passed a ceiling between the last check and its exit.
         if let Some((stream, ceiling)) = overflowed(&overflow_out, &overflow_err, limit) {
@@ -3368,6 +3388,19 @@ mod tests {
         }
         p
     }
+    /// A `status` reads the state of every tracked file, so it gets the checkout door's deadline; no other test
+    /// reads which deadline a checked read is given.
+    #[test]
+    fn a_status_read_gets_the_tree_walk_deadline_and_every_other_read_the_plumbing_one() {
+        assert_eq!(
+            read_deadline(&["status", "--porcelain=v2"]),
+            TREE_WALK_DEADLINE
+        );
+        for args in [&["rev-parse", "HEAD"][..], &["diff", "--name-only"], &[]] {
+            assert_eq!(read_deadline(args), PLUMBING_DEADLINE, "{args:?}");
+        }
+        assert!(TREE_WALK_DEADLINE > PLUMBING_DEADLINE);
+    }
     /// A Git that stalls in its run step refuses by name within its deadline and says the stall was the run, not the
     /// prepare or spawn steps; a Git that answers in time finishes. Both drivers take their Git program per driver.
     #[cfg(unix)]
@@ -4967,6 +5000,8 @@ mod tests {
         assert_eq!(detail["path"], "contained");
         // A read that runs out of time names the step and every step's time, so one failure says where it went.
         assert_eq!(detail["steps"]["step"], "run");
+        // It also names the Git command that ran, so a caller's answer can say which read it was.
+        assert_eq!(detail["command"], "hash-object");
         for key in ["prepare_ms", "spawn_ms", "run_ms"] {
             assert!(detail["steps"][key].is_u64(), "{key} missing: {detail}");
         }
