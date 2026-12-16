@@ -935,7 +935,7 @@ fn the_wake_door_admits_then_runs_keeper_ports_and_only_then_considers_superviso
         *f.calls.borrow(),
         [
             "admit",
-            "start-lead",
+            // Admission starts no lead (DB6 cut 1): the keeper's plans source starts it after admission.
             "snapshot",
             "history",
             "record",

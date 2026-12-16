@@ -152,7 +152,8 @@ pub trait Admission {
     /// This machine's Identity id (never a hostname); a plan's `host` is compared with it.
     fn machine(&self) -> Result<String, String>;
     /// Publish running status and the lead role through the existing paths land door. A stale
-    /// plan or failed publication refuses; the wake never starts a lead before this succeeds.
+    /// plan or failed publication refuses. The wake starts no lead: the keeper's plans source
+    /// starts the lead of a plan this made `running`.
     fn admit(&self, plan: &Plan, role: &str) -> Result<(), AdmitRefusal>;
     /// The `yymm` floor of the admission order, from the supervisor config; `None` applies no floor.
     fn origin_floor(&self) -> Result<Option<String>, String> {
@@ -662,21 +663,13 @@ fn admit_ready(
                     }
                 }
                 Ok(()) => {
-                    // Reserve the footprint and both budgets even if the host refuses the start.
+                    // Admission reserves the footprint, both budgets and a lane; it starts no lead. The keeper starts
+                    // the lead of a running plan from the plans source (DB6 cut 1), after this admission.
                     plans[i].status = "running".to_owned();
                     plans[i].lead = Some(role.clone());
                     reserved_lanes += 1;
-                    match ports.start.start("lead", &name) {
-                        Ok(()) => {
-                            outcome = "started";
-                            "admitted".to_owned()
-                        }
-                        Err(code) => {
-                            judgement = true;
-                            outcome = "start-failed";
-                            format!("start-failed:{code}")
-                        }
-                    }
+                    outcome = "admitted";
+                    "admitted".to_owned()
                 }
             }
         };

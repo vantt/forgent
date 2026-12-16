@@ -3708,12 +3708,16 @@ impl KeeperPlayers<'_> {
             &fgos_holder_lock::state_root::lock_root(),
             ceiling as u64,
         );
-        let slot = lanes
+        // The snapshot names only the seats a worker has taken before: on a machine where none has, no seat file is
+        // there yet and every lane under the ceiling is free.
+        let Some(slot) = lanes
             .seats
             .iter()
             .find(|s| !s.held)
             .or_else(|| lanes.seats.first())
-            .ok_or("lane-snapshot-empty")?;
+        else {
+            return Ok((lanes.free == 0).then(|| "resource-held".into()));
+        };
         let claim = json!({"space": "resource", "ref": format!("lane#{}", slot.k)});
         let mut nodes = vec![json!({"id": "candidate", "claims": [claim], "layer": 1})];
         let mut exclusions = vec![];
@@ -3796,6 +3800,17 @@ impl sources::Resolver for KeeperPlayers<'_> {
             keeper::NeedKind::Capability => None,
         });
         if head_persona.as_deref() == Some("lead") {
+            // A running plan's own lead fills the slot admission reserved for it (under `maxLeads` or the fast-lane
+            // reserve): the keeper starts it without judging that slot a second time.
+            let admitted = HostPortfolio {
+                root: self.root.clone(),
+            }
+            .read()?
+            .iter()
+            .any(|p| p.dir == record.item && p.status == "running");
+            if admitted {
+                return Ok(None);
+            }
             let max = required_capacity(&self.root, "supervisor.maxLeads")?;
             let load = current_lead_load(&self.root, self.started)?;
             return Ok(self.claim_lead_slot(load, max));
@@ -4201,6 +4216,64 @@ pub(crate) fn project_workflow_records(root: &Path) -> Result<Value, String> {
     }
 }
 
+/// The step the keeper keys a seam record by for each head role: the key the hand-off had before it moved onto the
+/// seam (the retired discussions source's `plan`, the plans source's `lead`), so a recorded start keeps counting
+/// against the round cap and a running plan's lead is one record, whichever source projects it.
+fn seam_step(role: &str) -> &str {
+    match role {
+        "planner" => "plan",
+        other => other,
+    }
+}
+
+/// The keeper's `workflow-cases` source: every case's records, then the seam's records with each role named as this
+/// project's head for the item (`head:<role>-<name>`). A lead waits for admission: `admit_ready` decides whether a
+/// ready plan may run, and once it is `running` the plans source starts its lead, so the seam never starts a lead for
+/// an unadmitted plan and never a second one.
+fn keeper_workflow_cases(
+    root: &Path,
+    handle: &str,
+    plans: &[Plan],
+    settled: &[String],
+) -> Result<sources::WorkflowCases, sources::SourceError> {
+    let (routes, catalog) = coding_routes(root).map_err(sources::SourceError)?;
+    let items = seam_items(root, plans, settled);
+    let seam = fgos_workflow::records::Seam {
+        items: &items,
+        routes: &routes,
+        catalog: &catalog,
+    };
+    let mut answer = fgos_workflow::records::workflow_records(root, Some(&seam))
+        .map_err(|e| sources::SourceError(e.0))?;
+    keeper_form(&mut answer, &items, handle);
+    serde_json::from_value::<sources::WorkflowCases>(answer)
+        .map_err(|e| sources::SourceError(e.to_string()))
+}
+
+/// Names each seam role record as this project's head for its item and keys it by [`seam_step`]; a lead record waits
+/// for admission. Case records pass unchanged.
+fn keeper_form(answer: &mut Value, items: &[fgos_workflow::records::ItemFacts], handle: &str) {
+    let seamed: Vec<&str> = items.iter().map(|f| f.item.as_str()).collect();
+    for record in answer["records"].as_array_mut().into_iter().flatten() {
+        let item = record["item"].as_str().unwrap_or_default().to_owned();
+        if !seamed.contains(&item.as_str()) || record["needs"]["kind"] != "role" {
+            continue;
+        }
+        let role = record["needs"]["ref"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        record["needs"]["ref"] = json!(format!(
+            "head:{role}-{}",
+            portfolio::head_name(handle, &item)
+        ));
+        record["step"] = json!(seam_step(&role));
+        if role == "lead" {
+            record["waitingOn"] = json!({ "kind": "event", "ref": "admission" });
+        }
+    }
+}
+
 struct KeeperSnapshot<'a> {
     root: PathBuf,
     history: &'a KeeperHistory,
@@ -4245,14 +4318,25 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             heads: &players,
         });
         let names = config_strings(&self.root, "watcher.schedulingSources");
+        // The trunk's settled discussions, read through the Git door each tick; unreadable is not empty.
+        let settled = if names
+            .iter()
+            .any(|n| n == "workflow-cases" || n == "standing-orders")
+        {
+            trunk_settled(&self.root)
+        } else {
+            Err(sources::SourceError("not-configured".into()))
+        };
         let cases = if names.iter().any(|n| n == "workflow-cases") {
-            // Workflow's own read of every case, in process; unreadable is not empty.
-            fgos_workflow::records::workflow_records(&self.root, None)
-                .map_err(|e| sources::SourceError(e.0))
-                .and_then(|answer| {
-                    serde_json::from_value::<sources::WorkflowCases>(answer)
-                        .map_err(|e| sources::SourceError(e.to_string()))
-                })
+            // Workflow's own read of every case and the seam's next workflow of each ready plan and settled
+            // discussion, in process; unreadable is not empty.
+            match (&settled, plans.as_ref()) {
+                (Ok((handle, settled)), Ok(plans)) => {
+                    keeper_workflow_cases(&self.root, handle, plans, settled)
+                }
+                (Err(e), _) => Err(e.clone()),
+                (_, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
+            }
         } else {
             Err(sources::SourceError("not-configured".into()))
         };
@@ -4263,44 +4347,27 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             role: SECRETARY_ROLE,
             input: &owner_input,
         };
-        // The trunk's settled discussions, read through the Git door each tick; unreadable is not empty.
-        let settled = if names
-            .iter()
-            .any(|n| n == "discussions" || n == "standing-orders")
-        {
-            trunk_settled(&self.root)
-        } else {
-            Err(sources::SourceError("not-configured".into()))
-        };
-        let discussions = match (&settled, plans.as_ref()) {
-            (Ok((handle, settled)), Ok(plans)) => Ok(sources::Discussions {
-                settled,
-                plans,
-                project_handle: handle,
-            }),
-            (Err(e), _) => Err(e.clone()),
-            (_, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
-        };
         let mut standing_facts = if names.iter().any(|n| n == "standing-orders") {
             read_standing_facts(&self.root, self.started)
         } else {
             Err(sources::SourceError("not-configured".into()))
         };
-        // Planners the discussions source is about to start in this same keeper pass occupy the cap too.
-        if let (Some(disc_idx), Some(stand_idx)) = (
-            names.iter().position(|n| n == "discussions"),
+        // Planners the seam is about to start in this same keeper pass occupy the standing orders' cap too.
+        if let (Some(cases_idx), Some(stand_idx)) = (
+            names.iter().position(|n| n == "workflow-cases"),
             names.iter().position(|n| n == "standing-orders"),
         ) {
-            if disc_idx < stand_idx {
-                if let (Ok(disc), Ok(facts)) = (&discussions, &mut standing_facts) {
-                    use sources::Source;
-                    for record in disc.records().unwrap_or_default() {
-                        if disc.closed(&record.item) {
-                            continue;
-                        }
-                        let Some(need) = &record.needs else {
+            if cases_idx < stand_idx {
+                if let (Ok(cases), Ok(facts)) = (&cases, &mut standing_facts) {
+                    for record in &cases.records {
+                        let Some(need) = record.needs.as_ref().filter(|n| {
+                            head_target(&n.reference).is_some_and(|(p, _)| p == "planner")
+                        }) else {
                             continue;
                         };
+                        if cases.closed_items.contains(&record.item) {
+                            continue;
+                        }
                         let at_round_cap = need.max_rounds.is_some_and(|cap| {
                             past.decisions
                                 .iter()
@@ -4353,10 +4420,6 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
                         .map(|s| s as &dyn sources::Source)
                         .map_err(Clone::clone),
                     "questions" => Ok(&questions as &dyn sources::Source),
-                    "discussions" => discussions
-                        .as_ref()
-                        .map(|s| s as &dyn sources::Source)
-                        .map_err(Clone::clone),
                     "standing-orders" => standing
                         .as_ref()
                         .map(|s| s as &dyn sources::Source)
@@ -6441,6 +6504,51 @@ mod tests {
                 .iter()
                 .all(|f| f.work_type.is_empty() && f.ceiling.is_none()),
             "no row read: any work type, no ceiling"
+        );
+    }
+
+    // No other test proves the keeper form of a seam record (DB6 cut 1): the planner round keeps the `plan` step of the
+    // retired discussions source and the lead waits for admission, so neither hand-off starts twice.
+    #[test]
+    fn a_seam_planner_is_named_for_its_discussion_and_a_seam_lead_waits_for_admission() {
+        let facts = |item: &str, artifact: &str, status: &str| fgos_workflow::records::ItemFacts {
+            item: item.into(),
+            work_type: String::new(),
+            artifact: artifact.into(),
+            status: status.into(),
+            ceiling: None,
+        };
+        let items = [
+            facts("ds-open-y", "discussion", "settled"),
+            facts("261217-0100-ready", "plan", "ready"),
+        ];
+        let mut answer = json!({"records": [
+            {"item": "ds-open-y", "step": "coding/plan", "needs": {"kind": "role", "ref": "planner", "maxRounds": 1}},
+            {"item": "261217-0100-ready", "step": "coding/deliver", "needs": {"kind": "role", "ref": "lead"}},
+            {"item": "case-x", "step": "left", "needs": {"kind": "role", "ref": "planner"}}
+        ], "closedItems": [], "stoppedAtCeiling": []});
+        keeper_form(&mut answer, &items, "proj");
+        let cases: sources::WorkflowCases = serde_json::from_value(answer).unwrap();
+        let planner = &cases.records[0];
+        assert_eq!(planner.step, "plan");
+        assert_eq!(
+            planner.needs.as_ref().unwrap().reference,
+            format!("head:planner-{}", portfolio::head_name("proj", "ds-open-y"))
+        );
+        assert!(planner.waiting_on.is_none());
+        let lead = &cases.records[1];
+        assert_eq!(lead.step, "lead");
+        assert_eq!(
+            lead.needs.as_ref().unwrap().reference,
+            format!(
+                "head:lead-{}",
+                portfolio::head_name("proj", "261217-0100-ready")
+            )
+        );
+        assert_eq!(lead.waiting_on.as_ref().unwrap().reference, "admission");
+        assert_eq!(
+            cases.records[2].needs.as_ref().unwrap().reference,
+            "planner"
         );
     }
 

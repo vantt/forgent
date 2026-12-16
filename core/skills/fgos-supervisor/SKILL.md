@@ -70,7 +70,9 @@ taken at all: raise `fgos supervisor raise --kind coordination-help --ref <plan 
 ## Admission judgement only
 
 The wake door admits ready plans in portfolio order, enforces `supervisor.maxLeads` and the lane ceiling, writes
-`status: running` and the claim (`lead`, `host`, `base`) through the work-item door, then starts the lead. Known live leads waiting on open
+`status: running` and the claim (`lead`, `host`, `base`) through the work-item door; it starts no lead. The keeper
+starts the lead of a `running` plan on its next pass (the workflow seam names `coding/deliver` for a ready plan and
+waits for that admission). Known live leads waiting on open
 owner questions keep the existing slot exemption; unknown Identity never means a free slot. Capacity-only events
 (`lane-freed`, `plan-priority-changed`) and `plan-became-ready` are handled in code when no judgement is needed. Never repeat admission or bypass a hold here.
 
@@ -106,7 +108,7 @@ one plan it names when that plan's status is `draft`; any other status or no mat
 `fgos session list` first and start none when a planner for that plan is already live.
 
 You never write `plans/standing-orders.md`, never open a plan or a plan draft, and never start a plan's lead: the order
-chooses the step, the planner writes the plan, and the wake door admits it and starts its lead.
+chooses the step, the planner writes the plan, the wake door admits it, and the keeper starts its lead.
 
 ## Running plans
 
@@ -196,7 +198,8 @@ the recipe is project data (`release.*` config), and the window runs it. Read th
 ## Settled discussion
 
 You do not start planners for settled discussions on your own account. A settled discussion with no plan naming it is a
-standing record the keeper computes each tick from the trunk, and the keeper starts its one planner; a
+standing record the keeper computes each tick from the trunk: the workflow seam routes `discussion:settled` to
+`coding/plan`, and the keeper starts its one planner (one round; a second is raised as `round-cap`); a
 `discussion-settled` event in the queue is only a report, closed with `fgos supervisor handled`. The keeper also starts the planner of the standing order's next unplanned step (above). The wake close step stops a planner, when idle,
 once its plan has landed as `draft` or `ready`; stop it by hand only if the step left it (it was busy at the wake).
 

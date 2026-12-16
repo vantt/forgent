@@ -207,15 +207,6 @@ impl Admission for Fake {
 }
 impl StartSession for Fake {
     fn start(&self, persona: &str, name: &str) -> Result<(), String> {
-        if persona == "lead" {
-            assert!(
-                self.admitted
-                    .borrow()
-                    .iter()
-                    .any(|(_, role)| role == &format!("head:lead-{name}")),
-                "publish must precede start"
-            );
-        }
         self.started
             .borrow_mut()
             .push((persona.into(), name.into()));
@@ -850,16 +841,24 @@ fn decisions(f: &Fake) -> Vec<(String, String)> {
 
 // No existing proof exercises admission: it previously belonged to the LLM skill.
 #[test]
-fn ready_plans_are_published_then_started_in_order_under_the_cap_without_a_supervisor() {
+fn ready_plans_are_published_in_order_under_the_cap_and_admission_starts_no_lead() {
     let f = admission_fixture(2, 2);
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
     assert_eq!(
-        *f.started.borrow(),
+        *f.admitted.borrow(),
         vec![
-            ("lead".to_owned(), head_name(HANDLE, "alpha")),
-            ("lead".to_owned(), head_name(HANDLE, "beta")),
+            (
+                "alpha".to_owned(),
+                format!("head:lead-{}", head_name(HANDLE, "alpha"))
+            ),
+            (
+                "beta".to_owned(),
+                format!("head:lead-{}", head_name(HANDLE, "beta"))
+            ),
         ]
     );
+    // DB6 cut 1: the keeper's plans source starts each admitted plan's lead, never admission.
+    assert!(f.started.borrow().is_empty());
     assert_eq!(
         decisions(&f),
         vec![
@@ -957,8 +956,11 @@ fn at_max_leads_a_free_fast_lane_slot_admits_a_ready_fast_plan_and_holds_a_norma
         ]
     );
     assert_eq!(
-        *f.started.borrow(),
-        vec![("lead".to_owned(), head_name(HANDLE, "quick"))]
+        *f.admitted.borrow(),
+        vec![(
+            "quick".to_owned(),
+            format!("head:lead-{}", head_name(HANDLE, "quick"))
+        )]
     );
 }
 
@@ -1088,7 +1090,6 @@ fn a_machine_below_its_memory_or_disk_floor_holds_every_ready_plan_and_admits_on
     f.capacity_hold = None;
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
     assert_eq!(f.admitted.borrow().len(), 2);
-    assert_eq!(f.started.borrow().len(), 2);
 }
 
 #[test]
@@ -1123,10 +1124,8 @@ fn urgent_fixture(max_leads: usize, free_lanes: usize, activity: Activity) -> Fa
 fn an_urgent_plan_takes_the_free_lane_before_an_older_plan_and_leaves_the_busy_lead_alone() {
     let f = urgent_fixture(3, 1, Activity::Busy);
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
-    assert_eq!(
-        *f.started.borrow(),
-        vec![("lead".to_owned(), head_name(HANDLE, "zeta"))]
-    );
+    assert_eq!(f.admitted.borrow()[0].0, "zeta");
+    assert_eq!(f.admitted.borrow().len(), 1);
     assert_eq!(
         decisions(&f),
         vec![
@@ -1141,7 +1140,7 @@ fn an_urgent_plan_takes_the_free_lane_before_an_older_plan_and_leaves_the_busy_l
 fn an_urgent_plan_with_no_free_lane_waits_by_name_and_the_freed_lane_takes_it() {
     let f = urgent_fixture(3, 0, Activity::Busy);
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
-    assert!(f.started.borrow().is_empty() && f.stopped.borrow().is_empty());
+    assert!(f.admitted.borrow().is_empty() && f.stopped.borrow().is_empty());
     assert_eq!(
         decisions(&f),
         vec![
@@ -1153,10 +1152,8 @@ fn an_urgent_plan_with_no_free_lane_waits_by_name_and_the_freed_lane_takes_it() 
     let mut g = urgent_fixture(3, 1, Activity::Busy);
     g.events = RefCell::new(vec![event("0000000000000000", "lane-freed", "x")]);
     assert_eq!(g.wake(), WakeOutcome::NothingAdmissible);
-    assert_eq!(
-        *g.started.borrow(),
-        vec![("lead".to_owned(), head_name(HANDLE, "zeta"))]
-    );
+    assert_eq!(g.admitted.borrow()[0].0, "zeta");
+    assert_eq!(g.admitted.borrow().len(), 1);
     assert!(g.stopped.borrow().is_empty());
 }
 
@@ -1222,7 +1219,6 @@ fn admission_rechecks_caps_and_lane_availability_after_each_publication() {
         });
         assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
         assert_eq!(f.admitted.borrow().len(), 1);
-        assert_eq!(f.started.borrow().len(), 1);
     }
 }
 
@@ -1237,29 +1233,6 @@ fn an_unreadable_identity_directory_refuses_admission_without_consuming_the_even
         vec![("plan:alpha".into(), "identity-unreadable".into())]
     );
     assert_eq!(f.events.borrow().len(), 1);
-}
-
-#[test]
-fn a_failed_lead_start_keeps_its_published_admission_and_records_the_host_code() {
-    let f = admission_fixture(1, 2);
-    *f.start_error.borrow_mut() = Some("host-unavailable".into());
-    f.wake();
-    assert_eq!(f.admitted.borrow().len(), 1);
-    let published = f.published.borrow();
-    assert_eq!(published[0].status, "running");
-    assert_eq!(
-        published[0].lead,
-        Some(format!("head:lead-{}", head_name(HANDLE, "alpha")))
-    );
-    assert_eq!(
-        decisions(&f)[0],
-        ("plan:alpha".into(), "start-failed:host-unavailable".into())
-    );
-    assert_eq!(
-        f.events.borrow().len(),
-        1,
-        "failed admission still needs judgement"
-    );
 }
 
 #[test]
@@ -1329,7 +1302,6 @@ fn two_overlapping_ready_plans_are_both_admitted_in_one_wake() {
             ("plan:beta".into(), "admitted".into()),
         ]
     );
-    assert_eq!(f.started.borrow().len(), 2);
 }
 
 #[test]

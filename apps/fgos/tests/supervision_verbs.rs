@@ -780,7 +780,8 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
     let _heads = scene.serve_heads();
     seed_ready_plan(&scene);
     let origin_tip = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
-    // Admission runs even without an event; only the supervisor has nothing to wake for.
+    // Admission runs even without an event; only the supervisor has nothing to wake for. Admission starts no lead: the
+    // keeper's pass of the same wake starts the admitted plan's lead.
     let idle = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(idle["outcome"], "nothing-unhandled", "{idle}");
     let lead = "head-lead-demo-260101-0000-demo-1".to_owned();
@@ -803,22 +804,28 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
     assert_eq!(report["wakes"], 1, "{report}");
     let supervisor = |gen: u32| format!("head-supervisor-demo-{gen}");
     assert_eq!(scene.head_starts(), vec![lead.clone(), supervisor(1)]);
+    // From here only the supervisor's starts are this test's: a lead this scene's heads leave not live is the keeper's
+    // to restart (the plans source's proof in packages/supervision/rust/tests/sources.rs).
+    let supervisor_starts = || {
+        scene
+            .head_starts()
+            .into_iter()
+            .filter(|h| h.starts_with("head-supervisor-"))
+            .collect::<Vec<_>>()
+    };
     // A wake inside the start window leaves that start alone, though the supervisor it started is not live (yet, or
     // any more: here it is stopped).
     let stopped = scene.data(&["session", "stop", "supervisor", "--name", "demo", "--json"]);
     assert_eq!(stopped["stopped"], true, "{stopped}");
     let again = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(again["outcome"], "starting", "{again}");
-    assert_eq!(scene.head_starts(), vec![lead.clone(), supervisor(1)]);
+    assert_eq!(supervisor_starts(), vec![supervisor(1)]);
 
     // With the last start long past and no live supervisor, the wake door starts one.
     fs::remove_file(scene.project().join(".fgos/runtime/supervision/wake.json")).unwrap();
     let woke = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(woke["outcome"], "started", "{woke}");
-    assert_eq!(
-        scene.head_starts(),
-        vec![lead, supervisor(1), supervisor(2)]
-    );
+    assert_eq!(supervisor_starts(), vec![supervisor(1), supervisor(2)]);
 }
 
 /// Puts `PLAN` in this clone's record as `ready`. A plan's status is a fact of the record: whatever its `plan.md` says,
