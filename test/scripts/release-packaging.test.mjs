@@ -247,3 +247,114 @@ test('glibc ceiling check passes at the ceiling and fails above it, per binary',
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// The publish gate's own step text runs here against recorded job lists (names and conclusions as the
+// run-jobs API reports them for a release run), so the refusal rules are proven, not restated.
+const LINUX_JOBS = [
+  'check version',
+  'assets / audit locked dependencies',
+  'assets / independent addon (x86_64-unknown-linux-gnu)',
+  'assets / assets (x86_64-unknown-linux-gnu)',
+  'assets / compare addon digests (x86_64-unknown-linux-gnu)',
+  'suite / test shard (1/5)',
+  'suite / test (ubuntu-latest)',
+  'suite / addon reproducibility / assets (x86_64-unknown-linux-gnu)',
+  'suite / addon reproducibility / compare addon digests (x86_64-unknown-linux-gnu)',
+];
+const WINDOWS_JOBS = [
+  'assets / independent addon (x86_64-pc-windows-msvc)',
+  'assets / assets (x86_64-pc-windows-msvc)',
+  'assets / compare addon digests (x86_64-pc-windows-msvc)',
+  'suite / addon reproducibility / assets (x86_64-pc-windows-msvc)',
+  'suite / cross-os (windows-latest)',
+];
+const MACOS_JOBS = ['suite / cross-os (macos-latest)'];
+
+function runGate(conclusions, tag = 'v0.2.0-rc.32') {
+  const release = read('.github', 'workflows', 'release.yml');
+  const start = release.indexOf('      - name: Refuse unless every deciding job is green');
+  const runAt = release.indexOf('        run: |\n', start);
+  const end = release.indexOf('\n      - name: ', runAt);
+  assert.ok(start > 0 && runAt > start && end > runAt, 'publish has the deciding-jobs gate step');
+  const script = release.slice(runAt + '        run: |\n'.length, end).replace(/^ {10}/gm, '');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-publish-gate-'));
+  try {
+    const jobs = [...LINUX_JOBS, ...WINDOWS_JOBS, ...MACOS_JOBS, 'publish'];
+    const rows = jobs.map((name) => `${name}\t${conclusions[name] ?? (name === 'publish' ? 'in_progress' : 'success')}`);
+    fs.writeFileSync(path.join(dir, 'jobs.tsv'), `${rows.join('\n')}\n`);
+    const result = spawnSync('bash', ['-c', script], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        JOBS_FILE: path.join(dir, 'jobs.tsv'),
+        NOTES_FILE: path.join(dir, 'notes.md'),
+        GITHUB_OUTPUT: path.join(dir, 'output'),
+        GITHUB_REF_NAME: tag,
+      },
+    });
+    const read1 = (file) => (fs.existsSync(path.join(dir, file)) ? fs.readFileSync(path.join(dir, file), 'utf8') : '');
+    return { status: result.status, stderr: result.stderr, output: read1('output'), notes: read1('notes.md') };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const redJobs = (names, conclusion = 'failure') => Object.fromEntries(names.map((name) => [name, conclusion]));
+
+test('publish gate: all green publishes every platform and names none as missing', { skip: process.platform === 'win32' }, () => {
+  const result = runGate({});
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.output, /windows=ship/);
+  assert.equal(result.notes.trim(), '');
+});
+
+test('publish gate: a red Windows or macOS leg still publishes a release candidate from Linux, naming each missing platform', { skip: process.platform === 'win32' }, () => {
+  const result = runGate({ ...redJobs(WINDOWS_JOBS.slice(1, 2)), ...redJobs(MACOS_JOBS), ...redJobs(WINDOWS_JOBS.slice(2, 3), 'skipped') });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.output, /windows=drop/);
+  assert.match(result.notes, /Windows \(x86_64-pc-windows-msvc\) is not published/);
+  assert.match(result.notes, /macOS is not published/);
+  // Windows is dropped, not demoted, when only the macOS leg fails: its assets stay.
+  const macOnly = runGate(redJobs(MACOS_JOBS));
+  assert.equal(macOnly.status, 0, macOnly.stderr);
+  assert.match(macOnly.output, /windows=ship/);
+  assert.doesNotMatch(macOnly.notes, /Windows/);
+});
+
+test('publish gate: a red or skipped Linux deciding job refuses the release', { skip: process.platform === 'win32' }, () => {
+  for (const conclusion of ['failure', 'skipped', 'unknown']) {
+    const result = runGate(redJobs(['suite / test shard (1/5)'], conclusion));
+    assert.notEqual(result.status, 0, `a ${conclusion} Linux job must refuse`);
+    assert.match(result.stderr, /suite \/ test shard \(1\/5\): /);
+  }
+  const linuxAssets = runGate(redJobs(['assets / assets (x86_64-unknown-linux-gnu)']));
+  assert.notEqual(linuxAssets.status, 0, 'Linux assets are mandatory');
+});
+
+test('publish gate: a skipped Linux addon comparison refuses the release even when Windows is green', { skip: process.platform === 'win32' }, () => {
+  const result = runGate(redJobs(['assets / compare addon digests (x86_64-unknown-linux-gnu)'], 'skipped'));
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /compare addon digests \(x86_64-unknown-linux-gnu\): skipped/);
+});
+
+test('publish gate: a tag without a pre-release suffix still needs every target green', { skip: process.platform === 'win32' }, () => {
+  const windowsRed = runGate(redJobs(WINDOWS_JOBS.slice(1, 2)), 'v0.2.0');
+  assert.notEqual(windowsRed.status, 0);
+  assert.match(windowsRed.stderr, /every job green/);
+  const macRed = runGate(redJobs(MACOS_JOBS), 'v0.2.0');
+  assert.notEqual(macRed.status, 0);
+  assert.equal(runGate({}, 'v0.2.0').status, 0);
+});
+
+test('publish waits for the suite and assets but decides from the run jobs, dropping Windows assets before assembly', () => {
+  const release = read('.github', 'workflows', 'release.yml');
+  assert.match(release, /publish:\n\s+name: publish\n\s+needs: \[assets, suite\]\n\s+if: \$\{\{ !cancelled\(\) \}\}/);
+  assert.match(release, /permissions:\n\s+contents: write\n\s+actions: read\n/);
+  assert.ok(release.indexOf('Read this run\'s jobs') < release.indexOf('Download per-target assets'), 'the gate runs first');
+  assert.match(release, /rm -rf parts\/release-assets-x86_64-pc-windows-msvc/);
+  assert.match(release, /--notes-file "\$NOTES_FILE" \\\n\s+--generate-notes/);
+  const assets = read('.github', 'workflows', 'release-assets.yml');
+  const compare = assets.slice(assets.indexOf('\n  compare-addon:'));
+  assert.match(compare, /if: \$\{\{ !cancelled\(\) \}\}/, 'the Linux comparison runs when Windows fails');
+  assert.match(compare, /target: \[x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc\]/);
+});

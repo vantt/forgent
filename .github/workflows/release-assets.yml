@@ -246,44 +246,51 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # One comparison per target. `!cancelled()` runs both even when a job of the other target
+  # failed, so the Linux comparison is not skipped by a Windows failure; a target whose own
+  # digests are missing fails its comparison.
   compare-addon:
-    name: compare addon digests
+    name: compare addon digests (${{ matrix.target }})
     needs: [build, independent-addon]
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: ${{ inputs.artifact-prefix }}-*addon-*
+          pattern: ${{ inputs.artifact-prefix }}-*addon-*${{ matrix.target }}
           path: addon-digests
-      - name: Compare both published targets
+      - name: Compare the shipped and independent addon digests
         shell: bash
         env:
           PREFIX: ${{ inputs.artifact-prefix }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -eu
-          for triple in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
-            shipped="addon-digests/$PREFIX-shipped-addon-$triple/addon-digest.txt"
-            independent="addon-digests/$PREFIX-independent-addon-$triple/addon-digest.txt"
-            if ! cmp "$shipped" "$independent"; then
-              echo "::error::Addon digest mismatch for $triple"
-              mismatch_dir="addon-mismatch-$triple"
-              mkdir -p "$mismatch_dir"
-              shipped_file=$(find "addon-digests/$PREFIX-shipped-addon-file-$triple" -type f 2>/dev/null | head -n 1 || true)
-              independent_file=$(find "addon-digests/$PREFIX-independent-addon-file-$triple" -type f 2>/dev/null | head -n 1 || true)
-              if [ -n "$shipped_file" ]; then
-                cp "$shipped_file" "$mismatch_dir/shipped-$(basename "$shipped_file")"
-              fi
-              if [ -n "$independent_file" ]; then
-                cp "$independent_file" "$mismatch_dir/independent-$(basename "$independent_file")"
-              fi
-              cmp "$shipped" "$independent"
+          shipped="addon-digests/$PREFIX-shipped-addon-$TARGET/addon-digest.txt"
+          independent="addon-digests/$PREFIX-independent-addon-$TARGET/addon-digest.txt"
+          if ! cmp "$shipped" "$independent"; then
+            echo "::error::Addon digest mismatch for $TARGET"
+            mismatch_dir="addon-mismatch-$TARGET"
+            mkdir -p "$mismatch_dir"
+            shipped_file=$(find "addon-digests/$PREFIX-shipped-addon-file-$TARGET" -type f 2>/dev/null | head -n 1 || true)
+            independent_file=$(find "addon-digests/$PREFIX-independent-addon-file-$TARGET" -type f 2>/dev/null | head -n 1 || true)
+            if [ -n "$shipped_file" ]; then
+              cp "$shipped_file" "$mismatch_dir/shipped-$(basename "$shipped_file")"
             fi
-          done
+            if [ -n "$independent_file" ]; then
+              cp "$independent_file" "$mismatch_dir/independent-$(basename "$independent_file")"
+            fi
+            cmp "$shipped" "$independent"
+          fi
       - name: Upload addon mismatch evidence
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.artifact-prefix }}-addon-mismatch-x86_64-pc-windows-msvc
-          path: addon-mismatch-x86_64-pc-windows-msvc/
+          name: ${{ inputs.artifact-prefix }}-addon-mismatch-${{ matrix.target }}
+          path: addon-mismatch-${{ matrix.target }}/
           if-no-files-found: ignore
           retention-days: 14

@@ -58,7 +58,13 @@ publishes the GitHub Release.
    `.github/workflows/release.yml`, which validates the tag/package
    version match, builds `fgos-*` and `fgctl-*` tarballs, writes
    `SHA256SUMS`, runs `scripts/ci-external-consumer.sh --assets dist`, and
-   publishes the GitHub Release.
+   publishes the GitHub Release. A release candidate (a tag with a
+   pre-release suffix such as `-rc.N`) publishes a pre-release from the
+   Linux assets when every job except the Windows and macOS legs is green,
+   even if those legs fail; the release notes then name each platform not
+   published, and the Windows assets ship only when every Windows job
+   passed. A tag without a pre-release suffix needs every job green. If a
+   job outside those legs is red or skipped, nothing is published.
 
 6. **Move the pin to the published release.** The committed
    `.fgos/distribution.json` pins one exact digest, so it names the old
