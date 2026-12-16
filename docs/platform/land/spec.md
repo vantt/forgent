@@ -1,0 +1,140 @@
+# Land Component Specification
+
+```txt
+Document type: BA-grade area specification
+Audience: Owner, maintainer, implementation agent
+Purpose: One authority for committing an accepted change to the trunk: a branch or exact main-checkout paths, merged cleanly onto the current trunk tip, refused when the trunk changed the same paths since the branch's base, and pushed, published and recovered under the merge slot
+Design status: Settled by the owner (brainstorm plans/reports/brainstorm-261215-1137-core-domain-responsibility-land.md, 2026-12-15) and decided inside that frame by plan 261215-1220-land-trunk-transaction-only
+Implementation: Planned by plan 261215-1220-land-trunk-transaction-only (crate fgos-land at packages/land/rust, host wiring apps/fgos/src/wiring/land.rs); until it lands, the door lives in packages/supervision/rust/src/land.rs and still runs gates and work-item steps
+Canonical: Yes for the scope below
+Owner: Land component
+Source: packages/land/rust (crate fgos-land), apps/fgos/src/wiring/land.rs, apps/fgos/src/wiring/land/
+Contracts: packages/land/rust/observe-kinds.json (fgos.land.attempt); the verb's flags in apps/fgos/contracts/command-manifest.json and command-routes.json
+Provenance: plans/261215-1220-land-trunk-transaction-only/plan.md (2026-12-15); split out of docs/platform/supervision/spec.md
+Writer type: Agent draft writer
+Canonical for: The land door (`fgos land`), its transaction, the base-overlap refusal, its refusal contract and the land attempt record
+Use this when: Changing what `fgos land` checks, commits, pushes or refuses
+Do not use this for: When a plan lands and the reaction to a refusal (Supervision), what is verified before a land (the producing domain's doctrine, domains/coding/AGENTS.md for code), work item renders and their landing (Work item, `fgos backlog checkpoint`), Git mutation primitives and the merge-slot lock (Git, Holder-lock), the head land frame (Run supervisor)
+Last reviewed: 2026-12-16
+Related:
+- docs/platform/supervision/spec.md
+- docs/platform/git/spec.md
+- docs/platform/holder-lock/spec.md
+- docs/platform/work-state/spec.md
+- docs/platform/run-supervisor/spec.md
+- docs/platform/write-scope/spec.md
+- docs/platform/human-gate/spec.md
+- plans/261215-1220-land-trunk-transaction-only/plan.md
+```
+
+## 1. Overview and boundaries
+
+`fgos land` does one thing: it commits an accepted change to the trunk safely, in seconds, whatever the change's size.
+For a branch it (a) checks that the branch merges cleanly onto the current trunk tip, (b) refuses when commits that
+entered the trunk since the branch's base changed a path the branch also changed, to different bytes
+(`land-base-overlap`), and (c) under the merge slot pushes, publishes and recovers. For `--paths` it commits exactly
+the named main-checkout paths under the merge slot and pushes them. It runs no shell command, reads no plan, backlog,
+discussion or rendered file, and writes no work-item record.
+
+Verification (tests, format, regenerate, the plan contract, authority and citation checks) happens before a land, in
+the branch's own worktree, by the producing domain's doctrine (for code: `domains/coding/AGENTS.md`, "Pre-land
+verification"); the release check certifies the trunk. A land trusts its caller's verification and adds the one check
+only the trunk can answer: did the trunk move under the same paths.
+
+### Owns
+- The land door: commits an accepted change to the trunk through the git and lock ports.
+- The base-overlap refusal.
+- The land attempt record (`fgos.land.attempt`).
+
+### Must not own
+- Work item records and their renders (owned by Work item: `fgos backlog checkpoint` renders them and lands them through
+  this door as a plain client).
+- Plan, backlog and discussion files. The plan-file guards (footprint, host, contract marker) are the head land frame's
+  (`fgos_run_supervisor::head_relay::land`, rules in `fgos_supervision::plan_guard`).
+- Verification: tests, gates, regenerate, plan contract (owned by the producing domain, coding-domain for code).
+- Git mutation primitives and the merge-slot lock (owned by Git and Holder-lock).
+- When to land and the reaction to a refusal (owned by Supervision and the lead's doctrine).
+
+## 2. Shared entities
+
+| Entity | Shape | Meaning |
+|---|---|---|
+| `LandCommand` | `{ branch, paths, footprint, derived, target, message, squash, acknowledge_iron_law }` | One land. `branch` or `paths`, never both. `footprint`: caller-supplied globs the branch diff must stay inside (no plan is read). `derived`: globs of generated files the caller regenerates, filled by the host from `verify.regenerate.files`; a derived path both sides changed does not count as an overlap. |
+| `LandPorts` | `{ git, repo, remote, writer, operation_id, writer_is_dead, wait_ms, slot_wait_ms, worktree_removal, load_1m, capacity, consent }` | What the host lends the door. No command runner, no log directory, no backlog index. `consent` is the human gate's in-process `require`, filled by the host for a guarded change (Q8 of the plan; the crate does not depend on the human gate). |
+| `LandOutcome` | the landed commit, the target, the attempt's `outsideSteps` (only `sync`, `slot-wait`) and `tailSteps`, the worktrees removed or kept, timings | What one land did. It names transaction steps only: no gate, regenerate, door-file, candidate or target-wait step. |
+| `LandRefusal` | `{ code, detail, cleanup_note, retryable }` | Why a land did not commit. |
+| `LandProgress` | `Fn(phase, attempt)` | Progress callback for the ticket. |
+| Land attempt | `fgos.land.attempt` | One record per attempt, with `slotHeldMs`. |
+
+## 3. Flow
+
+**Branch land.** `sync` the target -> resolve the branch -> caller footprint check (caller globs only) -> early
+refusals (dirty main checkout written by the branch's own diff) -> merge the branch onto the tip it read (any conflict
+refuses `land-conflict-aborted`) -> **overlap check** -> take the target's merge slot (rank 20) -> prepare (refuses
+`land-target-changed` when the tip moved; the attempt restarts from `sync`) -> consent (guarded change only) -> push ->
+publish -> release the slot -> remove the landed branch's clean worktree and delete the merged branch. A lost race loops
+to `sync` inside the 15-minute retry budget.
+
+**Overlap check.** `base = merge_base(target, branch)`; when `base` is not the target tip, `moved = changed_paths(base,
+target)` and `mine = changed_paths(base, branch)`. A path counts when a moved and a branch path overlap (the write-scope
+door, literal prefixes), the blob at the target tip differs from the blob at the branch tip (a squash-landed parent or a
+stacked branch carrying the same bytes is not refused), and the path is not covered by `derived`. Renames count as a
+delete plus an add. Any counted path refuses `land-base-overlap`; the detail names the paths and up to 20 target commits
+that touched them. The check runs on the tip the attempt read, before the slot, so the slot stays short.
+
+**Paths land.** Take the merge slot -> catch the main checkout up to the remote tip -> commit exactly the named paths
+(scoped commit, hook-contract check) -> push -> on a rejected push undo the commit and retry from a fresh sync. A client
+that must hold the slot across its own work (the work-item checkpoint) uses `with_target_slot` and `land_paths_held`;
+a plain paths land is the same two calls, one code path.
+
+**Push outcomes.** A push refused before anything was sent undoes the land's local commit and restores the caller's
+bytes. A push whose outcome is unknown reads the remote target ref once and never pushes again: delivered settles the
+land, provably not delivered undoes it and refuses retryable, unreadable keeps it for `fgos git recover`. A publish
+failure after an acknowledged push stays for `fgos git recover`; it is never rolled back and never pushed again.
+
+## 4. Refusal contract
+
+A refusal says the branch is stale or wrong; the land changes no branch. The caller refreshes its branch with plain git
+in its own worktree, re-verifies as its domain doctrine says and lands again (for code: `domains/coding/AGENTS.md`,
+"Pre-land verification", which owns the choice of rebase).
+
+| Code | Meaning |
+|---|---|
+| `land-base-overlap` | The trunk changed, since the branch's base, a path the branch changed to different bytes. Nothing was pushed. Not retryable as is: bring the branch up to the target, re-verify, land again. |
+| `land-conflict-aborted` | The branch does not merge cleanly onto the tip. For a `derived` path the detail names the repair: take the target's copy, regenerate, commit. |
+| `land-outside-footprint` | The branch changed a path outside the caller's footprint globs. |
+| `main-checkout-dirty-overlap` | A dirty or untracked main-checkout path is written by the branch's own diff or named by a paths land. |
+| `land-target-unknown` | No trusted trunk (no remote HEAD); run `git remote set-head origin -a` once. |
+| `land-retries-exhausted` | The target kept moving for the whole retry budget. |
+| `land-recovery-required` | A journalled land needs `fgos git recover`. |
+
+Retired with this split: `land-gate-missing`, `land-gate-failed`, `land-regenerate-failed`, `land-test-unknown`,
+`land-test-unrunnable`, `land-target-busy`, `land-target-unavailable` and every `land-backlog-*` and
+`land-checkpoint-*` code. `footprint-change-refused`, `host-change-refused` and `plan-contract-marker-removed` are the
+head land frame's; `land-question-ref-missing` and `pending-widen-unreadable` are per-file findings of
+`fgos backlog checkpoint`. `fgos land --test` is a retired flag: the host refuses it with a hint.
+
+## 5. Trust boundary
+
+The land door runs no command, so there is no branch code run unconfined as the owner at land time. It reads the
+repository through the Git port and the merge-slot lock through Holder-lock, and it writes only the trunk (scoped
+commit, push, publish) and its attempt record. A confined head reaches it only through the head land frame, which
+checks the head's grant and the plan-file rules before any ticket. An unconfined `fgos land` typed by a person is not
+guarded by the plan-file rules.
+
+## 6. Lịch sử quyết định
+
+- 2026-12-16 — Land becomes a trunk transaction only (plan `261215-1220-land-trunk-transaction-only`, brainstorm
+  `plans/reports/brainstorm-261215-1137-core-domain-responsibility-land.md`, owner 2026-12-15; no new D-ADR, no locked
+  law changes). Gates, regenerate, the gate target pool and every work-item step leave the door: two heavy lands no
+  longer block every other land through the pool, and a land is never refused by another plan's or item's rendered
+  file. Verification moves to the producing domain's pre-land doctrine; `land.gates` is retired, `land.regenerate`
+  moves to `verify.regenerate`; work item renders land through `fgos backlog checkpoint`. The base-overlap check is new
+  and stands in for the gates' protection against a trunk that moved under the same paths; a change that breaks across
+  disjoint paths stays the trunk verifier's (`p-ch3ylgdvwj`). Evidence that the landed tree is the verified tree is a
+  follow-up (plan AC9). Backlog row `p-d6wynl7pgu` (reverse load scoped to the diff) is superseded: land runs no
+  reverse load.
+- PS-3 of the supervision spec ("land merges and does not rebase") binds this door: it has no rebase port (RUL104, better not bigger: no new mechanism). It
+  does not bind the agent, which refreshes its own branch with plain git in its worktree before calling land.
+- Earlier decisions about the door (PS-2 merge slot, PS-6 paths land, the push outcomes, the landed worktree's removal)
+  are recorded in the supervision spec's decision history, where the door lived until this split.
