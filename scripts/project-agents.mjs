@@ -33,7 +33,7 @@ import path from 'node:path';
 import { RIGOR_VALUES } from '../src/runner/rigor.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
-import { parseYaml } from '../src/config/yaml.mjs';
+import { parseYaml } from './lib/yaml.mjs';
 import { composeStart, startText } from './lib/start-context.mjs';
 import { scanAgentTiers } from '../src/runner/agent-definitions.mjs';
 import { identifierProblem } from '../src/convention/identifier-rules.mjs';

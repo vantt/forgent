@@ -5,9 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { acquireSync, runBorrowed, createLockScope } from '../../src/holder-lock/index.mjs';
-import { beaconPath } from '../../src/runner/main-checkout-activity.mjs';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { git, initRepoWithHook, commitAsSession, sessionEnv, HOOK_TEST_SKIP } from '../helpers/main-checkout-hook-repo.mjs';
+
+/** The beacon the hook leaves (packages/holder-lock/contracts/main-checkout-activity.v1.json). */
+const beaconPath = (fgosDir) => path.join(fgosDir, 'runtime', 'main-checkout-activity.json');
 
 // The pre-commit hook leaves a commit-activity beacon in its own file and
 // takes no lock, so a commit on main never blocks a claim or a land. The
@@ -107,5 +109,42 @@ test('a commit is refused while fgOS holds main, without waiting, and writes no 
   } finally {
     holder.child.kill('SIGKILL');
     await holder.exited;
+  }
+});
+
+/** A host binary that answers the hook's identity and lock calls as told: `sharedTry` and `beacon` are the JSON lines
+ * (or `null` for a usage refusal of an older host) the two `lock-fd` modes print. */
+function stubHost(repoRoot, { sharedTry, beacon }) {
+  const file = path.join(repoRoot, '..', `stub-host-${path.basename(repoRoot)}.mjs`);
+  const usage = (flag) => ({ v: 2, protocol: 2, result: 'error', code: 'usage', message: `unknown argument ${flag}` });
+  fs.writeFileSync(file, `#!${process.execPath}
+const args = process.argv.slice(2);
+const line = (value, code = 0) => { process.stdout.write(JSON.stringify(value) + '\\n'); process.exit(code); };
+if (args[0] === 'identity') line({ contract: 'fgos.v1', data: { id: 'session-stub', source: 'env' } });
+if (args.includes('--shared-try')) line(${JSON.stringify(sharedTry)});
+if (args.includes('--beacon-judge-write')) line(${JSON.stringify(beacon ?? usage('--beacon-judge-write'))}, ${beacon ? 0 : 2});
+process.exit(4);
+`, { mode: 0o755 });
+  return file;
+}
+
+// The two host answers the hook cannot judge refuse the commit (fail-closed) and leave no beacon: a lock route that
+// answers no verdict, and a host that predates the beacon modes. Neither is a reason to let a commit through unchecked.
+test('a lock verdict the host cannot give, or a host without the beacon modes, refuses the commit and writes no beacon', { skip }, () => {
+  const free = { v: 2, protocol: 2, result: 'free' };
+  for (const [name, answers, refusal] of [
+    ['lock route error', { sharedTry: { v: 2, protocol: 2, result: 'error', code: 'io', message: 'boom' }, beacon: { v: 2, protocol: 2, result: 'allow', reason: 'none', warnings: [] } }, /the main-checkout lock could not be checked .*boom.*fail-closed/],
+    ['host predates the beacon modes', { sharedTry: free, beacon: null }, /activity beacon could not be judged .*unknown argument --beacon-judge-write.*activate a current release/],
+  ]) {
+    const repoRoot = initRepoWithHook();
+    // A lock file that exists is probed; one that does not was never taken.
+    fs.mkdirSync(path.join(repoRoot, '.fgos', 'locks'), { recursive: true });
+    fs.writeFileSync(path.join(repoRoot, '.fgos', 'locks', 'main-checkout.lock'), '');
+    const before = log(repoRoot);
+    const result = commitAsSession(repoRoot, { FGOS_HOST_BIN: stubHost(repoRoot, answers) });
+    assert.notEqual(result.status, 0, name);
+    assert.match(result.stderr, refusal, name);
+    assert.equal(log(repoRoot), before, name);
+    assert.equal(fs.existsSync(beaconPath(path.join(repoRoot, '.fgos'))), false, name);
   }
 });

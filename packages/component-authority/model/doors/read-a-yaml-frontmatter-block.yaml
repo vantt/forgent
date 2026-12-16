@@ -10,6 +10,8 @@ patterns:
 allowed:
   - path: src/config/yaml.mjs
     count: 1
+  - path: scripts/lib/yaml.mjs
+    reason: readFrontmatter, the script-local copy for repository tooling, which loads no src module (harden-next-round 5o); its src twin retires with the Node payload (5p); it then stays as the repo-tooling YAML door (D-R10)
   - path: core/skills/distill/scripts/distill.mjs
     count: 6
     reason: standalone shipped skill script; runs in user projects without the fgOS addon

@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { processesInside } from '../../src/native/stop-processes-inside.mjs';
+import { processesInside } from '../../scripts/lib/native-door.mjs';
 
 const PRIVATE_ROOT_PREFIX = 'fgos-tp-';
 const SEAL_CHILD_WAIT_MS = 20000;
@@ -20,7 +20,7 @@ const SEAL_CHILD_WAIT_MS = 20000;
 // can end before the child does. Before the root is removed this process waits, through the process door (identity,
 // never a bare pid), for the seal children of its own root to finish. Test code only: the product has no such wait.
 let processDoor = null;
-import('../../src/native/process-identity.mjs').then((door) => { processDoor = door; }, () => {});
+import('../../scripts/lib/native-door.mjs').then((door) => { processDoor = door; }, () => {});
 
 // Directories outside the private root that a test made and drove CLI Work commands in (fixture-dir.mjs): a seal child
 // naming one of them must also end before this process's root, which holds the child's state root, goes away.

@@ -10,6 +10,7 @@ import path from 'node:path';
 
 import { PROJECT_SHIM_RELATIVE, hostBinFromActivation, projectShimPath, readActivationFile, resolveActiveHostBin, routeEnv, stateRootFromEnv } from '../../src/native/host-bin-path.mjs';
 import { resolveHostBin } from '../../src/native/host-bin.mjs';
+import { stateRootFromEnv as scriptsStateRootFromEnv } from '../../scripts/lib/host-bin.mjs';
 
 const DIGEST_A = `sha256:${'a'.repeat(64)}`;
 const DIGEST_B = `sha256:${'b'.repeat(64)}`;
@@ -250,14 +251,17 @@ test('the activation reader answers the record, null for no file, and throws for
   assert.equal(hostBinFromActivation(root), null, 'the host lookup treats an unreadable record as no activation');
 });
 
-test('stateRootFromEnv agrees with every shared state-root vector the Rust door is checked against', () => {
+// Two Node copies of the formula until bin/fgos.mjs goes (HARDEN 5p): the payload's and repository tooling's.
+test('stateRootFromEnv (payload and repository-tooling copies) agrees with every shared state-root vector the Rust door is checked against', () => {
   const vectors = JSON.parse(fs.readFileSync(new URL('../../packages/holder-lock/contracts/state-root.vectors.v1.json', import.meta.url), 'utf8')).vectors;
   const forThisPlatform = vectors.filter((v) => !v.platforms || v.platforms.includes(process.platform === 'win32' ? 'windows' : 'posix'));
   assert.ok(forThisPlatform.length >= 15, 'the vectors were read');
   for (const vector of forThisPlatform) {
-    const got = stateRootFromEnv({ ...vector.env });
-    if (vector.expect.stateRoot !== undefined) assert.equal(got, vector.expect.stateRoot, vector.name);
-    else assert.deepEqual(got.split(path.sep), vector.expect.stateRootComponents, vector.name);
+    for (const formula of [stateRootFromEnv, scriptsStateRootFromEnv]) {
+      const got = formula({ ...vector.env });
+      if (vector.expect.stateRoot !== undefined) assert.equal(got, vector.expect.stateRoot, vector.name);
+      else assert.deepEqual(got.split(path.sep), vector.expect.stateRootComponents, vector.name);
+    }
   }
 });
 

@@ -5,7 +5,7 @@
  * Generates golden fixtures for Observe and owner crates under test/fixtures/observe/.
  * - friction/ and cases/ shards are generated using the native Rust CLI.
  * - owner stores (Event Store, assignments/) are generated
- *   using Node CLI / standard deterministic store structure in a temporary directory.
+ *   through the combined addon's store handle / standard deterministic store structure in a temporary directory.
  * - All timestamps, IDs, PIDs, and git hashes are pinned so that running this script
  *   multiple times produces ZERO git diff.
  */
@@ -19,7 +19,8 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { sandboxGit } from './lib/sandbox-git.mjs';
 import { ensureGitAddon } from './git-addon.mjs';
-import { prepareStore } from '../src/event-store/index.mjs';
+import { nativeDoor } from './lib/native-door.mjs';
+import { stateRootFromEnv } from './lib/host-bin.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -104,7 +105,11 @@ function main() {
       },
     ];
 
-    const workStore = prepareStore(tmpDir, { trustedMain: tmpDir });
+    // The combined addon's store handle, opened with the shipped consumer registry; no lock is held here.
+    const addon = nativeDoor();
+    const consumers = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'packages/event-store/contracts/consumers.v1.json'), 'utf8')).consumers;
+    const resolved = addon.resolveEventStore(tmpDir, stateRootFromEnv(), tmpDir, false);
+    const workStore = addon.openStore(resolved, resolved.machineId, consumers.map(c => path.join(REPO_ROOT, c.contractFile)), 'origin');
     workStore.append('project', workEvents.map(e => ({
       eventType: e.type, schemaVersion: 1, payload: e.payload, ts: e.ts,
     })), {}, PINNED_SESSION_ID, []);

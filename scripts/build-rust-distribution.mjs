@@ -12,13 +12,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createGitInspect, gitPortOptions } from '../src/git/inspect.mjs';
-import { loadNativeAddon } from '../src/git/native.mjs';
+import { createGitInspect, gitPortOptions } from './lib/git-ports.mjs';
+import { loadNativeAddon } from './lib/native-door.mjs';
 import { scan, writeMutationCensus } from './git-one-door-scan.mjs';
 import { fileURLToPath } from 'node:url';
 import { releaseBinaryPath } from './lib/release-binary-path.mjs';
 import { manifestTargetForHost } from './lib/release-targets.mjs';
-import { refuseSymlink } from '../src/util/refuse-symlink.mjs';
+import { refuseSymlink } from './lib/fs-safe.mjs';
 import { computeArtifactDigest, gitCapabilitiesForHost, hashFile, nativeAddonComponent, nativeAddonLibraryName } from './lib/release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
