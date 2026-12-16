@@ -15,3 +15,6 @@ sha2 = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
+# The transaction suite: real git fixtures against a bare remote, one binary.
+[[test]]
+name = "land"
