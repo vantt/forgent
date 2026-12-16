@@ -287,7 +287,6 @@ fn the_step_environment_passes_the_allow_list_and_fgos_variables_but_never_a_loc
             ("FGOS_X", "1"),
             ("FGOS_LOCK_FD", "x"),
             ("FGOS_LOCK_JOB", "j"),
-            ("FGOS_RUST_HOST_RECURSION_GUARD", "1"),
             ("OTHER", "z"),
             ("XDG_RUNTIME_DIR", "/run/u"),
         ]
@@ -297,12 +296,7 @@ fn the_step_environment_passes_the_allow_list_and_fgos_variables_but_never_a_loc
     for kept in ["PATH", "HOME", "FGOS_X", "XDG_RUNTIME_DIR"] {
         assert!(out.contains_key(kept), "{kept}");
     }
-    for dropped in [
-        "FGOS_LOCK_FD",
-        "FGOS_LOCK_JOB",
-        "FGOS_RUST_HOST_RECURSION_GUARD",
-        "OTHER",
-    ] {
+    for dropped in ["FGOS_LOCK_FD", "FGOS_LOCK_JOB", "OTHER"] {
         assert!(!out.contains_key(dropped), "{dropped}");
     }
     assert!(out["FGOS_STATE_ROOT"]

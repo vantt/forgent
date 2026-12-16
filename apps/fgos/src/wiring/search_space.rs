@@ -71,7 +71,7 @@ impl WorkerLauncher for HostLauncher {
             "--dir".into(),
             request.project_root.as_os_str().to_owned(),
         ];
-        // `search-space run` is served by the host itself, so the legacy payload's recursion guard never applies.
+        // `search-space run` is served by the host itself.
         fgos_process::mapped::spawn_detached(
             &argv,
             request.project_root,

@@ -1,6 +1,6 @@
-// Which entry answers a CLI test's call: the Rust host for a help token, a native verb, or a native sub-verb of a
-// partly native verb; the Node payload for everything else. The data is the generated route file, so a verb that
-// moves to the host moves here with no edit.
+// Which entry answers a CLI test's call: the Rust host for a help token or any verb of the route file (every verb is
+// native, and `hook` runs or refuses its kinds itself); the checkout's Node payload only for a call that names no
+// routed verb.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -14,9 +14,7 @@ export function cliEntryFor(args, routes = ROUTES) {
   if (args.some((arg) => HELP_TOKENS.has(arg))) return 'host';
   const positionals = args.filter((arg) => !arg.startsWith('-'));
   const route = routes[positionals[0]];
-  if (route?.route_kind === 'native') return 'host';
-  if (positionals.length > 1 && route?.native_subcommands?.includes(positionals[1])) return 'host';
-  return 'node';
+  return route ? 'host' : 'node';
 }
 
 /** What a staged host needs of its caller's environment to find its release and its Node payload. */

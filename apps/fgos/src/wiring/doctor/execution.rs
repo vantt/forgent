@@ -386,7 +386,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                     Err(cause) => judged(
                         false,
                         format!(
-                            "the legacy payload cannot be resolved, so the tiers a project's agent definitions replace are unknown: {cause}"
+                            "the payload cannot be resolved, so the tiers a project's agent definitions replace are unknown: {cause}"
                         ),
                     ),
                 },

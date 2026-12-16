@@ -59,11 +59,7 @@ const ENV_ALLOW: [&str; 10] = [
     "SYSTEMROOT",
     "XDG_RUNTIME_DIR",
 ];
-const ENV_NEVER_PASSED: [&str; 3] = [
-    "FGOS_LOCK_FD",
-    "FGOS_LOCK_JOB",
-    "FGOS_RUST_HOST_RECURSION_GUARD",
-];
+const ENV_NEVER_PASSED: [&str; 2] = ["FGOS_LOCK_FD", "FGOS_LOCK_JOB"];
 
 /// The host binary of the running release and the payload the steps run from, resolved once per launch.
 #[derive(Debug, Clone, PartialEq, Eq)]

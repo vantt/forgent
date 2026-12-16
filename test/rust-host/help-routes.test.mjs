@@ -20,7 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildRustDistribution, listLegacyNodeSourceFiles, resolveProductionDependencies } from '../../scripts/build-rust-distribution.mjs';
+import { buildRustDistribution, listPayloadSourceFiles } from '../../scripts/build-rust-distribution.mjs';
 import { nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
 
@@ -59,15 +59,16 @@ function devCheckout() {
   assert.ok(HOST_BIN && fs.existsSync(HOST_BIN), `set FGOS_HOST_BIN to a host built from this checkout (npm test does): ${HOST_BIN}`);
   const checkout = path.join(scratch, 'dev-checkout');
   fs.mkdirSync(checkout, { recursive: true });
-  for (const relative of listLegacyNodeSourceFiles(REPO_ROOT, HOST_BIN)) {
+  for (const relative of listPayloadSourceFiles(REPO_ROOT, HOST_BIN)) {
     const destination = path.join(checkout, relative);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.copyFileSync(path.join(REPO_ROOT, relative), destination);
   }
   fs.copyFileSync(path.join(REPO_ROOT, 'Cargo.lock'), path.join(checkout, 'Cargo.lock'));
-  const packageJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  for (const [name, dir] of resolveProductionDependencies(REPO_ROOT, packageJson)) {
-    fs.cpSync(dir, path.join(checkout, 'node_modules', ...name.split('/')), { recursive: true, dereference: true });
+  // The payload carries no Node code: the dev door (scripts/run-rust-dev-host.mjs) and what it imports come from the
+  // checkout's own trees.
+  for (const tree of ['scripts', 'src', 'bin']) {
+    if (fs.existsSync(path.join(REPO_ROOT, tree))) fs.cpSync(path.join(REPO_ROOT, tree), path.join(checkout, tree), { recursive: true });
   }
   return (devCheckoutDir = checkout);
 }
@@ -75,7 +76,7 @@ function devCheckout() {
 /** The installed `fgos` of the staged release; it finds its own manifest. */
 function host(args, cwd) {
   const env = { ...process.env };
-  for (const key of ['CLAUDE_CODE_SESSION_ID', 'FGOS_ACTIVE_RELEASE_PATH', 'FGOS_ACTIVE_MANIFEST_PATH', 'FGOS_RUST_HOST_RECURSION_GUARD']) delete env[key];
+  for (const key of ['CLAUDE_CODE_SESSION_ID', 'FGOS_ACTIVE_RELEASE_PATH', 'FGOS_ACTIVE_MANIFEST_PATH']) delete env[key];
   return spawnSync(path.join(release, 'bin', BINARY_NAME), args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 60000, env });
 }
 
@@ -83,7 +84,7 @@ function host(args, cwd) {
 function devDoor(args, cwd) {
   assert.ok(HOST_BIN && fs.existsSync(HOST_BIN), `set FGOS_HOST_BIN to a host built from this checkout (npm test does): ${HOST_BIN}`);
   const env = { ...process.env };
-  for (const key of ['CLAUDE_CODE_SESSION_ID', 'FGOS_ACTIVE_RELEASE_PATH', 'FGOS_ACTIVE_MANIFEST_PATH', 'FGOS_RUST_HOST_RECURSION_GUARD']) delete env[key];
+  for (const key of ['CLAUDE_CODE_SESSION_ID', 'FGOS_ACTIVE_RELEASE_PATH', 'FGOS_ACTIVE_MANIFEST_PATH']) delete env[key];
   const checkout = devCheckout();
   // boundary: the fgos:dev door is a separate Node process that stages its own host from the checkout it lives in; no in-process call reaches that staging.
   return spawnSync(process.execPath, [path.join(checkout, 'scripts/run-rust-dev-host.mjs'), ...args], {
@@ -172,7 +173,7 @@ test('fgos <verb> --help --json through the host returns the manifest entry for 
   const cwd = emptyCwd('per-verb');
   const entryOf = (name) => MANIFEST.commands.find((c) => c.name === name);
   const selectors = Object.keys(ROUTES);
-  const native = Object.values(ROUTES).filter((r) => r.route_kind === 'native').map((r) => r.selector);
+  const native = Object.values(ROUTES).filter((r) => r.operation_id).map((r) => r.selector);
   assert.ok(native.length >= 5, `expected the native routes, got ${native}`);
   assert.equal(selectors.length, MANIFEST.commands.length, 'the route table and the manifest name the same verbs');
   const cases = [

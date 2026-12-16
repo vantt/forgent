@@ -4,9 +4,10 @@
 //!
 //! Scans arguments for host-global options (only `--version`, mapped to the
 //! `version` verb), embeds
-//! the checked `command-routes.json` routing descriptor, delegates legacy-cli
-//! routes to `legacy_exec`, and routes native operations through the
-//! `fgos-host-runtime` `InvocationService` kernel pipeline.
+//! the checked `command-routes.json` routing descriptor, runs `hook` kinds
+//! before the composition root, and routes every other verb's native
+//! operation through the `fgos-host-runtime` `InvocationService` kernel
+//! pipeline. `legacy_exec` locates the active release's payload.
 
 mod cli_presenter;
 mod cli_projector;
@@ -222,7 +223,7 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::portfolio::WRITE_DESCRIPTOR,
 ];
 
-/// The legacy payload root of the running release, for the verbs that read what it ships (its skills, its scripts).
+/// The payload root of the running release, for the verbs that read what it ships (its skills, its scripts).
 pub(crate) fn active_payload_root() -> Result<std::path::PathBuf, String> {
     legacy_exec::resolve_payload().map(|payload| payload.root)
 }
@@ -417,16 +418,15 @@ fn main() {
         None => refuse_unknown_verb(selector, cli_args),
     };
 
-    // `fgos <verb> [<sub>] --help|-h [--json]` for a listed selector, whatever
-    // its route kind (`hook` and the native kinds included): the verb's
+    // `fgos <verb> [<sub>] --help|-h [--json]` for a listed selector, `hook`
+    // included: the verb's
     // manifest entry, never the operation. Only an exact help token counts,
     // even where the verb's own parser would take it as a flag value.
     if wants_help_token(cli_args) {
         answer_help(help::for_verb(cli_args));
     }
 
-    // A kind the route table declares native (`hook mailbox`) runs here,
-    // before the composition root: the hook protocol needs exact stdout
+    // A `hook` kind (`hook mailbox`) runs here, before the composition root: the hook protocol needs exact stdout
     // bytes, exit 0 on every path, and no snapshot or async runtime on its
     // hot path.
     // A confined caller reaches the verbs of the head request contract only through its supervisor's request
@@ -442,6 +442,15 @@ fn main() {
 
     let call = Call::new(cli_args);
     let lane = routing::decide(route, &call);
+    if let Lane::HookRefused(kind) = &lane {
+        let (text, to_stderr, code) = routing::hook_refusal(kind.as_deref());
+        if to_stderr {
+            eprint!("{text}");
+        } else {
+            print!("{text}");
+        }
+        std::process::exit(code);
+    }
     if let Lane::HookProtocol(kind) = lane {
         match kind {
             HookKind::MailboxSync => wiring::mailbox_sync::main(&cli_args[2..]),
@@ -654,18 +663,10 @@ fn main() {
             })),
         ));
     }
-    let tracker = service.tracker();
 
     match lane {
-        Lane::HookProtocol(_) => unreachable!("a hook kind ends the process above"),
-        Lane::Legacy if route.route_kind == "legacy-cli" => {
-            // Check recursion guard immediately. Fails closed if already set.
-            if let Err(err) = legacy_exec::check_recursion_guard() {
-                eprintln!("fgos: error: {}", err);
-                std::process::exit(exit_codes::unexpected());
-            }
-            // Delegate to legacy-cli lane.
-            legacy_exec::execute_legacy_cli(selector, &tracker, cli_args);
+        Lane::HookProtocol(_) | Lane::HookRefused(_) => {
+            unreachable!("a hook call ends the process above")
         }
         Lane::Native { operation_id } => {
             let doors = invocation_doors::Doors::new(
@@ -686,13 +687,6 @@ fn main() {
             );
             doors.leave(&entered, &ended);
             std::process::exit(ended.code);
-        }
-        Lane::Legacy => {
-            eprintln!(
-                "fgos: error: unsupported route_kind '{}' for selector '{}'",
-                route.route_kind, selector
-            );
-            std::process::exit(exit_codes::unexpected());
         }
     }
 }

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { listLegacyNodeSourceFiles, resolveProductionDependencies } from '../../scripts/build-rust-distribution.mjs';
+import { listPayloadSourceFiles } from '../../scripts/build-rust-distribution.mjs';
 import { hashFile, computeArtifactDigest, nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
@@ -46,8 +46,11 @@ const WORKSPACE_SEAL_SEC = 4242;
 // A native read whose answer names the project of the cwd the host ran in.
 const WORKSPACE_READ = ['config', 'show', '--path', 'eventStore.seal.intervalSec', '--json'];
 const workspaceValue = (stdout) => JSON.parse(stdout).data.value;
-// The one call the host still hands to the Node payload: a hook kind it does not serve itself.
-const NODE_CALL = ['hook', 'legacy-probe'];
+// A hook kind the host does not run: it refuses it itself, with exit 1 and a stderr line naming the kinds.
+const REFUSED_HOOK = ['hook', 'legacy-probe'];
+// A call the host serves natively and that holds the host alive until its stdin closes: the hook protocol reads its
+// whole input first.
+const STDIN_HELD_CALL = ['hook', 'dispatch-decide'];
 
 function fixture() {
   assert.ok(fs.existsSync(nativeBinary), `Build the fgos host before this suite: ${nativeBinary}`);
@@ -60,16 +63,16 @@ function fixture() {
   fs.mkdirSync(path.join(root, 'home'));
   fs.mkdirSync(path.join(root, 'state'), { mode: 0o700 });
   fs.chmodSync(path.join(root, 'state'), 0o700);
-  for (const relative of listLegacyNodeSourceFiles(repoRoot)) {
+  for (const relative of listPayloadSourceFiles(repoRoot)) {
     const destination = path.join(checkout, relative);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.copyFileSync(path.join(repoRoot, relative), destination);
   }
   fs.copyFileSync(path.join(repoRoot, 'Cargo.lock'), path.join(checkout, 'Cargo.lock'));
-  // The declared production dependencies, if any, copied rather than symlinked into the payload.
-  const packageJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
-  for (const [name, dir] of resolveProductionDependencies(repoRoot, packageJson)) {
-    fs.cpSync(dir, path.join(checkout, 'node_modules', ...name.split('/')), { recursive: true, dereference: true });
+  // The payload carries no Node code: the dev door (scripts/run-rust-dev-host.mjs) and what it imports come from the
+  // checkout's own trees.
+  for (const tree of ['scripts', 'src', 'bin']) {
+    if (fs.existsSync(path.join(repoRoot, tree))) fs.cpSync(path.join(repoRoot, tree), path.join(checkout, tree), { recursive: true });
   }
   const session = process.env.CLAUDE_CODE_SESSION_ID;
   const stateHome = process.env.FGOS_STATE_HOME;
@@ -107,7 +110,7 @@ function fixture() {
 }
 
 for (const layout of ['default', 'shared-default', 'relative', 'absolute']) {
-  test(`dev door runs the host from INIT_CWD and hands the real Node consumer its call with ${layout} Cargo output`, { skip: process.platform === 'win32' }, async () => {
+  test(`dev door runs the host from INIT_CWD and hands back its exit and stderr with ${layout} Cargo output`, { skip: process.platform === 'win32' }, async () => {
     const f = fixture();
     try {
       const extraEnv = { INIT_CWD: f.subdir };
@@ -132,15 +135,10 @@ for (const layout of ['default', 'shared-default', 'relative', 'absolute']) {
       const fallback = f.run(WORKSPACE_READ, fallbackEnv, f.subdir);
       assert.equal(fallback.status, 0, fallback.stderr);
       assert.equal(workspaceValue(fallback.stdout), WORKSPACE_SEAL_SEC);
-      // The checkout's own Node payload answers what the host hands it, exactly as it answers a direct call.
-      const failedConsumer = f.run(NODE_CALL, extraEnv);
-      const directFailure = spawnSync(process.execPath, [path.join(f.checkout, 'bin/fgos.mjs'), ...NODE_CALL], {
-        cwd: f.subdir, env: f.env, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30000,
-      });
-      assert.equal(directFailure.error, undefined);
-      assert.notEqual(directFailure.status, 0);
-      assert.equal(failedConsumer.status, directFailure.status, failedConsumer.stderr);
-      assert.match(failedConsumer.stderr, /Unknown hook kind "legacy-probe"/);
+      // The door hands back the host's own refusal: its exit code and its stderr line.
+      const refused = f.run(REFUSED_HOOK, extraEnv);
+      assert.equal(refused.status, 1, refused.stderr);
+      assert.match(refused.stderr, /Unknown hook kind "legacy-probe"/);
     } finally { f.cleanup(); }
   });
 }
@@ -179,58 +177,44 @@ test('concurrent dev consumers with distinct Cargo targets keep independent veri
   const f = fixture();
   const runs = [];
   try {
-    // Pause only the real Node consumer after the native host has verified its
-    // manifest. The consumer still answers the call it was handed.
-    const gate = path.join(f.root, 'consumer-gate.cjs');
-    fs.writeFileSync(gate, `
-const fs = require('node:fs');
-const path = require('node:path');
-if (process.argv[1] === path.join(process.env.DEV_TEST_CHECKOUT, 'bin', 'fgos.mjs')) {
-  fs.writeFileSync(process.env.DEV_TEST_READY, 'ready');
-  const deadline = Date.now() + 20000;
-  while (!fs.existsSync(process.env.DEV_TEST_RELEASE)) {
-    if (Date.now() > deadline) throw new Error('Timed out waiting to release real consumer');
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-  }
-}
-`);
+    // Each host stays alive, its run directory in use, until the case closes its stdin.
     const runtime = path.join(f.checkout, '.fgos/runtime/dev-host');
     fs.mkdirSync(runtime, { recursive: true });
     const userFile = path.join(runtime, 'user-owned');
     fs.writeFileSync(userFile, 'preserve');
     for (const name of ['first', 'second']) {
-      const ready = path.join(f.root, `${name}.ready`);
-      const release = path.join(f.root, `${name}.release`);
-      const child = spawn(process.execPath, [path.join(f.checkout, 'scripts/run-rust-dev-host.mjs'), ...NODE_CALL], {
+      const child = spawn(process.execPath, [path.join(f.checkout, 'scripts/run-rust-dev-host.mjs'), ...STDIN_HELD_CALL], {
         cwd: f.checkout,
         env: {
           ...f.env,
           INIT_CWD: f.subdir,
           CARGO_TARGET_DIR: path.join(f.root, `${name}-target`),
-          NODE_OPTIONS: `--require=${gate}`,
-          DEV_TEST_CHECKOUT: f.checkout,
-          DEV_TEST_READY: ready,
-          DEV_TEST_RELEASE: release,
         },
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['pipe', 'pipe', 'pipe'],
         timeout: 30000,
       });
       let stdout = '';
       let stderr = '';
       child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
       child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+      const run = { ended: null };
       const done = new Promise((resolve) => {
-        child.on('error', (error) => resolve({ error, stdout, stderr }));
-        child.on('close', (status, signal) => resolve({ status, signal, stdout, stderr }));
+        child.on('error', (error) => resolve((run.ended = { error, stdout, stderr })));
+        child.on('close', (status, signal) => resolve((run.ended = { status, signal, stdout, stderr })));
       });
-      runs.push({ ready, release, done });
+      // A host that already ended has closed its stdin: closing it again is a no-op, not a broken pipe.
+      child.stdin.on('error', () => {});
+      runs.push(Object.assign(run, { release: () => { if (!child.stdin.writableEnded) child.stdin.end('{}'); }, done }));
     }
+    const liveRuns = () => fs.readdirSync(runtime)
+      .filter((name) => name.startsWith('run-') && fs.existsSync(path.join(runtime, name, 'manifest.json')));
     const deadline = Date.now() + 20000;
-    while (!runs.every((run) => fs.existsSync(run.ready))) {
-      assert.ok(Date.now() < deadline, 'both real Node consumers must reach the live-artifact barrier');
+    while (liveRuns().length < 2) {
+      for (const run of runs) assert.equal(run.ended, null, `a host ended before its stdin closed: ${JSON.stringify(run.ended)}`);
+      assert.ok(Date.now() < deadline, 'both hosts must be running from their staged artifacts');
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    const runDirs = fs.readdirSync(runtime).filter((name) => name.startsWith('run-'));
+    const runDirs = liveRuns();
     assert.equal(runDirs.length, 2, 'concurrent consumers have distinct confined run directories');
     for (const runDir of runDirs) {
       const directory = path.join(runtime, runDir);
@@ -245,20 +229,18 @@ if (process.argv[1] === path.join(process.env.DEV_TEST_CHECKOUT, 'bin', 'fgos.mj
       const { artifactDigest, ...withoutDigest } = manifest;
       assert.equal(artifactDigest, computeArtifactDigest(withoutDigest));
     }
-    fs.writeFileSync(runs[0].release, 'release');
+    runs[0].release();
     const first = await runs[0].done;
-    assert.equal(first.status, 1, `${first.error ?? ''}\n${first.stderr}`);
-    assert.match(first.stderr, /Unknown hook kind "legacy-probe"/);
+    assert.equal(first.status, 0, `${first.error ?? ''}\n${first.stderr}`);
     await settledEntries(runtime, 1);
     assert.equal(fs.readdirSync(runtime).filter((name) => name.startsWith('run-')).length, 1, 'one completed run never cleans the other live consumer');
-    fs.writeFileSync(runs[1].release, 'release');
+    runs[1].release();
     const second = await runs[1].done;
-    assert.equal(second.status, 1, `${second.error ?? ''}\n${second.stderr}`);
-    assert.match(second.stderr, /Unknown hook kind "legacy-probe"/);
+    assert.equal(second.status, 0, `${second.error ?? ''}\n${second.stderr}`);
     assert.deepEqual(await settledEntries(runtime, 0), ['user-owned']);
     assert.equal(fs.readFileSync(userFile, 'utf8'), 'preserve');
   } finally {
-    for (const run of runs) fs.writeFileSync(run.release, 'release');
+    for (const run of runs) run.release();
     await Promise.all(runs.map((run) => run.done));
     f.cleanup();
   }

@@ -24,9 +24,8 @@ use fgos_distribution::launcher::{
 };
 use fgos_distribution::rc_lines::{dead_source_lines, detect_rc_files};
 use fgos_distribution::release_rows::{
-    check_activation_matches_pin, check_active_release_matches_checkout,
-    check_legacy_node_payload_present, check_rust_host_binary_present,
-    check_rust_host_target_supported, ReleaseEnv,
+    check_activation_matches_pin, check_active_release_matches_checkout, check_payload_present,
+    check_rust_host_binary_present, check_rust_host_target_supported, ReleaseEnv,
 };
 use fgos_distribution::{resolve_git_commit, resolve_package_version, resolve_product_root};
 use std::io;
@@ -50,7 +49,7 @@ pub const ROWS: &[&str] = &[
     "claude-plugin-marketplace",
     "rust-host-binary-present",
     "rust-host-target-supported",
-    "legacy-node-payload-present",
+    "payload-present",
     "active-release-matches-checkout",
     "activation-matches-pin",
     "shell-rc-source-lines-live",
@@ -146,9 +145,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 "rust-host-target-supported" => RowOutcome::Judged(
                     check_rust_host_target_supported(std::env::consts::OS, std::env::consts::ARCH),
                 ),
-                "legacy-node-payload-present" => {
-                    release_row(root, check_legacy_node_payload_present)
-                }
+                "payload-present" => release_row(root, check_payload_present),
                 "active-release-matches-checkout" => {
                     release_row(root, check_active_release_matches_checkout)
                 }

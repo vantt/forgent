@@ -3,20 +3,20 @@
 ```txt
 Document type: Contract
 Audience: Human reviewer, architect, maintainer, implementation agent
-Purpose: Define legacy Node payload identity, source location, release placement, and compatibility boundaries
+Purpose: Define how the host locates the active release's payload now that a release ships no Node payload
 Design status: Draft
 Canonical: Yes, after review
 Owner: Host invocation
-Last reviewed: 2026-09-18
+Last reviewed: 2026-12-16
 Related:
 - docs/platform/host-invocation-routing/architecture/legacy-cli-transition.md
 - docs/platform/host-invocation-routing/contracts/command-route-descriptor.md
 - docs/platform/packaging-distribution/contracts/release-manifest.md
-Implementation: Legacy-current plus implemented-preview release manifest binding
+Implementation: Release manifest schema version 2; no legacy lane
 Provenance: `docs/platform/host-invocation-routing/contracts/legacy-payload.md` at `947dc310396071a4d530216d5c06d05993d63bf5`
 Writer type: Original writer attribution not recorded; retained source provenance
 Canonical for: The stated document scope; source implementation limits remain explicit
-Use this when: Define legacy Node payload identity, source location, release placement, and compatibility boundaries
+Use this when: Locate the active release's payload, or check what replaced the Node payload and its lane
 Do not use this for: Authority beyond the declared scope or implementation truth without the cited verification
 Supersedes: The mapped source location; source provenance is retained
 Superseded by: None recorded
@@ -24,34 +24,41 @@ Superseded by: None recorded
 
 ## 1. Contract
 
-The legacy payload identity is `legacy-node`. The source file [../../../../bin/fgos.mjs](../../../../bin/fgos.mjs) remains unmoved and unrenamed while it exists. The payload is the current npm package as `package.json` `files` defines it and includes `bin/fgos.mjs` and `bin/fgos-runner.mjs`. (removed in `6943966d04`)
+A release ships no Node payload. Since 2026-12-16 (D-ADR0094, harden 5q) the release builder writes release
+manifest schema version 2: one content payload `components.payload` (`root`, `digest`) under `share/fgos`, which
+nothing runs. The host has no legacy lane: every verb is native, and `fgos hook` refuses a kind it does not run by
+itself (`apps/fgos/src/routing.rs`, `hook_refusal`). The recursion guard `FGOS_RUST_HOST_RECURSION_GUARD` is gone
+with the lane.
 
-In a staged release, packaging stages the payload whole under the release manifest's `components.legacyNode.root`, with entry `components.legacyNode.entry`.
+A version 1 release (`components.legacyNode` with `root`, `entry`, `digest`) is still read, so `fgctl repair` or a
+rollback can activate it; the host reads only its payload root.
 
 ## 2. Resolution Rule
 
-The Rust host resolves:
+The Rust host resolves the payload root of the active release:
 
 ```txt
-join(activeReleasePath, components.legacyNode.root, components.legacyNode.entry)
+join(activeReleasePath, components.payload.root)        (version 2)
+join(activeReleasePath, components.legacyNode.root)     (version 1)
 ```
 
-It must not resolve the payload through PATH, caller cwd, a hardcoded source path, or an alternate package-manager bin entry.
+through `ReleaseManifest::payload` (`packages/distribution/rust/src/manifest.rs`) after verifying the release
+(`apps/fgos/src/legacy_exec.rs`, `resolve_payload`). It must not resolve the payload through PATH, caller cwd, a
+hardcoded source path, or a package-manager bin entry.
 
 ## 3. Compatibility Rule
 
-Node payload tests may spawn `bin/fgos.mjs` directly because they test the payload. Production runtime call sites should route through their single resolver and, after R1, prefer workspace shim tier 0.
-
-The payload does not answer help. It has no help renderer: the host answers every help form from the generated manifest (`apps/fgos/src/help.rs`), and an exact `--help` or `-h` token that reaches `bin/fgos.mjs` directly is forwarded to the host (`runHostInherited` in `src/native/host-bin.mjs`, host from `resolveHostBin`), keeping the recursion guard in the environment so an older host that still forwards help to Node refuses the second hop. With no host found it prints one stderr line pointing at the installed `fgos` and `npm run fgos:dev -- <verb> --help`, and exits 4.
+The checkout's `bin/fgos.mjs` and `src/` are not part of any release. The doctor's rows bridge, the last caller of
+the Node launcher in `legacy_exec.rs`, goes with them; the launcher goes with the bridge.
 
 ## 4. Implementation Alignment
 
 | Design claim | Implementation status | Evidence | Gap / next action |
 | --- | --- | --- | --- |
-| Source payload file remains unmoved. | `legacy-current` | [../../../../bin/fgos.mjs](../../../../bin/fgos.mjs) | Keep until zero legacy routes and removal gates pass. |
-| Release manifest locates payload. | `implemented preview` | [release manifest contract](../../packaging-distribution/contracts/release-manifest.md), [../../packaging-distribution/reports/track-closeout.md](../../packaging-distribution/reports/track-closeout.md), [../verification/r1-rust-host-proof.md](../verification/r1-rust-host-proof.md) | Keep manifest-owned legacy payload resolution until zero legacy routes and removal gates pass. |
-| `fgos-runner` remains public Node entry until migrated. | `legacy-current` | [../../../../package.json](../../../../package.json) | Include in R1 runtime inventory. |
-| The payload answers no help; the host does. | `implemented preview` | [../../../../apps/fgos/src/help.rs](../../../../apps/fgos/src/help.rs), [../../../../test/rust-host/help-routes.test.mjs](../../../../test/rust-host/help-routes.test.mjs) | None. |
+| A release ships no Node payload. | `implemented` | [../../../../scripts/build-rust-distribution.mjs](../../../../scripts/build-rust-distribution.mjs), [../../../../test/rust-host/release-tree.test.mjs](../../../../test/rust-host/release-tree.test.mjs) | None. |
+| The release manifest locates the payload root. | `implemented` | [release manifest contract](../../packaging-distribution/contracts/release-manifest.md) section 10 | None. |
+| The host has no legacy lane. | `implemented` | [../../../../apps/fgos/src/routing.rs](../../../../apps/fgos/src/routing.rs), [../../../../apps/fgos/tests/mailbox_routes.rs](../../../../apps/fgos/tests/mailbox_routes.rs) | None. |
+| The host answers every help form. | `implemented` | [../../../../apps/fgos/src/help.rs](../../../../apps/fgos/src/help.rs), [../../../../test/rust-host/help-routes.test.mjs](../../../../test/rust-host/help-routes.test.mjs) | None. |
 
 ## 5. Related Files
 

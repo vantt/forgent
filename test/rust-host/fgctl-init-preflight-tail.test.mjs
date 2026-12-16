@@ -29,10 +29,10 @@ test('P7: Candidate preflight failure refuses init before publishing activation 
     // Copy fixture release into badPreflightDir
     fs.cpSync(fixture.releaseDir, badPreflightDir, { recursive: true });
 
-    // In manifest.json, declare node requirement that cannot be satisfied
+    // In manifest.json, declare a host entry that is not the one the workspace shim execs
     const manifestPath = path.join(badPreflightDir, 'manifest.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    manifest.requires = { node: '>=999.0.0' };
+    manifest.entries.fgos = manifest.entries.fgctl;
     delete manifest.artifactDigest;
     const newDigest = computeArtifactDigest(manifest);
     manifest.artifactDigest = newDigest;
@@ -46,7 +46,7 @@ test('P7: Candidate preflight failure refuses init before publishing activation 
 
     assert.notEqual(res.status, 0, 'Init must be refused on preflight failure');
     assert.match(res.stderr, /preflight failed/i);
-    assert.match(res.stderr, /runtime-dependency-missing/);
+    assert.match(res.stderr, /the workspace shim execs "bin\/fgos"/);
 
     // Host-visible projections and activation records must NOT be written
     const activationPath = path.join(tempProj, '.fgos', 'installation', 'activation.json');

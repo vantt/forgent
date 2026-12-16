@@ -16,7 +16,6 @@
 
 use crate::invocation_doors::{EventStoreLifecycle, Lifecycle};
 #[cfg(unix)]
-use crate::legacy_exec::RECURSION_GUARD_VAR;
 use fgos_config::detect::NoDetectors;
 use fgos_config::machine;
 use fgos_config::session::session_class;
@@ -108,13 +107,10 @@ const STOP_POLL: Duration = Duration::from_millis(100);
 const PROBE_TIMEOUT: Duration = Duration::from_millis(3_000);
 /// The line the gateway prints once it serves.
 const LISTENING_MARKER: &str = "listening on";
-/// The variables the gateway must not inherit: it is a long-lived process that itself calls `fgos` verbs
-/// through the host, and a host started under a legacy payload carries the recursion guard, which would
-/// refuse every one of those calls. Session and persona hints must also be removed so owner answers
-/// through the detached gateway are not attributed to the agent that started it.
+/// The variables the gateway must not inherit: the session and persona hints, so owner answers through the
+/// detached gateway are not attributed to the agent that started it.
 #[cfg(unix)]
-const GATEWAY_ENV_REMOVE: [&str; 6] = [
-    RECURSION_GUARD_VAR,
+const GATEWAY_ENV_REMOVE: [&str; 5] = [
     ENV_ORDER[0],
     ENV_ORDER[1],
     ENV_ORDER[2],
@@ -1342,16 +1338,15 @@ mod tests {
         );
     }
 
-    /// The gateway calls `fgos` verbs through the host, so it must not inherit the recursion guard or
-    /// the starter's agent identity hints. That the spawn door removes every variable it is given is
+    /// The gateway calls `fgos` verbs through the host, so it must not inherit the starter's agent
+    /// identity hints. That the spawn door removes every variable it is given is
     /// proved by its own test (`spawn_mapped.rs`); this pins what the gateway asks it to remove.
     #[cfg(unix)]
     #[test]
-    fn the_gateway_is_spawned_without_the_recursion_guard_or_agent_identity_hints() {
+    fn the_gateway_is_spawned_without_the_agent_identity_hints() {
         assert_eq!(
             GATEWAY_ENV_REMOVE,
             [
-                RECURSION_GUARD_VAR,
                 ENV_ORDER[0],
                 ENV_ORDER[1],
                 ENV_ORDER[2],

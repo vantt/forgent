@@ -1,8 +1,8 @@
 //! Which lane an invocation takes, decided in one pure module from the route table and the call.
 //!
 //! The route table (`command-routes.json`) is hand-edited data host-runtime owns, beside the verb manifest
-//! (`command-manifest.json`): which first positionals a `legacy-cli` selector serves natively
-//! (`native_subcommands`), the flags a native verb accepts, and the store declarations (`store`,
+//! (`command-manifest.json`): the operation each verb runs (`hook` runs its kinds before the composition root),
+//! the flags a verb accepts, and the store declarations (`store`,
 //! `mutates_store`, `event_store_child`) as shape lists. The tests below prove the two files agree. A call is read once, with the argument parser of the Node CLI
 //! (`fgos_host_runtime::cli_args`), over the tokens after the verb; the rows of
 //! `test/rust-host/fixtures/store-declaration-vectors.json` are the contract both readers of a declaration
@@ -34,9 +34,8 @@ pub enum Declaration {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommandRouteDescriptor {
     pub selector: String,
-    pub route_kind: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub legacy_payload: Option<String>,
+    /// The native operation the verb runs; every verb names one except `hook`, whose kinds run before the
+    /// composition root ([`HookKind`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub operation_id: Option<String>,
     pub owner_path: String,
@@ -49,10 +48,6 @@ pub struct CommandRouteDescriptor {
     /// Flags a native verb accepts, per sub-command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subcommand_flags: Option<HashMap<String, Vec<String>>>,
-    /// On a legacy-cli selector: the first positionals the host serves natively; every other one reaches the
-    /// legacy payload.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native_subcommands: Option<Vec<String>>,
     /// What the verb does about the `.fgos/` store: `none`, `open`, `read` or `require`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store: Option<String>,
@@ -146,18 +141,18 @@ pub enum HookKind {
 }
 
 impl HookKind {
-    /// Every kind with a handler in the host: the entries of `native_subcommands` of `hook` must all be here.
+    /// Every kind `fgos hook` runs, in the order its usage and refusal name them.
     pub const ALL: [(&'static str, HookKind); 7] = [
+        ("decision-question", HookKind::DecisionQuestion),
+        ("dispatch-decide", HookKind::DispatchDecide),
         ("mailbox", HookKind::Mailbox),
         ("mailbox-sync", HookKind::MailboxSync),
-        ("session-rotation", HookKind::SessionRotation),
-        ("dispatch-decide", HookKind::DispatchDecide),
-        ("questions", HookKind::Questions),
         (
             "main-checkout-delete-guard",
             HookKind::MainCheckoutDeleteGuard,
         ),
-        ("decision-question", HookKind::DecisionQuestion),
+        ("questions", HookKind::Questions),
+        ("session-rotation", HookKind::SessionRotation),
     ];
 
     fn named(name: &str) -> Option<Self> {
@@ -169,21 +164,45 @@ impl HookKind {
 }
 
 /// The selector whose first token after the verb is the agent's raw argument (`fgos hook <kind> --cli ...`): a
-/// flag before the kind makes it an unknown kind, as in the Node CLI, which reads `hook` before any argument parse.
+/// flag before the kind makes it an unknown kind, since `hook` is read before any argument parse.
 const RAW_KIND_VERB: &str = "hook";
+
+/// What `fgos hook` answers when the call names no kind it runs: the usage on stdout and exit 0 when it names
+/// none, one stderr line naming the kinds and exit 1 for an unknown one. Text, stream and code.
+pub fn hook_refusal(kind: Option<&str>) -> (String, bool, i32) {
+    let kinds: Vec<&str> = HookKind::ALL.iter().map(|(name, _)| *name).collect();
+    match kind {
+        None => (
+            format!(
+                "Usage: fgos hook <{}> [--format=standard|agy]\n\nExecute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi).\n",
+                kinds.join("|")
+            ),
+            false,
+            0,
+        ),
+        Some(kind) => (
+            format!(
+                "Error: Unknown hook kind \"{kind}\". Allowed kinds: {}\n",
+                kinds.join(", ")
+            ),
+            true,
+            1,
+        ),
+    }
+}
 
 /// What runs an invocation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Lane {
     /// A hook kind served in the host before the composition root: exact stdout bytes, exit 0 on every path.
     HookProtocol(HookKind),
+    /// A `hook` call that names no kind the host runs (`None`: it names none); see [`hook_refusal`].
+    HookRefused(Option<String>),
     /// A native operation of the composition root.
     Native { operation_id: String },
-    /// The legacy-node payload.
-    Legacy,
 }
 
-/// One call read once: the tokens after the verb, with the Node CLI's parser.
+/// One call read once: the tokens after the verb, with the shared argument parser.
 pub struct Call {
     first: Option<String>,
     parsed: ParsedArgs,
@@ -327,33 +346,21 @@ pub fn declared(declaration: &Option<Declaration>, call: &Call) -> bool {
     }
 }
 
-/// The lane of an invocation of `route`.
+/// The lane of an invocation of `route`: a `hook` kind, or the verb's native operation, which every other route
+/// names (`every_route_but_hook_names_its_operation`).
 pub fn decide(route: &CommandRouteDescriptor, call: &Call) -> Lane {
-    if route.route_kind == "native" {
-        return match &route.operation_id {
-            Some(operation_id) => Lane::Native {
-                operation_id: operation_id.clone(),
-            },
-            None => Lane::Legacy,
+    if route.selector == RAW_KIND_VERB {
+        let kind = call.first.as_deref();
+        return match kind.and_then(HookKind::named) {
+            Some(kind) => Lane::HookProtocol(kind),
+            None => Lane::HookRefused(kind.map(str::to_owned)),
         };
     }
-    let Some(served) = &route.native_subcommands else {
-        return Lane::Legacy;
-    };
-    let sub = if route.selector == RAW_KIND_VERB {
-        call.first.as_deref()
-    } else {
-        call.parsed.positional.first().map(String::as_str)
-    };
-    let Some(sub) = sub.filter(|sub| served.iter().any(|s| s == sub)) else {
-        return Lane::Legacy;
-    };
-    if route.selector == RAW_KIND_VERB {
-        return HookKind::named(sub).map_or(Lane::Legacy, Lane::HookProtocol);
-    }
-    match route.operation_id.clone() {
-        Some(operation_id) => Lane::Native { operation_id },
-        None => Lane::Legacy,
+    Lane::Native {
+        operation_id: route
+            .operation_id
+            .clone()
+            .expect("every route but hook names its operation"),
     }
 }
 
@@ -1229,35 +1236,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_first_positional_a_selector_serves_natively_has_a_server() {
-        let mut checked = 0;
-        for route in command_routes().values() {
-            for sub in route.native_subcommands.iter().flatten() {
-                checked += 1;
-                if route.selector == RAW_KIND_VERB {
-                    assert!(
-                        HookKind::named(sub).is_some(),
-                        "hook kind {sub} has no handler"
-                    );
-                } else {
-                    assert!(
-                        route.operation_id.is_some(),
-                        "{} {sub} names no operation",
-                        route.selector
-                    );
-                }
-            }
-        }
-        assert!(checked > 0);
-        let hook = route("hook").native_subcommands.as_ref().unwrap();
-        let mut handled: Vec<&str> = HookKind::ALL.iter().map(|(name, _)| *name).collect();
-        handled.sort_unstable();
-        let mut listed: Vec<&str> = hook.iter().map(String::as_str).collect();
-        listed.sort_unstable();
-        assert_eq!(listed, handled, "every hook handler is declared");
-    }
-
     /// The sub-commands a verb serves are the ones its registry entry declares, so a sub-command added to
     /// either side alone is caught here, not by a user.
     #[test]
@@ -1276,17 +1254,20 @@ mod tests {
     }
 
     #[test]
-    fn every_native_route_names_its_operation_and_its_sub_commands() {
+    fn every_route_but_hook_names_its_operation_and_its_sub_commands() {
         for route in command_routes().values() {
-            if route.route_kind == "native" {
-                assert!(route.operation_id.is_some(), "{}", route.selector);
-                if route.subcommands == Some(true) {
-                    assert!(
-                        NATIVE_SUBCOMMANDS.iter().any(|(n, _)| *n == route.selector),
-                        "{} has no sub-command table",
-                        route.selector
-                    );
-                }
+            assert_eq!(
+                route.operation_id.is_some(),
+                route.selector != RAW_KIND_VERB,
+                "{}: every verb but hook names its operation",
+                route.selector
+            );
+            if route.subcommands == Some(true) {
+                assert!(
+                    NATIVE_SUBCOMMANDS.iter().any(|(n, _)| *n == route.selector),
+                    "{} has no sub-command table",
+                    route.selector
+                );
             }
         }
     }
@@ -1336,18 +1317,16 @@ mod tests {
                 let want = accepted(&spec["parameters"], &route.retired_flags);
                 assert_eq!(flags, &want, "{name} {sub}");
             }
-            let native = route.route_kind == "native";
             assert_eq!(
-                native && route.accepted_flags.is_none(),
-                route.subcommand_flags.is_some() && route.native_subcommands.is_none(),
+                name != RAW_KIND_VERB && route.accepted_flags.is_none(),
+                route.subcommand_flags.is_some(),
                 "{name}: a native verb lists its flags whole or per sub-verb"
             );
         }
     }
 
     #[test]
-    fn every_route_declares_its_store_its_owner_and_tests_and_its_native_sub_verbs_are_manifest_sub_verbs(
-    ) {
+    fn every_route_is_a_manifest_verb_and_declares_its_store_its_owner_and_tests() {
         let valid_shape = |shape: &str| {
             let mut words = shape.splitn(2, ' ');
             let sub = words.next().unwrap_or_default();
@@ -1366,10 +1345,10 @@ mod tests {
         let commands = manifest_commands();
         for route in command_routes().values() {
             let name = route.selector.as_str();
-            let command = commands
-                .iter()
-                .find(|c| c["name"] == name)
-                .unwrap_or_else(|| panic!("{name} is not a manifest verb"));
+            assert!(
+                commands.iter().any(|c| c["name"] == name),
+                "{name} is not a manifest verb"
+            );
             assert!(
                 matches!(
                     route.store.as_deref(),
@@ -1382,14 +1361,6 @@ mod tests {
                 !route.compatibility_tests.is_empty(),
                 "{name} compatibility_tests"
             );
-            match route.route_kind.as_str() {
-                "native" => assert!(route.legacy_payload.is_none(), "{name}"),
-                "legacy-cli" => assert!(
-                    route.operation_id.is_none() && route.legacy_payload.is_some(),
-                    "{name}"
-                ),
-                other => panic!("{name} route_kind {other}"),
-            }
             for declaration in [&route.mutates_store, &route.event_store_child] {
                 match declaration {
                     None | Some(Declaration::All(true)) => {}
@@ -1400,24 +1371,11 @@ mod tests {
                     Some(Declaration::All(false)) => panic!("{name} declares false"),
                 }
             }
-            if let Some(subs) = &route.native_subcommands {
-                let mut sorted = subs.clone();
-                sorted.sort_unstable();
-                assert!(
-                    !subs.is_empty() && *subs == sorted,
-                    "{name} native_subcommands"
-                );
-                if let Some(manifest_subs) = command["subcommands"].as_object() {
-                    for sub in subs {
-                        assert!(manifest_subs.contains_key(sub), "{name} {sub}");
-                    }
-                }
-            }
         }
     }
 
     #[test]
-    fn the_lane_follows_the_route_kind_and_the_first_token_of_a_hook() {
+    fn the_lane_is_the_first_token_of_a_hook_and_the_operation_of_every_other_verb() {
         assert_eq!(
             decide(
                 route("hook"),
@@ -1461,7 +1419,10 @@ mod tests {
             call("hook", &["--cli", "claude", "mailbox"]),
             call("hook", &[]),
         ] {
-            assert_eq!(decide(route("hook"), &other), Lane::Legacy);
+            assert_eq!(
+                decide(route("hook"), &other),
+                Lane::HookRefused(other.first.clone())
+            );
         }
         for sub in [
             "decide",
@@ -1487,7 +1448,34 @@ mod tests {
         );
         assert_eq!(
             decide(route("hook"), &call("hook", &["legacy-probe"])),
-            Lane::Legacy
+            Lane::HookRefused(Some("legacy-probe".into()))
+        );
+    }
+
+    /// What `fgos hook` answers for a call that names no kind it runs: the usage on stdout, exit 0, when it names
+    /// none; one stderr line naming every kind, exit 1, for an unknown one.
+    #[test]
+    fn a_hook_call_that_names_no_kind_gets_the_usage_and_an_unknown_kind_is_refused_naming_the_kinds(
+    ) {
+        let kinds = "decision-question, dispatch-decide, mailbox, mailbox-sync, main-checkout-delete-guard, questions, session-rotation";
+        assert_eq!(
+            hook_refusal(None),
+            (
+                format!(
+                    "Usage: fgos hook <{}> [--format=standard|agy]\n\nExecute managed hook guards for supported coding agents (Claude, Codex, AGY, OMP, Pi).\n",
+                    kinds.replace(", ", "|")
+                ),
+                false,
+                0
+            )
+        );
+        assert_eq!(
+            hook_refusal(Some("legacy-probe")),
+            (
+                format!("Error: Unknown hook kind \"legacy-probe\". Allowed kinds: {kinds}\n"),
+                true,
+                1
+            )
         );
     }
 
@@ -1683,7 +1671,7 @@ mod tests {
 
     fn fake(json: serde_json::Value) -> CommandRouteDescriptor {
         let mut route = serde_json::json!({
-            "selector": "probe", "route_kind": "native", "operation_id": "probe.run",
+            "selector": "probe", "operation_id": "probe.run",
             "owner_path": "x", "compatibility_tests": ["x"],
         });
         route
@@ -1915,18 +1903,16 @@ mod confined_tests {
     #[test]
     fn every_flag_the_host_run_and_session_stop_verbs_accept_is_in_the_frame_or_refused_by_name() {
         // The flags a host verb accepts, read from the data that registers it, never typed here: the native route
-        // table, or the command manifest for a verb the Node registry serves.
+        // table, or the command manifest for a verb with no flag list of its own.
         fn host_flags(frame: &str) -> Vec<String> {
             let words: Vec<&str> = frame.split(' ').collect();
             let routes = command_routes();
-            if let Some(route) = routes.get(words[0]) {
-                if route.route_kind == "native" {
-                    let found = match (&route.subcommand_flags, words.get(1)) {
-                        (Some(by_sub), Some(sub)) => by_sub.get(*sub),
-                        _ => route.accepted_flags.as_ref(),
-                    };
-                    return found.unwrap_or_else(|| panic!("{frame}: no flags")).clone();
-                }
+            if let Some(route) = routes.get(words[0]).filter(|r| r.selector != RAW_KIND_VERB) {
+                let found = match (&route.subcommand_flags, words.get(1)) {
+                    (Some(by_sub), Some(sub)) => by_sub.get(*sub),
+                    _ => route.accepted_flags.as_ref(),
+                };
+                return found.unwrap_or_else(|| panic!("{frame}: no flags")).clone();
             }
             let manifest: serde_json::Value = serde_json::from_str(include_str!(
                 "../../../packages/host-runtime/contracts/command-manifest.json"
@@ -2486,7 +2472,6 @@ mod confined_tests {
     #[test]
     fn release_is_a_registered_route_that_a_call_outside_a_head_refuses_by_name() {
         let release = &command_routes()["release"];
-        assert_eq!(release.route_kind, "native");
         assert_eq!(release.operation_id.as_deref(), Some("release.run"));
         let words: Vec<OsString> = ["release", "run", "--rollback"]
             .iter()

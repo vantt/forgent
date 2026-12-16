@@ -102,7 +102,7 @@ pub fn project_uninstall_request(
 
 /// What a reversal needs from the machine, named so a test can state each part.
 pub struct Machine<'a> {
-    /// The legacy payload root of the running release, or why it could not be found.
+    /// The payload root of the running release, or why it could not be found.
     pub payload: Result<&'a Path, String>,
     pub home: Option<&'a Path>,
     /// Node's platform name for the shell profiles (`win32` or anything else).
@@ -901,7 +901,7 @@ fn no_skills() -> Skills {
 // The provider
 // ---------------------------------------------------------------------------------------------------------
 
-/// Where the running release's legacy payload root is found; the composition root hands it in, so this module
+/// Where the running release's payload root is found; the composition root hands it in, so this module
 /// never reaches for the legacy lane itself.
 pub type PayloadRoot = fn() -> Result<PathBuf, String>;
 

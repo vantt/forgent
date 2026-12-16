@@ -1204,7 +1204,6 @@ function doorFiles() {
  */
 export const NAMED_DOOR_DEBT = new Set([
   'kernel lock primitive',
-  'no Node from the native packaging verbs',
   'resolve the invocation root',
   'run a bounded child and find a program on the search path',
 ]);
@@ -1980,7 +1979,7 @@ test('the machine-service door rows catch each of their patterns outside the own
     ],
     'release source payload selection': [
       ['scripts/x.mjs', 'function collectSourceFiles(baseDir, relativePath, results) {}\n'],
-      ['scripts/x.mjs', 'export function listLegacyNodeSourceFiles(repoRoot) {}\n'],
+      ['scripts/x.mjs', 'export function listPayloadSourceFiles(repoRoot) {}\n'],
       ['packages/p/rust/src/x.rs', 'pub fn list_source_files(root: &Path) {}\n'],
     ],
     'holder-lock and mailbox doctor judgments': [

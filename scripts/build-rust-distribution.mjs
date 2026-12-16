@@ -2,29 +2,33 @@
 /**
  * Release Tree Builder for fgOS Rust Host (Phase 09).
  *
- * Stages a self-contained release tree into a disposable directory:
- * - bin/fgos (copied from target/release/fgos)
- * - bin/fgctl (bin/fgctl.exe on Windows), copied from target/release; `fgctl upgrade` installs it
- * - libexec/legacy-node/ (package.json files array payload)
+ * Stages a self-contained release tree into a disposable directory. The release ships no Node: two native binaries
+ * and one content payload, described by a release manifest of schema version 2
+ * (docs/platform/packaging-distribution/contracts/release-manifest.md section 10):
+ * - bin/fgos (copied from the release build output)
+ * - bin/fgctl (bin/fgctl.exe on Windows), copied from the same place; `fgctl upgrade` installs it
+ * - share/fgos/ (the content payload: the files package.json declares)
  * - manifest.json (canonical release manifest with artifactDigest)
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { createGitInspect, gitPortOptions } from './lib/git-ports.mjs';
-import { loadNativeAddon } from './lib/native-door.mjs';
-import { scan, writeMutationCensus } from './git-one-door-scan.mjs';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { releaseBinaryPath } from './lib/release-binary-path.mjs';
 import { manifestTargetForHost } from './lib/release-targets.mjs';
 import { refuseSymlink } from './lib/fs-safe.mjs';
-import { computeArtifactDigest, gitCapabilitiesForHost, hashFile, nativeAddonComponent, nativeAddonLibraryName, normalizeNativeAddon } from './lib/release-artifact.mjs';
+import { canonicalJson, computeArtifactDigest, gitCapabilitiesForHost, hashFile } from './lib/release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 export const REPO_ROOT = path.resolve(__dirname, '..');
 
+/** Where the content payload sits in the release tree (`components.payload.root`). */
+export const PAYLOAD_ROOT = 'share/fgos';
+
+/** The lstat of `file`, refusing a symbolic link: a release ships files only, never a link that could point out. */
 /** Where `cargo build --release` leaves its artifacts for `repoRoot`: `$CARGO_TARGET_DIR/release`, else `target/release`. */
 export function releaseOutputDir(repoRoot = REPO_ROOT, env = process.env) {
   return path.resolve(repoRoot, env.CARGO_TARGET_DIR || 'target', 'release');
@@ -37,8 +41,8 @@ export function classifyReleasePath(relPath) {
   if (relPath.startsWith('bin/')) {
     return 'immutable-entry';
   }
-  const sub = relPath.startsWith('libexec/legacy-node/')
-    ? relPath.slice('libexec/legacy-node/'.length)
+  const sub = relPath.startsWith(`${PAYLOAD_ROOT}/`)
+    ? relPath.slice(PAYLOAD_ROOT.length + 1)
     : relPath;
 
   if (sub.startsWith('.agents/') || sub.startsWith('core/') || sub.startsWith('domains/')) {
@@ -58,8 +62,8 @@ export function classifyReleasePath(relPath) {
  * inside a repository only the tracked and untracked non-ignored ones, as forward-slash paths relative to the
  * root. The one rule lives in the host (`fgos internal source-payload`, packages/distribution/rust/src/source_payload.rs);
  * this asks the host binary at `hostBin` (the one this build just compiled, or the suite's staged host). */
-export function listLegacyNodeSourceFiles(repoRoot, hostBin = process.env.FGOS_HOST_BIN) {
-  if (!hostBin) throw new Error('listLegacyNodeSourceFiles needs a host binary (FGOS_HOST_BIN)');
+export function listPayloadSourceFiles(repoRoot, hostBin = process.env.FGOS_HOST_BIN) {
+  if (!hostBin) throw new Error('listPayloadSourceFiles needs a host binary (FGOS_HOST_BIN)');
   const result = spawnSync(hostBin, ['internal', 'source-payload', path.resolve(repoRoot), '--protocol', '1'], {
     encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -70,77 +74,6 @@ export function listLegacyNodeSourceFiles(repoRoot, hostBin = process.env.FGOS_H
     throw new Error(answer?.message ?? `the host could not list the source payload (exit ${result.status}): ${result.stderr.trim()}`);
   }
   return answer.files;
-}
-
-/**
- * Finds the installed directory of every production dependency (and of their own dependencies),
- * so the staged legacy-node payload can load them without a checkout around it.
- *
- * A dependency that is not installed is a build error, never a silently thinner payload: the
- * released CLI would then fail at the first verb that imports it. Two different installed copies
- * of one name are refused too, since the staged tree keeps one flat copy per name.
- *
- * @returns {Map<string, string>} package name to its real directory
- */
-export function resolveProductionDependencies(repoRoot, pkg) {
-  const resolvedRepo = fs.realpathSync(repoRoot);
-  const found = new Map();
-  const queue = Object.keys(pkg.dependencies ?? {}).map((name) => ({ name, from: resolvedRepo }));
-  while (queue.length > 0) {
-    const { name, from } = queue.shift();
-    let dir = null;
-    for (let at = from; ; at = path.dirname(at)) {
-      const candidate = path.join(at, 'node_modules', name);
-      if (fs.existsSync(path.join(candidate, 'package.json'))) {
-        dir = fs.realpathSync(candidate);
-        break;
-      }
-      if (at === resolvedRepo || at === path.dirname(at)) break;
-    }
-    if (!dir) {
-      throw new Error(`Production dependency "${name}" is not installed; run "npm ci" before building the release tree`);
-    }
-    if (!dir.startsWith(resolvedRepo + path.sep)) {
-      throw new Error(`Production dependency "${name}" resolves outside the checkout: ${dir}`);
-    }
-    if (found.has(name)) {
-      if (found.get(name) !== dir) {
-        throw new Error(`Production dependency "${name}" is installed in two places; the staged tree keeps one copy per name`);
-      }
-      continue;
-    }
-    found.set(name, dir);
-    const own = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-    for (const child of Object.keys(own.dependencies ?? {})) {
-      queue.push({ name: child, from: dir });
-    }
-  }
-  return found;
-}
-
-/**
- * Copies every production dependency into <legacyNodeRoot>/node_modules/<name>/, files only,
- * refusing symlinks like the rest of the payload.
- */
-function stageProductionDependencies(repoRoot, pkg, legacyNodeRoot) {
-  const copyTree = (srcDir, dstDir) => {
-    fs.mkdirSync(dstDir, { recursive: true });
-    for (const ent of fs.readdirSync(srcDir).sort()) {
-      if (ent === 'node_modules' || ent === '.bin') continue;
-      const src = path.join(srcDir, ent);
-      const dst = path.join(dstDir, ent);
-      const stat = refuseSymlink(src, 'release payload dependency');
-      if (stat.isDirectory()) {
-        copyTree(src, dst);
-      } else if (stat.isFile()) {
-        fs.copyFileSync(src, dst);
-        fs.chmodSync(dst, stat.mode & 0o111 ? 0o755 : 0o644);
-      }
-    }
-  };
-  for (const [name, dir] of resolveProductionDependencies(repoRoot, pkg)) {
-    copyTree(dir, path.join(legacyNodeRoot, 'node_modules', ...name.split('/')));
-  }
 }
 
 /**
@@ -172,65 +105,11 @@ export function buildRustDistribution(options = {}) {
   }
 }
 
-/**
- * The addon is built with the whole workspace selected, exactly like the `cargo build --release --workspace` that
- * produced the binaries: cargo unifies crate features over the selected packages, so `-p fgos-node-addon` alone
- * resolves a different feature graph, recompiles the closure and overwrites the library with different bytes than
- * an independent workspace build produces. With the same selection the build is a no-op that still reports the library.
- */
-export const NATIVE_ADDON_BUILD_ARGS = ['build', '--locked', '--release', '--workspace', '--message-format=json'];
-
-/** The compiler's own error text from cargo's JSON stream, which stdout carries and a failed build would otherwise hide. */
-function compilerErrors(stdout) {
-  const errors = [];
-  for (const line of String(stdout ?? '').split('\n')) {
-    if (!line.startsWith('{')) continue;
-    try {
-      const record = JSON.parse(line);
-      if (record.reason === 'compiler-message' && record.message?.level === 'error' && record.message.rendered) errors.push(record.message.rendered.trim());
-    } catch {
-      // A line that is not a cargo record carries no diagnostic.
-    }
-  }
-  return errors.length ? `:\n${errors.slice(0, 5).join('\n')}` : '';
-}
-
-/**
- * Builds the addon into the release target and refuses unless cargo succeeded and reported the library that
- * will be shipped as a compiled artifact (cargo's own record, not file times: a fresh addon may predate the binary).
- */
-function buildNativeAddon(repoRoot, addonLibrary, env = process.env) {
-  const result = spawnSync('cargo', NATIVE_ADDON_BUILD_ARGS, {
-    cwd: repoRoot,
-    env,
-    stdio: ['ignore', 'pipe', 'inherit'],
-    encoding: 'utf8',
-    maxBuffer: 256 * 1024 * 1024,
-  });
-  if (result.error || result.status !== 0) {
-    throw new Error(`Building the native addon at ${addonLibrary} failed (${result.error ? result.error.message : `exit ${result.status}`})${compilerErrors(result.stdout)}`);
-  }
-  const want = path.resolve(addonLibrary);
-  const reported = String(result.stdout).split('\n').some((line) => {
-    if (!line.startsWith('{')) return false;
-    try {
-      const record = JSON.parse(line);
-      return record.reason === 'compiler-artifact' && Array.isArray(record.filenames) && record.filenames.some((f) => path.resolve(f) === want);
-    } catch {
-      return false;
-    }
-  });
-  if (!reported) {
-    throw new Error(`Cargo did not report a compiled native addon at ${addonLibrary}; refusing to package a stale or misplaced one`);
-  }
-}
-
 function stageReleaseTree({
   outDir,
   repoRoot = REPO_ROOT,
   releaseVersion = null,
   stateSchemas = { read: ['1'], write: ['1'], migrations: [] },
-  buildAddon = buildNativeAddon,
   env = process.env,
 } = {}) {
   if (!outDir) {
@@ -250,7 +129,6 @@ function stageReleaseTree({
 
   const outputDir = releaseOutputDir(resolvedRepo, env);
   const releaseBin = releaseBinaryPath(outputDir, 'fgos');
-  const addonLibrary = path.join(outputDir, nativeAddonLibraryName());
   if (!fs.existsSync(releaseBin)) {
     throw new Error(`Compiled Rust binary not found at ${releaseBin}. Run "cargo build --release --workspace" first.`);
   }
@@ -258,13 +136,6 @@ function stageReleaseTree({
   if (!fs.existsSync(fgctlBin)) {
     throw new Error(`Compiled fgctl not found at ${fgctlBin}. Run "cargo build --release --workspace" first.`);
   }
-  // The addon shipped must come from the tree being built: compile it into the same target as the binaries
-  // (cargo's freshness check makes this a no-op when nothing changed); the builder refuses when cargo does not report it.
-  buildAddon(resolvedRepo, addonLibrary, env);
-  if (!fs.existsSync(addonLibrary) || !fs.lstatSync(addonLibrary).isFile()) {
-    throw new Error(`Compiled native addon not found at ${addonLibrary}`);
-  }
-
   // Refuse a non-empty pre-existing --out: silently absorbing stale or
   // planted content into the staged tree (and its artifactDigest) breaks
   // the "reproducible from a virgin directory" property P11/P12 stage and
@@ -293,47 +164,19 @@ function stageReleaseTree({
   fs.copyFileSync(fgctlBin, stagedFgctl);
   fs.chmodSync(stagedFgctl, 0o755);
 
-  // 3. Stage libexec/legacy-node/ from package.json files
-  const pkgPath = path.join(resolvedRepo, 'package.json');
-  if (!fs.existsSync(pkgPath)) {
-    throw new Error(`package.json not found at ${pkgPath}`);
-  }
-  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  const legacyNodeRoot = path.join(resolvedOut, 'libexec', 'legacy-node');
-  fs.mkdirSync(legacyNodeRoot, { recursive: true });
-
-  // The release manifest owns this single physical copy, outside the Node sources. It is staged
-  // first so the build loads the addon it just compiled through the same `.node` file the release
-  // ships: Node loads a native module by that extension and parses any other name as JavaScript.
-  const stagedAddon = path.join(resolvedOut, ADDON_RELATIVE);
-  fs.mkdirSync(path.dirname(stagedAddon), { recursive: true });
-  fs.copyFileSync(addonLibrary, stagedAddon);
-  fs.chmodSync(stagedAddon, 0o644);
-  normalizeNativeAddon(stagedAddon);
-  const nativeAddon = nativeAddonComponent(stagedAddon, ADDON_RELATIVE, resolvedRepo);
-  // That addon reads the checkout's file list (no `git` child of our own) and writes the census.
-  const sourceFiles = readCheckoutWithAddon(resolvedRepo, resolvedOut, releaseBin);
-
-  for (const rel of sourceFiles) {
+  // 2. Stage the content payload: the checkout's files package.json declares, listed by the host just built.
+  const payloadRoot = path.join(resolvedOut, ...PAYLOAD_ROOT.split('/'));
+  fs.mkdirSync(payloadRoot, { recursive: true });
+  for (const rel of listPayloadSourceFiles(resolvedRepo, releaseBin)) {
     const srcFull = path.join(resolvedRepo, rel);
-    const dstFull = path.join(legacyNodeRoot, rel);
+    const dstFull = path.join(payloadRoot, rel);
     const stat = refuseSymlink(srcFull, 'release payload');
     fs.mkdirSync(path.dirname(dstFull), { recursive: true });
     fs.copyFileSync(srcFull, dstFull);
-    // Copy executable bit if set
-    if (stat.mode & 0o111) {
-      fs.chmodSync(dstFull, 0o755);
-    } else {
-      fs.chmodSync(dstFull, 0o644);
-    }
+    fs.chmodSync(dstFull, stat.mode & 0o111 ? 0o755 : 0o644);
   }
 
-  // 3b. The payload's production dependencies. The source copy above skips node_modules on
-  // purpose (the checkout's tree holds dev tooling too); without this the staged CLI cannot
-  // import them and every verb that does (workflow, setup registrations) fails after install.
-  stageProductionDependencies(resolvedRepo, pkg, legacyNodeRoot);
-
-  // 4. Build files[] descriptor array over the staged tree
+  // 3. Build files[] descriptor array over the staged tree
   const stagedFiles = [];
   function collectStagedFiles(dir, prefix) {
     const entries = fs.readdirSync(dir).sort();
@@ -390,30 +233,19 @@ function stageReleaseTree({
     };
   });
 
-  // 5. Build manifest
-  const legacyNodeEntryPath = path.join(legacyNodeRoot, 'bin', 'fgos.mjs');
-  if (!fs.existsSync(legacyNodeEntryPath)) {
-    throw new Error(`Legacy node entry missing at ${legacyNodeEntryPath}`);
-  }
-  const legacyNodeDigest = hashFile(legacyNodeEntryPath);
-
+  // 4. Build manifest (schema version 2): the one payload entry, whose digest binds the files[] rows under its root.
   const manifestWithoutDigest = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     entries: {
       fgos: 'bin/fgos',
       fgctl: fgctlEntry,
     },
     capabilities: gitCapabilitiesForHost(),
     components: {
-      nativeAddon,
-      legacyNode: {
-        root: 'libexec/legacy-node',
-        entry: 'bin/fgos.mjs',
-        digest: legacyNodeDigest,
+      payload: {
+        root: PAYLOAD_ROOT,
+        digest: contentPayloadDigest(fileEntries, PAYLOAD_ROOT),
       },
-    },
-    requires: {
-      node: pkg.engines?.node ?? '>=18',
     },
     target: manifestTargetForHost(),
     stateSchemas,
@@ -435,7 +267,6 @@ function stageReleaseTree({
     entries: manifestWithoutDigest.entries,
     components: manifestWithoutDigest.components,
     capabilities: manifestWithoutDigest.capabilities,
-    requires: manifestWithoutDigest.requires,
     target: manifestWithoutDigest.target,
     ...(manifestWithoutDigest.stateSchemas
       ? { stateSchemas: manifestWithoutDigest.stateSchemas }
@@ -455,34 +286,20 @@ function stageReleaseTree({
 }
 
 /**
- * The payload's source files, read with the addon at `descriptor`, after writing the one-door
- * census of the product this checkout declares (Git spec §12, V-GATE; the
- * census test checks it is empty and was built from the payload it sits in). It runs in
- * a child process: a process loads one addon (Git spec §4), and the caller may already hold its own.
+ * The content payload digest (contract section 10): the canonical JSON of the `{ path, digest, mode }` of every
+ * files[] row under `root`, in the rows' canonical path order. The Rust verifier recomputes it
+ * (`verify::content_payload_digest`), so the two agree on every release this builds.
  */
-function readCheckoutWithAddon(repoRoot, releaseRoot, hostBin) {
-  const out = execFileSync(process.execPath, [__filename, READ_CHECKOUT, repoRoot, releaseRoot], {
-    // The host this build just compiled is the only one a clean checkout outside an activated workspace has.
-    env: { ...process.env, FGOS_HOST_BIN: hostBin },
-    encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  return JSON.parse(out);
+export function contentPayloadDigest(fileEntries, root) {
+  const prefix = `${root}/`;
+  const rows = fileEntries
+    .filter((file) => file.path.startsWith(prefix))
+    .map(({ path: rel, digest, mode }) => ({ path: rel, digest, mode }));
+  return 'sha256:' + crypto.createHash('sha256').update(canonicalJson(rows)).digest('hex');
 }
-const READ_CHECKOUT = '--read-checkout-with-addon';
-const ADDON_RELATIVE = 'libexec/native/fgos.node';
 
 // CLI entry point
-if (process.argv[2] === READ_CHECKOUT && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  const [repoRoot, releaseRoot] = process.argv.slice(3);
-  const nativeAddon = nativeAddonComponent(path.join(releaseRoot, ADDON_RELATIVE), ADDON_RELATIVE, repoRoot);
-  const descriptor = { manifest: { components: { nativeAddon } }, releaseRoot };
-  // This child runs from a checkout, so its own release is not the one it was started from: it takes the state
-  // root from the addon it was just handed (the host's own formula) and pins it for every port it opens.
-  if (!process.env.FGOS_STATE_ROOT?.trim()) process.env.FGOS_STATE_ROOT = loadNativeAddon({ descriptor }).holderLock.stateRoot({ ...process.env }).stateRoot;
-  const openInspect = () => createGitInspect(gitPortOptions(repoRoot), { descriptor });
-  writeMutationCensus(repoRoot, scan({ root: repoRoot, openInspect }));
-  process.stdout.write(JSON.stringify(listLegacyNodeSourceFiles(repoRoot)));
-} else if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const args = process.argv.slice(2);
   let outDir = null;
   let repoRoot = REPO_ROOT;

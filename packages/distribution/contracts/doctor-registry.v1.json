@@ -427,8 +427,8 @@
       "scope": "release"
     },
     {
-      "id": "legacy-node-payload-present",
-      "description": "the legacy node payload components.legacyNode.root/entry resolves to a real file",
+      "id": "payload-present",
+      "description": "the active release's one payload root (components.payload.root, or a version 1 release's components.legacyNode.root) is a directory inside the release",
       "owner": "rust:packaging",
       "scope": "release"
     },

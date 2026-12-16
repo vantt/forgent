@@ -34,12 +34,9 @@ Minimum fields:
 | Field | Rule |
 | --- | --- |
 | `selector` | Canonical command/subcommand selector. |
-| `route_kind` | Exactly one of `legacy-cli` or `native`. Hand-edited in `command-routes.json`: `native` for a verb the host serves whole, `legacy-cli` for a verb whose first positionals the host serves only in part (`native_subcommands`). |
-| `operation_id` | Required only for native semantic routing. |
-| `legacy_payload` | Required only for `legacy-cli`; names `legacy-node`. |
+| `operation_id` | Required on every route except `hook`: the native operation the verb runs. `hook` names none; the host runs its kinds before the composition root and refuses any other kind itself (`apps/fgos/src/routing.rs`). Since 2026-12-16 there is no `legacy-cli` route and no `route_kind`, `legacy_payload` or `native_subcommands` field: a release ships no Node payload (`contracts/legacy-payload.md`). |
 | `owner_path` | Canonical implementation boundary to edit. |
 | `compatibility_tests` | Named parity/vector suites required for repair. |
-| `native_subcommands` | Optional, and only on a `legacy-cli` selector: the sorted first positionals (sub-verbs or hook kinds) the host serves natively before the composition root; every other one reaches the legacy payload. Written by hand; the legacy payload's loader reads it as the entry's `native` list. Today only `hook` carries it, with `["mailbox", "mailbox-sync"]`. |
 | `subcommands`, `subcommand_flags`, `accepted_flags` | Native routes and native sub-verbs only: the flags each native sub-verb (or the whole verb) accepts: `dir`, `json`, `help`, the route's `retired_flags`, then the manifest parameters of that verb or sub-verb, in that order (a test in `apps/fgos/src/routing.rs` keeps the copy equal); the host rejects any other flag by name. |
 | `store` | Required on every route: what the verb needs of the project store, `none`, `open`, `read` or `require` (one registry value, read by the Node shell and the host). |
 | `mutates_store` | Optional: `true` for the whole verb, or the invocation shapes (`next`, `recover --action`) that write the store. |

@@ -132,7 +132,7 @@ Release staging and preflight reject:
 | Claim | Evidence |
 | --- | --- |
 | Manifest struct frozen and documented | `packages/distribution/rust/src/manifest.rs` |
-| Manifest builder with legacy Node payload | `scripts/build-rust-distribution.mjs` |
+| Manifest builder (writes V2, section 10) | `scripts/build-rust-distribution.mjs` |
 | Artifact digest reproducible | `test/rust-host/release-tree.test.mjs` |
 | Stage, preflight, and host verify manifest and release files (`verify_release_files` + `verify_payload`) | `packages/distribution/rust/src/store.rs`, `packages/distribution/rust/src/verify.rs`, `apps/fgos/src/legacy_exec.rs`, `test/rust-host/fgctl-stage.test.mjs` |
 | Payload safety and digest enforcement regression tests (commits 19000200, 3b3a95fc: symlink-component refusal, path traversal, legacyNode digest verification) | `packages/distribution/rust/src/verify.rs`, `apps/fgos/tests/cli_tests.rs`, `test/rust-host/fgctl-stage.test.mjs` |
@@ -229,11 +229,12 @@ byte by byte, so the payload digest binds the entry to those rows without a seco
 of the tree; `verify_payload` refuses a mismatch (`components.payload.digest mismatch`)
 and a root that is not a directory, on both the hashing path and the stamp path.
 
-**What follows from "no Node".** `fgctl` probes `node --version` only when the manifest
-declares `requires.node`, so it never probes for a V2 release. `require_git_addon` asks
-only a release with a Node payload for the native addon. The host refuses a verb that
-still routes to the Node payload with a message naming the content payload, instead of
-looking for an entry script.
+**What follows from "no Node".** `fgctl` never asks the Node on PATH for its version, for
+either version: a V1 release's `requires.node` is read but not checked, and activation
+records `resolvedDependencies.node` only for a V1 release that declares it. Activation no
+longer asks any release for the native addon (`require_git_addon` is retired). The host
+has no Node lane: every verb is native, and a `fgos hook` kind it does not run is refused
+by the host itself.
 
 **Compatibility, both directions.**
 
@@ -249,8 +250,10 @@ looking for an entry script.
   fgctl: install that release's fgctl with its install script first)`.
 
 **Status.** The reader, the verifiers and the host accept V2 since 2026-12-15. The release
-builder still writes V1 while the Node payload exists; it switches to V2 in the change
-that stops staging it.
+builder (`scripts/build-rust-distribution.mjs`) writes V2 since 2026-12-16: the two binaries
+under `bin/` and the content payload under `share/fgos` (the files `package.json` declares),
+with no Node code, no production dependencies and no native addon. V1 is read only so an
+older release can still be activated by `fgctl repair` or a rollback.
 
 ## Retained Runtime Identity And Activation Source Detail
 
