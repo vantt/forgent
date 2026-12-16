@@ -1,14 +1,14 @@
-//! Confined worker permission for the effective `land.regenerate.run` chain, gated by
+//! Confined worker permission for the effective `verify.regenerate.run` chain, gated by
 //! `runner.confinement.regenerateChain`.
 //!
-//! Never hardcodes the command: reads both the toggle and `land.regenerate.run` from the effective project
+//! Never hardcodes the command: reads both the toggle and `verify.regenerate.run` from the effective project
 //! configuration at launch time, and grants nothing beyond that single command string.
 
 use std::path::Path;
 
 use serde_json::{json, Value};
 
-/// The effective `land.regenerate.run` command string when `runner.confinement.regenerateChain` is `true`;
+/// The effective `verify.regenerate.run` command string when `runner.confinement.regenerateChain` is `true`;
 /// `None` when the switch is off (the standard default), absent, or no command is configured.
 pub fn regenerate_chain_command(fgos_dir: &str) -> Option<String> {
     let root = Path::new(fgos_dir).parent()?;
@@ -23,7 +23,7 @@ pub fn regenerate_chain_command(fgos_dir: &str) -> Option<String> {
     }
     snapshot
         .value
-        .pointer("/land/regenerate/run")
+        .pointer("/verify/regenerate/run")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())

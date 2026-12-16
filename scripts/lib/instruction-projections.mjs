@@ -24,8 +24,8 @@ const PROJECTION_KEY = 'repo';
 const EFFECTIVE_RULES_SCHEMA_VERSION = 1;
 const CONTEXT_ENGINE_PREFIX = '\u001eFGOS-CONTEXT-ENGINE ';
 const CONTEXT_ENGINE_PROTOCOL = 1;
-// The regenerate step runs this route from a land candidate under machine load with a cold host binary: alone it takes
-// seconds, loaded it passed 60 s and refused the land (`land-regenerate-failed`).
+// The regenerate step (`verify.regenerate.run`) runs this route under machine load with a cold host binary: alone it takes
+// seconds, loaded it passed 60 s (seen when the land door still ran that step and refused `land-regenerate-failed`).
 const CONTEXT_ENGINE_TIMEOUT_MS = 300_000;
 const OUTSIDE_TEXT_PREFIX = '\u001eFGOS-OUTSIDE-TEXT ';
 const OUTSIDE_TEXT_PROTOCOL = 1;

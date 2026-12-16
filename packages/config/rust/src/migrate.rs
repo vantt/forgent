@@ -183,18 +183,24 @@ struct Plan {
     notes: Vec<(Vec<Segment>, Vec<String>)>,
 }
 
+/// The paths no release reads any more (`retired` of the migration contract): migration drops them and
+/// doctor names a file key under one `retired` instead of `unknown`.
+pub(crate) fn retired_paths() -> Vec<Vec<Segment>> {
+    contract()["retired"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| parse_path(row["path"].as_str()?).ok())
+        .collect()
+}
+
 fn classify(
     ctx: &Context,
     doc: &Doc,
     kind: SourceKind,
     report: &mut MigrationReport,
 ) -> Result<Plan, SnapshotError> {
-    let retired: Vec<Vec<Segment>> = contract()["retired"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|row| parse_path(row["path"].as_str()?).ok())
-        .collect();
+    let retired = retired_paths();
     let mut items = Vec::new();
     walk(doc, &mut Vec::new(), &mut items);
     let mut plan = Plan {

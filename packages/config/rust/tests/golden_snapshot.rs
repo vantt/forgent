@@ -497,7 +497,7 @@ fn a_project_file_cannot_set_what_runs_or_loosen_how_it_is_confined() {
 }
 
 const REGENERATE: [&str; 6] = [
-    "land:",
+    "verify:",
     "  regenerate:",
     "    run: node scripts/regen.mjs",
     "    files:",
@@ -506,38 +506,38 @@ const REGENERATE: [&str; 6] = [
 ];
 
 #[test]
-fn land_regenerate_comes_whole_from_the_trusted_root_so_a_worktree_without_it_still_reads() {
+fn verify_regenerate_comes_whole_from_the_trusted_root_so_a_worktree_without_it_still_reads() {
     // The trusted main checkout states the entry; the linked worktree's own file has none.
     let (snap, dir) = bundled_snapshot(
         "regenerate-trusted",
         json!({"main/.fgos/config.yaml": REGENERATE, "project/.fgos/config.yaml": ["gateBypass:", "  level: light"]}),
     );
     let snap =
-        snap.unwrap_or_else(|e| panic!("land.regenerate of the trusted root was refused: {e:?}"));
+        snap.unwrap_or_else(|e| panic!("verify.regenerate of the trusted root was refused: {e:?}"));
     assert_eq!(
-        at(&snap.value, "land.regenerate.files"),
+        at(&snap.value, "verify.regenerate.files"),
         Some(&json!([
             "packages/contracts/a.json",
             "packages/contracts/b.json"
         ]))
     );
     assert_eq!(
-        at(&snap.value, "land.regenerate.run"),
+        at(&snap.value, "verify.regenerate.run"),
         Some(&json!("node scripts/regen.mjs"))
     );
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
-fn land_regenerate_in_a_project_file_with_run_and_files_reads_and_one_without_files_is_refused() {
+fn verify_regenerate_in_a_project_file_with_run_and_files_reads_and_one_without_files_is_refused() {
     let (snap, dir) = bundled_snapshot(
         "regenerate-project",
         json!({"project/.fgos/config.yaml": REGENERATE}),
     );
     let snap =
-        snap.unwrap_or_else(|e| panic!("land.regenerate with run and files was refused: {e:?}"));
+        snap.unwrap_or_else(|e| panic!("verify.regenerate with run and files was refused: {e:?}"));
     assert_eq!(
-        at(&snap.value, "land.regenerate.files")
+        at(&snap.value, "verify.regenerate.files")
             .and_then(Value::as_array)
             .map(Vec::len),
         Some(2)
@@ -545,7 +545,7 @@ fn land_regenerate_in_a_project_file_with_run_and_files_reads_and_one_without_fi
     let _ = fs::remove_dir_all(&dir);
     let (snap, dir) = bundled_snapshot(
         "regenerate-no-files",
-        json!({"project/.fgos/config.yaml": ["land:", "  regenerate:", "    run: node scripts/regen.mjs"]}),
+        json!({"project/.fgos/config.yaml": ["verify:", "  regenerate:", "    run: node scripts/regen.mjs"]}),
     );
     let Err(SnapshotError::Refused(found)) = snap else {
         panic!("a regenerate without files was accepted")
@@ -553,8 +553,36 @@ fn land_regenerate_in_a_project_file_with_run_and_files_reads_and_one_without_fi
     assert!(
         found
             .iter()
-            .any(|r| r.path.as_deref() == Some("land.regenerate.files")),
+            .any(|r| r.path.as_deref() == Some("verify.regenerate.files")),
         "{found:?}"
     );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_project_file_that_still_holds_the_retired_land_section_reads_and_moves_nothing_into_verify() {
+    // Step A of the land split: the repo's own file keeps `land:` until the new release is active, and other
+    // projects' files keep it until someone moves it; the new release reads such a file without a refusal,
+    // keeps the section undescribed (doctor names it retired) and never takes its command as verify's.
+    let (snap, dir) = bundled_snapshot(
+        "retired-land",
+        json!({"project/.fgos/config.yaml": [
+            "land:",
+            "  gates:",
+            "    - run: cargo fmt --all --check",
+            "  regenerate:",
+            "    run: node scripts/regen.mjs",
+            "    files:",
+            "      - packages/contracts/a.json",
+        ]}),
+    );
+    let snap = snap.unwrap_or_else(|e| panic!("a file holding land: was refused: {e:?}"));
+    let land = snap
+        .origins
+        .iter()
+        .find(|o| format_path(&o.path) == "land")
+        .expect("the land section keeps an origin");
+    assert!(!land.described, "land is described by no schema any more");
+    assert_eq!(at(&snap.value, "verify.regenerate"), Some(&Value::Null));
     let _ = fs::remove_dir_all(&dir);
 }

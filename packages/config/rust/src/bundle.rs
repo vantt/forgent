@@ -16,13 +16,13 @@ macro_rules! sections {
 /// `(section, YAML text)` in schema-set order.
 pub const SCHEMAS: &[(&str, &str)] = sections!("config-schema", ".schema.yaml";
     authority, checkpoint, cleanup, dispatch, docLocate, docRegistry, eventStore, gateBypass, gateway,
-    herdrWebDashboard, invariantChecks, ironLaw, land, mailbox, release, riskPaths, runner, secretary, secrets, sessionRotation, startContext, supervisor, terminal,
-    watcher, workerSlots, worktreeSetup);
+    herdrWebDashboard, invariantChecks, ironLaw, mailbox, release, riskPaths, runner, secretary, secrets, sessionRotation, startContext, supervisor, terminal,
+    verify, watcher, workerSlots, worktreeSetup);
 /// `(section, YAML text)` in schema-set order.
 pub const STANDARD: &[(&str, &str)] = sections!("config-standard", ".yaml";
     authority, checkpoint, cleanup, dispatch, docLocate, docRegistry, eventStore, gateBypass, gateway,
-    herdrWebDashboard, invariantChecks, ironLaw, land, mailbox, release, riskPaths, runner, secretary, secrets, sessionRotation, startContext, supervisor, terminal,
-    watcher, workerSlots, worktreeSetup);
+    herdrWebDashboard, invariantChecks, ironLaw, mailbox, release, riskPaths, runner, secretary, secrets, sessionRotation, startContext, supervisor, terminal,
+    verify, watcher, workerSlots, worktreeSetup);
 
 /// sha256 over the sorted `(kind, name, bytes)` triples of both sets, as lowercase hex; the key of
 /// the snapshot cache. It does not depend on the order the files are listed.

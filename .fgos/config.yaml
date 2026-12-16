@@ -488,6 +488,11 @@ release:
       - check
       - --all
       - --record
+    # @fgos:why [plan 261215-1220-land-trunk-transaction-only] the land door runs no gate any more; the format check was a land gate and no other release check covers it
+    - - cargo
+      - fmt
+      - --all
+      - --check
   # @fgos:doc The rollout command, a list of words run with no shell from the project root; null means the project declares no release.
   # @fgos:why [8a700ac4-2a1e-4be2-9f74-324a5a3264ae] owner order: forgent release recipe per heads-operate phase 6 (apply fgctl upgrade, probe head-grant-probe, rollback fgctl repair, reversible)
   apply:
