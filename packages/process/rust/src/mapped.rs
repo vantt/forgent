@@ -960,7 +960,16 @@ mod posix {
         #[cfg(target_os = "macos")]
         if need_fork {
             return spawn_via_setexec(
-                action_sources, above, lead, control, program, actions, attr, flags, argv_ptrs, envp_ptrs,
+                action_sources,
+                above,
+                lead,
+                control,
+                program,
+                actions,
+                attr,
+                flags,
+                argv_ptrs,
+                envp_ptrs,
             );
         }
         // SAFETY: attr is initialised.

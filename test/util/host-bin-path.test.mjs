@@ -45,8 +45,9 @@ function withStateEnv(overrides, fn) {
   }
 }
 
-/** A workspace root with a ready activation whose release lives in an external machine store. */
-function workspace(prefix, activation = {}, { storeRoot = tmp('fgos-hbp-store-'), digest = DIGEST_A, hyphenDir = false } = {}) {
+/** A workspace root with a ready activation whose release lives in an external machine store (the store names the
+ * release directory `sha256-<hex>`, since a colon is no file name on Windows). */
+function workspace(prefix, activation = {}, { storeRoot = tmp('fgos-hbp-store-'), digest = DIGEST_A, hyphenDir = process.platform === 'win32' } = {}) {
   const root = tmp(prefix);
   const dirName = hyphenDir ? digest.replace(':', '-') : digest;
   const bin = exe(path.join(storeRoot, 'releases', dirName, 'bin', 'fgos'));
@@ -256,7 +257,8 @@ test('stateRootFromEnv agrees with every shared state-root vector the Rust door 
   assert.ok(forThisPlatform.length >= 15, 'the vectors were read');
   for (const vector of forThisPlatform) {
     const got = stateRootFromEnv({ ...vector.env });
-    if (vector.expect.stateRoot !== undefined) assert.equal(got, vector.expect.stateRoot, vector.name);
+    // The recorded roots are POSIX spellings; Windows joins them with its own separator.
+    if (vector.expect.stateRoot !== undefined) assert.equal(process.platform === 'win32' ? got.replaceAll('\\', '/') : got, vector.expect.stateRoot, vector.name);
     else assert.deepEqual(got.split(path.sep), vector.expect.stateRootComponents, vector.name);
   }
 });

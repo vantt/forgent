@@ -2018,7 +2018,7 @@ mod tests {
 
         fn aged(path: &Path) {
             let then = SystemTime::now() - Duration::from_secs(3 * 3600);
-            fs::File::open(path).unwrap().set_modified(then).unwrap();
+            fgos_process::test_support::set_modified(path, then);
         }
 
         /// A process id above the kernel's limit: no process ever has it.
@@ -2392,7 +2392,10 @@ mod tests {
                 assert!(
                     message.contains(&format!(
                         "at {} ",
-                        w.account("openai", "acct").join("stores/pi").display()
+                        w.account("openai", "acct")
+                            .join("stores")
+                            .join("pi")
+                            .display()
                     )),
                     "{label}: {message}"
                 );

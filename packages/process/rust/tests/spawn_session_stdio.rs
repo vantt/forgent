@@ -24,7 +24,11 @@ fn a_session_leader_writes_to_the_file_it_was_given_and_reads_the_slot_it_was_ma
         clear_env: true,
         cwd: None,
         lead: MappedLead::Session,
-        stdio: [MappedStdio::Null, MappedStdio::File(&out), MappedStdio::Null],
+        stdio: [
+            MappedStdio::Null,
+            MappedStdio::File(&out),
+            MappedStdio::Null,
+        ],
     };
     let mut child = spawn_mapped(&request, &[(FdSlot(3), &slot)]).expect("a session leader starts");
     assert!(child.wait().unwrap().success());

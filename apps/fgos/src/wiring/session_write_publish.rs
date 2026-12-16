@@ -631,6 +631,10 @@ mod tests {
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
     }
 
+    #[cfg_attr(
+        windows,
+        ignore = "the borrow helper role is served by the fgos binary, which the unit-test binary is not"
+    )]
     #[test]
     fn save_commits_only_the_requested_changed_paths_on_the_worktree_branch_and_never_moves_main() {
         let root = std::env::temp_dir().join(format!("fgos-save-{}", std::process::id()));
@@ -698,6 +702,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    #[cfg_attr(
+        windows,
+        ignore = "the borrow helper role is served by the fgos binary, which the unit-test binary is not"
+    )]
     #[test]
     fn save_commits_a_new_discussion_file_each_round_so_the_discussion_branch_is_clean_and_lands_as_is(
     ) {
