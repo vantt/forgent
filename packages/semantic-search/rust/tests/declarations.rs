@@ -111,8 +111,14 @@ fn every_threshold_and_its_source_come_from_the_declaration_file() {
             "plans/261130-0940-any-agent-row-and-planner-claim/plan.md".to_owned()
         )
     );
-    assert_eq!(source(ROWS).value, 0.93);
-    assert_eq!(source(ROWS).source, ThresholdSource::Provisional);
+    assert_eq!(source(ROWS).value, 0.956);
+    assert_eq!(
+        source(ROWS).source,
+        ThresholdSource::Measured(
+            "plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md"
+                .to_owned()
+        )
+    );
     assert_eq!(source(AUTHORITY).value, 0.93);
     assert_eq!(source(AUTHORITY).source, ThresholdSource::Provisional);
 }

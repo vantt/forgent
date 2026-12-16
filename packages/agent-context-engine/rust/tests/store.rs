@@ -12,7 +12,7 @@ use fgos_agent_context_engine::refusal::RefusalCode;
 use fgos_agent_context_engine::set::EffectiveSet;
 use fgos_agent_context_engine::store::{
     check_repository, compile_repository, nearest_rows, read_corpus, EmbedderChoice, Nearest,
-    RowFile, RowMatches, RuleIndex, StoreHome,
+    RowFile, RowMatches, RuleIndex, StoreHome, ROW_ADVISE_MIN,
 };
 use fgos_agent_context_engine::when_keys::NoLiveValues;
 use tempfile::TempDir;
@@ -708,22 +708,24 @@ fn declared_threshold(space: &str) -> f32 {
 
 #[test]
 fn a_near_open_row_is_returned_first_and_a_closed_row_never() {
+    // A longer shared body keeps the id and title from pulling the deterministic embedder below 0.956.
+    let shared = format!("{PIN}\n\n{PIN}\n\n{PIN}");
     let (repo, open) = row_repo(&[
-        ("P1", "proposed", PIN),
+        ("P1", "proposed", &shared),
         ("P2", "proposed", UNRELATED),
-        ("P3", "done", PIN),
-        ("P4", "dropped", PIN),
-        ("P5", "proposed", PIN),
+        ("P3", "done", &shared),
+        ("P4", "dropped", &shared),
+        ("P5", "proposed", &shared),
     ]);
     let paths = row_home(&repo, EmbedderChoice::Fake);
     let others: Vec<RowFile> = open.into_iter().filter(|r| r.id != "P5").collect();
-    let candidate = row_text("P5", "proposed", PIN);
+    let candidate = row_text("P5", "proposed", &shared);
     let near = nearest_rows(&paths, "plans/backlog/P5.md", candidate.as_bytes(), &others).unwrap();
     assert!(
         !repo.root().join("plans").exists(),
         "the search writes nothing into the project tree"
     );
-    assert_eq!((near.refuse_min, ADVISORY_MIN), (0.93, 0.84));
+    assert_eq!((near.refuse_min, ROW_ADVISE_MIN), (0.956, 0.91));
     let hits = &near.hits;
     assert_eq!(hits[0].id, "P1");
     assert!(hits[0].score >= near.refuse_min, "{}", hits[0].score);
@@ -757,10 +759,10 @@ fn a_row_given_only_as_text_is_found_and_a_row_dropped_from_the_list_is_not() {
 }
 
 /// The owning proof that the row search judges with the threshold of the space `rows`, never with the one of the
-/// space `rules`. Both declarations carry 0.93 today and the declaration file is compiled in, so two different
-/// numbers cannot be run end to end without a switch in production code. The rule is therefore proven in two
-/// halves at the seam this crate owns: the real search hands back the threshold of the `rows` declaration, and the
-/// decision reads that field alone, shown with a real score that lies between a rows value and the rules value.
+/// space `rules`. The declaration file is compiled in, so the rule is proven in two halves at the seam this crate
+/// owns: the real search hands back the threshold of the `rows` declaration (today 0.956 against `rules`'s 0.93),
+/// and the decision reads that field alone, shown with a real score that lies between a lower rows value and the
+/// rules value as well as a score above `rules` that a higher rows threshold lets pass.
 #[test]
 fn rows_apply_their_own_threshold_not_the_rules_one() {
     let (repo, open) = row_repo(&[("OPEN", "proposed", PIN_CLOSE)]);
@@ -797,6 +799,79 @@ fn rows_apply_their_own_threshold_not_the_rules_one() {
         refuse_min: rules_min + 0.02,
     };
     assert_eq!(restated.duplicate(), None);
+}
+
+#[test]
+fn row_advice_takes_at_most_three_best_hits_from_floor_up_to_but_excluding_refuse_min() {
+    let refuse_min = 0.956;
+    let matches = RowMatches {
+        hits: vec![
+            NearestHit {
+                id: "AT-REFUSE".into(),
+                score: refuse_min,
+            },
+            NearestHit {
+                id: "BAND-2".into(),
+                score: 0.940,
+            },
+            NearestHit {
+                id: "BAND-1".into(),
+                score: 0.955,
+            },
+            NearestHit {
+                id: "BAND-4".into(),
+                score: 0.915,
+            },
+            NearestHit {
+                id: "BAND-3".into(),
+                score: 0.925,
+            },
+            NearestHit {
+                id: "AT-FLOOR".into(),
+                score: ROW_ADVISE_MIN,
+            },
+            NearestHit {
+                id: "BELOW-FLOOR".into(),
+                score: ROW_ADVISE_MIN - 0.001,
+            },
+        ],
+        refuse_min,
+    };
+    assert_eq!(
+        matches.duplicate().map(|hit| hit.id.as_str()),
+        Some("AT-REFUSE")
+    );
+    let ids: Vec<&str> = matches
+        .advice()
+        .into_iter()
+        .map(|hit| hit.id.as_str())
+        .collect();
+    assert_eq!(ids, ["BAND-1", "BAND-2", "BAND-3"]);
+
+    // With fewer than three hits above it, the hit exactly at the floor is kept and the one below it is dropped.
+    let boundary = RowMatches {
+        hits: vec![
+            NearestHit {
+                id: "AT-REFUSE".into(),
+                score: refuse_min,
+            },
+            NearestHit {
+                id: "AT-FLOOR".into(),
+                score: ROW_ADVISE_MIN,
+            },
+            NearestHit {
+                id: "BELOW-FLOOR".into(),
+                score: ROW_ADVISE_MIN - 0.001,
+            },
+        ],
+        refuse_min,
+    };
+    let boundary_ids: Vec<&str> = boundary
+        .advice()
+        .into_iter()
+        .map(|hit| hit.id.as_str())
+        .collect();
+    assert_eq!(boundary_ids, ["AT-FLOOR"]);
 }
 
 #[test]
