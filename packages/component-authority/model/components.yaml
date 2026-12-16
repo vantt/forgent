@@ -683,9 +683,8 @@
     - vận hành runner
     - runner-orchestration-paths
     - execution-runner-top
-    - work-driver
   meaning: "Top-level runner orchestration, paths, locks, rigor, and agent definitions."
-  summary: "Orchestrates ready-work selection, stage routing, work dispatch, worktree management, and merge landing."
+  summary: "Orchestrates runner paths, repo locks, rigor rules and agent definitions, and invokes the dispatch surfaces."
   hexagon: use-case
   stack: T8-delivery
   orchestration-ring: launcher
@@ -694,12 +693,8 @@
   owns:
     - runner paths and repo locks
     - agent definitions and rigor rules
-    - Ready-work selection
-    - automation loop policy
-    - declared Stage Operation choice
     - cross-flow routing
     - park/halt behavior
-    - recovery/anti-loop around Work execution
     - invoking lifecycle verbs and dispatch surfaces
   mustNotOwn:
     - work lifecycle

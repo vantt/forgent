@@ -586,7 +586,7 @@ strings do not get renamed in historical decisions. The generated
 | resource-referee<br>unit-resource-referee<br>resource-claim-referee | `docs/platform/resource-referee/spec.md` | `docs/platform/resource-referee/spec.md` |
 | run-result<br>Run Result Evaluator | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
 | run-supervisor<br>attempt-supervisor<br>supervisor-process | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
-| runner<br>decision-kind:runner<br>runner-orchestration-paths<br>execution-runner-top<br>work-driver | `docs/platform/runner/spec.md` | `docs/platform/runner/decisions/` |
+| runner<br>decision-kind:runner<br>runner-orchestration-paths<br>execution-runner-top | `docs/platform/runner/spec.md` | `docs/platform/runner/decisions/` |
 | seat-binding<br>agent-seat-ranking<br>seat-tier-ladder<br>agent model interface | `docs/platform/seat-binding/spec.md` | `docs/platform/seat-binding/spec.md` |
 | secrets<br>credentials-secrets-vault<br>secret-token-store | `docs/platform/secrets/spec.md` | `docs/platform/secrets/spec.md` |
 | semantic-search<br>search space<br>search-space<br>search spaces<br>pkm<br>pkm link<br>semantic index | `docs/platform/semantic-search/spec.md` | `docs/platform/semantic-search/spec.md` |

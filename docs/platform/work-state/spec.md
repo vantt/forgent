@@ -1314,6 +1314,14 @@ coverage: partial
 
 ## 17. Lịch sử quyết định
 
+### Workflow chaining harvest and cuts (ds-mjoeii6rtx DB6, DB8; plan `261205-1429-workflow-chaining-by-declared-artifacts`, 2026-12-17)
+
+DB8: the deleted Work layer was harvested before chaining replaced it (owner chose option A); what was kept, moved or
+dropped is in the plan's `reports/harvest-work-layer.md`. DB6 cuts 2 and 3 (the Work driver loop and the step FSM) were
+already absorbed by D-ADR0093 (decision 78 is delete Work) below; only cut 1 was left, and it landed in Supervision
+([supervision spec](../supervision/spec.md), decision 2026-12-17). The item record is unchanged: the seam reads an
+item's `workType` and `ceiling` from the backlog row a plan or discussion names in `source`.
+
 ### D-ADR0093: decision 78 is delete Work; the overlapping deletions of other plans are absorbed (2026-12-15)
 
 Source: plan `261124-1026-harden-next-round` (`reports/phase-00-recount.md` §6 D-R2, D-R3; owner instruction

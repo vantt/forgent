@@ -238,12 +238,8 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | run directory listing (assignment_layout.rs) | `run-supervisor` | `docs/platform/run-supervisor/spec.md` |
 | runner paths and repo locks | `runner` | `docs/platform/runner/spec.md` |
 | agent definitions and rigor rules | `runner` | `docs/platform/runner/spec.md` |
-| Ready-work selection | `runner` | `docs/platform/runner/spec.md` |
-| automation loop policy | `runner` | `docs/platform/runner/spec.md` |
-| declared Stage Operation choice | `runner` | `docs/platform/runner/spec.md` |
 | cross-flow routing | `runner` | `docs/platform/runner/spec.md` |
 | park/halt behavior | `runner` | `docs/platform/runner/spec.md` |
-| recovery/anti-loop around Work execution | `runner` | `docs/platform/runner/spec.md` |
 | invoking lifecycle verbs and dispatch surfaces | `runner` | `docs/platform/runner/spec.md` |
 | seat ranking and tier ladder | `seat-binding` | `docs/platform/seat-binding/spec.md` |
 | account assignment policy | `seat-binding` | `docs/platform/seat-binding/spec.md` |
