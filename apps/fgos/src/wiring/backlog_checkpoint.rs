@@ -1067,10 +1067,14 @@ fn resolve_plan_rows(
     Ok(rows)
 }
 
+/// Whether `line` is a frontmatter fence (a reader: the checkpoint rewrites one line inside an existing block).
+fn is_fence(line: &str) -> bool {
+    line.trim_end() == "---"
+}
+
 /// `bytes` with the frontmatter `status` line set to `done` and every other byte untouched; `None` when the
 /// frontmatter has no top-level `status` line to rewrite.
 fn with_status_done(bytes: &[u8]) -> Option<Vec<u8>> {
-    let is_fence = |line: &str| line.trim_end() == "---";
     let text = std::str::from_utf8(bytes).ok()?;
     let mut out = String::with_capacity(text.len());
     let (mut in_front, mut seen_open, mut done) = (false, false, false);
