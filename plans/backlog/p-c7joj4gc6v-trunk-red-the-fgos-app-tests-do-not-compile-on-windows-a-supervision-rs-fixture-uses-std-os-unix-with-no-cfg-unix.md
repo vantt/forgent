@@ -20,3 +20,5 @@ The fgos test binary compiles on windows-latest in the cross-os job, and the par
 # Notes
 
 Owner: the lead that takes this row; it fits the fast lane. Tests that fail at run time after it compiles belong to p-nmhwjv5ymw (56 of 502 red on windows-latest). Distinct from p-255ethjzzt and p-uaodratg6d (fgos-git) and p-6vo5qjaaks (macOS). Likely introduced by 1c036da5dd (2026-12-13), not confirmed by a run before it. Reported by the lead of plan 261213-0816-narrow-test-evidence.
+
+2026-12-16: the Windows failure is wider than the fixture. Run 49762515772 (process-containment, containment windows-latest) on main 8381f776ab stops on 7 errors in the library fgos-session-host: `std::os::unix` with no cfg(unix) at packages/session-host/rust/src/placement.rs:9, rotation/handoff_writer.rs:290 and rotation/request.rs:9, and `mode` at placement.rs:59, rotation/handoff_writer.rs:293, rotation/request.rs:256 and :264. The host binary itself does not compile on Windows until these are fixed too.
