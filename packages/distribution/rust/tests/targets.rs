@@ -96,22 +96,42 @@ fn reap_removes_a_closed_lane_target_refuses_one_in_use_and_keeps_the_land_targe
     );
 }
 
+// The `pool/<k>` part: the land gate pool is retired, so nothing builds into those children any more and no other
+// test lists them; an unused one is reaped, one a process uses is kept, and the land target itself stays.
 #[test]
-fn the_land_target_is_kept_even_when_no_build_runs() {
+fn the_land_target_is_kept_even_when_no_build_runs_and_its_gate_pool_leftovers_are_reaped() {
     let (_root, worktrees, land) = layout();
+    std::fs::create_dir_all(land.join("pool/0")).unwrap();
+    std::fs::create_dir_all(land.join("pool/1")).unwrap();
     let targets = list(
         &worktrees,
         &land,
         &absent_release(&land),
         &absent_release(&land),
         &[],
-        &|_| false,
+        &|dir: &Path| dir.ends_with("pool/1"),
     );
-    let done = reap(targets, ttl(), &|_| Ok(()));
+    let pool: Vec<_> = targets
+        .iter()
+        .filter(|t| t.dir.starts_with(&land) && t.dir != land)
+        .collect();
+    assert_eq!(pool.len(), 2, "each pool slot is listed on its own");
+    assert!(pool
+        .iter()
+        .all(|t| t.kind == TargetKind::Lane && t.lane.is_none() && !t.lane_open));
+    let cleaned = RefCell::new(Vec::new());
+    let done = reap(targets, ttl(), &|dir: &Path| {
+        cleaned.borrow_mut().push(dir.to_path_buf());
+        Ok(())
+    });
     assert_eq!(
         outcome_of(&done, "cargo-target"),
         &Outcome::Kept("land-target")
     );
+    assert_eq!(outcome_of(&done, "pool/0"), &Outcome::Reaped);
+    assert_eq!(outcome_of(&done, "pool/1"), &Outcome::Kept("in-use"));
+    assert!(cleaned.borrow().contains(&land.join("pool/0")));
+    assert!(!cleaned.borrow().contains(&land));
 }
 
 #[cfg(unix)]
