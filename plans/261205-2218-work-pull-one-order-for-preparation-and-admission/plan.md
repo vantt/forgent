@@ -88,7 +88,7 @@ Decided in the re-plan (reported, not asked):
 - **Notices go through the supervision queue, the questions through the supervisor.** The wake runs in the watcher
   process, which has no head Identity to ask as. Synthesising an asker would be a new trust boundary, so the wake
   raises one deduplicated `owner-notice` event per condition (stable id, so a condition is raised once), and the
-  supervisor skill turns each into one five-part `fgos questions ask --ref work:<item>#<gate>` (skipping a ref that
+  supervisor skill turns each into one five-part `fgos questions ask` with ref `work:<item>#<gate>` (skipping a ref that
   already has an open question). Jumps are raised as `pull-jump` events that the watcher closes itself (recorded,
   never asked), like the capacity kinds.
 - **Goal-list limits are config.** "Active goals below N" and "the review date expired" need N and a period; neither

@@ -1,7 +1,8 @@
 //! The owner reminders of the pull (ds-ipvis4jkpc D18, D19 "remind, not override"): pure conditions turned into
 //! `owner-notice` queue events, one per condition, each with a stable id so the queue raises it once. The pull never
 //! edits the goal list and never waits on an answer: it goes on with the goal-less slot. The supervisor asks the owner
-//! from each notice (`fgos questions ask --ref <subject>`, five-part form), skipping a ref with an open question.
+//! from each notice (`fgos questions ask`, with the notice's subject as the question's `ref`, five-part form), skipping
+//! a ref with an open question.
 
 use fgos_work_item::model::view::View;
 use fgos_work_item::query::{goal_scope, goals};
@@ -41,7 +42,7 @@ impl Notice {
             subject: self.subject.clone(),
             ts: ts.to_owned(),
             reason: self.reason.clone(),
-            next_command: format!("fgos questions ask --ref {}", self.subject),
+            next_command: "fgos questions ask".to_owned(),
         }
     }
 }
