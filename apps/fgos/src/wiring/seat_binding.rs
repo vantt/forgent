@@ -16,8 +16,8 @@
 //! - `dry-bind`: `unit`, `session`, `overrides`, `raiseAuthorized`, `workflowId`, `collaboration` or `shipped`,
 //!   `now`.
 //!
-//! `session` is `{ headless, hasNativeAgent, postureAtLaunch, pathEnv }`; `pathEnv` replaces the PATH the
-//! machine looks programs up on. Every file the machine reads is opened no-follow beneath its root and read
+//! `session` is `{ headless, hasNativeAgent, postureAtLaunch }`; the programs on PATH and herdr are the
+//! machine's answers, given by the caller. Every file the machine reads is opened no-follow beneath its root and read
 //! under a byte cap.
 
 use std::cell::OnceCell;
@@ -54,7 +54,7 @@ pub(crate) fn serve_on(op: &str, request: &Value, machine: &HostMachine) -> Valu
             let bind_request = BindRequest {
                 ask,
                 runner,
-                session: session.bind,
+                session,
                 walk: request.get("walk").unwrap_or(&empty_walk),
                 account_state: request.get("accountState").filter(|state| !state.is_null()),
             };
@@ -101,7 +101,7 @@ fn dry_bind(
     op: &str,
     request: &Value,
     runner: &Value,
-    session: &Session,
+    session: &BindSession,
     machine: &HostMachine,
     now: u64,
 ) -> Value {
@@ -166,7 +166,7 @@ fn dry_bind(
         .filter(|e| !e.is_null())
         .unwrap_or(collaboration);
     let options = fgos_execution_engine::planning::bind_facade::DryBindOptions {
-        session: Some(session.bind),
+        session: Some(*session),
         overrides: request
             .get("overrides")
             .and_then(Value::as_array)
@@ -189,27 +189,13 @@ fn dry_bind(
 
 // ---- the request ------------------------------------------------------------------------------------------
 
-struct Session {
-    bind: BindSession,
-    path_env: Option<String>,
-    /// What the caller states about herdr; the host's own detection answers when it states nothing.
-    herdr_present: Option<bool>,
-}
-
-fn session_of(request: &Value) -> Session {
+fn session_of(request: &Value) -> BindSession {
     let session = request.get("session").unwrap_or(&Value::Null);
     let flag = |key: &str| session.get(key) == Some(&Value::Bool(true));
-    Session {
-        bind: BindSession {
-            headless: flag("headless"),
-            has_native_agent: flag("hasNativeAgent"),
-            posture_at_launch: flag("postureAtLaunch"),
-        },
-        path_env: session
-            .get("pathEnv")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        herdr_present: session.get("herdrPresent").and_then(Value::as_bool),
+    BindSession {
+        headless: flag("headless"),
+        has_native_agent: flag("hasNativeAgent"),
+        posture_at_launch: flag("postureAtLaunch"),
     }
 }
 
@@ -495,12 +481,10 @@ impl ToolProbe for HostProbe<'_> {
 mod tests {
     use super::*;
 
-    /// One request answered on the machine its session describes.
+    /// One request answered on a machine with no herdr.
     fn ask(op: &str, request: &str) -> Value {
         let request: Value = serde_json::from_str(request).unwrap();
-        let session = session_of(&request);
-        let machine = HostMachine::new(session.path_env.as_deref(), session.herdr_present);
-        serve_on(op, &request, &machine)
+        serve_on(op, &request, &HostMachine::new(None, Some(false)))
     }
 
     #[test]

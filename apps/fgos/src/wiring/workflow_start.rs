@@ -394,7 +394,7 @@ fn preflight_seats(resolved: &Resolved) -> Result<Vec<String>, CategorisedRefusa
         let request = json!({
             "unit": unit,
             "runner": resolved.runner,
-            "session": { "headless": true, "herdrPresent": machine::herdr_present() },
+            "session": { "headless": true },
         });
         let line = super::seat_binding::serve_on("dry-bind", &request, &machine);
         if line["result"] != "ok" {

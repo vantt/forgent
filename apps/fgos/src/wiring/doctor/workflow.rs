@@ -328,10 +328,11 @@ impl Inputs<'_> {
         }
     }
 
-    /// The session every seat of the dry bind is bound against: headless, with no herdr. What a person's own
-    /// session would add is not the config's business, and a doctor row gives the same answer wherever it runs.
-    fn session(herdr_present: bool) -> Value {
-        json!({ "headless": true, "hasNativeAgent": false, "postureAtLaunch": false, "herdrPresent": herdr_present })
+    /// The session every seat of the dry bind is bound against: headless. What a person's own session would add
+    /// is not the config's business, and a doctor row gives the same answer wherever it runs; whether herdr is
+    /// present is the machine's answer, not the session's.
+    fn session() -> Value {
+        json!({ "headless": true, "hasNativeAgent": false, "postureAtLaunch": false })
     }
 
     /// Every seat a unit's pattern dispatches, bound in its order without running any of them: `{ outcome, seats }`.
@@ -345,7 +346,7 @@ impl Inputs<'_> {
         let mut request = json!({
             "unit": unit,
             "runner": runner,
-            "session": Self::session(herdr_present),
+            "session": Self::session(),
             "overrides": [],
             "raiseAuthorized": false,
         });
@@ -541,7 +542,7 @@ impl Inputs<'_> {
                 "ask": { "unit": unit, "role": "producer" },
                 "walk": {},
                 "runner": runner,
-                "session": Self::session(false),
+                "session": Self::session(),
             });
             let mut binding = self
                 .route("bind", request, false, "binding")
@@ -916,7 +917,8 @@ impl Inputs<'_> {
             "overrides": [],
             "blind": true,
         });
-        let request = json!({ "ask": ask, "walk": {}, "runner": runner, "session": Self::session(herdr_present) });
+        let request =
+            json!({ "ask": ask, "walk": {}, "runner": runner, "session": Self::session() });
         let explained = self.route("explain", request, herdr_present, "explanation")?;
         let view = explained.pointer("/launchView/executors");
         let family = |executor: &str| {
