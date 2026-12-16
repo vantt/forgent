@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use fgos_session_host::forwarder::{plan, read_answer, Planned};
+use fgos_session_host::forwarder::{plan, read_answer, read_refusal, Planned};
 use serde_json::{json, Value};
 
 fn stage_path() -> std::path::PathBuf {
@@ -773,4 +773,34 @@ fn a_forwarded_backlog_add_reads_only_stdin_never_a_path_the_head_names() {
         let why = run("shaper", argv.clone(), Path::new("/p")).unwrap_err();
         assert!(why.contains("--input -"), "{argv}: {why}");
     }
+}
+
+#[test]
+fn a_refusal_block_is_read_whole_from_its_last_fgos_line_to_the_fault_note() {
+    let stderr = "fgos: warning: something old\n\
+fgos: commit-rejected: commit refused: plan contract:\n\
+ERROR plan.md: footprint overlap\n\
+ERROR phase-01.md: bad step [commit-rejected]\n\
+fgos: invocation fault recorded in the log\n";
+    let refusal = read_refusal(stderr).unwrap();
+    assert_eq!(
+        refusal.text,
+        "commit-rejected: commit refused: plan contract:\nERROR plan.md: footprint overlap\nERROR phase-01.md: bad step [commit-rejected]"
+    );
+    assert_eq!(refusal.code(), Some("commit-rejected"));
+    assert_eq!(
+        refusal.message(),
+        "commit-rejected: commit refused: plan contract:\nERROR plan.md: footprint overlap\nERROR phase-01.md: bad step"
+    );
+    let (code, message) = read_answer(false, "", stderr, Some(1)).unwrap_err();
+    assert_eq!(code, "commit-rejected");
+    assert!(message.contains("ERROR phase-01.md: bad step"), "{message}");
+
+    let prefixed = read_refusal("fgos: no-head-role: nothing here\n").unwrap();
+    assert_eq!(prefixed.code(), Some("no-head-role"));
+    assert_eq!(prefixed.message(), "nothing here");
+    let plain = read_refusal("fgos: Run Failed With Words").unwrap();
+    assert_eq!(plain.code(), None);
+    assert_eq!(plain.message(), "Run Failed With Words");
+    assert!(read_refusal("nothing here\n").is_none());
 }

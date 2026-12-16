@@ -1396,6 +1396,29 @@ fn loggable_detail(text: &str) -> String {
     plain
 }
 
+/// The most characters of a forwarded verb's refusal a reply carries, the same bound a failed ticket keeps.
+const REPLY_DETAIL_CHARS: usize = 1024;
+
+/// A forwarded verb's refusal for the reply: at most [`REPLY_DETAIL_CHARS`] characters with its line breaks kept,
+/// so a head reads every `ERROR` line of a multi-line refusal; other control characters become spaces.
+fn reply_detail(text: &str) -> String {
+    let mut plain: String = text
+        .chars()
+        .take(REPLY_DETAIL_CHARS)
+        .map(|c| {
+            if c.is_control() && c != '\n' {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    if text.chars().count() > REPLY_DETAIL_CHARS {
+        plain.push_str("...");
+    }
+    plain
+}
+
 struct Busy<'a>(&'a AtomicBool);
 
 impl Drop for Busy<'_> {
@@ -2236,7 +2259,7 @@ fn forward_exec(
             ));
             Outcome::RouteRefused {
                 code,
-                message: Some(loggable_detail(&message)),
+                message: Some(reply_detail(&message)),
             }
         }
     }

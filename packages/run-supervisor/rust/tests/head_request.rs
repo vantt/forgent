@@ -3652,6 +3652,26 @@ fn the_window_forwards_an_allowed_argv_asks_for_an_unmatched_one_refuses_a_denie
 }
 
 #[test]
+fn a_forwarded_verb_that_fails_with_several_lines_answers_its_error_line() {
+    let body = r#"cat > /dev/null; echo 'fgos: commit refused: plan contract:' >&2; echo 'ERROR plan.md: footprint overlap [commit-rejected]' >&2; exit 1"#;
+    let served = serve(
+        "multiline-refusal",
+        body,
+        Ok(true),
+        &[],
+        Duration::from_secs(5),
+    );
+    let reply = ask_argv(&served.socket, &["session", "read", "s1"]);
+    assert_eq!(reply["result"], "refused", "{reply}");
+    let message = reply["message"].as_str().unwrap();
+    assert!(
+        message.contains("ERROR plan.md: footprint overlap"),
+        "{message}"
+    );
+    assert!(message.contains('\n'), "{message}");
+}
+
+#[test]
 fn a_ticket_read_through_git_status_reaches_the_host_for_lead_and_supervisor_and_is_refused_to_a_head_without_the_row(
 ) {
     for (persona, role, code) in [
