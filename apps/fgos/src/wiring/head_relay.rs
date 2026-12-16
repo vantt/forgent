@@ -288,8 +288,9 @@ fn plan_file_change_in(root: &Path, land: &PlanFileLand<'_>) -> Result<(), Refus
     plan_file_change_at(&driver, &repo, land)
 }
 
-/// [`plan_file_change_in`] on an open main checkout.
-fn plan_file_change_at(
+/// [`plan_file_change_in`] on an open main checkout. `fgos land` asks the same of every branch land onto the trunk,
+/// from its consent port, so a branch landed outside a head frame is held to the same rules.
+pub(super) fn plan_file_change_at(
     driver: &GitDriver,
     repo: &RepoHandle,
     land: &PlanFileLand<'_>,
@@ -302,10 +303,13 @@ fn plan_file_change_at(
             format!("{file} cannot be read for the plan-file guard: {why}"),
         )
     };
-    let judge = |file: &str, new: Option<Vec<u8>>, rules: PlanRules| {
-        let trunk = blob_bytes(driver, repo, &tip, file).map_err(|why| unreadable(file, why))?;
-        plan_guard::plan_file_change(file, trunk.as_deref(), new.as_deref(), rules)
+    let judge_at = |at: &fgos_git::Oid, file: &str, new: Option<&[u8]>, rules: PlanRules| {
+        let before = blob_bytes(driver, repo, at, file).map_err(|why| unreadable(file, why))?;
+        plan_guard::plan_file_change(file, before.as_deref(), new, rules)
             .map_err(|r| refusal(&r.code, r.detail))
+    };
+    let judge = |file: &str, new: Option<Vec<u8>>, rules: PlanRules| {
+        judge_at(&tip, file, new.as_deref(), rules)
     };
     match land {
         PlanFileLand::Paths { paths, footprint } => {
@@ -313,6 +317,7 @@ fn plan_file_change_at(
                 footprint: *footprint,
                 host: true,
                 marker: true,
+                claim: false,
             };
             for file in changed_plan_files(driver, repo, paths)? {
                 let new = match std::fs::read(main.join(&file)) {
@@ -324,8 +329,14 @@ fn plan_file_change_at(
             }
         }
         PlanFileLand::Branch { branch } => {
-            let rules = PlanRules {
+            let marker = PlanRules {
                 marker: true,
+                ..PlanRules::default()
+            };
+            // The claim lines judge what the branch itself changed (merge base to tip): the trunk may have rendered a
+            // claim since the branch was cut.
+            let claim = PlanRules {
+                claim: true,
                 ..PlanRules::default()
             };
             let head = tip_of(driver, repo, &format!("refs/heads/{branch}")).ok_or_else(|| {
@@ -351,7 +362,8 @@ fn plan_file_change_at(
             {
                 let new =
                     blob_bytes(driver, repo, &head, &file).map_err(|why| unreadable(&file, why))?;
-                judge(&file, new, rules)?;
+                judge_at(&tip, &file, new.as_deref(), marker)?;
+                judge_at(&base, &file, new.as_deref(), claim)?;
             }
         }
     }
@@ -1644,7 +1656,7 @@ mod tests {
 
     // No other test reaches the port: the frame vectors fake it and the guard's tests read bytes only. It owns the
     // port's wiring: which changed plan files a paths land's named paths select, and which files a branch land changed
-    // since its merge base, each read against the trunk tip.
+    // since its merge base, each read against the trunk tip (the marker) or the merge base (the claim lines).
     #[test]
     #[cfg(unix)]
     fn the_plan_file_port_judges_the_plan_files_a_land_would_change_against_the_trunk_tip() {
@@ -1735,6 +1747,29 @@ mod tests {
         git(&root, &["checkout", "-q", "-b", "drops", &base]);
         std::fs::write(root.join(own), plan_text("src/**", false)).unwrap();
         git(&root, &["commit", "-qam", "drop the marker"]);
+        // A branch that writes a claim line into a plan is refused; one that edits a plan's body passes though the trunk
+        // rendered a claim into that plan after the branch was cut.
+        git(&root, &["checkout", "-q", "-b", "claims", &base]);
+        std::fs::write(
+            root.join(other),
+            plan_text("docs/**", true).replace("status: running", "status: running\nlead: lead:S9"),
+        )
+        .unwrap();
+        git(&root, &["commit", "-qam", "claim the other plan"]);
+        git(&root, &["checkout", "-q", "-b", "body", &base]);
+        std::fs::write(
+            root.join(own),
+            format!("{}\nMore.\n", plan_text("src/**", true)),
+        )
+        .unwrap();
+        git(&root, &["commit", "-qam", "edit the body"]);
+        git(&root, &["checkout", "-q", "main"]);
+        std::fs::write(
+            root.join(own),
+            plan_text("src/**", true).replace("status: running", "status: running\nlead: lead:S1"),
+        )
+        .unwrap();
+        git(&root, &["commit", "-qam", "render the claim"]);
         git(&root, &["checkout", "-q", "-b", "elsewhere", &base]);
         std::fs::write(root.join("note.md"), "note\n").unwrap();
         git(&root, &["add", "note.md"]);
@@ -1756,6 +1791,10 @@ mod tests {
             }
         )
         .is_ok());
+        let claimed =
+            plan_file_change_in(&root, &PlanFileLand::Branch { branch: "claims" }).unwrap_err();
+        assert_eq!(claimed.code, "claim-not-held", "{}", claimed.message);
+        assert!(plan_file_change_in(&root, &PlanFileLand::Branch { branch: "body" }).is_ok());
         let unknown =
             plan_file_change_in(&root, &PlanFileLand::Branch { branch: "nope" }).unwrap_err();
         assert_eq!(unknown.code, "land-branch-unknown");

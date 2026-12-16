@@ -10,6 +10,9 @@
 //!   commit (trunk status `ready`) may write it.
 //! - `marker` (every land): a plan whose trunk frontmatter carries `contract: plan-v1` keeps it
 //!   (`plan-contract-marker-removed`).
+//! - `claim` (a branch land): the plan's claim lines (`lead`, `planner`, `host`, `base`) are the work-item record's,
+//!   written only through its claim path and its render, so a branch keeps them as the trunk has them, and a plan
+//!   file the branch adds carries none (`claim-not-held`).
 //!
 //! A file whose bytes cannot be read as a plan refuses with the code of the rule that needed to read it.
 
@@ -24,7 +27,12 @@ pub struct PlanRules {
     pub host: bool,
     /// A plan marked `contract: plan-v1` at the trunk keeps the marker.
     pub marker: bool,
+    /// The plan's claim lines stay as the trunk has them.
+    pub claim: bool,
 }
+
+/// The frontmatter keys that state a plan's claim; only the work-item door's claim path writes them.
+pub const CLAIM_KEYS: [&str; 4] = ["lead", "planner", "host", "base"];
 
 /// Why a plan-file change is refused: the rule's stable code and what the caller reads.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -55,6 +63,11 @@ pub fn plan_file_change(
     if rules.footprint {
         footprint_kept(file, trunk, new)?;
     }
+    if rules.claim {
+        if let Some(new) = new {
+            claim_kept(file, trunk, new)?;
+        }
+    }
     // A deletion or an added file is the footprint rule's business: host and marker judge a file both sides hold.
     let (Some(trunk), Some(new)) = (trunk, new) else {
         return Ok(());
@@ -75,6 +88,39 @@ pub fn plan_file_change(
             return Err(refuse(
                 "plan-contract-marker-removed",
                 format!("{file} drops `contract: plan-v1` from its frontmatter"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The claim rule: each claim line of the new bytes is the trunk's (none for a file the trunk lacks).
+fn claim_kept(file: &str, trunk: Option<&[u8]>, new: &[u8]) -> Result<(), PlanFileRefusal> {
+    let line = |bytes: Option<&[u8]>, key: &str| {
+        let entries = bytes.map(|b| frontmatter_entries(file, b)).transpose();
+        entries.map(|entries| {
+            entries
+                .unwrap_or_default()
+                .into_iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, value)| value)
+        })
+    };
+    for key in CLAIM_KEYS {
+        let after = line(Some(new), key).map_err(|why| {
+            refuse(
+                "claim-not-held",
+                format!("{file}: the claim lines cannot be read: {why}"),
+            )
+        })?;
+        let before = line(trunk, key).unwrap_or(None);
+        if after != before {
+            return Err(refuse(
+                "claim-not-held",
+                format!(
+                    "{file} changes its `{key}` claim line; a plan's claim is set through `fgos backlog claim`, \
+                     never by a branch"
+                ),
             ));
         }
     }
