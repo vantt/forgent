@@ -59,6 +59,19 @@ pub struct Ceilings {
     pub tier: String,
 }
 
+/// The plan-file change a head's land would make, judged by `RelayPorts::plan_file_change` before any ticket starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanFileLand<'a> {
+    /// A paths land of `paths`: the host and marker rules on every plan file among them, and the footprint rule
+    /// too when `footprint` is set (a lead's land).
+    Paths {
+        paths: &'a [String],
+        footprint: bool,
+    },
+    /// A branch land of `branch`: the marker rule on the plan files the branch changed since its merge base.
+    Branch { branch: &'a str },
+}
+
 /// What the rules ask of the world.
 pub trait RelayPorts {
     /// The caller's plan: `plan-not-found` or `plan-ambiguous` when its name resolves to none or several.
@@ -77,6 +90,10 @@ pub trait RelayPorts {
     fn read_tickets(&self, id: Option<&str>, wait_s: f64) -> Result<Value, Refusal>;
     /// Starts the detached stop of the caller's own session after this request ends; whether it started.
     fn stop_self(&self) -> bool;
+    /// Whether the land may change the plan files it would change: refused by the guard's own code
+    /// (`footprint-change-refused`, `host-change-refused`, `plan-contract-marker-removed`). No default body: a port
+    /// that answers nothing would let a head bypass the plan-file guards.
+    fn plan_file_change(&self, land: &PlanFileLand<'_>) -> Result<(), Refusal>;
 }
 
 const COORDINATORS: [&str; 2] = ["secretary", "supervisor"];
