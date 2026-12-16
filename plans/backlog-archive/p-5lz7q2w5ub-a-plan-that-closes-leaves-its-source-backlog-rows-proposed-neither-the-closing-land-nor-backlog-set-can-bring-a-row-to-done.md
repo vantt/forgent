@@ -1,7 +1,8 @@
 ---
 id: p-5lz7q2w5ub
 title: "A plan that closes leaves its source backlog rows proposed: neither the closing land nor backlog set can bring a row to done"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: supervision
 workType: task

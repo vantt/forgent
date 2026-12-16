@@ -1,7 +1,8 @@
 ---
 id: p-ul4fzg7m7f
 title: "Trunk red: the committed config's doc line for runner.confinement.regenerateChain differs from its render"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: config
 workType: task

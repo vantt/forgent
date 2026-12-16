@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Search space: one semantic-search component is the only door to pkm"
-status: draft
+status: running
 priority: P1
 blockedBy: []
 created: 2026-12-10
@@ -71,6 +71,9 @@ footprint:
   - core/skills/_shared/write-door.md
   - changelog.d/261210-semantic-search-space.md
   - changelog.d/261210-authority-locate-by-meaning.md
+lead: head:lead-forgent-261210-1810-semant-17c47
+host: fg-server2-jdp2bv
+base: e1da73d680f262974d010c77d5930047d3ac7751
 ---
 
 # Search space: one semantic-search component is the only door to pkm

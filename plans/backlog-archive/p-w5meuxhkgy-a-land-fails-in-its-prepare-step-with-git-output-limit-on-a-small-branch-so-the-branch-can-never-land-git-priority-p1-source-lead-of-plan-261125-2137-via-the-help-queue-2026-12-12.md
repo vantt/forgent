@@ -1,7 +1,8 @@
 ---
 id: p-w5meuxhkgy
 title: "A land fails in its prepare step with git-output-limit on a small branch, so the branch can never land (git, priority P1; source: lead of plan 261125-2137 via the help queue, 2026-12-12)"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: git
 workType: task

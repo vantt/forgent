@@ -1,7 +1,8 @@
 ---
 id: p-drdv6kh4m4
 title: Close the finished source rows with backlog set once the release carrying the plan-closed condition is activated
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: supervision
 workType: task

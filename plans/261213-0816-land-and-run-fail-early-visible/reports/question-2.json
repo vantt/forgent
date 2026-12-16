@@ -1,0 +1,33 @@
+{
+  "stage": "execution",
+  "ref": "plan:261213-0816-land-and-run-fail-early-visible",
+  "headline": "Apply a 10-line change to which paths make the two land test gates run again?",
+  "blocks": "Only criterion 9 on the live config of plan 261213-0816-land-and-run-fail-early-visible. All code, spec and closing work goes on without this answer.",
+  "parts": {
+    "what": "When main moves during a land, only the gates whose listed paths moved run again. The list of the `cargo test` gate in .fgos/config.yaml contains `plans/**`, so any plan or backlog commit on main makes a waiting code land run its crate tests again. Approved criterion 9 says a plans-only move must never do that. The same two lists also miss a few paths their tests read (test/**, package.json, plugins/**, herdr-dashboard/**).",
+    "cause": "`plans/**` was added on 2026-12-15 (commit f18ac3d570) because one crate test reads every plans/*/plan.md. That protects nothing: a land of only plan files already skips this gate, since no crate changed. No head may write `land` in the config (protected path), so this one edit needs you.",
+    "options": [
+      {
+        "label": "A: apply the prepared patch",
+        "does": "From the main checkout run: git apply plans/261213-0816-land-and-run-fail-early-visible/reports/land-gates-when.patch && fgos config check && fgos land --paths .fgos/config.yaml",
+        "gain": "Plan and backlog commits stop making code lands repeat crate tests, as approved; and a gate result is no longer reused after a move of a file its tests read.",
+        "harm": "A malformed plan.md that lands beside a code branch is caught by the plan contract gate and the release check, not by that branch's crate tests.",
+        "cost": "One command, about a minute of your time. The patch was checked to apply on main at e1da73d680 and the result parses as YAML.",
+        "recommended": true
+      },
+      {
+        "label": "B: keep the config as it is",
+        "does": "Nothing changes; the lead records the difference as a follow-up backlog row.",
+        "gain": "No action from you now.",
+        "harm": "Every plan or backlog commit during a code land costs one more run of the crate tests, and the missing paths stay a small gap in gate reuse.",
+        "cost": "None now."
+      }
+    ],
+    "recommendation": "A. It is what criterion 9 already approved, and it is undone with one git revert.",
+    "default": "If there is no answer within 24 hours, the lead takes B: it keeps the config, records a follow-up row that carries the patch, and closes the plan with criterion 9 proven by its tests and the live config named as the remainder.",
+    "scope": {
+      "allows": "Only the `when` lists of the two test gates in land.gates, exactly as in the patch.",
+      "forbids": "Any other key of .fgos/config.yaml, any gate command, and any wider permission for a head to write the config."
+    }
+  }
+}

@@ -1,7 +1,8 @@
 ---
 id: p-35tyozig4z
 title: "Trunk red: cargo fmt --check fails on main in agent-context-engine store.rs (src line 751, tests line 783), so the CI cargo job stops before any cargo test"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: agent-context-engine
 workType: task

@@ -1,7 +1,8 @@
 ---
 id: p-wrpeybqr2e
 title: "Release check runs once per machine and takes 41 minutes: share the result instead of repeating it"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: packaging-distribution
 workType: task
