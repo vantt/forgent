@@ -130,7 +130,6 @@ src/seat-binding/client.mjs
 src/setup/bin-discovery.mjs
 src/setup/doctor-bridge.mjs
 src/setup/registrations.mjs
-src/state/decision-question.mjs
 src/state/domain-registry.mjs
 src/state/envelope.mjs
 src/observe/capped-jsonl-log.mjs

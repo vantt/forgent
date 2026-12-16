@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "077ef96416fcec8f75a0022ee066e99e21cede2247147b77bc09a05ed967d4a1",
+  "payloadDigest": "657c6d4f2d637af8035685a01a1095460dc4e76c07df832b3e321225c6bb44bc",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -217,7 +217,7 @@
     "core/skills/_shared/fgos-cli-fallback.md": "2eb583c374941a5622cc884cfc7863718f3e4e6319bbdafed1bc0a874580d107",
     "core/skills/_shared/friction-capture.md": "7e3cd54f6ddd9ea8d0350a778ce8485ac5e66e215522721cfb0d5aaab8f5bc8e",
     "core/skills/_shared/head-mail.md": "44da9c85cd9e37d09dfb6785d5b6df6781fbed74b8654d96f3c118e9d1b6befc",
-    "core/skills/_shared/owner-communication.md": "48f4b7c709d0a7fd3a5e00ef8d4ea6f1584dd679419caaba13d5cfcf393726e7",
+    "core/skills/_shared/owner-communication.md": "fb1ab6faf4ebc27369e420ca51c07d4405d6536dcc04de6538c5e891e76bd12e",
     "core/skills/_shared/plan-contract.md": "786fce71c32d75418cbefe343d6a37748acbfb67486a43fa4eb3597de23fbbfe",
     "core/skills/_shared/planning-capability-awareness.md": "bda21d0ce942508f89b89d5927b8381814b8b343d1abc9c06d3e0f1abc2e4303",
     "core/skills/_shared/write-door.md": "3356b1a54b149be364a145ed81f6fc4cca759d1f43a377640955d7b2e5c44a18",
@@ -1741,7 +1741,6 @@
     "src/setup/bin-discovery.mjs": "a74a97c8b3ff1d32e9a684f0815a16f2d6c8f4ee07a2788c55a94c949e67dd3f",
     "src/setup/doctor-bridge.mjs": "6ea2d452bc155c0085d3f0af785642f1e01b7ca32f96a9551e5ac261e5e9f6e5",
     "src/setup/registrations.mjs": "36a5cb017ac337e9ca908e23d2271a99ea970213dcbdeabc71207a7fef4f6391",
-    "src/state/decision-question.mjs": "c289127afeabee2e52824c5762d9b16487a2002c645e33395037d1288e8bdba2",
     "src/state/domain-compile.mjs": "a688d41e2838350b1d21745e43f72c7fd246943898fa10bed2cc6b907bc72a5b",
     "src/state/domain-registry.mjs": "07c89fc7d18988f66bb83b9e49ad7f8e8779f60b75fe299da553b6d8c707604d",
     "src/state/envelope.mjs": "faf5419c15516ea0a3c2862a149708ce3df17cca40101dae71bf99eeaf93868e",

@@ -227,8 +227,8 @@ in this turn (the last 256 KiB of the standard payload's transcript, back to the
 part of the decision-question template (`core/skills/_shared/owner-communication.md#decision-question`): exit 2 and
 `BLOCKED: <reason>` on stderr, or a deny answer on stdout for agy. An empty or unparseable payload and a failed verdict
 allow the call. The template check is this component's (`packages/questions/rust/src/free_text.rs`, vectors
-`packages/questions/contracts/decision-question-vectors.v1.json`); the Node copy in `src/state/decision-question.mjs`
-served only the Work layer's `fgos ask` validator (deleted in 3c685f853b) and is deleted with it.
+`packages/questions/contracts/decision-question-vectors.v1.json`) and is the only copy: the Node copy served only the
+Work layer's `fgos ask` validator (deleted in 3c685f853b) and was deleted in harden 5l.
 
 ## 9. Boundaries
 
@@ -244,7 +244,7 @@ served only the Work layer's `fgos ask` validator (deleted in 3c685f853b) and is
 
 ## 10. Non-goals
 
-Folding `fgos ask` (deleted in 3c685f853b) and `src/state/decision-question.mjs` into this door; deciding whether a gate needs a human or
+Folding `fgos ask` (deleted in 3c685f853b) into this door; deciding whether a gate needs a human or
 what counts as a grant (the human gate door); the watcher and supervisor; mailbox, nudge and pane typing; owner-wait measures; instant
 sync between machines.
 
