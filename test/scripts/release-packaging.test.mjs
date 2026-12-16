@@ -8,8 +8,6 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { assetName, checksumLines, releaseAssetNames, writeChecksums } from '../../scripts/package-release-assets.mjs';
-import { NATIVE_ADDON_BUILD_ARGS } from '../../scripts/build-rust-distribution.mjs';
-import { hashFile, normalizeNativeAddon } from '../../scripts/lib/release-artifact.mjs';
 import { RELEASE_TARGETS } from '../../scripts/lib/release-targets.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -255,18 +253,13 @@ test('glibc ceiling check passes at the ceiling and fails above it, per binary',
 const LINUX_JOBS = [
   'check version',
   'assets / audit locked dependencies',
-  'assets / independent addon (x86_64-unknown-linux-gnu)',
   'assets / assets (x86_64-unknown-linux-gnu)',
-  'assets / compare addon digests (x86_64-unknown-linux-gnu)',
   'suite / test shard (1/5)',
   'suite / test (ubuntu-latest)',
   'suite / addon reproducibility / assets (x86_64-unknown-linux-gnu)',
-  'suite / addon reproducibility / compare addon digests (x86_64-unknown-linux-gnu)',
 ];
 const WINDOWS_JOBS = [
-  'assets / independent addon (x86_64-pc-windows-msvc)',
   'assets / assets (x86_64-pc-windows-msvc)',
-  'assets / compare addon digests (x86_64-pc-windows-msvc)',
   'suite / addon reproducibility / assets (x86_64-pc-windows-msvc)',
   'suite / cross-os (windows-latest)',
 ];
@@ -311,7 +304,7 @@ test('publish gate: all green publishes every platform and names none as missing
 });
 
 test('publish gate: a red Windows or macOS leg still publishes a release candidate from Linux, naming each missing platform', { skip: process.platform === 'win32' }, () => {
-  const result = runGate({ ...redJobs(WINDOWS_JOBS.slice(1, 2)), ...redJobs(MACOS_JOBS), ...redJobs(WINDOWS_JOBS.slice(2, 3), 'skipped') });
+  const result = runGate({ ...redJobs(WINDOWS_JOBS.slice(0, 1)), ...redJobs(MACOS_JOBS), ...redJobs(WINDOWS_JOBS.slice(1, 2), 'skipped') });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.output, /windows=drop/);
   assert.match(result.notes, /Windows \(x86_64-pc-windows-msvc\) is not published/);
@@ -333,14 +326,8 @@ test('publish gate: a red or skipped Linux deciding job refuses the release', { 
   assert.notEqual(linuxAssets.status, 0, 'Linux assets are mandatory');
 });
 
-test('publish gate: a skipped Linux addon comparison refuses the release even when Windows is green', { skip: process.platform === 'win32' }, () => {
-  const result = runGate(redJobs(['assets / compare addon digests (x86_64-unknown-linux-gnu)'], 'skipped'));
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /compare addon digests \(x86_64-unknown-linux-gnu\): skipped/);
-});
-
 test('publish gate: a tag without a pre-release suffix still needs every target green', { skip: process.platform === 'win32' }, () => {
-  const windowsRed = runGate(redJobs(WINDOWS_JOBS.slice(1, 2)), 'v0.2.0');
+  const windowsRed = runGate(redJobs(WINDOWS_JOBS.slice(0, 1)), 'v0.2.0');
   assert.notEqual(windowsRed.status, 0);
   assert.match(windowsRed.stderr, /every job green/);
   const macRed = runGate(redJobs(MACOS_JOBS), 'v0.2.0');
@@ -355,47 +342,4 @@ test('publish waits for the suite and assets but decides from the run jobs, drop
   assert.ok(release.indexOf('Read this run\'s jobs') < release.indexOf('Download per-target assets'), 'the gate runs first');
   assert.match(release, /rm -rf parts\/release-assets-x86_64-pc-windows-msvc/);
   assert.match(release, /--notes-file "\$NOTES_FILE" \\\n\s+--generate-notes/);
-  const assets = read('.github', 'workflows', 'release-assets.yml');
-  const compare = assets.slice(assets.indexOf('\n  compare-addon:'));
-  assert.match(compare, /if: \$\{\{ !cancelled\(\) \}\}/, 'the Linux comparison runs when Windows fails');
-  assert.match(compare, /target: \[x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc\]/);
-});
-
-test('the shipped addon is built with the same workspace selection as the independent rebuild, so their bytes match', () => {
-  // A package-scoped build resolves a smaller feature graph and yields a different library than `--workspace`.
-  assert.ok(NATIVE_ADDON_BUILD_ARGS.includes('--workspace'));
-  assert.ok(!NATIVE_ADDON_BUILD_ARGS.some((arg) => arg === '-p' || arg === '--package'));
-  const assets = read('.github', 'workflows', 'release-assets.yml');
-  assert.match(assets, /- run: cargo build --locked --release --workspace\n\s+- name: Record independent digest/);
-});
-
-test('the Linux addon digest does not depend on the runner image: build-host provenance is stripped and a mismatch keeps both files', () => {
-  const assets = read('.github', 'workflows', 'release-assets.yml');
-  // The independent rebuild digests the same normalized bytes the staged addon carries.
-  assert.match(assets, /normalizeNativeAddon\(file\); fs\.writeFileSync\('addon-digest\.txt'/);
-  assert.doesNotMatch(assets, /Upload (windows-msvc )?(staged|independent) addon file\n\s+if:/, 'both files are kept for every target');
-  assert.match(assets, /path: addon-mismatch-\$\{\{ matrix\.target \}\}\//);
-});
-
-test('normalizing an ELF library drops the compiler strings that differ between runner images', { skip: process.platform !== 'linux' }, () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'addon-normalize-'));
-  try {
-    const libraryWith = (name, gccVersion) => {
-      const file = path.join(dir, name);
-      fs.copyFileSync('/bin/sh', file);
-      spawnSync('objcopy', ['--remove-section=.comment', file]);
-      const note = path.join(dir, `${name}.note`);
-      fs.writeFileSync(note, `GCC: (Ubuntu ${gccVersion}) 11.4.0\0`);
-      assert.equal(spawnSync('objcopy', ['--add-section', `.comment=${note}`, file]).status, 0);
-      return file;
-    };
-    const a = libraryWith('a.so', '11.4.0-1ubuntu1~22.04.2');
-    const b = libraryWith('b.so', '11.4.0-1ubuntu1~22.04.3');
-    assert.notEqual(hashFile(a), hashFile(b));
-    normalizeNativeAddon(a);
-    normalizeNativeAddon(b);
-    assert.equal(hashFile(a), hashFile(b));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
 });

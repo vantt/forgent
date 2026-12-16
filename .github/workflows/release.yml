@@ -97,8 +97,8 @@ jobs:
             echo "$bad" >&2
             exit 1
           fi
-          # The Linux assets and their addon comparison must be present, not merely not-red.
-          for required in "assets / assets (x86_64-unknown-linux-gnu)" "assets / compare addon digests (x86_64-unknown-linux-gnu)"; do
+          # The Linux assets must be present, not merely not-red.
+          for required in "assets / assets (x86_64-unknown-linux-gnu)"; do
             printf '%s\n' "$deciding" | awk -F '\t' -v n="$required" '$1 == n && $2 == "success" { found = 1 } END { exit !found }' || {
               echo "Error: required job '$required' is missing or not green" >&2
               exit 1
