@@ -307,7 +307,8 @@ fn git(dir: &Path, args: &[&str]) {
 // that the relay route hands a head's land to the real port before any ticket starts, and answers with the guard's
 // code.
 #[test]
-fn a_heads_paths_land_that_drops_a_plans_contract_marker_is_refused_by_the_plan_file_guard_before_any_ticket() {
+fn a_heads_paths_land_that_drops_a_plans_contract_marker_is_refused_by_the_plan_file_guard_before_any_ticket(
+) {
     let root = scratch("plan-guard");
     let project = root.join("project");
     let plan = "plans/261216-0000-own/plan.md";
@@ -316,7 +317,9 @@ fn a_heads_paths_land_that_drops_a_plans_contract_marker_is_refused_by_the_plan_
     git(&project, &["config", "user.email", "t@example.com"]);
     git(&project, &["config", "user.name", "t"]);
     let text = |marker: &str| {
-        format!("---\n{marker}title: demo\nstatus: running\nfootprint:\n  - src/**\n---\n\n# Demo\n")
+        format!(
+            "---\n{marker}title: demo\nstatus: running\nfootprint:\n  - src/**\n---\n\n# Demo\n"
+        )
     };
     fs::write(project.join(plan), text("contract: plan-v1\n")).unwrap();
     git(&project, &["add", "-A"]);

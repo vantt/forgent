@@ -534,8 +534,7 @@ fn a_confined_answer_the_supervisor_parks_on_a_ticket_prints_the_ticket_and_how_
 }
 
 #[test]
-fn a_heads_session_list_and_questions_show_reach_the_request_socket_and_write_nothing_locally(
-) {
+fn a_heads_session_list_and_questions_show_reach_the_request_socket_and_write_nothing_locally() {
     let scene = Scene::new("plain-socket");
     let socket = scene.root.join("req.sock");
     let server = stub_socket(

@@ -136,7 +136,12 @@ fn cell(text: &str) -> String {
 /// when there is none).
 /// `holder_for` names the document that holds a scope's decision narrative today.
 pub fn render(existing: &str, holder_for: &dyn Fn(&str) -> Option<String>) -> String {
-    let mut lines = vec![String::new(), HEADING.to_owned(), String::new(), NOTE.to_owned()];
+    let mut lines = vec![
+        String::new(),
+        HEADING.to_owned(),
+        String::new(),
+        NOTE.to_owned(),
+    ];
     lines.push(String::new());
     let rows = rows_of(existing);
     if rows.is_empty() {

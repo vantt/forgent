@@ -35,7 +35,6 @@ use std::time::{Duration, Instant};
 
 pub const LOCATE_OPERATION_ID: &str = "doc.locate";
 
-
 /// The record kind of one locate call.
 pub const LOCATE_KIND: &str = "fgos.doc.locate";
 

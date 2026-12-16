@@ -50,10 +50,7 @@ fn frontmatter(content: &str, file: &str) -> Result<Option<Vec<(String, Yaml)>>,
     match document.value() {
         Yaml::Null => Ok(None),
         Yaml::Map(entries) => Ok(Some(entries.clone())),
-        _ => Err(format!(
-            "frontmatter not a mapping{}",
-            at(Some(2), Some(1))
-        )),
+        _ => Err(format!("frontmatter not a mapping{}", at(Some(2), Some(1)))),
     }
 }
 
