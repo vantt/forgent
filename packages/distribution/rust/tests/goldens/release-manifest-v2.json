@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "artifactDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "digestKind": "sha256",
+  "releaseVersion": "0.2.0",
+  "target": {
+    "os": "linux",
+    "arch": "x86_64",
+    "libc": "gnu"
+  },
+  "entries": {
+    "fgos": "bin/fgos",
+    "fgctl": "bin/fgctl"
+  },
+  "components": {
+    "payload": {
+      "root": "share/fgos",
+      "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+    }
+  },
+  "requires": {
+    "git": ">=2.30.0"
+  },
+  "files": [
+    {
+      "path": "bin/fgctl",
+      "kind": "file",
+      "digest": "sha256:8888888888888888888888888888888888888888888888888888888888888888",
+      "mode": "0755",
+      "class": "binary"
+    },
+    {
+      "path": "bin/fgos",
+      "kind": "file",
+      "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+      "mode": "0755",
+      "class": "binary"
+    },
+    {
+      "path": "share/fgos/core/skills/index.json",
+      "kind": "file",
+      "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "mode": "0644",
+      "class": "immutable-workshop-source"
+    }
+  ]
+}

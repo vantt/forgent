@@ -90,7 +90,12 @@ pub struct LegacyNodeComponentRuntime {
 pub struct ComponentsInfoRuntime {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_addon: Option<manifest::NativeAddonComponent>,
-    pub legacy_node: LegacyNodeComponentRuntime,
+    /// Present for a release whose payload is the Node package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_node: Option<LegacyNodeComponentRuntime>,
+    /// Present for a release whose payload is content with no Node entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<manifest::ContentPayloadComponent>,
 }
 
 /// Section-14 identity fields reported when `include_runtime` is true (R10).
@@ -313,10 +318,17 @@ pub fn resolve_runtime_identity_info() -> RuntimeIdentityInfo {
     });
     let components = manifest.as_ref().map(|m| ComponentsInfoRuntime {
         native_addon: m.components.native_addon.clone(),
-        legacy_node: LegacyNodeComponentRuntime {
-            root: m.components.legacy_node.root.clone(),
-            entry: m.components.legacy_node.entry.clone(),
-            digest: m.components.legacy_node.digest.clone(),
+        legacy_node: match m.payload() {
+            Ok(manifest::Payload::LegacyNode(legacy)) => Some(LegacyNodeComponentRuntime {
+                root: legacy.root.clone(),
+                entry: legacy.entry.clone(),
+                digest: legacy.digest.clone(),
+            }),
+            _ => None,
+        },
+        payload: match m.payload() {
+            Ok(manifest::Payload::Content(content)) => Some(content.clone()),
+            _ => None,
         },
     });
 

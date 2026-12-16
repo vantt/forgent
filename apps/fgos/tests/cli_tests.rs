@@ -1087,8 +1087,10 @@ fn test_host_manifest_v1_invariants_are_rejected() {
     fs::create_dir_all(&release_root).unwrap();
     let manifest_path = temp_dir.join("manifest.json");
 
-    let mut schema_version_2 = valid_dev_manifest();
-    schema_version_2["schemaVersion"] = serde_json::json!(2);
+    let mut schema_version_3 = valid_dev_manifest();
+    schema_version_3["schemaVersion"] = serde_json::json!(3);
+    let mut node_payload_in_version_2 = valid_dev_manifest();
+    node_payload_in_version_2["schemaVersion"] = serde_json::json!(2);
     let mut entry_repeats_root = valid_dev_manifest();
     entry_repeats_root["components"]["legacyNode"]["root"] = serde_json::json!("payload");
     entry_repeats_root["components"]["legacyNode"]["entry"] =
@@ -1099,8 +1101,12 @@ fn test_host_manifest_v1_invariants_are_rejected() {
 
     let invalid_cases = [
         (
-            schema_version_2,
-            "manifest schemaVersion is unsupported; expected 1",
+            schema_version_3,
+            "manifest schemaVersion is unsupported; expected 1 or 2",
+        ),
+        (
+            node_payload_in_version_2,
+            "manifest components.legacyNode belongs to schemaVersion 1; schemaVersion 2 carries components.payload",
         ),
         (
             entry_repeats_root,
@@ -1134,6 +1140,82 @@ fn test_host_manifest_v1_invariants_are_rejected() {
             stderr
         );
     }
+}
+
+/// A release whose manifest carries a content payload and no Node entry: the host verifies it, and a verb that
+/// still lives in the Node payload is refused by name instead of looking for a script the release does not ship.
+#[test]
+fn a_content_payload_release_is_verified_and_refuses_a_legacy_verb_by_name() {
+    let temp_dir = std::env::temp_dir().join(format!(
+        "fgos_test_content_payload_release_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&temp_dir);
+    let release_root = temp_dir.join("release");
+    let content = release_root.join("share").join("fgos").join("notes.txt");
+    fs::create_dir_all(content.parent().unwrap()).unwrap();
+    fs::write(&content, "shipped content\n").unwrap();
+
+    let mut manifest = serde_json::json!({
+        "schemaVersion": 2,
+        "artifactDigest": "sha256:pending",
+        "entries": { "fgos": "bin/fgos" },
+        "components": { "payload": { "root": "share/fgos", "digest": "sha256:pending" } },
+        "requires": {},
+        "target": { "os": "linux", "arch": "x64" },
+        "files": [{
+            "path": "share/fgos/notes.txt",
+            "kind": "file",
+            "digest": sha256_file(content.clone()),
+            "mode": "644",
+            "class": "immutable-doc",
+        }],
+    });
+    let seal = |manifest: &mut serde_json::Value| {
+        manifest.as_object_mut().unwrap().remove("artifactDigest");
+        let canonical = fgos_distribution::verify::to_canonical_json(manifest);
+        manifest["artifactDigest"] =
+            serde_json::json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
+    };
+    let parsed = fgos_distribution::manifest::parse_manifest_str(&manifest.to_string()).unwrap();
+    manifest["components"]["payload"]["digest"] = serde_json::json!(
+        fgos_distribution::verify::content_payload_digest(&parsed, "share/fgos").unwrap()
+    );
+    seal(&mut manifest);
+    let manifest_path = release_root.join("manifest.json");
+    let run = |manifest: &serde_json::Value| {
+        fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(manifest).unwrap(),
+        )
+        .unwrap();
+        let output = host_command()
+            .arg("add")
+            .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
+            .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
+            .output()
+            .expect("failed to execute fgos");
+        assert_ne!(output.status.code(), Some(0));
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+
+    let stderr = run(&manifest);
+    assert!(
+        stderr.contains("ships a content payload with no Node entry"),
+        "a verified content payload release must refuse the legacy lane by name, got: {stderr}"
+    );
+
+    manifest["components"]["payload"]["digest"] = serde_json::json!(
+        "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    );
+    seal(&mut manifest);
+    let stderr = run(&manifest);
+    assert!(
+        stderr.contains("manifest components.payload.digest mismatch"),
+        "a content payload whose digest does not bind its files must be refused, got: {stderr}"
+    );
+
+    let _ = fs::remove_dir_all(&temp_dir);
 }
 
 #[test]

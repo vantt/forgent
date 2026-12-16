@@ -1,22 +1,68 @@
 //! Manifest types for fgOS release distributions.
 //!
-//! Frozen release manifest types and field invariants.
-//! See `docs/platform/packaging-distribution/contracts/release-manifest.md#2-frozen-schema-v1-shape`.
+//! Release manifest types and field invariants, read through one door
+//! ([`parse_manifest_str`] and the readers built on it).
+//! See `docs/platform/packaging-distribution/contracts/release-manifest.md`.
 //!
-//! # Frozen Schema V1 Invariants
-//! - `schemaVersion` is frozen at 1.
-//! - `components.legacyNode.root` and `components.legacyNode.entry` are the ONLY
-//!   legacy Node locator across the platform (per repo `AGENTS.md` and contract).
-//!   The Rust host resolves the legacy Node payload exclusively through these fields;
-//!   never PATH, never cwd, never hardcoded outside the release manifest.
+//! # Schema versions
+//! - Version 1 carries its payload as `components.legacyNode` (`root`, `entry`, `digest`): the
+//!   staged Node package, whose `root` and `entry` are the ONLY legacy Node locator across the
+//!   platform. It may also carry `components.nativeAddon` and `requires.node`.
+//! - Version 2 carries its payload as `components.payload` (`root`, `digest`): shipped content
+//!   with no Node entry. It carries no `components.legacyNode`, no `components.nativeAddon` and
+//!   no `requires.node`.
+//! - Every manifest carries exactly one payload entry, the one its version names. Callers reach
+//!   it through [`ReleaseManifest::payload`], never through the version-specific fields.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path};
 
-/// Current frozen schema version for release manifests.
+/// Schema version of a release whose payload is the staged Node package.
 pub const RELEASE_MANIFEST_SCHEMA_VERSION_V1: u32 = 1;
+/// Schema version of a release whose payload is shipped content with no Node entry.
+pub const RELEASE_MANIFEST_SCHEMA_VERSION_V2: u32 = 2;
 
-/// Frozen V1 release manifest representation.
+/// What a reader says about a schema version it does not know. A release newer than the reader is
+/// the usual cause, and the only repair is a newer `fgctl`, so the message names it.
+const UNSUPPORTED_SCHEMA_VERSION: &str = "schemaVersion is unsupported; expected 1 or 2 (a newer release needs a newer fgctl: install that release's fgctl with its install script first)";
+
+/// The one payload entry of a release, whichever schema version declared it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Payload<'a> {
+    /// Version 1: the staged Node package and its entry script.
+    LegacyNode(&'a LegacyNodeComponent),
+    /// Version 2: shipped content under one root, with no entry to run.
+    Content(&'a ContentPayloadComponent),
+}
+
+impl<'a> Payload<'a> {
+    /// The payload root, release-relative.
+    pub fn root(&self) -> &'a str {
+        match self {
+            Payload::LegacyNode(component) => &component.root,
+            Payload::Content(component) => &component.root,
+        }
+    }
+
+    /// The declared digest: of the entry file for a Node payload, of the `files[]` rows under the
+    /// root for a content payload (`verify::content_payload_digest`).
+    pub fn digest(&self) -> &'a str {
+        match self {
+            Payload::LegacyNode(component) => &component.digest,
+            Payload::Content(component) => &component.digest,
+        }
+    }
+
+    /// The Node entry script, relative to the root; `None` for a content payload, which runs nothing.
+    pub fn node_entry(&self) -> Option<&'a str> {
+        match self {
+            Payload::LegacyNode(component) => Some(&component.entry),
+            Payload::Content(_) => None,
+        }
+    }
+}
+
+/// Release manifest representation, schema versions 1 and 2.
 ///
 /// Serialized with `camelCase` naming matching `contracts/release-manifest.md`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -35,6 +81,7 @@ pub struct ReleaseManifest {
     pub target: TargetInfo,
     pub entries: EntriesInfo,
     pub components: ComponentsInfo,
+    #[serde(default)]
     pub requires: RequiresInfo,
     #[serde(default)]
     pub state_schemas: Option<StateSchemasInfo>,
@@ -44,34 +91,63 @@ pub struct ReleaseManifest {
 }
 
 impl ReleaseManifest {
-    /// Validates the locked platform invariant that `components.legacyNode.root`
-    /// and `components.legacyNode.entry` exist as confined relative locators.
-    pub fn validate_legacy_node_invariant(&self) -> Result<(), &'static str> {
-        if self.components.legacy_node.root.trim().is_empty() {
-            return Err("components.legacyNode.root must not be empty");
+    /// The release's one payload entry. A manifest carries exactly the entry its schema version
+    /// names: `components.legacyNode` in version 1, `components.payload` in version 2. None, both,
+    /// or the other version's entry is refused.
+    pub fn payload(&self) -> Result<Payload<'_>, &'static str> {
+        let components = &self.components;
+        match (
+            self.schema_version,
+            &components.legacy_node,
+            &components.payload,
+        ) {
+            (_, None, None) => Err("manifest carries no payload entry; exactly one is required (components.legacyNode in schemaVersion 1, components.payload in schemaVersion 2)"),
+            (_, Some(_), Some(_)) => Err("manifest carries two payload entries (components.legacyNode and components.payload); exactly one is required"),
+            (RELEASE_MANIFEST_SCHEMA_VERSION_V1, Some(legacy), None) => Ok(Payload::LegacyNode(legacy)),
+            (RELEASE_MANIFEST_SCHEMA_VERSION_V2, None, Some(content)) => Ok(Payload::Content(content)),
+            (RELEASE_MANIFEST_SCHEMA_VERSION_V1, None, Some(_)) => Err("components.payload needs schemaVersion 2; schemaVersion 1 carries components.legacyNode"),
+            (RELEASE_MANIFEST_SCHEMA_VERSION_V2, Some(_), None) => Err("components.legacyNode belongs to schemaVersion 1; schemaVersion 2 carries components.payload"),
+            _ => Err(UNSUPPORTED_SCHEMA_VERSION),
         }
-        if self.components.legacy_node.entry.trim().is_empty() {
-            return Err("components.legacyNode.entry must not be empty");
-        }
-        if self.components.legacy_node.digest.trim().is_empty() {
-            return Err("components.legacyNode.digest must not be empty");
-        }
-        validate_relative_component_path(
-            "components.legacyNode.root",
-            &self.components.legacy_node.root,
-        )?;
-        validate_relative_component_path(
-            "components.legacyNode.entry",
-            &self.components.legacy_node.entry,
-        )?;
-        let root_prefix = format!(
-            "{}/",
-            self.components.legacy_node.root.trim_end_matches('/')
-        );
-        if self.components.legacy_node.entry == self.components.legacy_node.root
-            || self.components.legacy_node.entry.starts_with(&root_prefix)
-        {
-            return Err("components.legacyNode.entry must be relative to components.legacyNode.root, not repeat it");
+    }
+
+    /// Validates the payload entry: exactly one, of the version's own kind, with confined relative
+    /// locators and a digest. For a Node payload `entry` is relative to `root` and never repeats it.
+    /// A content payload release declares nothing of Node: no native addon and no `requires.node`.
+    pub fn validate_payload_invariant(&self) -> Result<(), &'static str> {
+        match self.payload()? {
+            Payload::LegacyNode(legacy) => {
+                if legacy.root.trim().is_empty() {
+                    return Err("components.legacyNode.root must not be empty");
+                }
+                if legacy.entry.trim().is_empty() {
+                    return Err("components.legacyNode.entry must not be empty");
+                }
+                if legacy.digest.trim().is_empty() {
+                    return Err("components.legacyNode.digest must not be empty");
+                }
+                validate_relative_component_path("components.legacyNode.root", &legacy.root)?;
+                validate_relative_component_path("components.legacyNode.entry", &legacy.entry)?;
+                let root_prefix = format!("{}/", legacy.root.trim_end_matches('/'));
+                if legacy.entry == legacy.root || legacy.entry.starts_with(&root_prefix) {
+                    return Err("components.legacyNode.entry must be relative to components.legacyNode.root, not repeat it");
+                }
+            }
+            Payload::Content(content) => {
+                if content.root.trim().is_empty() {
+                    return Err("components.payload.root must not be empty");
+                }
+                if content.digest.trim().is_empty() {
+                    return Err("components.payload.digest must not be empty");
+                }
+                validate_relative_component_path("components.payload.root", &content.root)?;
+                if self.components.native_addon.is_some() {
+                    return Err("components.nativeAddon belongs to schemaVersion 1; a content payload release carries no native addon");
+                }
+                if self.requires.node.is_some() {
+                    return Err("requires.node belongs to schemaVersion 1; a content payload release does not need Node");
+                }
+            }
         }
         Ok(())
     }
@@ -160,12 +236,16 @@ impl ReleaseManifest {
             .ok_or("entries.fgctl must have a matching files entry")
     }
 
-    /// Validates V1 semantics enforced at every trusted manifest read boundary.
-    pub fn validate_v1_invariants(&self) -> Result<(), &'static str> {
-        if self.schema_version != RELEASE_MANIFEST_SCHEMA_VERSION_V1 {
-            return Err("schemaVersion is unsupported; expected 1");
+    /// Validates the semantics enforced at every trusted manifest read boundary, for either
+    /// schema version.
+    pub fn validate_invariants(&self) -> Result<(), &'static str> {
+        if !matches!(
+            self.schema_version,
+            RELEASE_MANIFEST_SCHEMA_VERSION_V1 | RELEASE_MANIFEST_SCHEMA_VERSION_V2
+        ) {
+            return Err(UNSUPPORTED_SCHEMA_VERSION);
         }
-        self.validate_legacy_node_invariant()?;
+        self.validate_payload_invariant()?;
         self.validate_native_addon_invariant()?;
         self.fgctl_file()?;
         if self
@@ -185,6 +265,7 @@ fn validate_relative_component_path(field: &'static str, value: &str) -> Result<
     if path.is_absolute() {
         return match field {
             "components.legacyNode.root" => Err("components.legacyNode.root must be relative"),
+            "components.payload.root" => Err("components.payload.root must be relative"),
             _ => Err("components.legacyNode.entry must be relative"),
         };
     }
@@ -197,6 +278,9 @@ fn validate_relative_component_path(field: &'static str, value: &str) -> Result<
         return match field {
             "components.legacyNode.root" => {
                 Err("components.legacyNode.root must not traverse outside the release")
+            }
+            "components.payload.root" => {
+                Err("components.payload.root must not traverse outside the release")
             }
             _ => Err("components.legacyNode.entry must not traverse outside the legacy root"),
         };
@@ -231,7 +315,12 @@ pub struct EntriesInfo {
 pub struct ComponentsInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_addon: Option<NativeAddonComponent>,
-    pub legacy_node: LegacyNodeComponent,
+    /// Version 1's payload entry. Read it through [`ReleaseManifest::payload`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_node: Option<LegacyNodeComponent>,
+    /// Version 2's payload entry. Read it through [`ReleaseManifest::payload`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<ContentPayloadComponent>,
     #[serde(default)]
     pub runner: Option<RunnerComponent>,
     #[serde(default)]
@@ -246,6 +335,15 @@ pub struct ComponentsInfo {
 pub struct LegacyNodeComponent {
     pub root: String,
     pub entry: String,
+    pub digest: String,
+}
+
+/// Content payload locator: everything the release ships under `root` that is not an executable
+/// entry. `digest` binds the entry to the `files[]` rows under `root`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ContentPayloadComponent {
+    pub root: String,
     pub digest: String,
 }
 
@@ -267,7 +365,7 @@ pub struct WorkshopComponent {
     pub prose_digest: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RequiresInfo {
     #[serde(default)]
@@ -309,8 +407,28 @@ pub enum ManifestReadError {
     InvalidInvariant(&'static str),
 }
 
-pub fn parse_manifest_str(json_str: &str) -> Result<ReleaseManifest, serde_json::Error> {
-    serde_json::from_str(json_str)
+/// The one door every trusted manifest read goes through: parses either schema version and
+/// enforces its invariants. The schema version is judged before the shape, so a manifest newer
+/// than this reader is refused by its version, never by whichever field it happens to lack.
+pub fn parse_manifest_str(json_str: &str) -> Result<ReleaseManifest, ManifestReadError> {
+    let value: serde_json::Value = serde_json::from_str(json_str)?;
+    if let Some(version) = value
+        .get("schemaVersion")
+        .and_then(serde_json::Value::as_u64)
+    {
+        if version != u64::from(RELEASE_MANIFEST_SCHEMA_VERSION_V1)
+            && version != u64::from(RELEASE_MANIFEST_SCHEMA_VERSION_V2)
+        {
+            return Err(ManifestReadError::InvalidInvariant(
+                UNSUPPORTED_SCHEMA_VERSION,
+            ));
+        }
+    }
+    let manifest: ReleaseManifest = serde_json::from_value(value)?;
+    manifest
+        .validate_invariants()
+        .map_err(ManifestReadError::InvalidInvariant)?;
+    Ok(manifest)
 }
 
 pub fn read_manifest_from_path(manifest_path: &Path) -> Result<ReleaseManifest, ManifestReadError> {
@@ -318,11 +436,7 @@ pub fn read_manifest_from_path(manifest_path: &Path) -> Result<ReleaseManifest, 
         return Err(ManifestReadError::NotFound(manifest_path.to_path_buf()));
     }
     let content = std::fs::read_to_string(manifest_path)?;
-    let manifest = parse_manifest_str(&content)?;
-    manifest
-        .validate_v1_invariants()
-        .map_err(ManifestReadError::InvalidInvariant)?;
-    Ok(manifest)
+    parse_manifest_str(&content)
 }
 
 pub fn read_manifest_from_dir(release_dir: &Path) -> Result<ReleaseManifest, ManifestReadError> {

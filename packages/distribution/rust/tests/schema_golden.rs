@@ -1,7 +1,7 @@
 //! Schema and golden tests for frozen packaging-distribution records.
 //!
-//! Validates V1 frozen schema compatibility, golden fixtures, and forward/backward-compatible reading for:
-//! - ReleaseManifest (`contracts/release-manifest.md`)
+//! Validates schema compatibility, golden fixtures, and forward/backward-compatible reading for:
+//! - ReleaseManifest, schema versions 1 and 2 (`contracts/release-manifest.md`)
 //! - WorkspaceActivationBinding / ActivationBinding (`contracts/activation-binding.md`)
 //! - TrackedDistributionPin / DistributionPin (`contracts/distribution-pin.md`)
 //! - WorkspaceRootBinding / TopologyRootBinding (`contracts/repository-runtime-layout.md`)
@@ -15,12 +15,14 @@ use fgos_distribution::init::{
     INSTALL_TRANSACTION_SCHEMA_VERSION_V1, WORKSPACE_ROOT_BINDING_SCHEMA_VERSION_V1,
 };
 use fgos_distribution::manifest::{
-    read_manifest_from_path, ReleaseManifest, RELEASE_MANIFEST_SCHEMA_VERSION_V1,
+    parse_manifest_str, read_manifest_from_path, Payload, ReleaseManifest,
+    RELEASE_MANIFEST_SCHEMA_VERSION_V1, RELEASE_MANIFEST_SCHEMA_VERSION_V2,
 };
 use fgos_distribution::store::ReleaseStatusEntry;
 
 const GOLDEN_RELEASE_MANIFEST_FULL: &str = include_str!("goldens/release-manifest-full.json");
 const GOLDEN_RELEASE_MANIFEST_MINIMAL: &str = include_str!("goldens/release-manifest-minimal.json");
+const GOLDEN_RELEASE_MANIFEST_V2: &str = include_str!("goldens/release-manifest-v2.json");
 const GOLDEN_ACTIVATION_BINDING_FULL: &str = include_str!("goldens/activation-binding-full.json");
 const GOLDEN_ACTIVATION_BINDING_MINIMAL: &str =
     include_str!("goldens/activation-binding-minimal.json");
@@ -61,10 +63,16 @@ fn test_release_manifest_full_golden_roundtrip() {
         Some("bin/fgos-runner")
     );
 
-    assert_eq!(manifest.components.legacy_node.root, "libexec/legacy-node");
-    assert_eq!(manifest.components.legacy_node.entry, "bin/fgos.mjs");
     assert_eq!(
-        manifest.components.legacy_node.digest,
+        manifest.components.legacy_node.as_ref().unwrap().root,
+        "libexec/legacy-node"
+    );
+    assert_eq!(
+        manifest.components.legacy_node.as_ref().unwrap().entry,
+        "bin/fgos.mjs"
+    );
+    assert_eq!(
+        manifest.components.legacy_node.as_ref().unwrap().digest,
         "sha256:2222222222222222222222222222222222222222222222222222222222222222"
     );
 
@@ -103,7 +111,7 @@ fn test_release_manifest_full_golden_roundtrip() {
     assert_eq!(manifest.files[0].mode, "0755");
     assert_eq!(manifest.files[0].class, "binary");
 
-    assert!(manifest.validate_legacy_node_invariant().is_ok());
+    assert!(manifest.validate_payload_invariant().is_ok());
 
     // Round-trip serialize & verify equality
     let serialized = serde_json::to_string_pretty(&manifest).expect("must serialize");
@@ -137,9 +145,15 @@ fn test_release_manifest_minimal_backward_compatible() {
     assert_eq!(manifest.state_schemas, None);
     assert!(manifest.files.is_empty());
 
-    assert_eq!(manifest.components.legacy_node.root, "libexec/legacy-node");
-    assert_eq!(manifest.components.legacy_node.entry, "bin/fgos.mjs");
-    assert!(manifest.validate_legacy_node_invariant().is_ok());
+    assert_eq!(
+        manifest.components.legacy_node.as_ref().unwrap().root,
+        "libexec/legacy-node"
+    );
+    assert_eq!(
+        manifest.components.legacy_node.as_ref().unwrap().entry,
+        "bin/fgos.mjs"
+    );
+    assert!(manifest.validate_payload_invariant().is_ok());
 }
 
 #[test]
@@ -172,7 +186,7 @@ fn test_release_manifest_forward_compatibility_ignores_unknown_fields() {
 
 #[test]
 fn test_release_manifest_legacy_node_invariant_enforcement() {
-    // Missing components.legacyNode must be rejected
+    // A manifest with no payload entry is refused at the read door, in either schema version.
     let without_legacy_node = r#"{
         "schemaVersion": 1,
         "artifactDigest": "sha256:test",
@@ -182,30 +196,35 @@ fn test_release_manifest_legacy_node_invariant_enforcement() {
         "requires": {},
         "files": []
     }"#;
-    let res: Result<ReleaseManifest, _> = serde_json::from_str(without_legacy_node);
-    assert!(
-        res.is_err(),
-        "Manifest lacking components.legacyNode must fail deserialization"
-    );
+    for version in ["\"schemaVersion\": 1", "\"schemaVersion\": 2"] {
+        let error =
+            parse_manifest_str(&without_legacy_node.replace("\"schemaVersion\": 1", version))
+                .expect_err("a manifest with no payload entry must be refused");
+        assert!(
+            error.to_string().contains("carries no payload entry"),
+            "{version}: {error}"
+        );
+    }
 
     // Empty root or entry must fail invariant check
     let mut manifest: ReleaseManifest =
         serde_json::from_str(GOLDEN_RELEASE_MANIFEST_MINIMAL).unwrap();
-    manifest.components.legacy_node.root = "  ".to_string();
-    assert!(manifest.validate_legacy_node_invariant().is_err());
+    manifest.components.legacy_node.as_mut().unwrap().root = "  ".to_string();
+    assert!(manifest.validate_payload_invariant().is_err());
 
-    manifest.components.legacy_node.root = "libexec/legacy-node".to_string();
-    manifest.components.legacy_node.entry = "".to_string();
-    assert!(manifest.validate_legacy_node_invariant().is_err());
+    manifest.components.legacy_node.as_mut().unwrap().root = "libexec/legacy-node".to_string();
+    manifest.components.legacy_node.as_mut().unwrap().entry = "".to_string();
+    assert!(manifest.validate_payload_invariant().is_err());
 
-    manifest.components.legacy_node.entry = "/bin/fgos.mjs".to_string();
-    assert!(manifest.validate_legacy_node_invariant().is_err());
+    manifest.components.legacy_node.as_mut().unwrap().entry = "/bin/fgos.mjs".to_string();
+    assert!(manifest.validate_payload_invariant().is_err());
 
-    manifest.components.legacy_node.entry = "../bin/fgos.mjs".to_string();
-    assert!(manifest.validate_legacy_node_invariant().is_err());
+    manifest.components.legacy_node.as_mut().unwrap().entry = "../bin/fgos.mjs".to_string();
+    assert!(manifest.validate_payload_invariant().is_err());
 
-    manifest.components.legacy_node.entry = "libexec/legacy-node/bin/fgos.mjs".to_string();
-    assert!(manifest.validate_legacy_node_invariant().is_err());
+    manifest.components.legacy_node.as_mut().unwrap().entry =
+        "libexec/legacy-node/bin/fgos.mjs".to_string();
+    assert!(manifest.validate_payload_invariant().is_err());
 }
 
 #[test]
@@ -216,6 +235,14 @@ fn test_release_manifest_read_boundary_rejects_unsupported_v1_semantics() {
     std::fs::create_dir_all(&temp_dir).unwrap();
     let manifest_path = temp_dir.join("manifest.json");
 
+    std::fs::write(
+        &manifest_path,
+        GOLDEN_RELEASE_MANIFEST_MINIMAL.replace("\"schemaVersion\": 1", "\"schemaVersion\": 3"),
+    )
+    .unwrap();
+    assert!(read_manifest_from_path(&manifest_path).is_err());
+
+    // Version 2 names a content payload; the Node payload entry belongs to version 1.
     std::fs::write(
         &manifest_path,
         GOLDEN_RELEASE_MANIFEST_MINIMAL.replace("\"schemaVersion\": 1", "\"schemaVersion\": 2"),
@@ -254,6 +281,148 @@ fn test_release_manifest_read_boundary_rejects_unsupported_v1_semantics() {
     );
 
     let _ = std::fs::remove_dir_all(&temp_dir);
+}
+
+#[test]
+fn a_version_2_manifest_carries_one_content_payload_and_nothing_of_node() {
+    let manifest = parse_manifest_str(GOLDEN_RELEASE_MANIFEST_V2).expect("must read version 2");
+
+    assert_eq!(manifest.schema_version, RELEASE_MANIFEST_SCHEMA_VERSION_V2);
+    let payload = manifest.payload().unwrap();
+    assert!(matches!(payload, Payload::Content(_)));
+    assert_eq!(payload.root(), "share/fgos");
+    assert_eq!(payload.node_entry(), None);
+    assert_eq!(manifest.components.legacy_node, None);
+    assert_eq!(manifest.components.native_addon, None);
+    assert_eq!(manifest.requires.node, None);
+    assert_eq!(manifest.requires.git.as_deref(), Some(">=2.30.0"));
+
+    // The absent version 1 fields are never written back as `null`.
+    let serialized = serde_json::to_value(&manifest).unwrap();
+    let components = serialized["components"].as_object().unwrap();
+    assert!(!components.contains_key("legacyNode"));
+    assert!(!components.contains_key("nativeAddon"));
+    assert_eq!(
+        serde_json::from_value::<ReleaseManifest>(serialized).unwrap(),
+        manifest
+    );
+}
+
+#[test]
+fn a_version_1_manifest_still_reads_through_the_same_door_as_version_2() {
+    for golden in [
+        GOLDEN_RELEASE_MANIFEST_FULL,
+        GOLDEN_RELEASE_MANIFEST_MINIMAL,
+    ] {
+        let manifest = parse_manifest_str(golden).expect("version 1 must still read");
+        let payload = manifest.payload().unwrap();
+        assert!(matches!(payload, Payload::LegacyNode(_)));
+        assert_eq!(payload.root(), "libexec/legacy-node");
+        assert_eq!(payload.node_entry(), Some("bin/fgos.mjs"));
+    }
+}
+
+#[test]
+fn a_manifest_must_carry_exactly_the_payload_entry_its_version_names() {
+    let edit = |edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut value: serde_json::Value =
+            serde_json::from_str(GOLDEN_RELEASE_MANIFEST_V2).unwrap();
+        edit(&mut value);
+        parse_manifest_str(&value.to_string())
+            .expect_err("must be refused")
+            .to_string()
+    };
+    let legacy = serde_json::json!({
+        "root": "libexec/legacy-node", "entry": "bin/fgos.mjs", "digest": "sha256:22"
+    });
+
+    let none = edit(&|m| {
+        m["components"].as_object_mut().unwrap().remove("payload");
+    });
+    assert!(none.contains("carries no payload entry"), "{none}");
+
+    let both = edit(&|m| m["components"]["legacyNode"] = legacy.clone());
+    assert!(both.contains("two payload entries"), "{both}");
+
+    let content_in_v1 = edit(&|m| m["schemaVersion"] = serde_json::json!(1));
+    assert!(
+        content_in_v1.contains("components.payload needs schemaVersion 2"),
+        "{content_in_v1}"
+    );
+
+    let node_in_v2 = edit(&|m| {
+        m["components"].as_object_mut().unwrap().remove("payload");
+        m["components"]["legacyNode"] = legacy.clone();
+    });
+    assert!(
+        node_in_v2.contains("components.legacyNode belongs to schemaVersion 1"),
+        "{node_in_v2}"
+    );
+
+    let requires_node = edit(&|m| m["requires"]["node"] = serde_json::json!(">=20"));
+    assert!(requires_node.contains("requires.node"), "{requires_node}");
+
+    for root in ["", "/abs", "../outside"] {
+        let refused = edit(&|m| m["components"]["payload"]["root"] = serde_json::json!(root));
+        assert!(
+            refused.contains("components.payload.root"),
+            "{root}: {refused}"
+        );
+    }
+    let no_digest = edit(&|m| m["components"]["payload"]["digest"] = serde_json::json!(""));
+    assert!(
+        no_digest.contains("components.payload.digest"),
+        "{no_digest}"
+    );
+}
+
+#[test]
+fn a_manifest_newer_than_the_reader_is_refused_by_its_version_and_names_the_fgctl_upgrade() {
+    // A future manifest is refused for its version before its shape is read: it may lack every
+    // field this reader knows, and the message must still say what to do.
+    let future = r#"{ "schemaVersion": 3, "artifactDigest": "sha256:test" }"#;
+    let error = parse_manifest_str(future).unwrap_err().to_string();
+    assert!(error.contains("schemaVersion is unsupported"), "{error}");
+    assert!(error.contains("newer fgctl"), "{error}");
+}
+
+/// The manifest shape `fgctl` releases read before version 2 existed: `components.legacyNode`
+/// and `requires` were required fields. Kept here only to pin what such an `fgctl` says when it
+/// is handed a version 2 release, which is what the upgrade note tells users to expect.
+mod reader_before_version_2 {
+    use serde::Deserialize;
+
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct Manifest {
+        pub schema_version: u32,
+        pub components: Components,
+        pub requires: serde_json::Value,
+    }
+
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct Components {
+        pub legacy_node: serde_json::Value,
+    }
+}
+
+#[test]
+fn an_fgctl_older_than_version_2_refuses_a_version_2_manifest_naming_the_missing_legacy_node() {
+    let error =
+        serde_json::from_str::<reader_before_version_2::Manifest>(GOLDEN_RELEASE_MANIFEST_V2)
+            .expect_err("a reader that requires components.legacyNode cannot read version 2");
+    assert!(
+        error.to_string().contains("missing field `legacyNode`"),
+        "{error}"
+    );
+
+    // The same reader still reads what it always read.
+    let v1 =
+        serde_json::from_str::<reader_before_version_2::Manifest>(GOLDEN_RELEASE_MANIFEST_FULL)
+            .unwrap();
+    assert_eq!(v1.schema_version, 1);
+    assert!(v1.components.legacy_node.is_object() && v1.requires.is_object());
 }
 
 // =========================================================================

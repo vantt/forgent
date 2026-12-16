@@ -262,7 +262,10 @@ pub fn present_outcome(outcome: &ProviderOutcome, json: bool) -> i32 {
                             map.insert(
                                 "legacyNode".to_string(),
                                 serde_json::to_value(
-                                    runtime.components.as_ref().map(|c| &c.legacy_node),
+                                    runtime
+                                        .components
+                                        .as_ref()
+                                        .and_then(|c| c.legacy_node.as_ref()),
                                 )
                                 .unwrap_or(serde_json::Value::Null),
                             );
