@@ -714,31 +714,79 @@ fn test_native_gate_bypass_zero_node_child_process_spy() {
 #[cfg(unix)]
 fn gate_check_project(base: &Path) -> PathBuf {
     let project = base.join("project");
-    fs::create_dir_all(project.join(".fgos").join("cache")).unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    fs::create_dir_all(&project).unwrap();
     fs::create_dir_all(base.join("home")).unwrap();
-    fs::write(
-        project.join(".fgos").join("config.yaml"),
-        "gateBypass:\n  level: standard\n",
-    )
-    .unwrap();
-    let state = serde_json::json!({
-        "viewSchemaVersion": 7,
-        "work": { "tsk-gate": { "id": "tsk-gate", "title": "Add a config toggle", "description": "small ui tweak", "size": "light" } },
-    });
-    fs::write(
-        project.join(".fgos").join("cache").join("state.json"),
-        state.to_string(),
-    )
-    .unwrap();
+    git(&["init", "-q", "-b", "work"]);
+    git(&["config", "fgos.machineid", "m-test"]);
     fs::write(
         project.join("CONTEXT.md"),
         "## Outstanding questions\nNone\n",
     )
     .unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "init"]);
+    fs::create_dir_all(project.join(".fgos")).unwrap();
+    fs::write(
+        project.join(".fgos").join("config.yaml"),
+        "gateBypass:\n  level: standard\n",
+    )
+    .unwrap();
+    // The coding domain's compiled registry, as a project that keeps its own domains has it: the row opens there.
+    fs::create_dir_all(project.join("domains/coding")).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding/compiled.json"),
+        project.join("domains/coding/compiled.json"),
+    )
+    .unwrap();
+    let locks = project.join(".git/fgos/events/locks");
+    fs::create_dir_all(&locks).unwrap();
+    fs::create_dir_all(base.join("state")).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for dir in [base.join("state"), project.join(".git/fgos"), locks] {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+    fgos_identity::machine::mint_here(&base.join("state")).unwrap();
+    fs::write(
+        base.join("row.md"),
+        "---\nid: tsk-gate\ntitle: Add a config toggle\nstatus: proposed\npriority: P2\narea: platform\ncreated: 2026-12-16\n---\n\n# Why\n\nsmall ui tweak\n\n# Done when\n\nd\n",
+    )
+    .unwrap();
+    let row = gate_check_command(base)
+        .args(["backlog", "import", base.join("row.md").to_str().unwrap(), "--json"])
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(row.status.success(), "the row is recorded: {row:?}");
     project
 }
 
-// `fgos gate check` is answered by the host: the item from the Work cache, the level from the project config, the
+/// The host as `fgos gate check` runs in [`gate_check_project`]: its home, state root and session.
+fn gate_check_command(base: &Path) -> Command {
+    let mut command = host_command();
+    command
+        .env("HOME", base.join("home"))
+        .env("FGOS_STATE_ROOT", base.join("state"))
+        .env("FGOS_SESSION_ID", "00000000-0000-4000-8000-0000000000aa")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    command
+}
+
+// `fgos gate check` is answered by the host: the item from the work-item record, the level from the project config, the
 // decision from the human gate door; a `node` wrapper on PATH is never started.
 #[cfg(unix)]
 #[test]
@@ -746,11 +794,10 @@ fn gate_check_answers_natively_with_no_node_child() {
     let (spy_dir, spy_log, path) = node_spy_dir("fgos_test_gate_check_spy");
     let project = gate_check_project(&spy_dir);
     let check = |extra: &[&str]| {
-        host_command()
+        gate_check_command(&spy_dir)
             .args(["gate", "check", "tsk-gate", "--json"])
             .args(extra)
             .current_dir(&project)
-            .env("HOME", spy_dir.join("home"))
             .env("PATH", &path)
             .output()
             .expect("failed to execute fgos")
@@ -762,9 +809,10 @@ fn gate_check_answers_natively_with_no_node_child() {
         "stderr={}",
         String::from_utf8_lossy(&context.stderr)
     );
+    // A backlog row carries no size, so no level covers it and the context gate asks a person.
     let parsed: serde_json::Value = serde_json::from_slice(&context.stdout).unwrap();
-    assert_eq!(parsed["data"]["decision"], "auto");
-    assert_eq!(parsed["data"]["reasons"], serde_json::json!([]));
+    assert_eq!(parsed["data"]["decision"], "ask");
+    assert_eq!(parsed["data"]["reasons"], serde_json::json!(["size-not-covered"]));
 
     let plan = check(&[
         "--gate",
@@ -781,7 +829,7 @@ fn gate_check_answers_natively_with_no_node_child() {
     assert_eq!(parsed["data"]["decision"], "ask");
     assert_eq!(
         parsed["data"]["reasons"],
-        serde_json::json!(["cost-not-reversible"])
+        serde_json::json!(["size-not-covered", "cost-not-reversible"])
     );
 
     let starts = fs::read_to_string(&spy_log).unwrap_or_default();
@@ -845,11 +893,10 @@ fn gate_check_refuses_an_unknown_item_or_gate_and_missing_inputs() {
         ),
     ];
     for (args, message) in rows {
-        let output = host_command()
+        let output = gate_check_command(&base)
             .args(["gate", "check"])
             .args(*args)
             .current_dir(&project)
-            .env("HOME", base.join("home"))
             .output()
             .expect("failed to execute fgos");
         let stderr = String::from_utf8_lossy(&output.stderr);
