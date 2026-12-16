@@ -1,7 +1,8 @@
 ---
 id: p-2sckfs43kh
 title: A land that conflicts on a hand-written Rust file keeps main's whole file and drops the branch's edits without refusing
-status: proposed
+status: done
+statusC: done
 priority: P0
 area: supervision
 workType: task
