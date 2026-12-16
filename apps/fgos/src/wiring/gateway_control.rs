@@ -1250,8 +1250,9 @@ mod tests {
         let root = scratch();
         let child = throwaway(None);
         let mut record = child.record();
-        let start: u64 = record["startTime"].as_str().unwrap().parse().unwrap();
-        record["startTime"] = start.wrapping_add(1_000_000).to_string().into();
+        // A start time of another process, in whatever form the platform writes it (ticks, or seconds.micros).
+        let start = record["startTime"].as_str().unwrap().to_owned();
+        record["startTime"] = format!("9{start}").into();
         write_entry(
             &root,
             &json!({"pid": child.pid, "record": record, "port": 4170}),

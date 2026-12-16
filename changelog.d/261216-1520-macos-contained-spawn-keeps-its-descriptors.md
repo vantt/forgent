@@ -1,0 +1,1 @@
+- Fixed: on macOS every contained Git call refused with `git-spawn-failed` because a child that leads its own session lost the descriptors it was handed (`EBADF` in the spawn); Git, the event store and the doctor Git rows now start Git there.
