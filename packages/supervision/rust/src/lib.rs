@@ -8,6 +8,7 @@ pub mod keeper;
 pub mod land;
 pub mod notify;
 pub mod pending;
+pub mod plan_guard;
 pub mod portfolio;
 pub mod portfolio_verdict;
 pub mod queue;

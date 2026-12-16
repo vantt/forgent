@@ -13,6 +13,9 @@ mod discussion_source;
 #[path = "keeper.rs"]
 mod keeper;
 
+#[path = "plan_guard.rs"]
+mod plan_guard;
+
 #[path = "portfolio_verdict.rs"]
 mod portfolio_verdict;
 

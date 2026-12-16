@@ -11,6 +11,8 @@ pub use land::{
     write_cachedir_tag, LandCandidate, LandEvidence, LandFile, LandRequest,
     LandSession, CACHEDIR_TAG_SIGNATURE, LAND_CARGO_TARGET, SEAT_CARGO_TARGET,
 };
+/// The merge slot of one target, held across a client's own work and a paths land (`fgos_land::land::with_target_slot`).
+pub use land::MergeSlot;
 pub mod delete_guard;
 pub mod incidents;
 mod inspect;
