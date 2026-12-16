@@ -412,14 +412,14 @@ fn test_one_node_child_process_spy() {
     let (temp_dir, spy_log, modified_path) = node_spy_dir("fgos_test_spy");
 
     let output = host_command()
-        .args(["context-render"])
+        .args(["approve"])
         .env("PATH", modified_path)
         .env("FGOS_ACTIVE_RELEASE_PATH", &root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
         .expect("failed to execute fgos");
 
-    // The payload refuses `review` with no id; what is proved is that it ran once.
+    // The payload refuses `approve` with no id; what is proved is that it ran once.
     assert_eq!(output.status.code(), Some(4));
 
     // Read spy log: must contain exactly one invocation of the `node` wrapper.
@@ -919,16 +919,16 @@ fn test_legacy_exec_invocation_record_sink() {
     let _ = fs::remove_file(&record_file);
 
     let output = host_command()
-        .args(["context-render"])
+        .args(["approve"])
         .env("FGOS_ACTIVE_RELEASE_PATH", &root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .env("FGOS_INVOCATION_RECORD_PATH", &record_file)
         .output()
         .expect("failed to execute fgos");
 
-    // `review` with no id reaches the payload, which refuses it: the record carries the child's own exit.
+    // `approve` with no id reaches the payload, which refuses it: the record carries the child's own exit.
     assert_eq!(output.status.code(), Some(4));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("context-render requires an id"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("approve requires an id"));
 
     let content = fs::read_to_string(&record_file).expect("invocation record file must exist");
     let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -941,7 +941,7 @@ fn test_legacy_exec_invocation_record_sink() {
     let parsed: serde_json::Value =
         serde_json::from_str(lines[0]).expect("record must be valid JSON");
     assert_eq!(parsed["host_kind"], "cli");
-    assert_eq!(parsed["operation_id"], "cli.legacy.context-render");
+    assert_eq!(parsed["operation_id"], "cli.legacy.approve");
     assert_eq!(parsed["provider_id"], "legacy-node");
     assert_eq!(parsed["terminal_state"], "semantic-failed");
     assert_eq!(parsed["terminal_error"], "process exited with code 4");
@@ -1190,7 +1190,7 @@ fn a_content_payload_release_is_verified_and_refuses_a_legacy_verb_by_name() {
         )
         .unwrap();
         let output = host_command()
-            .arg("add")
+            .arg("rebuild")
             .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
             .output()
@@ -2908,7 +2908,7 @@ fn host_pins_the_state_root_for_the_node_payload() {
     );
     let run = |pinned: Option<&str>| {
         let mut cmd = host_command();
-        cmd.args(["context-render"])
+        cmd.args(["rebuild"])
             .env("PATH", &path)
             .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
             .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -7170,7 +7170,7 @@ impl StagedRelease {
     /// One payload verb through the host, bound to this release as activation binds it.
     fn host(&self) -> std::process::Output {
         host_command()
-            .args(["context-render"])
+            .args(["rebuild"])
             .env("FGOS_ACTIVE_RELEASE_PATH", &self.root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &self.manifest_path)
             .output()

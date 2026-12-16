@@ -275,7 +275,9 @@ fn other_hook_kinds_still_reach_the_legacy_payload() {
         .env("PATH", path)
         .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
         .env("FGOS_ACTIVE_MANIFEST_PATH", dev_manifest(&scene.root))
-        .args(["hook", "decision-question"])
+        // Every named kind is native now (decision-question was the last); a kind the host does not name still
+        // reaches the payload, which refuses it.
+        .args(["hook", "no-such-kind"])
         .stdin(Stdio::null())
         .output()
         .unwrap();
