@@ -1075,6 +1075,7 @@ dependencies = [
  "fgos-identity",
  "fgos-observe",
  "fgos-resource-referee",
+ "fgos-work-item",
  "fgos-write-scope",
  "fgos-yaml-doc",
  "serde",

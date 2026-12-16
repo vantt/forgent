@@ -14,6 +14,7 @@ fgos-git = { path = "../../git/rust" }
 fgos-durable-file = { path = "../../durable-file/rust" }
 fgos-write-scope = { path = "../../write-scope" }
 fgos-graph = { path = "../../graph/rust" }
+fgos-work-item = { path = "../../work-item/rust" }
 fgos-resource-referee = { path = "../../resource-referee/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
 # Library only: the host provider belongs to the composition root.

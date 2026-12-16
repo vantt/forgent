@@ -10,6 +10,7 @@ pub mod pending;
 pub mod plan_guard;
 pub mod portfolio;
 pub mod portfolio_verdict;
+pub mod pull_order;
 pub mod queue;
 pub mod sources;
 pub mod standing_order_source;
