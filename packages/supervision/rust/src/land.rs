@@ -353,6 +353,9 @@ pub struct LandOutcome {
     /// The gates of `gates_run` that were not run again: an earlier attempt passed them on a trunk that moved only
     /// outside their `when`.
     pub gates_reused: Vec<String>,
+    /// The gates this land ran under the merge slot, each with its milliseconds (a gate run outside it is an
+    /// `outside_steps` entry), so every gate run of a delivered land is counted once.
+    pub gates_slotted: Vec<TailStep>,
     /// Entries the land journal scan of the closing step read.
     pub journal_entries: u64,
     /// The machine's 1-minute load average at the slot's release, in hundredths.
@@ -1628,14 +1631,37 @@ struct Gated {
 
 /// What a branch attempt settles outside the merge slot, before its one slotted prepare.
 enum Outside<'a> {
-    /// The optimistic attempt: settle the files and run the gates, except those an earlier attempt passed that the
-    /// trunk's move did not invalidate.
-    Gate(Option<GatesPassed>),
+    /// The optimistic attempt: settle the files and run the gates, except those an earlier attempt passed that
+    /// neither the trunk's move nor a change in the land's own files invalidated.
+    Gate(Option<Earlier<'a>>),
     /// The attempt that gates under the slot still settles the files outside it.
     Files,
     /// The gates are reused on a trunk that moved outside every gate: settle the door's files and carry the files
-    /// the earlier regeneration produced.
-    Carried(&'a [LandFile]),
+    /// the earlier regeneration produced. With the earlier gates, a gate whose `when` names a file the door now
+    /// writes differently is run again here.
+    Carried(&'a [LandFile], Option<Earlier<'a>>),
+}
+
+/// The gates an earlier attempt passed and the files of the merge result they ran on.
+struct Earlier<'a> {
+    passed: GatesPassed,
+    files: &'a [LandFile],
+}
+
+/// The paths whose bytes differ between two file sets of a merge result (a file in only one set differs).
+fn differing_paths(before: &[LandFile], after: &[LandFile]) -> Vec<String> {
+    let mut paths = Vec::new();
+    for file in before {
+        if !after.iter().any(|a| a == file) {
+            paths.push(file.path.clone());
+        }
+    }
+    for file in after {
+        if !before.iter().any(|b| b == file) && !paths.contains(&file.path) {
+            paths.push(file.path.clone());
+        }
+    }
+    paths
 }
 
 /// The files of the merge result, the gates that passed when they were run, and the checkpoint paths carried.
@@ -1677,6 +1703,8 @@ struct PassedGate {
     ms: u64,
     reports: Vec<String>,
     reused: bool,
+    /// Run by this attempt under the merge slot.
+    slotted: bool,
 }
 
 impl GatesPassed {
@@ -1700,6 +1728,18 @@ impl GatesPassed {
             .iter()
             .filter(|g| g.reused)
             .map(|g| g.run.clone())
+            .collect()
+    }
+
+    /// The gates this attempt ran under the merge slot, with the time each took.
+    fn slotted_steps(&self) -> Vec<TailStep> {
+        self.gates
+            .iter()
+            .filter(|g| g.slotted && !g.reused)
+            .map(|g| TailStep {
+                name: g.run.clone(),
+                ms: g.ms,
+            })
             .collect()
     }
 
@@ -2347,6 +2387,7 @@ impl Lander<'_> {
                     .map(str::to_owned)
                     .collect(),
                 reused: false,
+                slotted: !outside,
             });
         }
         Ok(passed)
@@ -2683,6 +2724,16 @@ impl Lander<'_> {
         }
     }
 
+    /// Count the time spent asking for the merge slot, and time it as the outside step `slot-wait`.
+    fn record_slot_wait(&self, asked: Instant, taken: Instant) {
+        self.hold.wait(asked, taken);
+        self.hold.outside.borrow_mut().push(TailStep {
+            name: "slot-wait".to_owned(),
+            ms: u64::try_from(taken.saturating_duration_since(asked).as_millis())
+                .unwrap_or(u64::MAX),
+        });
+    }
+
     fn prepare(
         &self,
         command: &LandCommand,
@@ -2708,6 +2759,8 @@ impl Lander<'_> {
                 self.ports.slot_wait_ms,
             )
             .map_err(|e| {
+                // The wait ended in a refusal (a moved target, a busy ceiling): it still took the time it took.
+                self.record_slot_wait(asked, Instant::now());
                 // A prepare that took the slot and then lost the race held it, if briefly: count that hold.
                 if let Some(ms) = e
                     .detail
@@ -2720,12 +2773,7 @@ impl Lander<'_> {
                 at("prepare")(e)
             })?;
         let taken = session.slot_taken().unwrap_or_else(Instant::now);
-        self.hold.wait(asked, taken);
-        self.hold.outside.borrow_mut().push(TailStep {
-            name: "slot-wait".to_owned(),
-            ms: u64::try_from(taken.saturating_duration_since(asked).as_millis())
-                .unwrap_or(u64::MAX),
-        });
+        self.record_slot_wait(asked, taken);
         self.hold.start(taken);
         self.progress("slot-held", None);
         Ok((session, id))
@@ -2883,12 +2931,17 @@ impl Lander<'_> {
                 )
             }
             (Some(g), true) => {
+                let earlier = reuse.as_ref().filter(|_| optimistic).map(|r| Earlier {
+                    passed: r.passed.clone(),
+                    files: &g.files,
+                });
                 let planned = self.plan_outside_slot(
                     command,
                     at,
                     base_files.clone(),
-                    Outside::Carried(&g.regenerated),
+                    Outside::Carried(&g.regenerated, earlier),
                 )?;
+                fresh = planned.gated;
                 (
                     planned.files,
                     planned.checkpoint_paths,
@@ -2901,7 +2954,10 @@ impl Lander<'_> {
                     command,
                     at,
                     base_files.clone(),
-                    Outside::Gate(reuse.map(|r| r.passed)),
+                    Outside::Gate(reuse.zip(gated).map(|(r, g)| Earlier {
+                        passed: r.passed,
+                        files: &g.files,
+                    })),
                 )?;
                 fresh = planned.gated;
                 (
@@ -3003,7 +3059,7 @@ impl Lander<'_> {
         let p = self.ports;
         let log_id = self.id();
         // The carried files belong to the candidate the door files are computed on, as they do to the slotted one.
-        if let Outside::Carried(carried) = &mode {
+        if let Outside::Carried(carried, _) = &mode {
             files.retain(|f| !carried.iter().any(|r| r.path == f.path));
             files.extend(carried.iter().cloned());
         }
@@ -3060,43 +3116,67 @@ impl Lander<'_> {
                     bytes,
                 });
             }
-            if let Outside::Carried(carried) = &mode {
-                overlay(&mut files, door_files);
-                overlay(&mut files, carried.to_vec());
-                return Ok(Planned {
-                    files,
-                    raw_door,
-                    gated: None,
-                    checkpoint_paths,
-                    regenerated: carried.to_vec(),
-                });
-            }
-            // The door's files are written into this one candidate, which then carries them as its commit.
-            if !door_files.is_empty() {
-                gate.apply_files(&door_files).map_err(at("door files"))?;
-                overlay(&mut files, door_files);
-            }
+            let mut carried_kept = None;
             let mut regenerated_files = Vec::new();
-            if let Some(regen) = &self.config.regenerate {
-                let candidate = current(&gate);
-                let regenerates = if regen.when.is_empty() {
-                    true
-                } else {
-                    let oid = oid_of(p.repo, &candidate.candidate)?;
-                    let changed = self.changed_paths(target, &oid)?;
-                    self.any_matches(&changed, &regen.when)?
+            if let Outside::Carried(carried, earlier) = &mode {
+                overlay(&mut files, door_files.clone());
+                overlay(&mut files, carried.to_vec());
+                // A gate whose `when` names a file the door now writes differently ran on other bytes.
+                let rerun = match earlier {
+                    Some(e) => {
+                        let kept = self.without_differing(
+                            e.passed.clone(),
+                            &differing_paths(e.files, &files),
+                        )?;
+                        (kept.gates.len() < e.passed.gates.len()).then_some(kept)
+                    }
+                    None => None,
                 };
-                if regenerates {
-                    // The regeneration runs once per attempt; what it changed is written into the same candidate.
-                    self.progress("regenerate", None);
-                    let regenerated = self.hold.outside_step("regenerate", || {
-                        self.regenerate(&candidate, regen, &log_id)
-                    })?;
-                    if let Some(regenerated) = regenerated {
-                        gate.apply_files(&regenerated)
-                            .map_err(at("regenerated files"))?;
-                        overlay(&mut files, regenerated.clone());
-                        regenerated_files = regenerated;
+                let Some(kept) = rerun else {
+                    return Ok(Planned {
+                        files,
+                        raw_door,
+                        gated: None,
+                        checkpoint_paths,
+                        regenerated: carried.to_vec(),
+                    });
+                };
+                let apply: Vec<LandFile> = door_files
+                    .into_iter()
+                    .filter(|d| !carried.iter().any(|c| c.path == d.path))
+                    .collect();
+                if !apply.is_empty() {
+                    gate.apply_files(&apply).map_err(at("door files"))?;
+                }
+                regenerated_files = carried.to_vec();
+                carried_kept = Some(kept);
+            } else {
+                // The door's files are written into this one candidate, which then carries them as its commit.
+                if !door_files.is_empty() {
+                    gate.apply_files(&door_files).map_err(at("door files"))?;
+                    overlay(&mut files, door_files);
+                }
+                if let Some(regen) = &self.config.regenerate {
+                    let candidate = current(&gate);
+                    let regenerates = if regen.when.is_empty() {
+                        true
+                    } else {
+                        let oid = oid_of(p.repo, &candidate.candidate)?;
+                        let changed = self.changed_paths(target, &oid)?;
+                        self.any_matches(&changed, &regen.when)?
+                    };
+                    if regenerates {
+                        // The regeneration runs once per attempt; what it changed is written into the same candidate.
+                        self.progress("regenerate", None);
+                        let regenerated = self.hold.outside_step("regenerate", || {
+                            self.regenerate(&candidate, regen, &log_id)
+                        })?;
+                        if let Some(regenerated) = regenerated {
+                            gate.apply_files(&regenerated)
+                                .map_err(at("regenerated files"))?;
+                            overlay(&mut files, regenerated.clone());
+                            regenerated_files = regenerated;
+                        }
                     }
                 }
             }
@@ -3115,8 +3195,10 @@ impl Lander<'_> {
             let changed = self.changed_paths(target, &candidate_oid)?;
             self.check_tests(&candidate.worktree, Some(&changed), &command.tests)?;
             let kept = match mode {
-                Outside::Gate(kept) => kept,
-                _ => None,
+                Outside::Gate(Some(e)) => {
+                    Some(self.without_differing(e.passed, &differing_paths(e.files, &files))?)
+                }
+                _ => carried_kept,
             };
             let passed = self.run_gates(
                 &candidate.worktree,
@@ -3423,6 +3505,7 @@ impl Lander<'_> {
             retries,
             gates_run: passed.runs(),
             gates_reused: passed.reused_runs(),
+            gates_slotted: passed.slotted_steps(),
             gate_reports: passed.reports(),
             worktrees_removed: Vec::new(),
             worktrees_kept: Vec::new(),
@@ -3486,6 +3569,22 @@ impl Lander<'_> {
             cursor = page.next_cursor;
         }
         Ok(stale.into_iter().collect())
+    }
+
+    /// `passed` without each gate whose `when` names a path of `differing`.
+    fn without_differing(
+        &self,
+        mut passed: GatesPassed,
+        differing: &[String],
+    ) -> Result<GatesPassed, LandRefusal> {
+        let mut dropped = Vec::new();
+        for gate in &passed.gates {
+            if self.any_matches(differing, &self.config.gates[gate.index].when)? {
+                dropped.push(gate.index);
+            }
+        }
+        passed.gates.retain(|g| !dropped.contains(&g.index));
+        Ok(passed)
     }
 
     /// The gates an earlier attempt passed, when this attempt may land on them: the trunk moved since only by paths
@@ -4197,13 +4296,20 @@ impl Lander<'_> {
         let dest = format!("refs/heads/{target}");
         // The target's merge slot, the one a branch Land holds, serialises this land with every
         // Land of the same target from the sync through the push.
+        let dest_ref = ref_name(&dest)?;
+        self.hold.attempt.set(1);
+        self.progress("slot-wait", None);
         let asked = Instant::now();
         let slot = p
             .git
-            .acquire_merge_slot(p.repo, &ref_name(&dest)?, p.slot_wait_ms)
-            .map_err(at("merge slot"))?;
+            .acquire_merge_slot(p.repo, &dest_ref, p.slot_wait_ms)
+            .map_err(|e| {
+                self.record_slot_wait(asked, Instant::now());
+                at("merge slot")(e)
+            })?;
         let taken = Instant::now();
-        self.hold.wait(asked, taken);
+        self.record_slot_wait(asked, taken);
+        self.progress("slot-held", None);
         let mut retries = 0;
         loop {
             let held = || slot.lend().map_err(from_git);
@@ -4215,6 +4321,7 @@ impl Lander<'_> {
                     outcome.slot_wait_ms = self.hold.wait_millis();
                     self.hold.stop();
                     self.note_release_load();
+                    self.progress("tail", None);
                     return Ok(outcome);
                 }
                 None if retries >= MAX_RETRIES => {
@@ -5574,6 +5681,7 @@ impl Lander<'_> {
         // A push the door refused before sending anything left the remote untouched: undo it too.
         let push_id = self.id();
         let mut push_record_warning: Option<String> = None;
+        self.progress("pushing", None);
         let pushed = match self.push_local_door(target, held()?, &push_id) {
             Ok(pushed) => pushed,
             Err((code, refusal)) if code != ResultCode::RemoteOutcomeUnknown => {
@@ -5626,6 +5734,7 @@ impl Lander<'_> {
             retries,
             gates_run: passed.runs(),
             gates_reused: Vec::new(),
+            gates_slotted: passed.slotted_steps(),
             gate_reports: passed.reports(),
             worktrees_removed: Vec::new(),
             worktrees_kept: Vec::new(),
