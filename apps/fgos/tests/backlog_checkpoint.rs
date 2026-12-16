@@ -160,7 +160,7 @@ fn run_reparented_in_child(test_name: &str, body: impl FnOnce()) {
 //
 // The reverse load, the render, the close of cited items and the owner question, over the work-item crate's real
 // `classify` and render functions and the door's real fold; the stream is an in-memory `ItemLog`. What the land does
-// with the answer (commits it, settles the pending files) is owned by `packages/supervision/rust/tests/land.rs`.
+// with the answer (commits it, settles the pending files) is owned by the `driver` module below.
 
 mod load {
     use super::backlog_checkpoint::{
@@ -4815,12 +4815,21 @@ mod driver {
                     plan_with_sources("done", &CITED),
                 )
                 .unwrap();
+                // An untracked report beside the plan is not the checkpoint's to commit (moved from the retired land
+                // suite's `..._leaves_untracked_report_siblings_untracked`).
+                let report = format!("plans/{DEMO}/reports/r.md");
+                fs::create_dir_all(scene.project.join(format!("plans/{DEMO}/reports"))).unwrap();
+                fs::write(scene.project.join(&report), "report\n").unwrap();
                 let record = Record::new(&[], &unknown_all);
                 let out = run(scene, &record).unwrap();
                 assert_eq!(
                     changed_in_tip(scene),
                     sorted(&[INDEX, ITEM_A, ITEM_B, PLAN_PATH]),
                     "{out:?}"
+                );
+                assert!(
+                    scene.project.join(&report).exists(),
+                    "the report stays in place, untracked"
                 );
                 assert_eq!(committed(scene, ITEM_A), item_text(ID_A, "done").trim());
                 assert_eq!(committed(scene, ITEM_B), item_text(ID_B, "done").trim());

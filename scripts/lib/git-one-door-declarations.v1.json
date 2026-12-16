@@ -37,13 +37,6 @@
       "retireWhen": "p-7aqs6rhb2k"
     },
     {
-      "path": "packages/supervision/rust/src/land.rs",
-      "siteId": "run:25d220a7a72b3cc9770dc5e7a2a501f69e4f9f1c25c3287117e6517b573abee4",
-      "class": "configured-binary",
-      "reason": "a land.gates command line from the trusted main checkout's project config (land.schema.yaml, x-fgos-sensitivity: command), run through the POSIX shell's -c operand in the candidate checkout, like worktreeSetup.commands; the scanner's Rust path classifies a shell only by a literal",
-      "retireWhen": "the scanner's Rust path classifies a shell whose script operand is configuration data as configured-binary, or land gates stop running through a shell"
-    },
-    {
       "path": "packages/run-supervisor/rust/src/controller/launch.rs",
       "siteId": "spawn_supervisor:52fb060d959cd6976b9b1e1dfc540f2344054ffc5cb23901936bca9028155887",
       "class": "configured-binary",
