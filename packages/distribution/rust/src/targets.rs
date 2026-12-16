@@ -300,8 +300,8 @@ pub fn trim_shared_to_budget_and_floor(
         .iter()
         .map(|(dir, budget)| {
             let trim = trim_to_budget_and_floor(dir, *budget, free, floor, in_use);
-            if let (Trim::Trimmed { before, after, .. }, Some(free)) = (&trim, free.as_mut()) {
-                *free = free.saturating_add(before.saturating_sub(*after));
+            if let Some(free) = free.as_mut() {
+                *free = free.saturating_add(trim.freed_bytes());
             }
             trim
         })
@@ -323,11 +323,22 @@ pub enum Trim {
         before: u64,
         after: u64,
         removed: usize,
-        /// Pool slot directories (`<dir>/pool/<k>`) kept whole because `in_use` reported them in use.
+        /// Target directories (`<dir>` itself or pool slot directories `<dir>/pool/<k>`) kept whole because
+        /// `in_use` reported them in use.
         kept_slots: Vec<PathBuf>,
     },
     /// The trim stopped on an error (the text); what was removed before it stays removed.
     Failed(String),
+}
+
+impl Trim {
+    /// Bytes freed by this trim (zero when nothing was removed).
+    pub fn freed_bytes(&self) -> u64 {
+        match self {
+            Self::Trimmed { before, after, .. } => before.saturating_sub(*after),
+            _ => 0,
+        }
+    }
 }
 
 /// The build-output directories of a cargo profile whose entries are trimmed, oldest first. An entry is one unit's
@@ -387,7 +398,9 @@ pub fn trim_to_budget(dir: &Path, budget: u64, in_use: &dyn Fn(&Path) -> bool) -
     // A slot is its own cargo target directory: it is listed only when it carries `CACHEDIR.TAG` and `in_use`
     // (where a caller may also take the slot's lock) lets go of it; otherwise it is kept whole.
     let root_busy = in_use(dir);
-    if !root_busy {
+    if root_busy {
+        kept_slots.push(dir.to_path_buf());
+    } else {
         collect_profile_entries(dir, &mut entries);
     }
     let mut listed = !root_busy;

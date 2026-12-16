@@ -548,3 +548,22 @@ fn a_pool_slot_reported_in_use_is_kept_whole_while_the_other_slot_is_trimmed() {
     assert!(!free.join("debug/deps/free-old").exists());
     assert!(!free.join("debug/deps/free-new").exists());
 }
+
+#[test]
+fn a_busy_root_with_idle_pool_slots_keeps_the_root_names_it_kept_and_trims_the_slots() {
+    let (_root, land) = filled_land_target();
+    let slot = add_pool_slot(&land, 0, &[("slot-old", 9000), ("slot-new", 10)]);
+    let done = trim_to_budget(&land, 300, &|path| path == land);
+    assert_eq!(
+        done,
+        Trim::Trimmed {
+            before: 501,
+            after: 301,
+            removed: 2,
+            kept_slots: vec![land.clone()]
+        }
+    );
+    assert!(land.join("debug/deps/oldest").exists());
+    assert!(!slot.join("debug/deps/slot-old").exists());
+    assert!(!slot.join("debug/deps/slot-new").exists());
+}

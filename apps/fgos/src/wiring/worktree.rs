@@ -415,22 +415,43 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
             (dirs[*i].as_path(), budget)
         })
         .collect();
-    // A pool slot's `land-target` lock is taken without waiting and kept until the trim ends; a slot that is held
-    // (a branch gate builds into it) or that a process uses reads as in use and is kept whole.
-    let pool = land.join("pool");
-    let slot_locks = std::cell::RefCell::new(Vec::new());
-    let in_use = |path: &Path| {
-        if path.parent() == Some(pool.as_path()) {
-            match take_pool_slot_lock(main, path) {
-                Some(scope) => slot_locks.borrow_mut().push(scope),
-                None => return true,
+    // A pool slot's `land-target` lock is taken without waiting and released as soon as the land target's own
+    // trim returns, before trimming the release, seat and head targets; a held or busy slot is kept whole.
+    let mut free = disk.map(|d| d.free_bytes);
+    let mut trims = Vec::with_capacity(present.len());
+    let mut rest = shared.as_slice();
+    if present.first() == Some(&0) {
+        let pool = land.join("pool");
+        let slot_locks = std::cell::RefCell::new(Vec::new());
+        let land_in_use = |path: &Path| {
+            if path.parent() == Some(pool.as_path()) {
+                match take_pool_slot_lock(main, path) {
+                    Some(scope) => slot_locks.borrow_mut().push(scope),
+                    None => return true,
+                }
             }
+            in_use_by_process(path)
+        };
+        let land_trim = fgos_distribution::targets::trim_to_budget_and_floor(
+            shared[0].0,
+            shared[0].1,
+            free,
+            floor,
+            &land_in_use,
+        );
+        drop(slot_locks);
+        if let Some(free_bytes) = free.as_mut() {
+            *free_bytes = free_bytes.saturating_add(land_trim.freed_bytes());
         }
-        in_use_by_process(path)
-    };
-    let trims =
-        trim_shared_to_budget_and_floor(&shared, disk.map(|d| d.free_bytes), floor, &in_use);
-    drop(slot_locks);
+        trims.push(land_trim);
+        rest = &shared[1..];
+    }
+    trims.extend(trim_shared_to_budget_and_floor(
+        rest,
+        free,
+        floor,
+        &in_use_by_process,
+    ));
     let mut states = vec![Value::Null; dirs.len()];
     for (i, trim) in present.into_iter().zip(trims) {
         states[i] = trim_json(trim);
@@ -756,5 +777,83 @@ mod tests {
             super::super::supervision::worktree_removal_refusal_code(&refusal),
             "unexpected"
         );
+    }
+
+    #[test]
+    fn trim_land_target_keeps_held_pool_slot_zero_and_trims_slot_one_and_releases_pool_locks() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        struct TempDir(PathBuf);
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let temp = TempDir(std::env::temp_dir().join(format!(
+            "fgos-worktree-trim-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        )));
+        let _ = std::fs::remove_dir_all(&temp.0);
+        std::fs::create_dir_all(&temp.0).unwrap();
+        let root = std::fs::canonicalize(&temp.0).unwrap();
+        let remote = root.join("remote.git");
+        let main = root.join("main");
+        let git = |dir: &Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        git(&root, &["init", "--bare", "-q", remote.to_str().unwrap()]);
+        git(&root, &["init", "-q", "-b", "main", main.to_str().unwrap()]);
+        std::fs::write(main.join("README"), "hi\n").unwrap();
+        git(&main, &["add", "README"]);
+        git(&main, &["commit", "-q", "-m", "init"]);
+        git(
+            &main,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        );
+        git(&main, &["push", "-q", "-u", "origin", "main"]);
+        git(&main, &["remote", "set-head", "origin", "main"]);
+        std::fs::create_dir_all(main.join(".fgos")).unwrap();
+        std::fs::write(
+            main.join(".fgos/config.yaml"),
+            "# @fgos:v1\ncleanup:\n  landTargetBudgetGb: 1\n  diskFreeFloorGb: 100000000\n",
+        )
+        .unwrap();
+
+        let land = main.join(fgos_git::LAND_CARGO_TARGET);
+        std::fs::create_dir_all(&land).unwrap();
+        fgos_git::write_cachedir_tag(&land).unwrap();
+        let slot0 = land.join("pool/0");
+        let slot1 = land.join("pool/1");
+        for (slot, name) in [(&slot0, "held"), (&slot1, "free")] {
+            let deps = slot.join("debug/deps");
+            std::fs::create_dir_all(&deps).unwrap();
+            fgos_git::write_cachedir_tag(slot).unwrap();
+            std::fs::write(deps.join(name), [0u8; 100]).unwrap();
+        }
+        // Hold the `land-target` lock of slot 0 inside the temporary checkout's `.fgos`.
+        let held = take_pool_slot_lock(&main, &slot0).expect("slot 0 lock is free");
+
+        let trimmed = trim_land_target(&main);
+        assert_eq!(trimmed["state"], "trimmed", "{trimmed}");
+        assert_eq!(trimmed["keptSlots"], json!(["0"]), "{trimmed}");
+        assert!(
+            slot0.join("debug/deps/held").exists(),
+            "held slot 0 is kept whole"
+        );
+        assert!(
+            !slot1.join("debug/deps/free").exists(),
+            "idle slot 1 is trimmed"
+        );
+        drop(held);
     }
 }
