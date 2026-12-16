@@ -93,22 +93,12 @@ test('an unknown verb is recorded with its argv, cwd and writer identity', () =>
 
 test('a bare --dir (nothing to resolve a store from) is recorded as an input fault', () => {
   const cwd = tmpGitCwd();
-  const result = run(cwd, ['rebuild', '--dir']);
+  const result = run(cwd, ['nosuchverb', '--dir']);
 
   assert.equal(result.status, 4);
   const records = faultRecords(cwd);
   assert.equal(records.length, 1);
   assert.equal(records[0].faultClass, 'dir-invalid');
-});
-
-test('an unknown flag is recorded as an unknown-flag fault', () => {
-  const cwd = tmpGitCwd();
-  const result = run(cwd, ['rebuild', '--no-such-flag']);
-
-  assert.equal(result.status, 4);
-  const records = faultRecords(cwd);
-  assert.equal(records.length, 1, `expected exactly one record, got: ${JSON.stringify(records)}`);
-  assert.equal(records[0].faultClass, 'unknown-flag');
 });
 
 test('withFaultClass marks an error that names no class, keeps one that has it, and marks nothing for a null class', async () => {
@@ -162,10 +152,10 @@ test('a fault from a linked worktree records into the main checkout, never into 
   const { main, wt } = tmpLinkedWorktree();
   assert.ok(!fs.existsSync(path.join(wt, '.fgos')));
 
-  const result = run(wt, ['rebuild']);
+  const result = run(wt, ['nosuchverb']);
 
   assert.equal(result.status, 4);
-  assert.match(result.stderr, /\.fgos\/ not found/, 'the existing refusal must be unchanged');
+  assert.match(result.stderr, /unknown verb/, 'the existing refusal must be unchanged');
   assert.ok(
     !fs.existsSync(path.join(wt, '.fgos')),
     'recording must never create .fgos/ in a worktree (ADR0020)',
@@ -173,17 +163,8 @@ test('a fault from a linked worktree records into the main checkout, never into 
 
   const records = faultRecords(main);
   assert.equal(records.length, 1, 'the record belongs in the one real store');
-  assert.equal(records[0].faultClass, 'store-missing');
+  assert.equal(records[0].faultClass, 'unknown-verb');
   assert.equal(records[0].cwd, fs.realpathSync(wt), 'the record must name where the bad call came from');
-});
-
-test('outside a git repo with no store, nothing is recorded and no store is created', () => {
-  const cwd = rawTmpCwd();
-  const result = run(cwd, ['rebuild']);
-
-  assert.equal(result.status, 4);
-  assert.match(result.stderr, /\.fgos\/ not found/);
-  assert.ok(!fs.existsSync(path.join(cwd, '.fgos')), 'a refused verb must not create .fgos/');
 });
 
 test('concurrent faults append whole lines, never a torn one', () => {

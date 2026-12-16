@@ -1191,7 +1191,7 @@
     {
       "name": "init",
       "invoke": "fgos init",
-      "description": "Initialize the .fgos/ store in the current directory (event log, empty view, coexistence manifest).",
+      "description": "Initialize the .fgos/ store in the current directory (machine id, Event Store directories, config files, coexistence manifest).",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -1201,7 +1201,7 @@
         "fgos init"
       ],
       "guide": {
-        "changes": "Creates .fgos/ in the current directory: the event log, an empty view and the coexistence manifest. Nothing outside the project. Safe to repeat.",
+        "changes": "Creates .fgos/ in the current directory: the Event Store's lock directories, the header-only config files and the coexistence manifest, and mints the machine id when it is missing. Safe to repeat.",
         "prerequisites": "A git repository, run in its main checkout (a linked worktree is refused). Normally `fgctl init` runs this for you.",
         "exitCodes": [
           "0 the store is ready",
@@ -3803,23 +3803,6 @@
       },
       "touchesState": true,
       "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "rebuild",
-      "invoke": "fgos rebuild",
-      "description": "Rebuild every registered consumer view (Work, porting) from the Event Store. Prints a per-consumer summary (counts, revision, cover), never the views.",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": []
-      },
-      "examples": [
-        "fgos rebuild"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
       "paginated": false,
       "deprecated": null
     },

@@ -13,7 +13,7 @@ import { loadNativeAddon } from '../../src/git/native.mjs';
 import { loadNativeAddon as loadThroughDoor, nativeHelperExe, canonicalJson, replaceDurably, installOnce } from '../../src/native/door.mjs';
 import { createGitPublication } from '../../src/git/index.mjs';
 import { openStore } from '../../src/event-store/index.mjs';
-import { withStateTx } from '../../src/state/hot-lock.mjs';
+import { inHotSection } from '../helpers/hot-section.mjs';
 const require = createRequire(import.meta.url);
 const built = ensureGitAddon();
 const manifest = JSON.parse(fs.readFileSync(built.manifest));
@@ -160,11 +160,9 @@ test('real append and read run in a hot section without a child process; Git ref
   fs.writeFileSync(contract, JSON.stringify({ v: 1, types: [{ type: 'example.created', domain: 'example', schemaVersion: 1, scope: 'project', sealOnWrite: false }] }));
   const resolved = addon.resolveEventStore(repo, temp, repo);
   const store = openStore(resolved, resolved.machineId, [contract], options);
-  const hot = path.join(temp, '.fgos');
-  fs.mkdirSync(hot);
   try {
     store.admitWrites([]);
-    withStateTx(hot, () => {
+    inHotSection(() => {
       assert.throws(() => execFileSync(process.execPath, ['-e', '']), { code: 'exec-under-hot-lock' });
       assert.throws(() => createGitPublication({}, options), { code: 'exec-under-hot-lock' });
       const appended = store.append('project', [{ eventType: 'example.created', schemaVersion: 1, payload: { n: 1 }, ts: '2026-10-18T07:00:00.000Z' }], {}, 'fixture-writer', [60]);
@@ -172,7 +170,7 @@ test('real append and read run in a hot section without a child process; Git ref
       const read = store.readInGate(appended.ack.origin, 'project', 0);
       assert.equal(read.events.length, 1);
       assert.equal(read.events[0].payload.n, 1);
-    }, { prefetched: { writer: 'fixture-writer' } });
+    });
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -198,8 +196,7 @@ test('Publication marshals object writes, reads, ordered walks and receipted CAS
     const walked = port.walkCommits({ tips: [commit], stop: [], maxCommits: 10, maxBytes: 10000 });
     assert.equal(walked.complete, true);
     assert.deepEqual(walked.commits, [{ oid: commit, parents: [], tree }]);
-    const hot = path.join(temp, '.fgos'); fs.mkdirSync(hot);
-    withStateTx(hot, () => assert.throws(() => port.readRef({ name: 'refs/fgos/events/fixture' }), { code: 'exec-under-hot-lock' }));
+    inHotSection(() => assert.throws(() => port.readRef({ name: 'refs/fgos/events/fixture' }), { code: 'exec-under-hot-lock' }));
     port.close();
     assert.throws(() => port.writeBlob({ bytes: [] }), /publication-closed/);
   } finally { port?.close(); fs.rmSync(temp, { recursive: true, force: true }); }

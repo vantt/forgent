@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { loadNativeAddon } from '../../src/git/native.mjs';
 import { prepareStore, openStore } from '../../src/event-store/index.mjs';
-import { withStateTx } from '../../src/state/hot-lock.mjs';
+import { inHotSection } from '../helpers/hot-section.mjs';
 import { writeGlobalConfig } from '../helpers/config-fixture.mjs';
 import { pinLegacyHistory } from '../helpers/legacy-fence-fixture.mjs';
 import { createLockScope } from '../../src/holder-lock/lock-scope.mjs';
@@ -25,7 +25,6 @@ function fixture(t, beforeOpen = () => {}) {
   git('config', 'fgos.machineId', 'facade-machine');
   const stateRoot = path.join(temp, 'state'); fs.mkdirSync(stateRoot, { mode: 0o700 });
   fs.mkdirSync(path.join(repo, '.git/fgos/events/locks'), { recursive: true, mode: 0o700 });
-  const hot = path.join(repo, '.fgos'); fs.mkdirSync(hot);
   fs.mkdirSync(path.join(repo, '.fgos/locks/activation.lock'), { recursive: true });
   fs.writeFileSync(path.join(repo, '.fgos/locks/activation.lock/TOMBSTONE'), JSON.stringify({ lock: 'activation', by: 'fgos git', at: 'fixture' }));
   const contracts = path.join(temp, 'contract.json');
@@ -33,7 +32,7 @@ function fixture(t, beforeOpen = () => {}) {
   beforeOpen({ temp, repo });
   const resolved = addon.resolveEventStore(repo, stateRoot, repo);
   const store = openStore(resolved, resolved.machineId, [contracts], loaderOptions);
-  return { temp, repo, git, hot, store, stateRoot, resolved, contracts };
+  return { temp, repo, git, store, stateRoot, resolved, contracts };
 }
 const event = { eventType: 'example.created', schemaVersion: 1, payload: { n: 1 }, ts: '2026-10-19T00:00:00.000Z' };
 
@@ -82,15 +81,15 @@ test('seal-like operations require held ranks and reject ranks 58 and 80 before 
 });
 
 test('prefetched store survives a hot transaction while every Git route refuses by name', { skip: process.platform !== 'linux' }, t => {
-  const { store, hot } = fixture(t);
+  const { store } = fixture(t);
   store.admitWrites([]);
-  withStateTx(hot, tx => {
+  inHotSection(() => {
     const result = store.append('project', [event], {}, 'fixture', [60]);
     assert.equal(store.readInGate(result.ack.origin, 'project', 0).events.length, 1);
     for (const invoke of [() => store.seal('project', []), () => store.sealIfDue('project', 60, []), () => store.sealAll(['project'], []), () => store.read({ streams: ['project'] }, []), () => store.status([])]) {
       assert.throws(invoke, { code: 'event-store-seal-under-state' });
     }
-  }, { prefetched: { writer: 'fixture' } });
+  });
 });
 
 test('preparation caches resolution, honors Git machine config, and rejects non-repositories', { skip: process.platform !== 'linux' }, t => {
@@ -172,17 +171,17 @@ test('hot-section release is one-shot and nested sections preserve the process g
 });
 
 test('ownOrigin is explicitly absent until the first local append', t => {
-  const { store, hot } = fixture(t);
+  const { store } = fixture(t);
   assert.equal(store.ownOrigin, null);
   store.admitWrites([]);
-  withStateTx(hot, () => store.append('project', [event], {}, 'fixture', [60]), { prefetched: { writer: 'fixture' } });
+  inHotSection(() => store.append('project', [event], {}, 'fixture', [60]));
   assert.equal(typeof store.ownOrigin, 'string');
   assert.ok(store.ownOrigin.length > 0);
 });
 
 test('write admission is asked of Git outside the gate and never by a read; a gate write that skipped it is refused', t => {
-  const { store, hot } = fixture(t);
-  const inGate = () => withStateTx(hot, () => store.append('project', [event], {}, 'fixture', [60]), { prefetched: { writer: 'fixture' } });
+  const { store } = fixture(t);
+  const inGate = () => inHotSection(() => store.append('project', [event], {}, 'fixture', [60]));
   // A read never settles admission, so the gate (rank 60) still has to be told first.
   store.read({ streams: ['project'] }, []);
   assert.throws(inGate, { code: 'event-store-admission-required' });

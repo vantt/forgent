@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { existingProjectConfigPaths } from '../helpers/config-fixture.mjs';
 import { parseYaml } from '../../src/config/yaml.mjs';
-import * as workModule from '../../src/state/work.mjs';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 
@@ -155,21 +154,14 @@ test('dead vocabulary guard: the project config does not contain runner.models o
   }
 });
 
-test('dead vocabulary guard: Phase 3 Work tier retired, size and rigor enforced', () => {
-  // 1. workModule exports SIZES, not TIERS
-  assert.equal(workModule.TIERS, undefined, 'TIERS must not be exported from work.mjs');
-  assert.ok(Array.isArray(workModule.SIZES), 'SIZES must be exported from work.mjs');
-  assert.deepEqual(workModule.SIZES, ['light', 'standard', 'heavy']);
-
-  // 2. Pattern \b(item|work|workItem)\??\.tier\b does not appear in src, bin, packages, herdr-dashboard/src
-  // Exception: src/state/work.mjs where work.tier is checked and rejected
+test('dead vocabulary guard: Phase 3 Work tier retired, size kept out of dispatch', () => {
+  // 1. Pattern \b(item|work|workItem)\??\.tier\b does not appear in src, bin, packages, herdr-dashboard/src
   const pattern = /\b(item|work|workItem)\??\.tier\b/;
   const checkDirs = ['src', 'bin', 'packages', path.join('herdr-dashboard', 'src')].map((d) => path.join(REPO_ROOT, d));
   const allFiles = checkDirs.flatMap((d) => collectFiles(d, ['.js', '.mjs', '.cjs', '.rs']));
   const violations = [];
   for (const file of allFiles) {
     const rel = path.relative(REPO_ROOT, file);
-    if (rel === 'src/state/work.mjs') continue; // allowed: error rejection of work.tier
     const content = fs.readFileSync(file, 'utf8');
     if (pattern.test(content)) {
       violations.push(`${rel}: found deprecated work tier read`);
@@ -177,7 +169,7 @@ test('dead vocabulary guard: Phase 3 Work tier retired, size and rigor enforced'
   }
   assert.deepEqual(violations, [], `Work tier reads detected:\n${violations.join('\n')}`);
 
-  // 3. \b(work|item|workItem)\.size\b does not appear in src/runner/dispatch/**
+  // 2. \b(work|item|workItem)\.size\b does not appear in src/runner/dispatch/**
   const dispatchFiles = collectFiles(path.join(REPO_ROOT, 'src', 'runner', 'dispatch'), ['.js', '.mjs']);
   const workSizePattern = /\b(work|item|workItem)\.size\b/;
   const dispatchViolations = [];

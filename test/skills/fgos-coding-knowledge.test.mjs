@@ -7,29 +7,27 @@ import os from 'node:os';
 import { execSync } from 'node:child_process';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
-import { initStore, rebuild } from '../../src/state/store.mjs';
 
 function setupGitRepoWithStore() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-knowledge-skill-test-'));
-  // The Work store opens only in a repository the Event Store can use: a machine id and the activation fence.
+  // The registry opens only in a repository the Event Store can use: a machine id and the activation fence.
   initializeWorkRepository(tmpDir);
 
   const readme = path.join(tmpDir, 'README.md');
   fs.writeFileSync(readme, '# Test Repo\n', 'utf8');
   execSync('git add README.md && git commit -m "initial commit"', { cwd: tmpDir, stdio: 'ignore' });
 
-  const fgosDir = path.join(tmpDir, '.fgos');
-  initStore(fgosDir);
-  return { tmpDir, fgosDir };
+  return { tmpDir };
 }
 
 // The skill's default path: a unit that already carries the claim gains one
 // evidence line and an attestation; the writer opens no topic and reserves no
-// slot. The verbs keep their own proofs in apps/fgos/tests/knowledge_verbs.rs;
-// here they only build the existing unit, and the Node Work view reads what the
-// host wrote.
+// slot. The verbs keep their own proofs in apps/fgos/tests/knowledge_verbs.rs, and
+// the fold of an attestation into the unit's capture ids is the documentation
+// crate's (packages/documentation/rust/src/knowledge/fold.rs); here the counts
+// `fgos knowledge status` reads show the writer opened nothing new.
 test('fgos-coding-knowledge grows an existing unit with an evidence line and attests it, without opening a topic or slot', async () => {
-  const { tmpDir, fgosDir } = setupGitRepoWithStore();
+  const { tmpDir } = setupGitRepoWithStore();
   const fgosBin = path.resolve('bin/fgos.mjs');
 
   // The existing unit that already carries the claim.
@@ -45,9 +43,7 @@ test('fgos-coding-knowledge grows an existing unit with an evidence line and att
   fs.mkdirSync(path.dirname(fullPath), { recursive: true });
   fs.writeFileSync(fullPath, '---\nframework: diataxis\nmode: how-to\n---\n# Guide\n\nReclaim a worktree only after its run has exited.\n', 'utf8');
   execSync(`git add ${docPath} && git commit -m "add guide"`, { cwd: tmpDir, stdio: 'ignore' });
-  const before = rebuild(fgosDir);
-  const topicsBefore = Object.keys(before.topics).length;
-  const docsBefore = Object.keys(before.docs).length;
+  const before = fgos('knowledge', 'status');
 
   // grow: append the evidence section, commit by pathspec, then attest.
   fs.appendFileSync(fullPath, '\n## Evidence\n\n- 2026-11-13 tsk-skill-flow: reclaim refused while the run was still alive.\n', 'utf8');
@@ -55,10 +51,9 @@ test('fgos-coding-knowledge grows an existing unit with an evidence line and att
   const attestResult = fgos('knowledge', 'attest', '--doc-path', docPath, '--capture-id', 'tsk-skill-flow');
   assert.equal(attestResult.attested, true);
 
-  const view = rebuild(fgosDir);
-  assert.ok(view.docs['t1:guide'].sourceCaptureIds.includes('tsk-skill-flow'));
-  assert.equal(Object.keys(view.topics).length, topicsBefore);
-  assert.equal(Object.keys(view.docs).length, docsBefore);
+  const after = fgos('knowledge', 'status');
+  assert.equal(after.topics.total, before.topics.total);
+  assert.equal(after.totalDocs, before.totalDocs);
   const committed = execSync(`git show HEAD:${docPath}`, { cwd: tmpDir, encoding: 'utf8' });
   assert.match(committed, /^## Evidence\n\n- 2026-11-13 tsk-skill-flow: /m);
 });

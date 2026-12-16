@@ -855,7 +855,7 @@ mod tests {
     fn the_verbs_of_the_usage_line_are_the_route_table_verbs_in_registry_order() {
         let mut named: Vec<&str> = verb_names();
         assert!(
-            named.iter().position(|v| *v == "init") < named.iter().position(|v| *v == "rebuild")
+            named.iter().position(|v| *v == "init") < named.iter().position(|v| *v == "events")
         );
         named.sort_unstable();
         let mut routes: Vec<&str> = crate::routing::command_routes()

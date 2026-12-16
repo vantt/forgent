@@ -7,7 +7,7 @@
 //! D7: this module is the SOLE place that spawns `fgos <verb>` on the
 //! gateway's behalf (`spawn_fgos_verb`) — every route handler below funnels
 //! through it, mirroring the CLI's own closed error taxonomy
-//! (`src/state/store.mjs`'s `EXIT_CODES`) instead of inventing a new one.
+//! (`packages/host-runtime/contracts/exit-codes.v1.json`) instead of inventing a new one.
 //!
 //! D4/D5: one auth token per machine, read from `~/.fgos/private/gateway-token`
 //! (`docs/platform/config/spec.md` section 8); port, bind and the Cloudflare
@@ -142,7 +142,7 @@ pub fn load_gateway_config(
 // Verb chokepoint (D7) — the sole spawn point for `fgos <verb>`
 // ---------------------------------------------------------------------------
 
-/// The one CLOSED taxonomy `src/state/store.mjs`'s `EXIT_CODES` already
+/// The one CLOSED taxonomy `packages/host-runtime/contracts/exit-codes.v1.json` already
 /// defines, mirrored here verbatim (D7's own note: this gateway adds no
 /// categories of its own) — matches
 /// `docs/platform/herdr-web-dashboard/contracts/fgos-gateway-api-v1.yaml`'s `ErrorEnvelope.category` enum.
@@ -161,7 +161,7 @@ pub enum ErrorCategory {
 
 impl ErrorCategory {
     /// Reverse of `bin/fgos.mjs`'s own `EXIT_CODES` map
-    /// (`src/state/store.mjs`) plus `loop.mjs`'s `EXIT_BUSY` (6) — the exact
+    /// (`packages/host-runtime/contracts/exit-codes.v1.json`) plus the busy code 6 — the exact
     /// exit-code contract `fgos.mjs`'s own `main()` writes via
     /// `process.exitCode = EXIT_CODES[categoryOf(err)] ?? 1`.
     fn from_exit_code(code: i32) -> Self {

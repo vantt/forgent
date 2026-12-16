@@ -22,13 +22,10 @@
   consumers:
     - runner
     - host-surface
-    - execution-core
   evidence:
-    - src/state/store.mjs
-    - src/state/dep-graph.mjs
     - docs/platform/work-state/spec.md
   status: live
-  path: src/state/store.mjs
+  path: docs/platform/work-state/spec.md
 - id: CTR003
   canonical: CTR003
   aliases: []
@@ -37,11 +34,10 @@
   consumers:
     - host-surface
   evidence:
-    - src/runner/work-dispatch.mjs
     - src/runner/dispatch/
     - src/runner/worktree.mjs
   status: live
-  path: src/runner/work-dispatch.mjs
+  path: src/runner/dispatch/
   reason: architecture-map maturity was partial; schema allows live|designed|planned only so status is live.
 - id: CTR004
   canonical: CTR004
@@ -178,7 +174,6 @@
   provider: workflow
   consumers:
     - workflow
-    - runner
     - host-surface
   path: docs/platform/agent-coordination/contracts/workflow-stage-operation.md
   evidence:
@@ -1716,15 +1711,6 @@
   path: packages/work-item/contracts/work-item-vocabulary.v2.json
   evidence: []
   status: live
-- id: work-state/domain-entry-steps
-  canonical: work-state/domain-entry-steps
-  aliases: []
-  meaning: Machine-readable contract file domain-entry-steps.json owned under packages/work-state/contracts/. Provider work-item via package.
-  provider: work-item
-  consumers: []
-  path: packages/work-state/contracts/domain-entry-steps.json
-  evidence: []
-  status: live
 - id: work-state/event-streams.v1
   canonical: work-state/event-streams.v1
   aliases: []
@@ -1784,7 +1770,6 @@
     - domain-components
   evidence:
     - src/state/domain-registry.mjs
-    - src/runner/work-dispatch.mjs
   status: planned
   reason: "proposal §7 Work Driver -> Domain Registry edge; workflow (T6) reads domains through the T0 door src/convention/domain-dirs.mjs and the Workflow catalog (packages/workflow/rust/src/definition/), not this registry, so no consumer sits below the provider's tier; no dedicated live contract file yet"
 - id: group-thinking/protocol-public-request
@@ -1947,7 +1932,6 @@
   provider: human-gate
   consumers:
     - host-surface
-    - process
   path: packages/human-gate/contracts/refusals.v1.json
   evidence: []
   status: live

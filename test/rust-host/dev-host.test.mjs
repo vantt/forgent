@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { listLegacyNodeSourceFiles, resolveProductionDependencies } from '../../scripts/build-rust-distribution.mjs';
 import { hashFile, computeArtifactDigest, nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
-import { initStore, addWork, moveWork } from '../../src/state/store.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
+import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { pruneRunDirs } from '../../scripts/run-rust-dev-host.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -42,6 +42,13 @@ const cleanEnv = () => {
   return env;
 };
 
+const WORKSPACE_SEAL_SEC = 4242;
+// A native read whose answer names the project of the cwd the host ran in.
+const WORKSPACE_READ = ['config', 'show', '--path', 'eventStore.seal.intervalSec', '--json'];
+const workspaceValue = (stdout) => JSON.parse(stdout).data.value;
+// The one call the host still hands to the Node payload: a hook kind it does not serve itself.
+const NODE_CALL = ['hook', 'legacy-probe'];
+
 function fixture() {
   assert.ok(fs.existsSync(nativeBinary), `Build the fgos host before this suite: ${nativeBinary}`);
   const addon = ensureGitAddon().addon;
@@ -69,11 +76,9 @@ function fixture() {
   process.env.FGOS_STATE_HOME = path.join(root, 'state');
   delete process.env.CLAUDE_CODE_SESSION_ID;
   try {
-    const dir = initializeWorkRepository(subdir);
-    initStore(dir);
-    addWork(dir, { id: 'dev-consumer', title: 'Workspace selected by runtime cwd', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true' });
-    // `merge list` names the items that wait for approval.
-    moveWork(dir, { id: 'dev-consumer', to: 'awaiting-approval', role: 'human' });
+    initializeWorkRepository(subdir);
+    // A value only this project's config holds: a read of it proves which project the host ran in.
+    writeProjectConfig(subdir, { eventStore: { seal: { intervalSec: WORKSPACE_SEAL_SEC } } });
   } finally {
     if (session !== undefined) process.env.CLAUDE_CODE_SESSION_ID = session;
     if (stateHome === undefined) delete process.env.FGOS_STATE_HOME;
@@ -102,7 +107,7 @@ function fixture() {
 }
 
 for (const layout of ['default', 'shared-default', 'relative', 'absolute']) {
-  test(`dev door runs the real Node consumer from INIT_CWD with ${layout} Cargo output`, { skip: process.platform === 'win32' }, async () => {
+  test(`dev door runs the host from INIT_CWD and hands the real Node consumer its call with ${layout} Cargo output`, { skip: process.platform === 'win32' }, async () => {
     const f = fixture();
     try {
       const extraEnv = { INIT_CWD: f.subdir };
@@ -117,24 +122,25 @@ for (const layout of ['default', 'shared-default', 'relative', 'absolute']) {
         fs.mkdirSync(path.dirname(stale), { recursive: true });
         fs.writeFileSync(stale, 'stale default is not executable');
       }
-      const result = f.run(['merge', 'list', '--json'], extraEnv);
+      const result = f.run(WORKSPACE_READ, extraEnv);
       assert.equal(result.status, 0, `${result.error ?? ''}\n${result.stderr}`);
-      assert.match(result.stdout, /Workspace selected by runtime cwd/);
+      assert.equal(workspaceValue(result.stdout), WORKSPACE_SEAL_SEC);
       const runtime = path.join(f.checkout, '.fgos/runtime/dev-host');
       assert.deepEqual(await settledEntries(runtime, 0), [], 'completed invocation cleans its artifacts once no detached child names its host');
       // No INIT_CWD falls back to the invoking process's actual cwd.
       const fallbackEnv = extraEnv.CARGO_TARGET_DIR === undefined ? {} : { CARGO_TARGET_DIR: extraEnv.CARGO_TARGET_DIR };
-      const fallback = f.run(['merge', 'list', '--json'], fallbackEnv, f.subdir);
+      const fallback = f.run(WORKSPACE_READ, fallbackEnv, f.subdir);
       assert.equal(fallback.status, 0, fallback.stderr);
-      assert.match(fallback.stdout, /Workspace selected by runtime cwd/);
-      const failedConsumer = f.run(['approve'], extraEnv);
-      const directFailure = spawnSync(process.execPath, [path.join(f.checkout, 'bin/fgos.mjs'), 'approve'], {
+      assert.equal(workspaceValue(fallback.stdout), WORKSPACE_SEAL_SEC);
+      // The checkout's own Node payload answers what the host hands it, exactly as it answers a direct call.
+      const failedConsumer = f.run(NODE_CALL, extraEnv);
+      const directFailure = spawnSync(process.execPath, [path.join(f.checkout, 'bin/fgos.mjs'), ...NODE_CALL], {
         cwd: f.subdir, env: f.env, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30000,
       });
       assert.equal(directFailure.error, undefined);
       assert.notEqual(directFailure.status, 0);
       assert.equal(failedConsumer.status, directFailure.status, failedConsumer.stderr);
-      assert.match(failedConsumer.stderr, /approve requires an id/);
+      assert.match(failedConsumer.stderr, /Unknown hook kind "legacy-probe"/);
     } finally { f.cleanup(); }
   });
 }
@@ -151,7 +157,7 @@ for (const relative of ['.fgos', '.fgos/runtime', '.fgos/runtime/dev-host', 'bin
       else fs.mkdirSync(outside);
       fs.rmSync(destination, { recursive: true, force: true });
       fs.symlinkSync(outside, destination, isFile ? 'file' : 'dir');
-      const result = f.run(['merge', 'list', '--json'], { INIT_CWD: f.subdir });
+      const result = f.run(WORKSPACE_READ, { INIT_CWD: f.subdir });
       assert.equal(result.status, 1);
       assert.match(result.stderr, /Symlink refused in development artifact path/);
       if (isFile) assert.equal(fs.readFileSync(outside, 'utf8'), 'untouched');
@@ -163,7 +169,7 @@ for (const relative of ['.fgos', '.fgos/runtime', '.fgos/runtime/dev-host', 'bin
 test('dev door propagates Cargo failure without materializing or executing a host', { skip: process.platform === 'win32' }, () => {
   const f = fixture();
   try {
-    const result = f.run(['merge', 'list', '--json'], { DEV_TEST_BUILD_FAIL: '23', INIT_CWD: f.subdir });
+    const result = f.run(WORKSPACE_READ, { DEV_TEST_BUILD_FAIL: '23', INIT_CWD: f.subdir });
     assert.equal(result.status, 23);
     assert.equal(fs.existsSync(path.join(f.checkout, '.fgos/runtime/dev-host')), false);
   } finally { f.cleanup(); }
@@ -174,7 +180,7 @@ test('concurrent dev consumers with distinct Cargo targets keep independent veri
   const runs = [];
   try {
     // Pause only the real Node consumer after the native host has verified its
-    // manifest. The consumer still executes the production list command.
+    // manifest. The consumer still answers the call it was handed.
     const gate = path.join(f.root, 'consumer-gate.cjs');
     fs.writeFileSync(gate, `
 const fs = require('node:fs');
@@ -195,7 +201,7 @@ if (process.argv[1] === path.join(process.env.DEV_TEST_CHECKOUT, 'bin', 'fgos.mj
     for (const name of ['first', 'second']) {
       const ready = path.join(f.root, `${name}.ready`);
       const release = path.join(f.root, `${name}.release`);
-      const child = spawn(process.execPath, [path.join(f.checkout, 'scripts/run-rust-dev-host.mjs'), 'merge', 'list', '--json'], {
+      const child = spawn(process.execPath, [path.join(f.checkout, 'scripts/run-rust-dev-host.mjs'), ...NODE_CALL], {
         cwd: f.checkout,
         env: {
           ...f.env,
@@ -241,14 +247,14 @@ if (process.argv[1] === path.join(process.env.DEV_TEST_CHECKOUT, 'bin', 'fgos.mj
     }
     fs.writeFileSync(runs[0].release, 'release');
     const first = await runs[0].done;
-    assert.equal(first.status, 0, `${first.error ?? ''}\n${first.stderr}`);
-    assert.match(first.stdout, /Workspace selected by runtime cwd/);
+    assert.equal(first.status, 1, `${first.error ?? ''}\n${first.stderr}`);
+    assert.match(first.stderr, /Unknown hook kind "legacy-probe"/);
     await settledEntries(runtime, 1);
     assert.equal(fs.readdirSync(runtime).filter((name) => name.startsWith('run-')).length, 1, 'one completed run never cleans the other live consumer');
     fs.writeFileSync(runs[1].release, 'release');
     const second = await runs[1].done;
-    assert.equal(second.status, 0, `${second.error ?? ''}\n${second.stderr}`);
-    assert.match(second.stdout, /Workspace selected by runtime cwd/);
+    assert.equal(second.status, 1, `${second.error ?? ''}\n${second.stderr}`);
+    assert.match(second.stderr, /Unknown hook kind "legacy-probe"/);
     assert.deepEqual(await settledEntries(runtime, 0), ['user-owned']);
     assert.equal(fs.readFileSync(userFile, 'utf8'), 'preserve');
   } finally {

@@ -21,8 +21,8 @@
 // execution-failure=11, partial-writes=12, blocked=13, findings=14; RUL99),
 // plus src/runner/loop.mjs's EXIT_BUSY (code 6, runner-only state).
 //
-// This file never writes to `.fgos/` itself — every mutation goes through
-// src/state/store.mjs, the sole write door.
+// This file never writes to `.fgos/` itself. Every verb the payload once served has moved to the native host;
+// only `hook` still reaches it, and that only to name the native kinds.
 
 import path from 'node:path';
 import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
@@ -34,7 +34,6 @@ import { currentDispatchDepth } from '../src/native/dispatch-depth.mjs';
 import { resolveInvocationRoot } from '../src/runner/paths.mjs';
 import { fgosDirFromRoot } from '../src/convention/fgos-file-registry.mjs';
 import { runWithEventStoreLifecycle } from '../src/event-store/maintenance.mjs';
-import { unknownFlagMessage } from '../src/cli/flag-check.mjs';
 import { parseArgs } from '../src/cli/parse-args.mjs';
 import { admitStoreAccess } from '../src/runner/worktree.mjs';
 import { COMMAND_REGISTRY, declared, isNativeInvocation } from '../src/cli/command-registry.mjs';
@@ -51,22 +50,9 @@ function mainCheckoutRootAt(cwd) {
   return mainCheckoutRootOf({}, cwd);
 }
 
-// What `rebuild` reads: the project the `.fgos` `dir` belongs to, and the main checkout that owns the store.
-function eventStoreContext(dir) {
-  const cwd = path.dirname(dir);
-  return { cwd, trustedMain: mainCheckoutRootAt(cwd) };
-}
-
-async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slice(3)) {
-  switch (verb) {
-    case 'rebuild': {
-      const { rebuildStoreUseCase } = await import('../src/verbs/events/rebuild.mjs');
-      return rebuildStoreUseCase(eventStoreContext(dir));
-    }
-
-    default:
-      throw new StoreError('validation', `unknown verb "${verb ?? ''}". Usage: fgos <${COMMAND_REGISTRY.map((e) => e.name).join('|')}> ...`);
-  }
+// No verb is served here any more: every call that reaches this point names a verb the payload does not run.
+async function runVerb(verb) {
+  throw new StoreError('validation', `unknown verb "${verb ?? ''}". Usage: fgos <${COMMAND_REGISTRY.map((e) => e.name).join('|')}> ...`);
 }
 
 // ─── --help: the host answers it, this channel only hands the call over ─────────────────────────────────
@@ -145,12 +131,6 @@ async function main() {
   try {
     const { flags, positional } = withFaultClass('arg-parse', () => parseArgs(rest));
 
-    const flagEntry = COMMAND_REGISTRY.find((e) => e.name === verb);
-    withFaultClass('unknown-flag', () => {
-      const unknownFlag = flagEntry && flagEntry.native !== true ? unknownFlagMessage(flagEntry, flags, positional) : null;
-      if (unknownFlag) throw new StoreError('validation', unknownFlag);
-    });
-
     dir = withFaultClass('dir-invalid', () => resolveInvocationRoot({ cwd: process.cwd(), dir: flags.dir, policy: verb === 'init' ? 'strict-cwd' : 'caller-tree' }).fgosDir);
     const entry = COMMAND_REGISTRY.find((e) => e.name === verb);
     if (isNativeInvocation(entry, positional)) {
@@ -183,7 +163,7 @@ async function main() {
       creating: verb === 'init',
       recordFault: (triggerFaultClass, message) => recordInvocationFault({ fgosDir: dir, cwd: process.cwd(), verb, sub, faultClass: triggerFaultClass, message, argv: process.argv.slice(2) }),
     }, async () => {
-      const data = await runVerb(verb, flags, positional, dir, rest);
+      const data = await runVerb(verb);
       process.stdout.write(`${JSON.stringify(wrapEnvelope(data), null, 2)}\n`);
       // The exit code is the verb's own call (`exitCodeOf` (src/cli/verb-exit.mjs)): outcome verbs map to the canonical execution
       // codes (RUL99), `doctor --strict` on a failing check. The default is 0.

@@ -90,7 +90,6 @@
   paths:
     - bin/
     - src/cli/
-    - src/verbs/
     - apps/fgos/
     - apps/fgctl/
   exceptions:
@@ -112,12 +111,6 @@
     - path: src/cli/verb-exit.mjs
       hexagon: use-case
       reason: "the exit code a verb's own result asks for, read from Execution's outcome table"
-    - path: src/verbs/events/
-      hexagon: use-case
-      reason: "the events verbs sequence event-store reads and rebuilds for the CLI, so they are use cases rather than entry points"
-    - path: src/verbs/events/context.mjs
-      hexagon: use-case
-      reason: "builds the events verbs' context from the event-store facts, config and prepared store"
   owns:
     - CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints
     - "auth, envelopes, visibility"
@@ -524,30 +517,9 @@
     - path: scripts/check-decision-citation-drift.mjs
       reason: repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect
       hexagon: infra
-    - path: src/state/store.mjs
-      reason: "Work's single mutation door: it catches up its consumer gate, locks, folds the stream tail and acknowledges staged writes through the event-store and lock adapters"
-      hexagon: infra
-    - path: src/state/event-log.mjs
-      reason: the error type the state layer raises; zero-dependency, Node builtins only, no I/O of its own
-      hexagon: kernel
-    - path: src/state/hot-lock.mjs
-      reason: the hot mutex of the state store, backed by the holder-lock contract; it takes a real lock on disk, so it is an infra adapter
-      hexagon: infra
-    - path: src/state/consumer-event-gate.mjs
-      reason: the shared read-check-append gate over the Event Store that consumers fold through; it reads and appends events, so it is an infra adapter
-      hexagon: infra
-    - path: src/state/work-event-store.mjs
-      reason: "Work's consumer policy over the Event Store: it prepares the work stream cache and replays through the event-store adapter"
-      hexagon: infra
-    - path: src/state/work.mjs
-      reason: schema and validation of the single flat work item entity; it keeps the kernel layering position because domain files import it, but it reads the file system (node:fs) to check that a referenced path exists, so the kernel tag is a known gap, not a claim of purity
-      hexagon: kernel
     - path: src/state/envelope.mjs
       reason: fgos.v1 output envelope; pure, with no filesystem, no network and no knowledge of .fgos
       hexagon: kernel
-    - path: src/state/runtime-coordination.mjs
-      reason: runtime claim overlay state for active claims; it reads and writes claim files and resolves the writer identity directly, so it reaches infra adapters
-      hexagon: infra
     - path: packages/work-state/rust/src/lib.rs
       reason: resolves the project root and legacy files on disk with std::fs, so it reaches the file system as an adapter
       hexagon: infra
@@ -557,9 +529,6 @@
     - path: packages/work-state/rust/src/event_reader.rs
       reason: reads the event store layout with std::fs, a reader adapter over the event store
       hexagon: infra
-    - path: src/state/knowledge-registry.mjs
-      reason: knowledge registry reader; it plays no orchestration role, so it sits at none and every ring may read it
-      orchestration-ring: none
   owns:
     - "work item identity, status, and stage"
     - "structured item facts as Event Store events"
@@ -654,50 +623,6 @@
     - identity minting
   spec: docs/platform/session-host/spec.md
   status: live
-- id: learning-docs-registry
-  canonical: learning-docs-registry
-  aliases:
-    - sổ đăng ký tri thức
-    - enduser-docs-authoring
-    - decision-kind:enduser-docs-authoring
-    - soạn thảo tài liệu người dùng cuối
-    - soạn tài liệu người dùng cuối
-    - enduser-docs-author
-    - enduser-docs-index
-    - decision-kind:enduser-docs-index
-    - đánh chỉ mục tài liệu người dùng cuối
-    - chỉ mục tài liệu người dùng cuối
-    - enduser-docs-tag-index
-    - Knowledge, Learning, And Documentation Registry
-    - Learning, Knowledge, And Documentation Registry
-    - agent memory system
-  meaning: "Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals. In agent-harness terms it is the memory system for learned knowledge: agents store it and recall it across sessions, while the event store keeps the log beneath it."
-  summary: "Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections."
-  hexagon: domain
-  stack: T9-surface
-  orchestration-ring: surface
-  paths:
-    - src/report/
-  exceptions:
-    - path: src/report/knowledge-resolver.mjs
-      stack: T8-delivery
-      orchestration-ring: none
-      reason: "resolves knowledge entries for callers and plays no orchestration role, so it sits at none and every ring may call it; it stays in src/report/ because its callers are there, and moving it would add a Node file path to the baseline"
-  owns:
-    - knowledge registry and resolution
-    - retrospective learning and doc indexing
-    - retrospective knowledge capture
-    - "doc slot/topic registry, projections, traces"
-    - end-user docs index
-    - learning outputs
-  mustNotOwn:
-    - work lifecycle mutation
-    - run execution truth
-    - Agent Coordination runtime
-    - RunResult confidence
-  spec: docs/platform/work-state/contracts/knowledge-registry.md
-  status: live
-  reason: Dedicated area spec does not exist yet; authority currently sits in contract docs/platform/work-state/contracts/knowledge-registry.md.
 - id: process
   canonical: process
   aliases:
@@ -857,23 +782,16 @@
       stack: T2-workspace
       orchestration-ring: none
       reason: resolves repository and .fgos paths through filesystem and git adapters
-    - path: src/runner/operation-capability.mjs
-      hexagon: domain
-      stack: T0-native
-      reason: derives the dispatch capability of a canonical operation; a leaf module shared by coordination binding and assignment policy, so it sits at the native tier
     - path: src/runner/rigor.mjs
       hexagon: kernel
       stack: T0-native
       orchestration-ring: none
-      reason: canonical demand-side rigor scale constants imported by kernel modules (work.mjs, capability-config.mjs); rigor scale constants; they play no orchestration role, so they sit at none and every ring may read them
+      reason: canonical demand-side rigor scale constants imported by kernel modules (capability-config.mjs); rigor scale constants; they play no orchestration role, so they sit at none and every ring may read them
     - path: src/runner/capability-config.mjs
       hexagon: kernel
       stack: T0-native
       orchestration-ring: none
       reason: reads capability configuration; it plays no orchestration role, so it sits at none and every ring may call it
-    - path: src/runner/stray-writes.mjs
-      stack: T2-workspace
-      reason: collects evidence of work done outside the workspace a dispatch handed its worker; it inspects the filesystem and git directly, so it stands at the workspace tier
     - path: src/runner/agent-definitions.mjs
       stack: T5-execution
       orchestration-ring: none
@@ -889,9 +807,6 @@
     - path: src/runner/repo-locks.mjs
       stack: T2-workspace
       reason: the one door to the runner's repo locks, the main checkout mutex; it takes real locks on the repository, so it stands at the workspace tier
-    - path: src/runner/anti-loop.mjs
-      hexagon: domain
-      reason: anti-loop guard counting execute-phase visits and tracking consecutive goal-check misses per item
     - path: src/runner/main-checkout-activity.mjs
       hexagon: infra
       reason: the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there (file work); it does this work itself, so it is an adapter
@@ -1059,6 +974,21 @@
     - locate port
     - locate crate
     - pkm adapter
+    - learning-docs-registry
+    - sổ đăng ký tri thức
+    - enduser-docs-authoring
+    - decision-kind:enduser-docs-authoring
+    - soạn thảo tài liệu người dùng cuối
+    - soạn tài liệu người dùng cuối
+    - enduser-docs-author
+    - enduser-docs-index
+    - decision-kind:enduser-docs-index
+    - đánh chỉ mục tài liệu người dùng cuối
+    - chỉ mục tài liệu người dùng cuối
+    - enduser-docs-tag-index
+    - Knowledge, Learning, And Documentation Registry
+    - Learning, Knowledge, And Documentation Registry
+    - agent memory system
   meaning: Defines how maintained documentation is placed in axes so writers find before create.
   summary: "Indexes maintained documentation and runs hybrid search plus exact scan through fgos doc locate."
   hexagon: domain
@@ -1076,6 +1006,12 @@
     - "rebuildable locate cache .fgos/runtime/doc-locate/ and the machine embedding model folder; derived views rebuilt from the docs, never source state, so the parent's runtime state mutation boundary holds"
     - Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json)
     - "docLocate config namespace (core/config-standard/docLocate.yaml, core/config-schema/docLocate.schema.yaml)"
+    - knowledge registry and resolution
+    - retrospective learning and doc indexing
+    - retrospective knowledge capture
+    - "doc slot/topic registry, projections, traces"
+    - end-user docs index
+    - learning outputs
   mustNotOwn:
     - convention placement
     - doc checks

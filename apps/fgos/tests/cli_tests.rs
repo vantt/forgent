@@ -303,7 +303,7 @@ fn a_verb_with_no_near_miss_gets_no_suggestion() {
 #[test]
 fn test_recursion_trap_fails_closed() {
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .env("FGOS_RUST_HOST_RECURSION_GUARD", "1")
         .output()
         .expect("failed to execute fgos");
@@ -365,8 +365,8 @@ fn test_every_help_form_starts_no_node() {
         &["--help", "--json"],
         &["-h", "--json"],
         &["--help", "dispatch", "decide", "--json"],
-        &["rebuild", "--help"],
-        &["rebuild", "-h", "--json"],
+        &["hook", "--help"],
+        &["hook", "-h", "--json"],
         &["dispatch", "decide", "--help", "--json"],
         &["config", "--help"],
         &["config", "show", "-h", "--json"],
@@ -412,15 +412,15 @@ fn test_one_node_child_process_spy() {
     let (temp_dir, spy_log, modified_path) = node_spy_dir("fgos_test_spy");
 
     let output = host_command()
-        .args(["context-render"])
+        .args(["hook", "legacy-probe"])
         .env("PATH", modified_path)
         .env("FGOS_ACTIVE_RELEASE_PATH", &root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
         .expect("failed to execute fgos");
 
-    // The payload refuses `review` with no id; what is proved is that it ran once.
-    assert_eq!(output.status.code(), Some(4));
+    // The payload refuses a hook kind it does not know; what is proved is that it ran once.
+    assert_eq!(output.status.code(), Some(1));
 
     // Read spy log: must contain exactly one invocation of the `node` wrapper.
     let log_content = fs::read_to_string(&spy_log).unwrap_or_default();
@@ -919,16 +919,16 @@ fn test_legacy_exec_invocation_record_sink() {
     let _ = fs::remove_file(&record_file);
 
     let output = host_command()
-        .args(["context-render"])
+        .args(["hook", "legacy-probe"])
         .env("FGOS_ACTIVE_RELEASE_PATH", &root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .env("FGOS_INVOCATION_RECORD_PATH", &record_file)
         .output()
         .expect("failed to execute fgos");
 
-    // `review` with no id reaches the payload, which refuses it: the record carries the child's own exit.
-    assert_eq!(output.status.code(), Some(4));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("context-render requires an id"));
+    // A hook kind the host does not serve reaches the payload, which refuses it: the record carries the child's own exit.
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Unknown hook kind \"legacy-probe\""));
 
     let content = fs::read_to_string(&record_file).expect("invocation record file must exist");
     let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -941,10 +941,10 @@ fn test_legacy_exec_invocation_record_sink() {
     let parsed: serde_json::Value =
         serde_json::from_str(lines[0]).expect("record must be valid JSON");
     assert_eq!(parsed["host_kind"], "cli");
-    assert_eq!(parsed["operation_id"], "cli.legacy.context-render");
+    assert_eq!(parsed["operation_id"], "cli.legacy.hook");
     assert_eq!(parsed["provider_id"], "legacy-node");
     assert_eq!(parsed["terminal_state"], "semantic-failed");
-    assert_eq!(parsed["terminal_error"], "process exited with code 4");
+    assert_eq!(parsed["terminal_error"], "process exited with code 1");
     assert_eq!(parsed["dispatched"], true);
 
     let _ = fs::remove_file(&record_file);
@@ -1014,7 +1014,7 @@ fn test_absolute_manifest_entry_is_rejected() {
     .unwrap();
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
@@ -1062,7 +1062,7 @@ fn test_manifest_without_components_legacy_node_is_rejected() {
     .unwrap();
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
@@ -1126,7 +1126,7 @@ fn test_host_manifest_v1_invariants_are_rejected() {
         .unwrap();
 
         let output = host_command()
-            .arg("rebuild")
+            .args(["hook", "legacy-probe"])
             .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
             .output()
@@ -1190,7 +1190,7 @@ fn a_content_payload_release_is_verified_and_refuses_a_legacy_verb_by_name() {
         )
         .unwrap();
         let output = host_command()
-            .arg("add")
+            .args(["hook", "legacy-probe"])
             .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
             .output()
@@ -1235,7 +1235,7 @@ fn test_host_rejects_partial_manifest_missing_required_v1_fields() {
     .unwrap();
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
@@ -1252,7 +1252,7 @@ fn test_host_rejects_partial_manifest_missing_required_v1_fields() {
 
 fn run_host_list(release_root: &Path, manifest_path: &Path) -> std::process::Output {
     host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", manifest_path)
@@ -1416,7 +1416,7 @@ fn test_host_rejects_full_manifest_with_legacy_node_digest_only_mismatch() {
     .unwrap();
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1470,7 +1470,7 @@ fn test_host_rejects_full_manifest_with_mismatched_artifact_digest() {
     .unwrap();
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1551,7 +1551,7 @@ fn test_host_rejects_full_manifest_with_path_traversal_before_launch() {
     let invocation_record_path = temp_dir.join("invocations.jsonl");
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1628,7 +1628,7 @@ fn test_host_rejects_manifest_with_in_root_directory_symlink() {
     let invocation_record_path = temp_dir.join("invocations.jsonl");
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1710,7 +1710,7 @@ fn test_host_rejects_manifest_with_unlisted_payload_symlink() {
     let invocation_record_path = temp_dir.join("invocations.jsonl");
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -2908,7 +2908,7 @@ fn host_pins_the_state_root_for_the_node_payload() {
     );
     let run = |pinned: Option<&str>| {
         let mut cmd = host_command();
-        cmd.args(["context-render"])
+        cmd.args(["hook", "legacy-probe"])
             .env("PATH", &path)
             .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
             .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -7089,7 +7089,7 @@ impl StagedRelease {
     /// One payload verb through the host, bound to this release as activation binds it.
     fn host(&self) -> std::process::Output {
         host_command()
-            .args(["context-render"])
+            .args(["hook", "legacy-probe"])
             .env("FGOS_ACTIVE_RELEASE_PATH", &self.root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &self.manifest_path)
             .output()
