@@ -982,10 +982,10 @@ mod tests {
                 .unwrap_or_else(|| panic!("no {name} block"))
                 .to_string()
         };
-        let show = block_of("approve");
+        let lint = block_of("plan-lint");
         assert!(
-            show.contains("positional: id") && !show.contains("required: --id"),
-            "{show}"
+            lint.contains("positional: path") && !lint.contains("required: --path"),
+            "{lint}"
         );
         let dispatch = verb("dispatch", None, false).unwrap();
         assert!(dispatch.contains("    positional: sub\n"), "{dispatch}");
