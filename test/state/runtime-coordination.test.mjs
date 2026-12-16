@@ -8,7 +8,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fork } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { initStore, addWork, settleClaim, listWork, readyWork, moveWork, editWork, graphWhatIf, footprintConflicts, computedSchedule, staleDoingAdvisory, readRawEvents, addDecision, StoreError } from '../../src/state/store.mjs';
+import { initStore, addWork, settleClaim, listWork, moveWork, editWork, readRawEvents, addDecision, StoreError } from '../../src/state/store.mjs';
 import { acquireClaim, releaseClaim, readClaim, readClaims, buildEffectiveView, getItemDurableRevision, ClaimError } from '../../src/state/runtime-coordination.mjs';
 import { resolveFgosFile, FGOS_FILE } from '../../src/convention/fgos-file-registry.mjs';
 import { loadNativeAddon } from '../../src/git/native.mjs';
@@ -186,56 +186,6 @@ test('settleClaim rejects a stale caller naming a claimId that no longer matches
 // durable status overlaid with active runtime claims) — an actively-claimed
 // item (durable status still 'todo' post-migration, since claim-time no
 // longer writes durable doing) leaks through as if it were idle/ready.
-
-test('graphWhatIf excludes an actively-claimed dependent from newlyReady -- it is already being worked, not idle', () => {
-  const dir = makeTmpDir();
-  addWork(dir, { id: 'b', title: 'B', kind: 'feature', status: 'todo', deps: [], refs: [], risk: 'standard', verify: 'npm test', domain: 'coding' });
-  addWork(dir, { id: 'a', title: 'A', kind: 'feature', status: 'todo', deps: ['b'], refs: [], risk: 'standard', verify: 'npm test', domain: 'coding' });
-
-  acquireClaim(dir, { id: 'a', actor: 'session', preClaimStatus: 'todo' });
-  moveWork(dir, { id: 'b', to: 'wontfix', expectedStatus: 'todo' });
-
-  const result = graphWhatIf(dir, 'b');
-  assert.ok(!result.newlyReady.includes('a'), 'a has an active claim (effective doing) -- it must not read as newly-ready idle work');
-});
-
-test('footprintConflicts excludes an actively-claimed item from candidates -- only the genuinely idle sibling is a real parallel-dispatch risk', () => {
-  const dir = makeTmpDir();
-  addWork(dir, { id: 'a', title: 'A', kind: 'feature', status: 'todo', deps: [], refs: [], risk: 'standard', verify: 'npm test', domain: 'coding', footprint: ['src/shared.mjs'] });
-  addWork(dir, { id: 'b', title: 'B', kind: 'feature', status: 'todo', deps: [], refs: [], risk: 'standard', verify: 'npm test', domain: 'coding', footprint: ['src/shared.mjs'] });
-
-  acquireClaim(dir, { id: 'a', actor: 'session', preClaimStatus: 'todo' });
-
-  const conflicts = footprintConflicts(dir);
-  assert.equal(conflicts.length, 0, 'a is already claimed (effective doing) -- with only b idle-ready, there is no real parallel-dispatch collision to report');
-});
-
-test('computedSchedule excludes an actively-claimed item from every wave', () => {
-  const dir = makeTmpDir();
-  addWork(dir, { id: 'a', title: 'A', kind: 'feature', status: 'todo', deps: [], refs: [], risk: 'standard', verify: 'npm test', domain: 'coding' });
-  addWork(dir, { id: 'b', title: 'B', kind: 'feature', status: 'todo', deps: [], refs: [], risk: 'standard', verify: 'npm test', domain: 'coding' });
-
-  acquireClaim(dir, { id: 'a', actor: 'session', preClaimStatus: 'todo' });
-
-  const { waves } = computedSchedule(dir);
-  const scheduled = waves.flat();
-  assert.ok(!scheduled.includes('a'), 'a already has an active claim -- it is being worked, not an idle candidate for a new dispatch wave');
-  assert.ok(scheduled.includes('b'));
-});
-
-test('staleDoingAdvisory flags a genuinely stale active claim using the claim record\'s own acquiredAt, not a durable work.move->doing event claim-time no longer writes', () => {
-  const dir = makeTmpDir();
-  addWork(dir, { id: 'a', title: 'A', kind: 'feature', status: 'todo', deps: [], refs: [], risk: 'standard', verify: 'npm test', domain: 'coding' });
-
-  acquireClaim(dir, { id: 'a', actor: 'runner', preClaimStatus: 'todo', claimRole: 'runner' });
-
-  const farFuture = Date.now() + 365 * 24 * 60 * 60 * 1000;
-  const report = staleDoingAdvisory(dir, { now: farFuture });
-  assert.ok(
-    report.stale.some((entry) => entry.id === 'a'),
-    'an active runtime claim with no durable work.move->doing event must still be classifiable as stale, via the claim record\'s own acquiredAt',
-  );
-});
 
 // tsk-40m code-review finding (non-blocking, fail-open on corrupt data):
 // readClaim used to catch-all and return null on ANY read/parse error,

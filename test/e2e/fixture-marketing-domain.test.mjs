@@ -47,6 +47,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDomain, DOMAINS, skillForStep, domainSteps } from '../../src/state/domain-registry.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { putInAwaiting, answerAwaiting, moveWork, editWork, listWork } from '../../src/state/store.mjs';
+import { frontier } from '../../src/state/frontier.mjs';
+import { addOk } from '../cli/helpers/fgos-cli-harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
@@ -72,37 +75,18 @@ function ok(result, label) {
   return result.stdout ? JSON.parse(result.stdout).data : undefined;
 }
 
+// A Work item seeded through the store door; an item is ready to dispatch from the start.
 function add(cwd, id, extra = {}) {
-  const flags = [
-    '--title', extra.title ?? `Title ${id}`,
-    '--kind', extra.kind ?? 'task',
-    '--risk', extra.risk ?? 'light',
-    '--verify', extra.verify ?? 'true',
-    // tsk-535: --description is required at add's CLI layer.
-    '--description', extra.description ?? `Title ${id}`,
-    // add-stage-default-gap D1/D2: add now defaults to stage 'clarify'
-    // instead of the old implicit 'executing' -- every test in this file
-    // needs its item immediately dispatchable/ready, and 'fixture-marketing'
-    // reuses coding's literal stage names (domain-registry.mjs), so
-    // 'executing' is correct here the same way it is for the coding domain.
-    '--step', extra.workflowStep ?? 'executing',
-  ];
-  if (extra.domain) flags.push('--domain', extra.domain);
-  if (extra.deps) flags.push('--deps', extra.deps.join(','));
-  if (extra.domainFields) flags.push('--domain-fields', JSON.stringify(extra.domainFields));
-  return ok(fgos(cwd, ['add', id, ...flags]), `add ${id}`);
+  const added = addOk(cwd, id, { verify: 'true', description: `Title ${id}`, ...extra });
+  assert.equal(added.status, 0, `seed ${id} failed: ${added.stderr}`);
 }
 
-function move(cwd, id, to, extraFlags = []) {
-  return ok(fgos(cwd, ['move', id, '--to', to, ...extraFlags]), `move ${id} -> ${to}`);
-}
-
-function envelopeData(stdout) {
-  return JSON.parse(stdout).data;
+function move(cwd, id, to) {
+  moveWork(path.join(cwd, '.fgos'), { id, to, role: 'human' });
 }
 
 function stateView(cwd) {
-  return envelopeData(fgos(cwd, ['list', '--all', '--json']).stdout);
+  return listWork(path.join(cwd, '.fgos'));
 }
 
 // --- Direct registry proof (no CLI needed): the DOMAINS entry itself ---
@@ -171,17 +155,16 @@ test('e2e: moving a fixture-marketing item into "blocked" stamps the same status
   // tsk-40m: todo -> doing is retired -- awaiting-human stands in as the
   // shared "in-progress" example both domains keep grouped the same way
   // (domain-registry.mjs's own fixture-marketing comment: "doing/
-  // awaiting-human keep coding's own in-progress grouping"). Entered via
-  // the dedicated `ask` verb (the generic `move` verb has no --ask flag).
+  // awaiting-human keep coding's own in-progress grouping").
   const ASK = '## Chuyện gì đang xảy ra\n\nBackground needed to understand this question without opening another file.\n\n## Nguyên nhân\n\nThis directly affects the outcome.\n\n## Các lựa chọn\n\n(a) giữ cách hiện tại; (b) đổi sang cách đã đề xuất ở trên.\n\n## Khuyến nghị\n\n(b), vì nó giải quyết đúng vấn đề đã nêu.\n\n## Phạm vi của câu trả lời\n\nĐồng ý chỉ cho phép làm đúng thay đổi này, không gì thêm.';
-  assert.equal(fgos(repoRoot, ['ask', 'fx-cat', '--text', ASK]).status, 0);
-  assert.equal(fgos(repoRoot, ['ask', 'coding-cat', '--text', ASK]).status, 0);
+  putInAwaiting(path.join(repoRoot, '.fgos'), { id: 'fx-cat', ask: ASK });
+  putInAwaiting(path.join(repoRoot, '.fgos'), { id: 'coding-cat', ask: ASK });
   view = stateView(repoRoot);
   assert.equal(view.work['fx-cat'].statusCategory, 'in-progress');
   assert.equal(view.work['coding-cat'].statusCategory, 'in-progress');
 
-  assert.equal(fgos(repoRoot, ['answer', 'fx-cat', '--text', 'resolved']).status, 0);
-  assert.equal(fgos(repoRoot, ['answer', 'coding-cat', '--text', 'resolved']).status, 0);
+  answerAwaiting(path.join(repoRoot, '.fgos'), { id: 'fx-cat', answer: 'resolved', role: 'human' });
+  answerAwaiting(path.join(repoRoot, '.fgos'), { id: 'coding-cat', answer: 'resolved', role: 'human' });
 
   // Same literal edge, same shared FSM table, same category: one fixed
   // layer-a table serves every domain.
@@ -203,7 +186,7 @@ test('e2e: a dependent item unblocks when its fixture-marketing dep enters "wont
   add(repoRoot, 'fx-dep', { domain: DOMAIN });
   add(repoRoot, 'dependent-item', { deps: ['fx-dep'] });
 
-  const before = ok(fgos(repoRoot, ['ready']), 'ready (before)');
+  const before = frontier(stateView(repoRoot));
   const beforeIds = before.map((item) => item.id);
   assert.ok(!beforeIds.includes('dependent-item'), 'dependent-item is not ready yet — its dep is still unresolved todo');
 
@@ -213,7 +196,7 @@ test('e2e: a dependent item unblocks when its fixture-marketing dep enters "wont
   assert.equal(viewAfterBlock.work['fx-dep'].status, 'wontfix');
   assert.equal(viewAfterBlock.work['fx-dep'].statusCategory, 'canceled');
 
-  const after = ok(fgos(repoRoot, ['ready']), 'ready (after)');
+  const after = frontier(stateView(repoRoot));
   const afterIds = after.map((item) => item.id);
   assert.ok(afterIds.includes('dependent-item'), 'dependent-item is ready now — its fixture-marketing dep resolved via category, not literal wontfix');
 });
@@ -234,8 +217,7 @@ test('e2e: work.add/work.edit --domain-fields round-trips for a fixture-marketin
   // Accepted shape via edit: whole-object overwrite (latest-wins, never a
   // deep merge) — omitting "budget" on this second write must NOT leave the
   // prior 500 surviving.
-  const editOk = fgos(repoRoot, ['edit', 'fx-fields', '--domain-fields', JSON.stringify({ [DOMAIN]: { campaign: 'relaunch' } })]);
-  assert.equal(editOk.status, 0, `edit (accepted shape) failed: ${editOk.stderr}`);
+  editWork(path.join(repoRoot, '.fgos'), { id: 'fx-fields', patch: { domainFields: { [DOMAIN]: { campaign: 'relaunch' } } }, role: 'human' });
   view = stateView(repoRoot);
   assert.deepEqual(view.work['fx-fields'].domainFields, { [DOMAIN]: { campaign: 'relaunch' } });
   assert.equal(view.work['fx-fields'].domainFields[DOMAIN].budget, undefined, 'whole-object overwrite drops the prior budget value, no deep merge');
@@ -243,8 +225,10 @@ test('e2e: work.add/work.edit --domain-fields round-trips for a fixture-marketin
   // Rejected shape: fieldSchema declares campaign: 'string' — a number
   // violates it, validateDomainFields must refuse before any event is
   // appended.
-  const editBad = fgos(repoRoot, ['edit', 'fx-fields', '--domain-fields', JSON.stringify({ [DOMAIN]: { campaign: 12345 } })]);
-  assert.notEqual(editBad.status, 0, 'edit with a schema-violating domainFields shape must fail');
+  assert.throws(
+    () => editWork(path.join(repoRoot, '.fgos'), { id: 'fx-fields', patch: { domainFields: { [DOMAIN]: { campaign: 12345 } } }, role: 'human' }),
+    'edit with a schema-violating domainFields shape must fail',
+  );
   view = stateView(repoRoot);
   assert.deepEqual(
     view.work['fx-fields'].domainFields,

@@ -110,11 +110,6 @@ src/holder-lock/native-handover.mjs
 src/holder-lock/protocol.mjs
 src/holder-lock/registry.mjs
 src/holder-lock/state-root.mjs
-src/intake/classify.mjs
-src/intake/discovery.mjs
-src/intake/plan.mjs
-src/intake/plan-verdict-from-plan-md.mjs
-src/intake/verify-pattern-check.mjs
 src/native/dispatch-depth.mjs
 src/native/dispatch-error.mjs
 src/native/door.mjs
@@ -127,7 +122,6 @@ src/native/stop-processes-inside.mjs
 src/observe/approve-fault-log.mjs
 src/observe/friction-client.mjs
 src/observe/invocation-fault-log.mjs
-src/report/item-trace.mjs
 src/report/knowledge-resolver.mjs
 src/runner/agent-definitions.mjs
 src/runner/agent-roster.mjs
@@ -146,7 +140,6 @@ src/runner/iron-law-gate.mjs
 src/runner/main-checkout-activity.mjs
 src/runner/merge.mjs
 src/runner/operation-capability.mjs
-src/runner/operation-choice.mjs
 src/runner/paths.mjs
 src/runner/prompt-templates.mjs
 src/runner/repo-locks.mjs
@@ -160,14 +153,9 @@ src/seat-binding/client.mjs
 src/setup/bin-discovery.mjs
 src/setup/doctor-bridge.mjs
 src/setup/registrations.mjs
-src/state/awaiting-context.mjs
-src/state/cleanup-harness.mjs
-src/state/cleanup-pool.mjs
 src/state/consumer-event-gate.mjs
-src/state/cursor.mjs
 src/state/decision-question.mjs
 src/state/dep-graph.mjs
-src/state/discover-pool.mjs
 src/state/domain-registry.mjs
 src/state/drift-status.mjs
 src/state/envelope.mjs
@@ -180,11 +168,7 @@ src/state/handoff.mjs
 src/state/hot-lock.mjs
 src/state/impact.mjs
 src/state/knowledge-registry.mjs
-src/state/plan-pool.mjs
-src/state/priority-formula.mjs
 src/state/replay.mjs
-src/state/retro-pool.mjs
-src/state/retrospective-doors.mjs
 src/state/runtime-coordination.mjs
 src/state/status-fsm.mjs
 src/state/step-fsm.mjs
@@ -214,10 +198,6 @@ src/verbs/merge/approve.mjs
 src/verbs/merge/iron-law-level.mjs
 src/verbs/merge/merge.mjs
 src/verbs/merge/sync-root.mjs
-src/verbs/state/edit.mjs
-src/verbs/state/move.mjs
-src/verbs/state/read.mjs
-src/verbs/state/step.mjs
 src/workflow/definition.mjs
 src/workflow/guide-schema.mjs
 src/workflow/steps.mjs

@@ -66,7 +66,6 @@ function callText(source, open) {
 test('every production call of a unit run names the project whose case port the host asks, so no writer is missed', () => {
   const files = [
     'src/runner/work-dispatch.mjs',
-    'src/runner/operation-choice.mjs',
   ];
   let calls = 0;
   for (const rel of files) {
@@ -76,7 +75,7 @@ test('every production call of a unit run names the project whose case port the 
       assert.match(callText(source, match.index + 'runUnitInHost'.length), /caseAdmissionRoot: /, `${rel}: runUnitInHost call without caseAdmissionRoot`);
     }
   }
-  assert.equal(calls, 2, 'the two writing call sites of a unit run are the ones checked');
+  assert.equal(calls, 1, 'the one writing call site of a unit run is the one checked');
   // The native `fgos run` builds its request, port included, in the host (fgos-execution run_request).
   // runUnitInHost (the host seam) is the only door to a unit run; nothing else names one.
   const core = ['src/native/execution-door.mjs'];

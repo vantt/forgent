@@ -1,6 +1,6 @@
 import '../helpers/process-tmp-root.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
-import { readRawEvents } from '../../src/state/store.mjs';
+import { addDecision, moveWork, readRawEvents } from '../../src/state/store.mjs';
 import { test } from 'node:test';
 import { resolveFgosFile, FGOS_FILE } from '../../src/convention/fgos-file-registry.mjs';
 import assert from 'node:assert/strict';
@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { addOk } from '../cli/helpers/fgos-cli-harness.mjs';
 
 // Demo mốc C (per plan.md Shape/C) as an automated e2e test, exercised
 // through the real CLI binary via child_process — never through the
@@ -44,34 +45,15 @@ function stateView(cwd) {
   return JSON.parse(fs.readFileSync(viewPath(cwd), 'utf8'));
 }
 
-// Every verb's success path prints a single fgos.v1 envelope
-// {contract, generated_at, data_hash, data} — this unwraps it to the verb's
-// own structured data.
-function envelopeData(stdout) {
-  return JSON.parse(stdout).data;
-}
-
+// A Work item seeded through the store door.
 function add(cwd, id, extra = {}) {
-  const flags = [
-    '--title', extra.title ?? `Title ${id}`,
-    '--kind', extra.kind ?? 'task',
-    '--risk', extra.risk ?? 'light',
-    '--verify', extra.verify ?? 'npm test',
-    // tsk-535: --description is required at add's CLI layer.
-    '--description', extra.description ?? `Title ${id}`,
-  ];
-  if (extra.deps && extra.deps.length) flags.push('--deps', extra.deps.join(','));
-  return run(cwd, ['add', id, ...flags]);
+  return addOk(cwd, id, { description: `Title ${id}`, ...extra });
 }
 
+// A status change through the store, as a run result: the status verbs are not part of this test.
 function move(cwd, id, to, expect) {
-  const args = ['move', id, '--to', to];
-  if (expect !== undefined) args.push('--expect', expect);
-  // tsk-280: doing -> awaiting-approval via move now requires an explicit
-  // reason (return's own proof-of-progress checks are the real door) --
-  // this e2e test walks the FSM directly, not exercising that guard.
-  if (to === 'awaiting-approval') args.push('--skip-return-guard', "e2e fixture: FSM lifecycle-chain test, not exercising return's own guard");
-  return run(cwd, args);
+  moveWork(path.join(cwd, '.fgos'), { id, to, expectedStatus: expect, role: 'human' });
+  return { status: 0 };
 }
 
 test('rebuild-determinism: init, add work with deps + unicode title, move through statuses with --expect, decision, delete view, rebuild -> deep-equal view', () => {
@@ -109,20 +91,7 @@ test('rebuild-determinism: init, add work with deps + unicode title, move throug
   assert.equal(move(cwd, 'c', 'blocked', 'todo').status, 0);
   assert.equal(move(cwd, 'c', 'todo', 'blocked').status, 0);
 
-  assert.equal(run(cwd, ['decision', '--text', 'locked D3: event log is truth, view is rebuilt', '--rationale', 'keeps the log the single source of truth', '--relation', 'none']).status, 0);
-
-  // `ready` (per phase-2-routing-5): a pure read, exercised mid-journey —
-  // it must reflect the frontier at this exact point (only `a` is `done`;
-  // `b` and `c` are both `blocked`, neither is ready) and must never
-  // perturb the log the determinism check below depends on.
-  const historyBeforeReady = history(cwd);
-  const readyResult = run(cwd, ['ready']);
-  assert.equal(readyResult.status, 0);
-  const ready = envelopeData(readyResult.stdout);
-  assert.ok(!ready.some((item) => item.id === 'a'), 'a is done, not todo — never in the frontier');
-  assert.ok(!ready.some((item) => item.id === 'b'), 'b is blocked, not ready');
-  assert.ok(!ready.some((item) => item.id === 'c'), 'c is blocked, not ready');
-  assert.deepEqual(history(cwd), historyBeforeReady, 'ready must not append any event');
+  addDecision(path.join(cwd, '.fgos'), { text: 'locked D3: event log is truth, view is rebuilt', rationale: 'keeps the log the single source of truth', relation: 'none' });
 
   const before = stateView(cwd);
   assert.equal(before.work.a.status, 'done');
@@ -130,11 +99,7 @@ test('rebuild-determinism: init, add work with deps + unicode title, move throug
   assert.equal(before.work.c.status, 'todo');
   assert.equal(before.work.b.title, 'Tiêu đề tiếng Việt — 日本語タイトル 🎉');
   assert.deepEqual(before.work.c.deps, ['a', 'b']);
-  // tsk-40m: just the explicit decision above -- item 'a's own
-  // todo -> awaiting-approval step no longer passes through 'doing' at
-  // all, so the --skip-return-guard flag the move() helper still sends is
-  // a no-op (the guard it bypasses only ever fires when status IS 'doing'),
-  // logging no second decision.
+  // Just the explicit decision above: no status change records one.
   assert.equal(before.decisions.length, 1);
 
   fs.rmSync(viewPath(cwd));
@@ -158,25 +123,4 @@ test('rebuild-determinism: init, add work with deps + unicode title, move throug
   // still holds after the revision was added.
   assert.match(before.revision, /^[0-9a-f]{64}$/, 'state.json carries a sha256 revision-hash');
   assert.equal(after.revision, before.revision, 'revision is deterministic across delete+rebuild');
-});
-
-test('rebuild-determinism: CAS conflict — a stale --expect on the second of two moves is refused, exit 3, no event written', () => {
-  const cwd = tmpCwd();
-  assert.equal(run(cwd, ['init']).status, 0);
-  assert.equal(add(cwd, 'cas-e2e').status, 0);
-
-  // tsk-40m: blocked stands in for the retired todo->doing edge.
-  const first = move(cwd, 'cas-e2e', 'blocked', 'todo');
-  assert.equal(first.status, 0);
-
-  const eventsBefore = history(cwd).length;
-
-  // Same stale --expect ("todo") reused after the item already moved to
-  // "blocked" — the CLI must refuse as a CAS conflict, not overwrite blindly.
-  const second = move(cwd, 'cas-e2e', 'done', 'todo');
-  assert.equal(second.status, 3);
-
-  const eventsAfter = history(cwd).length;
-  assert.equal(eventsAfter, eventsBefore);
-  assert.equal(stateView(cwd).work['cas-e2e'].status, 'blocked');
 });

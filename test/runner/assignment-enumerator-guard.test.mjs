@@ -81,10 +81,6 @@ const CALLBACK_METHODS = 'forEach|map|flatMap|filter|some|every|find|findLast|re
 // entry is an existing direct reader with a reason it is not a competing tree
 // walker.
 const ALLOWED = new Map([
-  // Work-driver gate evidence: flat work assignments only (work assignments are
-  // never nested); restricted to dispatched attempts of a matching assignment.
-  ['src/runner/operation-choice.mjs: findLatestAssignmentRunResult: readdirSync(dispatchedDir)', { count: 1, reason: 'dispatch markers of one known assignment' }],
-  ['src/runner/operation-choice.mjs: findLatestAssignmentRunResult: readdirSync(runsDir)', { count: 1, reason: 'attempts of one known assignment, filtered to dispatched markers' }],
   // The test runner snapshots every file of the repository's `.fgos` store
   // before and after a suite to report leaked writes. It compares file
   // contents and never interprets assignments or runs.

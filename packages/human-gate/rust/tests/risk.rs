@@ -165,14 +165,13 @@ fn the_bundled_standard_classes_make_migrations_ci_and_secrets_high_without_the_
 fn every_former_iron_law_module_path_still_trips_the_iron_law_under_this_repositorys_config() {
     let classes = repo_classes();
     // The rows of `MODULE_RULES` (retired `src/evolve/iron-law.mjs`) whose files still exist: the `src/runner/`
-    // prefix and the exact paths. `src/evolve/` and `src/intake/risk-keywords.mjs` were deleted with it.
+    // prefix and the exact paths. `src/evolve/` and `src/intake/` were deleted since.
     let former = [
         "src/runner/merge.mjs",
         "src/runner/nested/deeper.mjs",
         "bin/fgos.mjs",
         "src/state/store.mjs",
         "src/state/status-fsm.mjs",
-        "src/intake/classify.mjs",
         "src/state/step-fsm.mjs",
         "src/state/domain-registry.mjs",
         "src/setup/bin-discovery.mjs",

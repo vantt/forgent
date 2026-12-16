@@ -114,9 +114,6 @@
     "d-local-outside-home:D2:for this one category (tsk-1c6 D2/D4), so a caller never has to infer",
     "d-local-outside-home:D4:for this one category (tsk-1c6 D2/D4), so a caller never has to infer"
   ],
-  "plugins/fgOS/skills/conflicts/SKILL.md": [
-    "bare-citation:ADR0020:`--dir` (tsk-2ew): a worktree never carries its own `.fgos/` (ADR0020),"
-  ],
   "plugins/fgOS/skills/deliver/SKILL.md": [
     "d-local-outside-home:D1:`docs/history/coding-planning-validating-gate-redesign/CONTEXT.md` D1 —",
     "d-local-outside-home:D1:`canAutoApproveMergedGate`, `docs/history/gate-bypass/CONTEXT.md` D1-D6,",
@@ -185,15 +182,6 @@
     "d-local-outside-home:D6:D6: the `gather`-purpose executor this section used to consult is",
     "d-local-outside-home:D5:- **Record every round durably, never silently (D5).** Append findings to"
   ],
-  "plugins/fgOS/skills/goal/SKILL.md": [
-    "bare-citation:ADR0020:design (ADR0020) — `${CLAUDE_PROJECT_DIR}` still resolves to the main"
-  ],
-  "plugins/fgOS/skills/graph/SKILL.md": [
-    "bare-citation:ADR0020:`--dir` (tsk-2ew): a worktree never carries its own `.fgos/` (ADR0020),"
-  ],
-  "plugins/fgOS/skills/list/SKILL.md": [
-    "bare-citation:ADR0020:`--dir` (tsk-2ew): a worktree never carries its own `.fgos/` (ADR0020),"
-  ],
   "plugins/fgOS/skills/merge-list/SKILL.md": [
     "bare-citation:ADR0020:`--dir` (tsk-2ew): a worktree never carries its own `.fgos/` (ADR0020),"
   ],
@@ -225,9 +213,6 @@
     "d-local-outside-home:D2:(`fgos-coding-driving`'s own relay rule, tsk-1c6 D2/D4) that",
     "d-local-outside-home:D4:(`fgos-coding-driving`'s own relay rule, tsk-1c6 D2/D4) that"
   ],
-  "plugins/fgOS/skills/ready/SKILL.md": [
-    "bare-citation:ADR0020:`--dir` (tsk-2ew): a worktree never carries its own `.fgos/` (ADR0020),"
-  ],
   "plugins/fgOS/skills/retro-loop/SKILL.md": [
     "d-local-outside-home:D3:(`docs/history/fgos-cleanup-loop/CONTEXT.md` D3). `retro-next`'s own"
   ],
@@ -244,15 +229,6 @@
   "plugins/fgOS/skills/return/SKILL.md": [
     "bare-citation:ADR0020:`.fgos/` by design (ADR0020) — `${CLAUDE_PROJECT_DIR}` still resolves"
   ],
-  "plugins/fgOS/skills/rollup/SKILL.md": [
-    "bare-citation:ADR0020:`--dir` (tsk-2ew): a worktree never carries its own `.fgos/` (ADR0020),"
-  ],
-  "plugins/fgOS/skills/show/SKILL.md": [
-    "bare-citation:ADR0020:`--dir` (tsk-2ew): a worktree never carries its own `.fgos/` (ADR0020),"
-  ],
-  "plugins/fgOS/skills/stale/SKILL.md": [
-    "bare-citation:ADR0020:`--dir` (tsk-2ew): a worktree never carries its own `.fgos/` (ADR0020),"
-  ],
   "plugins/fgOS/skills/submit/SKILL.md": [
     "d-local-outside-home:D12:This value is only ever a TEMP placeholder now (D12, tsk-2yo): the real",
     "d-local-outside-home:D2:What changed (tsk-qod D2, supersedes tsk-5wz's own ordering): when this",
@@ -268,9 +244,6 @@
   "plugins/fgOS/skills/terminal/SKILL.md": [
     "d-local-outside-home:D5:herdr (D5,",
     "d-local-outside-home:D2:**Labels are write-only, for humans** (D2). Nothing in fgOS may ever read a"
-  ],
-  "plugins/fgOS/skills/triage/SKILL.md": [
-    "bare-citation:ADR0020:`--dir` (tsk-2ew): a worktree never carries its own `.fgos/` (ADR0020),"
   ],
   "plans/backlog/p-7mgq6ic5dx-dispatch-kh-ng-bi-t-model-n-o-th-t-s-ch-y-ch-bi-t-model-y-u-c-u-n-n-to-n-b-kinh-t.md": [
     "d-local-outside-home:D2:Vì sao đây không phải chuyện nhỏ: D2 của docs/history/dispatch-activation-and-handoff-redesign/CONTEXT.md (phân vai theo trí tuệ -- model mạnh planning/split, model rẻ thực thi) là mô hình KINH TẾ của cả hệ dispatch. Nếu không đo được \"model rẻ có thật sự làm việc không\" thì không có cách nào biết mô hình đó đang lãi hay lỗ. Đây là lỗ hổng ĐO LƯỜNG, không phải lỗ hổng cơ chế -- cơ chế dispatch vẫn chạy đúng, chỉ là ta đang mù về chi phí thật."

@@ -10,14 +10,13 @@ import { viewRevision, foldEvents, appliedEvents } from './replay.mjs';
 import { prepareWorkStore, readWorkState } from './work-event-store.mjs';
 import { hotLockDepth } from './hot-lock.mjs';
 import { readEventStoreConfig } from '../event-store/index.mjs';
-import { graphMetrics as computeGraphMetrics, whatIf as computeWhatIf, classifyStaleDoing, classifyStalePostDelivery, footprintOverlapAmong, computeSchedule, detectCycles } from './graph-metrics.mjs';
 import { transitionWork, FsmError } from './status-fsm.mjs';
 import { transitionStep } from './step-fsm.mjs';
 import { validateWork, validateDomainFields, checkAcceptanceEvidenceTraceable, WorkValidationError, DEFAULTS, truncateTitle } from './work.mjs';
 import { getDomain, statusCategoryFor, parkReasonForStatus, roleGraphFor, effectiveStep, stepForPhase } from './domain-registry.mjs';
 import { evaluateHandoff } from './handoff.mjs';
 import { EventLogError } from './event-log.mjs';
-import { frontier, frontierAcrossSteps, isDepsAndLineageReady as depsAndLineageReadyView } from './frontier.mjs';
+import { isDepsAndLineageReady as depsAndLineageReadyView } from './frontier.mjs';
 import { assertNoCycle, assertNoUnifiedCycle } from './dep-graph.mjs';
 import { resolveWriterIdentity } from '../identity/session-identity.mjs';
 import { KnowledgeValidationError, applyKnowledgeEvent } from './knowledge-registry.mjs';
@@ -244,39 +243,6 @@ export function editWork(dir, { id, patch, role } = {}) {
     const writer = resolveWriterIdentity();
     const payload = validateWorkPatch(before, dir, id, patch, role, writer);
     return tx.append({ type: 'work.edit', payload });
-  });
-}
-
-/**
- * Clear/annotate a stale reason/parkReason on a done or wontfix work item.
- * Appends a 'work.resolve-park-reason' event carrying { id, note, role, writer }.
- */
-export function resolveParkReason(dir, { id, note, role } = {}) {
-  return withStateAndRefresh(dir, (tx) => {
-    const before = tx.view;
-    const work = before.work[id];
-    if (!work) {
-      throw new StoreError('validation', `work "${id}" not found.`);
-    }
-    if (!note || typeof note !== 'string' || note.trim() === '') {
-      throw new StoreError('validation', 'resolve-park-reason requires a non-empty --note.');
-    }
-    if (work.status !== 'done' && work.status !== 'wontfix') {
-      throw new StoreError(
-        'validation',
-        `resolve-park-reason can only clear reason/parkReason on terminal items (status "done" or "wontfix"); work "${id}" has status "${work.status}".`,
-      );
-    }
-    if (role !== undefined && role !== 'human' && role !== 'session') {
-      throw new StoreError('validation', `resolve-park-reason role must be "human" or "session" (got "${role}").`);
-    }
-
-    const payload = { id, note: note.trim() };
-    if (role !== undefined) {
-      payload.role = role;
-    }
-    payload.writer = resolveWriterIdentity();
-    return tx.append({ type: 'work.resolve-park-reason', payload });
   });
 }
 
@@ -1559,86 +1525,6 @@ export function addDecision(dir, payload) {
   });
 }
 
-// tsk-1lv-1 (D2/D8): `--relation` is a CLI-surface requirement, not an
-// `addDecision` one — enforcing it inside `addDecision` itself would also
-// require every internal engine bookkeeping call (`resolveDiscovery`/
-// `resolvePlan`, `kind: 'engine'`) and every existing test fixture calling
-// `addDecision` directly to start passing it, which CONTEXT.md D4 pins as
-// explicitly unchanged ("bookkeeping máy → kind:engine, đã có, không
-// đổi"). `bin/fgos.mjs`'s `decision` case is the one CLI surface D1/D2
-// actually target ("mọi write khai quan hệ tường minh" is about the
-// human/skill-facing verb, not every programmatic writer of this event
-// type) — it calls `parseDecisionRelation`/`decisionTextLooksLikeSupersession`
-// below before calling `addDecision`, and `addDecision` itself stores
-// whatever `relation` string it is handed (or none) as a plain optional
-// payload field, same posture as `source`/`alternatives` above.
-
-const SUPERSESSION_PROSE_PATTERN = /\b(supersedes?|superseded|replaces?|overrides?|no longer applies|instead of the previous)\b/i;
-
-/**
- * Pure: does `text` read like a supersession statement (STR72's own root
- * cause — bee v2.7.0 audited 70 decide events that narrated a supersession
- * in prose without declaring the relation flag, vs only 29 that declared it
- * correctly)? Used to refuse a `fgos decision` write that narrates a
- * supersession without `--relation supersedes:<id>`.
- */
-export function decisionTextLooksLikeSupersession(text) {
-  return typeof text === 'string' && SUPERSESSION_PROSE_PATTERN.test(text);
-}
-
-/**
- * Pure: parse `fgos decision`'s `--relation` value into a structured
- * relation (D2: "supersedes:<id>|amends:<id>|touches:<id>|none", every write declares
- * one explicitly — no default, no inference). Throws `StoreError('validation', …)`
- * on anything else, the same error shape every other CLI-facing parse in
- * this module uses.
- */
-export function parseDecisionRelation(raw) {
-  if (typeof raw !== 'string' || !raw.trim()) {
-    throw new StoreError(
-      'validation',
-      'decision requires --relation none|supersedes:<id>|amends:<id>|touches:<id>.',
-    );
-  }
-  const trimmed = raw.trim();
-  if (trimmed === 'none') return { kind: 'none' };
-  const supersedesMatch = /^supersedes:(.+)$/.exec(trimmed);
-  if (supersedesMatch && supersedesMatch[1].trim()) {
-    return { kind: 'supersedes', id: supersedesMatch[1].trim() };
-  }
-  // amends:<id> -- the new decision changes part of <id>, and <id> stays in force.
-  const amendsMatch = /^amends:(.+)$/.exec(trimmed);
-  if (amendsMatch && amendsMatch[1].trim()) {
-    return { kind: 'amends', id: amendsMatch[1].trim() };
-  }
-  const touchesMatch = /^touches:(.+)$/.exec(trimmed);
-  if (touchesMatch && touchesMatch[1].trim()) {
-    return { kind: 'touches', id: touchesMatch[1].trim() };
-  }
-  throw new StoreError(
-    'validation',
-    `decision --relation "${raw}" is not one of none|supersedes:<id>|amends:<id>|touches:<id>.`,
-  );
-}
-
-/**
- * Pure: parse `fgos decision`'s `--valid-from` value, the date an act took effect when it predates its record.
- * Accepts a calendar date (`2026-07-14`) or a full ISO timestamp and returns it trimmed; throws
- * `StoreError('validation', …)` on anything else, including an impossible date.
- */
-export function parseDecisionValidFrom(raw) {
-  const text = typeof raw === 'string' ? raw.trim() : '';
-  const shape = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/.exec(text);
-  const day = shape ? new Date(Date.UTC(+shape[1], +shape[2] - 1, +shape[3])) : null;
-  if (!shape || Number.isNaN(Date.parse(text)) || day.getUTCMonth() !== +shape[2] - 1 || day.getUTCDate() !== +shape[3]) {
-    throw new StoreError(
-      'validation',
-      `decision --valid-from "${raw}" is not a date (YYYY-MM-DD) or an ISO timestamp with a zone.`,
-    );
-  }
-  return text;
-}
-
 // Diataxis doc-type axis (per CONTEXT D5/D6): an OPTIONAL, additive tag on
 // the compound-learn capture payload, orthogonal to the engineer type-axis
 // (pattern/decision/failure). Exactly the four Diataxis quadrants — no
@@ -1726,23 +1612,6 @@ export function listWork(dir) {
 }
 
 /**
- * Read-only (per D1 request-class: a read never writes): the work items
- * ready to start right now — `todo` with every dep `done` (per D5, R5 —
- * frontier is always derived, never a stored list). Same read shape as
- * `listWork` above: rebuild the view fresh from the log, then derive.
- * A missing log rebuilds to an empty view (`{ work: {}, decisions: [] }`),
- * so `frontier` on it returns `[]` — never an error, exit 0, exactly like
- * `listWork` on an uninitialized dir. A corrupt log throws the same
- * `EventLogError('corrupt-log')` `listWork` already throws.
- * `phase` (optional): which Workflow phase counts as "ready to start" — passed
- * straight through to `frontier`'s own `phase` option (`'clarify'`/`'plan'`/
- * `'execute'`); omitted, `frontier`'s own default (`'execute'`) applies.
- */
-export function readyWork(dir, { phase } = {}) {
-  return frontier(currentEffectiveView(dir), phase ? { phase } : undefined);
-}
-
-/**
  * Read-only stage-independent readiness check (choke-point-take-vs-pick-
  * claim-eligibility): true when `id` has every dep done and no open
  * decomposed child, regardless of its `workflowStep` — see frontier.mjs's
@@ -1752,127 +1621,6 @@ export function readyWork(dir, { phase } = {}) {
  */
 export function isDepsAndLineageReady(dir, id) {
   return depsAndLineageReadyView(currentEffectiveView(dir), id);
-}
-
-/**
- * Read-only (work-graph-intelligence S5): the mechanical graph-metrics surface
- * the `fgos graph` verb emits. Same read contract as `readyWork`/`listWork` —
- * rebuild the view fresh from the log, then hand it to the Domain compute core
- * (`graph-metrics.mjs`). Entry (`bin/fgos.mjs`) reads through this facade and
- * never imports the Domain graph module directly, exactly as the `ready` verb
- * reaches `frontier` only through `readyWork`.
- */
-export function graphMetrics(dir) {
-  return computeGraphMetrics(currentEffectiveView(dir));
-}
-
-/**
- * Read-only (work-graph-intelligence S7): the what-if answer for a single item
- * — "if I complete `id`, what does it unblock?". Same read contract/facade
- * shape as graphMetrics; the Domain compute core decides the answer.
- */
-export function graphWhatIf(dir, id) {
-  // tsk-40m code-review finding (high, D4): effective view, not durable-only
-  // -- an actively-claimed dependent (durable status still 'todo' post-
-  // migration) must not read as newly-ready idle work.
-  return computeWhatIf(currentEffectiveView(dir), id);
-}
-
-/**
- * Read-only (work-graph-intelligence S8): the stale-doing advisory. Extracts
- * each `doing` item's latest claim timestamp from the raw log (the ts of its
- * most recent `work.move` to `doing`) and its `claimRole` from the view, then
- * hands them to the pure classifier. Advisory only — it reads, classifies, and
- * suggests; it never moves or reclaims anything.
- */
-export function staleDoingAdvisory(dir, opts = {}) {
-  // tsk-40m code-review finding (high, D4): claim-time no longer writes a
-  // durable work.move(->doing) event for an active runtime claim (only
-  // settle-time does, retroactively) -- an item still under an active claim
-  // has NO such event yet, so the raw-event-derived `claimedAt` this used to
-  // rely on is blind to every post-migration claim (this advisory would
-  // always report zero of them, no matter how stale). An active claim's own
-  // `acquiredAt` is the real "claimed at" timestamp; the raw-event scan
-  // stays as the fallback for a legacy pre-migration item (durable status
-  // still 'doing', no active runtime claim record at all).
-  const claims = readClaims(dir);
-  const view = buildEffectiveView(currentView(dir), claims);
-  const claimedAt = new Map();
-  for (const event of readAllEvents(dir)) {
-    if (event.type === 'work.move' && event.payload?.to === 'doing' && typeof event.payload?.id === 'string') {
-      const ts = Date.parse(event.ts);
-      if (!Number.isNaN(ts)) claimedAt.set(event.payload.id, ts); // in-order iteration -> latest claim wins
-    }
-  }
-  const entries = [];
-  for (const id of Object.keys(view.work)) {
-    if (view.work[id].status !== 'doing') continue;
-    const claim = claims[id];
-    const claimTs = claim ? Date.parse(claim.acquiredAt) : claimedAt.get(id);
-    entries.push({
-      id,
-      claimRole: claim ? (claim.claimRole || claim.actor) : view.work[id].claimRole,
-      claimedAt: Number.isNaN(claimTs) ? undefined : claimTs,
-    });
-  }
-  return classifyStaleDoing(entries, opts);
-}
-
-/**
- * Read-only (work-graph-intelligence S10, tsk-1bl CONTEXT.md D4/D7): the
- * post-delivery staleness advisory — closes the observability gap
- * `staleDoingAdvisory` above leaves for `delivered`/`retrospective`/
- * `cleanup`. Rebuilds the view and raw event log the same way
- * `staleDoingAdvisory` does, then hands both straight to the pure
- * classifier (which reads its own entry-into-status events directly, no
- * intermediate `entries` extraction needed here since `classifyStalePost
- * Delivery` takes `rawEvents` itself). `opts.ttlDays` must be supplied by
- * the caller — same requirement `checkCleanupTTLElapsed`/
- * `pickNextCleanupItem` already have, since the real TTL is a per-repo
- * shared-config value this read-only facade never guesses.
- */
-export function stalePostDeliveryAdvisory(dir, opts = {}) {
-  const view = currentView(dir);
-  const rawEvents = readAllEvents(dir);
-  return classifyStalePostDelivery(view, rawEvents, opts);
-}
-
-/**
- * Read-only (work-graph-intelligence S9): the footprint-intersection advisory —
- * pairs of ready items whose declared file footprints overlap, so a parallel
- * dispatch would risk a file conflict. Same read-facade shape as graphMetrics;
- * the Domain core finds the overlaps and suggests resolutions.
- * Candidates come from `frontierAcrossSteps` (tsk-4so D1, docs/history/
- * execution-fanout/CONTEXT-tsk-4so.md), not the single-step `frontier` —
- * two items at DIFFERENT steps (e.g. one at `decompose`, one at
- * `executing`) sharing a footprint is a real risk this advisory must catch,
- * not just two items both currently at `executing`. `footprintOverlap`
- * (the Execute-only single-step wrapper other decision docs already cite
- * by name as its contract) is intentionally left untouched — this reuses
- * the underlying `footprintOverlapAmong` pairwise comparison directly
- * instead.
- */
-export function footprintConflicts(dir) {
-  // tsk-40m code-review finding (high, D4): effective view -- an actively-
-  // claimed item is not an idle-and-ready candidate for a parallel-dispatch
-  // collision.
-  return footprintOverlapAmong(frontierAcrossSteps(currentEffectiveView(dir)));
-}
-
-/**
- * Read-only (tsk-3c7): computed-parallel-wave-schedule — which frontier
- * items can dispatch in parallel right now, packed into waves by
- * declared-footprint conflict, plus a dep-graph cycle check over the
- * whole work map (never just the frontier — a cycle anywhere is a
- * graph-integrity defect regardless of which items in it are ready).
- * Same read-facade shape as `footprintConflicts`; the Domain core
- * (`graph-metrics.mjs`) computes both, this just rebuilds the view.
- */
-export function computedSchedule(dir, candidateIds) {
-  // tsk-40m code-review finding (high, D4): effective view -- an actively-
-  // claimed item must not be scheduled into a new dispatch wave.
-  const view = currentEffectiveView(dir);
-  return { ...computeSchedule(view, candidateIds), cycles: detectCycles(view) };
 }
 
 /**
@@ -1925,10 +1673,11 @@ export function rebuildFromStore({ cwd, repoRoot, store, maxAttempts, heldRanks 
 /**
  * Append a knowledge event after validating payload and invariants inside lock.
  */
-export function appendKnowledgeEvent(dir, type, payload) {
+export function appendKnowledgeEvent(dir, type, payload, admit) {
   return withStateAndRefresh(dir, (tx) => {
     const before = tx.view;
     applyKnowledgeEvent(structuredClone(before), { type, payload, ts: new Date().toISOString() });
+    admit?.(before);
     return tx.append({ type, payload });
   });
 }
@@ -1986,7 +1735,12 @@ export function attestDocStore(dir, { docId, topicId, role, captureId, locate })
 }
 
 export function handoffCaptureStore(dir, { captureId, requestId, claim, material, locate, decision }) {
-  return appendKnowledgeEvent(dir, 'capture.handoff', { captureId, requestId, claim, material, locate, decision });
+  // This door sees only the items of its own stream; the host's `fgos knowledge handoff` also accepts a backlog row.
+  return appendKnowledgeEvent(dir, 'capture.handoff', { captureId, requestId, claim, material, locate, decision }, (view) => {
+    if (!view.work?.[requestId]) {
+      throw new KnowledgeValidationError(`capture.handoff: request item '${requestId}' is not an existing work item`);
+    }
+  });
 }
 
 export function moveDocPathStore(dir, { docId, topicId, role, newPath }) {

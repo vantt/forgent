@@ -50,26 +50,10 @@ function workGraph(work, scope = null) {
   return { nodes: ids.map((id) => ({ id })), edges };
 }
 
-/**
- * The critical path of the unified graph over `work`, or of the sub-graph on `scope` (an id Set closed under what
- * its members wait for). A graph with a cycle has no critical path: it answers `{ depth: 0, path: [] }`, and the
- * cycle is `workCycles`' answer.
- * @returns {{ depth: number, path: string[] }}
- */
-export function workCriticalPath(work, scope = null) {
-  const { criticalPath } = analyze(workGraph(work, scope));
-  return criticalPath ?? { depth: 0, path: [] };
-}
-
 /** Independent groups of the undirected unified graph, in declaration order. */
 export function workComponents(work) {
   const { groups } = analyze(workGraph(work)).groups;
   return { componentCount: groups.length, components: groups.map(({ size, nodes }) => ({ size, items: nodes })) };
-}
-
-/** Every non-trivial strongly connected component of the unified graph (a self-edge is its own), as id lists. */
-export function workCycles(work) {
-  return analyze(workGraph(work)).cycles.map(({ members }) => members);
 }
 
 const isEntry = (entry) => typeof entry === 'string';
@@ -120,16 +104,4 @@ export function collidingFootprints(candidates) {
     }
   }
   return [...pairs.values()].sort((x, y) => x.i - y.i || x.j - y.j).map(({ a, b, shared }) => ({ a, b, shared }));
-}
-
-/**
- * Pack `candidates` into waves by the `graph` package's layering: walked in candidate order, each goes into the
- * earliest wave with no conflicting member (`conflicts`: `{a, b}` pairs), and a conflicting one is deferred to a
- * later wave, never refused. `waves[0]` is everything that can start in parallel.
- * @returns {string[][]}
- */
-export function packWaves(candidates, conflicts) {
-  const ids = candidates.map((candidate) => candidate.id);
-  const { layers } = analyze({ nodes: ids.map((id) => ({ id })), exclusions: conflicts.map(({ a, b }) => ({ a, b })), priority: ids });
-  return layers.map(({ nodes }) => nodes);
 }

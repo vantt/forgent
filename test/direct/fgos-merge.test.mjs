@@ -7,7 +7,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { checkRetrospectiveContent } from '../../src/state/cleanup-harness.mjs';
 import { addWork, StoreError } from '../../src/state/store.mjs';
 import { EXIT_CODES } from '../../src/cli/exit-codes.mjs';
 import { syncRootUseCase } from '../../src/verbs/merge/sync-root.mjs';
@@ -60,7 +59,7 @@ function addItem(cwd, id, extra = {}) {
 async function makeDriftedRootAwaitingApproval(cwd, rootId, extra) {
   await makeDriftedRoot(cwd, rootId, extra);
   addItem(cwd, `${rootId}-child`, { title: 'child', parent: rootId });
-  assert.equal(moveOk(cwd, rootId, 'awaiting-approval', { skipReturnGuard: "test fixture setup, not exercising return's own guard" }).status, 0);
+  assert.equal(moveOk(cwd, rootId, 'awaiting-approval').status, 0);
   commitPendingBeforeApprove(cwd, rootId);
 }
 
@@ -111,7 +110,7 @@ test('sync-root happy path: merges fgw/<root> into main, root item status/stage 
 // that is the one thing standing between an item and `done`. Asserted end to
 // end, on the decision the real verb actually wrote, because the gate itself
 // was never the defective half.
-test('sync-root records exactly one decision on the root item, tagged as engine bookkeeping so it cannot satisfy the retrospective gate', async () => {
+test('sync-root records exactly one decision on the root item, tagged as engine bookkeeping', async () => {
   const cwd = initGitCwdMainFast();
   await makeDriftedRoot(cwd, 'sync-root-decision', { verify: 'true' });
   commitPendingBeforeApprove(cwd, 'sync-root-decision');
@@ -123,8 +122,6 @@ test('sync-root records exactly one decision on the root item, tagged as engine 
   assert.match(decisionEvents[0].payload.text, /sync-root-decision|fgw\/sync-root-decision/);
   assert.equal(decisionEvents[0].payload.kind, 'engine', 'a mechanical branch sync is engine bookkeeping, not a design decision');
 
-  const gate = checkRetrospectiveContent(stateView(cwd), 'sync-root-decision', cwd);
-  assert.equal(gate.ok, false, 'a synced root with no retrospective document must not pass the cleanup gate on its sync record alone');
 });
 
 test('sync-root nested: a root with a parent merges into fgw/<parentId>, not main; main stays untouched; the child root\'s status stays unchanged', async () => {
@@ -482,7 +479,7 @@ test('merge next on a blockedOnSync root whose sync-root attempt hits a genuine 
   gitAtCwd(cwd, ['add', 'auto-sync-conflict-produced.txt']);
   gitAtCwd(cwd, ['commit', '-q', '-m', 'unrelated main edit that collides']);
   addItem(cwd, 'auto-sync-conflict-child', { title: 'child', parent: 'auto-sync-conflict' });
-  assert.equal(moveOk(cwd, 'auto-sync-conflict', 'awaiting-approval', { skipReturnGuard: "test fixture setup, not exercising return's own guard" }).status, 0);
+  assert.equal(moveOk(cwd, 'auto-sync-conflict', 'awaiting-approval').status, 0);
   commitPendingBeforeApprove(cwd, 'auto-sync-conflict');
 
   const headBefore = gitHead(cwd);

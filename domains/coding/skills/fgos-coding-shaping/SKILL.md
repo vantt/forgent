@@ -26,9 +26,8 @@ Never a Socratic lock like `fgos-coding-exploring`/`fgos-coding-planning`. This
 skill never writes `CONTEXT.md`/`plan.md`, never designs implementation and
 never applies a stage move; its exits lead into those two skills.
 
-Two entry points share it (`fgOS:coding-shape` for live discussion,
-`fgOS:coding-shape-distill <doc-path>` for doc-ingest, which is the distill mode
-of `fgos-shaping`).
+`fgOS:coding-shape` enters it for live discussion; doc-ingest is the distill mode
+of `fgos-shaping`.
 
 ## Work item or not
 

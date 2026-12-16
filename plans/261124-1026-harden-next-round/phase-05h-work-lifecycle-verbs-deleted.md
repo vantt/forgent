@@ -1,6 +1,8 @@
 # Phase 5h: Work lifecycle verbs deleted
 
-Parked: waits for the gate door plan, which edits or depends on files this phase deletes or rewires (plan.md, revision 2026-12-14); lifts: 261030-1029-harden-gate-door-two-levels
+Status: done.
+
+Close note: the eleven verbs, their plugin skills and the gateway routes and MCP function that called them are deleted. `src/state/step-fsm.mjs`, `handoff.mjs`, `awaiting-context.mjs`, `plan-pool.mjs` and `discover-pool.mjs` stay because the Work store, the `list` verb and the intake skills still call them; `cleanup-harness.mjs` keeps only the merge-resolves checks `recheck-blocked` reads. They go with the phases that delete those callers.
 
 Layer: T7 Work (lifecycle). Size: 1.5 agent session(s). Depends on: 5g. Wave 29.
 

@@ -1,13 +1,10 @@
 #!/usr/bin/env node
 // check-locked-decisions-heading-drift.mjs — detects a docs/history/<feature>/
 // CONTEXT.md that owns a real D-ID decisions table under a heading other than
-// the literal "## Locked decisions". src/intake/plan.mjs slices that table
-// with the literal-English regex /##\s*Locked decisions([\s\S]*?)(?:\n##\s|$)/i,
-// both to check a decompose child's cited D-IDs are real and to extract
-// footprint paths. Any other heading text — translated, numbered, wrong
-// heading level — makes the slice come back empty, which silently disables
-// both checks instead of erroring. Detection only — flags drift, never
-// fixes it.
+// the literal "## Locked decisions". A reader that slices that table by the
+// literal-English heading gets nothing back from any other heading text
+// (translated, numbered, wrong heading level). Detection only: flags drift,
+// never fixes it.
 
 import fs from 'node:fs';
 import path from 'node:path';

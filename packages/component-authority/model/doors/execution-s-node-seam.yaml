@@ -8,18 +8,12 @@ allowed:
   - path: src/native/execution-door.mjs
     count: 2
     reason: "the seam itself: spawns `fgos internal execution <op> --protocol 1` (asynchronously, and once synchronously for `prepare-confinement`) and carries the addon `execution` namespace under its Node names"
-  - path: src/runner/operation-choice.mjs
-    count: 1
-    reason: "S7: a Work operation runs through runUnitInHost"
   - path: src/runner/work-compat.mjs
     count: 1
     reason: "S7: Work's capability hints"
   - path: src/runner/work-dispatch.mjs
     count: 1
     reason: "S7: a Work dispatch runs through runUnitInHost"
-  - path: src/verbs/state/read.mjs
-    count: 1
-    reason: "S7: the Work read verb asks executionOp"
   - path: src/git/inspect.mjs
     count: 1
     reason: "S7: a Node verb that names the runner config error class"

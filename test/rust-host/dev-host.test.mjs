@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { listLegacyNodeSourceFiles, resolveProductionDependencies } from '../../scripts/build-rust-distribution.mjs';
 import { hashFile, computeArtifactDigest, nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
-import { initStore, addWork } from '../../src/state/store.mjs';
+import { initStore, addWork, moveWork } from '../../src/state/store.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 import { pruneRunDirs } from '../../scripts/run-rust-dev-host.mjs';
 
@@ -72,6 +72,8 @@ function fixture() {
     const dir = initializeWorkRepository(subdir);
     initStore(dir);
     addWork(dir, { id: 'dev-consumer', title: 'Workspace selected by runtime cwd', kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true' });
+    // `merge list` names the items that wait for approval.
+    moveWork(dir, { id: 'dev-consumer', to: 'awaiting-approval', role: 'human' });
   } finally {
     if (session !== undefined) process.env.CLAUDE_CODE_SESSION_ID = session;
     if (stateHome === undefined) delete process.env.FGOS_STATE_HOME;
@@ -115,24 +117,24 @@ for (const layout of ['default', 'shared-default', 'relative', 'absolute']) {
         fs.mkdirSync(path.dirname(stale), { recursive: true });
         fs.writeFileSync(stale, 'stale default is not executable');
       }
-      const result = f.run(['list', '--id', 'dev-consumer', '--json'], extraEnv);
+      const result = f.run(['merge', 'list', '--json'], extraEnv);
       assert.equal(result.status, 0, `${result.error ?? ''}\n${result.stderr}`);
       assert.match(result.stdout, /Workspace selected by runtime cwd/);
       const runtime = path.join(f.checkout, '.fgos/runtime/dev-host');
       assert.deepEqual(await settledEntries(runtime, 0), [], 'completed invocation cleans its artifacts once no detached child names its host');
       // No INIT_CWD falls back to the invoking process's actual cwd.
       const fallbackEnv = extraEnv.CARGO_TARGET_DIR === undefined ? {} : { CARGO_TARGET_DIR: extraEnv.CARGO_TARGET_DIR };
-      const fallback = f.run(['list', '--id', 'dev-consumer', '--json'], fallbackEnv, f.subdir);
+      const fallback = f.run(['merge', 'list', '--json'], fallbackEnv, f.subdir);
       assert.equal(fallback.status, 0, fallback.stderr);
       assert.match(fallback.stdout, /Workspace selected by runtime cwd/);
-      const failedConsumer = f.run(['list', '--id'], extraEnv);
-      const directFailure = spawnSync(process.execPath, [path.join(f.checkout, 'bin/fgos.mjs'), 'list', '--id'], {
+      const failedConsumer = f.run(['approve'], extraEnv);
+      const directFailure = spawnSync(process.execPath, [path.join(f.checkout, 'bin/fgos.mjs'), 'approve'], {
         cwd: f.subdir, env: f.env, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30000,
       });
       assert.equal(directFailure.error, undefined);
       assert.notEqual(directFailure.status, 0);
       assert.equal(failedConsumer.status, directFailure.status, failedConsumer.stderr);
-      assert.match(failedConsumer.stderr, /list --id requires/);
+      assert.match(failedConsumer.stderr, /approve requires an id/);
     } finally { f.cleanup(); }
   });
 }
@@ -149,7 +151,7 @@ for (const relative of ['.fgos', '.fgos/runtime', '.fgos/runtime/dev-host', 'bin
       else fs.mkdirSync(outside);
       fs.rmSync(destination, { recursive: true, force: true });
       fs.symlinkSync(outside, destination, isFile ? 'file' : 'dir');
-      const result = f.run(['list', '--json'], { INIT_CWD: f.subdir });
+      const result = f.run(['merge', 'list', '--json'], { INIT_CWD: f.subdir });
       assert.equal(result.status, 1);
       assert.match(result.stderr, /Symlink refused in development artifact path/);
       if (isFile) assert.equal(fs.readFileSync(outside, 'utf8'), 'untouched');
@@ -161,7 +163,7 @@ for (const relative of ['.fgos', '.fgos/runtime', '.fgos/runtime/dev-host', 'bin
 test('dev door propagates Cargo failure without materializing or executing a host', { skip: process.platform === 'win32' }, () => {
   const f = fixture();
   try {
-    const result = f.run(['list', '--json'], { DEV_TEST_BUILD_FAIL: '23', INIT_CWD: f.subdir });
+    const result = f.run(['merge', 'list', '--json'], { DEV_TEST_BUILD_FAIL: '23', INIT_CWD: f.subdir });
     assert.equal(result.status, 23);
     assert.equal(fs.existsSync(path.join(f.checkout, '.fgos/runtime/dev-host')), false);
   } finally { f.cleanup(); }
@@ -193,7 +195,7 @@ if (process.argv[1] === path.join(process.env.DEV_TEST_CHECKOUT, 'bin', 'fgos.mj
     for (const name of ['first', 'second']) {
       const ready = path.join(f.root, `${name}.ready`);
       const release = path.join(f.root, `${name}.release`);
-      const child = spawn(process.execPath, [path.join(f.checkout, 'scripts/run-rust-dev-host.mjs'), 'list', '--id', 'dev-consumer', '--json'], {
+      const child = spawn(process.execPath, [path.join(f.checkout, 'scripts/run-rust-dev-host.mjs'), 'merge', 'list', '--json'], {
         cwd: f.checkout,
         env: {
           ...f.env,

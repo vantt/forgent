@@ -454,7 +454,7 @@ The write door refuses to create a document, a registry topic or a slot when:
 
 Whether that sentence holds is the [admission](../admission/spec.md) reviewer's decision, inside the frame and its weekly ceiling; not a score threshold.
 
-The code check behind that refusal at the creation verbs (`topic register`, `doc reserve`, `doc register`) ships with [admission](../admission/spec.md)'s door checks, not with step 2 (2026-11-27). Until then the write door's procedure forbids those verbs to a writer and the prospective creation goes to `fgos submit`, and the gap is recorded in section 12.
+The code check behind that refusal at the creation verbs (`topic register`, `doc reserve`, `doc register`) ships with [admission](../admission/spec.md)'s door checks, not with step 2 (2026-11-27). Until then the write door's procedure forbids those verbs to a writer and the prospective creation goes to a backlog row opened with `fgos backlog add`, and the gap is recorded in section 12.
 
 The locate result is recorded on the creation, next to the admission record of [admission 6.5](../admission/spec.md#65-the-admission-record-and-the-checks-at-the-doors). Growing an existing section needs no admission and no refusal check beyond doc-health. A refusal message never suggests changing an area, a kind or a register; it points to the candidates.
 

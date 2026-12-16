@@ -303,7 +303,7 @@ fn a_verb_with_no_near_miss_gets_no_suggestion() {
 #[test]
 fn test_recursion_trap_fails_closed() {
     let output = host_command()
-        .arg("add")
+        .arg("rebuild")
         .env("FGOS_RUST_HOST_RECURSION_GUARD", "1")
         .output()
         .expect("failed to execute fgos");
@@ -365,8 +365,8 @@ fn test_every_help_form_starts_no_node() {
         &["--help", "--json"],
         &["-h", "--json"],
         &["--help", "dispatch", "decide", "--json"],
-        &["add", "--help"],
-        &["add", "-h", "--json"],
+        &["rebuild", "--help"],
+        &["rebuild", "-h", "--json"],
         &["dispatch", "decide", "--help", "--json"],
         &["config", "--help"],
         &["config", "show", "-h", "--json"],
@@ -1014,7 +1014,7 @@ fn test_absolute_manifest_entry_is_rejected() {
     .unwrap();
 
     let output = host_command()
-        .arg("add")
+        .arg("rebuild")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
@@ -1062,7 +1062,7 @@ fn test_manifest_without_components_legacy_node_is_rejected() {
     .unwrap();
 
     let output = host_command()
-        .arg("add")
+        .arg("rebuild")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
@@ -1120,7 +1120,7 @@ fn test_host_manifest_v1_invariants_are_rejected() {
         .unwrap();
 
         let output = host_command()
-            .arg("add")
+            .arg("rebuild")
             .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
             .output()
@@ -1153,7 +1153,7 @@ fn test_host_rejects_partial_manifest_missing_required_v1_fields() {
     .unwrap();
 
     let output = host_command()
-        .arg("add")
+        .arg("rebuild")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
@@ -1170,7 +1170,7 @@ fn test_host_rejects_partial_manifest_missing_required_v1_fields() {
 
 fn run_host_list(release_root: &Path, manifest_path: &Path) -> std::process::Output {
     host_command()
-        .arg("list")
+        .arg("rebuild")
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", manifest_path)
@@ -1334,7 +1334,7 @@ fn test_host_rejects_full_manifest_with_legacy_node_digest_only_mismatch() {
     .unwrap();
 
     let output = host_command()
-        .arg("list")
+        .arg("rebuild")
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1388,7 +1388,7 @@ fn test_host_rejects_full_manifest_with_mismatched_artifact_digest() {
     .unwrap();
 
     let output = host_command()
-        .arg("list")
+        .arg("rebuild")
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1469,7 +1469,7 @@ fn test_host_rejects_full_manifest_with_path_traversal_before_launch() {
     let invocation_record_path = temp_dir.join("invocations.jsonl");
 
     let output = host_command()
-        .arg("list")
+        .arg("rebuild")
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1546,7 +1546,7 @@ fn test_host_rejects_manifest_with_in_root_directory_symlink() {
     let invocation_record_path = temp_dir.join("invocations.jsonl");
 
     let output = host_command()
-        .arg("list")
+        .arg("rebuild")
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1628,7 +1628,7 @@ fn test_host_rejects_manifest_with_unlisted_payload_symlink() {
     let invocation_record_path = temp_dir.join("invocations.jsonl");
 
     let output = host_command()
-        .arg("list")
+        .arg("rebuild")
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)

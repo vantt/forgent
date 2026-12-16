@@ -14,6 +14,7 @@ test('the stream census covers literal append types, dynamic FSM types, topic/do
     // Retired from the writers, still readable: logs written before the retirement carry them and replay folds them to nothing.
     'goal.focus',
     'work.gate-approve',
+    'work.resolve-park-reason',
   ]);
   for (const file of ['status-fsm', 'step-fsm']) {
     const fsm = fs.readFileSync(new URL(`../../src/state/${file}.mjs`, import.meta.url), 'utf8');

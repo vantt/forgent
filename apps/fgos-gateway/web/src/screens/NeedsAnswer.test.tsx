@@ -287,20 +287,6 @@ describe('NeedsAnswer (S04: store questions, ask items and gates from /v1/questi
     expect(screen.getByTestId('row-q-abc')).toBeTruthy()
   })
 
-  it('an ask item answers through the existing work answer route', async () => {
-    let answeredUrl = ''
-    stubGateway((url) => {
-      answeredUrl = url
-      return jsonResponse(envelope({}))
-    })
-    renderScreen()
-    await waitFor(() => expect(screen.getByTestId('answer-input-tsk-4id')).toBeTruthy())
-    expect(screen.getByTestId('row-tsk-4id').textContent).toContain('which?')
-    fireEvent.change(screen.getByTestId('answer-input-tsk-4id'), { target: { value: 'the answer' } })
-    fireEvent.click(screen.getByTestId('answer-submit-tsk-4id'))
-    await waitFor(() => expect(answeredUrl.endsWith('/work/tsk-4id/answer')).toBe(true))
-  })
-
   it('ST-DISCONNECTED: a network failure shows the disconnected banner, and retry recovers', async () => {
     let shouldFail = true
     vi.stubGlobal(

@@ -318,9 +318,6 @@ This table is selective for the Event Store: it lists the one row a project owne
 |---|---|---|---|---|
 | `domain-registry-compiled` | Every `compiled.json` of the installed fgOS's domains exists, parses, carries the contract this fgOS reads and matches its YAML | `... -- run npm run build:domains` | you | `npm run build:domains` in the fgOS source; elsewhere reinstall fgOS. The row judges the installed fgOS, not the project |
 | `agent-type-names-unique` | Agent type names are unique within each tier the project supplies (`fgos/agents`, and `core/agents` when it ships one) | names the duplicate | you | Rename one. Tiers read from the installed release are judged by `npm test` |
-| `work-classification-vocabulary` | Open items' risk and kind match their domain's vocabulary | `N open item(s) outside their domain's classification` | you | Re-classify the named items |
-| `work-step-vocabulary` | No open item is stranded on a retired step | `2 open item(s) at a step their domain no longer registers` | you | Drain the named items; no verb relabels a live item's step |
-| `work-recorded-conflicts` | The Work view holds no recorded cross-machine conflicts | `warning: 1 recorded cross-machine conflict(s) on 1 item(s): build-cli` | you | Never fails. Run `fgos show <id>` to list the conflicts of an item: each is a change acknowledged on one machine that another machine's concurrent change kept from applying. Nothing resolves it automatically |
 | `root-drift` | No `fgw/<root>` branch is ahead of its target | `drifted root branch(es) need syncing: ... -- run fgos sync-root <root-id>` | you | `fgos sync-root <root-id>` |
 | `delivered-not-on-trunk` | Every handed-over item's branch is reachable from the trunk | names the item | you | Merge or catch up the named item |
 | `event-store-legacy-layout` | No tracked event file (`.fgos/events.jsonl`, `.fgos/events/`) is left in the main checkout | `event-store-migration-required: run fgos events migrate in the main checkout with writers stopped` | you | `fgos events migrate --check`, then `fgos events migrate`, with every writer stopped |
@@ -341,7 +338,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-126 rows, in the order the doctor runs them.
+123 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -371,9 +368,6 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `agy-sub-homes-configured` | each agy sub-HOME an executor config or a gemini account of runner.llmAccounts names exists as a directory | none registered |
 | `curl-available` | curl resolves on PATH (fgctl init downloads releases through it); a missing curl only blocks the download paths | none registered |
 | `bwrap-available` | bwrap binary resolves on PATH and minimal smoke test (bwrap --ro-bind / / -- true) exits 0 | none registered |
-| `work-classification-vocabulary` | every open item's risk/kind matches its domain's declared classification vocabulary | none registered |
-| `work-step-vocabulary` | every open item sits at a step its own domain's Workflow still registers — no item stranded on a retired step | none registered |
-| `work-recorded-conflicts` | the Work view holds no recorded cross-machine conflicts: acknowledged changes a concurrent change from another machine kept from applying (warns, never fails) | none registered |
 | `root-drift` | every fgw/<root> branch is in sync with its real target — no unsynced drift left over from a leaf merge | none registered |
 | `delivered-not-on-trunk` | every item whose status says its work was handed over has its fgw/<id> branch reachable from the trunk | none registered |
 | `provider-capacity-state` | provider-capacity account leases/quarantine state is reportable; doctor never auto-clears quarantine | none registered |

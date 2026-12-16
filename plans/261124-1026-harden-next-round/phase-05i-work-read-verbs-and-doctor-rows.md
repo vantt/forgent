@@ -1,6 +1,8 @@
 # Phase 5i: Work read verbs, views and Work doctor rows deleted; worker-slot row native
 
-Parked: waits for the gate door plan, which edits or depends on files this phase deletes or rewires (plan.md, revision 2026-12-14); lifts: 261030-1029-harden-gate-door-two-levels
+Status: done.
+
+Close note: the ten read verbs, `src/verbs/state/read.mjs`, the view computations only they used (the graph metrics, what-if, stale advisories, schedule, cursor, awaiting context, the merge re-check, priority formula, item trace), the three Work doctor rows and the nine plugin skills are deleted. `worker-slots-ceiling-usable` was already native and has no Node twin. What stays for the phases that own it: `approve`, `sync-root`, `merge`, `rebuild` and the Work store core, with `frontier.mjs`, `graph-harness.mjs`, `impact.mjs` and what is left of `graph-metrics.mjs`, which the merge verbs still read. Legacy tests that read state back through `list` or `show` now read the store module or run `rebuild` or `merge list`.
 
 Layer: T7 Work (reads and doctor). Size: 1.5 agent session(s). Depends on: 5h. Wave 30.
 

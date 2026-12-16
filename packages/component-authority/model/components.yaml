@@ -130,18 +130,6 @@
     - path: src/verbs/merge/sync-root.mjs
       hexagon: use-case
       reason: "the merge sync-root verb: merges a root's branch tip into its real target without touching the root item's status"
-    - path: src/verbs/state/edit.mjs
-      hexagon: use-case
-      reason: "the state edit verb: patches a work item's fields and records decisions through the state store"
-    - path: src/verbs/state/move.mjs
-      hexagon: use-case
-      reason: "the state move verb: moves a work item to a new status, checking its branch against the trunk through git"
-    - path: src/verbs/state/read.mjs
-      hexagon: infra
-      reason: "the state read verbs: list, graph metrics, what-if and stale advisories read from the state store and the native execution door; it calls the human-gate door adapter src/native/human-gate-door.mjs directly, so it reaches an infra adapter; removed by p-wqd7c2tfii"
-    - path: src/verbs/state/step.mjs
-      hexagon: use-case
-      reason: "the state step verbs: resolve discovery and plan, choose the stage operation through the runner's operation choice and advance a work item's step"
   owns:
     - CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints
     - "auth, envelopes, visibility"
@@ -540,17 +528,13 @@
   # the rest is the frozen Work store, deleted by the last of sets A, B, C.
   paths:
     - src/state/
-    - src/intake/
     - packages/work-state/
     - packages/work-item/
     - docs/platform/work-state/
     - scripts/check-decision-citation-drift.mjs
   exceptions:
-    - path: src/intake/plan.mjs
-      hexagon: infra
-      reason: sequences the work store, the domain registry and the plan readers to turn a plan into work items; old Node owned by p-rdl2guk75f; it calls the human-gate door adapter src/native/human-gate-door.mjs directly, so it reaches an infra adapter; removed by p-wqd7c2tfii
     - path: scripts/check-decision-citation-drift.mjs
-      reason: repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect; its helpers moved to src/state/retrospective-doors.mjs
+      reason: repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect
       hexagon: infra
     - path: src/state/drift-status.mjs
       reason: read-only drift checks over item branches that inspect git directly, so it reaches an infra adapter
@@ -558,24 +542,6 @@
     - path: src/state/store.mjs
       reason: "Work's single mutation door: it catches up its consumer gate, locks, folds the stream tail and acknowledges staged writes through the event-store and lock adapters"
       hexagon: infra
-    - path: src/state/cursor.mjs
-      reason: opaque pagination cursor for the CLI verb surface, an application helper on top of the store error type; pure, with no filesystem or git import
-      hexagon: use-case
-    - path: src/state/cleanup-harness.mjs
-      reason: the skill and harness gate for cleanup to done; it inspects git and the filesystem directly, so it reaches infra adapters
-      hexagon: infra
-    - path: src/state/cleanup-pool.mjs
-      reason: picks the next item for a cleanup iteration; it keeps the infra value it had before because it is built on cleanup-harness.mjs, which inspects git
-      hexagon: infra
-    - path: src/intake/discovery.mjs
-      reason: "context-discovery engine for the clarify stage: it resolves a work item's context through the doors it needs; it calls the human-gate door adapter src/native/human-gate-door.mjs directly, so it reaches an infra adapter; removed by p-wqd7c2tfii"
-      hexagon: infra
-    - path: src/intake/plan-verdict-from-plan-md.mjs
-      reason: derives a plan verdict from the raw text of plan.md; pure application logic with no store access
-      hexagon: use-case
-    - path: src/intake/verify-pattern-check.mjs
-      reason: mechanical verify-pattern check that replaced the retired model second pass; pure, with no I/O
-      hexagon: kernel
     - path: src/state/event-log.mjs
       reason: the error type the state layer raises; zero-dependency, Node builtins only, no I/O of its own
       hexagon: kernel
@@ -594,14 +560,8 @@
     - path: src/state/envelope.mjs
       reason: fgos.v1 output envelope; pure, with no filesystem, no network and no knowledge of .fgos
       hexagon: kernel
-    - path: src/intake/classify.mjs
-      reason: "intake logic for fgos submit: classification with no store, filesystem or model call, a use case that applies the domain rules"
-      hexagon: use-case
     - path: src/state/runtime-coordination.mjs
       reason: runtime claim overlay state for active claims; it reads and writes claim files and resolves the writer identity directly, so it reaches infra adapters
-      hexagon: infra
-    - path: src/state/retrospective-doors.mjs
-      reason: retrospective doors over run history; it only reads files through node:fs, so it reaches the file system as an adapter
       hexagon: infra
     - path: packages/work-state/rust/src/lib.rs
       reason: resolves the project root and legacy files on disk with std::fs, so it reaches the file system as an adapter
@@ -737,7 +697,7 @@
     - path: src/report/knowledge-resolver.mjs
       stack: T8-delivery
       orchestration-ring: none
-      reason: "resolves knowledge entries for callers and plays no orchestration role, so it sits at none and every ring may call it; it stays in src/report/ because its only cross-tier caller, src/state/cleanup-harness.mjs, is T8, and moving it would add a Node file path to the baseline"
+      reason: "resolves knowledge entries for callers and plays no orchestration role, so it sits at none and every ring may call it; it stays in src/report/ because its callers are there, and moving it would add a Node file path to the baseline"
   owns:
     - knowledge registry and resolution
     - retrospective learning and doc indexing
@@ -953,9 +913,6 @@
     - path: src/runner/anti-loop.mjs
       hexagon: domain
       reason: anti-loop guard counting execute-phase visits and tracking consecutive goal-check misses per item
-    - path: src/runner/operation-choice.mjs
-      orchestration-ring: router
-      reason: selects the declared Stage Operation and routes work to its domain workflow
     - path: src/runner/main-checkout-activity.mjs
       hexagon: infra
       reason: the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there (file work); it does this work itself, so it is an adapter
