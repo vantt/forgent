@@ -719,7 +719,7 @@ cho một trục khác.
 Ranh giới được nhận diện bằng một config key `mission` khai báo MỘT LẦN
 lúc `fgos init`/`fgos setup` (đã gỡ trong 12f8a187a) (đường chính deterministic), đăng ký qua
 registry sẵn có của fgOS (`registerConfigDefault`/`registerCheck`,
-`src/setup/registrations.mjs`) — đúng cửa `AGENTS.md`'s "Install/setup/
+`src/setup/registrations.mjs` (deleted after bebe5a70f5)) — đúng cửa `AGENTS.md`'s "Install/setup/
 doctor gate" đã bắt buộc cho mọi config default mới. `fgos doctor` báo khi
 chưa khai báo, không im lặng. Khi chưa khai báo, fgOS tự suy luận tối
 thiểu (self-infer) — phương án TỆ NHẤT CHẤP NHẬN ĐƯỢC, không phải trung
