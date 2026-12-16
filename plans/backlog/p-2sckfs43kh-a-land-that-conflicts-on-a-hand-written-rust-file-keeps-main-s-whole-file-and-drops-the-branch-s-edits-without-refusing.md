@@ -20,3 +20,5 @@ A content conflict in a hand-written Rust file refuses the land (land-conflict-a
 # Notes
 
 Evidence: packages/supervision/rust/src/land.rs:2479-2499; .fgos/config.yaml regenerate.files (the three .rs globs and their @fgos:why owner decision 2026-12-08 Q2 option A). The rs globs were added for formatting, not for conflict settlement.
+
+Planner input, 2026-12-16: the owner approved a full plan for this row (P0). The plan includes an audit of every land since 2026-12-08 for branch edits to `.rs` files that were silently dropped, with its findings reported to the secretary.
