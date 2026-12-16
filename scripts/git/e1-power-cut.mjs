@@ -26,6 +26,8 @@ import readline from 'node:readline';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sandboxGit } from '../lib/sandbox-git.mjs';
+import { loadNativeAddon } from '../lib/native-door.mjs';
+import { holdLock, lockPath, openGitPort as openPort } from '../lib/git-ports.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const CHECKOUT = path.resolve(path.dirname(SELF), '../..');
@@ -43,8 +45,8 @@ async function loaders(descriptorFile) {
   const descriptor = JSON.parse(fs.readFileSync(descriptorFile, 'utf8'));
   // The staged host travels with the descriptor: each mode runs as its own process.
   Object.assign(process.env, descriptor.env);
-  const index = await import('../../src/git/index.mjs');
-  return { index, loader: { descriptor } };
+  const addon = loadNativeAddon({ descriptor });
+  return { ports: { open: (name, options) => openPort(addon, name, options) } };
 }
 /** The bare repository and state root the workload owns under --root (the device mount). */
 function layout(root) {
@@ -100,12 +102,10 @@ function prepareScoped(root) {
 async function scopedWorkload(args) {
   const ops = Number(args.ops ?? 12);
   const { repo, linked, state } = prepareScoped(path.resolve(args.root));
-  const { index, loader } = await loaders(args.descriptor);
-  const { acquireSync, createLockScope } = await import('../../src/holder-lock/index.mjs');
-  const lease = acquireSync(createLockScope(), 'dispatch-cwd', { fgosDir: path.join(repo, '.fgos'), cwd: linked });
-  if (lease.result !== 'acquired') throw new Error(`custody of ${linked}: ${lease.result}`);
-  const held = [lease.handle];
-  const port = index.createGitScopedCommit({ stateRoot: state, repoPath: linked, trustedMain: repo, writer: WRITER }, loader);
+  const { ports } = await loaders(args.descriptor);
+  const lease = holdLock(lockPath('dispatch-cwd', { fgosDir: path.join(repo, '.fgos'), cwd: linked }), 'dispatch-cwd');
+  const held = [lease];
+  const port = ports.open('ScopedCommit', { stateRoot: state, repoPath: linked, trustedMain: repo, writer: WRITER });
   const input = args.handshake ? readline.createInterface({ input: process.stdin }) : null;
   const lines = input ? input[Symbol.asyncIterator]() : null;
   try {
@@ -123,7 +123,7 @@ async function scopedWorkload(args) {
       if (lines) { process.stdout.write(`ack ${i}\n`); await lines.next(); }
     }
   } finally {
-    lease.handle.release();
+    lease.release();
     // The open stdin reader would keep the process alive, and the root driver waits for its exit.
     input?.close();
   }
@@ -133,14 +133,14 @@ async function workload(args) {
   if (args.kind === 'scoped') return scopedWorkload(args);
   const ops = Number(args.ops ?? 24);
   const { repo, state, git } = prepare(path.resolve(args.root));
-  const { index, loader } = await loaders(args.descriptor);
+  const { ports } = await loaders(args.descriptor);
   const tips = new Map(REFS.map((ref) => [ref, null]));
   const input = args.handshake ? readline.createInterface({ input: process.stdin }) : null;
   const lines = input ? input[Symbol.asyncIterator]() : null;
   for (let i = 0; i < ops; i++) {
     const ref = REFS[i % REFS.length];
     // One port at a time: a Publication port holds the repository's publication borrow.
-    const port = index.createGitPublication({ stateRoot: state, repoPath: repo, trustedMain: repo, reference: ref, writer: WRITER }, loader);
+    const port = ports.open('Publication', { stateRoot: state, repoPath: repo, trustedMain: repo, reference: ref, writer: WRITER });
     // Fresh object bytes every operation, so each CAS also creates new loose objects.
     const blob = port.writeBlob({ bytes: [...Buffer.from(`e1 payload ${i}\n`)] });
     const tree = port.writeTree({ entries: [{ name: 'seal.json', mode: 0o100644, oid: blob }] });
@@ -209,9 +209,9 @@ async function checkScoped(args) {
   }
   const fsck = run(['fsck', '--full', '--no-dangling']);
   if (!fsck.ok) violations.push(`git fsck: ${String(fsck.out).trim().slice(0, 400)}`);
-  const { index, loader } = await loaders(args.descriptor);
+  const { ports } = await loaders(args.descriptor);
   let recovery;
-  try { recovery = index.createGitRecovery({ stateRoot: state, repoPath: repo, trustedMain: repo, writer: WRITER }, loader); } catch (e) {
+  try { recovery = ports.open('Recovery', { stateRoot: state, repoPath: repo, trustedMain: repo, writer: WRITER }); } catch (e) {
     violations.push(`WAL open: ${e.message.slice(0, 400)}`);
     return finish({ acked, violations });
   }
@@ -288,9 +288,9 @@ async function check(args) {
   }
   // Every acknowledged operation's WAL chain must still be readable and terminal; an
   // unacknowledged one may be pending or absent, never corrupt.
-  const { index, loader } = await loaders(args.descriptor);
+  const { ports } = await loaders(args.descriptor);
   let recovery;
-  try { recovery = index.createGitRecovery({ stateRoot: state, repoPath: repo, trustedMain: repo, writer: WRITER }, loader); } catch (e) {
+  try { recovery = ports.open('Recovery', { stateRoot: state, repoPath: repo, trustedMain: repo, writer: WRITER }); } catch (e) {
     violations.push(`WAL open: ${e.message.slice(0, 400)}`);
     return finish({ acked, violations });
   }

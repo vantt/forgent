@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HotLockError } from '../../src/holder-lock/hot-guard.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const readJson = (rel) => JSON.parse(readFileSync(join(root, rel), 'utf8'));
@@ -48,14 +47,6 @@ test('the critical section forbids children and nesting, and names every error t
     ['exec-under-hot-lock', 'hot-lock-reentry', 'hot-lock-release-stuck', 'hot-lock-timeout', 'lock-record-unreadable', 'state-tx-async', 'state-tx-revoked'],
   );
   assert.equal(hot.wait.timeoutMs, 5000);
-});
-
-test('HotLockError maps a timeout to the lock-timeout exit category and every other code to precondition', () => {
-  for (const [code, entry] of Object.entries(hot.errors)) {
-    if (code === 'lock-record-unreadable') continue;
-    assert.equal(new HotLockError(code, 'x').category, entry.category, code);
-  }
-  assert.equal(new HotLockError('validation', 'x').category, 'precondition');
 });
 
 test('the vector rows name their bytes, and a record that is not valid UTF-8 is among them', () => {

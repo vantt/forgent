@@ -157,7 +157,7 @@ export function checkExecuteAssignmentCallSitePostures(sites) {
 // The symbols that run a worker or commit its work. Each may be called only from
 // the files named below; any other caller has to come through runUnit.
 const RUN_DOOR_CALLERS = {
-  commitUnitWork: ['scripts/git/e3-bench.mjs'], // Paired E3 baseline calls the real legacy writer.
+  commitUnitWork: [],
 };
 // Where each symbol is defined. Its home and the dispatch barrel may define or re-export it; calling it still counts.
 const RUN_DOOR_HOMES = {
@@ -256,12 +256,12 @@ test('run-door call-site guard catches an aliased import, a dynamic import(), a 
   assert.deepEqual(findStarRelaysOfRunDoors('src/runner/relay.mjs', "export * from './dispatch/assignment-runner.mjs';"), []);
   assert.equal(findStarRelaysOfRunDoors('src/runner/relay.mjs', "export * as d from './execution/commit-unit-work.mjs';").length, 1);
   assert.deepEqual(findStarRelaysOfRunDoors('src/runner/relay.mjs', "export * from './dispatch/config.mjs';"), []);
-  assert.ok(checkRunDoorCallers({ commitUnitWork: ['scripts/git/e3-bench.mjs', 'src/runner/new.mjs'] })
+  assert.ok(checkRunDoorCallers({ commitUnitWork: ['src/runner/new.mjs'] })
     .some((v) => v.includes('src/runner/new.mjs')));
-  assert.ok(checkRunDoorCallers({ commitUnitWork: ['scripts/git/e3-bench.mjs', 'src/runner/loop.mjs'] })
+  assert.ok(checkRunDoorCallers({ commitUnitWork: ['src/runner/loop.mjs'] })
     .some((v) => v.includes('unexpected caller src/runner/loop.mjs')));
   // Work runs on runUnit now: the Work driver calling a run door again is an unexpected caller.
-  assert.ok(checkRunDoorCallers({ commitUnitWork: ['scripts/git/e3-bench.mjs', 'src/runner/operation-choice.mjs'] })
+  assert.ok(checkRunDoorCallers({ commitUnitWork: ['src/runner/operation-choice.mjs'] })
     .some((v) => v.includes('unexpected caller src/runner/operation-choice.mjs')));
 });
 
@@ -1050,15 +1050,6 @@ test('shell config read guard catches each reader and ignores comments and a lin
 });
 
 
-test('native description handover has exactly one Git loader importer', () => {
-  const importsOf = target => onDisk.filter(file => extractImports(fs.readFileSync(path.join(root,file),'utf8')).some(specifier => specifier.startsWith('.') && path.relative(root,path.resolve(root,path.dirname(file),specifier)).split(path.sep).join('/') === target));
-  assert.deepEqual(importsOf('src/holder-lock/native-handover.mjs'), ['src/git/native.mjs']);
-  for (const file of onDisk) {
-    if (['src/holder-lock/index.mjs','src/holder-lock/native-handover.mjs'].includes(file)) continue;
-    assert.ok(!/\bregisterNativeHandover\b/.test(lexSource(fs.readFileSync(path.join(root,file),'utf8')).code), file);
-  }
-});
-
 // The Event Store has no Node facade: product code under src and bin never opens the store through the addon; the host
 // owns it in Rust (packages/event-store/rust). Repo scripts and tests reach the addon's store handle directly.
 test('no Node product code calls the addon Event Store exports', () => {
@@ -1788,7 +1779,7 @@ test('door check: a new importer of the Execution seam or a second spawn of its 
   for (const text of ["import { runUnitInHost } from '../native/execution-door.mjs';\n", "const door = await import('../../native/execution-door.mjs');\n", "spawn(bin, ['internal', 'execution', op]);\n"]) {
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }
-  assert.deepEqual(doorHits(row, 'src/git/inspect.mjs', "import { RunnerConfigError } from '../native/execution-door.mjs';\n"), [], 'a named caller passes');
+  for (const { path: named } of row.allowed) assert.deepEqual(doorHits(row, named, "spawn(bin, ['internal', 'execution', op]);\n"), [], `${named} is a named caller and passes`);
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "// see src/native/execution-door.mjs\n"), []);
 });
 

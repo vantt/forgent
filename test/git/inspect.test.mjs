@@ -6,11 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
-import { createGitInspect } from '../../src/git/index.mjs';
-import { createGitRefs } from '../../src/git/refs.mjs';
-import { nativeDoor } from '../../src/native/door.mjs';
-import { gitPortOptions } from '../../src/git/inspect.mjs';
-import { inHotSection } from '../helpers/hot-section.mjs';
+import { createGitInspect } from '../../scripts/lib/git-ports.mjs';
 const built = ensureGitAddon();
 const loader = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
 const bytes = p => [...Buffer.from(p)];
@@ -63,15 +59,12 @@ test('Inspect marshals real byte paths, explicit absence, reads, pages and snaps
       assert.equal(snapshot.head, second); assert.equal(snapshot.files.find(f => Buffer.from(f.path).toString() === 'missing').fingerprint.kind, 'missing');
       assert.throws(() => port.snapshotWrites({ paths: [bytes('../outside')], maxBytes: 4096 }), /invalid-literal-path/);
     }
-    inHotSection(() => assert.throws(() => port.resolveRepo(), { code: 'exec-under-hot-lock' }));
     const outside = path.join(temp, 'outside'); fs.mkdirSync(outside);
     const nonRepo = createGitInspect({ stateRoot: temp, repoPath: outside, trustedMain: outside }, loader);
     assert.deepEqual(nonRepo.resolveRepo(), { notARepository: true });
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
 
-// A session with no env id resolves to a process (`source: pid`, an integer id); every Git port's
-// writer is a string, so the door that hands the writer to a port must give text for that answer.
 // The constructor maps the driver's refusal through the addon's one operation() mapping; no other test reads the
 // fields of a constructor error.
 test('a GitInspect constructor refusal carries every field of the driver error', () => {
@@ -91,53 +84,4 @@ test('a GitInspect constructor refusal carries every field of the driver error',
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
-});
-
-test('a Git port writer is text when the session identity is a process id', () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-git-writer-'));
-  const repoPath = path.join(temp, 'repo'); fs.mkdirSync(repoPath);
-  try {
-    execFileSync('git', ['-C', repoPath, 'init', '-q', '--initial-branch=main']);
-    const env = { ...process.env, FGOS_HOST_BIN: built.hostBin, FGOS_ACTIVE_MANIFEST_PATH: built.manifest, XDG_STATE_HOME: path.join(temp, 'state') };
-    for (const name of ['FGOS_SESSION_ID', 'CODEX_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'FGOS_STATE_ROOT']) delete env[name];
-    const out = execFileSync(process.execPath, ['--input-type=module', '-'], { cwd: root, env, encoding: 'utf8', input: `
-import { gitPortOptions, gitWriter } from './src/git/inspect.mjs';
-import { createGitSync } from './src/git/index.mjs';
-import { resolveWriterIdentity } from './src/identity/session-identity.mjs';
-const repo = ${JSON.stringify(repoPath)};
-const identity = resolveWriterIdentity();
-const options = gitPortOptions(repo, { mutation: true });
-createGitSync(options);
-console.log(JSON.stringify({ identity, writer: options.writer, door: gitWriter() }));
-` });
-    const { identity, writer, door } = JSON.parse(out);
-    assert.equal(identity.source, 'pid');
-    assert.equal(typeof identity.id, 'number');
-    assert.equal(writer, String(identity.id));
-    assert.equal(door, writer);
-  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
-});
-
-// A caller that already holds an inspect port for the repository must not pay for a second
-// resolution; the options come from the answer that port gives.
-test('mutation port options reuse an inspect port the caller already holds', () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-git-options-'));
-  try {
-    const repoPath = path.join(temp, 'repo'); fs.mkdirSync(repoPath);
-    let resolutions = 0;
-    const held = { resolveRepo: () => { resolutions += 1; return { trustedMainRoot: repoPath }; } };
-    const options = gitPortOptions(repoPath, { mutation: true, inspect: held });
-    assert.equal(resolutions, 1);
-    assert.equal(options.trustedMain, repoPath);
-    assert.equal(typeof options.writer, 'string');
-  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
-});
-
-// The hot-lock refusal text belongs to the holder-lock crate; a Git port other than Inspect must surface exactly that code and message.
-test('a Git refs port refused under a hot lock carries the holder-lock door code and message', () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-hot-refusal-'));
-  try {
-    const expected = nativeDoor().holderLock.hotExecRefusal('Git refs');
-    inHotSection(() => assert.throws(() => createGitRefs({ stateRoot: temp, repoPath: temp, trustedMain: temp }, loader), { code: expected.code, message: expected.message }));
-  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });

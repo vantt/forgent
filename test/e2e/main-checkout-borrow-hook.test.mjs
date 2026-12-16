@@ -5,8 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { acquireSync, acquire, probe, runBorrowed, createLockScope } from '../../src/holder-lock/index.mjs';
-import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
+import { holdLockInChild, lockIsFree, takeLockHere } from '../helpers/hold-lock-in-child.mjs';
 import { git, mkTempDir, initRepo, installHook, initRepoWithHook, commitAsSession, commitCount, sessionEnv, HOOK_TEST_SKIP } from '../helpers/main-checkout-hook-repo.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 
@@ -16,14 +15,8 @@ import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 // exits. Every test uses a disposable repo.
 
 const skip = HOOK_TEST_SKIP;
-const HOLDER_MOD = fileURLToPath(new URL('../../src/holder-lock/index.mjs', import.meta.url));
+const HOLDER_MOD = fileURLToPath(new URL('../helpers/hold-lock-in-child.mjs', import.meta.url));
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-
-function acquireMain(fgosDir, label = 'test') {
-  const res = acquireSync(createLockScope(label), 'main-checkout', { fgosDir });
-  assert.equal(res.result, 'acquired');
-  return res.handle;
-}
 
 function subjects(repoRoot) {
   return git(repoRoot, ['log', '--format=%s']);
@@ -32,12 +25,12 @@ function subjects(repoRoot) {
 test('two children with the same FGOS_LOCK_FD env: the borrower passes, the sibling that opened the file itself is refused', { skip }, () => {
   const repoRoot = initRepoWithHook();
   const fgosDir = path.join(repoRoot, '.fgos');
-  const handle = acquireMain(fgosDir);
+  const held = takeLockHere('main-checkout', { fgosDir });
   try {
     fs.writeFileSync(path.join(repoRoot, 'borrowed.txt'), 'b\n');
     git(repoRoot, ['add', 'borrowed.txt']);
-    const borrowed = runBorrowed(handle, { command: 'git', args: ['commit', '-q', '-m', 'borrowed'], cwd: repoRoot, env: sessionEnv() });
-    assert.equal(borrowed.exit, 0, borrowed.stderr);
+    const borrowed = held.borrow('git', ['commit', '-q', '-m', 'borrowed'], { cwd: repoRoot, env: sessionEnv() });
+    assert.equal(borrowed.status, 0, borrowed.stderr);
 
     fs.writeFileSync(path.join(repoRoot, 'sibling.txt'), 's\n');
     git(repoRoot, ['add', 'sibling.txt']);
@@ -58,7 +51,7 @@ test('two children with the same FGOS_LOCK_FD env: the borrower passes, the sibl
     assert.match(sibling.stderr, /fgOS is writing the main checkout right now/);
     assert.doesNotMatch(subjects(repoRoot), /sibling/);
   } finally {
-    handle.release();
+    held.release();
   }
 });
 
@@ -74,9 +67,10 @@ test('the owner is SIGKILLed right after spawning a borrowed git commit: a conte
   const marker = path.join(mkTempDir('fgos-owner-marker-'), 'spawned');
   const owner = spawn(process.execPath, ['--input-type=module', '-e', `
     import fs from 'node:fs';
-    import { acquireSync, runBorrowed, createLockScope } from ${JSON.stringify(HOLDER_MOD)};
-    const res = acquireSync(createLockScope('owner'), 'main-checkout', { fgosDir: ${JSON.stringify(fgosDir)} });
-    const child = runBorrowed(res.handle, { command: 'git', args: ['commit', '-q', '-m', 'orphaned'], cwd: ${JSON.stringify(repoRoot)}, env: process.env }, { sync: false });
+    import { spawn } from 'node:child_process';
+    import { takeLockHere } from ${JSON.stringify(HOLDER_MOD)};
+    const held = takeLockHere('main-checkout', { fgosDir: ${JSON.stringify(fgosDir)} });
+    const child = spawn('git', ['commit', '-q', '-m', 'orphaned'], { cwd: ${JSON.stringify(repoRoot)}, env: { ...process.env, FGOS_LOCK_FD: 'main-checkout:3' }, stdio: ['ignore', 'ignore', 'ignore', held.fd], detached: true });
     fs.writeFileSync(${JSON.stringify(marker)}, String(child.pid));
     setInterval(() => {}, 1000);
   `], { stdio: 'ignore', env: sessionEnv() });
@@ -90,23 +84,15 @@ test('the owner is SIGKILLed right after spawning a borrowed git commit: a conte
   await new Promise((resolve) => owner.once('exit', resolve));
 
   let blockedFor = 0;
-  const scope = createLockScope('contender');
-  let got = null;
-  while (got === null) {
+  while (!lockIsFree('main-checkout', { fgosDir })) {
     assert.ok(Date.now() - killedAt < 30_000, 'the contender never got in');
-    const res = await acquire(scope, 'main-checkout', { fgosDir });
-    if (res.result === 'acquired') got = res.handle;
-    else {
-      blockedFor = Date.now() - killedAt;
-      await sleep(25);
-    }
+    blockedFor = Date.now() - killedAt;
+    await sleep(25);
   }
-  try {
-    assert.ok(blockedFor >= 500, `the contender was held off only ${blockedFor} ms after the owner died while git was still running`);
-    assert.match(subjects(repoRoot), /orphaned/, 'git finished its commit after its owner died');
-  } finally {
-    got.release();
-  }
+  // The contender gets in once git, the last holder of the description, is gone.
+  takeLockHere('main-checkout', { fgosDir }).release();
+  assert.ok(blockedFor >= 500, `the contender was held off only ${blockedFor} ms after the owner died while git was still running`);
+  assert.match(subjects(repoRoot), /orphaned/, 'git finished its commit after its owner died');
 });
 
 test('a commit in another worktree never touches the main lock, even while fgOS holds main', { skip }, async () => {

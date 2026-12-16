@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync, spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
-import { probe } from '../../src/holder-lock/index.mjs';
+import { lockIsFree } from '../helpers/hold-lock-in-child.mjs';
 
 import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
 import { canonicalJson, computeArtifactDigest, nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
@@ -211,7 +211,7 @@ test('R6 & R9: Concurrent stage invocations observe lock refusal (exactly one wi
     const statusRes = runFgctl(['status', '--json'], { stateHome });
     const releases = JSON.parse(statusRes.stdout.trim());
     assert.equal(releases.length, 1);
-    assert.equal(probe('install', { lockRoot: path.join(stateHome, 'locks') }).result, 'free', 'install.lock must be released');
+    assert.equal(lockIsFree('install', { lockRoot: path.join(stateHome, 'locks') }), true, 'install.lock must be released');
   } finally {
     fs.rmSync(stateHome, { recursive: true, force: true });
   }

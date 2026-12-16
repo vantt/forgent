@@ -186,7 +186,6 @@
   stack: T2-workspace
   orchestration-ring: none
   paths:
-    - src/git/
     - packages/git/rust/
     - packages/git/
     - scripts/git-one-door-scan.mjs
@@ -201,10 +200,7 @@
     - event stream interpretation
   spec: docs/platform/git/spec.md
   status: live
-  exceptions:
-    - path: src/git/git-paths.mjs
-      hexagon: kernel
-      reason: "pure parser of the path lists git prints, no process or file access; kernel inside the infra git component (placement: p-3kjg52xfaa)"
+  exceptions: []
 - id: holder-lock
   canonical: holder-lock
   aliases:
@@ -217,7 +213,6 @@
   stack: T1-identity
   orchestration-ring: none
   paths:
-    - src/holder-lock/
     - packages/holder-lock/rust/
     - packages/holder-lock/
   owns:
@@ -583,7 +578,6 @@
     - terminal control
   spec: docs/platform/process/spec.md
   status: live
-  reason: "The claim \"never kills by bare pid\" is false at HEAD: src/holder-lock/index.mjs sweepProcessGroup sends kill(-pgid) / process.kill at :442; the debt lives in doors/process-control-signal.json."
 - id: platform-foundations
   canonical: platform-foundations
   aliases:

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { holdLock } from './fgctl-lock-holder.mjs';
+import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { useReleaseFixture, releaseDirName, fixture, runFgctl, removeStateHome } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
@@ -140,7 +140,7 @@ test('a live activation holder refuses init and changes nothing under installati
       return file;
     });
 
-    const holder = await holdLock('activation', { fgosDir });
+    const holder = await holdLockInChild('activation', { fgosDir });
     try {
       const refused = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });
       assert.notEqual(refused.status, 0, 'a live holder must refuse init');
@@ -148,7 +148,7 @@ test('a live activation holder refuses init and changes nothing under installati
       assert.ok(!fs.existsSync(path.join(installDir, 'activation.json')), 'a refused init publishes nothing');
       for (const file of staleTmp) assert.ok(fs.existsSync(file), `a refused init leaves ${path.basename(file)} alone`);
     } finally {
-      await holder.kill();
+      holder.child.kill('SIGKILL'); await holder.exited;
     }
 
     const res = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });

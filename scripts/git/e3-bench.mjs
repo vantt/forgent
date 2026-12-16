@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Experiment E3: cost of the combined N-API addon against the owner-set budgets
 // (plans/261018-0914-git-component-fgos-git/e3-budgets.md). Every Node-reachable
-// workload goes Node -> src/git facade -> combined addon -> fgos-git. The Rust
+// workload goes Node -> the addon's Git ports (scripts/lib/git-ports.mjs) -> fgos-git. The Rust
 // example `e3_fixture` only builds WAL states Node cannot reach (interrupted
 // publications, a 10,000-record backlog) and times the controller's Rust scan.
 //
@@ -18,6 +18,8 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { gitVersion, sandboxGit } from '../lib/sandbox-git.mjs';
+import { loadNativeAddon } from '../lib/native-door.mjs';
+import { holdLock, lockPath, openGitPort as openPort } from '../lib/git-ports.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const CHECKOUT = path.resolve(path.dirname(SELF), '../..');
@@ -46,11 +48,11 @@ function options(argv) {
 let git = () => { throw new Error('e3-bench: sandbox root not bound'); };
 const bindSandbox = (root) => { git = sandboxGit(root); return root; };
 // The journal as the recovery port lists it: unresolved operations and whether the scan finished. An unreadable record throws and counts as an error.
-function walJournal(index, loader, state, repo) {
-  const recovery = index.createGitRecovery({ stateRoot: state, repoPath: repo, trustedMain: repo, writer: WRITER }, loader);
+function walJournal(ports, state, repo) {
+  const recovery = ports.open('Recovery', { stateRoot: state, repoPath: repo, trustedMain: repo, writer: WRITER });
   try { const listed = recovery.listPending({}); return { complete: listed.complete, pendingCount: listed.operations.length, errors: [] }; } catch (e) { return { complete: false, pendingCount: 0, errors: [errorCode(e)] }; }
 }
-const checkoutInspect = ({ index, loader }, state) => index.createGitInspect({ stateRoot: state, repoPath: CHECKOUT, trustedMain: CHECKOUT }, loader);
+const checkoutInspect = ({ ports }, state) => ports.open('Inspect', { stateRoot: state, repoPath: CHECKOUT, trustedMain: CHECKOUT });
 function privateDir(dir) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.chmodSync(dir, 0o700); return fs.realpathSync(dir); }
 
 /** A bare repository the Publication port accepts: event-seal dir and the activation fence. */
@@ -84,12 +86,14 @@ function footprint(dir) {
   return { bytes, inodes };
 }
 
+/** The addon a staged descriptor names, and its ports: `ports.open(name, options)`. */
 async function loaders(descriptorFile) {
-  const { loadNativeAddon } = await import('../../src/git/native.mjs');
-  const index = await import('../../src/git/index.mjs');
   const descriptor = JSON.parse(fs.readFileSync(descriptorFile, 'utf8'));
-  return { loadNativeAddon, index, loader: { descriptor } };
+  const addon = loadNativeAddon({ descriptor });
+  return { addon, ports: { open: (name, options) => openPort(addon, name, options) } };
 }
+/** `dispatch-cwd` of `cwd` held by this process, the custody a ScopedCommit call borrows. */
+const holdDispatchCwd = (repo, cwd) => holdLock(lockPath('dispatch-cwd', { fgosDir: path.join(repo, '.fgos'), cwd }), 'dispatch-cwd');
 function commitFor(port, label, parents) {
   const blob = port.writeBlob({ bytes: [...Buffer.from(label)] });
   const tree = port.writeTree({ entries: [{ name: 'seal.json', mode: 0o100644, oid: blob }] });
@@ -104,11 +108,12 @@ function errorCode(error) {
 /** One fresh process: module import, addon load + first call, first publication. */
 async function loadProbe(args) {
   const t0 = performance.now();
-  const { loadNativeAddon, index, loader } = await loaders(args.descriptor);
+  const descriptor = JSON.parse(fs.readFileSync(args.descriptor, 'utf8'));
   const t1 = performance.now();
-  const addon = loadNativeAddon(loader);
+  const addon = loadNativeAddon({ descriptor });
   const t2 = performance.now();
-  const port = index.createGitPublication({ stateRoot: args.state, repoPath: args.repo, trustedMain: args.repo, reference: 'refs/fgos/events/e3-load', writer: WRITER }, loader);
+  const ports = { open: (name, options) => openPort(addon, name, options) };
+  const port = ports.open('Publication', { stateRoot: args.state, repoPath: args.repo, trustedMain: args.repo, reference: 'refs/fgos/events/e3-load', writer: WRITER });
   port.readRef({ name: 'refs/fgos/events/e3-load' });
   const t3 = performance.now();
   port.close();
@@ -117,8 +122,8 @@ async function loadProbe(args) {
 
 /** Live writer for the rollback scenario; started through a release's bin/fgos.mjs. */
 async function writer(args) {
-  const { index, loader } = await loaders(args.descriptor);
-  const port = index.createGitPublication({ stateRoot: args.state, repoPath: args.repo, trustedMain: args.repo, reference: args.ref, writer: WRITER }, loader);
+  const { ports } = await loaders(args.descriptor);
+  const port = ports.open('Publication', { stateRoot: args.state, repoPath: args.repo, trustedMain: args.repo, reference: args.ref, writer: WRITER });
   let stop = false, tip = null, n = 0;
   process.on('SIGTERM', () => { stop = true; });
   process.stdout.write('ready\n');
@@ -141,7 +146,7 @@ async function idle() {
 
 /** Subprocess census: markers bracket each operation in an strace log. */
 async function census(args) {
-  const { index, loader } = await loaders(args.descriptor);
+  const { ports } = await loaders(args.descriptor);
   const mark = (label) => { try { fs.accessSync(`/nonexistent-e3-marker/${label}`); } catch {} };
   // This subprocess owns fresh fixture repositories too: --repo/--remote
   // must never turn a raw legacy baseline into a write to a caller's repo.
@@ -150,7 +155,7 @@ async function census(args) {
   const local = bareRepo(path.join(root, 'local.git'));
   const remote = bareRepo(path.join(root, 'remote.git'));
   git(['--git-dir', local, 'remote', 'add', 'origin', remote]);
-  const port = index.createGitPublication({ stateRoot: args.state, repoPath: local, trustedMain: local, reference: 'refs/fgos/events/e3-census', writer: WRITER }, loader);
+  const port = ports.open('Publication', { stateRoot: args.state, repoPath: local, trustedMain: local, reference: 'refs/fgos/events/e3-census', writer: WRITER });
   const grant = { name: 'origin', pinnedUrl: remote };
   let tip = null;
   for (let r = 0; r < 3; r++) {
@@ -287,40 +292,15 @@ async function scopedCensusWorker(args) {
     },
   };
   bindSandbox(args.root);
-  const { index, loader } = await loaders(args.descriptor);
-  const rows = await typedOperationRows(args.root, privateDir(path.join(args.root, 'state')), index, loader, 1, observer);
+  const { ports } = await loaders(args.descriptor);
+  const rows = await typedOperationRows(args.root, privateDir(path.join(args.root, 'state')), ports, 1, observer);
   process.stdout.write(JSON.stringify({phases, diagnosticTimings:rows}));
 }
 
-// Paired fresh fixtures keep the legacy and typed writers on identical bytes,
-// branch topology, disk and custody. Fixture setup is outside every sample.
-async function typedOperationRows(root, state, index, loader, samples, observer = {begin() {}, end() {}}) {
-  const { acquireSync, createLockScope } = await import('../../src/holder-lock/index.mjs');
-  // Preserve E3's old-core control after its production retirement. This
-  // immutable history fixture is materialized only inside the experiment root;
-  // it is never a production import or a second shipped writer.
-  const baselinePath = 'src/runner/execution/commit-unit-work.mjs';
-  const baselineRevision = '512e8cd2a68300848bf13859d46872f7fbe94951';
-  const inspect = checkoutInspect({ index, loader }, state);
-  const [found] = inspect.pathsAtRevision({ revision: baselineRevision, paths: [[...Buffer.from(baselinePath)]], maxBlobBytes: 1 << 20 });
-  if (found.value.kind !== 'present') throw new Error(`e3-bench: ${baselinePath} at the baseline commit: ${found.value.kind}`);
-  const baseline = Buffer.from(found.value.bytes).toString('utf8');
-  const baselineFile = path.join(root, 'legacy-unit-commit-baseline.mjs');
-  const baselineDir = path.dirname(baselinePath);
-  fs.writeFileSync(baselineFile, baseline.replace(/from '([^']+)'/g, (all, specifier) => {
-    if (!specifier.startsWith('.')) return all;
-    const checkoutTarget = path.resolve(CHECKOUT, baselineDir, specifier);
-    if (fs.existsSync(checkoutTarget)) return `from '${pathToFileURL(checkoutTarget).href}'`;
-    const repoRelative = path.relative(CHECKOUT, checkoutTarget).split(path.sep).join('/');
-    const [dep] = inspect.pathsAtRevision({ revision: baselineRevision, paths: [[...Buffer.from(repoRelative)]], maxBlobBytes: 1 << 20 });
-    if (dep?.value.kind !== 'present') {
-      throw new Error(`e3-bench: ${repoRelative} missing in checkout and absent at the baseline commit: ${dep?.value.kind ?? 'no answer'}`);
-    }
-    const depFile = path.join(root, path.basename(checkoutTarget));
-    fs.writeFileSync(depFile, Buffer.from(dep.value.bytes));
-    return `from '${pathToFileURL(depFile).href}'`;
-  }));
-  const { commitUnitWork } = await import(pathToFileURL(baselineFile).href);
+// Fresh fixtures for every sample keep each typed writer on identical bytes, branch topology, disk and custody.
+// Fixture setup is outside every sample. (The legacy Node writer this row once paired with is gone with the Node
+// holder-lock facade it borrowed through.)
+async function typedOperationRows(root, state, ports, samples, observer = {begin() {}, end() {}}) {
   const make = label => {
     const repo = path.join(root, label); git(['init', '-q', '--initial-branch=main', repo]);
     git(['-C', repo, 'config', 'user.name', IDENTITY.name]); git(['-C', repo, 'config', 'user.email', IDENTITY.email]);
@@ -330,45 +310,33 @@ async function typedOperationRows(root, state, index, loader, samples, observer 
     prepareRepo(repo, path.join(repo, '.git'));
     return repo;
   };
-  const scoped = { legacy: [], port: [] }, land = { port: [] };
+  const scoped = { port: [] }, land = { port: [] };
   const prepare = [], publish = [];
-  for (let i = 0; i < samples; i++) for (const mode of (i % 2 ? ['port', 'legacy'] : ['legacy', 'port'])) {
-    const repo = make(`typed-commit-${mode}-${i}`), linked = `${repo}-linked`;
+  for (let i = 0; i < samples; i++) {
+    const repo = make(`typed-commit-port-${i}`), linked = `${repo}-linked`;
     git(['-C', repo, 'worktree', 'add', '-qb', 'producer', linked]);
-    const claim = acquireSync(createLockScope(), 'dispatch-cwd', { fgosDir:path.join(repo,'.fgos'), cwd:linked });
-    if (claim.result !== 'acquired') throw new Error(`typed custody: ${claim.result}`);
+    const claim = holdDispatchCwd(repo, linked);
     try {
-      fs.writeFileSync(path.join(linked, 'payload'), 'producer\n');
-      let elapsed, out;
-      if (mode === 'legacy') {
-        observer.begin('scoped-legacy');
-        [elapsed, out] = time(() => commitUnitWork({ worktree:linked, repoRoot:repo, custody:claim.handle, unitId:`e3-${i}`, summary:'E3 commit', scope:['payload'] }));
-        observer.end('scoped-legacy');
-      } else {
-        const port = index.createGitScopedCommit({stateRoot:state,repoPath:linked,trustedMain:repo,writer:WRITER},loader);
-        // Preflight precedes producer edits in the real consumer flow.
-        fs.writeFileSync(path.join(linked,'payload'),'base\n');
-        observer.begin('scoped-preflight');
-        const [preMs, baseline] = time(() => port.preflight({},[claim.handle]));
-        observer.end('scoped-preflight');
-        fs.writeFileSync(path.join(linked,'payload'),'producer\n');
-        observer.begin('scoped-commit');
-        [elapsed,out] = time(() => port.commit({operationId:`e3-${i}`,baseline,request:{writes:['payload'],message:'E3 commit'}},[claim.handle]));
-        observer.end('scoped-commit');
-        elapsed += preMs;
-      }
+      const port = ports.open('ScopedCommit', {stateRoot:state,repoPath:linked,trustedMain:repo,writer:WRITER});
+      // Preflight precedes producer edits in the real consumer flow.
+      fs.writeFileSync(path.join(linked,'payload'),'base\n');
+      observer.begin('scoped-preflight');
+      const [preMs, baseline] = time(() => port.preflight({},[claim]));
+      observer.end('scoped-preflight');
+      fs.writeFileSync(path.join(linked,'payload'),'producer\n');
+      observer.begin('scoped-commit');
+      const [commitMs, out] = time(() => port.commit({operationId:`e3-${i}`,baseline,request:{writes:['payload'],message:'E3 commit'}},[claim]));
+      observer.end('scoped-commit');
       if (out.status !== 'committed') throw new Error(JSON.stringify(out));
-      scoped[mode].push(elapsed);
-    } finally { claim.handle.release(); }
-    // The legacy Work Land path (src/runner/merge.mjs) is deleted with the Work verbs (phase 5f); Land is timed on the port only.
-    if (mode === 'legacy') continue;
-    const main = make(`typed-land-${mode}-${i}`);
+      scoped.port.push(commitMs + preMs);
+    } finally { claim.release(); }
+    const main = make(`typed-land-port-${i}`);
     const target = git(['-C',main,'rev-parse','HEAD']);
     git(['-C',main,'checkout','-qb','source']); fs.writeFileSync(path.join(main,'payload'),'producer\n'); git(['-C',main,'commit','-qam','producer']);
     const source = git(['-C',main,'rev-parse','HEAD']); git(['-C',main,'checkout','-q','main']);
     let elapsed;
     {
-      const port = index.createGitLand({stateRoot:state,repoPath:main,trustedMain:main,writer:WRITER},loader);
+      const port = ports.open('Land', {stateRoot:state,repoPath:main,trustedMain:main,writer:WRITER});
       try {
         observer.begin('land-prepare');
         const [prepareMs,prepared] = await timeAsync(() => port.prepare({operationId:`land-${i}`,request:{source,target,destination:'refs/heads/main',message:'E3 merge',squash:false,footprint:['payload'],subtree:null,files:[]}}));
@@ -384,12 +352,12 @@ async function typedOperationRows(root, state, index, loader, samples, observer 
       } finally { port.close(); }
     }
     if (fs.readFileSync(path.join(main,'payload'),'utf8') !== 'producer\n') throw new Error('land checkout mismatch');
-    land[mode].push(elapsed);
+    land.port.push(elapsed);
   }
-  // The budgets are absolute (e3-budgets.md); the ratio to the legacy path is reported, not budgeted (scoped commit only).
+  // The budgets are absolute (e3-budgets.md).
   const row = (runs, budgetMs) => {
-    const legacy = stats(runs.legacy), port = stats(runs.port);
-    return {legacy,port,budgetP95Ms:budgetMs,p95Ratio:port.p95 / legacy.p95,passed:port.p95 <= budgetMs,fixture:'one tracked payload; fresh linked producer / source descendant; same filesystem',verifyExcluded:true};
+    const port = stats(runs.port);
+    return {port,budgetP95Ms:budgetMs,passed:port.p95 <= budgetMs,fixture:'one tracked payload; fresh linked producer / source descendant; same filesystem',verifyExcluded:true};
   };
   const port = stats(land.port);
   const landRow = {port,budgetP95Ms:1600,passed:port.p95 <= 1600,fixture:'one tracked payload; source descendant; same filesystem',verifyExcluded:true};
@@ -528,7 +496,7 @@ async function run(args) {
   const say = (row, value) => { results.rows[row] = value; console.error(`${row}: ${JSON.stringify(value)}`); };
   const fixture = (...a) => JSON.parse(execFileSync(artifacts.fixture, a, { encoding: 'utf8', maxBuffer: 64 << 20 }));
 
-  const typedRows = await typedOperationRows(root, state, typedLoader.index, typedLoader.loader, Number(args.typedSamples ?? 30));
+  const typedRows = await typedOperationRows(root, state, typedLoader.ports, Number(args.typedSamples ?? 30));
   say('scopedCommit', typedRows.scopedCommit);
   say('land', typedRows.land);
 
@@ -541,13 +509,12 @@ async function run(args) {
     say('addonLoad', { loadAndFirstCall: stats(runs.map(r => r.loadAndFirstCallMs)), moduleImport: stats(runs.map(r => r.importMs)), firstPublication: stats(runs.map(r => r.firstPublicationMs)) });
   }
 
-  const { index, loader } = await loaders(descriptor);
-  const open = (repo, reference) => index.createGitPublication({ stateRoot: state, repoPath: repo, trustedMain: repo, reference, writer: WRITER }, loader);
+  const { ports } = await loaders(descriptor);
+  const open = (repo, reference) => ports.open('Publication', { stateRoot: state, repoPath: repo, trustedMain: repo, reference, writer: WRITER });
 
   // The Publication rows own Rust handles. This row deliberately acquires a
   // Node handle and lends it through the opaque addon path on every Git call.
   {
-    const { acquireSync, createLockScope } = await import('../../src/holder-lock/index.mjs');
     const main = path.join(root, 'node-loan'), linked = path.join(root, 'node-loan-linked');
     git(['init', '-q', '--initial-branch=trunk', main]);
     git(['-C', main, 'config', 'user.name', IDENTITY.name]);
@@ -556,10 +523,9 @@ async function run(args) {
     git(['-C', main, 'add', 'payload']);git(['-C', main, 'commit', '-qm', 'base']);
     git(['-C', main, 'worktree', 'add', '-qb', 'producer', linked]);
     prepareRepo(main, path.join(main, '.git'));
-    const claim = acquireSync(createLockScope(), 'dispatch-cwd', { fgosDir: path.join(main, '.fgos'), cwd: linked });
-    if (claim.result !== 'acquired') throw new Error(`Node loan custody: ${claim.result}`);
+    const claim = holdDispatchCwd(main, linked);
     try {
-      const port = index.createGitScopedCommit({stateRoot:state,repoPath:linked,trustedMain:main,writer:WRITER},loader);
+      const port = ports.open('ScopedCommit', {stateRoot:state,repoPath:linked,trustedMain:main,writer:WRITER});
       for (const aged of [false, true]) {
         // Keep the acquired Node handle and its original reach floor alive.
         // Advance PID allocation after acquisition as a long-lived runner does.
@@ -569,9 +535,9 @@ async function run(args) {
         const agedForMs = performance.now() - ageStarted;
         const changing=[], preflight=[];
         for (let n=0;n<samples+20;n++) {
-          const [beforeMs, baseline]=time(()=>port.preflight({},[claim.handle]));
+          const [beforeMs, baseline]=time(()=>port.preflight({},[claim]));
           fs.writeFileSync(path.join(linked,'payload'),`producer ${aged} ${n}`);
-          const [commitMs,result]=time(()=>port.commit({operationId:`node-loan-${aged}-${n}`,baseline,request:{writes:['payload'],message:'E3 Node loan'}},[claim.handle]));
+          const [commitMs,result]=time(()=>port.commit({operationId:`node-loan-${aged}-${n}`,baseline,request:{writes:['payload'],message:'E3 Node loan'}},[claim]));
           if(result.status!=='committed') throw new Error(`Node loan commit: ${JSON.stringify(result)}`);
           if(n>=20){changing.push(commitMs);preflight.push(beforeMs);}
         }
@@ -580,7 +546,7 @@ async function run(args) {
           changing:stats(changing),preflight:stats(preflight),
         });
       }
-    } finally { claim.handle.release(); }
+    } finally { claim.release(); }
   }
 
   // Today's Node writer shape (one execFileSync git per step) on the same disk:
@@ -703,7 +669,7 @@ async function run(args) {
   for (const shape of ['intent', 'attempt']) {
     const repo = bareRepo(path.join(root, `backlog-${shape}.git`));
     const made = fixture('backlog', repo, '10000', shape, '8');
-    const last = walJournal(index, loader, state, repo);
+    const last = walJournal(ports, state, repo);
     const rust = fixture('scan', repo, '20');
     const disk = footprint(path.join(repo, 'fgos/git'));
     say(`backlog-${shape}`, { operations: made.created, recordsPerOperation: made.recordsPerOperation, fixtureSeconds: made.seconds, allocatedBytes: disk.bytes, inodes: disk.inodes, complete: last.complete, pendingCount: last.pendingCount, errors: last.errors.length, rustScan: { ...stats(rust.ms), complete: rust.complete, unresolved: rust.unresolved, errors: rust.errors } });
@@ -713,7 +679,7 @@ async function run(args) {
   {
     const repo = bareRepo(path.join(root, 'reconcile.git'));
     const made = fixture('interrupted', state, repo, '100', WRITER);
-    const pendingBefore = walJournal(index, loader, state, repo).pendingCount;
+    const pendingBefore = walJournal(ports, state, repo).pendingCount;
     const outcomes = {};
     const [ms] = time(() => {
       for (const op of made.operations) {
@@ -725,19 +691,19 @@ async function run(args) {
         outcomes[key] = (outcomes[key] ?? 0) + 1;
       }
     });
-    const after = walJournal(index, loader, state, repo);
+    const after = walJournal(ports, state, repo);
     say('reconciliation', { operations: made.operations.length, fixtureSeconds: made.seconds, totalMs: ms, perOperationMs: ms / made.operations.length, pendingBefore, pendingAfter: after.pendingCount, scanErrors: after.errors.length, outcomes });
   }
 
   // Rollback with a live writer through the real activation door (fgctl, C5).
-  say('rollbackWithLiveProcesses', await rollback(root, artifacts.fgctl, descriptor, index, loader));
+  say('rollbackWithLiveProcesses', await rollback(root, artifacts.fgctl, descriptor, ports));
 
   const out = args.out ? path.resolve(args.out) : path.join(root, 'results.json');
   fs.writeFileSync(out, JSON.stringify(results, null, 2));
   console.log(out);
 }
 
-async function rollback(root, fgctl, descriptor, index, loader) {
+async function rollback(root, fgctl, descriptor, ports) {
   const { classifyReleasePath } = await import('../build-rust-distribution.mjs');
   const { computeArtifactDigest, nativeAddonComponent } = await import('../lib/release-artifact.mjs');
   const staged = JSON.parse(fs.readFileSync(descriptor, 'utf8'));
@@ -806,7 +772,7 @@ async function rollback(root, fgctl, descriptor, index, loader) {
   const refusedForUnproven = controller(oldRelease);
   await stopChild(unproven);
   const receipts = fs.readFileSync(log, 'utf8').trim().split('\n').map(l => JSON.parse(l));
-  const port = index.createGitPublication({ stateRoot: privateDir(path.join(base, 'verify-state')), repoPath: fs.realpathSync(ws), trustedMain: fs.realpathSync(ws), reference, writer: WRITER }, loader);
+  const port = ports.open('Publication', { stateRoot: privateDir(path.join(base, 'verify-state')), repoPath: fs.realpathSync(ws), trustedMain: fs.realpathSync(ws), reference, writer: WRITER });
   let lost = 0;
   // Recover observes the durable receipt without replaying a publication.
   for (const r of receipts) {
@@ -814,7 +780,7 @@ async function rollback(root, fgctl, descriptor, index, loader) {
   }
   const tipMatches = port.readRef({ name: reference }).oid === receipts[receipts.length - 1].next;
   port.close();
-  const journal = walJournal(index, loader, state, fs.realpathSync(ws));
+  const journal = walJournal(ports, state, fs.realpathSync(ws));
   const tally = {};
   for (const a of attempts) tally[`${a.direction}: ${a.code}`] = (tally[`${a.direction}: ${a.code}`] ?? 0) + 1;
   return { liveWriterReceipts: receipts.length, attempts: tally, controllerMs: stats(attempts.map(a => a.ms)), unprovenLivePayload: { outcome: refusedForUnproven.code, namesThatPid: refusedForUnproven.detail.includes(`pid ${unproven.pid} `) }, lostOrMismatchedReceipts: lost, tipMatchesLastReceipt: tipMatches, walScan: { complete: journal.complete, pending: journal.pendingCount, errors: journal.errors.length } };
@@ -829,8 +795,8 @@ async function rollbackOnly(args) {
   if (fs.existsSync(root)) throw new Error(`root must be fresh: ${root}`);
   bindSandbox(privateDir(root));
   const descriptor = await stageAddon(root, fs.realpathSync(args.addon), args.host ?? process.env.FGOS_HOST_BIN);
-  const { index, loader } = await loaders(descriptor);
-  const row = await rollback(root, fs.realpathSync(args.fgctl), descriptor, index, loader);
+  const { ports } = await loaders(descriptor);
+  const row = await rollback(root, fs.realpathSync(args.fgctl), descriptor, ports);
   console.log(JSON.stringify(row));
   // The owner budget: refused by the C5 door or completed, with no record lost or corrupt.
   if (row.error || row.lostOrMismatchedReceipts !== 0 || !row.tipMatchesLastReceipt) process.exitCode = 1;
@@ -843,9 +809,9 @@ async function pushOnly(args) {
   const host = fs.realpathSync(args.host ?? process.env.FGOS_HOST_BIN);
   process.env.FGOS_HOST_BIN = host;
   const descriptor = await stageAddon(root, fs.realpathSync(args.addon), host);
-  const { index, loader } = await loaders(descriptor);
+  const { ports } = await loaders(descriptor);
   const state = privateDir(path.join(root, 'state'));
-  const open = (repo, reference) => index.createGitPublication({ stateRoot: state, repoPath: repo, trustedMain: repo, reference, writer: WRITER }, loader);
+  const open = (repo, reference) => ports.open('Publication', { stateRoot: state, repoPath: repo, trustedMain: repo, reference, writer: WRITER });
   for (let round = 0; round < Number(args.rounds ?? 1); round++) {
     const dir = path.join(root, `round-${round}`);
     const mhz = () => { const f = os.cpus().map(c => c.speed); return Math.round(f.reduce((a, b) => a + b, 0) / f.length); };

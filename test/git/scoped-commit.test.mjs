@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
-import { createGitScopedCommit } from '../../src/git/index.mjs';
-import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
+import { createGitPort } from '../../scripts/lib/git-ports.mjs';
+import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 const built=ensureGitAddon();
 const loader={descriptor:{manifest:JSON.parse(fs.readFileSync(built.manifest)),releaseRoot:root}};
 function fixture() {
@@ -18,8 +18,8 @@ function fixture() {
   fs.writeFileSync(path.join(repo,'a'),'base');git('add','.');git('commit','-qm','base');
   const linked=path.join(temp,'linked');git('worktree','add','-qb','producer',linked);
   const fence=path.join(repo,'.fgos/locks/activation.lock');fs.mkdirSync(fence,{recursive:true});fs.writeFileSync(path.join(fence,'TOMBSTONE'),JSON.stringify({lock:'activation',by:'fgos git',at:'fixture'}));
-  const lease=acquireSync(createLockScope(),'dispatch-cwd',{fgosDir:path.join(repo,'.fgos'),cwd:linked});assert.equal(lease.result,'acquired');
-  const port=createGitScopedCommit({stateRoot:temp,repoPath:linked,trustedMain:repo,writer:'fixture'},loader);
+  const lease=acquireHere('dispatch-cwd',{fgosDir:path.join(repo,'.fgos'),cwd:linked});assert.equal(lease.result,'acquired');
+  const port=createGitPort('ScopedCommit', {stateRoot:temp,repoPath:linked,trustedMain:repo,writer:'fixture'},loader);
   return {temp,repo,linked,git,port,held:[lease.handle],close(){lease.handle.release();fs.rmSync(temp,{recursive:true,force:true});}};
 }
 test('ScopedCommit requires exact custody, preserves pre-existing dirt and literal path names',()=>{
@@ -86,10 +86,10 @@ for (const escaped of [false,true]) for (const main of [false,true]) test(`Scope
     execFileSync('git',['-C',repoPath,'-c','core.hooksPath=/dev/null','commit','-qm','attributes']);
     f.git('config','filter.borrow.clean',filter);
     const config={stateRoot:f.temp,repoPath:f.repo,trustedMain:f.repo,writer:'fixture'};
-    assert.throws(()=>main?createGitScopedCommit(config,loader):f.port.preflight({},f.held),/repository-config-untrusted/);
+    assert.throws(()=>main?createGitPort('ScopedCommit', config,loader):f.port.preflight({},f.held),/repository-config-untrusted/);
     assert.equal(fs.existsSync(filterPid),false);
     f.git('config','--unset','filter.borrow.clean');
-    const port=main?createGitScopedCommit(config,loader):f.port;
+    const port=main?createGitPort('ScopedCommit', config,loader):f.port;
     const held=main?[]:f.held;
     const baseline=port.preflight({},held);fs.writeFileSync(path.join(repoPath,'a'),'filtered producer');
     const result=port.commit({operationId:'borrow-vectors',baseline,request:{writes:['a'],message:'borrow vectors'}},held);
@@ -117,7 +117,7 @@ test('ScopedCommit never reports plain success while a setsid hook child without
     const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);const pidFile=path.join(f.temp,'escapee.pid');
     fs.writeFileSync(path.join(hooks,'pre-commit'),`#!/bin/sh\n( setsid sleep 30 </dev/null >/dev/null 2>&1 3>&- & echo $! > '${pidFile}' ) &\nsleep 0.2\n`,{mode:0o755});
     f.git('config','core.hooksPath','hooks');
-    const port=createGitScopedCommit({stateRoot:f.temp,repoPath:f.repo,trustedMain:f.repo,writer:'fixture'},loader);
+    const port=createGitPort('ScopedCommit', {stateRoot:f.temp,repoPath:f.repo,trustedMain:f.repo,writer:'fixture'},loader);
     const baseline=port.preflight({},[]);fs.writeFileSync(path.join(f.repo,'a'),'escapee producer');
     let outcome;
     try { outcome=port.commit({operationId:'escapee',baseline,request:{writes:['a'],message:'escapee'}},[]); }
@@ -267,8 +267,6 @@ test('ScopedCommit answers config and formats from the stamp-proven facts instea
     for (const phase of ['land-prepare','land-publish']) {
       assert.ok(census.phases[phase].gitExecCount > 0,phase);
     }
-    assert.equal(census.phases['scoped-legacy'].gitExecCount,12);
-
   } finally {fs.rmSync(temp,{recursive:true,force:true});}
 });
 

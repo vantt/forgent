@@ -37,9 +37,10 @@ test('release staging carries a real combined addon resolved from its release ma
     const repo = path.join(temp, 'repo');
     fs.mkdirSync(path.join(repo, 'bin'), {recursive: true});
     fs.writeFileSync(path.join(repo, 'bin/fgos.mjs'), 'console.log("fixture");');
-    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({type: 'module', files: ['bin', 'src']}));
-    // The loader reaches the holder-lock facade through its handover import, so the payload carries the whole source tree.
-    fs.cpSync(path.join(root, 'src'), path.join(repo, 'src'), {recursive: true});
+    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({type: 'module', files: ['bin', 'scripts']}));
+    // The payload carries the addon door and the one module it imports.
+    fs.mkdirSync(path.join(repo, 'scripts/lib'), {recursive: true});
+    for (const name of ['native-door.mjs', 'host-bin.mjs']) fs.copyFileSync(path.join(root, 'scripts/lib', name), path.join(repo, 'scripts/lib', name));
     fs.copyFileSync(path.join(root, 'Cargo.lock'), path.join(repo, 'Cargo.lock'));
     const output = path.join(temp, 'cargo');
     fs.mkdirSync(path.join(output, 'release'), {recursive: true});
@@ -61,7 +62,7 @@ test('release staging carries a real combined addon resolved from its release ma
     assert.equal(manifest.files.find(f => f.path === addon.path).digest, `sha256:${addon.digest}`);
     const {artifactDigest, ...payload} = manifest;
     assert.equal(artifactDigest, computeArtifactDigest(payload));
-    const loader = pathToFileURL(path.join(release, 'libexec/legacy-node/src/git/native.mjs')).href;
+    const loader = pathToFileURL(path.join(release, 'libexec/legacy-node/scripts/lib/native-door.mjs')).href;
     const probe = `import {loadNativeAddon} from ${JSON.stringify(loader)}; console.log(loadNativeAddon({hostBin:${JSON.stringify(path.join(release, 'bin/fgos'))}}).versions().napi);`;
     assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', probe], {cwd: os.tmpdir(), encoding: 'utf8'}).trim(), '8');
     const storeProbe = `import {loadNativeAddon} from ${JSON.stringify(loader)}; const native = loadNativeAddon({hostBin:${JSON.stringify(path.join(release, 'bin/fgos'))}});
@@ -85,7 +86,7 @@ test('release staging carries a real combined addon resolved from its release ma
     assert.throws(() => buildRustDistribution({repoRoot: repo, outDir: empty, buildAddon: () => {}}));
     assert.deepEqual(fs.readdirSync(empty), [], 'a failed build empties a pre-created out dir again');
     // The directory the failed build emptied is as good as virgin: the next attempt stages into it.
-    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({type: 'module', files: ['bin', 'src']}));
+    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({type: 'module', files: ['bin', 'scripts']}));
     assert.ok(buildRustDistribution({repoRoot: repo, outDir: empty, buildAddon: () => {}}).fileCount > 0, 'a second stage into the emptied directory succeeds');
     fs.rmSync(path.join(repo, 'package.json'));
     const occupied = path.join(temp, 'failed-occupied');

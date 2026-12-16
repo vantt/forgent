@@ -25,6 +25,8 @@ import readline from 'node:readline';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sandboxGit } from '../lib/sandbox-git.mjs';
+import { loadNativeAddon } from '../lib/native-door.mjs';
+import { openGitPort as openPort } from '../lib/git-ports.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const CHECKOUT = path.resolve(path.dirname(SELF), '../..');
@@ -56,9 +58,8 @@ async function worker(args) {
   fs.mkdirSync(fence, { recursive: true });
   fs.writeFileSync(path.join(fence, 'TOMBSTONE'), JSON.stringify({ at: 'p-space fixture', v: 1, lock: 'activation', by: 'fgos git' }) + '\n');
   fs.mkdirSync(state, { mode: 0o700 });
-  const index = await import('../../src/git/index.mjs');
-  const loader = { descriptor: JSON.parse(fs.readFileSync(args.descriptor, 'utf8')) };
-  const open = () => index.createGitPublication({ stateRoot: state, repoPath: repo, trustedMain: repo, reference: REF, writer: WRITER }, loader);
+  const addon = loadNativeAddon({ descriptor: JSON.parse(fs.readFileSync(args.descriptor, 'utf8')) });
+  const open = () => openPort(addon, 'Publication', { stateRoot: state, repoPath: repo, trustedMain: repo, reference: REF, writer: WRITER });
   const commit = (port, label, parents) => {
     const blob = port.writeBlob({ bytes: [...Buffer.from(`${label}\n`)] });
     const tree = port.writeTree({ entries: [{ name: 'seal.json', mode: 0o100644, oid: blob }] });
@@ -93,7 +94,7 @@ async function worker(args) {
   const violations = [];
   const fdsAfter = openFds();
   if (fdsAfter > baseline) violations.push(`I4 ${fdsAfter - baseline} descriptor(s) left open`);
-  const recovery = index.createGitRecovery({ stateRoot: state, repoPath: repo, trustedMain: repo, writer: WRITER }, loader);
+  const recovery = openPort(addon, 'Recovery', { stateRoot: state, repoPath: repo, trustedMain: repo, writer: WRITER });
   let pending = null, inspected = null;
   try { pending = recovery.listPending({}); if (pending.complete !== true) violations.push('I3 WAL scan incomplete'); } catch (e) { violations.push(`I3 WAL scan: ${errorText(e)}`); }
   try { inspected = recovery.inspectOperation({ operationId: id }); } catch (e) { inspected = { error: errorText(e) }; }

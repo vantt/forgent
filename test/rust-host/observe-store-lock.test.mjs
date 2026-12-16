@@ -1,5 +1,5 @@
-// The observe store lock is one kernel lock file shared by Node (holder-lock facade) and the Rust
-// `fgos` host: a Node holder must make `fgos metrics case open` wait, then time out by name. That a
+// The observe store lock is one kernel lock file shared by any holder process and the Rust
+// `fgos` host: a holder in another process must make `fgos metrics case open` wait, then time out by name. That a
 // killed holder frees the lock at once does not depend on the holder being Node; the Rust lock
 // tests own it.
 import '../helpers/process-tmp-root.mjs';
@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { holdLock } from './fgctl-lock-holder.mjs';
+import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 
 const HOST = process.env.FGOS_HOST_BIN;
 
@@ -32,9 +32,9 @@ function tempRoot() {
   return root;
 }
 
-test('a Node holder of observe makes the Rust command wait, then time out by name', { skip: !HOST }, async () => {
+test('a holder of observe in another process makes the Rust command wait, then time out by name', { skip: !HOST }, async () => {
   const root = tempRoot();
-  const holder = await holdLock('observe', { fgosDir: path.join(root, '.fgos') });
+  const holder = await holdLockInChild('observe', { fgosDir: path.join(root, '.fgos') });
   try {
     const started = Date.now();
     const res = await runCaseOpen(root, 'held-case');
@@ -43,7 +43,7 @@ test('a Node holder of observe makes the Rust command wait, then time out by nam
     assert.match(res.out, /observe-lock-timeout/);
     assert.ok(waited >= 3500, `must wait for the kernel lock before giving up: ${waited} ms`);
   } finally {
-    await holder.kill();
+    holder.child.kill('SIGKILL'); await holder.exited;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
