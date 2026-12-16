@@ -132,7 +132,8 @@ fn the_tracked_fence_is_read_once_per_head_commit_however_often_the_store_reads(
     );
 }
 #[test]
-fn a_read_of_a_stream_the_legacy_history_holds_no_events_of_reads_neither_the_fence_nor_the_legacy_tree() {
+fn a_read_of_a_stream_the_legacy_history_holds_no_events_of_reads_neither_the_fence_nor_the_legacy_tree(
+) {
     // Why no other test proves it: the tests above read `project`, whose events the legacy files hold.
     let f = Fixture::new();
     let mut h = f.handle();

@@ -1374,7 +1374,6 @@ mod tests {
                     ..ReportRow::default()
                 },
             ]),
-            ..Report::default()
         };
         let text = render_pretty(&report, Palette { enabled: false });
         assert_eq!(

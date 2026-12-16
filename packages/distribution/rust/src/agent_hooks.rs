@@ -2308,7 +2308,7 @@ pub fn is_shim_runnable(
             }
             continue;
         }
-        let verdict = probe_once(&shim, root, &kind, &args, quiet_stdout, &env, runner);
+        let verdict = probe_once(&shim, root, &kind, &args, quiet_stdout, env, runner);
         if let Some(m) = memo {
             m.0.borrow_mut().insert(key, verdict.clone());
         }
