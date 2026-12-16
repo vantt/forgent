@@ -595,7 +595,7 @@ function mirroredRepoRoot(prefix) {
   fs.copyFileSync(realLibPath, path.join(root, 'scripts', 'lib', 'is-main-module.mjs'));
   fs.copyFileSync(realQueueLibPath, path.join(root, 'scripts', 'lib', 'full-suite-queue.mjs'));
   // ...and the libraries run-tests.mjs and the addon stager import.
-  for (const rel of ['lib/dev-host-manifest.mjs', 'lib/release-artifact.mjs', 'lib/test-file-cpu.mjs', 'lib/git-addon-stage.mjs', 'lib/git-dir-layout.mjs', 'lib/git-ports.mjs', 'git-addon.mjs', 'lib/js-source-lexer.mjs', 'lib/test-file-watchdog.mjs', 'lib/test-shards.mjs', 'ort-static.mjs']) {
+  for (const rel of ['lib/dev-host-manifest.mjs', 'lib/release-artifact.mjs', 'lib/release-targets.mjs', 'lib/test-file-cpu.mjs', 'lib/git-addon-stage.mjs', 'lib/git-dir-layout.mjs', 'lib/git-ports.mjs', 'git-addon.mjs', 'lib/js-source-lexer.mjs', 'lib/test-file-watchdog.mjs', 'lib/test-shards.mjs', 'ort-static.mjs']) {
     fs.copyFileSync(fileURLToPath(new URL(`../../scripts/${rel}`, import.meta.url)), path.join(root, 'scripts', rel));
   }
   // The queue lib imports the holder-lock facade (src/holder-lock), which
