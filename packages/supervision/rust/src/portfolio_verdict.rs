@@ -315,6 +315,100 @@ pub fn evaluate_units(
     Ok(answer)
 }
 
+/// The ruleset a plan's phases are judged by when no policy is given: the referee floor (which always runs) plus
+/// the declared layers valid. Data, not code.
+pub const PLAN_RULESET: &str = r#"{"rules":[{"check":"declared-layers-valid"}]}"#;
+/// The policy source the plan check echoes for [`PLAN_RULESET`].
+pub const PLAN_POLICY_SOURCE: &str = "shipped-default";
+
+/// The plan ruleset and the identity a verdict echoes for it.
+pub fn plan_policy() -> (Value, Value) {
+    (
+        serde_json::from_str(PLAN_RULESET).expect("the shipped policy is valid JSON"),
+        json!({"source": PLAN_POLICY_SOURCE, "sha256": sha256_hex(PLAN_RULESET)}),
+    )
+}
+
+/// The units of one plan: one per phase, its footprint entries as `path` claims, its wave as the declared layer.
+/// A finished phase is still a node (a `dependsOn` on it is not dangling) but claims nothing.
+pub fn units_of_phases(plan: &Plan) -> Vec<Unit> {
+    plan.phases
+        .iter()
+        .map(|phase| {
+            let ended = phase.status == "done" || phase.status == "withdrawn";
+            Unit {
+                id: phase.id.clone(),
+                claims: if ended {
+                    None
+                } else {
+                    Some(
+                        phase
+                            .footprint
+                            .iter()
+                            .map(|entry| Claim {
+                                space: "path".into(),
+                                reference: entry.clone(),
+                            })
+                            .collect(),
+                    )
+                },
+                read_only: ended,
+                depends_on: phase.depends_on.clone(),
+                layer: Some(u64::from(phase.wave)),
+            }
+        })
+        .collect()
+}
+
+/// The blocking findings of one plan's phases, with the collisions the same evaluation found.
+fn blocking_findings(plan: &Plan) -> Result<(Vec<Value>, Vec<Value>), EvalRefusal> {
+    let (ruleset, policy) = plan_policy();
+    let answer = evaluate_units(&units_of_phases(plan), &ruleset, &policy)?;
+    let findings = answer["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| f["class"] == "blocking")
+        .cloned()
+        .collect();
+    let collisions = answer["collisions"].as_array().cloned().unwrap_or_default();
+    Ok((findings, collisions))
+}
+
+/// The blocking findings `after` has and `before` did not, one sentence each, naming the phases and the paths they
+/// share. A plan already broken elsewhere is not counted against a change that adds nothing to the break.
+pub fn new_blocking_findings(before: &Plan, after: &Plan) -> Result<Vec<String>, EvalRefusal> {
+    let (old, _) = blocking_findings(before)?;
+    let (now, collisions) = blocking_findings(after)?;
+    Ok(now
+        .iter()
+        .filter(|f| !old.contains(f))
+        .map(|finding| {
+            let nodes: Vec<&str> = finding["nodes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let mut shared: Vec<&str> = collisions
+                .iter()
+                .filter(|c| {
+                    nodes.iter().any(|n| c["a"] == *n) && nodes.iter().any(|n| c["b"] == *n)
+                })
+                .flat_map(|c| c["shared"].as_array().into_iter().flatten())
+                .filter_map(Value::as_str)
+                .collect();
+            shared.dedup();
+            let code = finding["code"].as_str().unwrap_or("blocking-finding");
+            let mut text = format!("{code}: phases {}", nodes.join(", "));
+            if !shared.is_empty() {
+                text.push_str(&format!(" share {}", shared.join(", ")));
+            }
+            text
+        })
+        .collect())
+}
+
 /// One unit per plan. Only `ready` and `running` plans claim their footprint; every other plan is a read-only
 /// node, so a `blockedBy` naming a finished plan is not dangling. No layer is declared.
 fn unit_of_plan(plan: &Plan) -> Unit {
@@ -409,4 +503,86 @@ pub fn portfolio_verdict(
 fn sha256_hex(text: &str) -> String {
     use sha2::{Digest, Sha256};
     format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::portfolio::Phase;
+
+    fn phase(id: &str, footprint: &[&str], wave: u32, status: &str) -> Phase {
+        Phase {
+            id: id.into(),
+            title: id.into(),
+            depends_on: Vec::new(),
+            footprint: footprint.iter().map(|f| (*f).to_owned()).collect(),
+            wave,
+            status: status.into(),
+            file: None,
+            parked: None,
+        }
+    }
+
+    fn plan(phases: Vec<Phase>) -> Plan {
+        Plan {
+            dir: "p".into(),
+            title: "p".into(),
+            status: "running".into(),
+            priority: "P1".into(),
+            created: "2026-12-16".into(),
+            blocked_by: Vec::new(),
+            footprint: Vec::new(),
+            source: Vec::new(),
+            lead: None,
+            host: None,
+            lane: None,
+            phases,
+        }
+    }
+
+    #[test]
+    fn a_finding_the_plan_already_had_is_not_reported() {
+        let broken = plan(vec![
+            phase("1", &["lib/a.rs"], 1, "draft"),
+            phase("2", &["lib/a.rs"], 1, "draft"),
+        ]);
+        let wider = plan(vec![
+            phase("1", &["lib/a.rs", "lib/b.rs"], 1, "draft"),
+            phase("2", &["lib/a.rs"], 1, "draft"),
+        ]);
+        assert!(new_blocking_findings(&broken, &wider).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_path_in_two_unfinished_phases_of_one_wave_is_a_new_finding_naming_both() {
+        let before = plan(vec![
+            phase("1", &["lib/a.rs"], 1, "draft"),
+            phase("2", &["lib/b.rs"], 1, "draft"),
+        ]);
+        let after = plan(vec![
+            phase("1", &["lib/a.rs"], 1, "draft"),
+            phase("2", &["lib/b.rs", "lib/a.rs"], 1, "draft"),
+        ]);
+        let found = new_blocking_findings(&before, &after).unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("exclusion-in-one-layer")
+                && found[0].contains("1, 2")
+                && found[0].contains("lib/a.rs"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_finished_phase_never_collides() {
+        let before = plan(vec![
+            phase("1", &["lib/a.rs"], 1, "done"),
+            phase("2", &["lib/b.rs"], 1, "draft"),
+        ]);
+        let after = plan(vec![
+            phase("1", &["lib/a.rs"], 1, "done"),
+            phase("2", &["lib/b.rs", "lib/a.rs"], 1, "draft"),
+        ]);
+        assert!(new_blocking_findings(&before, &after).unwrap().is_empty());
+    }
 }

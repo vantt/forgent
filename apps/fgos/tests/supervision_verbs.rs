@@ -2086,6 +2086,149 @@ fn supervisor_widen_refuses_bad_args() {
     assert!(text(&out).contains("bad-args"), "{}", text(&out));
 }
 
+/// A two-phase plan whose phases share wave 1 and own `src/a/**` and `src/b/x.rs`.
+fn two_phase_plan(status: &str) -> String {
+    format!(
+        "---\n\
+contract: plan-v1\n\
+title: demo\n\
+status: {status}\n\
+priority: P2\n\
+footprint:\n\
+  - src/**\n\
+created: 2026-01-01\n\
+lead: lead:S6A\n\
+---\n\
+\n\
+# Demo\n\
+\n\
+## Acceptance criteria\n\
+\n\
+1. First criterion.\n\
+\n\
+## Phases\n\
+\n\
+| id | title | depends-on | footprint | wave | status |\n\
+|---|---|---|---|---|---|\n\
+| 1 | one | - | `src/a/**` | 1 | running |\n\
+| 2 | two | - | `src/b/x.rs` | 1 | draft |\n"
+    )
+}
+
+fn commit_plan(scene: &Scene, content: &str) {
+    let project = scene.project();
+    fs::write(project.join(format!("plans/{PLAN}/plan.md")), content).unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(&project, &["commit", "-q", "-m", "plan"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+}
+
+fn widen_args<'a>(paths: &[&'a str], tail: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec!["supervisor", "widen", PLAN, "--phase", "1"];
+    for path in paths {
+        args.extend(["--path", path]);
+    }
+    args.extend_from_slice(tail);
+    args.push("--json");
+    args
+}
+
+#[test]
+fn a_withdraw_takes_only_the_named_paths_out_of_the_pending_widens_and_makes_no_commit() {
+    let scene = Scene::new("widen-withdraw", WATCHER_CONFIG);
+    let project = scene.project();
+    commit_plan(&scene, &two_phase_plan("running"));
+    scene.data(&widen_args(
+        &["lib/one.rs", "lib/two.rs"],
+        &["--criterion", "1"],
+    ));
+    let commits_before = git(&project, &["rev-list", "--count", "main"]);
+
+    let data = scene.data(&widen_args(&["lib/one.rs"], &["--withdraw"]));
+    assert_eq!(
+        data["withdrawn"],
+        serde_json::json!(["lib/one.rs"]),
+        "{data}"
+    );
+    assert_eq!(data["pending"], true, "{data}");
+    let footprint = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    let listed = footprint["footprint"].to_string();
+    assert!(listed.contains("lib/two.rs"), "{footprint}");
+    assert!(!listed.contains("lib/one.rs"), "{footprint}");
+    assert_eq!(
+        git(&project, &["rev-list", "--count", "main"]),
+        commits_before,
+        "a withdraw makes no commit"
+    );
+
+    let last = scene.data(&widen_args(&["lib/two.rs"], &["--withdraw"]));
+    assert_eq!(last["pending"], false, "{last}");
+}
+
+#[test]
+fn a_withdraw_of_a_path_not_pending_in_the_phase_is_refused_and_changes_nothing() {
+    let scene = Scene::new("widen-withdraw-missing", WATCHER_CONFIG);
+    commit_plan(&scene, &two_phase_plan("running"));
+    scene.data(&widen_args(&["lib/one.rs"], &["--criterion", "1"]));
+
+    let out = scene
+        .command(&widen_args(&["lib/one.rs", "lib/none.rs"], &["--withdraw"]))
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(
+        text(&out).contains("pending-widen-not-found"),
+        "{}",
+        text(&out)
+    );
+    let footprint = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert!(footprint["footprint"].to_string().contains("lib/one.rs"));
+
+    let with_criterion = scene
+        .command(&widen_args(
+            &["lib/one.rs"],
+            &["--withdraw", "--criterion", "1"],
+        ))
+        .output()
+        .unwrap();
+    assert!(
+        text(&with_criterion).contains("bad-args"),
+        "{}",
+        text(&with_criterion)
+    );
+}
+
+#[test]
+fn a_withdraw_works_on_a_done_plan() {
+    let scene = Scene::new("widen-withdraw-done", WATCHER_CONFIG);
+    commit_plan(&scene, &two_phase_plan("running"));
+    scene.data(&widen_args(&["lib/one.rs"], &["--criterion", "1"]));
+    commit_plan(&scene, &two_phase_plan("done"));
+
+    let data = scene.data(&widen_args(&["lib/one.rs"], &["--withdraw"]));
+    assert_eq!(data["pending"], false, "{data}");
+    let footprint = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert!(!footprint["footprint"].to_string().contains("lib/one.rs"));
+}
+
+#[test]
+fn a_widen_that_puts_one_path_in_two_unfinished_phases_of_one_wave_is_refused_and_records_nothing()
+{
+    let scene = Scene::new("widen-same-wave", WATCHER_CONFIG);
+    commit_plan(&scene, &two_phase_plan("running"));
+
+    let out = scene
+        .command(&widen_args(&["src/b/x.rs"], &["--criterion", "1"]))
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{}", text(&out));
+    let shown = text(&out);
+    assert!(shown.contains("widen-breaks-plan"), "{shown}");
+    assert!(shown.contains("src/b/x.rs"), "{shown}");
+    let footprint = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert_eq!(footprint["pending"], serde_json::json!([]), "{footprint}");
+}
+
 #[test]
 fn supervisor_widen_on_a_fast_plan_refuses_fast_lane_not_small_without_pending_or_plan_edit() {
     let scene = Scene::new("widen-fast-not-small", WATCHER_CONFIG);

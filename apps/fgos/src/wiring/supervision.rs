@@ -160,7 +160,10 @@ pub struct WidenCommand {
     pub dir: String,
     pub phase: String,
     pub paths: Vec<String>,
+    /// The acceptance criterion that asks for the paths; `0` for a withdraw, which names none.
     pub criterion: u32,
+    /// Takes the paths back out of the pending widens of the phase instead of recording them.
+    pub withdraw: bool,
 }
 
 /// `supervisor raise`: one coordination event for the queue.
@@ -227,6 +230,8 @@ fn refused(code: &str, detail: impl std::fmt::Display) -> CategorisedRefusal {
         | "no-pane"
         | "plan-not-widenable"
         | "plan-reread-failed"
+        | "widen-breaks-plan"
+        | "lock-busy"
         | "write-branch-ahead"
         | "release-run-running"
         | "admission-path-dirty" => CategorisedRefusal::new("precondition", message),
@@ -234,6 +239,7 @@ fn refused(code: &str, detail: impl std::fmt::Display) -> CategorisedRefusal {
         | "session-not-found"
         | "plan-not-found"
         | "phase-not-found"
+        | "pending-widen-not-found"
         | "criterion-not-found" => CategorisedRefusal::new("not-found", message),
         "bad-event" | "bad-args" | "footprint-entry-invalid" | "comment-would-be-lost" => {
             CategorisedRefusal::new("validation", message)
@@ -283,6 +289,8 @@ pub fn project_request(
                     call.value("phase").map_err(|e| refused("bad-args", e))?,
                     repeated_list_of(call, "path").map_err(|e| refused("bad-args", e.message))?,
                     call.value("criterion")
+                        .map_err(|e| refused("bad-args", e))?,
+                    call.switch("withdraw")
                         .map_err(|e| refused("bad-args", e))?,
                 )?)
             }
@@ -625,8 +633,9 @@ fn widen_command(
     phase: Option<String>,
     paths: Vec<String>,
     criterion: Option<String>,
+    withdraw: bool,
 ) -> Result<WidenCommand, CategorisedRefusal> {
-    if let Some(flag) = call.flag_outside(&["phase", "path", "criterion", "json"]) {
+    if let Some(flag) = call.flag_outside(&["phase", "path", "criterion", "withdraw", "json"]) {
         return Err(refused("bad-args", format!("unknown flag --{flag}")));
     }
     let args = call.arguments();
@@ -650,6 +659,21 @@ fn widen_command(
     if paths.is_empty() {
         return Err(refused("bad-args", "at least one --path is required"));
     }
+    if withdraw {
+        if criterion.is_some() {
+            return Err(refused(
+                "bad-args",
+                "--withdraw names no criterion: drop --criterion",
+            ));
+        }
+        return Ok(WidenCommand {
+            dir,
+            phase,
+            paths,
+            criterion: 0,
+            withdraw,
+        });
+    }
     let criterion_str = match criterion {
         Some(c) if !c.is_empty() => c,
         _ => return Err(refused("bad-args", "--criterion is required")),
@@ -668,6 +692,7 @@ fn widen_command(
         phase,
         paths,
         criterion,
+        withdraw,
     })
 }
 
@@ -4816,22 +4841,16 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
     let record = portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&main))
         .map_err(|e| refused("portfolio-unreadable", e))?;
     let candidate_plan = portfolio::plan_on_record(candidate_plan, &record);
-    // A fast-lane plan stays small: the widened footprint is judged by the fast-lane rules before anything is recorded.
-    if candidate_plan.is_fast() {
-        // The generated files a branch regenerates before land (`verify.regenerate.files`); unset or unreadable is
-        // none, which only judges the footprint stricter.
-        let generated: Vec<String> = config_value(&main, "verify.regenerate.files")
-            .and_then(|v| v.as_array().cloned())
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect();
-        if let Some(rule) = portfolio::fast_lane_not_small(&candidate_plan, &generated, &|entry| {
-            path_kind(&main, entry)
-        }) {
-            let why = portfolio::WidenRefusal::FastLaneNotSmall(rule);
-            return Err(refused(why.code(), why));
-        }
+    // The plan as it stands with the waiting widens: a new break is told from one the plan already had.
+    let standing_plan = portfolio::plan_on_record(
+        portfolio::read_plan(&command.dir, &with_waiting)
+            .map_err(|why| refused(why.code(), why))?,
+        &record,
+    );
+    if let Some(why) =
+        super::backlog_checkpoint::widen_refusal(&main, &standing_plan, &candidate_plan)
+    {
+        return Err(refused(why.code(), why));
     }
     // The widened candidate replaces its own entry, and the verdict is focused on it; its collision advice
     // against every other active plan is the overlap list.
@@ -4880,20 +4899,44 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
     }))
 }
 
-/// Reads whether `entry` under `project_root` is an existing file, an existing directory, or missing.
-fn path_kind(project_root: &Path, entry: &str) -> portfolio::PathKind {
-    if entry.is_empty()
-        || entry.starts_with('/')
-        || entry.contains(['\\', '\0'])
-        || entry.split('/').any(|seg| seg == "..")
-    {
-        return portfolio::PathKind::Missing;
+/// `supervisor widen --withdraw`: takes `command.paths` back out of the pending widens of the phase, under the
+/// work-item record's write lock (which a checkpoint holds from its read to its clear), so a withdraw never answers
+/// success while a checkpoint lands the path. It reads no plan file and checks no plan status: a closed plan's
+/// leftover widen is withdrawn the same way.
+fn run_withdraw(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRefusal> {
+    let main = fgos_git::main_checkout_root(root)
+        .map_err(|e| refused("land-root-unreadable", e.cause))?
+        .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;
+    let mut paths = Vec::new();
+    for raw in &command.paths {
+        let path = fgos_write_scope::canonicalize(raw)
+            .map_err(|why| refused("footprint-entry-invalid", format!("{raw}: {why}")))?;
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
     }
-    match std::fs::metadata(project_root.join(entry)) {
-        Ok(meta) if meta.is_dir() => portfolio::PathKind::Dir,
-        Ok(_) => portfolio::PathKind::File,
-        Err(_) => portfolio::PathKind::Missing,
-    }
+    let _held = super::backlog_host::hold_write(&main).map_err(|e| refused(&e.code, e.detail))?;
+    let store = pending_store(&main);
+    let withdrawn = store
+        .withdraw(&command.dir, &command.phase, &paths)
+        .map_err(|why| {
+            let code = why
+                .split(':')
+                .next()
+                .unwrap_or("pending-widen-unreadable")
+                .to_owned();
+            refused(&code, why)
+        })?;
+    let (left, warnings) = store
+        .read_with_warnings(&command.dir)
+        .map_err(|e| refused("pending-widen-unreadable", e))?;
+    Ok(json!({
+        "plan": command.dir,
+        "phase": command.phase,
+        "withdrawn": withdrawn,
+        "pending": !left.is_empty(),
+        "warnings": warnings,
+    }))
 }
 
 /// The statuses of a backlog row the fast lane takes: open, not started.
@@ -6087,6 +6130,23 @@ pub fn answer(
             let queue = open_queue(root)?;
             supervisor::done(&queue).map_err(queue_refusal)?;
             Ok(done(supervisor::done_json(), "done".to_owned()))
+        }
+        Verb::Widen(command) if command.withdraw => {
+            let data = run_withdraw(root, command)?;
+            let text = format!(
+                "withdrew from {} phase {}: {}",
+                command.dir,
+                command.phase,
+                data["withdrawn"]
+                    .as_array()
+                    .map(|a| a
+                        .iter()
+                        .filter_map(|v| v.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "))
+                    .unwrap_or_default()
+            );
+            Ok(done(data, text))
         }
         Verb::Widen(command) => {
             let data = run_widen(root, command)?;
