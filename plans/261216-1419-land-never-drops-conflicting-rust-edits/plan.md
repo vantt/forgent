@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A land never drops a branch's hand-written edits: a conflict is settled by regeneration only when both sides regenerate to the same bytes"
-status: running
+status: done
 priority: P0
 blockedBy: []
 footprint:
@@ -135,8 +135,8 @@ file still settles itself, and a branch that is only unformatted still lands.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Refuse a conflict the regeneration cannot settle](phase-01-refuse-unsettled-conflicts.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/supervision/spec.md, domains/coding/AGENTS.md, domains/coding/task-specs/implement-item.md, changelog.d/261216-1419-land-never-drops-conflicting-edits.md | 1 | running |
-| 2 | [Finish the audit and close](phase-02-finish-audit-and-close.md) | 1 | plans/261216-1419-land-never-drops-conflicting-rust-edits/reports/** | 2 | draft |
+| 1 | [Refuse a conflict the regeneration cannot settle](phase-01-refuse-unsettled-conflicts.md) | - | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/supervision/spec.md, domains/coding/AGENTS.md, domains/coding/task-specs/implement-item.md, changelog.d/261216-1419-land-never-drops-conflicting-edits.md | 1 | done |
+| 2 | [Finish the audit and close](phase-02-finish-audit-and-close.md) | 1 | plans/261216-1419-land-never-drops-conflicting-rust-edits/reports/** | 2 | done |
 
 Phase 2 is also the integration phase: there is one code branch, so nothing has to be merged across phases.
 
