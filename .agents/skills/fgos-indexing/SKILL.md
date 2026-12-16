@@ -51,7 +51,7 @@ recorded yet — e.g. a doc written before `--doc-path` capture existed).
 
 The fixed mapping from Diataxis quadrant to its `{purpose, audience}`
 pair is **not** defined by this skill. It lives in exactly one place —
-`QUADRANT_META` in `repo/src/report/enduser-index.mjs` — and this skill
+`QUADRANT_META` in `repo/packages/documentation/rust/src/knowledge/enduser_index.rs` — and this skill
 only points at it. Read that export if you need to see or discuss the
 actual purpose/audience strings; never restate or re-derive them here,
 and never hand-edit an index entry's `purpose`/`audience` — they come

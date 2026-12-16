@@ -121,9 +121,11 @@ committing is a false negative, not a skip. Write
 it. Full mechanics: `references/verify-commit-and-iron-law.md`.
 
 ### Step 5: Hand back
-`fgos land <branch> --test <path>...` runs the land gates and the item's
-tests before anything reaches the target (merge consent is the human
-gate's); then `fgos backlog set <id> --status delivered --base <version>`.
+Run the pre-land verification of `domains/coding/AGENTS.md` (regenerate,
+the cheap checks, the affected tests, the closing gate), then
+`fgos land <branch>`: the land runs no test or gate itself, it only commits
+the verified branch to the target (merge consent is the human gate's);
+then `fgos backlog set <id> --status delivered --base <version>`.
 A red verify sets `--status blocked --reason "<check>"` instead. When a
 plan's lead runs the plan, the lead lands: return the verified branch to
 it. Full mechanics: `references/return-mechanics.md`.

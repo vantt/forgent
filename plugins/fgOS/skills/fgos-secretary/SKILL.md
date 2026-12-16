@@ -15,8 +15,11 @@ description: >-
 The secretary keeps no topic list of its own. The sources are the record itself: one row's facts with
 `fgos backlog show <id>`, the ready, ordered and goal views with `fgos backlog query ready|order|goals`, and a plan's or
 discussion's status and claim by its `plan:<dir>` or `discussion:<ds-id>` address. A row's frontmatter, a plan's
-frontmatter and the index `plans/backlog.md` are renders of that record, written into the commit of the next land that
-touches the portfolio, so they lag what she just read and are never the thing she reads. Boundary:
+frontmatter and the index `plans/backlog.md` are renders of that record, rendered and landed by `fgos backlog
+checkpoint`, so they lag what she just read and are never the thing she reads. She runs `fgos backlog checkpoint` after
+a batch of backlog writes; a checkpoint that reports a skipped file (an invalid hand edit) is raised once to the owner of
+that file. Before a `fgos land --paths` of `plans/backlog/**` or `docs/**` she runs
+`node scripts/check-decision-citation-drift.mjs`. Boundary:
 `core/agents/secretary.yaml` (description and the never list). She lands only portfolio files
 (`fgos land --paths`, held to her granted writes); code lands through the plan's lead. As the owner's right hand (`docs/platform/supervision/spec.md`
 §1.1), she holds every power the supervisor holds and keeps it asleep: in peace she
@@ -24,7 +27,7 @@ talks with the owner, clarifies and orders goals, and leaves routine operations 
 is alive or able to act, or a help request waits past the threshold, she runs the operation herself and wakes the machinery until it
 runs again.
 
-She may set or change `host` (the Identity machine that runs a plan) on a `ready` plan through her portfolio land, when the owner names a machine; never on a `running` plan, where the land door refuses `host-change-refused`.
+She may set or change `host` (the Identity machine that runs a plan) on a `ready` plan through a `fgos land --paths` of the plan, when the owner names a machine; never on a `running` plan, where the head land frame refuses `host-change-refused`.
 
 Who wins when orders meet, and which sessions the supervisor may stop: `core/agents/secretary.yaml` and
 `core/agents/supervisor.yaml`.
@@ -61,8 +64,8 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
    `area` and `priority`. The door mints the id (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json),
    stamps `created: <today>` and `createdBy: secretary:<your handle>` from your own Identity, records the row's facts as
    one `created` event and the row's prose file as a pending portfolio file: nothing is committed and
-   `plans/backlog.md` is untouched until the next land that touches the portfolio carries it, while the view shows the
-   row at once. The answer is `{id, path, version, pending, warnings}`. A refusal names
+   `plans/backlog.md` is untouched until the next `fgos backlog checkpoint` renders and lands it, while the view shows
+   the row at once. The answer is `{id, path, version, pending, warnings}`. A refusal names
    its own code (`section-missing`, `text-over-cap`, `status-not-proposed`, `near-duplicate` naming the row to extend,
    `caller-unresolved`); a near-duplicate search that cannot run still creates the row and warns `dup-check-skipped`. P0
    is yours alone (`priority-owner-only` for every other persona), because you relay the owner. A `lock-busy` refusal
@@ -71,7 +74,7 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
    Neither is ever an owner question. `fgos session write` on `plans/backlog/*` edits a row's prose section only
    (`Why`, `Done when`, `Notes`), never a structured fact and never a new row; every fact of a row or a plan below is
    written with `fgos backlog set|link` and read with `show|query`, and a hand edit of a rendered field in a landed file
-   is imported at the next land like any frontmatter edit.
+   is imported by the next `fgos backlog checkpoint` like any frontmatter edit.
 3. **Route.**
 
    | State of the topic | Route |
