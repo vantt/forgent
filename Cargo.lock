@@ -544,6 +544,7 @@ dependencies = [
  "fgos-host-runtime",
  "fgos-human-gate",
  "fgos-identity",
+ "fgos-land",
  "fgos-mailbox",
  "fgos-mailbox-core",
  "fgos-observe",

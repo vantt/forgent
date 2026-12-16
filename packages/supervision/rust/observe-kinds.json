@@ -13,7 +13,7 @@
     },
     "fgos.land.outcome": { "type": "string" },
     "fgos.land.refusal.code": { "type": "string" },
-    "fgos.land.refusal.step": { "type": "string", "values": ["prepare", "gate", "regenerate", "fast-forward", "push"] },
+    "fgos.land.refusal.step": { "type": "string", "values": ["prepare", "fast-forward", "push"] },
     "fgos.land.gate.step": { "type": "string" },
     "fgos.intake.door": { "type": "string" },
     "fgos.intake.reason": { "type": "string" },

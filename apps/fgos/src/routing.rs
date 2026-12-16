@@ -751,7 +751,6 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         "land" => &[
             "branch",
             "paths",
-            "test",
             "message",
             "footprint",
             "target",
@@ -921,7 +920,7 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
             } else {
                 call.flags().positional.clone()
             };
-        // `--writes`, `--paths` and `--test` repeat: the shared parser keeps only the last use unless told so.
+        // `--writes`, `--paths` and `--path` repeat: the shared parser keeps only the last use unless told so.
         // Parsed from the same lossily decoded tokens `Call::new` reads.
         let repeated = {
             let tail: Vec<OsString> = cli_args
@@ -935,7 +934,7 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 .map_or(&tail[..], |at| &tail[..at]);
             fgos_host_runtime::cli_args::parse_args_repeating(
                 flag_tokens,
-                &["--writes", "--paths", "--test", "--path"],
+                &["--writes", "--paths", "--path"],
             )
             .map_err(|e| format!("bad-args: {e:?}"))?
         };
@@ -994,9 +993,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 }
                 if let Some(paths) = list("paths")? {
                     args.insert("paths".to_owned(), json!(paths));
-                }
-                if let Some(tests) = list("test")? {
-                    args.insert("tests".to_owned(), json!(tests));
                 }
                 if let Some(message) = call.value("message")? {
                     args.insert("message".to_owned(), json!(message));
@@ -2076,7 +2072,7 @@ mod confined_tests {
     }
 
     #[test]
-    fn a_repeated_writes_paths_or_test_flag_reaches_the_worker_whole() {
+    fn a_repeated_writes_or_paths_flag_reaches_the_worker_whole() {
         assert_eq!(
             built(&["run", "p", "--writes", "a.md", "--writes", "b/c.md,d.md"]).args["writes"],
             json!(["a.md", "b/c.md", "d.md"])
@@ -2094,10 +2090,6 @@ mod confined_tests {
             .args["paths"],
             json!(["a.md", "b.md"])
         );
-        assert_eq!(
-            built(&["land", "feature", "--test", "a.test", "--test", "b.test"]).args["tests"],
-            json!(["a.test", "b.test"])
-        );
         for argv in [
             &["run", "p", "--writes"][..],
             &["run", "p", "--writes", "a.md", "--writes"][..],
@@ -2109,14 +2101,18 @@ mod confined_tests {
     }
 
     #[test]
-    fn a_land_call_builds_the_contract_args_from_its_flags() {
+    fn a_land_call_builds_the_contract_args_from_its_flags_and_never_forwards_test() {
         assert_eq!(
-            built(&["land", "feature", "--test", "a.test,b.test", "--json"]),
+            built(&["land", "feature", "--json"]),
             ConfinedCall {
                 verb: "land",
-                args: json!({"branch": "feature", "tests": ["a.test", "b.test"]})
+                args: json!({"branch": "feature"})
             }
         );
+        let refused = confined(&["land", "feature", "--test", "a.test"])
+            .unwrap()
+            .unwrap_err();
+        assert!(refused.contains("--test"), "{refused}");
         assert_eq!(
             built(&[
                 "land",
