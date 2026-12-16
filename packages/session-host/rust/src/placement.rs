@@ -52,8 +52,7 @@ fn has_key(key: &Value) -> bool {
 /// Replaces the record of `lineage` with `record` atomically, creating the lineage folder (mode 0700) when it is
 /// missing; the file is one JSON line, mode 0600.
 pub fn write(lineage: &Path, record: &Value) -> Result<(), PlacementError> {
-    crate::private_fs::create_dir_all(lineage)
-        .map_err(|error| failed(lineage, error))?;
+    crate::private_fs::create_dir_all(lineage).map_err(|error| failed(lineage, error))?;
     let mut bytes = serde_json::to_vec(record).map_err(|error| failed(lineage, error))?;
     bytes.push(b'\n');
     fgos_durable_file::replace_durably_with_mode(lineage, PLACEMENT_FILE, &bytes, FILE_MODE)

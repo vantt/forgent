@@ -286,8 +286,7 @@ pub fn write_handoff(fgos_dir: &Path, w: &HandoffWrite<'_>) -> Result<PathBuf, W
     if sid8.is_empty() {
         return Err(WriteError::BadSession);
     }
-    crate::private_fs::create_dir_all(&dir)
-        .map_err(|e| io(&dir, e))?;
+    crate::private_fs::create_dir_all(&dir).map_err(|e| io(&dir, e))?;
     let file = format!("{}-{sid8}.md", stamp_of(w.now_ms));
     let body = redact_text(&build_handoff(
         w.persona,

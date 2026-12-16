@@ -253,8 +253,7 @@ fn make_dir(dir: &Path) -> std::io::Result<()> {
 }
 
 fn append(file: &Path, line: &str) -> std::io::Result<()> {
-    crate::private_fs::open_append(file)?
-        .write_all(line.as_bytes())
+    crate::private_fs::open_append(file)?.write_all(line.as_bytes())
 }
 
 /// One JSON record of `dir`, or `None` when it is missing or not JSON.
