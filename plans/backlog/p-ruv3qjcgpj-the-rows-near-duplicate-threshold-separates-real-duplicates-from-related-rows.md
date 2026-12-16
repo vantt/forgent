@@ -21,3 +21,5 @@ spaces.v1.json carries a measured value and its source for the space rows instea
 # Notes
 
 Evidence: plans/261210-1810-semantic-search-space/reports/measure-rows-threshold.md and rows-pairs.json.
+
+Decided 2026-12-16 (owner approved the row; the secretary chose): refuse at about 0.956 and give advice below it (0 of 42 distinct pairs refused). Record the measure on the same 72 labelled pairs. Scoring a narrower text is not chosen.
