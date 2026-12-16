@@ -187,7 +187,7 @@ test('release assets workflow builds Linux on ubuntu-22.04 and Windows on window
   assert.doesNotMatch(assets, /ubuntu-latest/);
   assert.match(assets, /scripts\/check-glibc-ceiling\.sh target\/release\/fgos target\/release\/fgctl/);
   assert.match(assets, /ci-external-consumer\.ps1/);
-  // Every matrix (the release build and the independent addon rebuild) covers exactly the release targets.
+  // Every matrix covers exactly the release targets.
   const matrices = assets.split(/\n\s+include:\n/).slice(1).map((block) => block.split(/\n\s+runs-on:/)[0]);
   assert.ok(matrices.length >= 1, 'the workflow has a target matrix');
   for (const matrix of matrices) {

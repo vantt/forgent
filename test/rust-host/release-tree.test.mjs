@@ -6,9 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
-import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
+import { PAYLOAD_ROOT, REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
 import { canonicalJson, computeArtifactDigest, hashFile } from '../../scripts/lib/release-artifact.mjs';
 import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
 
@@ -19,8 +19,6 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-const DEPENDENCY_DIR = 'node' + '_modules';
 
 // The pair a host sets for its own Node child; a staged release must not inherit the outer run's.
 const ACTIVE_RELEASE_KEYS = ['FGOS_ACTIVE_RELEASE_PATH', 'FGOS_ACTIVE_MANIFEST_PATH'];
@@ -42,50 +40,6 @@ before(() => {
 });
 after(() => {
   if (staged.dir) fs.rmSync(staged.dir, { recursive: true, force: true });
-});
-
-test('the staged legacy-node payload carries the YAML door, loads nothing but the native door for it, and any declared production dependencies', () => {
-  const tempOut = staged.dir;
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-rel-deps-work-'));
-  try {
-    const legacyNodeDir = path.join(tempOut, 'libexec', 'legacy-node');
-    const declared = Object.keys(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).dependencies ?? {});
-
-    const manifest = JSON.parse(fs.readFileSync(path.join(tempOut, 'manifest.json'), 'utf8'));
-    const listed = new Set(manifest.files.map((f) => f.path));
-    const door = 'libexec/legacy-node/src/config/yaml.mjs';
-    assert.ok(listed.has(door), 'src/config/yaml.mjs must be listed in manifest files[] so verify covers it');
-    assert.deepEqual(
-      [...fs.readFileSync(path.join(tempOut, door), 'utf8').matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]),
-      ['node:util', '../native/door.mjs'],
-      'the staged YAML door imports the native door and no parser',
-    );
-    assert.ok(!listed.has('libexec/legacy-node/src/util/third-party/js-yaml.mjs'), 'no vendored YAML parser ships');
-    for (const file of ['third-party.json', 'LICENSE']) {
-      assert.ok(listed.has(`libexec/legacy-node/packages/semantic-search/third-party/pkm/${file}`), `pkm's ${file} ships with the release`);
-    }
-    for (const dep of declared) {
-      const rel = `libexec/legacy-node/${DEPENDENCY_DIR}/${dep}/package.json`;
-      assert.ok(fs.existsSync(path.join(tempOut, rel)), `${dep} must be staged next to the legacy-node sources`);
-      assert.ok(listed.has(rel), `${dep} must be listed in manifest files[] so verify covers it`);
-    }
-
-    // Modules that read YAML must load and run from the staged tree alone, with no checkout around it: the parse goes
-    // through the staged release's own addon.
-    const probe = [
-      "const door = await import(process.argv[1] + '/src/config/yaml.mjs');",
-      "process.stdout.write(JSON.stringify(door.parseYaml('a: [1, 2]\\n')));",
-    ].join('\n');
-    const res = spawnSync(process.execPath, ['--input-type=module', '-e', probe, pathToFileURL(legacyNodeDir).href], {
-      cwd: workDir,
-      encoding: 'utf8',
-      env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !ACTIVE_RELEASE_KEYS.includes(key))), FGOS_HOST_BIN: path.join(tempOut, 'bin', 'fgos'), NODE_PATH: '' },
-    });
-    assert.equal(res.status, 0, `${res.stdout}${res.stderr}`);
-    assert.equal(res.stdout, '{"a":[1,2]}');
-  } finally {
-    fs.rmSync(workDir, { recursive: true, force: true });
-  }
 });
 
 test('R1 & R2: Release tree builder stages release tree and produces canonical manifest with reproducible artifactDigest', () => {
@@ -113,36 +67,33 @@ test('R1 & R2: Release tree builder stages release tree and produces canonical m
       assert.ok(Boolean(fgosStat.mode & 0o111), 'bin/fgos must be executable');
     }
 
-    // 5. Verify libexec/legacy-node/ staged files
-    const legacyNodeDir = path.join(tempOut, 'libexec', 'legacy-node');
-    assert.ok(fs.existsSync(legacyNodeDir), 'libexec/legacy-node/ must exist');
-    assert.ok(fs.existsSync(path.join(legacyNodeDir, 'bin', 'fgos.mjs')), 'bin/fgos.mjs must exist in legacy-node');
-    assert.ok(fs.existsSync(path.join(legacyNodeDir, 'package.json')), 'package.json must exist in legacy-node');
-    assert.ok(fs.existsSync(path.join(legacyNodeDir, 'src', 'setup', 'registrations.mjs')), 'src/ must be staged intact in legacy-node');
-    assert.ok(fs.existsSync(path.join(legacyNodeDir, 'src', 'setup', 'doctor-bridge.mjs')), 'the rows bridge the host starts for the Node-owned doctor rows must be staged in legacy-node');
-    assert.ok(
-      fs.existsSync(path.join(legacyNodeDir, 'packages', 'convention', 'contracts', 'convention.rules.v1.json')),
-      'Convention rule data read by the installed identifier rules must be staged in legacy-node',
-    );
-    assert.ok(
-      fs.existsSync(path.join(legacyNodeDir, 'packages', 'holder-lock', 'contracts', 'lock-registry.v1.json')),
-      'The lock registry every kernel lock resolves through must be staged in legacy-node',
-    );
-    assert.ok(
-      fs.existsSync(path.join(legacyNodeDir, 'packages', 'host-runtime', 'contracts', 'exit-codes.v1.json')),
-      'The exit-code table the shell entry loads must be staged in legacy-node',
-    );
-    assert.ok(
-      fs.existsSync(path.join(legacyNodeDir, 'packages', 'run-supervisor', 'contracts', 'worker-env-allowlist.v1.json')),
-      'The worker environment allowlist every seat starts from must be staged in legacy-node',
-    );
+    // 4. The content payload: the files package.json declares, and no Node code, dependency or addon.
+    const payloadDir = path.join(tempOut, ...PAYLOAD_ROOT.split('/'));
+    assert.equal(PAYLOAD_ROOT, 'share/fgos');
+    assert.deepEqual(fs.readdirSync(tempOut).sort(), ['bin', 'manifest.json', 'share']);
+    for (const kept of [
+      'package.json',
+      'core',
+      'packages/convention/contracts/convention.rules.v1.json',
+      'packages/holder-lock/contracts/lock-registry.v1.json',
+      'packages/host-runtime/contracts/exit-codes.v1.json',
+      'packages/run-supervisor/contracts/worker-env-allowlist.v1.json',
+      'packages/semantic-search/third-party/pkm/LICENSE',
+      'scripts/fgos-shell-integration.sh',
+    ]) {
+      assert.ok(fs.existsSync(path.join(payloadDir, kept)), `${kept} must be staged in the content payload`);
+    }
+    for (const gone of ['bin', 'src', 'node' + '_modules']) {
+      assert.ok(!fs.existsSync(path.join(payloadDir, gone)), `${gone} must not ship: the release carries no Node code`);
+    }
+    assert.ok(!fs.existsSync(path.join(tempOut, 'libexec')), 'no Node payload and no native addon ship');
 
     // 6. Verify manifest.json and its required §5 fields
     const manifestPath = path.join(tempOut, 'manifest.json');
     assert.ok(fs.existsSync(manifestPath), 'manifest.json must exist');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 
-    assert.equal(manifest.schemaVersion, 1);
+    assert.equal(manifest.schemaVersion, 2);
     assert.equal(manifest.artifactDigest, result.artifactDigest);
     assert.equal(manifest.entries.fgos, 'bin/fgos');
     assert.equal(manifest.entries.fgosRunner, undefined);
@@ -154,14 +105,17 @@ test('R1 & R2: Release tree builder stages release tree and produces canonical m
     assert.equal(fgctlFile.mode, '755');
     assert.equal(fgctlFile.digest, hashFile(path.join(tempOut, manifest.entries.fgctl)));
     assert.equal(fgctlFile.digest, hashFile(releaseBinaryPath(releaseOutputDir(), 'fgctl')));
-    assert.equal(manifest.components.legacyNode.root, 'libexec/legacy-node');
-    assert.equal(manifest.components.legacyNode.entry, 'bin/fgos.mjs');
-    assert.ok(manifest.components.legacyNode.digest.startsWith('sha256:'));
+    // Exactly one payload entry, whose digest binds the files[] rows under its root (contract section 10).
+    assert.deepEqual(Object.keys(manifest.components), ['payload']);
+    assert.equal(manifest.components.payload.root, PAYLOAD_ROOT);
+    const payloadRows = manifest.files
+      .filter((f) => f.path.startsWith(`${PAYLOAD_ROOT}/`))
+      .map(({ path: rel, digest, mode }) => ({ path: rel, digest, mode }));
     assert.equal(
-      manifest.components.legacyNode.digest,
-      hashFile(path.join(legacyNodeDir, 'bin', 'fgos.mjs'))
+      manifest.components.payload.digest,
+      'sha256:' + crypto.createHash('sha256').update(canonicalJson(payloadRows)).digest('hex'),
     );
-    assert.equal(typeof manifest.requires.node, 'string');
+    assert.equal(manifest.requires, undefined, 'a release that ships no Node requires none');
     assert.deepEqual(
       manifest.target,
       process.platform === 'win32'
@@ -175,7 +129,7 @@ test('R1 & R2: Release tree builder stages release tree and produces canonical m
     const sortedPaths = [...paths].sort();
     assert.deepEqual(paths, sortedPaths, 'files[] paths must be lexicographically sorted');
 
-    const conventionRulesPath = 'libexec/legacy-node/packages/convention/contracts/convention.rules.v1.json';
+    const conventionRulesPath = `${PAYLOAD_ROOT}/packages/convention/contracts/convention.rules.v1.json`;
     assert.ok(paths.includes(conventionRulesPath), 'manifest files[] must cover the installed convention rule data');
 
     for (const file of manifest.files) {
@@ -204,6 +158,42 @@ test('R1 & R2: Release tree builder stages release tree and produces canonical m
       declaredDigest,
       'Independently recomputed artifactDigest must match declared artifactDigest'
     );
+  }
+});
+
+// A failed build leaves nothing behind: an absent out dir stays absent, an empty one stays empty and is as good as
+// virgin for the next attempt, and a non-empty one is refused untouched.
+test('a failed build removes what it staged and a non-empty output directory is refused untouched', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-release-cleanup-'));
+  try {
+    const repo = path.join(temp, 'repo');
+    fs.mkdirSync(path.join(repo, 'core'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'core', 'skill.md'), 'fixture\n');
+    const declare = () => fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ type: 'module', files: ['core'] }));
+    const output = path.join(temp, 'cargo');
+    fs.mkdirSync(path.join(output, 'release'), { recursive: true });
+    // The builder asks this host for the source payload (`fgos internal source-payload`), so it is the suite's real host.
+    fs.copyFileSync(releaseBinaryPath(releaseOutputDir(), 'fgos'), releaseBinaryPath(path.join(output, 'release'), 'fgos'));
+    fs.writeFileSync(releaseBinaryPath(path.join(output, 'release'), 'fgctl'), 'fixture fgctl');
+    const env = { ...process.env, CARGO_TARGET_DIR: output };
+    const build = (outDir) => buildRustDistribution({ repoRoot: repo, outDir, env });
+
+    const absent = path.join(temp, 'failed-absent');
+    assert.throws(() => build(absent));
+    assert.equal(fs.existsSync(absent), false, 'a failed build leaves no staging directory');
+    const empty = path.join(temp, 'failed-empty');
+    fs.mkdirSync(empty);
+    assert.throws(() => build(empty));
+    assert.deepEqual(fs.readdirSync(empty), [], 'a failed build empties a pre-created out dir again');
+    declare();
+    assert.ok(build(empty).fileCount > 0, 'a second stage into the emptied directory succeeds');
+    const occupied = path.join(temp, 'failed-occupied');
+    fs.mkdirSync(occupied);
+    fs.writeFileSync(path.join(occupied, 'keep'), 'mine');
+    assert.throws(() => build(occupied), /non-empty/);
+    assert.deepEqual(fs.readdirSync(occupied), ['keep']);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
   }
 });
 

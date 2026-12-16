@@ -42,29 +42,18 @@ fn digest(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
 }
 
-/// The legacy payload of the release: one script that appends the arguments it was run with to `calls.log`, so a
-/// verb that reached Node would be seen with its argv; the host serves every verb these tests call itself.
-const RECORDING_ENTRY: &str = r#"
-import fs from 'node:fs';
-fs.appendFileSync(process.env.SUPERVISION_CALLS, JSON.stringify(process.argv.slice(2)) + '\n');
-process.stdout.write('{"started":true}\n');
-"#;
-
+/// A release with no Node: one content payload over the whole release tree, which declares no files, so its digest
+/// is that of the empty row list (contract release-manifest section 10).
 fn release(root: &Path) {
     let dir = root.join("release");
-    fs::create_dir_all(dir.join("bin")).unwrap();
-    fs::write(dir.join("bin/fgos.mjs"), RECORDING_ENTRY).unwrap();
-    let entry = RECORDING_ENTRY.as_bytes();
+    fs::create_dir_all(&dir).unwrap();
     let mut manifest = serde_json::json!({
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "entries": { "fgos": "target/debug/fgos" },
-        "components": { "legacyNode": { "root": ".", "entry": "bin/fgos.mjs", "digest": digest(entry) } },
-        "requires": { "node": ">=18" },
+        "components": { "payload": { "root": ".", "digest": digest(b"[]") } },
         "target": { "os": "linux", "arch": "x64" },
         "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
-        "files": [serde_json::json!({
-            "path": "bin/fgos.mjs", "kind": "file", "digest": digest(entry), "mode": "755", "class": "legacy-node",
-        })],
+        "files": [],
     });
     let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
     manifest["artifactDigest"] = serde_json::json!(digest(canonical.as_bytes()));
@@ -232,7 +221,6 @@ impl Scene {
             .env("FGOS_STATE_ROOT", self.root.join("state"))
             .env("FGOS_SESSION_ID", SESSION)
             .env("FGOS_ACTIVE_RELEASE_PATH", self.root.join("release"))
-            .env("SUPERVISION_CALLS", self.root.join("calls.log"))
             .envs(self.vars.borrow().iter().map(|(k, v)| (k, v)))
             .args(args)
             .stdin(Stdio::null());
@@ -322,14 +310,6 @@ impl Scene {
         started
     }
 
-    /// The argv lines the recording payload saw.
-    fn payload_calls(&self) -> Vec<Value> {
-        fs::read_to_string(self.root.join("calls.log"))
-            .unwrap_or_default()
-            .lines()
-            .map(|l| serde_json::from_str(l).unwrap())
-            .collect()
-    }
 }
 
 impl Drop for Scene {
@@ -2226,7 +2206,6 @@ fn a_confined_queue_read_and_a_multi_id_handled_go_through_the_request_socket() 
     );
     let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(printed["events"][0]["id"], "e1");
-    assert!(scene.payload_calls().is_empty());
 
     std::fs::remove_file(&socket).unwrap();
     let server = fake_socket(
@@ -2303,8 +2282,6 @@ fn a_confined_refusal_keeps_the_sockets_code_and_session_stop_is_asked_the_same_
         request["args"],
         serde_json::json!({"persona": "lead", "name": "demo-x"})
     );
-    // The Node payload never ran: the confined call did not reach it.
-    assert!(scene.payload_calls().is_empty());
 }
 
 #[test]
@@ -2558,10 +2535,6 @@ fn session_read_resolves_its_target_through_identity_before_it_reaches_the_termi
     let read = scene.run(&["session", "read", "lead:S6A", "--lines", "20", "--json"]);
     assert!(!read.status.success(), "{}", text(&read));
     assert!(text(&read).contains("terminal-refused"), "{}", text(&read));
-    assert!(
-        scene.payload_calls().is_empty(),
-        "the host serves session read itself"
-    );
 }
 
 #[test]
@@ -2896,7 +2869,6 @@ fn a_confined_head_sends_the_coordination_verbs_through_the_request_socket() {
         record["args"]["records"][0]["kind"],
         "fgos.coordination.act"
     );
-    assert!(scene.payload_calls().is_empty());
 }
 
 /// The doctor row `id` of a `doctor --json` run, with the engine's level and message.

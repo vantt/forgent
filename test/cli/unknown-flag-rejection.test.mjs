@@ -18,7 +18,7 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 const BOGUS = 'no-such-flag-xyz';
 
 const NATIVE_ROUTES = Object.values(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'packages/host-runtime/contracts/command-routes.json'), 'utf8')))
-  .filter((r) => r.route_kind === 'native');
+  .filter((r) => r.operation_id);
 
 function invocations(entry) {
   return entry.subcommands ? Object.keys(entry.subcommands).map((sub) => [sub]) : [[]];

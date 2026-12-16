@@ -371,8 +371,6 @@ fn run_node_reversal(workspace_root: &Path, apply: bool) -> Result<NodeReversal,
     if apply {
         command.arg("--yes");
     }
-    // The host's recursion guard would make a shim started from inside a host refuse.
-    command.env_remove("FGOS_RUST_HOST_RECURSION_GUARD");
     let output = command.output()?;
     parse_reversal(&output.stdout).ok_or_else(|| {
         UninstallError::Failed(format!(

@@ -318,8 +318,8 @@ distribution there). Render and distribution rules are in
 section 3.1; this section holds only what is about domain data and doctrine.
 
 - **Doctrine comes from the running payload.** `domains/<domain>/AGENTS.md` is read
-  from the fgOS payload (`<root>` of `<root>/bin/fgos.mjs`, printed by the
-  `legacy-node-payload-present` row of `fgos doctor`), never from the project's
+  from the fgOS payload (its `<root>`, printed by the `payload-present` row of
+  `fgos doctor`), never from the project's
   working directory; a project's own `domains/` folder is not read for doctrine, and
   there is no project extension path. `fgos-routing` says so (Q4 a). No new verb was
   needed to print the root.

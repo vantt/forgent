@@ -370,24 +370,20 @@ fn read_verbs_leave_read_only_state_unchanged_without_warnings() {
     assert_eq!(exit, 0, "{asked}");
     let id = asked["data"]["id"].as_str().unwrap();
     let state = scene.project().join(".fgos");
-    // Use the real checkout payload for the read verb that still lives in Node, not a stub CLI.
+    // The checkout as the release: one content payload over it, which declares no files, so its digest is that of
+    // the empty row list (contract release-manifest section 10).
     use sha2::{Digest, Sha256};
     let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
         .unwrap();
-    let digest = format!(
-        "sha256:{:x}",
-        Sha256::digest(fs::read(repo.join("bin/fgos.mjs")).unwrap())
-    );
     let mut manifest = json!({
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "entries": { "fgos": "target/debug/fgos" },
-        "components": { "legacyNode": { "root": ".", "entry": "bin/fgos.mjs", "digest": digest } },
-        "requires": { "node": ">=18" },
+        "components": { "payload": { "root": ".", "digest": format!("sha256:{:x}", Sha256::digest(b"[]")) } },
         "target": { "os": "linux", "arch": "x64" },
         "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
-        "files": [{ "path": "bin/fgos.mjs", "kind": "file", "digest": digest, "mode": "755", "class": "legacy-node" }],
+        "files": [],
     });
     let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
     manifest["artifactDigest"] =

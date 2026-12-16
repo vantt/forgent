@@ -2266,15 +2266,6 @@ pub struct ShimVerdict {
 #[derive(Default)]
 pub struct ProbeMemo(std::cell::RefCell<HashMap<String, ShimVerdict>>);
 
-/// The environment a probe runs in: the caller's, without the host's recursion guard. The probe calls the
-/// shim the way an agent does, from a fresh process; the guard would make the nested shim refuse and every
-/// probe read as broken.
-fn probe_env(env: &[(String, String)]) -> Vec<(String, String)> {
-    env.iter()
-        .filter(|(k, _)| k != "FGOS_RUST_HOST_RECURSION_GUARD")
-        .cloned()
-        .collect()
-}
 
 /// Whether the project's shim runs with benign input: the dispatch and delete-guard kinds, and with
 /// `mailbox_cli` the mailbox kind, which must exit 0 with nothing on stdout.
@@ -2292,7 +2283,6 @@ pub fn is_shim_runnable(
             reason: Some("shim-missing".into()),
         };
     }
-    let env = probe_env(env);
     let mut probes: Vec<(String, Vec<String>, bool)> = vec![
         (
             KIND_DISPATCH.into(),
@@ -3529,17 +3519,12 @@ mod tests {
             &self,
             _: &OsStr,
             _: &[String],
-            env: &[(String, String)],
+            _: &[(String, String)],
             _: Option<&Path>,
             input: Option<&[u8]>,
             _: Duration,
         ) -> io::Result<fgos_process::spawn::Outcome> {
             *self.1.borrow_mut() += 1;
-            assert!(
-                env.iter()
-                    .all(|(k, _)| k != "FGOS_RUST_HOST_RECURSION_GUARD"),
-                "the probe drops the guard"
-            );
             assert_eq!(input, Some(&b"{}"[..]));
             let mut queue = self.0.borrow_mut();
             if queue.is_empty() {
@@ -3571,13 +3556,7 @@ mod tests {
     fn the_shim_probe_names_why_a_shim_is_not_runnable_and_asks_each_probe_once_per_memo() {
         let fx = Fixture::new("probe", "project");
         fx.with_shim(true);
-        let env = vec![
-            ("PATH".to_string(), "/usr/bin".to_string()),
-            (
-                "FGOS_RUST_HOST_RECURSION_GUARD".to_string(),
-                "1".to_string(),
-            ),
-        ];
+        let env = vec![("PATH".to_string(), "/usr/bin".to_string())];
         let run = |outcomes: Vec<fgos_process::spawn::Outcome>, memo: Option<&ProbeMemo>| {
             let runner = Scripted(
                 std::cell::RefCell::new(outcomes),

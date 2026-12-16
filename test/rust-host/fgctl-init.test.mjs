@@ -58,7 +58,7 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
   assert.equal(activation.workStateId, rootJson.workStateId);
   assert.equal(activation.previousArtifactDigest, null);
   assert.equal(activation.shimVersion, '1');
-  assert.ok(activation.resolvedDependencies?.node, 'resolvedDependencies.node must be present');
+  assert.deepEqual(activation.resolvedDependencies, {}, 'a release that ships no Node resolves no Node');
   assert.equal(activation.activatedBy?.tool, 'fgctl');
 
   // 6. Tracked .fgos/distribution.json was created with pin shape (R3)
@@ -101,9 +101,9 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
     path.normalize(path.join(fs.realpathSync.native(tempProj), '.fgos', 'local', 'work-state', rootJson.workStateId))
   );
   assert.equal(path.normalize(versionEnv.data.machineReleaseStore), path.normalize(tempState));
-  assert.equal(versionEnv.data.schemaVersion, 1);
-  assert.ok(versionEnv.data.components?.legacyNode, 'components.legacyNode must be present');
-  assert.equal(versionEnv.data.components.legacyNode.entry, 'bin/fgos.mjs');
+  assert.equal(versionEnv.data.schemaVersion, 2, "the release manifest is schema version 2");
+  assert.equal(versionEnv.data.components?.payload?.root, 'share/fgos', 'the release names its one content payload');
+  assert.equal(versionEnv.data.components.legacyNode, undefined);
 
   // 10. Re-running init at the same digest is idempotent (R9) and skips stage_release entirely: a real process
   // holding the release store's install.lock through the kernel lock does not stop it.

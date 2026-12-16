@@ -1,5 +1,5 @@
 //! The mailbox's host routes as processes: the native `hook mailbox` kind
-//! (served before the composition root, other hook kinds still legacy) and
+//! (served before the composition root, a kind the host does not name refused) and
 //! the `mailbox send|inbox [--claim]` verbs. One wiring proof per path; the
 //! behaviours behind them are owned by the store's tests
 //! (`packages/mailbox/rust/store/tests/`).
@@ -266,71 +266,43 @@ fn hook_mailbox_runs_natively_and_spawns_no_node() {
     assert!(!log.exists(), "no node child ran");
 }
 
+/// `fgos hook` runs only the kinds the host names: one it does not name is refused on stderr with the kinds it
+/// does, exit 1; no kind at all prints the usage, exit 0; and a help request prints the `hook` entry. None starts
+/// Node. The text is `routing::hook_refusal`'s, proved there; this proves the host answers with it.
 #[test]
-fn other_hook_kinds_still_reach_the_legacy_payload() {
-    let scene = Scene::new("legacy");
+fn a_hook_kind_the_host_does_not_name_is_refused_and_starts_no_node() {
+    let scene = Scene::new("unknown-kind");
     let (path, log) = node_spy(&scene.root.join("spy"));
-    let out = scene
-        .command(&scene.main(), None)
-        .env("PATH", path)
-        .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
-        .env("FGOS_ACTIVE_MANIFEST_PATH", dev_manifest(&scene.root))
-        // Every named kind is native now (decision-question was the last); a kind the host does not name still
-        // reaches the payload, which refuses it.
-        .args(["hook", "no-such-kind"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    let starts = fs::read_to_string(&log).unwrap_or_default().lines().count();
-    assert_eq!(starts, 1, "the legacy payload ran once: {out:?}");
-
-    // A help request for the native kind is answered by the host from its manifest: it
-    // starts no legacy payload, and prints the `hook` entry instead of running the hook.
-    let out = scene
-        .command(&scene.main(), None)
-        .env(
-            "PATH",
-            std::env::var("PATH")
-                .map(|p| format!("{}:{p}", scene.root.join("spy").display()))
-                .unwrap(),
-        )
-        .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
-        .env("FGOS_ACTIVE_MANIFEST_PATH", dev_manifest(&scene.root))
-        .args(["hook", "mailbox", "--help"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    let starts = fs::read_to_string(&log).unwrap_or_default().lines().count();
-    assert_eq!(starts, 1, "help started the legacy payload: {out:?}");
+    let run = |args: &[&str]| {
+        scene
+            .command(&scene.main(), None)
+            .env("PATH", &path)
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let out = run(&["hook", "no-such-kind"]);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(out.stdout.is_empty(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .starts_with("Error: Unknown hook kind \"no-such-kind\". Allowed kinds: decision-question,"),
+        "{out:?}"
+    );
+    let out = run(&["hook"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).starts_with("Usage: fgos hook <decision-question|"),
+        "{out:?}"
+    );
+    let out = run(&["hook", "mailbox", "--help"]);
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert!(
         String::from_utf8_lossy(&out.stdout).starts_with("fgos — the fgOS work-item CLI"),
         "{out:?}"
     );
-}
-
-/// A development manifest naming the checkout's legacy-node entry.
-fn dev_manifest(dir: &Path) -> PathBuf {
-    use sha2::{Digest, Sha256};
-    let digest = format!(
-        "sha256:{:x}",
-        Sha256::digest(fs::read(repo_root().join("bin/fgos.mjs")).unwrap())
-    );
-    let mut manifest = serde_json::json!({
-        "schemaVersion": 1,
-        "entries": { "fgos": "target/debug/fgos" },
-        "components": { "legacyNode": { "root": ".", "entry": "bin/fgos.mjs", "digest": digest } },
-        "requires": { "node": ">=18" },
-        "target": { "os": "linux", "arch": "x64" },
-        "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
-        "files": [{ "path": "bin/fgos.mjs", "kind": "file", "digest": digest, "mode": "755", "class": "legacy-node" }],
-    });
-    let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
-    manifest["artifactDigest"] =
-        serde_json::json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
-    let path = dir.join("manifest.json");
-    fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
-    path
+    assert!(!log.exists(), "no node child ran");
 }
 
 #[test]

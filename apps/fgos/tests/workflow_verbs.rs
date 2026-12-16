@@ -40,21 +40,17 @@ fn fresh_dir(prefix: &str) -> PathBuf {
     dir.canonicalize().unwrap()
 }
 
-fn sha256_file(path: &Path) -> String {
-    format!("sha256:{:x}", Sha256::digest(fs::read(path).unwrap()))
-}
-
 /// A dev release manifest over this checkout's payload, so the host finds the shipped Workflows and agents.
+/// Its one content payload is the whole checkout, which the manifest declares no files of, so its digest is that of
+/// the empty row list (contract release-manifest section 10).
 fn dev_manifest(dir: &Path) -> PathBuf {
-    let digest = sha256_file(&repo_root().join("bin/fgos.mjs"));
     let mut manifest = serde_json::json!({
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "entries": { "fgos": "target/debug/fgos" },
-        "components": { "legacyNode": { "root": ".", "entry": "bin/fgos.mjs", "digest": digest } },
-        "requires": { "node": ">=18" },
+        "components": { "payload": { "root": ".", "digest": format!("sha256:{:x}", Sha256::digest(b"[]")) } },
         "target": { "os": "linux", "arch": "x64" },
         "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
-        "files": [{ "path": "bin/fgos.mjs", "kind": "file", "digest": digest, "mode": "755", "class": "legacy-node" }],
+        "files": [],
     });
     let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
     manifest["artifactDigest"] =

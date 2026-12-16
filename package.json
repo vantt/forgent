@@ -3,15 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=18"
-  },
-  "bin": {
-    "fgos": "bin/fgos.mjs"
-  },
   "files": [
-    "bin",
-    "src",
     "scripts",
     "core",
     "domains",
@@ -40,7 +32,6 @@
     "packages/human-gate/contracts/human-gate-event-streams.v1.json",
     "packages/human-gate/contracts/refusals.v1.json",
     "packages/work-item/contracts/work-item-event-streams.v1.json",
-    "packages/git/contracts/mutation-census.v1.json",
     "packages/semantic-search/third-party",
     "packages/agent-context-engine/pkm"
   ],

@@ -510,9 +510,9 @@ test('P7: Upgrade failure when no runtime is active refuses with clear message',
 
 test('P7: Upgrade candidate preflight failure refuses upgrade and leaves existing activation untouched', () => {
   const { proj: projDir, state: stateHome } = workspaceAtA.restore();
-  // Bad candidate with impossible node requirement
+  // Bad candidate whose declared host entry is not the one the workspace shim execs
   const badCandidate = restampRelease(releaseDirB, 'fgctl-upg-badpreflight-', (manifest) => {
-    manifest.requires = { node: '>=999.0.0' };
+    manifest.entries.fgos = manifest.entries.fgctl;
   });
 
   try {
@@ -522,7 +522,7 @@ test('P7: Upgrade candidate preflight failure refuses upgrade and leaves existin
     const upgRes = runFgctl(['upgrade', '--from', badCandidate.dir], { cwd: projDir, stateHome });
     assert.notEqual(upgRes.status, 0, 'upgrade must fail on preflight failure');
     assert.match(upgRes.stderr, /preflight failed/i);
-    assert.match(upgRes.stderr, /runtime-dependency-missing/);
+    assert.match(upgRes.stderr, /the workspace shim execs "bin\/fgos"/);
 
     const activationContentAfter = fs.readFileSync(activationPath, 'utf8');
     assert.equal(activationContentAfter, activationContentBefore, 'activation.json must remain byte-for-byte untouched');

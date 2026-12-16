@@ -497,21 +497,18 @@ mod project_without_a_model {
         format!("sha256:{:x}", Sha256::digest(bytes))
     }
 
+    /// A release with no Node: one content payload over the whole release tree, which declares no files, so its
+    /// digest is that of the empty row list (contract release-manifest section 10).
     fn release(root: &Path) {
         let release = root.join("release");
-        fs::create_dir_all(release.join("bin")).unwrap();
-        let entry = b"process.exit(0);\n";
-        fs::write(release.join("bin/fgos.mjs"), entry).unwrap();
+        fs::create_dir_all(&release).unwrap();
         let mut manifest = serde_json::json!({
-            "schemaVersion": 1,
+            "schemaVersion": 2,
             "entries": { "fgos": "target/debug/fgos" },
-            "components": { "legacyNode": { "root": ".", "entry": "bin/fgos.mjs", "digest": digest(entry) } },
-            "requires": { "node": ">=18" },
+            "components": { "payload": { "root": ".", "digest": digest(b"[]") } },
             "target": { "os": "linux", "arch": "x64" },
             "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
-            "files": [serde_json::json!({
-                "path": "bin/fgos.mjs", "kind": "file", "digest": digest(entry), "mode": "755", "class": "legacy-node",
-            })],
+            "files": [],
         });
         let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
         manifest["artifactDigest"] = serde_json::json!(digest(canonical.as_bytes()));
