@@ -198,7 +198,7 @@ stage is derived, never set.
 
 Once `plan.md` is written, hand off for validation: return the written
 plan to its caller (the plan's lead or the Workflow run), which runs
-`fgos-coding-validating` next (in a `coding/feature` Workflow run, its
+`fgos-coding-validating` next (in a `coding/plan` Workflow run, its
 `validate-plan` step), or load `fgos-coding-validating` directly in this session when no caller
 dispatched it. This skill's own job ends at a written plan; it never
 proves the plan against reality itself, and it never approves it.

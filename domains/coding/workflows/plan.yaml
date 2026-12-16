@@ -1,0 +1,67 @@
+# domains/coding/workflows/plan.yaml: a settled discussion becomes a validated plan (DB4).
+# A head runs it: the planner persona, started once per item (runner.maxRounds, harvest row 14).
+# A bug reads the `bug` variants: the cause is shown before the edit (supervisor relay f51222431450d34f).
+
+id: coding/plan
+title: Plan a settled coding discussion
+
+input: { artifact: discussion, status: settled, stage: plan }
+output:
+  - { artifact: plan, status: ready }
+runner: { kind: role, ref: planner, maxRounds: 1 }
+
+steps:
+  - id: planning
+    title: Planning
+    phase: plan
+    skill: fgos-coding-planning
+    operations:
+      - id: shape-plan
+        primary: true
+        taskSpec: shape-plan
+        role: implementer
+        skills: [fgos-coding-planning]
+      - id: validate-plan
+        taskSpec: validate-plan
+        role: reviewer
+        reason: review
+        skills: [fgos-coding-validating]
+        policy:
+          rigor: standard
+      - id: scout-blast-radius
+        taskSpec: scout-blast-radius
+        role: researcher
+        reason: consult
+        skills: [fgos-researching]
+      - id: resolve-question
+        taskSpec: resolve-question
+        role: researcher
+        reason: consult
+        skills: [fgos-researching]
+
+kind: guide
+purpose: Turn locked decisions into the smallest validated plan a lead can run unattended.
+variants:
+  bug:
+    purpose: Turn one bug's locked decisions into the smallest validated fix plan, cause shown before the edit.
+milestones:
+  - { id: decisions-locked, subject: the decisions artifact, evidence: discovery verdict clear or the exploring gate answer, acceptedBy: reviewer or owner }
+  - { id: plan-validated, subject: plan.md, evidence: validate-plan verdict plus the human gate door's validateApprove grant, acceptedBy: reviewer and owner }
+activities:
+  - { id: shape-plan, operation: planning/shape-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, unit: { pattern: solo } }
+  - { id: validate-plan, operation: planning/validate-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, unit: { pattern: reviewed } }
+  - { id: scout-blast-radius, operation: planning/scout-blast-radius, entry: [decisions-locked], produces: [], effects: none }
+  - { id: resolve-question, operation: planning/resolve-question, entry: [decisions-locked], produces: [], effects: none }
+decisions:
+  - at: decisions-locked
+    should: [shape-plan, validate-plan]
+    reason: a validated plan is the frame the children run under
+    mayInstead: [scout-blast-radius]
+    variants:
+      bug:
+        should: validate-plan
+        reason: the cause is shown first and a validated plan is the frame the fix runs under
+        mayInstead: [scout-blast-radius, shape-plan]
+unenforced:
+  - { id: validate-report-shape, becomes: the receipt verdict of validate-plan, note: reality gate and a feasibility matrix for every medium+ risk, per task-specs/validate-plan.md }
+closure: [plan-validated]

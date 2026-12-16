@@ -200,7 +200,7 @@ real — confirm the grant with `fgos gate require`, then open each child
 spec from plan.md's JSON block verbatim with `fgos backlog add --input -`
 and `fgos backlog link <child> --parent <id>`; one honest piece opens
 nothing. Then record the verdict in plan.md and return it to the caller
-(in a `coding/feature` Workflow run, `fgos workflow answer <runId> --step
+(in a `coding/plan` Workflow run, `fgos workflow answer <runId> --step
 <step> --answer "<verdict>"`). As a reviewer with a claim path, write
 `result-1.json` / `report-1.md` there instead and open nothing. Full
 mechanics (exact bash for every branch and both outcomes):

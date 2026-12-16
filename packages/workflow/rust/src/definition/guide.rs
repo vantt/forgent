@@ -473,7 +473,9 @@ fn normalize_decision_variants(raw: &Value, label: &str, at: &str) -> G<Value> {
     for (work_type, variant) in variant_entries(raw, &format!("{label}.variants"))? {
         let label = format!("{label}.variants.{work_type}");
         let Some(map) = variant.as_object() else {
-            return fail(format!("{label} must be an object of should, mayInstead, reason"));
+            return fail(format!(
+                "{label} must be an object of should, mayInstead, reason"
+            ));
         };
         if let Some(key) = map
             .keys()
@@ -529,7 +531,9 @@ fn normalize_head_variants(raw: Option<&Value>) -> G<Option<Value>> {
             return fail(format!("{label} must be an object like {{ purpose }}"));
         };
         if let Some(key) = map.keys().find(|k| k.as_str() != "purpose") {
-            return fail(format!("{label} has unknown key \"{key}\" (allowed: purpose)"));
+            return fail(format!(
+                "{label} has unknown key \"{key}\" (allowed: purpose)"
+            ));
         }
         let purpose = text(map.get("purpose"), &format!("{label}.purpose"))?;
         out.insert(work_type, json!({ "purpose": purpose }));

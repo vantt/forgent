@@ -5457,7 +5457,7 @@
               },
               "guide": {
                 "type": "string",
-                "description": "The conductor guide the case runs (default coding/feature)."
+                "description": "The conductor guide the case runs (default coding/deliver)."
               },
               "request": {
                 "type": "string",

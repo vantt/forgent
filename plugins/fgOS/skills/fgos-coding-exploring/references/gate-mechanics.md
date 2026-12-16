@@ -75,7 +75,7 @@ EOF
 Without a grant the door refuses by name (`consent-missing`, naming the
 pending `q-` id when there is one): go back to step 2, never around it.
 With the grant, return the verdict to this skill's caller (the plan's
-lead or the Workflow run); in a Workflow case (`coding/feature`):
+lead or the Workflow run); in a Workflow case (`coding/shape`):
 
 ```bash
 fgos workflow answer "<runId>" --step exploring --answer "<verdict>"

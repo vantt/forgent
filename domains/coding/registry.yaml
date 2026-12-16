@@ -104,5 +104,5 @@ classification:
 
 workerContract: .agents/skills/_shared/coding-worker-contract.md
 
-defaultWorkflow: feature
+defaultWorkflow: discover
 workflowFor: {}

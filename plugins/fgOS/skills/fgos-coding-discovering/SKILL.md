@@ -137,7 +137,7 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
     fgos backlog set "<item-id>" --status awaiting-human --waiting-on "<q-id>"
     ```
    - Trả verdict về caller. Khi item chạy như một Workflow case
-     (`coding/feature`):
+     (`coding/discover`):
 
     ```bash
     fgos workflow answer "<runId>" --step discovery --answer "<clear|unclear>"

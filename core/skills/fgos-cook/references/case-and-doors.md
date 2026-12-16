@@ -14,7 +14,7 @@ chose (do not pick your own branch name or frame):
 
 ```sh
 fgos worktree create <path> --branch <name> [--base <commit>]
-fgos workflow start coding/feature --request "<outcome>" \
+fgos workflow start coding/deliver --request "<outcome>" \
   --frame dispatches=<n>,mutatingDispatches=<n>,seatLaunchesPerDispatch=<n>,rigorFloor=<floor> \
   [--inherit <closedCaseId>] --worktree <path> --json
 ```
@@ -25,7 +25,7 @@ runner commits each slice's declared `writes` onto it after a passing round.
 declares the cook skill finds it). `workflow start` returns the `workflowRunId`, which is the
 `caseId` every later line names. When a closed case with the same plan and base commit
 is continued (`--inherit`), the proposal has no judge and validate lines: that case
-already did them. The guide `coding/feature` has activities and no process: nothing
+already did them. The guide `coding/deliver` has activities and no process: nothing
 advances unless you run a line. Start only after the owner approved the frame. A frame
 flag may narrow the guide's defaults, never widen them, so a widened frame later means
 a new proposal and a question.

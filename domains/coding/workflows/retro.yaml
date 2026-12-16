@@ -1,0 +1,36 @@
+# domains/coding/workflows/retro.yaml: optional (D20). A done plan's lessons become knowledge claims
+# through fgos-coding-knowledge's compound-learn (harvest row 39, the old retro pool).
+
+id: coding/retro
+title: Learn from a done coding plan
+
+input: { artifact: plan, status: done, stage: retrospective }
+output:
+  - { artifact: learning, status: recorded }
+runner: { kind: case, ref: "coding:retro" }
+
+steps:
+  - id: retrospective
+    title: Retrospective
+    phase: retrospective
+    skill: fgos-coding-knowledge
+    operations:
+      - id: compound-learn
+        primary: true
+        taskSpec: compound-learn
+        role: implementer
+        skills: [fgos-coding-knowledge]
+
+kind: guide
+purpose: Turn what a done coding plan taught into knowledge claims, each added to the unit that carries it.
+milestones:
+  - { id: plan-done, subject: the done plan, evidence: plan status done on main, acceptedBy: runner }
+  - { id: learning-recorded, subject: the knowledge claims, evidence: compound-learn report, acceptedBy: runner }
+activities:
+  - { id: compound-learn, operation: retrospective/compound-learn, entry: [plan-done], produces: [learning-recorded], effects: writes, unit: { pattern: solo } }
+decisions:
+  - at: plan-done
+    should: compound-learn
+    reason: a lesson nobody writes down is met again by the next agent
+frameDefaults: { dispatches: set-at-approval, mutatingDispatches: set-at-approval, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }
+closure: [learning-recorded]

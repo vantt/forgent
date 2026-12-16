@@ -734,7 +734,9 @@ pub fn validate_workflow(raw: &Value, source: Source) -> R<Value> {
 /// `{ artifact, status }` with both non-empty, plus `stage` (a root stage) when `with_stage`.
 fn normalize_artifact(raw: &Value, label: &str, with_stage: bool) -> R<Value> {
     let Some(map) = object(raw) else {
-        return fail(format!("{label} must be an object like {{ artifact, status }}"));
+        return fail(format!(
+            "{label} must be an object like {{ artifact, status }}"
+        ));
     };
     let allowed: &[&str] = if with_stage {
         &["artifact", "status", "stage"]
@@ -778,7 +780,9 @@ fn normalize_output(raw: &Value, label: &str) -> R<Value> {
     for (i, entry) in list.iter().enumerate() {
         let at = format!("{label}[{i}]");
         if let Some(items) = entry.get("items") {
-            if items.as_str() != Some(DISCOVERED_ITEMS) || entry.as_object().is_some_and(|m| m.len() != 1) {
+            if items.as_str() != Some(DISCOVERED_ITEMS)
+                || entry.as_object().is_some_and(|m| m.len() != 1)
+            {
                 return fail(format!(
                     "{at} puts out new items only as {{ items: {DISCOVERED_ITEMS} }}"
                 ));
@@ -795,7 +799,12 @@ fn normalize_runner(raw: &Value, label: &str) -> R<Value> {
     if !raw.is_object() {
         return fail(format!("{label} must be an object like {{ kind, ref }}"));
     }
-    reject_infra_fields(raw, label, &[], ": a runner names a role or the case engine, never infrastructure")?;
+    reject_infra_fields(
+        raw,
+        label,
+        &[],
+        ": a runner names a role or the case engine, never infrastructure",
+    )?;
     let kind = raw.get("kind").and_then(Value::as_str);
     let Some(kind) = kind.filter(|k| RUNNER_KINDS.contains(k)) else {
         return fail(format!(
@@ -817,10 +826,10 @@ fn normalize_runner(raw: &Value, label: &str) -> R<Value> {
         }
         out.insert("maxRounds".into(), rounds.clone());
     }
-    if let Some(key) = raw
-        .as_object()
-        .and_then(|m| m.keys().find(|k| !["kind", "ref", "maxRounds"].contains(&k.as_str())))
-    {
+    if let Some(key) = raw.as_object().and_then(|m| {
+        m.keys()
+            .find(|k| !["kind", "ref", "maxRounds"].contains(&k.as_str()))
+    }) {
         return fail(format!(
             "{label} has unknown key \"{key}\" (allowed: kind, ref, maxRounds)"
         ));
@@ -833,7 +842,10 @@ fn normalize_chaining(raw: &Value, workflow_id: &str) -> R<Vec<(String, Value)>>
     let label = |key: &str| format!("Workflow \"{workflow_id}\" {key}");
     let mut out = Vec::new();
     if let Some(input) = raw.get("input") {
-        out.push(("input".into(), normalize_artifact(input, &label("input"), true)?));
+        out.push((
+            "input".into(),
+            normalize_artifact(input, &label("input"), true)?,
+        ));
     }
     if let Some(output) = raw.get("output") {
         out.push(("output".into(), normalize_output(output, &label("output"))?));

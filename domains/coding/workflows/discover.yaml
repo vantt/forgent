@@ -1,0 +1,46 @@
+# domains/coding/workflows/discover.yaml: the first hop of a coding item's chain (DB4).
+# One machine pass judges whether the request is clear; its verdict is a discussion, settled when the
+# decisions are clear and open when the owner is needed (harvest row 13).
+
+id: coding/discover
+title: Discover whether a coding request is clear
+
+input: { artifact: item, status: init, stage: discover }
+output:
+  - { artifact: discussion, status: settled }
+  - { artifact: discussion, status: open }
+  - { items: discoveredFrom }
+runner: { kind: case, ref: "coding:discover" }
+
+steps:
+  - id: discovery
+    title: Discovery
+    phase: discover
+    skill: fgos-coding-discovering
+    operations:
+      - id: judge-ambiguity
+        primary: true
+        taskSpec: judge-ambiguity
+        role: implementer
+        skills: [fgos-coding-discovering]
+      - id: resolve-question
+        taskSpec: resolve-question
+        role: researcher
+        reason: consult
+        skills: [fgos-researching]
+
+kind: guide
+purpose: Judge in one machine pass whether a coding request is clear enough to plan, and say why.
+milestones:
+  - { id: request-received, subject: the request text, evidence: intake record, acceptedBy: runner }
+  - { id: decisions-locked, subject: the decisions artifact, evidence: discovery verdict clear, acceptedBy: reviewer or owner }
+activities:
+  - { id: judge-ambiguity, operation: discovery/judge-ambiguity, entry: [request-received], produces: [decisions-locked], effects: none, unit: { pattern: solo } }
+  - { id: resolve-question, operation: discovery/resolve-question, entry: [request-received], produces: [], effects: none }
+decisions:
+  - at: request-received
+    should: judge-ambiguity
+    reason: one machine pass is cheaper than a person and it judges clear or unclear
+    mayInstead: [resolve-question]
+frameDefaults: { dispatches: set-at-approval, mutatingDispatches: 0, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }
+closure: [decisions-locked]

@@ -1,60 +1,28 @@
-# domains/coding/workflows/feature.yaml — Feature implementation workflow for coding domain
+# domains/coding/workflows/deliver.yaml: a ready plan is delivered as an approved, integrated change (DB4).
+# A head runs it: the lead persona. No runner.maxRounds: admission and the plans source keep one lead per plan
+# (harvest row 14). This is the conductor guide `fgos workflow propose` runs by default, so it also carries the
+# in-case judge and validate of the plan it is handed (propose launches a judge, a validate and the implement
+# slices; a continued case skips the first two).
 
-id: coding/feature
-title: Feature implementation workflow for coding domain
+id: coding/deliver
+title: Deliver a ready coding plan as an approved, integrated change
 
-# --- Workflow schema ---
-# `phase` is the coarse role a step plays for a Work item walking the workflow;
-# `operations` are the on-demand operations legal at that step (what dispatch is
-# handed instead of looking them up); `transitions` are the legal step moves for
-# a Work item.
+input: { artifact: plan, status: ready, stage: execute }
+output:
+  - { artifact: plan, status: done }
+  - { items: discoveredFrom }
+runner: { kind: role, ref: lead }
+
 steps:
-  - id: discovery
-    title: Discovery
-    phase: discover
-    skill: fgos-coding-discovering
+  - id: executing
+    title: Executing
+    phase: execute
+    skill: fgos-coding-implement
     operations:
       - id: judge-ambiguity
-        primary: true
         taskSpec: judge-ambiguity
         role: implementer
         skills: [fgos-coding-discovering]
-      - id: resolve-question
-        taskSpec: resolve-question
-        role: researcher
-        reason: consult
-        skills: [fgos-researching]
-  - id: exploring
-    title: Exploring
-    phase: exploring
-    skill: fgos-coding-exploring
-    operations:
-      - id: lock-decisions
-        primary: true
-        taskSpec: lock-decisions
-        role: implementer
-        skills: [fgos-coding-exploring]
-      - id: answer-question
-        taskSpec: answer-question
-        role: advisor
-        reason: advise
-        dispatch: human-only
-        skills: [fgos-coding-exploring]
-      - id: resolve-question
-        taskSpec: resolve-question
-        role: researcher
-        reason: consult
-        skills: [fgos-researching]
-  - id: planning
-    title: Planning
-    phase: plan
-    skill: fgos-coding-planning
-    operations:
-      - id: shape-plan
-        primary: true
-        taskSpec: shape-plan
-        role: implementer
-        skills: [fgos-coding-planning]
       - id: validate-plan
         taskSpec: validate-plan
         role: reviewer
@@ -62,21 +30,6 @@ steps:
         skills: [fgos-coding-validating]
         policy:
           rigor: standard
-      - id: scout-blast-radius
-        taskSpec: scout-blast-radius
-        role: researcher
-        reason: consult
-        skills: [fgos-researching]
-      - id: resolve-question
-        taskSpec: resolve-question
-        role: researcher
-        reason: consult
-        skills: [fgos-researching]
-  - id: executing
-    title: Executing
-    phase: execute
-    skill: fgos-coding-implement
-    operations:
       - id: implement-item
         primary: true
         taskSpec: implement-item
@@ -107,55 +60,32 @@ steps:
         reason: consult
         skills: [fgos-researching]
 
-# Legal step moves for a Work item walking this workflow.
-transitions:
-  - { from: discovery, to: exploring }
-  - { from: discovery, to: planning }
-  - { from: exploring, to: planning }
-  - { from: planning, to: executing }
-
-# Step names older records carry.
-aliases:
-  decompose: planning
-
-# Work statuses handled by a skill rather than a step.
-statusSkills:
-  retrospective:
-    skill: fgos-coding-knowledge
-    taskSpec: compound-learn
-
-# --- Guide part: how a coding case may proceed, beside the Work lifecycle above ---
-# Nothing reads this part until the coding cutover; the lifecycle part above stays what Work items
-# walk today. Each activity names the operation it will replace.
 kind: guide
-purpose: Take one coding item from a request to an approved, integrated change, with proof at each step that matters.
+purpose: Take one validated coding plan to an approved, integrated change, with proof at each step that matters.
 milestones:
-  - { id: request-received, subject: the request text, evidence: intake record, acceptedBy: runner }
-  - { id: decisions-locked, subject: the decisions artifact, evidence: discovery verdict clear or the exploring gate answer, acceptedBy: reviewer or owner }
+  - { id: request-received, subject: the ready plan and its request, evidence: intake record, acceptedBy: runner }
+  - { id: decisions-locked, subject: the decisions artifact, evidence: discovery verdict clear, acceptedBy: reviewer or owner }
   - { id: plan-validated, subject: plan.md, evidence: validate-plan verdict plus the human gate door's validateApprove grant, acceptedBy: reviewer and owner }
   - { id: child-verified, subject: the tested paths of a child, evidence: verify receipt, acceptedBy: harness }
   - { id: integrated, subject: the integrated tree, evidence: verify receipt on that tree, acceptedBy: harness }
   - { id: approved, subject: the digest of the integrated tree, evidence: consent bound to that tree, acceptedBy: owner }
   - { id: merged, subject: the merged commit, evidence: approve door with mergedSha, acceptedBy: approve door }
 activities:
-  - { id: judge-ambiguity, operation: discovery/judge-ambiguity, entry: [request-received], produces: [decisions-locked], effects: none, unit: { pattern: solo } }
-  - { id: lock-decisions, operation: exploring/lock-decisions, entry: [request-received], produces: [decisions-locked], effects: none, unit: { pattern: solo } }
-  - { id: shape-plan, operation: planning/shape-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, unit: { pattern: solo } }
-  - { id: validate-plan, operation: planning/validate-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, unit: { pattern: reviewed } }
+  - { id: judge-ambiguity, operation: executing/judge-ambiguity, entry: [request-received], produces: [decisions-locked], effects: none, unit: { pattern: solo } }
+  - { id: validate-plan, operation: executing/validate-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, unit: { pattern: reviewed } }
   - { id: implement-item, operation: executing/implement-item, entry: [plan-validated], produces: [child-verified], effects: writes, unit: { pattern: reviewed } }
   - { id: review-item, operation: executing/review-item, entry: [plan-validated], produces: [], effects: none }
   - { id: fix-verify-red, operation: executing/fix-verify-red, entry: [plan-validated], produces: [child-verified], effects: writes }
   - { id: integrate, operation: none, entry: [child-verified], produces: [integrated], effects: writes, unit: { kind: integrate } }
-  - { id: resolve-question, operation: discovery/resolve-question, entry: [request-received], produces: [], effects: none }
-  - { id: scout-blast-radius, operation: planning/scout-blast-radius, entry: [decisions-locked], produces: [], effects: none }
+  - { id: scout-blast-radius, operation: executing/scout-blast-radius, entry: [decisions-locked], produces: [], effects: none }
+  - { id: resolve-question, operation: executing/resolve-question, entry: [request-received], produces: [], effects: none }
   - { id: scoped-subtask, operation: executing/scoped-subtask, entry: [plan-validated], produces: [], effects: writes }
 decisions:
   - at: request-received
     should: judge-ambiguity
-    reason: one machine pass is cheaper than a person and it judges clear or unclear
-    mayInstead: [lock-decisions]
+    reason: one machine pass confirms the plan handed in is still clear before anything is spent on it
   - at: decisions-locked
-    should: [shape-plan, validate-plan]
+    should: validate-plan
     reason: a validated plan is the frame the children run under
     mayInstead: [scout-blast-radius]
   - at: plan-validated
@@ -172,5 +102,6 @@ must:
   - { id: merge-at-approve-door, guard: 'platform:approve-door', subject: merged, reason: the merge happens at the approve door with its Iron Law and post-merge verify }
 unenforced:
   - { id: tasteful-architecture, becomes: the receipt verdict of review-item, note: design quality is judged by a reviewer verdict and not by a mechanical check }
+  - { id: review-cites-diff-and-verify, becomes: the receipt verdict of review-item, note: evidenceRefs name a candidate diff and a verify result, per task-specs/review-item.md }
 frameDefaults: { dispatches: set-at-approval, mutatingDispatches: set-at-approval, seatLaunchesPerDispatch: set-at-approval, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }
 closure: [approved]

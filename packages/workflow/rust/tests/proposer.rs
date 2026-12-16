@@ -74,7 +74,7 @@ fn a_frame_only_narrows_the_guide_defaults_and_takes_what_the_approver_leaves_op
     assert!(resolve_frame(&guide, Some("dispatches=-1")).is_err());
 
     // What `workflow propose` sizes for three high-rigor code slices, against a guide that leaves counts open.
-    let open = json!({ "id": "coding/feature", "frameDefaults": {
+    let open = json!({ "id": "coding/deliver", "frameDefaults": {
         "dispatches": "set-at-approval", "mutatingDispatches": "set-at-approval", "seatLaunchesPerDispatch": "set-at-approval",
         "fallbackPerSeat": 2, "deviationsBeforeAsk": 2, "rigorFloor": "set-at-approval" } });
     let got = resolve_frame(&open, Some("dispatches=12,mutatingDispatches=7,seatLaunchesPerDispatch=12,fallbackPerSeat=2,deviationsBeforeAsk=2,rigorFloor=high")).unwrap();

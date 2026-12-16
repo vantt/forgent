@@ -72,7 +72,7 @@ test('the proposal writes nothing, and the lines it generates are accepted by th
   const text = fgos(tmp, ['workflow', 'propose', '--slices', slices, '--plan', 'plans/p/plan.md', '--worktree', worktree]);
   assert.equal(text.status, 0);
   assert.match(text.stdout, /1\. Việc đang xảy ra:/);
-  assert.match(text.stdout, /fgos workflow start coding\/feature/);
+  assert.match(text.stdout, /fgos workflow start coding\/deliver/);
 
   // Every line runs verbatim below, so the host's own parser and flag check read each one: a flag its verb does not
   // declare is refused there (exit 4). The worktree and the start lines run first; the case opens with exactly the

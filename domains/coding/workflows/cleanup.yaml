@@ -1,0 +1,32 @@
+# domains/coding/workflows/cleanup.yaml: optional (D20). A done plan's worktrees and branches are removed
+# through `fgos worktree remove --delivered-to`, which refuses undelivered work.
+
+id: coding/cleanup
+title: Clean up after a done coding plan
+
+input: { artifact: plan, status: done, stage: cleanup }
+output:
+  - { artifact: cleanup, status: recorded }
+runner: { kind: case, ref: "coding:cleanup" }
+
+steps:
+  - id: cleanup
+    title: Cleanup
+    phase: cleanup
+    skill: fgos-supervisor
+
+kind: guide
+purpose: Remove a done coding plan's delivered worktrees and merged branches, and list what is not delivered.
+milestones:
+  - { id: plan-done, subject: the done plan, evidence: plan status done on main, acceptedBy: runner }
+  - { id: cleaned, subject: the plan's worktrees and branches, evidence: fgos worktree remove --delivered-to answers, acceptedBy: runner }
+activities:
+  - { id: remove-delivered, operation: none, entry: [plan-done], produces: [cleaned], effects: writes }
+decisions:
+  - at: plan-done
+    should: remove-delivered
+    reason: superseded worktrees and merged branches only cost disk and attention
+must:
+  - { id: never-undelivered, guard: 'platform:worktree-mutation-gate', reason: an unmerged branch or a dirty worktree is listed in the closing report and nobody deletes it }
+frameDefaults: { dispatches: set-at-approval, mutatingDispatches: set-at-approval, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }
+closure: [cleaned]
