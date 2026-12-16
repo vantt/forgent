@@ -76,8 +76,7 @@ below is shared and lives only here.
 - A gap the discussion exposes (something real that must not be lost and is not this design) becomes a backlog row
   you open yourself with `fgos backlog add --input -` (supervision spec §4.3): one JSON object on stdin carrying
   `title`, `why`, `doneWhen`, `notes`, `area` and `priority`; the door mints the id, stamps `created` and `createdBy`
-  from your own Identity and leaves the row's file pending until the next `fgos backlog checkpoint` renders and lands
-  it with the index.
+  from your own Identity and leaves the row's file pending for the next portfolio land, which also renders the index.
   Never open a row with `fgos session write`, which edits a row's prose only, and never edit the index
   `plans/backlog.md`. A row you keep as the discussion's source is named with `fgos backlog link <id> --source
   discussion:<ds-id>`. Mail the secretary only for a row

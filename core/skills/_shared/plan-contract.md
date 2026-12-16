@@ -49,7 +49,7 @@ the YAML door (`src/config/yaml.mjs`), never a private parser.
 | `host` | Identity machine id (2-63 of `a-z0-9-`) | optional placement. On `ready`, only that machine may run the plan (another machine holds it `held-other-machine:<host>`); with no `host`, the first machine whose admission push reaches origin claims it. On `running`, written by admission's claim beside `lead` and `base`; a change of `host` on a running plan is refused `host-change-refused`. The check warns, never errors, when Identity does not know the machine |
 | `lead` | Identity role string, e.g. `lead:S6A` or `head:lead-<handle>-<plan>` | the role of the lead that runs the plan, a fact of the plan's claim (`fgos backlog claim plan:<dir> --holder <role>`); this line is its render. Required when `status: running` (the check fails a `running` plan whose render lacks it); the supervisor holds a running plan with no `lead` and never restarts it |
 | `source` | list of strings | the DISCUSSION.md path and/or backlog ids the plan answers |
-| `keepOpen` | list of backlog ids | optional: the source rows the plan keeps open at close; `fgos backlog checkpoint` leaves them untouched while it closes every other cited row. `keepOpen` must be on main before the plan is set `done`: any checkpoint may render `done` and close the rows, and a closed row cannot be reopened. A `done` plan created on or after 2026-12-09 lists here every source row its closing report names under `## Named debt` (section 3); the check fails it otherwise |
+| `keepOpen` | list of backlog ids | optional: the source rows the plan keeps open at close; the land door leaves them untouched while it closes every other cited row. `keepOpen` must be on main before the plan is set `done`: any portfolio land may render `done` and close the rows, and a closed row cannot be reopened. A `done` plan created on or after 2026-12-09 lists here every source row its closing report names under `## Named debt` (section 3); the check fails it otherwise |
 | `created` | `YYYY-MM-DD` | |
 
 Status meanings: `draft` being written or blocked on an owner answer; `ready` passed the
@@ -133,7 +133,7 @@ number or bullet; a core criterion provable only on the activated release is wri
 (what it means: `core/instructions/ready-plan-runs-unattended.md`, Done means others can rely on it). Required for a plan going `ready` that was created on or after 2026-11-28; earlier plans are
 not failed.
 
-A `lane: fast` plan carries the same sections as a normal plan but enforces stricter smallness rules at any status: at most `fastLane.maxPhases` (1) phase row, at most `fastLane.maxFiles` (6) concrete code paths in `footprint` (excluding `plans/<own dir>/` and `verify.regenerate.files`; entries are judged in canonical form), each code path must name a concrete file (an existing directory, a trailing slash, or a missing path whose last segment has no dot is refused), no glob code path, no code path matching a `fastLane.guarded` glob or `plans/` outside its own directory, no `declare:` row in the Authority map, and `Beyond the rule` must be `None.` (not a table). Its closing gate is its branch land (`fgos land <branch>`) after the pre-land verification of the plan's domain doctrine, rather than `fgos release check`. All fast-lane limits and guarded globs live as data in `packages/supervision/contracts/plan-vocabulary.v1.json`.
+A `lane: fast` plan carries the same sections as a normal plan but enforces stricter smallness rules at any status: at most `fastLane.maxPhases` (1) phase row, at most `fastLane.maxFiles` (6) concrete code paths in `footprint` (excluding `plans/<own dir>/` and `land.regenerate.files`; entries are judged in canonical form), each code path must name a concrete file (an existing directory, a trailing slash, or a missing path whose last segment has no dot is refused), no glob code path, no code path matching a `fastLane.guarded` glob or `plans/` outside its own directory, no `declare:` row in the Authority map, and `Beyond the rule` must be `None.` (not a table). Its closing gate is its branch land (`fgos land <branch> --test <path>`) rather than `fgos release check`. All fast-lane limits and guarded globs live as data in `packages/supervision/contracts/plan-vocabulary.v1.json`.
 
 ## 4. Organize for parallel work
 
@@ -159,20 +159,11 @@ The phase table has exactly these columns (order free):
   you see. Where fgOS is installed, never judge overlap by hand: the referee is the only judge. Only a
   project without fgOS applies the overlap rule by hand, as stated above.
 - **Waves**: a phase's wave is later than the wave of everything it depends on. Every phase
-  whose dependencies are met starts at once; layers stay serial (a lower layer is merged into
-  the plan branch before the one above it starts).
-- **Plan branch**: a plan integrates on one plan branch, `<plan slug>/plan`, in one plan-branch worktree
-  `<plan dir name>-plan`. Sequential phases run in that worktree, one commit per phase. Parallel phases of a wave
-  run in their own worktree and branch `<plan slug>/p<NN>`, forked from the plan branch tip; each merges back into the
-  plan branch once it passes its own verification and review, its worktree is removed, and the plan branch is pushed.
-  A phase never lands on the target by itself: the plan branch lands at a land point, by default the end of the last
-  wave (earlier only at the end of a wave whose combined tree passes the closing gate and leaves the target coherent).
-  The plan branch is refreshed against the target between waves and once before a land point, never while a parallel
-  phase worktree of the plan is live; how it is refreshed is the domain doctrine's. A plan with one phase needs no
-  separate plan branch.
+  whose dependencies are met starts at once; layers stay serial (a lower layer lands before
+  the one above it starts).
 - **Hot files**: one writer per hot file per wave. A shared file (registry, manifest, index)
-  goes to one phase or to a final serial phase. Generated files declared in `verify.regenerate`
-  are rebuilt by the pre-land verification (Rule: design-principles (in AGENTS.md; set in .fgos/instructions/effective/rules.json)., principle 7).
+  goes to one phase or to a final serial phase. Generated files declared in `land.regenerate`
+  are rebuilt at land (Rule: design-principles (in AGENTS.md; set in .fgos/instructions/effective/rules.json)., principle 7).
 - **Size**: a phase fits one short leader, about one to two days of work. Larger: split it,
   by file boundary first. A phase file with more than 8 numbered steps under its `## Steps`
   heading draws a warning from the plan check, never an error.
@@ -180,8 +171,8 @@ The phase table has exactly these columns (order free):
   Judge and validate run once for the plan; every other phase's case continues it with
   `--inherit`. Keep at most 2 slices per case; a project with one family counts solo as a
   deviation (one slice per case).
-- **Integration**: the last wave holds an integration phase that runs on the plan branch, where the
-  phase branches were merged, and re-runs the closing gate on the combined tree. A branch that passes alone does not prove the
+- **Integration**: the last wave holds an integration phase that merges the branches and
+  re-runs the closing gate on the combined tree. A branch that passes alone does not prove the
   merge. The gate must also hold on a tree that has only some phases.
 - **Phase file**: write it so a fresh leader runs it cold, from the file alone:
   1. inputs (what to read, with paths),
@@ -203,10 +194,9 @@ The phase table has exactly these columns (order free):
 - `lead` and `running` come from the claim: `fgos backlog claim plan:<dir> --holder <role>`, then
   `fgos backlog set plan:<dir> --status running`. The door refuses `running` on a plan no claim holds
   (`claim-not-held`), and the check fails a `running` plan whose frontmatter render lacks `lead`.
-- The pre-land verification of the plan's domain doctrine runs the check on every plan a branch carries
-  (`node scripts/plan-contract-check.mjs --plan`); a marked plan that breaks the contract must not land, a legacy
-  plan warns on the missing marker and fails only a legacy or missing status, and the head land frame refuses a
-  land that drops `contract: plan-v1` from a marked plan.
+- The land door runs the check on every landed plan (`node scripts/plan-contract-check.mjs --plan`);
+  a marked plan that breaks the contract cannot land, a legacy plan warns on the missing marker and fails
+  only a legacy or missing status, and a land that drops `contract: plan-v1` from a marked plan is refused.
 - Cross-plan order and footprint overlap: the resource referee (`fgos resource-check --portfolio`) is the one
   judge, for the check script and for admission alike. Overlap with another `ready` or `running` plan is a
   warning naming the plan and paths, never an error, and conflicts are met at land; a cycle or a dangling
