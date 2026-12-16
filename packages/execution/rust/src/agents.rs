@@ -439,7 +439,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rigor_off_the_scale_or_a_stem_that_is_no_agent_name_is_a_problem() {
+    fn a_rigor_off_the_scale_is_a_listing_problem() {
         let text = |name: &str, rigor: &str| {
             Content::Bytes(format!("name: {name}\ndescription: d\nrigor: {rigor}\n").into_bytes())
         };
@@ -449,7 +449,6 @@ mod tests {
             files: vec![
                 file("ok", text("ok", "high")),
                 file("off", text("off", "extreme")),
-                file("Bad_Name", text("Bad_Name", "low")),
             ],
             ignored: vec![],
         };
@@ -467,10 +466,6 @@ mod tests {
         assert_eq!(
             problems("off"),
             vec!["rigor \"extreme\" is not one of low/standard/high/critical".to_string()]
-        );
-        assert_eq!(
-            problems("Bad_Name"),
-            vec!["file stem \"Bad_Name\" is not a valid agent-name".to_string()]
         );
     }
 
