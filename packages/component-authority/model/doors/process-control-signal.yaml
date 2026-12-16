@@ -20,8 +20,6 @@ allowed:
     count: 2
   - path: packages/holder-lock/rust/src/port.rs
     count: 2
-  - path: src/holder-lock/index.mjs
-    count: 1
   - path: scripts/run-rust-dev-host.mjs
     count: 1
     reason: re-raises the signal that ended its own child on itself

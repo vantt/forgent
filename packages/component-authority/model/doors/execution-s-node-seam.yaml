@@ -8,9 +8,6 @@ allowed:
   - path: src/native/execution-door.mjs
     count: 2
     reason: "the seam itself: spawns `fgos internal execution <op> --protocol 1` (asynchronously, and once synchronously for `prepare-confinement`) and carries the addon `execution` namespace under its Node names"
-  - path: src/git/inspect.mjs
-    count: 1
-    reason: "S7: a Node verb that names the runner config error class"
 debt: []
 retiredBy: "261124-1026-harden-next-round#T7: the phase that closes last; T6 retired the Workflow and doctor callers and, in phase 3k, every seam helper no caller asked; T7 retires the Work callers; the session-host facades and the doctor rows go with their bridge steps"
 reason: "Node above tier 5 reaches Execution only through src/native/execution-door.mjs: host routes over stdin and stdout for long or effectful operations, the addon execution namespace for reads (plan decisions P4, P14). Every importer is named with the step that retires it, so a new Node caller of Execution is a decision, not an accident"

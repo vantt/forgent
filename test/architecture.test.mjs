@@ -1779,7 +1779,7 @@ test('door check: a new importer of the Execution seam or a second spawn of its 
   for (const text of ["import { runUnitInHost } from '../native/execution-door.mjs';\n", "const door = await import('../../native/execution-door.mjs');\n", "spawn(bin, ['internal', 'execution', op]);\n"]) {
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }
-  assert.deepEqual(doorHits(row, 'src/git/inspect.mjs', "import { RunnerConfigError } from '../native/execution-door.mjs';\n"), [], 'a named caller passes');
+  for (const { path: named } of row.allowed) assert.deepEqual(doorHits(row, named, "spawn(bin, ['internal', 'execution', op]);\n"), [], `${named} is a named caller and passes`);
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "// see src/native/execution-door.mjs\n"), []);
 });
 

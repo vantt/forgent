@@ -903,9 +903,8 @@ before replacing a repository at the same path. Consumer cache paths, contract
 paths and ids must each be unique.
 
 The shared exec rule lives in the holder-lock crate (`hot_record.rs`, `holderLock.hotExecRefusal`);
-`src/holder-lock/hot-guard.mjs` is only the adapter that counts `hotLockDepth` and patches `child_process`; `src/state/hot-lock.mjs` (deleted in c59e306753) re-exports the depth and
-error for existing consumers. Entering a hot section returns a one-shot release
-that cannot decrement the depth twice. The strace gate proof covers ordinary append/readInGate and recovery of a lost
+the Node adapter that counted `hotLockDepth` and patched `child_process` (`src/holder-lock/hot-guard.mjs`, last at `b9912669c`)
+was retired with the Node holder-lock facade, as was `src/state/hot-lock.mjs` (deleted in c59e306753). The strace gate proof covers ordinary append/readInGate and recovery of a lost
 high-water mark plus a torn active tail. Holder reclaim additionally relies on
 the Rust structural no-port boundary and existing crate regression tests.
 
@@ -1246,7 +1245,7 @@ Dated clarification with no protocol change. The order of the lifecycle effects 
 
 - A start trigger that fails is recorded in the invocation fault log (`event-store-start-trigger`), as the end trigger already was (`event-store-end-trigger`); before, the start trigger dropped its error.
 - The wrapper reads facts, not verb names: the registry entry says whether a verb opens the store (`store`) or is itself a seal or publish child (`eventStoreChild`). It imports neither Work nor the merge code. (The `landsWork` declaration and its Land release callback went with the Node Work merge verbs, harden-next-round phase 5f; `fgos land` is the land door.)
-- The main checkout root comes from the invocation-root door (policy `main-checkout`), passed as a function so that this layer, which may not import `src/runner`, still never falls back to the working directory when Git cannot be read: the error is the trigger's, recorded, and nothing is released. Session end, gateway stop and the runner loop take it the same way.
+- The main checkout root comes from the invocation-root door (policy `main-checkout`), passed as a function so that this layer, which may not import the runner (Node `src/runner`, retired, last at `b9912669c`), still never falls back to the working directory when Git cannot be read: the error is the trigger's, recorded, and nothing is released. Session end, gateway stop and the runner loop take it the same way.
 - The detached child keeps `bin/fgos.mjs` as its entry (a child that called the host would meet the host's recursion guard); only its spawn door moved down to `src/native/spawn-detached-fgos.mjs` (at d0b341ec86). Superseded 2026-11-15: both children start the host binary (last dated entry).
 
 ## Trigger policy and store construction in Rust (2026-11-15)

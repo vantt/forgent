@@ -208,7 +208,6 @@
     "test/state/envelope.test.mjs": 0.1,
     "test/state/events-legacy-absence.test.mjs": 0.1,
     "test/state/fgos-logs-bucket.test.mjs": 0.1,
-    "test/util/git-paths.test.mjs": 1.2,
     "test/util/host-bin-path.test.mjs": 0.1,
     "test/util/host-bin.test.mjs": 0.2,
     "test/util/session-identity.test.mjs": 1.1,

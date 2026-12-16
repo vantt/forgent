@@ -4,13 +4,11 @@ severity: low
 patterns:
   - holderLock\.take\(
 allowed:
-  - path: src/holder-lock/driver.mjs
-    count: 1
   - path: scripts/lib/git-ports.mjs
     count: 1
     reason: the repository's Git benches and tests hold a lock in their own process to lend it to an addon Git port call
   - path: scripts/lib/full-suite-queue.mjs
     count: 1
-    reason: the repository's own full-suite queue takes one exclusive try on its own lock file; a test run never loads the src facade beside it
+    reason: the repository's own full-suite queue takes one exclusive try on its own lock file; the test launcher never holds a lock through the Git ports beside it
 debt: []
-reason: the native holder-lock capability is taken once per process, by the driver the facade uses; a second taker is refused at run time by holder-lock-already-taken
+reason: the native holder-lock capability is taken once per process, by repository tooling only (the host takes its locks in Rust); a second taker is refused at run time by holder-lock-already-taken

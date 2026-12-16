@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "e08553f2b97bb0c3258cf3451d2148a6b95504ff6454d7886c17a4c9f0bd43b7",
+  "payloadDigest": "491897e302ef1e39d4c4e98805830aed1efe0beb47f6281a17e04c5ef13f1f5f",
   "files": {
     ".githooks/pre-commit": "e36577cc2a0e74d494a0a8214f5a83b0a9596b19ff8afcbc35ac7102a5627920",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1699,28 +1699,6 @@
     "scripts/test-timing.mjs": "9b9dd13f78f4aaeaf60d43909e3224c465a4e34270032bf9845c23529bc243c1",
     "scripts/write-test-marker.mjs": "1445d9ed19f0fb35ddf6e94ecfc936423e97ac8f1cfe2a81da714535cf05867b",
     "scripts/write-wrapper-script.mjs": "e9e76f2b72329bb4dee9ec980db7a5df7515da3ff339e232466049de259d5c50",
-    "src/git/config.mjs": "a1e4050288f68c80586ff032e2d5a88b9dd9023ea7a5ba88c2bde3e95d220221",
-    "src/git/git-paths.mjs": "fbb0b5af5b149853b9d5279062d417cee88a24ce161f782b5ae6dec3d10f1941",
-    "src/git/index.mjs": "78851f079189dec58e60b2aaed2a03b0c1a2f478b5dee2d2768c0d2453bcd088",
-    "src/git/inspect.mjs": "f608bf984ae9700248dc107ca7fa1cac57850afe11f6b89b7129e49bb63f1541",
-    "src/git/land.mjs": "5c8be6d907474aa6aa9d1df4887df7c24d738d0b08e993ed1cd41f5bdc8fdef8",
-    "src/git/native.mjs": "3a86255cd7b3d703bc7b688795ee3c0805f9d9f670ed6ee683dafdbc3a5a69d2",
-    "src/git/recovery.mjs": "99b790e07c7f5d6418c6b9b933a3f019a1a2af3c3aecf0877a0affe1b3dcf4a8",
-    "src/git/refs.mjs": "866806a304b6d064ab2b97cdbc3da7a91b03d8fa473ec9c71609bbc5248aa0be",
-    "src/git/remote.mjs": "1f991c11fd1cd13a98dd8113ea478edfc78072ba0ed18e54426724d46c11bfcb",
-    "src/git/restore.mjs": "b2e42955382dc0673e580749a3ddaa76ae05c57681e47f541a7fba4530cfae0d",
-    "src/git/scoped-commit.mjs": "ea82ebaa705e01316889e7c2148464f9275954967526d539d3d634f10a36c174",
-    "src/git/sync.mjs": "d52b6272522525cc63c1a7b170f2ad12b0d5532a12411b82a2722f757a07aa55",
-    "src/git/worktree.mjs": "73f081b4e9a0f21603f24345e37413e39798b6c7203c9c8bfa1e849cf438a40a",
-    "src/holder-lock/driver.mjs": "b95b4ff97da60d6101c696f2e0d0eb7e4ae51bedcff51bc9f29103b7dd34f70e",
-    "src/holder-lock/hold-transport.mjs": "e54fa23c1c43474123909d91baa7ff73e52aec19d08065ac841f750abe09ce49",
-    "src/holder-lock/hot-guard.mjs": "e2e2fe9896bb7b7f684348becc1b4b38f440a3392fc8b3dd1ae425c0c123e30c",
-    "src/holder-lock/index.mjs": "a4564d97e824d93220b911761e57e7a999b7c6c98c814e68c37fb7c5e67f73c3",
-    "src/holder-lock/lock-scope.mjs": "5b891b58de3cd9047889d768e0b46b38556a2d27cb59052696560ba63837fc24",
-    "src/holder-lock/native-handover.mjs": "b47be97633ed606fa6ab304d2ee3e47ff46675c86ec225e0d06ee5d1f6d7d56e",
-    "src/holder-lock/protocol.mjs": "888c8f1a088a0eecbe7efd2accf92a6919a0cfb33fb55bff655b5b781845796b",
-    "src/holder-lock/registry.mjs": "0894e75c7cc6beebad96ca56288b637ec74dd7d704be836f376b36bdd3154247",
-    "src/holder-lock/state-root.mjs": "32e20fe0ba65c796b9af5f91646a4ff0f84ad5fade0e4d7d8beaed014d82ba04",
     "src/identity/session-identity.mjs": "2babf5dcb65de7c5bfe6e051c23cd6cfd837423dcdb5645d2f1e89471c32a9d6",
     "src/native/dispatch-error.mjs": "d8eec6bd6afa2b88ba9bd7e0d125310ed6b0cac1d46a1c890cadf9823d6d5894",
     "src/native/door.mjs": "f4112fbbbf132cceae20aa8a2d9e5b4010b1b0947058e985f7f68a8db98018a2",
@@ -4839,129 +4817,6 @@
       "path": "scripts/test-proof-inventory.mjs",
       "line": 732,
       "spawn": "cliCost -> scripts/test-proof-inventory.mjs:684",
-      "binary": "(env FGOS_HOST_BIN)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/git/config.mjs",
-      "line": 7,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
-      "binary": "param loaderOptions",
-      "class": "uncalled-wrapper",
-      "function": "createGitRepositoryConfig"
-    },
-    {
-      "path": "src/git/index.mjs",
-      "line": 9,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
-      "binary": "param loaderOptions",
-      "class": "uncalled-wrapper",
-      "function": "createGitPublication"
-    },
-    {
-      "path": "src/git/index.mjs",
-      "line": 10,
-      "spawn": "Command::new <- packages/holder-lock/rust/src/semantics.rs:127",
-      "binary": "(configuration file data)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/git/index.mjs",
-      "line": 17,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
-      "binary": "param loaderOptions",
-      "class": "uncalled-wrapper",
-      "function": "versions"
-    },
-    {
-      "path": "src/git/land.mjs",
-      "line": 10,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
-      "binary": "param loaderOptions",
-      "class": "uncalled-wrapper",
-      "function": "createGitLand"
-    },
-    {
-      "path": "src/git/recovery.mjs",
-      "line": 7,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
-      "binary": "param loaderOptions",
-      "class": "uncalled-wrapper",
-      "function": "createGitRecovery"
-    },
-    {
-      "path": "src/git/refs.mjs",
-      "line": 9,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
-      "binary": "param loaderOptions",
-      "class": "uncalled-wrapper",
-      "function": "createGitRefs"
-    },
-    {
-      "path": "src/git/remote.mjs",
-      "line": 9,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
-      "binary": "param loaderOptions",
-      "class": "uncalled-wrapper",
-      "function": "createGitRemote"
-    },
-    {
-      "path": "src/git/restore.mjs",
-      "line": 7,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
-      "binary": "param loaderOptions",
-      "class": "uncalled-wrapper",
-      "function": "createGitSafeRestore"
-    },
-    {
-      "path": "src/git/scoped-commit.mjs",
-      "line": 7,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
-      "binary": "param loaderOptions",
-      "class": "uncalled-wrapper",
-      "function": "createGitScopedCommit"
-    },
-    {
-      "path": "src/git/sync.mjs",
-      "line": 7,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
-      "binary": "param loaderOptions",
-      "class": "uncalled-wrapper",
-      "function": "createGitSync"
-    },
-    {
-      "path": "src/git/worktree.mjs",
-      "line": 9,
-      "spawn": "loadNativeAddon -> src/git/native.mjs:11",
-      "binary": "param loaderOptions",
-      "class": "uncalled-wrapper",
-      "function": "createGitWorktree"
-    },
-    {
-      "path": "src/holder-lock/index.mjs",
-      "line": 278,
-      "spawn": "acquireHoldSync -> src/holder-lock/index.mjs:288",
-      "binary": "(env FGOS_HOST_BIN)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/holder-lock/index.mjs",
-      "line": 311,
-      "spawn": "acquireLoop -> src/holder-lock/index.mjs:334",
-      "binary": "(env FGOS_HOST_BIN)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/holder-lock/index.mjs",
-      "line": 608,
-      "spawn": "runLockRouteSync -> src/holder-lock/driver.mjs:133",
-      "binary": "(env FGOS_HOST_BIN)",
-      "class": "configured-binary"
-    },
-    {
-      "path": "src/holder-lock/index.mjs",
-      "line": 632,
-      "spawn": "runLockRouteSync -> src/holder-lock/driver.mjs:133",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
