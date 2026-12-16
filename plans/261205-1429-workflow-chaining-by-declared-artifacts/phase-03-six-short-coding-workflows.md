@@ -1,46 +1,71 @@
-# Phase 3: Six short coding workflows
+# Phase 3: Six short coding workflows; feature and bugfix retired
 
 Honors DB2 (split at the artifact joints, §10.2's guide part shared out), DB4 (six workflows, four artifacts),
-DB1 (runner per hop) and the supervisor relay `f51222431450d34f` (bugfix's planning decision and purpose as a
-`workType` variant of `plan.yaml`, never a separate bugfix file).
+DB1 (runner per hop), DB6 (the lifecycle parts go with the cutover) and the supervisor relay `f51222431450d34f`
+(bugfix's planning decision and purpose as a `workType` variant of `plan.yaml`, never a separate bugfix file).
+
+Re-planned 2026-12-16: nothing walks `feature.yaml`'s lifecycle part any more (the Work step machine went with HNR 5m
+`c59e306753` and the Node domain registry with 5n `bebe5a70f5`; `packages/workflow/rust/src/definition/steps.rs`
+says so), so the old "keep `feature.yaml` until cut 2" constraint is gone: this phase writes the six files and deletes
+the two old ones in one commit. The one live reader of `coding/feature` is `fgos workflow propose` (and the
+`fgos-cook` skill that starts a conductor case on it); it moves to `coding/deliver` here (L10).
 
 ## Inputs
-- Phase 1's format (input, output, runner, `workType` variants) on main.
+- Phase 1's format on main; phase 2's "carried" table.
 - DISCUSSION.md §3 row B8 (the six workflows, their in/out, runner, milestones and activities).
-- `domains/coding/workflows/feature.yaml` and `bugfix.yaml` (source of steps, operations, milestones,
-  activities, decisions, `must`, `unenforced`, `frameDefaults`, `closure`).
+- `domains/coding/workflows/feature.yaml` and `bugfix.yaml` (steps, activities, milestones, decisions, `must`,
+  `unenforced`, `frameDefaults`, `closure`).
+- Readers of the ids: `packages/workflow/rust/src/propose/mod.rs` (`DEFAULT_GUIDE`), `apps/fgos/src/wiring/workflow.rs`
+  (l.588-614), `packages/host-runtime/contracts/command-manifest.json` (`--guide` description, l.5460),
+  `packages/workflow/rust/tests/definition.rs` (`GUIDE_FORM`, the catalog count, the coding guide tests l.981-1045),
+  `packages/workflow/rust/tests/proposer.rs`, `apps/fgos/tests/workflow_verbs.rs`, the skill citations
+  (`rg -n "coding/(feature|bugfix)" domains/coding/skills core/skills`).
+- `apps/fgos/src/wiring/context_engine/values.rs` (reads workflow ids and step ids from `domains/*/workflows/`; read
+  only, to confirm the vocabulary change is data).
 - `scripts/build-domain-registry.mjs` (regenerates `domains/coding/compiled.json`).
 
 ## Footprint
-`domains/coding/workflows/{discover,shape,plan,deliver,retro,cleanup}.yaml`, `domains/coding/compiled.json`
-(generated), `test/state/domain-registry-compiled.test.mjs`.
+`domains/coding/workflows/**`, `domains/coding/registry.yaml` (`defaultWorkflow` only), `domains/coding/compiled.json`
+(generated), `packages/workflow/rust/tests/definition.rs`, `packages/workflow/rust/tests/proposer.rs`, `packages/workflow/rust/src/propose/mod.rs`, `apps/fgos/src/wiring/workflow.rs`,
+`apps/fgos/tests/workflow_verbs.rs`, `packages/host-runtime/contracts/command-manifest.json`, `domains/coding/skills/**`,
+`core/skills/fgos-cook/**` and their rendered copies (`plugins/fgOS/skills/**`, `.agents/skills/**`,
+`.claude/skills/**`), `changelog.d/261216-coding-short-workflows.md`.
 
 ## Steps
 1. Write the six files from B8, sharing out `feature.yaml`'s guide part:
    - `discover.yaml`: runner `case`; input item leaving Init (`workType` pinned); output discussion `settled` or
      `open`; activity `judge-ambiguity` (+ `resolve-question`), milestone `request-received` → `decisions-locked`.
    - `shape.yaml`: runner role `shaper`; input discussion `open`; output discussion `settled`.
-   - `plan.yaml`: runner role `planner`; input discussion `settled`; output plan `ready`; milestone
-     `plan-validated`; activities `shape-plan`, `validate-plan`, `scout-blast-radius`, `resolve-question`;
-     decision at `decisions-locked` `should: [shape-plan, validate-plan]` with a `bugfix` variant `should:
-     validate-plan`, `mayInstead: [scout-blast-radius, shape-plan]`, reason "the cause is shown first …"; purpose
-     with a `bugfix` variant adding "cause shown before the edit" (text copied from `bugfix.yaml`).
+   - `plan.yaml`: runner role `planner`; input discussion `settled`; output plan `ready`; milestone `plan-validated`;
+     activities `shape-plan`, `validate-plan`, `scout-blast-radius`, `resolve-question`; decision at
+     `decisions-locked` `should: [shape-plan, validate-plan]` with a `bug` variant `should: validate-plan`,
+     `mayInstead: [scout-blast-radius, shape-plan]` and bugfix's reason; purpose with a `bug` variant adding "cause
+     shown before the edit" (text copied from `bugfix.yaml`). The variant key is the existing `classification.kind`
+     value `bug` in `registry.yaml`.
    - `deliver.yaml`: runner role `lead`; input plan `ready`; output plan `done`; activities `implement-item`,
      `review-item`, `fix-verify-red`, `scoped-subtask`, `integrate`; milestones `child-verified`, `integrated`,
-     `approved`, `merged`; all five `must` rows; `closure: [approved]`; merge stays at the approve door.
+     `approved`, `merged`; all five `must` rows; `frameDefaults`; `closure: [approved]`.
    - `retro.yaml`: optional (D20); input plan `done`; output a learning record; runner `case` running the
-     `fgos-coding-knowledge` compound-learn (today's `statusSkills.retrospective`).
+     `fgos-coding-knowledge` compound-learn.
    - `cleanup.yaml`: optional (D20); input plan `done`; output a cleanup record; runner `case`; worktrees and
      branches removed through `fgos worktree remove --delivered-to`.
-2. Keep `feature.yaml`, `bugfix.yaml` and `defaultWorkflow: feature` untouched: the Work layer still walks
-   them until cut 2 (phase 8). Nothing reads the six files' lifecycle yet.
-3. Run `node scripts/build-domain-registry.mjs` to regenerate `compiled.json`; never hand-edit it.
-4. Extend `test/state/domain-registry-compiled.test.mjs` (owning proof that compiled.json matches the YAML)
-   with one case: the six workflows compile and each carries `input`, `output`, `runner`.
+   Add the rows of phase 2's "carried" table to the file each names.
+2. Delete `feature.yaml` and `bugfix.yaml`; set `defaultWorkflow` in `registry.yaml` from `feature` to `discover`
+   (the entry workflow; nothing reads the key today, but it must not name a deleted file).
+3. Move the readers: `DEFAULT_GUIDE = "coding/deliver"`, the manifest description, the `propose` refusal text, the
+   skill citations (only the id; other text of those skills is not this plan's), `npm run build:skills`.
+4. `npm run build:domains` to regenerate `compiled.json`; never hand-edit it.
+5. Tests: in `tests/definition.rs` update `GUIDE_FORM` and the catalog count to the six coding ids and move the two
+   coding guide tests to `coding/deliver` (same behaviours: lifecycle-free guide naming only offered operations; review
+   waits for `plan-validated`, integration for a verified child), plus one case: each coding workflow declares
+   `input`, `output`, `runner`. `proposer.rs` and `workflow_verbs.rs`: the default guide is `coding/deliver`.
+6. `changelog.d/261216-coding-short-workflows.md` per `changelog.d/README.md` (the guide id users pass changes).
 
 ## Verify
-`node --test test/state/domain-registry-compiled.test.mjs test/workflow/definition.test.mjs` passes; `npm test`
-green (Work layer unaffected).
+`cargo test -p fgos-workflow --test definition --test proposer --test propose`, `cargo test -p fgos --test workflow_verbs`,
+`node scripts/build-domain-registry.mjs --check`, `node --test test/scripts/build-domain-registry.test.mjs`,
+`rg -n "coding/(feature|bugfix)" domains core packages/workflow/rust apps/fgos/src packages/host-runtime/contracts`
+returns nothing; closing gate shows no new red.
 
 ## Rollback
 Revert the commit and regenerate `compiled.json`.

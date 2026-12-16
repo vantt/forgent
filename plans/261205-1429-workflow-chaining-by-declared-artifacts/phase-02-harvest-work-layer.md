@@ -1,42 +1,46 @@
-# Phase 2: Harvest the Work layer
+# Phase 2: Harvest the deleted Work layer from history
 
-Honors DB8 (cut 2 deletes nothing until every behaviour is marked present, moved or dropped) and row B9's
-first pass. Read-only: it writes one report and no code.
+Honors DB8 (every behaviour of the old Work modules gets a disposition: present, moved or dropped) and row B9's first
+pass, read together with D-ADR0093 (`docs/platform/work-state/spec.md`, 2026-12-15: Work is deleted, not ported; the
+harvest "can read git history after deletion", HNR inventory `reports/phase-00-inventory-t7-work-state.md` Q2).
+Read-only: it writes one report and no code. Owner question 1 (plan.md) decides what "moved" may mean; the default is
+"carried as data by one of the six workflow definitions", never new code.
 
 ## Inputs
-- DISCUSSION.md §3 row B9 (first pass) and row B3 (importer scan).
-- Modules: `src/runner/loop.mjs`, `bin/fgos-runner.mjs`, `src/runner/operation-choice.mjs`,
-  `src/runner/work-dispatch.mjs`, `src/runner/fanout-batch.mjs`, `src/runner/anti-loop.mjs`,
-  `src/state/{discover,plan,retro,cleanup}-pool.mjs`, `src/intake/discovery.mjs`, `src/verbs/state/step.mjs`,
-  and the `work-driver` row in `packages/component-authority/model/components.yaml`.
-- Their tests under `test/runner/` and `test/state/*-pool.test.mjs`.
-- The case engine `src/workflow/` (where "already present" behaviour lives).
+- DISCUSSION.md §3 row B9 (first pass).
+- The modules at the parent of their deletion commit (`git show <commit>^:<path>`):
+  - `src/runner/loop.mjs`, `bin/fgos-runner.mjs`, `src/runner/fanout-batch.mjs`: `6943966d04` (HNR 5d, land point 1);
+  - `src/runner/operation-choice.mjs`, `src/intake/discovery.mjs`, `src/verbs/state/step.mjs`: `471aa547aa` (HNR 5g,
+    land point 1);
+  - `src/state/retro-pool.mjs`, `src/state/cleanup-pool.mjs`: `0cc9002e66` (HNR 5h, land point 1);
+  - `src/state/discover-pool.mjs`, `src/state/plan-pool.mjs`: `0ba83e898c` (sweep after 5g/5h, land point 1);
+  - `src/runner/work-dispatch.mjs`, `src/runner/anti-loop.mjs`, `src/state/step-fsm.mjs`: `c59e306753` (HNR 5m, land
+    point 2).
+  Their tests at the same parents (`test/runner/`, `test/state/*-pool.test.mjs`).
+- The Rust case engine `packages/workflow/rust/` and `packages/execution/rust/` (where "present" behaviour lives).
 
 ## Footprint
 `plans/261205-1429-workflow-chaining-by-declared-artifacts/reports/harvest-work-layer.md`.
 
 ## Steps
-1. List every exported function and every test title of the modules above (`rg -n "^export"`, `rg -n "^test\("`).
-2. Group them into behaviours (one line of plain words each).
-3. Give each behaviour exactly one disposition with evidence:
-   - **present**: the owning code in `src/workflow/` and its proof test (file + title);
-   - **moved**: the target (a short workflow from phase 3, `src/workflow/` module, or the `fgos workflow start
-     --units` door for fan-out) and the test that becomes the owning proof;
-   - **dropped**: why (behaviour removed, or belongs to set C: pool ordering, `rankImpact`, deps and lineage
-     readiness).
-   Start from B9's first pass: per-step `verify`, round cap, rigor, CAS writes present; RUL45 worker-discovered
-   reports and the verdict block (`parseDiscoveredBlocks`, `parseVerdictBlock`) move to `discover`/`deliver`;
-   review evidence checks (`hasValidReviewEvidenceRefs`, `extractMediumPlusRisks`, `deriveCandidateReviewRefs`)
-   move to `deliver`'s review step; the cleanup TTL gate moves to `cleanup`; the anti-loop visit counter and miss
-   breaker are checked against the round cap.
-4. List every non-test importer of each module outside the cut (`rg -l`), including docs, skills
-   (`plugins/fgOS/skills/*-next`, `*-loop`), `herdr-dashboard/`, `scripts/`, `package.json` bin. These become
-   phase 8's traced footprint; any path not already in phase 8's row goes through `fgos supervisor widen`.
-5. End the report with two tables: "moves" (behaviour → target phase) and "importers outside the cut".
+1. List every exported function and test title of each module at its deletion parent
+   (`git show <c>^:<path> | rg -n "^export"`, `rg -n "^test\("`).
+2. Group them into behaviours, one plain line each.
+3. Give each behaviour one disposition with evidence:
+   - **present**: owning Rust code and its test (file + test name), e.g. per-step `verify`, round cap
+     (`maxRounds` in `packages/workflow/rust/src/records.rs`), rigor, CAS ledger writes;
+   - **carried**: the short workflow and key that carries it as data (a `must` row naming an existing check, an
+     activity, a decision), for phase 3 to write: B9's candidates are the RUL45 worker-discovered report and verdict
+     block (`parseDiscoveredBlocks`, `parseVerdictBlock`) for `discover`/`deliver`, the review evidence checks
+     (`hasValidReviewEvidenceRefs`, `extractMediumPlusRisks`, `deriveCandidateReviewRefs`) for `deliver`'s review,
+     the cleanup TTL gate for `cleanup`, the anti-loop visit counter and miss breaker against the round cap;
+   - **dropped**: why (behaviour removed by D-ADR0093, belongs to set C such as pool ordering, `rankImpact`, deps and
+     lineage readiness, or needs new code: then it is also listed as an owner idea with problem, evidence and gain).
+4. End with two tables: "carried" (behaviour → workflow file and key, for phase 3) and "owner ideas".
 
 ## Verify
-Every behaviour row has one disposition and an evidence path; `rg -c "^| " reports/harvest-work-layer.md`
-counts at least one row per exported function group. The lead reads it before lifting phase 8.
+Every behaviour row has one disposition and an evidence path. The lead reads the "carried" table before phase 3
+starts.
 
 ## Rollback
 Delete the report.
