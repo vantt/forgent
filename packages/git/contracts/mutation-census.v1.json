@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "965956f475470f52e7e45b5b9fc9baee8ff71d044459aa9047506a3c354ea59e",
+  "payloadDigest": "bf6d0d0c03a63807143bc9786880e2d1dea95952e57c8cb53f33d57bd9d05c44",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1535,7 +1535,7 @@
     "packages/yaml-doc/third-party/saphyr-parser-0.2.2/tools/run_bench.rs": "7c99d04da135fe307e478caf7326f0b85975c56e3707451ebfc402af4042ede0",
     "packages/yaml-doc/third-party/saphyr-parser-0.2.2/tools/time_parse.rs": "670e368656d0d860059d31288991be29fdc2484e4fa3069da9155ae745e99c32",
     "scripts/build-domain-registry.mjs": "48216a8dbd28953fcbfec092db8bb9122702ce16bda0dcd6af4fb20f1b00e04f",
-    "scripts/build-rust-distribution.mjs": "39f5df4ed6d52148c743945b629dff8ff4e04ed65085fc2be7c95404c071f700",
+    "scripts/build-rust-distribution.mjs": "cc4c3407025c09649358167ed1a8961027f0fb201af984510c5e3384c671e6cc",
     "scripts/build-skill-wrappers.mjs": "8b12a9e8b2c2ab2f6757f795b5370561389d727437a5b1bdc7ba8ab450e3b943",
     "scripts/check-backlog-reconciliation.mjs": "090f2a2a937be351159558866403c0e62db3c1b038887e7016aafb30fd0ba330",
     "scripts/check-decision-citation-drift.mjs": "c04137a0be5c4f61928f1528804868f33d312cebc564037f3044f64983e53dd9",
