@@ -420,13 +420,18 @@ jobs:
       #   Event Store, git journal (WAL), holder listing and the native lock are Linux-only on macOS
       #   (event-store-unsupported-platform, git-wal-unsupported, borrow-unsupported): rows p-zsy3fmbcpd
       #   (Event Store) and p-6vo5qjaaks (git-WAL and spawn red of the fgos app and git crates).
+      #   fgos-workflow takes the case's advance lock through the same native lock, so its lock tests fail
+      #   and one of them (a status-reader loop that never stops once its sibling loop panics) hangs the
+      #   run until the job timeout, which ended a release run as `cancelled` with no result.
+      # The step has its own limit so a hung test fails here with its output instead of burning the job.
       - name: cargo test
         shell: bash
+        timeout-minutes: 25
         run: |
           exclude=()
           for crate in \
             fgos fgos-event-store fgos-questions fgos-work-state fgos-git fgos-checkout fgos-holder-lock \
-            fgos-mailbox fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe; do
+            fgos-mailbox fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe fgos-workflow; do
             exclude+=(--exclude "$crate")
           done
           cargo test --locked --workspace --no-fail-fast "${exclude[@]}"
@@ -435,6 +440,7 @@ jobs:
         run: cargo build --locked --release --workspace
 
       - name: npm test
+        timeout-minutes: 30
         run: npm test
         env:
           FORCE_COLOR: 1
