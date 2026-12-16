@@ -1,0 +1,1 @@
+- Fixed: `fgos land` now verifies that any conflicted `land.regenerate.files` path outside the door's own files regenerates to identical bytes from both the target's and the branch's copies, refusing `land-conflict-aborted` instead of silently dropping hand-written branch edits in formatted or partly generated files.

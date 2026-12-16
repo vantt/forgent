@@ -443,6 +443,33 @@ fn refuse(code: &str, detail: impl Into<String>) -> LandRefusal {
     }
 }
 
+enum RegenErr {
+    Command(LandRefusal),
+    Other(LandRefusal),
+}
+
+fn refuse_unsettled_conflicts(paths: &[&str]) -> LandRefusal {
+    refuse(
+        "land-conflict-aborted",
+        format!(
+            "{}: merge the target into the branch, keep both sides' edits, regenerate, land again",
+            paths.join(", ")
+        ),
+    )
+}
+
+fn conflict_command_refusal(paths: &[&str], err: LandRefusal) -> LandRefusal {
+    LandRefusal {
+        code: "land-conflict-aborted".into(),
+        detail: format!(
+            "{}: merge the target into the branch, keep both sides' edits, regenerate, land again\n{}",
+            paths.join(", "),
+            err.detail
+        ),
+        ..err
+    }
+}
+
 /// The index builder's refusal as the land's: its prose as the detail, its `{item, rule}` pairs as the list.
 fn index_refusal(why: IndexError) -> LandRefusal {
     LandRefusal {
@@ -2935,10 +2962,15 @@ impl Lander<'_> {
             return Err(refuse("land-conflict-aborted", undeclared.join(", ")));
         }
         let mut base_files = Vec::new();
+        let mut conflicted_branch = Vec::new();
         for path in &conflicted {
             base_files.push(LandFile {
                 path: path.clone(),
                 bytes: self.blob_at(target.as_str(), path)?,
+            });
+            conflicted_branch.push(LandFile {
+                path: path.clone(),
+                bytes: self.blob_at(source.as_str(), path)?,
             });
         }
 
@@ -2970,6 +3002,7 @@ impl Lander<'_> {
                     command,
                     at,
                     base_files.clone(),
+                    &conflicted_branch,
                     Outside::Carried {
                         carried: &g.regenerated,
                         gated: g,
@@ -2986,8 +3019,13 @@ impl Lander<'_> {
                 )
             }
             _ if optimistic => {
-                let planned =
-                    self.plan_outside_slot(command, at, base_files.clone(), Outside::Gate(gated))?;
+                let planned = self.plan_outside_slot(
+                    command,
+                    at,
+                    base_files.clone(),
+                    &conflicted_branch,
+                    Outside::Gate(gated),
+                )?;
                 fresh = planned.gated;
                 (
                     planned.files,
@@ -2997,8 +3035,13 @@ impl Lander<'_> {
                 )
             }
             _ => {
-                let planned =
-                    self.plan_outside_slot(command, at, base_files.clone(), Outside::Files)?;
+                let planned = self.plan_outside_slot(
+                    command,
+                    at,
+                    base_files.clone(),
+                    &conflicted_branch,
+                    Outside::Files,
+                )?;
                 (
                     planned.files,
                     planned.checkpoint_paths,
@@ -3083,6 +3126,7 @@ impl Lander<'_> {
         command: &LandCommand,
         (source, target, dest): (&Oid, &Oid, &str),
         mut files: Vec<LandFile>,
+        conflicted_branch: &[LandFile],
         mode: Outside<'_>,
     ) -> Result<Planned, LandRefusal> {
         let p = self.ports;
@@ -3180,10 +3224,15 @@ impl Lander<'_> {
                 carried_kept = Some(reuse.map(|r| r.passed).unwrap_or_default());
             } else {
                 // The door's files are written into this one candidate, which then carries them as its commit.
+                let door_paths: Vec<String> = door_files.iter().map(|d| d.path.clone()).collect();
                 if !door_files.is_empty() {
                     gate.apply_files(&door_files).map_err(at("door files"))?;
                     overlay(&mut files, door_files);
                 }
+                let remaining_conflicts: Vec<&LandFile> = conflicted_branch
+                    .iter()
+                    .filter(|c| !door_paths.iter().any(|p| p == &c.path))
+                    .collect();
                 if let Some(regen) = &self.config.regenerate {
                     let candidate = current(&gate);
                     let regenerates = if regen.when.is_empty() {
@@ -3193,11 +3242,29 @@ impl Lander<'_> {
                         let changed = self.changed_paths(target, &oid)?;
                         self.any_matches(&changed, &regen.when)?
                     };
-                    if regenerates {
-                        // The regeneration runs once per attempt; what it changed is written into the same candidate.
+                    if !regenerates {
+                        if !remaining_conflicts.is_empty() {
+                            let names: Vec<&str> = remaining_conflicts
+                                .iter()
+                                .map(|c| c.path.as_str())
+                                .collect();
+                            return Err(refuse_unsettled_conflicts(&names));
+                        }
+                    } else {
+                        // Run once normally, or twice when conflicted listed paths remain so we never
+                        // drop branch edits unless both sides regenerate to the same bytes.
                         self.progress("regenerate", None);
                         let regenerated = self.hold.outside_step("regenerate", || {
-                            self.regenerate(&candidate, regen, &log_id)
+                            if remaining_conflicts.is_empty() {
+                                self.regenerate(&candidate, regen, &log_id)
+                            } else {
+                                self.regenerate_and_compare(
+                                    &candidate,
+                                    regen,
+                                    &log_id,
+                                    &remaining_conflicts,
+                                )
+                            }
                         })?;
                         if let Some(regenerated) = regenerated {
                             gate.apply_files(&regenerated)
@@ -3206,6 +3273,12 @@ impl Lander<'_> {
                             regenerated_files = regenerated;
                         }
                     }
+                } else if !remaining_conflicts.is_empty() {
+                    let names: Vec<&str> = remaining_conflicts
+                        .iter()
+                        .map(|c| c.path.as_str())
+                        .collect();
+                    return Err(refuse_unsettled_conflicts(&names));
                 }
             }
             if matches!(mode, Outside::Files) {
@@ -3606,6 +3679,13 @@ impl Lander<'_> {
     /// settled). A gate result is reused only if neither the trunk's move nor any differing path touches its
     /// `when`; any configured gate whose `when` matches either set (even one that did not apply before) makes
     /// reuse partial (`complete: false`) so `run_gates` decides whether it now runs.
+    ///
+    /// This also guards skipping regeneration (`Outside::Carried` and same-target whole reuse): reuse is
+    /// allowed only when `gated.source == *source` and either `gated.target == *target` (same trunk and
+    /// branch tips, so this attempt already compared conflicted listed paths) or `moved` matches neither
+    /// `regenerate.when` (empty `when` matches every move via `any_matches`) nor any `land.regenerate.files`
+    /// glob, so the earlier conflict comparison still holds. Otherwise `Ok(None)` forces regeneration and
+    /// re-comparison.
     fn reusable(
         &self,
         gated: Option<&Gated>,
@@ -3745,44 +3825,182 @@ impl Lander<'_> {
         regen: &Regenerate,
         id: &str,
     ) -> Result<Option<Vec<LandFile>>, LandRefusal> {
+        self.regenerate_checked(candidate, regen, id)
+            .map_err(|e| match e {
+                RegenErr::Command(r) | RegenErr::Other(r) => r,
+            })
+    }
+
+    /// Run regeneration twice — once from the candidate's target bytes and once from the branch's bytes —
+    /// when conflicted listed paths remain, ensuring both sides regenerate identically before settling.
+    fn regenerate_and_compare(
+        &self,
+        candidate: &LandCandidate,
+        regen: &Regenerate,
+        id: &str,
+        remaining: &[&LandFile],
+    ) -> Result<Option<Vec<LandFile>>, LandRefusal> {
+        let conflict_names: Vec<&str> = remaining.iter().map(|c| c.path.as_str()).collect();
+        let first = self
+            .regenerate_checked(candidate, regen, id)
+            .map_err(|e| match e {
+                RegenErr::Command(err) => conflict_command_refusal(&conflict_names, err),
+                RegenErr::Other(err) => err,
+            })?;
+
+        let mut written: Vec<&str> = Vec::with_capacity(remaining.len());
+        let write_branch = (|| -> Result<(), LandRefusal> {
+            for file in remaining {
+                Self::write_candidate_file(&candidate.worktree, &file.path, file.bytes.as_deref())?;
+                written.push(file.path.as_str());
+            }
+            Ok(())
+        })();
+        if let Err(err) = write_branch {
+            let _ = self.restore_paths_to_commit(candidate, &written);
+            return Err(err);
+        }
+
+        let second_res = self.regenerate_checked(candidate, regen, id);
+        let restore_res = self.restore_paths_to_commit(candidate, &written);
+        let second = match second_res {
+            Ok(second) => {
+                restore_res?;
+                second
+            }
+            Err(RegenErr::Command(err)) => {
+                let _ = restore_res;
+                return Err(conflict_command_refusal(&conflict_names, err));
+            }
+            Err(RegenErr::Other(err)) => {
+                let _ = restore_res;
+                return Err(err);
+            }
+        };
+
+        let diff = differing_paths(
+            first.as_deref().unwrap_or(&[]),
+            second.as_deref().unwrap_or(&[]),
+        );
+        if !diff.is_empty() {
+            let mut differing_conflicts: Vec<&str> = remaining
+                .iter()
+                .map(|c| c.path.as_str())
+                .filter(|p| diff.iter().any(|d| d == p))
+                .collect();
+            if differing_conflicts.is_empty() {
+                differing_conflicts = conflict_names;
+            }
+            return Err(refuse_unsettled_conflicts(&differing_conflicts));
+        }
+        Ok(first)
+    }
+
+    fn restore_paths_to_commit(
+        &self,
+        candidate: &LandCandidate,
+        paths: &[&str],
+    ) -> Result<(), LandRefusal> {
+        for path in paths {
+            let committed = self.blob_at(&candidate.candidate, path)?;
+            Self::write_candidate_file(&candidate.worktree, path, committed.as_deref())?;
+        }
+        Ok(())
+    }
+
+    fn write_candidate_file(
+        worktree: &Path,
+        path: &str,
+        bytes: Option<&[u8]>,
+    ) -> Result<(), LandRefusal> {
+        Self::refuse_symlinked_components(worktree, path, false)?;
+        let full = worktree.join(path);
+        match std::fs::symlink_metadata(&full) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(refuse(
+                    "land-regenerate-failed",
+                    format!("{path}: symlinks cannot be regenerated"),
+                ));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(refuse("land-regenerate-failed", format!("{path}: {e}"))),
+        }
+        let written = match bytes {
+            Some(bytes) => {
+                if let Some(parent) = full.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| refuse("land-regenerate-failed", format!("{path}: {e}")))?;
+                }
+                std::fs::write(&full, bytes)
+            }
+            None => std::fs::remove_file(&full).or_else(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    Ok(())
+                } else {
+                    Err(e)
+                }
+            }),
+        };
+        written.map_err(|e| refuse("land-regenerate-failed", format!("{path}: {e}")))
+    }
+
+    fn regenerate_checked(
+        &self,
+        candidate: &LandCandidate,
+        regen: &Regenerate,
+        id: &str,
+    ) -> Result<Option<Vec<LandFile>>, RegenErr> {
         self.run_logged(
             &candidate.worktree,
             &regen.run,
             &regen.run,
             id,
             "land-regenerate-failed",
-        )?;
+        )
+        .map_err(RegenErr::Command)?;
         let mut regenerated = Vec::new();
         let mut differs = false;
 
         let has_globs = regen.files.iter().any(|f| f.contains('*'));
         if !has_globs {
             for file in &regen.files {
-                Self::refuse_symlinked_components(&candidate.worktree, file, false)?;
+                Self::refuse_symlinked_components(&candidate.worktree, file, false)
+                    .map_err(RegenErr::Other)?;
                 let full = candidate.worktree.join(file);
                 let meta = match std::fs::symlink_metadata(&full) {
                     Ok(m) => Some(m),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(e) => return Err(refuse("land-regenerate-failed", format!("{file}: {e}"))),
+                    Err(e) => {
+                        return Err(RegenErr::Other(refuse(
+                            "land-regenerate-failed",
+                            format!("{file}: {e}"),
+                        )))
+                    }
                 };
                 if let Some(m) = &meta {
                     if m.file_type().is_symlink() {
-                        return Err(refuse(
+                        return Err(RegenErr::Other(refuse(
                             "land-regenerate-failed",
                             format!("{file}: symlinks cannot be regenerated"),
-                        ));
+                        )));
                     }
                 }
                 let now = match meta {
                     Some(_) => match std::fs::read(&full) {
                         Ok(bytes) => Some(bytes),
                         Err(e) => {
-                            return Err(refuse("land-regenerate-failed", format!("{file}: {e}")))
+                            return Err(RegenErr::Other(refuse(
+                                "land-regenerate-failed",
+                                format!("{file}: {e}"),
+                            )))
                         }
                     },
                     None => None,
                 };
-                let committed = self.blob_at(&candidate.candidate, file)?;
+                let committed = self
+                    .blob_at(&candidate.candidate, file)
+                    .map_err(RegenErr::Other)?;
                 if now != committed {
                     differs = true;
                     regenerated.push(LandFile {
@@ -3790,23 +4008,8 @@ impl Lander<'_> {
                         bytes: now,
                     });
                     // Leave the candidate as committed so a later publish sees a clean tree.
-                    let restored = match &committed {
-                        Some(bytes) => {
-                            if let Some(parent) = full.parent() {
-                                let _ = std::fs::create_dir_all(parent);
-                            }
-                            std::fs::write(&full, bytes)
-                        }
-                        None => std::fs::remove_file(&full).or_else(|e| {
-                            if e.kind() == std::io::ErrorKind::NotFound {
-                                Ok(())
-                            } else {
-                                Err(e)
-                            }
-                        }),
-                    };
-                    restored
-                        .map_err(|e| refuse("land-regenerate-failed", format!("{file}: {e}")))?;
+                    Self::write_candidate_file(&candidate.worktree, file, committed.as_deref())
+                        .map_err(RegenErr::Other)?;
                 }
             }
             return Ok(differs.then_some(regenerated));
@@ -3822,13 +4025,15 @@ impl Lander<'_> {
             &candidate.candidate,
             &self.regen_files,
             &mut files_to_compare,
-        )?;
+        )
+        .map_err(RegenErr::Other)?;
         let prefixes = Self::literal_dir_prefixes(&self.regen_files);
         for prefix in &prefixes {
             let start = if prefix.is_empty() {
                 candidate.worktree.clone()
             } else {
-                Self::refuse_symlinked_components(&candidate.worktree, prefix, true)?;
+                Self::refuse_symlinked_components(&candidate.worktree, prefix, true)
+                    .map_err(RegenErr::Other)?;
                 candidate.worktree.join(prefix)
             };
             Self::walk_worktree_matching(
@@ -3836,23 +4041,30 @@ impl Lander<'_> {
                 &start,
                 &self.regen_files,
                 &mut files_to_compare,
-            )?;
+            )
+            .map_err(RegenErr::Other)?;
         }
 
         for file in files_to_compare {
-            Self::refuse_symlinked_components(&candidate.worktree, &file, false)?;
+            Self::refuse_symlinked_components(&candidate.worktree, &file, false)
+                .map_err(RegenErr::Other)?;
             let full = candidate.worktree.join(&file);
             let meta = match std::fs::symlink_metadata(&full) {
                 Ok(m) => Some(m),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => return Err(refuse("land-regenerate-failed", format!("{file}: {e}"))),
+                Err(e) => {
+                    return Err(RegenErr::Other(refuse(
+                        "land-regenerate-failed",
+                        format!("{file}: {e}"),
+                    )))
+                }
             };
             if let Some(m) = &meta {
                 if m.file_type().is_symlink() {
-                    return Err(refuse(
+                    return Err(RegenErr::Other(refuse(
                         "land-regenerate-failed",
                         format!("{file}: symlinks cannot be regenerated"),
-                    ));
+                    )));
                 }
             }
             if meta.as_ref().is_some_and(|m| m.is_dir()) {
@@ -3862,11 +4074,18 @@ impl Lander<'_> {
             let now = match meta {
                 Some(_) => match std::fs::read(&full) {
                     Ok(bytes) => Some(bytes),
-                    Err(e) => return Err(refuse("land-regenerate-failed", format!("{file}: {e}"))),
+                    Err(e) => {
+                        return Err(RegenErr::Other(refuse(
+                            "land-regenerate-failed",
+                            format!("{file}: {e}"),
+                        )))
+                    }
                 },
                 None => None,
             };
-            let committed = self.blob_at(&candidate.candidate, &file)?;
+            let committed = self
+                .blob_at(&candidate.candidate, &file)
+                .map_err(RegenErr::Other)?;
             if now != committed {
                 differs = true;
                 regenerated.push(LandFile {
@@ -3874,22 +4093,8 @@ impl Lander<'_> {
                     bytes: now,
                 });
                 // Leave the candidate as committed so a later publish sees a clean tree.
-                let restored = match &committed {
-                    Some(bytes) => {
-                        if let Some(parent) = full.parent() {
-                            let _ = std::fs::create_dir_all(parent);
-                        }
-                        std::fs::write(&full, bytes)
-                    }
-                    None => std::fs::remove_file(&full).or_else(|e| {
-                        if e.kind() == std::io::ErrorKind::NotFound {
-                            Ok(())
-                        } else {
-                            Err(e)
-                        }
-                    }),
-                };
-                restored.map_err(|e| refuse("land-regenerate-failed", format!("{file}: {e}")))?;
+                Self::write_candidate_file(&candidate.worktree, &file, committed.as_deref())
+                    .map_err(RegenErr::Other)?;
             }
         }
         Ok(differs.then_some(regenerated))
@@ -6003,5 +6208,155 @@ mod tests {
             refusal.detail,
             "fast-forward main: git-timeout: git status --porcelain --no-renames ran 33169 ms"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn regenerate_and_compare_restores_candidate_worktree_on_second_run_failure_and_deletions() {
+        use std::os::unix::fs::symlink;
+        use std::process::Command;
+
+        let temp = std::env::temp_dir().join(format!("fgos-land-unit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        let main = temp.join("repo");
+        let run_git = |cwd: &Path, args: &[&str]| -> String {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(cwd)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        assert!(Command::new("git")
+            .args(["init", "-q", "--initial-branch=trunk"])
+            .arg(&main)
+            .status()
+            .unwrap()
+            .success());
+        run_git(&main, &["config", "user.name", "Unit"]);
+        run_git(&main, &["config", "user.email", "unit@example.invalid"]);
+        std::fs::write(main.join("kept.rs"), "fn target() {}\n").unwrap();
+        std::fs::write(main.join("del.rs"), "fn deleted_in_branch() {}\n").unwrap();
+        run_git(&main, &["add", "."]);
+        run_git(&main, &["commit", "-qm", "base"]);
+        let head = run_git(&main, &["rev-parse", "HEAD"]);
+
+        let driver = GitDriver::new(&temp.join("state")).unwrap();
+        let repo = match driver.resolve_repo(&main, &main).unwrap() {
+            ResolveRepo::Repository(r) => r,
+            _ => panic!("not a repository"),
+        };
+        let remote = RemoteGrant {
+            name: "origin".into(),
+            pinned_url: temp.join("remote.git").to_string_lossy().into_owned(),
+        };
+        let log_dir = temp.join("logs");
+        let next = || "unit-op".to_owned();
+        let ports = LandPorts {
+            git: &driver,
+            repo: &repo,
+            remote: &remote,
+            writer: "unit",
+            operation_id: &next,
+            runner: &ShellRunner,
+            writer_is_dead: &|_| false,
+            log_dir: &log_dir,
+            wait_ms: 5_000,
+            slot_wait_ms: 5_000,
+            backlog_index: None,
+            worktree_removal: None,
+            load_1m: None,
+            capacity: None,
+        };
+        let regen = Regenerate {
+            run: "if [ ! -f del.rs ]; then echo missing-del >&2; exit 1; fi".into(),
+            files: vec!["*.rs".into(), "newdir/*.rs".into()],
+            when: Vec::new(),
+        };
+        let config = LandConfig {
+            gates: vec![],
+            regenerate: Some(regen.clone()),
+        };
+        let lander = Lander {
+            ports: &ports,
+            config: &config,
+            checkpoint: None,
+            judged: RefCell::default(),
+            regen_files: regen.files.clone(),
+            hold: SlotClock::default(),
+            hooks: LandHooks::default(),
+            target: RefCell::default(),
+        };
+        let candidate = LandCandidate {
+            worktree: main.clone(),
+            source: head.clone(),
+            target: head.clone(),
+            candidate: head.clone(),
+            tree: run_git(&main, &["rev-parse", "HEAD^{tree}"]),
+            tree_digest: String::new(),
+        };
+        let branch_kept = LandFile {
+            path: "kept.rs".into(),
+            bytes: Some(b"fn branch() {}\n".to_vec()),
+        };
+        let branch_del = LandFile {
+            path: "del.rs".into(),
+            bytes: None,
+        };
+        let branch_new = LandFile {
+            path: "newdir/added.rs".into(),
+            bytes: Some(b"fn added() {}\n".to_vec()),
+        };
+
+        let refusal = lander
+            .regenerate_and_compare(
+                &candidate,
+                &regen,
+                "cmp-fail",
+                &[&branch_kept, &branch_del, &branch_new],
+            )
+            .unwrap_err();
+        assert_eq!(refusal.code, "land-conflict-aborted");
+        assert!(refusal.detail.contains("missing-del"), "{}", refusal.detail);
+        assert_eq!(
+            std::fs::read_to_string(main.join("kept.rs")).unwrap(),
+            "fn target() {}\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(main.join("del.rs")).unwrap(),
+            "fn deleted_in_branch() {}\n"
+        );
+        assert!(!main.join("newdir/added.rs").exists());
+
+        // Symlink at a conflicted path is refused without touching the symlink's target.
+        std::fs::write(temp.join("outside.txt"), "safe\n").unwrap();
+        std::fs::remove_file(main.join("kept.rs")).unwrap();
+        symlink(temp.join("outside.txt"), main.join("kept.rs")).unwrap();
+        let sym_err = lander
+            .regenerate_and_compare(
+                &candidate,
+                &Regenerate {
+                    run: "true".into(),
+                    ..regen
+                },
+                "cmp-sym",
+                &[&branch_kept],
+            )
+            .unwrap_err();
+        assert_eq!(sym_err.code, "land-regenerate-failed");
+        assert!(sym_err.detail.contains("kept.rs"), "{}", sym_err.detail);
+        assert_eq!(
+            std::fs::read_to_string(temp.join("outside.txt")).unwrap(),
+            "safe\n"
+        );
+
+        let _ = std::fs::remove_dir_all(&temp);
     }
 }
