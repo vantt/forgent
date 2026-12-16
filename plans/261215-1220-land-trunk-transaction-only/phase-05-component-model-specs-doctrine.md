@@ -67,15 +67,68 @@ run `fgos backlog checkpoint`.
    Pass the generated globs as the land's derived paths: the host fills `LandCommand.derived` from
    `verify.regenerate.files` (phase 7), so no flag is needed. `land.gates` wording is removed.
 2. `implement-item.md`, `fgos-coding-planning/SKILL.md`: `land.regenerate` → `verify.regenerate`.
-3. `fgos-lead/SKILL.md`: step 5 `fgos land <branch>` (no `--test`), after the pre-land verification; step 6 keeps
+3. `fgos-lead/SKILL.md` (core, domain-agnostic: it names no git strategy, no test command and no domain step; every such
+   step is the plan's domain doctrine, read at Start step 3): step 5 `fgos land <branch>` (no `--test`), after the plan's
+   domain doctrine's pre-land verification; step 6 keeps
    `fgos backlog set ... --status done` and says the supervisor's next `fgos backlog checkpoint` renders the plan,
    closes the items it cites, writes pending widens into `plan.md` and lands them (a lead holds no checkpoint grant).
    A lead's `fgos land --paths` of its plan directory is refused by the head frame when it changes the plan's
    footprint, host or contract marker; the refusal table row `land-gate-missing` (`:130`) goes (behaviour removed). Fast lane step 3: closing gate is pre-land verification (2)-(4), then
    `fgos land <branch>`, then `backlog set ... done` ("the next checkpoint closes the row").
+3a. **Lead refusal table, rebase wording (owner, 2026-12-16; core stays domain-agnostic).** `fgos-lead/SKILL.md:132`
+   row `land-conflict-aborted` today says "land merges and never rebases (supervision spec PS-3), so merge the trunk into
+   the branch… run `fgos run "merge the trunk…" --sync <trunk>`… Never rebase": that is a coding git strategy inside a core
+   skill, and it contradicts the coding doctrine's "rebase onto the target" (item 1). Rewrite the row and add one for
+   `land-base-overlap`, both generic: the land door did not take the branch because the target moved; bring the branch up
+   to the target and redo the verification **exactly as the plan's domain doctrine says** (for coding:
+   `domains/coding/AGENTS.md` "Pre-land verification", which owns rebase-over-merge and the regenerate step), then land
+   again; run it as a unit in the phase worktree (`fgos run ... --sync <trunk> --writes <footprint paths>`) as today; after
+   two refusals of the same code on one branch, raise `fgos supervisor raise --kind coordination-help --ref plan:<dir>
+   --reason "<code> twice: <paths>"`. The row contains no word `rebase`, `merge the trunk` or `regenerate`. Same for
+   `core/instructions/ready-plan-runs-unattended.md` (item 5) and `fgos-routing/SKILL.md:95`: say "the domain doctrine's
+   pre-land verification", never "of the coding doctrine".
+   PS-3 (`docs/platform/supervision/spec.md:308`, "land merges and does not rebase") is clarified in `docs/platform/land/spec.md`
+   and kept in the supervision spec's decision history: it binds the **land door** (no rebase port, RUL104), not the
+   agent, which refreshes its own branch with plain git in its worktree before calling land. The land spec states the
+   refusal contract generically (`land-base-overlap`, `land-conflict-aborted`: the branch is stale, the caller refreshes
+   and re-verifies per its domain); coding's choice of rebase lives only in `domains/coding/`.
+3c. **Plan branch: a plan integrates on its own branch and lands at land points, not per phase (owner, 2026-12-16;
+   core text stays domain-agnostic).** Why: per-phase land assumed a cheap, incremental integration (fast CI, build
+   cache, batched queue, flags for half-done work); here a land costs gates, cold builds and a 30-45% waste rate, and a
+   phase is not a standalone change (phases 6 and 7 of this very plan compile only together in phase 8). Plans run for
+   hours, which is already short-lived by trunk-based-development standards. Durability per phase comes from pushing
+   the plan branch, not from landing on the target. Prior art: `_shared/plan-contract.md` §4 "Integration" already
+   requires an integration phase that merges the branches and re-runs the closing gate on the combined tree; the lead
+   skill landed each phase anyway. This item makes the two agree. Word it as follows (term: **plan branch**, never "trunk",
+   which the skills already use for the land target):
+   - `fgos-lead/SKILL.md` "Per wave" (step 1 worktrees, step 5 land, step 6 record) and `_shared/plan-contract.md` §4:
+     each plan has one plan branch `<plan slug>/plan` (not `plan/<slug>`: a ref `plan/x` blocks `plan/x/p01`; the existing
+     phase branch `<plan slug>/p<NN>` stays) and one plan-branch worktree `<plan dir name>-plan`, created once by the lead.
+     **Sequential phases** (a phase that cannot start before the previous one ends) run in that worktree, one commit
+     per phase, no new worktree. **Parallel phases** of one wave keep their own worktree and branch, forked from the
+     plan branch tip; when a phase passes its own verification and review, the lead merges its branch into the plan
+     branch, removes its worktree at once (`fgos worktree remove --delivered-to <plan branch>`), and pushes the plan
+     branch (durability). A phase never lands on the target by itself.
+   - `fgos backlog set plan:<dir>#phase-<id> --status done` is written when the phase is merged into the plan branch and
+     verified there; the plan is `done` only after its last land point is on the target (unchanged; L9).
+   - **Land point.** The plan branch lands on the target (`fgos land <plan branch>`, after the domain doctrine's
+     pre-land verification on the plan branch) at the end of the last wave, and may land earlier at the end of a wave
+     whose combined tree passes the closing gate and leaves the target coherent (no later wave must still change what
+     this wave left half-migrated). Default: last wave only. The lead says in its report which it chose and why.
+   - **Refreshing against the target** is a domain step (core names none). Core states only the timing: refresh the plan
+     branch between waves and once before a land point, never while a parallel phase worktree of that plan is live; a
+     phase branch never refreshes itself (it forks from the already refreshed tip). When a refresh is forced mid-wave,
+     use the domain doctrine's way that does not rewrite the plan branch's published history.
+   - `domains/coding/AGENTS.md` "Pre-land verification" runs on the plan branch: rebase onto the target between waves and
+     before the land point (item 1 stays), merge instead of rebase when a phase worktree is live; phase verification
+     stays `test-affected` in the phase worktree before the merge into the plan branch; the integration verification
+     after each wave is the combined-tree gate of `plan-contract.md` §4.
+   - Fast lane (one phase) and a plan with one phase are unchanged: the plan branch is that phase's branch.
+   - Core and domain split holds: core words say plan branch, parallel/sequential, land point, merge, push, refresh timing;
+     the words rebase, test-affected, regenerate and cargo appear only under `domains/coding/`.
 3b. `fgos-routing/SKILL.md:95`, `fgos-coding-implement/SKILL.md:124`, `references/return-mechanics.md:10,15`,
-   `task-specs/approve-merge.md:10`: `fgos land <branch>` with no `--test`, "after the pre-land verification of the
-   coding doctrine"; "the land runs the project's gates first" and "configured gates (`land.gates`) and every `--test`
+   `task-specs/approve-merge.md:10`: `fgos land <branch>` with no `--test`, "after the pre-land verification" (of the
+   domain doctrine; the coding skills may name `domains/coding/AGENTS.md`, the core ones may not); "the land runs the project's gates first" and "configured gates (`land.gates`) and every `--test`
    path" are removed. (Plan 2 phase 9 and Plan 3 phase 12 rewrite the same doctrine later, on top of this text.)
 4. `fgos-secretary`, `fgos-supervisor`, `fgos-shaping`, `core/instructions/writes-to-main.md`: "pending for the next
    portfolio land" / "written into the next land" → "rendered and landed by `fgos backlog checkpoint`"; the secretary
@@ -85,7 +138,7 @@ run `fgos backlog checkpoint`.
    `:26`: "the land door refuses `host-change-refused`" → "the head land frame refuses".
 5. `_shared/plan-contract.md` `:136` fast-lane sentence and `:165` generated-files sentence; `ready-plan-runs-unattended.md`
    "Fast-lane plans close at branch land (`fgos land <branch> --test <path>`) with the land gates on the diff" →
-   "close at branch land after the pre-land verification of the coding doctrine". This edits a standing process rule's
+   "close at branch land after the pre-land verification of the plan's domain doctrine" (core text: no `coding`). This edits a standing process rule's
    text, not a locked law (see Q5).
 6. Fast-lane generator (`packages/supervision/rust/src/fast_lane.rs:164-224`, lines `:171`, `:180`, `:218`, `:224`): the Host-steps argv and phase steps 5-6
    it writes become: pre-land verification, `fgos land <branch>`, `fgos backlog set plan:<dir>#phase-1 --status done`
@@ -124,6 +177,9 @@ npm run fgos:dev -- authority render --check
 npm run fgos:dev -- authority check --all
 node scripts/run-tests.mjs test/architecture.test.mjs test/scripts/doc-health.test.mjs test/scripts/check-decision-citation-drift.test.mjs
 git grep -nE "land --test|land\.gates|land\.regenerate" -- core domains docs/how-to ':!core/config-*'   # empty (core/config-* is phase 3's)
+git grep -n -i -E "rebase|merge the trunk|coding doctrine" -- core/skills/fgos-lead core/skills/fgos-routing core/instructions   # empty: core names no coding git strategy (item 3a)
+git grep -n -i -E "plan branch" -- core/skills/fgos-lead core/skills/_shared/plan-contract.md domains/coding/AGENTS.md   # non-empty in all three (item 3c)
+git grep -n -E "Land with .fgos land <branch>. .*phase|land each phase" -- core domains   # empty: no text still lands each phase by itself
 cargo test -p fgos-supervision --test fast_lane
 ```
 `authority check --all` in this worktree sees `packages/land/` absent (phase 1 creates it): a "path owns nothing" note
