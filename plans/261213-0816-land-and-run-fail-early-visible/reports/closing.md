@@ -23,7 +23,9 @@
 Criterion 7 (debt-ok) is met: `a_hook_refused_round_gets_one_feedback_attempt_then_fails`.
 
 Criterion 9 on the live config: `plans/**` in the `cargo test` gate made a plans-only move rerun that gate. The owner chose A in
-q-w5f2isp5lu on 2026-12-16: apply `reports/land-gates-when.patch`. No head may write that key, so the owner applies it.
+q-w5f2isp5lu on 2026-12-16: apply `reports/land-gates-when.patch`. The owner applied it and it landed as 4c6aadfd1c. The landed
+gates match the patch, and no `when` of the `run-tests` or `cargo test` gate names a `plans/` path any more. Both `moved_tip`
+tests pass on that commit.
 
 ## Closing gate
 
@@ -36,9 +38,10 @@ q-w5f2isp5lu on 2026-12-16: apply `reports/land-gates-when.patch`. No head may w
 - The land before it failed after 72 s. It had settled a real conflict in `land.rs` by taking main's copy, since
   `land.regenerate.files` lists Rust files for formatting. Row p-2sckfs43kh.
 
-## Still open before the plan is `done`
+## State at close
 
-The owner's patch for criterion 9 is not on main yet. Nothing else is open.
+Every core criterion has its proof and is on main. Source row p-e5mc27lmev closes with the plan: the pool is a shared target under
+a lock, and its compile time was measured. That measure did not time two candidates compiling at the same moment.
 
 ## Named debt
 

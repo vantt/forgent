@@ -1,7 +1,8 @@
 ---
 id: p-e5mc27lmev
 title: The shared-target-under-a-lock option for land candidate isolation was never timed against the per-candidate target the land now uses
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: supervision
 created: 2026-12-10

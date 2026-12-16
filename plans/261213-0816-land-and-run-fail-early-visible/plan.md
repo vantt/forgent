@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Land and run fail early, cheaply and visibly; a head is woken when its ticket settles"
-status: running
+status: done
 priority: P0
 blockedBy: []
 base: 1ab5d85e5abd9b15c1d8043497507714ce87e384
@@ -362,5 +362,5 @@ that the disk trim and ticket pruning remove.
 
 ## Outstanding questions
 
-None. q-w5f2isp5lu (which paths rerun the two land test gates) was answered A on 2026-12-16; the owner applies
-`reports/land-gates-when.patch`, because no head may write the `land` section of the config.
+None. q-w5f2isp5lu (which paths rerun the two land test gates) was answered A on 2026-12-16; the owner applied
+`reports/land-gates-when.patch`, landed as 4c6aadfd1c.
