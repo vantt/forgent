@@ -50,7 +50,7 @@ const DISCOVERED_ITEMS: &str = "discoveredFrom";
 
 /// The closed root stage list a step's `phase` may name (Clarify belongs to intake and is never stored), read from the
 /// Work Item vocabulary contract as Node read it; the crate that owns it sits above Workflow and is not imported.
-fn root_stages() -> &'static [String] {
+pub fn root_stages() -> &'static [String] {
     static STAGES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     STAGES.get_or_init(|| {
         let vocabulary: Value = serde_json::from_str(include_str!(

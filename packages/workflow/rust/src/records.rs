@@ -8,6 +8,9 @@ use fgos_execution::case_paths::{is_case_id, runs_root};
 use fgos_execution::js::{locale_compare, truthy};
 use serde_json::{json, Map, Value};
 
+use crate::definition::catalog::{route_for, NO_ROUTE};
+use crate::definition::validate::root_stages;
+use crate::definition::CatalogEntry;
 use crate::ledger::state::key_of;
 use crate::ledger::{event_type, fgos_dir, payload};
 use crate::projection::{items, read_case_projection, CaseRead};
@@ -175,6 +178,114 @@ pub fn records_of_case(read: &CaseRead) -> Vec<Value> {
     records
 }
 
+/// What the seam reads of one item to choose its next workflow, as plain facts: the crate knows no item record. `item`
+/// is the record's subject (the key the keeper reads), `artifact` and `status` the latest artifact the item reached
+/// and its status, `work_type` the item's work type (empty when none is known), `ceiling` the root stage it may not go
+/// past.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ItemFacts {
+    pub item: String,
+    pub work_type: String,
+    pub artifact: String,
+    pub status: String,
+    pub ceiling: Option<String>,
+}
+
+/// The step of a record that asks the supervisor to choose among the listed routes.
+pub const NEXT_WORKFLOW: &str = "next-workflow";
+
+/// Whether `workflow` enters a root stage past `ceiling`. A ceiling or a stage the vocabulary does not hold never
+/// stops an item: an unknown word is not a ceiling.
+fn past_ceiling(workflow: &Value, ceiling: Option<&str>) -> bool {
+    let stages = root_stages();
+    let at = |stage: Option<&str>| stage.and_then(|s| stages.iter().position(|known| known == s));
+    match (at(workflow["input"]["stage"].as_str()), at(ceiling)) {
+        (Some(stage), Some(ceiling)) => stage > ceiling,
+        _ => false,
+    }
+}
+
+/// Whether `artifact:status` ends a hop: some workflow of the catalog puts it out.
+fn ends_a_hop(catalog: &[CatalogEntry], artifact: &str, status: &str) -> bool {
+    catalog.iter().any(|entry| {
+        items(entry.workflow.get("output"))
+            .iter()
+            .any(|o| o["artifact"] == artifact && o["status"] == status)
+    })
+}
+
+/// What the seam chose for one item.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Next {
+    /// The scheduling record the keeper reads.
+    Record(Value),
+    /// Every route the row lists enters a stage past the item's ceiling: nothing is entered, no error, no question;
+    /// the item is shown as stopped at its ceiling.
+    StoppedAtCeiling,
+    /// Nothing to choose: the item is inside a hop, or its row routes to `none`.
+    Nothing,
+}
+
+/// The next-workflow record of one item (DB3, DB5): the route table's row for its work type (else `*`) at its latest
+/// artifact and status, never a guess.
+///
+/// - A route past the item's ceiling is never entered: no record (the item shows "stopped at ceiling").
+/// - One `should` and no `mayInstead`, to a workflow run by a role: `{ item, step: <workflow>, needs: { kind: role,
+///   ref: <role>, maxRounds? } }`, `maxRounds` copied from the runner (harvest row 14).
+/// - To a workflow run as a case, several routes, `mayInstead`, or no row where a hop ended: `{ item, step }` with no
+///   `needs`, which the keeper raises for judgement among the listed routes (no door opens a case for an item).
+/// - `none`, or no row while the item is inside a hop: no record. New items an output puts out (`discoveredFrom`)
+///   are never chained into (DB7): they are items of their own.
+pub fn records_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntry]) -> Next {
+    let judgement = |step: &str| Next::Record(json!({ "item": facts.item, "step": step }));
+    let Some(row) = route_for(routes, &facts.work_type, &facts.artifact, &facts.status) else {
+        return if ends_a_hop(catalog, &facts.artifact, &facts.status) {
+            judgement(NEXT_WORKFLOW)
+        } else {
+            Next::Nothing
+        };
+    };
+    let workflow = |id: &str| catalog.iter().find(|e| e.id == id).map(|e| &e.workflow);
+    let ceiling = facts.ceiling.as_deref();
+    let listed: Vec<&str> = items(row.get("should"))
+        .iter()
+        .chain(items(row.get("mayInstead")))
+        .filter_map(Value::as_str)
+        .filter(|route| *route != NO_ROUTE)
+        .collect();
+    let open: Vec<&str> = listed
+        .iter()
+        .copied()
+        .filter(|route| workflow(route).is_some_and(|w| !past_ceiling(w, ceiling)))
+        .collect();
+    if open.is_empty() {
+        return if listed.is_empty() {
+            Next::Nothing
+        } else {
+            Next::StoppedAtCeiling
+        };
+    }
+    let should = items(row.get("should"));
+    if should.len() != 1 || !items(row.get("mayInstead")).is_empty() || open.len() != 1 {
+        return judgement(NEXT_WORKFLOW);
+    }
+    let id = open[0];
+    let Some(workflow) = workflow(id) else {
+        return judgement(NEXT_WORKFLOW);
+    };
+    let runner = &workflow["runner"];
+    if runner["kind"] != "role" {
+        return judgement(id);
+    }
+    let mut needs = Map::new();
+    needs.insert("kind".into(), json!("role"));
+    needs.insert("ref".into(), runner["ref"].clone());
+    if let Some(rounds) = runner.get("maxRounds") {
+        needs.insert("maxRounds".into(), rounds.clone());
+    }
+    Next::Record(json!({ "item": facts.item, "step": id, "needs": needs }))
+}
+
 /// Why the records of a project cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordsError(pub String);
@@ -187,8 +298,34 @@ impl std::fmt::Display for RecordsError {
 
 impl std::error::Error for RecordsError {}
 
-/// Every case of the project under `main_root`: `{ records, closedItems }`. No case directory is no records.
-pub fn workflow_records(main_root: &Path) -> Result<Value, RecordsError> {
+/// What the seam chooses from: the items' facts, one domain's route table and the workflow catalog it routes into.
+pub struct Seam<'a> {
+    pub items: &'a [ItemFacts],
+    pub routes: &'a Value,
+    pub catalog: &'a [CatalogEntry],
+}
+
+/// Every case of the project under `main_root`, then the next-workflow record of every item `seam` names:
+/// `{ records, closedItems }`, and with a seam `stoppedAtCeiling`, the items it held at their ceiling. No case directory
+/// is no case records.
+pub fn workflow_records(main_root: &Path, seam: Option<&Seam>) -> Result<Value, RecordsError> {
+    let mut answer = case_records(main_root)?;
+    if let Some(seam) = seam {
+        let mut stopped = Vec::new();
+        let records = answer["records"].as_array_mut().expect("records is a list");
+        for item in seam.items {
+            match records_of_item(item, seam.routes, seam.catalog) {
+                Next::Record(record) => records.push(record),
+                Next::StoppedAtCeiling => stopped.push(Value::String(item.item.clone())),
+                Next::Nothing => {}
+            }
+        }
+        answer["stoppedAtCeiling"] = Value::Array(stopped);
+    }
+    Ok(answer)
+}
+
+fn case_records(main_root: &Path) -> Result<Value, RecordsError> {
     let root = runs_root(&fgos_dir(main_root));
     let entries = match std::fs::read_dir(&root) {
         Ok(entries) => entries,

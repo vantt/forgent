@@ -126,13 +126,7 @@ pub struct Discussions<'a> {
 }
 impl Discussions<'_> {
     fn named(&self, dir: &str) -> bool {
-        let topic = crate::discussion_source::topic_of_dir(dir);
-        self.plans.iter().any(|p| {
-            p.source.iter().any(|s| {
-                crate::discussion_source::discussion_dir(s) == Some(dir)
-                    || crate::discussion_source::source_topic(s) == Some(topic)
-            })
-        })
+        crate::discussion_source::named_by_plan(dir, self.plans)
     }
 }
 impl Source for Discussions<'_> {

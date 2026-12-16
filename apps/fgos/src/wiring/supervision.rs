@@ -4054,6 +4054,153 @@ fn read_standing_facts(
     })
 }
 
+/// The trunk's settled discussions and the project handle, read through the Git door each tick; unreadable is not
+/// empty.
+fn trunk_settled(root: &Path) -> Result<(String, Vec<String>), sources::SourceError> {
+    let handle = wake::Project::project(&HostProject {
+        root: root.to_path_buf(),
+    })
+    .map(|p| p.handle)
+    .ok_or_else(|| sources::SourceError("project-unknown".into()))?;
+    let history = fgos_supervision::discussion_source::GitDiscussionHistory::open(root, None)
+        .map_err(sources::SourceError)?
+        .ok_or_else(|| sources::SourceError("not-a-repository".into()))?;
+    let settled = fgos_supervision::discussion_source::DiscussionSource::new(history)
+        .settled()
+        .map_err(sources::SourceError)?;
+    Ok((handle, settled))
+}
+
+/// The `source` entries of a discussion's frontmatter in the checkout; none when it cannot be read.
+fn discussion_sources(root: &Path, dir: &str) -> Vec<String> {
+    let path = root
+        .join("plans/discussions")
+        .join(dir)
+        .join("DISCUSSION.md");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let Some((front, _)) = portfolio::split_frontmatter(&text) else {
+        return Vec::new();
+    };
+    fgos_yaml_doc::parse(
+        front.as_bytes(),
+        fgos_yaml_doc::Profile::Tool,
+        &path.display().to_string(),
+    )
+    .ok()
+    .and_then(|doc| doc.value().to_json().get("source").cloned())
+    .and_then(|v| serde_json::from_value::<Vec<String>>(v).ok())
+    .unwrap_or_default()
+}
+
+/// The seam's view of one artifact: `item` its record key, its work type and ceiling those of the first backlog row its
+/// `source` names, read through the work-item door (none known: empty work type, no ceiling).
+fn seam_item(
+    root: &Path,
+    item: &str,
+    artifact: &str,
+    status: &str,
+    source: &[String],
+) -> fgos_workflow::records::ItemFacts {
+    let row = source
+        .iter()
+        .filter(|s| s.starts_with("p-"))
+        .find_map(|id| {
+            super::backlog_host::row(root, "workflow-seam-reader", id)
+                .ok()
+                .flatten()
+        });
+    let text = |key: &str| {
+        row.as_ref()
+            .and_then(|r| r.get(key))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    fgos_workflow::records::ItemFacts {
+        item: item.to_owned(),
+        work_type: text("work_type").unwrap_or_default(),
+        artifact: artifact.to_owned(),
+        status: status.to_owned(),
+        ceiling: text("ceiling"),
+    }
+}
+
+/// The items the seam chooses a next workflow for, one per hand-off DB6 cut 1 moves onto it: each ready plan (its
+/// lead) and each settled discussion no plan names (its planner). Bare items, open discussions and done plans are
+/// set C's pull, not fed here.
+pub(crate) fn seam_items(
+    root: &Path,
+    plans: &[Plan],
+    settled: &[String],
+) -> Vec<fgos_workflow::records::ItemFacts> {
+    let ready = plans
+        .iter()
+        .filter(|p| p.status == "ready")
+        .map(|p| seam_item(root, &p.dir, "plan", "ready", &p.source));
+    let unplanned = settled
+        .iter()
+        .filter(|dir| !fgos_supervision::discussion_source::named_by_plan(dir, plans))
+        .map(|dir| {
+            seam_item(
+                root,
+                dir,
+                "discussion",
+                "settled",
+                &discussion_sources(root, dir),
+            )
+        });
+    ready.chain(unplanned).collect()
+}
+
+/// The coding route table and the catalog it routes into: the project's definitions over the running payload's.
+pub(crate) fn coding_routes(
+    root: &Path,
+) -> Result<(Value, Vec<fgos_workflow::definition::CatalogEntry>), String> {
+    let payload = crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf());
+    let catalog = fgos_workflow::definition::workflow_catalog(Some(root), &payload, None)
+        .map_err(|e| e.message)?;
+    let domain = [root, payload.as_path()]
+        .iter()
+        .map(|r| r.join("domains/coding"))
+        .find(|d| d.join("registry.yaml").is_file())
+        .ok_or("coding-registry-missing")?;
+    let routes =
+        fgos_workflow::definition::route_table(&domain, &catalog).map_err(|e| e.message)?;
+    Ok((routes, catalog))
+}
+
+/// `fgos workflow records`: every case's records, then the seam's next-workflow record of each item it is fed. When the
+/// seam's inputs cannot be read (no repository, no trunk, no coding route table) the case records still answer and
+/// `seamUnavailable` names why; an unread seam is never shown as no hand-off.
+pub(crate) fn project_workflow_records(root: &Path) -> Result<Value, String> {
+    let inputs = (|| {
+        let plans = HostPortfolio {
+            root: root.to_path_buf(),
+        }
+        .read()?;
+        let (_, settled) = trunk_settled(root).map_err(|e| e.0)?;
+        let (routes, catalog) = coding_routes(root)?;
+        Ok::<_, String>((seam_items(root, &plans, &settled), routes, catalog))
+    })();
+    match inputs {
+        Ok((items, routes, catalog)) => {
+            let seam = fgos_workflow::records::Seam {
+                items: &items,
+                routes: &routes,
+                catalog: &catalog,
+            };
+            fgos_workflow::records::workflow_records(root, Some(&seam)).map_err(|e| e.0)
+        }
+        Err(why) => {
+            let mut answer =
+                fgos_workflow::records::workflow_records(root, None).map_err(|e| e.0)?;
+            answer["seamUnavailable"] = Value::String(why);
+            Ok(answer)
+        }
+    }
+}
+
 struct KeeperSnapshot<'a> {
     root: PathBuf,
     history: &'a KeeperHistory,
@@ -4100,7 +4247,7 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
         let names = config_strings(&self.root, "watcher.schedulingSources");
         let cases = if names.iter().any(|n| n == "workflow-cases") {
             // Workflow's own read of every case, in process; unreadable is not empty.
-            fgos_workflow::records::workflow_records(&self.root)
+            fgos_workflow::records::workflow_records(&self.root, None)
                 .map_err(|e| sources::SourceError(e.0))
                 .and_then(|answer| {
                     serde_json::from_value::<sources::WorkflowCases>(answer)
@@ -4121,22 +4268,7 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             .iter()
             .any(|n| n == "discussions" || n == "standing-orders")
         {
-            (|| {
-                let handle = wake::Project::project(&HostProject {
-                    root: self.root.clone(),
-                })
-                .map(|p| p.handle)
-                .ok_or_else(|| sources::SourceError("project-unknown".into()))?;
-                let history = fgos_supervision::discussion_source::GitDiscussionHistory::open(
-                    &self.root, None,
-                )
-                .map_err(sources::SourceError)?
-                .ok_or_else(|| sources::SourceError("not-a-repository".into()))?;
-                let settled = fgos_supervision::discussion_source::DiscussionSource::new(history)
-                    .settled()
-                    .map_err(sources::SourceError)?;
-                Ok((handle, settled))
-            })()
+            trunk_settled(&self.root)
         } else {
             Err(sources::SourceError("not-configured".into()))
         };
@@ -6260,6 +6392,57 @@ impl OperationProvider for SupervisionProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plan_fixture(dir: &str, status: &str, source: &[&str]) -> Plan {
+        Plan {
+            dir: dir.into(),
+            title: dir.into(),
+            status: status.into(),
+            priority: "P1".into(),
+            created: "2026-12-17".into(),
+            blocked_by: vec![],
+            footprint: vec![],
+            source: source.iter().map(|s| s.to_string()).collect(),
+            lead: None,
+            host: None,
+            lane: None,
+            phases: vec![],
+        }
+    }
+
+    #[test]
+    fn the_seam_is_fed_each_ready_plan_and_each_settled_discussion_no_plan_names() {
+        // A directory in no repository: no row and no discussion file can be read there.
+        let root = std::env::temp_dir().join(format!("fgos-seam-items-{}", std::process::id()));
+        let plans = [
+            plan_fixture("261217-0100-ready", "ready", &["p-aaaaaaaaaa"]),
+            plan_fixture("261217-0100-running", "running", &[]),
+            plan_fixture(
+                "261217-0100-planned",
+                "draft",
+                &["plans/discussions/ds-planned-x/DISCUSSION.md"],
+            ),
+        ];
+        let settled = ["ds-planned-x".to_string(), "ds-open-y".to_string()];
+        let items = seam_items(&root, &plans, &settled);
+        let seen: Vec<(String, String, String)> = items
+            .iter()
+            .map(|f| (f.item.clone(), f.artifact.clone(), f.status.clone()))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                ("261217-0100-ready".into(), "plan".into(), "ready".into()),
+                ("ds-open-y".into(), "discussion".into(), "settled".into()),
+            ]
+        );
+        assert!(
+            items
+                .iter()
+                .all(|f| f.work_type.is_empty() && f.ceiling.is_none()),
+            "no row read: any work type, no ceiling"
+        );
+    }
 
     // No other test proves it: the session verbs became native in 1f, and the native host prints its refusal code
     // on stderr only, so a child start or stop read only from stdout reported `<verb>-exit-<n>`.

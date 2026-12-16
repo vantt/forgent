@@ -1204,7 +1204,7 @@ fn prune_cases(
 }
 
 fn records(root: &Path) -> Result<serde_json::Value, CategorisedRefusal> {
-    fgos_workflow::records::workflow_records(root).map_err(|e| validation(e.0))
+    super::supervision::project_workflow_records(root).map_err(validation)
 }
 
 /// The provider of `workflow.read`.
