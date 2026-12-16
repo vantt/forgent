@@ -1,7 +1,8 @@
 ---
 id: p-yncm5wec4t
 title: npm run build:skills fails in a fresh linked worktree of main with rule-owner-unknown
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: component-authority
 created: 2026-12-09
