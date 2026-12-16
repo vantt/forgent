@@ -2309,6 +2309,62 @@ mod verb {
         );
     }
 
+    // The keep-open proofs land `status: todo` only where the store renders the index; none goes through the real
+    // index generator, whose row reader refused the name the store rendered (`checkpoint-row-invalid`).
+    #[test]
+    fn a_pending_row_set_todo_checkpoints_through_the_real_index() {
+        run_in_child(
+            "verb::a_pending_row_set_todo_checkpoints_through_the_real_index",
+            || {
+                let scene = RepoScene::new("pending-todo");
+                // One pre-store tracked row ensures `checkpoint_index` defers to the real `portfolio::backlog_index`.
+                let existing = "plans/backlog/p-aaaaaaaaaa-existing.md";
+                fs::write(
+                    scene.project.join(existing),
+                    item_text("p-aaaaaaaaaa", "Existing"),
+                )
+                .unwrap();
+                git(&scene.project, &["add", existing]);
+                git(&scene.project, &["commit", "-qm", "pre-store row"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+
+                let row_path = scene.add_row("p-bcdefghijk", "Set to todo", "set-to-todo");
+                let call = DoorCall {
+                    sub: "set".into(),
+                    positional: vec!["p-bcdefghijk".into()],
+                    status: Some("todo".into()),
+                    ..Default::default()
+                };
+                backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller())
+                    .unwrap();
+                let item = &scene.view().items["p-bcdefghijk"];
+                assert_eq!(
+                    (item.status.as_str(), item.status_b.as_deref()),
+                    ("todo", Some("todo"))
+                );
+
+                let out = scene
+                    .checkpoint()
+                    .expect("the checkpoint lands the todo row");
+                let row = git(
+                    &scene.project,
+                    &["show", &format!("{}:{row_path}", out.main_sha)],
+                );
+                assert!(row.contains("status: todo\n"), "{row}");
+                let index = git(
+                    &scene.project,
+                    &["show", &format!("{}:plans/backlog.md", out.main_sha)],
+                );
+                assert!(
+                    index
+                        .lines()
+                        .any(|l| l.contains("p-bcdefghijk") && l.contains("| todo |")),
+                    "{index}"
+                );
+            },
+        );
+    }
+
     #[test]
     fn a_plan_citing_an_archived_item_turns_done_without_refusal_for_store_known_and_unknown() {
         run_in_child(

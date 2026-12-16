@@ -1,0 +1,1 @@
+- Fixed: `fgos backlog checkpoint` no longer refuses every caller with `checkpoint-row-invalid ... unknown status 'todo'` when a row was set to a layer-a status (`fgos backlog set --status todo`) and the backlog index is still written by the generator: the row reader takes the layer-a names the store renders, as well as the row statuses.
