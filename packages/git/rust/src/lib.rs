@@ -8,7 +8,7 @@ mod restore;
 pub use restore::{RestorePreview, RestoreRequest, RestoreResult};
 mod land;
 pub use land::{
-    write_cachedir_tag, GateCandidate, LandCandidate, LandEvidence, LandFile, LandRequest,
+    write_cachedir_tag, LandCandidate, LandEvidence, LandFile, LandRequest,
     LandSession, CACHEDIR_TAG_SIGNATURE, LAND_CARGO_TARGET, SEAT_CARGO_TARGET,
 };
 pub mod delete_guard;

@@ -66,6 +66,7 @@
     {"verb":"backlog","argv":["link","p-1","--parent","p-2"],"mutates":true,"landsWork":false,"eventStoreChild":false},
     {"verb":"backlog","argv":["claim","p-1","--holder","lead"],"mutates":true,"landsWork":false,"eventStoreChild":false},
     {"verb":"backlog","argv":["import","plans/backlog/p-1-x.md"],"mutates":true,"landsWork":false,"eventStoreChild":false},
+    {"verb":"backlog","argv":["checkpoint"],"mutates":true,"landsWork":false,"eventStoreChild":false},
     {"verb":"backlog","argv":["show","p-1"],"mutates":false,"landsWork":false,"eventStoreChild":false},
     {"verb":"backlog","argv":["query","ready"],"mutates":false,"landsWork":false,"eventStoreChild":false},
     {"verb":"gate","argv":["check","tsk-1","--gate","contextApprove"],"mutates":true,"landsWork":false,"eventStoreChild":false},
