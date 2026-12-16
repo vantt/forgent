@@ -45,6 +45,10 @@ mod tests {
     /// The owner registry is proven over the real model of this repository, which the crate's own vectors never
     /// load: they use a fixed in-memory registry, so only here does a component id, a domain id and an unknown id
     /// meet the model files.
+    #[cfg_attr(
+        windows,
+        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
+    )]
     #[test]
     fn the_real_model_names_a_component_and_a_domain_as_owners_and_refuses_an_unknown_one() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

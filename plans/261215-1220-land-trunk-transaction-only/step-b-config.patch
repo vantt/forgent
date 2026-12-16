@@ -1,8 +1,8 @@
 diff --git a/.fgos/config.yaml b/.fgos/config.yaml
-index 4eaf965b3a..f19a6d1335 100644
+index 728d9d6cd3..852684963b 100644
 --- a/.fgos/config.yaml
 +++ b/.fgos/config.yaml
-@@ -327,71 +327,16 @@ eventStore:
+@@ -322,75 +322,16 @@ eventStore:
      # @fgos:doc Seconds between syncs with the remote; 0 turns the timer off. Minimum: 0. Default: 300.
      # @fgos:why [d1289d42-7a12-4c3e-a3bc-dc1d687aaf99] owner 2026-11-06: cross-machine mail should arrive in about a minute; an empty fetch measured 0.64 s
      intervalSec: 60
@@ -47,6 +47,8 @@ index 4eaf965b3a..f19a6d1335 100644
 -        - core/**
 -        - domains/**
 -        - .githooks/**
+-        - plugins/**
+-        - herdr-dashboard/**/*.rs
 -        - Cargo.toml
 -        - packages/**/Cargo.toml
 -    # @fgos:why owner decision q-4xaqvkcthy (option A): the land door runs cargo test on the Rust crates the land changes, so a broken crate fails the land and not the later release check
@@ -55,14 +57,16 @@ index 4eaf965b3a..f19a6d1335 100644
 -        - apps/**/*.rs
 -        - packages/**/*.rs
 -        - test/**/*.rs
--        # @fgos:why crate tests read core/ definitions and schemas, docs/ and plans/ trees, the workspace manifests and Cargo.lock at run time, so a move there must rerun this gate when only the gates whose paths changed rerun
+-        # @fgos:why crate tests read core/ definitions and schemas, the docs/ tree, test fixtures, package.json, the workspace manifests and Cargo.lock at run time, so a move there must rerun this gate when only the gates whose paths changed rerun; plans/ stays out because a plans-only land runs no crate test either (no crate changed)
 -        - core/**
 -        - docs/**
--        - plans/**
+-        - test/**
+-        - package.json
 -        - Cargo.toml
 -        - Cargo.lock
 -        - packages/**/Cargo.toml
 -        - apps/**/Cargo.toml
+-        - herdr-dashboard/**/Cargo.toml
 -  # @fgos:doc The command that regenerates derived files after a landing, with the files it rewrites; null runs none.
 +# @fgos:doc How a change is verified before it lands: the command that regenerates derived files and the files it rewrites.
 +verify:
@@ -78,7 +82,7 @@ index 4eaf965b3a..f19a6d1335 100644
      # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land also regenerates the AGENTS.md rules block from the rule units it carries (owner approved 2026-12-02), and the seven component views (owner answer q-vzneisaq66 A)
      files:
        - packages/git/contracts/mutation-census.v1.json
-@@ -411,7 +356,7 @@ land:
+@@ -410,7 +351,7 @@ land:
        - apps/**/*.rs
        - packages/**/*.rs
        - test/**/*.rs

@@ -170,9 +170,15 @@ fn the_docs_tree_is_read_by_quadrant_alias_and_knowledge_mode_and_a_missing_dire
     write("docs/how-to/nested/deep.md", "# Too deep\n");
     write("docs/explanation/why.md", "#\n\n# Over a blank line\n");
     write("docs/decisions/adr.md", "#no space\n#\tTabbed\n");
-    write("docs/knowledge/topic/tut.md", "---\nmode: tutorial\n---\n# Tut\n");
+    write(
+        "docs/knowledge/topic/tut.md",
+        "---\nmode: tutorial\n---\n# Tut\n",
+    );
     write("docs/knowledge/topic/ref.md", "---\nmode: reference\n---\n");
-    write("docs/knowledge/topic/essay.md", "---\nmode: essay\n---\n# Skipped\n");
+    write(
+        "docs/knowledge/topic/essay.md",
+        "---\nmode: essay\n---\n# Skipped\n",
+    );
     write("docs/knowledge/topic/plain.md", "# No mode\n");
     write("docs/knowledge/loose.md", "---\nmode: how-to\n---\n");
     let found = enumerate(root, &mode_of).unwrap();
@@ -268,7 +274,9 @@ fn one_row_per_scope_and_decision_id_the_later_row_winning_and_the_same_id_in_tw
 #[test]
 fn a_retired_spec_path_is_shown_as_the_scopes_holder_today_and_left_as_written_when_no_holder_is_known(
 ) {
-    let holder = |scope: &str| (scope == "work-state").then(|| "docs/platform/work-state/spec.md".to_owned());
+    let holder = |scope: &str| {
+        (scope == "work-state").then(|| "docs/platform/work-state/spec.md".to_owned())
+    };
     let rendered = decision_index::render(
         &index(&[
             "| repo | see docs/specs/work-state.md | and docs/specs/unknown.md, docs/specs/work-state.mdx, docs/specs/.md | 2026-01-01T00:00:00.000Z |",

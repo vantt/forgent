@@ -180,6 +180,21 @@ export function buildRustDistribution(options = {}) {
  */
 export const NATIVE_ADDON_BUILD_ARGS = ['build', '--locked', '--release', '--workspace', '--message-format=json'];
 
+/** The compiler's own error text from cargo's JSON stream, which stdout carries and a failed build would otherwise hide. */
+function compilerErrors(stdout) {
+  const errors = [];
+  for (const line of String(stdout ?? '').split('\n')) {
+    if (!line.startsWith('{')) continue;
+    try {
+      const record = JSON.parse(line);
+      if (record.reason === 'compiler-message' && record.message?.level === 'error' && record.message.rendered) errors.push(record.message.rendered.trim());
+    } catch {
+      // A line that is not a cargo record carries no diagnostic.
+    }
+  }
+  return errors.length ? `:\n${errors.slice(0, 5).join('\n')}` : '';
+}
+
 /**
  * Builds the addon into the release target and refuses unless cargo succeeded and reported the library that
  * will be shipped as a compiled artifact (cargo's own record, not file times: a fresh addon may predate the binary).
@@ -193,7 +208,7 @@ function buildNativeAddon(repoRoot, addonLibrary, env = process.env) {
     maxBuffer: 256 * 1024 * 1024,
   });
   if (result.error || result.status !== 0) {
-    throw new Error(`Building the native addon at ${addonLibrary} failed (${result.error ? result.error.message : `exit ${result.status}`})`);
+    throw new Error(`Building the native addon at ${addonLibrary} failed (${result.error ? result.error.message : `exit ${result.status}`})${compilerErrors(result.stdout)}`);
   }
   const want = path.resolve(addonLibrary);
   const reported = String(result.stdout).split('\n').some((line) => {

@@ -1593,7 +1593,10 @@ fn a_branch_land_that_writes_a_plan_claim_line_is_refused_before_the_trunk_moves
         "---\ntitle: claimed\nstatus: ready\nlead: lead:S9\n---\n\n# Claimed\n",
     )
     .unwrap();
-    git(&project, &["add", "-f", "plans/261216-0000-claimed/plan.md"]);
+    git(
+        &project,
+        &["add", "-f", "plans/261216-0000-claimed/plan.md"],
+    );
     git(
         &project,
         &["commit", "-qm", "claim a plan the record never claimed"],

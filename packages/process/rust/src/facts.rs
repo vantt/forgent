@@ -962,7 +962,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn unreaped_fast_child_keeps_its_identity() {
-        let mut child = std::process::Command::new("/bin/true").spawn().unwrap();
+        let mut child = std::process::Command::new("true").spawn().unwrap();
         let pid = ProcId(child.id());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while observe(pid) != Observed::Zombie {

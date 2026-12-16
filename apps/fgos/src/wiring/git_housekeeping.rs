@@ -115,6 +115,9 @@ mod tests {
             "no stamp means no recent pass"
         );
         std::fs::write(&stamp, b"").unwrap();
+        // Taken after the write: a filesystem with exact timestamps (macOS) stamps the file later than a
+        // clock read made before it.
+        let now = SystemTime::now();
         assert!(pass_is_recent(&stamp, now));
         assert!(!pass_is_recent(
             &stamp,

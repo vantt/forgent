@@ -89,15 +89,16 @@ Give a claim up with `--release --reason "<why>"`. An item at stage
 `discovery`, `exploring` or `planning` has no plan yet: work it under the
 discussion or plan that names it as its source, or open one.
 
-When the work behind the item is done and verified, land it and record the
-fact:
+When the work behind the item is done and verified by the pre-land
+verification of the item's domain doctrine (`domains/<domain>/AGENTS.md`),
+land it and record the fact:
 
 ```
-fgos land <branch> --test <path>...
+fgos land <branch>
 fgos backlog set <id> --status delivered --base <version>
 ```
 
-The land runs the project's gates first and refuses by name; a red verify is
+The land runs no check of its own and refuses by name; a red verify is
 recorded with `fgos backlog set <id> --status blocked --reason "<check>"`
 (Rule: driver-discipline, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
 

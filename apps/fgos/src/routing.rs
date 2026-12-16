@@ -1510,7 +1510,10 @@ mod tests {
                 operation_id: "config.read".into()
             }
         );
-        assert_eq!(decide(route("rebuild"), &call("rebuild", &[])), Lane::Legacy);
+        assert_eq!(
+            decide(route("rebuild"), &call("rebuild", &[])),
+            Lane::Legacy
+        );
     }
 
     #[test]

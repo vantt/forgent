@@ -386,7 +386,11 @@ fn outside_text_in_a_folder_above_the_project_is_reported_unselectable_with_its_
     let rules_file = scan
         .unselectable
         .iter()
-        .find(|u| u.path.ends_with("/.claude/rules/acme.md"))
+        .find(|u| {
+            u.path
+                .replace('\\', "/")
+                .ends_with("/.claude/rules/acme.md")
+        })
         .unwrap();
     assert_eq!(rules_file.bytes, "above rules\n".len() as u64);
     assert_eq!(rules_file.clis, ["claude"]);
@@ -394,14 +398,14 @@ fn outside_text_in_a_folder_above_the_project_is_reported_unselectable_with_its_
     let claude = scan
         .unselectable
         .iter()
-        .find(|u| u.path.ends_with("/above/CLAUDE.md"))
+        .find(|u| u.path.replace('\\', "/").ends_with("/above/CLAUDE.md"))
         .unwrap();
     assert_eq!(claude.units[0].tool, "unknown:acme");
     assert_eq!(claude.clis, ["claude"]);
     let agents = scan
         .unselectable
         .iter()
-        .find(|u| u.path.ends_with("/above/AGENTS.md"))
+        .find(|u| u.path.replace('\\', "/").ends_with("/above/AGENTS.md"))
         .unwrap();
     assert_eq!(
         agents.clis,

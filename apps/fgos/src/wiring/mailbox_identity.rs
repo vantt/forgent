@@ -862,8 +862,10 @@ mod tests {
     /// write descriptor, so the exec fails with "Text file busy"; and a
     /// multi-call `sleep` (uutils coreutils) refuses to run under another
     /// name and exits at once.
+    #[cfg(target_os = "linux")]
     struct Omp(std::process::Child, PathBuf);
 
+    #[cfg(target_os = "linux")]
     impl Omp {
         fn start(tag: &str) -> Self {
             let dir = std::env::temp_dir().join(format!("mbx-omp-{tag}-{}", std::process::id()));
@@ -896,6 +898,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
     impl Drop for Omp {
         fn drop(&mut self) {
             let _ = self.0.kill();
@@ -919,6 +922,9 @@ mod tests {
         }
     }
 
+    // Linux only: naming a head's CLI from its ancestry reads the kernel command name of each ancestor, which
+    // only Linux gives (`ProcessTree::comm`; the other unix driver walks no parents).
+    #[cfg(target_os = "linux")]
     #[test]
     fn an_omp_head_renders_and_is_addressed_by_the_handle_identity_registered_from_its_ancestry_among_two_heads(
     ) {

@@ -6,10 +6,11 @@ domain: coding | role: reviewer | reason: review | authority: hard-gate | requir
 - An item at `awaiting-approval`, review already rendered by `review-item`.
 
 ## Output
-- `approve`: the item's verify re-checked, then `fgos land <branch>
-  --test <path>...` (the land gates run first; merge consent is the human
-  gate's, `fgos gate require`), then `fgos backlog set <id> --status
-  delivered --base <version>`.
+- `approve`: the item's verify re-checked through the pre-land
+  verification of `domains/coding/AGENTS.md`, then `fgos land <branch>`
+  (the land runs no check of its own; merge consent is the human gate's,
+  `fgos gate require`), then `fgos backlog set <id> --status delivered
+  --base <version>`.
 - `reject`: `fgos backlog set <id> --status todo --reason "<why>" --base
   <version>` (a red verify: `--status blocked --reason "<check>"`).
 

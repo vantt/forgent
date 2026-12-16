@@ -205,7 +205,7 @@ each gap with its resolution.
 
 **Expressed.** Plan contract section 4: footprints disjoint in one wave (floor), a wave later than the waves
 of its dependencies (`declared-layers-valid`), one writer per hot file per wave (the same footprint rule).
-Admission guard 3, write scope (`src/workflow/case-admission.mjs:168` (retired; last at `68bf1a0b5c`)): writes disjoint from every live
+Admission guard 3, write scope (`src/workflow/case-admission.mjs:168` (retired; last at `3fda0e6433`)): writes disjoint from every live
 reservation, by passing the proposal and the live reservations as units. The guard compares the proposal against each live reservation only (`case-admission.mjs:171`) and never the reservations among themselves, so the mapping must not put them in one layer as peers of each other: the door builds exclusions from the proposal-against-reservation pairs alone, and overlaps among live reservations raise no finding.
 
 | Rule | Where | Why the catalog cannot say it | Resolution |

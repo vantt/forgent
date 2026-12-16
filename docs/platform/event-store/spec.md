@@ -605,7 +605,7 @@ Not removed here: stripping `.fgos` from worktrees and the general `fgos-write-r
 
 **Observe and `fgos-work-state`.** They read events through the crate (`work_source.rs:470-480` today reads files). Observe's own stores become `local` streams in a later change.
 
-**Porting store.** Retired (504f57e768): porting state left the platform for the distill skill ([distillery spec](../distillery/spec.md)), so no porting consumer or gate remains; events already in the `project:porting` stream are taken over once by the skill's migration script.
+**Porting store.** Retired (e12649b6f1): porting state left the platform for the distill skill ([distillery spec](../distillery/spec.md)), so no porting consumer or gate remains; events already in the `project:porting` stream are taken over once by the skill's migration script.
 
 ## 21. Setup, doctor and configuration
 

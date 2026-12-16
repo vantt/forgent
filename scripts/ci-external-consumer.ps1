@@ -157,11 +157,18 @@ try {
     Assert-True ($r.Code -eq 0) "install.ps1 from a file:// base: $($r.Text)"
     Assert-True (Test-Path -LiteralPath (Join-Path $fileInstall 'fgctl.exe')) 'fgctl.exe must be installed from a file:// base'
 
-    # ---- install.ps1 from the release server, resolving the latest tag ----------------
+    # ---- install.ps1 refuses an asset base with no version, naming FGCTL_VERSION -------
+    # The base is the directory that holds the assets, so the latest tag cannot be looked up there.
     $installDir = Join-Path $tmpBase 'install'
     $env:FGCTL_ASSET_BASE_URL = $goodUrl
     Remove-Item Env:FGCTL_VERSION
     $env:FGCTL_INSTALL_DIR = $installDir
+    $r = Invoke-Native $psExe @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $assetsDir 'install.ps1')) $null
+    Assert-True ($r.Code -ne 0 -and $r.Text -match 'FGCTL_VERSION') "install.ps1 must refuse an asset base with no version: $($r.Text)"
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $installDir 'fgctl.exe'))) 'nothing may be installed when the version is missing'
+
+    # ---- install.ps1 from the release server -----------------------------------------
+    $env:FGCTL_VERSION = $version
     $r = Invoke-Native $psExe @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $assetsDir 'install.ps1')) $null
     Write-Host $r.Text
     Assert-True ($r.Code -eq 0) 'install.ps1 against the local release server'
