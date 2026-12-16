@@ -18,13 +18,13 @@ Related:
 - src/setup/registrations.mjs
 ```
 
-Owner: Work-state (existing `src/state/knowledge-registry.mjs` registry and projection boundary)
+Owner: Work-state (existing `src/state/knowledge-registry.mjs` (deleted in c59e306753) registry and projection boundary)
 Status: Maintained registry contract; not a proposal snapshot.
 Canonical for: Framework/role vocabulary, durable document identity, lifecycle and attestation constraints consumed by the existing registry, CLI and producer skill. This does not claim the whole redesign, migration or resolver horizon is implemented.
 
 The source clauses below are conserved verbatim from `docs/architect/knowledge-registry-redesign.md` at `947dc310396071a4d530216d5c06d05993d63bf5`. Section numbering remains stable so the existing §5.5/§7.2/§7.3/§7.4/§8/§13.5/§14.1/§14.3 citations can resolve without guessing an alias write path. §13.5 describes the migration rule, not permission to run a migration. The original design's open questions, planned work and implementation sequencing are not promoted. Existing end-user Diataxis paths remain registry-managed and unchanged.
 
-Owning proof: `test/state/knowledge-registry.test.mjs` (registry/schema semantics), `packages/documentation/rust/tests/knowledge.rs` (the host's fold, writer and path resolver over vectors recorded from the Node registry), `apps/fgos/tests/knowledge_verbs.rs` (CLI producer wiring: the `topic`, `doc` lifecycle and `knowledge attest|handoff` verbs, served by the host since 2026-12-15, and a handoff's request item resolved as a backlog row). No new registry mechanism or test-only bypass is introduced.
+Owning proof: `test/state/knowledge-registry.test.mjs` (deleted in c59e306753) (registry/schema semantics), `packages/documentation/rust/tests/knowledge.rs` (the host's fold, writer and path resolver over vectors recorded from the Node registry), `apps/fgos/tests/knowledge_verbs.rs` (CLI producer wiring: the `topic`, `doc` lifecycle and `knowledge attest|handoff` verbs, served by the host since 2026-12-15, and a handoff's request item resolved as a backlog row). No new registry mechanism or test-only bypass is introduced.
 
 ## 5. Vocabulary
 

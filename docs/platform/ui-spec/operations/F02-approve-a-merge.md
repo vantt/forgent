@@ -54,7 +54,7 @@ shape is downstream of that one fact.
    honestly, before the person invests any attention.
 4. **Confirm** (M02) — what lands, into which branch, which verb runs on
    which machine, and what happens if the re-run verify fails.
-5. **Wait** — approve is not instant. The gateway runs `fgos approve` as the
+5. **Wait** — approve is not instant. The gateway runs `fgos approve` (retired in 4b667b497c) as the
    owner (the detached gateway passes the owner check), so at the trunk
    boundary the person's confirm is the merge consent on the real diff,
    recorded as a grant of the human gate door; MCP `approve_work` is

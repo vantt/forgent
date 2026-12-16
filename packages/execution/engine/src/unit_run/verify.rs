@@ -101,7 +101,13 @@ fn run_shell(
 /// command that cannot start is `not-run`.
 pub fn run_verify(command: &str, cwd: &std::path::Path, timeout: Duration) -> Verified {
     let started = Instant::now();
-    let env: Vec<(String, String)> = std::env::vars().collect();
+    // The whole environment, but not the parent ticket's progress path: a nested `fgos` verb the command runs must not
+    // write the progress of the ticket that started this run.
+    let env: Vec<(String, String)> = std::env::vars()
+        .filter(|(name, _)| {
+            name != fgos_run_supervisor::head_request_names::HEAD_TICKET_PROGRESS_ENV
+        })
+        .collect();
     let ran = match run_shell(command, &env, cwd, timeout) {
         Ok(Outcome::Exited(out)) => Ran {
             passed: out.status.success(),

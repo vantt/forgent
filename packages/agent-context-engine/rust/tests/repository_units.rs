@@ -5,10 +5,26 @@ use std::path::Path;
 
 use fgos_agent_context_engine::check::OwnerList;
 use fgos_agent_context_engine::store::{
-    check_repository, read_corpus, EmbedderChoice, Nearest, SearchPaths, StorePaths,
+    check_repository, read_corpus, EmbedderChoice, Nearest, StoreHome,
 };
 use fgos_agent_context_engine::when_keys::NoLiveValues;
 use tempfile::TempDir;
+
+/// Copies `from` into `to`, directories and files, when `from` exists.
+fn copy_tree(from: &Path, to: &Path) {
+    let Ok(entries) = std::fs::read_dir(from) else {
+        return;
+    };
+    std::fs::create_dir_all(to).unwrap();
+    for entry in entries.filter_map(Result::ok) {
+        let (source, target) = (entry.path(), to.join(entry.file_name()));
+        if source.is_dir() {
+            copy_tree(&source, &target);
+        } else {
+            std::fs::copy(&source, &target).unwrap();
+        }
+    }
+}
 
 fn unit_files(dir: &Path) -> usize {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -50,16 +66,23 @@ fn the_repositorys_own_rule_units_pass_every_check_of_the_crate_and_compose_with
     let corpus = read_corpus(&root, &owners).unwrap();
     assert_eq!(corpus.len(), expected);
 
-    let db_dir = TempDir::new().unwrap();
-    let paths = StorePaths {
-        repo_root: root.clone(),
-        graph_db: db_dir.path().join("rules.db"),
-        profile: Path::new(env!("CARGO_MANIFEST_DIR")).join("../pkm/profile.yaml"),
-        search: SearchPaths {
-            db: db_dir.path().join("search.db"),
-            model_dir: db_dir.path().join("models"),
-            embedder: EmbedderChoice::Model,
-        },
+    // The store keeps its index under the `.fgos` of the project it is handed, so the check runs on a copy of
+    // what it reads (the three rule roots and the held outside units) and leaves this checkout's index alone.
+    let copy = TempDir::new().unwrap();
+    for part in [
+        "core/instructions",
+        "components",
+        "domains",
+        ".fgos/instructions/outside",
+    ] {
+        copy_tree(&root.join(part), &copy.path().join(part));
+    }
+    assert_eq!(read_corpus(copy.path(), &owners).unwrap(), corpus);
+    let models = TempDir::new().unwrap();
+    let paths = StoreHome {
+        project_root: copy.path().to_path_buf(),
+        model_dir: models.path().to_path_buf(),
+        embedder: EmbedderChoice::Model,
     };
     // Check as of the newest start date, so every unit has started and none falls out of force.
     let as_of = corpus

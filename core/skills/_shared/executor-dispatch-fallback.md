@@ -57,7 +57,6 @@ calls in a row (e.g. a research pass running `WebSearch` repeatedly).
 fgos dispatch decide <EXECUTOR_ID> [--has-live-task-access]
 # when you have no executor id, use the door that matches what you know:
 #   decide --for <PURPOSE>  [--has-live-task-access]
-#   decide --work <WORK_ID> [--stage <STAGE>] [--has-live-task-access]
 #   decide --for <LABEL> --needs-soul [--has-live-task-access]
 ```
 
@@ -70,7 +69,7 @@ What each result needs: Rule: dispatch-decide-door (in AGENTS.md; set in .fgos/i
   `fgos run`). Print the announce line, then read its answer through Step C.
 - **`out-of-process`** — continue to Step B.
 
-When `--for`/`--work` resolved a `executorId` (carried in this same JSON
+When `--for` resolved an `executorId` (carried in this same JSON
 response, additive), reuse that exact value for `<EXECUTOR_ID>` in every
 step below — never re-derive it.
 
@@ -155,7 +154,7 @@ for any other malformed response, never dispatch a partial task:
 
 | Field | Shape | Why required |
 |---|---|---|
-| `id` | `<scope>#p<n>` (the `p` stays literal — renaming the concept never changes this shape) | Reference id (see below) so a parent can match a returned digest back to the task that asked for it when several are in flight at once — never a lifecycle id: no claim, no reserve, no cap, no merge (the lifecycle stays exactly as gated as it always was). The `#` makes this id permanently invalid against `work.mjs`'s `ID_PATTERN` (`src/state/work.mjs`) — structurally, not by convention, so a task id can never be mistaken for a real work item. |
+| `id` | `<scope>#p<n>` (the `p` stays literal — renaming the concept never changes this shape) | Reference id (see below) so a parent can match a returned digest back to the task that asked for it when several are in flight at once — never a lifecycle id: no claim, no reserve, no cap, no merge (the lifecycle stays exactly as gated as it always was). The `#` makes this id invalid as a work item id — structurally, not by convention, so a task id can never be mistaken for a real work item. |
 | goal | one sentence | The one thing a worker cannot infer from the files it's handed |
 | inputs | concrete paths to read | "read exactly these; nothing else will be provided" — never "look around the repo" |
 | boundary | what must not be touched/written | Equivalent to symphony's `forbidden_paths` |

@@ -20,8 +20,6 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 
 import { DOCTOR_CHECKS, FIX_REGISTRATIONS, integrationScriptPath, resolveMainCheckout } from '../../../src/setup/registrations.mjs';
-import { initStore, addWork } from '../../../src/state/store.mjs';
-import { appendEvent } from '../../helpers/legacy-event-fixture.mjs';
 import { initFixtureRepo } from '../../helpers/git-fixture.mjs';
 
 const __dirname = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -104,8 +102,6 @@ export {
   FIX_REGISTRATIONS,
   NO_CLAUDE_ENV,
   __dirname,
-  addWork,
-  appendEvent,
   assert,
   checkById,
   execFileSync,
@@ -113,7 +109,6 @@ export {
   fixById,
   fs,
   initRepo,
-  initStore,
   integrationScriptPath,
   mkTemp,
   os,

@@ -1,104 +1,21 @@
-// fgos-post-merge.test.mjs -- phần "catchup, cleanup, retrospective, docs-index" của bộ test CLI, tách nguyên văn
-// từ test/cli/fgos.test.mjs (tsk-3um). Nội dung test không đổi, chỉ chỗ ở đổi.
-// Bộ đồ nghề dùng chung nằm ở ./helpers/fgos-cli-harness.mjs.
+// fgos-post-merge.test.mjs -- `--dir` and `docs-index` through the real CLI. The shared kit lives in
+// ./helpers/fgos-cli-harness.mjs. Which store a native verb resolves from `--dir` or a linked worktree is owned by
+// apps/fgos/src/invocation_doors.rs.
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
-import { resolveWriterIdentity } from '../../src/identity/session-identity.mjs';
 import {
-  ADD_BAD_FLAG_CASES,
-  FGOS,
-  REAL_REPO_ROOT,
-  StoreError,
-  addAdHocWorktree,
-  addBareOrigin,
-  addDiscovery,
-  addOk,
-  addOutcome,
-  addWork,
   assert,
-  coexistPath,
-  commitFile,
-  commitPending,
-  commitPendingBeforeApprove,
   docsIndexManifestPath,
-  editWork,
   envelopeData,
-  eventLines,
   execFileSync,
-  fileURLToPath,
   fs,
-  gitAtCwd,
-  gitHead,
-  initGitCwd,
-  initGitCwdInSubdir,
-  initGitCwdMain,
-  initGitCwdMainFast,
-  initGitCwdWithWorktree,
-  initHeadlessGitCwd,
-  linkFgosBinInto,
-  logPath,
-  makeBlockedBranchItem,
-  makeDriftedRoot,
-  makeLegacyProposedItem,
-  makeMilestone,
-  makeRunnerProposedItem,
-  makeRunnerProposedItemTouching,
-  makeRunnerProposedLeafItem,
-  mkLocalDependency,
-  moveOk,
-  moveStep,
-  moveWork,
-  os,
   path,
-  rawTmpCwd,
-  removeAdHocWorktree,
   run,
-  spawnSync,
-  stateView,
-  tmpCwd,
   tmpCwdFast,
   tmpLinkedWorktree,
-  toDoneViaChain,
-  toProposed,
-  viewPath,
-  writeAuthFailFake,
-  writeCleanupTtlConfig,
-  writeCreateFake,
-  writeFakeGh,
-  writeHangScript,
-  writeMarkerFake,
-  writeMergeSuccessFake,
-  writeShortRunnerConfig,
-  writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
 
 
-test('a state verb given --dir succeeds from a .fgos/-less worktree cwd, against the real store at --dir', () => {
-  const { main, wt } = tmpLinkedWorktree();
-  assert.ok(!fs.existsSync(path.join(wt, '.fgos')));
-  fs.rmSync(viewPath(main), { force: true });
-  const result = run(wt, ['rebuild', '--dir', main]);
-  assert.equal(result.status, 0, `rebuild --dir unexpectedly failed: ${result.stderr}`);
-  assert.ok(fs.existsSync(viewPath(main)), '--dir must write into the given root, not the worktree cwd');
-  assert.ok(!fs.existsSync(path.join(wt, '.fgos')), '--dir must never create a .fgos/ at the worktree cwd itself');
-});
-
-
-test('the same state verb with no --dir, from the same .fgos/-less worktree cwd, still refuses exactly as before (tsk-4fu-2 regression guard)', () => {
-  const { wt } = tmpLinkedWorktree();
-  const result = run(wt, ['rebuild']);
-  assert.equal(result.status, 4);
-  assert.match(result.stderr, /\.fgos\/ not found/);
-  assert.ok(!fs.existsSync(path.join(wt, '.fgos')));
-});
-
-
-// tsk-5iv D3: docs-index was investigated for the same fix and found NOT
-// to belong in read-store verbs -- its docPath/title entries
-// come from a real docs/ scan under repoRoot, correct regardless of
-// .fgos/ presence, so a "may be empty" warning would be actively
-// misleading. Pins that this stays true: same docs/ content, same
-// worktree-vs-main answer.
 test('docs-index from a .fgos/-less linked worktree with no --dir gives the SAME real answer as from the main checkout, no warning (D3: correctly excluded)', () => {
   const { main, wt } = tmpLinkedWorktree();
   fs.mkdirSync(path.join(main, 'docs', 'how-to'), { recursive: true });
@@ -123,27 +40,9 @@ test('docs-index from a .fgos/-less linked worktree with no --dir gives the SAME
 
 test('--dir with no value (a bare trailing flag) is a clean validation error, exit 4, not a crash', () => {
   const { wt } = tmpLinkedWorktree();
-  const result = run(wt, ['rebuild', '--dir']);
+  const result = run(wt, ['docs-index', '--dir']);
   assert.equal(result.status, 4);
   assert.match(result.stderr, /--dir requires a non-empty path value/);
-});
-
-
-test('--dir pointed at a path with no .fgos/ at all gives the same clean refusal as omitting it, not a crash', () => {
-  const { wt } = tmpLinkedWorktree();
-  const garbage = rawTmpCwd();
-  const result = run(wt, ['rebuild', '--dir', garbage]);
-  assert.equal(result.status, 4);
-  assert.match(result.stderr, /\.fgos\/ not found/);
-});
-
-
-test('--dir pointed at the main checkout itself (from main\'s own cwd) is a no-op, identical to omitting it', () => {
-  const main = tmpCwdFast();
-  fs.rmSync(viewPath(main), { force: true });
-  const result = run(main, ['rebuild', '--dir', main]);
-  assert.equal(result.status, 0);
-  assert.ok(fs.existsSync(viewPath(main)));
 });
 
 

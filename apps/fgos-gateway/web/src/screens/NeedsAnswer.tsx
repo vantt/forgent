@@ -5,17 +5,12 @@ import { hostOf, isNonLoopbackHost } from '../lib/network'
 import type { ListQuestionsData, QuestionDetail, QuestionOptionDetail } from '../api/types'
 
 // S04 — Questions needing answer (docs/platform/ui-spec/architecture/screens/S04-questions-
-// needing-answer.md). Renders exactly what GET /v1/questions returns, in three groups: store
-// questions, Work items parked on a question, and gates. Only a store question is answered here.
+// needing-answer.md). Renders exactly what GET /v1/questions returns, in two groups: store
+// questions and Workflow gates. Only a store question is answered here.
 
 export interface NeedsAnswerProps {
   client: ApiClient
   baseUrl: string
-}
-
-/** The id of the Work item behind an `fgos ask` row's `work:<id>` ref. */
-function workIdOf(ref: string): string {
-  return ref.startsWith('work:') ? ref.slice('work:'.length) : ref
 }
 
 interface ShownOption {
@@ -156,10 +151,9 @@ export function NeedsAnswer({ client, baseUrl }: NeedsAnswerProps) {
   }
 
   const questions = data?.questions ?? []
-  const asks = data?.work?.asks ?? []
   const gates = data?.work?.gates ?? []
   const needsYou = data?.needsYou ?? 0
-  const nothing = questions.length + asks.length + gates.length === 0
+  const nothing = questions.length + gates.length === 0
 
   const exposed = isNonLoopbackHost(baseUrl)
 
@@ -307,23 +301,6 @@ export function NeedsAnswer({ client, baseUrl }: NeedsAnswerProps) {
                   </div>
                 </div>
               )}
-            </div>
-          )
-        })}
-
-        {asks.length > 0 && <h2 className="text-xs font-semibold uppercase text-ink-muted">Ask items</h2>}
-        {asks.map((ask) => {
-          const id = workIdOf(ask.ref)
-          return (
-            <div key={ask.ref} data-testid={`row-${id}`} className="rounded-xl border border-border bg-surface p-4 shadow-sm">
-              <span className="text-sm font-semibold text-ink">
-                {id}
-                {ask.title ? ` · ${ask.title}` : ''}
-              </span>
-              <p data-testid={`tag-${id}`} className="mt-1 inline-block rounded-full bg-surface-muted px-2 py-0.5 text-xs font-medium text-ink-muted">
-                ASK
-              </p>
-              <p className="mt-1 text-sm text-ink">{ask.question}</p>
             </div>
           )
         })}

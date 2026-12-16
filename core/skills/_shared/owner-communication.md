@@ -90,7 +90,7 @@ A session's own questions to the owner are asked only with `fgos questions ask` 
 is asked with `fgos gate ask`, a different door): the door checks the measurable rules — a one-line headline
 of at most 120 characters, 2-4 options with a recommended one, scope allows/forbids, what it blocks. This standard
 holds the rules a program cannot measure. `fgos questions ask` requires `parts.default` whenever options are given: one sentence saying what the asker does, and when, if no answer comes (shown as "Default if no answer:"). The AskUserQuestion hook checks the parts through
-`src/state/decision-question.mjs`.
+`fgos hook decision-question`, which runs the questions component's check (`packages/questions/rust/src/free_text.rs`).
 
 A decision question defaults at its deadline (`deadline` on the input if given, otherwise `watcher.questionDefaultAfterMinutes` after `askedAt`) unless it carries `boundary`. Mark every question about a grant (`grant`), the sandbox (`sandbox`), a protected config key (`protected-config`), or a locked law (`locked-law`) with `boundary` (mutually exclusive with `deadline`); boundary questions never default, and a defaulted question never counts as an approval.
 

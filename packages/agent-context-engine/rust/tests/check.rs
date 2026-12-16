@@ -453,7 +453,9 @@ mod nearest {
         let out = run(&rules, &["new-rule", "newer-rule"], &port);
         assert_eq!(out.refusals.len(), 1, "{out:?}");
         assert_eq!(out.refusals[0].code, RefusalCode::SearchUnavailable);
-        assert!(out.refusals[0].message.contains("doc-locate-model-fetch"));
+        assert!(out.refusals[0]
+            .message
+            .contains("semantic-search-model-fetch"));
         assert!(out.refusals[0].message.contains("the model is missing"));
         assert_eq!(out.advisories, []);
     }

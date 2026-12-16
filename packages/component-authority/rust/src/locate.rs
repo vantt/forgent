@@ -3,7 +3,11 @@
 //! Both sides are lowercased and Vietnamese diacritics are folded, then tokenised. Ranking, best first: the
 //! whole sentence equals a canonical id (`EXACT_CANONICAL_BASE`), the whole sentence equals an alias
 //! (`EXACT_ALIAS_BASE`), a canonical phrase inside the sentence, an alias phrase inside the sentence, then
-//! token overlap with the meaning sentence. Ties break by kind, then id. Meaning search beyond this waits for the documentation search door.
+//! token overlap with the meaning sentence. Ties break by kind, then id.
+//!
+//! That is the text rank. A caller that also searched the component rows by meaning hands the ids it found, best
+//! first, to `rank_components_by_meaning`, which reorders the component rows of the text rank and leaves every
+//! contract and door row where it is. This crate does not search by meaning itself and links no search engine.
 
 use crate::model::{component_layering_values, Model, Severity};
 use serde::Serialize;
@@ -27,7 +31,11 @@ pub enum MatchKind {
 pub enum MatchedOn {
     Canonical,
     Alias,
+    /// Words of the sentence are words of the row's meaning sentence.
     Meaning,
+    /// No word of the sentence matched the row: a search by meaning found it (`rank_components_by_meaning`). Its
+    /// score is 0.
+    Semantic,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -216,6 +224,81 @@ pub fn locate(model: &Model, sentence: &str) -> Vec<Match> {
     found
 }
 
+/// The text rank `text` (the answer of [`locate`]) with its component rows reordered by a search by meaning.
+///
+/// `by_meaning` holds the ids of the components that search found, best first; an id the model does not hold and
+/// a repeated id are skipped. The rule:
+///
+/// - A contract or door row keeps its place in the list, exactly: only the places `text` gave to components are
+///   refilled, so nothing a caller found among contracts and doors moves.
+/// - Those places are filled, in order, with: the components the sentence names (matched on the canonical id or
+///   an alias), in text order; then the components of `by_meaning`, in its order; then the remaining components
+///   of `text`, in text order. So a component found both ways ranks above one found by text alone, and a named
+///   component is never pushed down by a guess about meaning.
+/// - A component of `by_meaning` that `text` does not hold is added (`MatchedOn::Semantic`, score 0). Components
+///   that no place is left for follow the whole list.
+///
+/// An empty `by_meaning` returns `text` unchanged.
+pub fn rank_components_by_meaning(
+    model: &Model,
+    text: Vec<Match>,
+    by_meaning: &[String],
+) -> Vec<Match> {
+    let is_component = |row: &Match| row.kind == MatchKind::Component;
+    let named = |row: &Match| matches!(row.matched_on, MatchedOn::Canonical | MatchedOn::Alias);
+    let mut from_text: BTreeMap<String, Match> = BTreeMap::new();
+    let mut text_order: Vec<String> = Vec::new();
+    let mut order: Vec<String> = Vec::new();
+    for row in text.iter().filter(|row| is_component(row)) {
+        text_order.push(row.id.clone());
+        if named(row) {
+            order.push(row.id.clone());
+        }
+        from_text.insert(row.id.clone(), row.clone());
+    }
+    let mut placed: BTreeSet<String> = order.iter().cloned().collect();
+    for id in by_meaning {
+        if placed.contains(id) {
+            continue;
+        }
+        if !from_text.contains_key(id) {
+            let Some(row) = model.components.iter().find(|row| row.id == *id) else {
+                continue;
+            };
+            from_text.insert(
+                id.clone(),
+                Match {
+                    kind: MatchKind::Component,
+                    id: row.id.clone(),
+                    canonical: row.canonical.clone(),
+                    matched_on: MatchedOn::Semantic,
+                    score: 0,
+                    severity: None,
+                    layerings: component_layering_values(&model.layers, row),
+                },
+            );
+        }
+        placed.insert(id.clone());
+        order.push(id.clone());
+    }
+    order.extend(text_order.into_iter().filter(|id| !placed.contains(id)));
+    let mut components = order.into_iter().filter_map(|id| from_text.remove(&id));
+    let mut merged: Vec<Match> = text
+        .into_iter()
+        .map(|row| {
+            if is_component(&row) {
+                components
+                    .next()
+                    .expect("every component of the text rank is in the order")
+            } else {
+                row
+            }
+        })
+        .collect();
+    merged.extend(components);
+    merged
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,6 +414,122 @@ mod tests {
         assert!(component.get("severity").is_none());
         let door = entries.iter().find(|e| e["kind"] == "door").unwrap();
         assert_eq!(door["severity"], "high");
+    }
+
+    fn door(slug: &str, job: &str, reason: &str) -> crate::model::Door {
+        crate::model::Door {
+            slug: slug.into(),
+            job: job.into(),
+            kind: "door".into(),
+            severity: Severity::Low,
+            patterns: vec![],
+            names: vec![],
+            primitives: vec![],
+            allowed: vec![],
+            debt: vec![],
+            reason: Some(reason.into()),
+            retired_by: None,
+            owner: None,
+        }
+    }
+
+    /// Owns the merge of the text rank with a search by meaning. No other test proves it: `locate`'s tests cover
+    /// the text rank alone.
+    #[test]
+    fn a_search_by_meaning_reorders_component_rows_only_and_contract_and_door_rows_keep_their_places(
+    ) {
+        let mut m = model(vec![
+            component("lock", "holder-lock", &[], "grants a lock to a holder"),
+            component("store", "event-store", &[], "keeps the lock journal"),
+            component("clock", "clock", &[], "tells the time"),
+            component("named", "journal", &[], "unrelated"),
+        ]);
+        // Two shared words put the first door between the components the text rank finds.
+        m.doors
+            .push(door("lock-door", "first", "opens the lock journal"));
+        m.doors
+            .push(door("late-door", "second", "reads the journal"));
+        let rows = |found: &[Match]| -> Vec<(MatchKind, String, MatchedOn)> {
+            found
+                .iter()
+                .map(|f| (f.kind, f.id.clone(), f.matched_on))
+                .collect()
+        };
+        let ids = |found: &[Match]| -> Vec<String> { found.iter().map(|f| f.id.clone()).collect() };
+        let by =
+            |list: &[&str]| -> Vec<String> { list.iter().map(|id| (*id).to_owned()).collect() };
+
+        let text = locate(&m, "lock journal");
+        assert_eq!(
+            ids(&text),
+            ["named", "store", "lock-door", "lock", "late-door"],
+            "the text rank: the named component, two shared words, then one"
+        );
+
+        // An empty list gives today's order exactly.
+        assert_eq!(rank_components_by_meaning(&m, text.clone(), &[]), text);
+
+        // A component found by both ranks above one found by text alone (`lock` over `store`); a component found
+        // only by meaning appears (`clock`) and takes a component place; the component no place is left for
+        // (`store`) follows the list; an id the model does not hold and a repeated id are skipped.
+        let merged =
+            rank_components_by_meaning(&m, text.clone(), &by(&["lock", "gone", "clock", "lock"]));
+        assert_eq!(
+            rows(&merged),
+            [
+                (
+                    MatchKind::Component,
+                    "named".to_owned(),
+                    MatchedOn::Canonical
+                ),
+                (MatchKind::Component, "lock".to_owned(), MatchedOn::Meaning),
+                (MatchKind::Door, "lock-door".to_owned(), MatchedOn::Meaning),
+                (
+                    MatchKind::Component,
+                    "clock".to_owned(),
+                    MatchedOn::Semantic
+                ),
+                (MatchKind::Door, "late-door".to_owned(), MatchedOn::Meaning),
+                (MatchKind::Component, "store".to_owned(), MatchedOn::Meaning),
+            ]
+        );
+        let found_by_meaning = merged.iter().find(|f| f.id == "clock").unwrap();
+        assert_eq!(found_by_meaning.score, 0);
+        assert_eq!(
+            found_by_meaning
+                .layerings
+                .get("hexagon")
+                .map(String::as_str),
+            Some("kernel"),
+            "a row added from the model carries its layerings like every component row"
+        );
+
+        // Contract and door rows keep their places, whatever the search found: the same indexes as in the text
+        // rank, the same rows.
+        for list in [
+            by(&["clock"]),
+            by(&["clock", "lock", "store", "named"]),
+            by(&["store", "lock"]),
+        ] {
+            let merged = rank_components_by_meaning(&m, text.clone(), &list);
+            for (place, row) in text.iter().enumerate() {
+                if row.kind != MatchKind::Component {
+                    assert_eq!(&merged[place], row, "{list:?}");
+                }
+            }
+            assert_eq!(
+                merged[0].id, "named",
+                "the component the sentence names stays first: {list:?}"
+            );
+        }
+
+        // With no component in the text rank there is no place to refill: the found components follow the list.
+        let doors_only = locate(&m, "opens");
+        assert_eq!(ids(&doors_only), ["lock-door"]);
+        assert_eq!(
+            ids(&rank_components_by_meaning(&m, doors_only, &by(&["clock"]))),
+            ["lock-door", "clock"]
+        );
     }
 
     #[test]

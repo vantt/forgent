@@ -70,10 +70,11 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `runner` | `dispatch-transport`, `execution-core`, `run-result`, `runner` | Supervised attempt dispatch, execution planning, isolation request, and executor adapters.; Single authority for how a Unit runs (mechanism, posture, gates) through run door. In agent-harness terms it is the execution engine around the agent CLI: the one door to run an agent unit, drive its attempt and settle its result.; Evidence and confidence boundary for assignment run results.; Top-level runner orchestration, paths, locks, rigor, and agent definitions. | `docs/platform/runner/spec.md` |
 | `seat-binding` | `seat-binding` | Authority for which executor, invocation, model, effort, tier and account runs an agent seat. In agent-harness terms it is the model interface fgOS holds: which language model provider, model and account an agent calls; the model call itself stays inside the agent CLI. | `docs/platform/seat-binding/spec.md` |
 | `secrets` | `secrets` | Secrets vault and safe token management. | `docs/platform/secrets/spec.md` |
+| `semantic-search` | `semantic-search` | The one door to search by meaning: the only crate that links pkm and opens an index database. Each search space is declared once (id, owner, question, door, corpus, threshold, worker) and a query names exactly one space. | `docs/platform/semantic-search/spec.md` |
 | `session-host` | `session-host`, `session-rotation` | Authority for placing an agent session, worker or head: start, alive, front, retire.; Session handoff and rotation mechanics across session boundaries. | `docs/platform/session-host/spec.md` |
 | `supervision` | `supervision` | Coordinates the plans of a project with no person sitting by. In agent-harness terms it is the top of the orchestration layer: it lets fgOS coordinate many agents, choose the next work and hand off between agents, with runner, work-state, workflow and the agent mailbox beneath it. | `docs/platform/supervision/spec.md` |
 | `terminal-control` | `terminal-control` | Foundation component for terminal multiplexer pane allocation and key addressing. | `docs/platform/terminal-control/spec.md` |
-| `work-state` | `learning-docs-registry`, `work-item` | Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals. In agent-harness terms it is the memory system for learned knowledge: agents store it and recall it across sessions, while the event store keeps the log beneath it.; The domain-agnostic work item record: identity, structured facts in the Event Store, the `fgos backlog` door, the view and its queries, and the status and stage design. | `docs/platform/work-state/contracts/knowledge-registry.md`, `docs/platform/work-state/spec.md` |
+| `work-state` | `work-item` | The domain-agnostic work item record: identity, structured facts in the Event Store, the `fgos backlog` door, the view and its queries, and the status and stage design. | `docs/platform/work-state/spec.md` |
 | `workflow` | `workflow` | Workflow guide schema, case ledger, reservations, admission, and worktree binding. | `docs/platform/workflow/spec.md` |
 | `write-scope` | `write-scope` | Authority for what a declared path scope means and whether two scopes overlap. | `docs/platform/write-scope/spec.md` |
 | `yaml-document` | `yaml-document` | Lossless reading, editing, and merging of YAML documents with positions. | `docs/platform/yaml-document/spec.md` |
@@ -94,7 +95,7 @@ Hand-written shared entities (Meaning / Touched by) retained from the prior over
 | Luật nền (platform law) | Một luật thiết kế đã khóa, có D-ID và ngưỡng xem lại | platform-foundations (owns); mọi area tương lai tuân theo |
 | Work item (`work`) | Đơn vị việc duy nhất của forgent, nay là bản ghi `work-item` (spec: `docs/platform/work-state/spec.md` section 1a): sự kiện trong Event Store sau một cửa ghi `fgos backlog` (`add`/`set`/`link`/`show`/`query`/`import`/`claim`), status chung ba lớp a/b/c, stage gốc, deps, goal, ceiling; văn xuôi giữ ở markdown, frontmatter và `plans/backlog.md` là bản render. Một việc có thể đậu lại chờ người quyết (`awaiting-human`, mang câu hỏi) — bất đồng bộ, không chặn việc khác | work-state (owns), runner (đọc frontier — frontier LOẠI việc `awaiting-human`, runner không bao giờ pick việc đang chờ người) |
 | Bản ghi kết quả (outcome) | Bản ghi hai nửa gắn theo id work item — dự đoán lúc nhận việc, thực tế lúc việc tới trạng thái cuối (thành công lẫn thất bại) — cộng dồn theo id, không bao giờ đè nhau; nguồn tín hiệu cho vòng học compound. Mang thêm nhãn Diataxis `docType` và con trỏ tài-liệu `docPath` (cộng-thêm, tùy chọn) khi capture khai — là móc linkage tài-liệu↔việc | work-state (owns fold + đọc qua `fgos metrics outcomes`); mọi skill claim/return/settle ghi; enduser-docs-authoring đọc `docType`/`docPath` |
-| Cổng chờ-người (human-gate) | Điểm một bước gác (chấp nhận context, materialize plan, merge lên trunk, bước Workflow có consent) chỉ chạy khi có grant: human gate door quyết có cần người không, hỏi qua kho câu hỏi, chỉ nhận câu trả lời qua kênh người, và từ chối bước không có grant. Item Work có thể đậu `awaiting-human` mang câu hỏi để hiển thị | human-gate (owns — `fgos gate`, `docs/platform/human-gate/spec.md`); questions (câu hỏi và câu trả lời); work-state (chỗ đậu `fgos ask`/`answer`, hiển thị trường `gate` qua `fgos show`/`fgos list`) |
+| Cổng chờ-người (human-gate) | Điểm một bước gác (chấp nhận context, materialize plan, merge lên trunk, bước Workflow có consent) chỉ chạy khi có grant: human gate door quyết có cần người không, hỏi qua kho câu hỏi, chỉ nhận câu trả lời qua kênh người, và từ chối bước không có grant. Item Work có thể đậu `awaiting-human` mang câu hỏi để hiển thị | human-gate (owns — `fgos gate`, `docs/platform/human-gate/spec.md`); questions (câu hỏi và câu trả lời); work-state (chỗ đậu `fgos ask` (retired before 468c61e7a6)/`answer`, hiển thị trường `gate` qua `fgos show`/`fgos list`) |
 
 [unknown — các entity khác cần harvest interview; xem Open Gaps]
 
@@ -141,12 +142,15 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | governance/egress | `dispatch-transport` | `docs/platform/runner/spec.md` |
 | launch, timeout, cancellation, retry attempt metadata | `dispatch-transport` | `docs/platform/runner/spec.md` |
 | document axis model, locate before write, and claim units | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
-| locate port and its pkm adapter (packages/documentation/rust, third-party/pkm) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
-| fgos doc locate and fgos doc index sub-verbs (wiring apps/fgos/src/wiring/doc_locate.rs, doctor rows apps/fgos/src/wiring/doctor/documentation.rs) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
-| index worker process (fgos doc index run), started only through the process door, so the parent's code execution boundary stays with that door | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
-| rebuildable locate cache .fgos/runtime/doc-locate/ and the machine embedding model folder; derived views rebuilt from the docs, never source state, so the parent's runtime state mutation boundary holds | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| locate port (packages/documentation/rust); its search runs through semantic-search, space doc-locate | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| fgos doc locate sub-verb (wiring apps/fgos/src/wiring/doc_locate.rs) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
-| docLocate config namespace (core/config-standard/docLocate.yaml, core/config-schema/docLocate.schema.yaml) | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| knowledge registry and resolution | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| retrospective learning and doc indexing | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| retrospective knowledge capture | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| doc slot/topic registry, projections, traces | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| end-user docs index | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| learning outputs | `document-identity` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | documentation architecture and maintained corpus | `documentation` | `docs/platform/documentation/spec.md` |
 | domain-specific workflows, skills, task specs, and doctrine | `domain-components` | `docs/platform/component-boundary.md` |
 | runtime definition registry, domain and workflow loader, workflow definition validation | `domain-registry-loader` | `docs/platform/component-boundary.md` |
@@ -191,12 +195,6 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | machine and project id minting | `identity` | `docs/platform/identity/spec.md` |
 | launcher env scrub | `identity` | `docs/platform/identity/spec.md` |
 | agent process gate, env scrub application, and hard ceiling enforcement | `launch-gate` | `docs/platform/run-supervisor/spec.md` |
-| knowledge registry and resolution | `learning-docs-registry` | `docs/platform/work-state/contracts/knowledge-registry.md` |
-| retrospective learning and doc indexing | `learning-docs-registry` | `docs/platform/work-state/contracts/knowledge-registry.md` |
-| retrospective knowledge capture | `learning-docs-registry` | `docs/platform/work-state/contracts/knowledge-registry.md` |
-| doc slot/topic registry, projections, traces | `learning-docs-registry` | `docs/platform/work-state/contracts/knowledge-registry.md` |
-| end-user docs index | `learning-docs-registry` | `docs/platform/work-state/contracts/knowledge-registry.md` |
-| learning outputs | `learning-docs-registry` | `docs/platform/work-state/contracts/knowledge-registry.md` |
 | friction repository and metrics collection | `observe` | `docs/platform/observe/spec.md` |
 | case lifecycle journals and telemetry | `observe` | `docs/platform/observe/spec.md` |
 | Measurement and scorecard calculation across substrate entities (run, session, executor, case, work) | `observe` | `docs/platform/observe/spec.md` |
@@ -249,6 +247,12 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | executor/provider/model/tier/mechanism selection | `seat-binding` | `docs/platform/seat-binding/spec.md` |
 | exactly two routing identities (capability, executor-id); purpose/--for is capability compatibility syntax; job is not a routing identity (ADR-004 (reserved unused job routing identity)) | `seat-binding` | `docs/platform/seat-binding/spec.md` |
 | secrets storage and credential retrieval | `secrets` | `docs/platform/secrets/spec.md` |
+| pkm linking: the only crate whose manifest names a pkm-* dependency, and the one pkm pin (packages/semantic-search/rust) | `semantic-search` | `docs/platform/semantic-search/spec.md` |
+| search space declarations (packages/semantic-search/spaces.v1.json): id, owner, question, door, corpus, threshold, worker and worker idle time of every space | `semantic-search` | `docs/platform/semantic-search/spec.md` |
+| index databases, derived from the space id under .fgos/runtime/search-spaces/<id>/; rebuildable views, never source state | `semantic-search` | `docs/platform/semantic-search/spec.md` |
+| index lifecycle of every space: status, stop, reset and run (fgos search-space), and the worker entry a space runs in | `semantic-search` | `docs/platform/semantic-search/spec.md` |
+| the embedding model check and fetch, the machine model folder, and the semanticSearch config namespace (semanticSearch.modelSource) | `semantic-search` | `docs/platform/semantic-search/spec.md` |
+| pkm's licence copies (packages/semantic-search/third-party/pkm) | `semantic-search` | `docs/platform/semantic-search/spec.md` |
 | agent session placement port | `session-host` | `docs/platform/session-host/spec.md` |
 | direct and terminal adapters | `session-host` | `docs/platform/session-host/spec.md` |
 | lineage folder of a head | `session-host` | `docs/platform/session-host/spec.md` |
@@ -289,7 +293,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 
 **Cổng duyệt PR nội bộ (work-state ↔ runner):** một đề xuất `awaiting-approval` — dù đến từ runner (nhánh `fgw/<id>`) hay từ cửa pull `take`/`return` (dải commit) — đi qua CÙNG một cổng: `review` (xem diff), `approve` (merge nếu có nhánh, rồi verify; hoặc chỉ verify nếu code đã trên main), `reject` (từ chối, không revert). Duyệt sạch đóng cạnh `→done` mang role NGƯỜI; gãy đóng cạnh MỚI `awaiting-approval→blocked` mang lý do. Xem docs/platform/runner/operations/h-51f5cd7279fd.md#cổng-duyệt-pr-nội-bộ-approval-gate-reviewapprovereject "Cổng duyệt PR nội bộ" cho hợp đồng đầy đủ.
 
-**Cửa pull giao–nhận việc (work-state, thay thế runner cho MỘT item):** một tác nhân ngoài runner — người, một phiên đang sống, hay một runner thứ hai — `fgos take` đúng một item từ CÙNG tập frontier runner dùng, rồi tự `fgos return`; `return` không tin lời người gọi, tự đo working tree sạch + HEAD tiến + verify thật trước khi item thành `awaiting-approval` mang `headAtReturn` — mirror đúng contract `awaiting-approval` của runner. Gặt-lại lúc khởi động của runner không bao giờ giẫm lên claim này (xem docs/platform/work-state/spec.md#7-pull-door-take-and-return "Cửa pull giao–nhận việc", docs/platform/runner/spec.md). Dải `headAtTake→headAtReturn` là nguồn diff của đề xuất này khi nó tới cổng duyệt PR nội bộ (trên).
+**Cửa pull giao–nhận việc (work-state, thay thế runner cho MỘT item):** một tác nhân ngoài runner — người, một phiên đang sống, hay một runner thứ hai — `fgos take` (retired before 468c61e7a6) đúng một item từ CÙNG tập frontier runner dùng, rồi tự `fgos return`; `return` không tin lời người gọi, tự đo working tree sạch + HEAD tiến + verify thật trước khi item thành `awaiting-approval` mang `headAtReturn` — mirror đúng contract `awaiting-approval` của runner. Gặt-lại lúc khởi động của runner không bao giờ giẫm lên claim này (xem docs/platform/work-state/spec.md#7-pull-door-take-and-return "Cửa pull giao–nhận việc", docs/platform/runner/spec.md). Dải `headAtTake→headAtReturn` là nguồn diff của đề xuất này khi nó tới cổng duyệt PR nội bộ (trên).
 
 **Vòng tài liệu người-dùng-cuối (enduser-docs-authoring → enduser-docs-index):** khi việc mang status `retrospective`, kỷ luật soạn tài liệu đọc capture thật của việc, phân đúng một ngăn Diataxis, lưu tag + móc đường-dẫn lên capture (retired `compound --doc-type --doc-path`), gom **mọi** capture của đường dẫn đó (retired `doc-sources`), rồi grow-or-create một tài liệu sống theo tồn-tại-tệp — tích luỹ không mất (write-side). Sau đó `fgos docs-index` liệt kê tài liệu và truy ngược mỗi tài liệu về capture qua `docPath` (read-side); tài liệu how-to đầu tiên nay liên kết thật tới capture `doc-fgos-rollup-howto`. Ngăn Diataxis là trục cấu trúc duy nhất; purpose/audience là metadata, không phải trục thứ hai.
 
@@ -312,7 +316,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 
 ## Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)
 
-Các ADR dưới đây được di dời nguyên văn từ `docs/decisions/` (tsk-1lv-4) -- corpus đó đã retired, `state.decisions` (qua `fgos decision --scope`) giữ record ngắn làm nguồn thật, phần narrative đầy đủ sống ở đây. Thứ tự theo số ADR gốc.
+Các ADR dưới đây được di dời nguyên văn từ `docs/decisions/` (tsk-1lv-4) -- corpus đó đã retired, `state.decisions` (qua `fgos decision --scope` (retired before 468c61e7a6)) giữ record ngắn làm nguồn thật, phần narrative đầy đủ sống ở đây. Thứ tự theo số ADR gốc.
 
 
 ### D-ADR0016 — Mốc MVP của fgOS

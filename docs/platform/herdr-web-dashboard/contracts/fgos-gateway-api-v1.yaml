@@ -113,10 +113,9 @@ paths:
       summary: Everything waiting on the owner (wraps `fgos questions list --json`)
       description: |
         One list, one count. `data.questions` are the owner-question store's open questions (headline,
-        recommended option, `blocks`, age, in plan-priority then age order); `data.work` carries the Work
-        layer's `asks` (Work items parked on a question; no route answers them) and `gates` (each with
-        its `fgos workflow answer` command in `answerDoor`), or `{unavailable: <reason>}` when the Work
-        layer could not be read. `data.needsYou` counts all of them. The verb owns the set and the order;
+        recommended option, `blocks`, age, in plan-priority then age order); `data.work` carries the open
+        Workflow `gates` (each with its `fgos workflow answer` command in `answerDoor`), or
+        `{unavailable: <reason>}` when they could not be read. `data.needsYou` counts all of them. The verb owns the set and the order;
         the gateway adds nothing. There is NO MCP binding for these routes: answering is an owner action
         taken over REST, never a tool an agent can call through the gateway's MCP surface.
       responses:
@@ -163,18 +162,6 @@ paths:
                 - required: [text]
       responses:
         '200': { $ref: '#/components/responses/QuestionAnswerOk' }
-        default: { $ref: '#/components/responses/Error' }
-
-  /work/{id}/approve:
-    parameters:
-      - $ref: '#/components/parameters/WorkId'
-    post:
-      operationId: approveWork
-      tags: [work]
-      summary: Merge an awaiting-approval item and move it to delivered (wraps `fgos approve`)
-      description: "Carries `externalEffect: true` in the CLI's own verb registry (may open/merge a real PR) — same meaning here."
-      responses:
-        '200': { $ref: '#/components/responses/WorkOk' }
         default: { $ref: '#/components/responses/Error' }
 
   /ready:
@@ -339,16 +326,6 @@ components:
       schema: { type: string }
       description: Store question id.
   responses:
-    WorkOk:
-      description: OK
-      content:
-        application/json:
-          schema:
-            allOf:
-              - $ref: '#/components/schemas/Envelope'
-              - type: object
-                properties:
-                  data: { $ref: '#/components/schemas/WorkItem' }
     QuestionsListOk:
       description: OK
       content:
@@ -362,13 +339,12 @@ components:
                     type: object
                     required: [needsYou, questions]
                     properties:
-                      needsYou: { type: integer, description: "Count of everything waiting: store questions, asks and gates." }
+                      needsYou: { type: integer, description: "Count of everything waiting: store questions and gates." }
                       questions: { type: array, items: { type: object }, description: "Open store questions: id, state, headline, blocks, stage, ref, askedAt, age, asker, recommended." }
                       work:
                         type: object
-                        description: "The Work layer's waiting items, or `{unavailable}` when it could not be read."
+                        description: "The open Workflow gates, or `{unavailable}` when they could not be read."
                         properties:
-                          asks: { type: array, items: { type: object, description: "ref, title, question, answerDoor" } }
                           gates: { type: array, items: { type: object, description: "ref, question, answerDoor" } }
                           unavailable: { type: string }
     QuestionOk:
@@ -420,31 +396,6 @@ components:
         data_hash: { type: string }
         data: {}
       description: CTR001's envelope, reused verbatim as the HTTP body (see this contract's top-level description).
-
-    WorkItem:
-      type: object
-      description: |
-        Subset of the work-item shape stable enough to publish here; the
-        authoritative shape is docs/platform/work-state/spec.md#3-work-item-data-dictionary (schema version
-        carried in the event log per decision 0007, not duplicated here
-        per 0011's own rule against re-deriving a schema this contract
-        does not own).
-      required: [id, title, kind, status]
-      properties:
-        id: { type: string }
-        title: { type: string }
-        description: { type: string }
-        kind: { type: string }
-        status: { type: string }
-        workflowStep: { type: string }
-        tier: { type: string }
-        risk: { type: string }
-        domain: { type: string }
-        parent: { type: string, nullable: true }
-        deps: { type: array, items: { type: string } }
-        footprint: { type: array, items: { type: string } }
-        verify: { type: string }
-        docsRef: { type: string, nullable: true, description: "Path under docs/history/ -- content readable via GET /work/{id}/docs (tsk-4id)." }
 
     Session:
       type: object

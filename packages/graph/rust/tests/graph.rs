@@ -1,4 +1,4 @@
-//! Behaviour tests for the graph crate. The first half ports the cases of test/state/graph-metrics.test.mjs
+//! Behaviour tests for the graph crate. The first half ports the cases of test/state/graph-metrics.test.mjs (deleted in harden 5m)
 //! (connectedComponents, criticalPath, detectCycles, computeSchedule) through a small Work-shaped builder; each
 //! intended difference from that module is named "intended difference N" after spec section 8. The second half
 //! checks the crate against naive implementations on small seeded graphs.

@@ -318,8 +318,6 @@ This table is selective for the Event Store: it lists the one row a project owne
 |---|---|---|---|---|
 | `domain-registry-compiled` | Every `compiled.json` of the installed fgOS's domains exists, parses, carries the contract this fgOS reads and matches its YAML | `... -- run npm run build:domains` | you | `npm run build:domains` in the fgOS source; elsewhere reinstall fgOS. The row judges the installed fgOS, not the project |
 | `agent-type-names-unique` | Agent type names are unique within each tier the project supplies (`fgos/agents`, and `core/agents` when it ships one) | names the duplicate | you | Rename one. Tiers read from the installed release are judged by `npm test` |
-| `root-drift` | No `fgw/<root>` branch is ahead of its target | `drifted root branch(es) need syncing: ... -- run fgos sync-root <root-id>` | you | `fgos sync-root <root-id>` |
-| `delivered-not-on-trunk` | Every handed-over item's branch is reachable from the trunk | names the item | you | Merge or catch up the named item |
 | `event-store-legacy-layout` | No tracked event file (`.fgos/events.jsonl`, `.fgos/events/`) is left in the main checkout | `event-store-migration-required: run fgos events migrate in the main checkout with writers stopped` | you | `fgos events migrate --check`, then `fgos events migrate`, with every writer stopped |
 | `git-incidents` | Pointer: open Git incidents (pending operations, native locks, a merge in progress) | `warning: 1 pending Git operation(s); run \`fgos git status\` ...` | you | Never fails. `fgos git status` lists every incident; `fgos git recover` settles interrupted operations; for a stuck merge review `git status`, then `fgos main-checkout-reset --sha <sha> --confirm` |
 | `operation-prompt-templates-valid` | Operation prompt templates in `.fgos/prompt-templates` validate | names the template | you | Fix the named template. The release's own templates are judged by `npm test` |
@@ -338,7 +336,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-123 rows, in the order the doctor runs them.
+121 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -368,8 +366,6 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `agy-sub-homes-configured` | each agy sub-HOME an executor config or a gemini account of runner.llmAccounts names exists as a directory | none registered |
 | `curl-available` | curl resolves on PATH (fgctl init downloads releases through it); a missing curl only blocks the download paths | none registered |
 | `bwrap-available` | bwrap binary resolves on PATH and minimal smoke test (bwrap --ro-bind / / -- true) exits 0 | none registered |
-| `root-drift` | every fgw/<root> branch is in sync with its real target — no unsynced drift left over from a leaf merge | none registered |
-| `delivered-not-on-trunk` | every item whose status says its work was handed over has its fgw/<id> branch reachable from the trunk | none registered |
 | `provider-capacity-state` | provider-capacity account leases/quarantine state is reportable; doctor never auto-clears quarantine | none registered |
 | `lock-kernel-semantics` | the holder-lock driver gives kernel lock exclusion on <fgosDir>/locks and <lockRoot>, proven by a two-process probe on each mount | none registered |
 | `lock-borrow-vectors` | a lock description borrowed by a git child never leaks to a background process (fgos internal lock-borrow-vectors) | none registered |
@@ -463,8 +459,8 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `git-incidents` | read-only pointer: open Git incidents, read and recovered through fgos git status / fgos git recover | none registered |
 | `workflow-case-binding-sentinel` | the worktree binding directory carries the host sentinel that tells a reader it is not a masked view | `fgos doctor --fix --only workflow-case-binding-sentinel` |
 | `workflow-case-bindings` | read-only pointer: binding records that disagree with their case ledgers (a record its ledger does not show, an unsettled record, a closed case still held, a bound open case with no record), named and pointed at fgos workflow status <case>; the owning case's hold settles them (a warning, never a failure) | none registered |
-| `doc-locate-model` | documentation: the embedding model fgos doc locate uses is complete under the machine model folder, every file at its pinned size and sha256; missing or corrupt files warn (locate still answers from text alone) and fgos doctor --fix fetches them from docLocate.modelSource | `fgos doctor --fix --only doc-locate-model-fetch` |
-| `doc-locate-index` | documentation: the state of the fgos doc locate search index of this project; a pointer to fgos doc index status that warns when the index is not ready and never fails | none registered |
+| `semantic-search-model` | semantic-search: the embedding model every search space reads (fgos doc locate, the rules check, the backlog near-duplicate check) is complete under the machine model folder, every file at its pinned size and sha256; missing or corrupt files warn (a space still answers from text alone) and fgos doctor --fix fetches them from semanticSearch.modelSource | `fgos doctor --fix --only semantic-search-model-fetch` |
+| `semantic-search-index` | semantic-search: the state of the search index of every declared search space in this project; a pointer to fgos search-space status that warns with the number of spaces whose index exists and is not ready, and never fails | none registered |
 <!-- doctor-catalog:end -->
 
 ## 5. Before your first Workflow run

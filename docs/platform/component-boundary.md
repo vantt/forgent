@@ -82,13 +82,13 @@ Ownership rows, one per component and subcomponent, sorted by id. <!-- rendered 
 | `containment-port` | `process` | infra | T0-native | none | live | containment port contract and process domain guarantees | attempt envelope; run supervisor process | 2 | `docs/platform/process/spec.md` | `packages/process/contracts/`, `packages/process/rust/src/containment/` |
 | `convention` | — | domain | T1-identity | none | live | artifact placement rules; path conventions and slugs; convention check | filesystem operations; state store writes | 4 | `docs/platform/convention/spec.md` | `src/convention/`, `packages/convention/rust/`, `packages/convention/` |
 | `dispatch-transport` | — | infra | T5-execution | dispatcher | live | dispatch planning and launch; executor adapter invocation; confinement request assembly; Assignment-to-DispatchPlan resolution; governance/egress; launch, timeout, cancellation, retry attempt metadata | work lifecycle; unit run settlement; seat ranking; Semantic operation choice; evidence confidence; coding merge/approval | 0 | `docs/platform/runner/spec.md` | `src/runner/dispatch/` |
-| `document-identity` | `documentation` | domain | T8-delivery | none | live | document axis model, locate before write, and claim units; locate port and its pkm adapter (packages/documentation/rust, third-party/pkm); fgos doc locate and fgos doc index sub-verbs (wiring apps/fgos/src/wiring/doc_locate.rs, doctor rows apps/fgos/src/wiring/doctor/documentation.rs); index worker process (fgos doc index run), started only through the process door, so the parent's code execution boundary stays with that door; rebuildable locate cache .fgos/runtime/doc-locate/ and the machine embedding model folder; derived views rebuilt from the docs, never source state, so the parent's runtime state mutation boundary holds; Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json); docLocate config namespace (core/config-standard/docLocate.yaml, core/config-schema/docLocate.schema.yaml) | convention placement; doc checks | 0 | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/`, `packages/documentation/` |
+| `document-identity` | `documentation` | domain | T8-delivery | none | live | document axis model, locate before write, and claim units; locate port (packages/documentation/rust); its search runs through semantic-search, space doc-locate; fgos doc locate sub-verb (wiring apps/fgos/src/wiring/doc_locate.rs); Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json); knowledge registry and resolution; retrospective learning and doc indexing; retrospective knowledge capture; doc slot/topic registry, projections, traces; end-user docs index; learning outputs | convention placement; doc checks; the search engine link, index databases, index lifecycle and the embedding model (semantic-search is the search door) | 0 | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/`, `packages/documentation/` |
 | `documentation` | — | domain | T8-delivery | none | designed | documentation architecture and maintained corpus | runtime state mutation; code execution | 0 | `docs/platform/documentation/spec.md` | `docs/platform/documentation/` |
 | `domain-components` | — | use-case | T7-domain | none | live | domain-specific workflows, skills, task specs, and doctrine | generic runner primitives; state store kernel | 0 | `docs/platform/component-boundary.md` | `domains/` |
 | `domain-registry-loader` | — | infra | T7-domain | none | live | runtime definition registry, domain and workflow loader, workflow definition validation; workflow/stage/operation declarations, task-spec/skill references, roles; workflow definition validation/projection | runtime session state; Work lifecycle writes; dispatch target choice; evidence confidence; setup/distribution config authority | 0 | `docs/platform/component-boundary.md` | `src/state/domain-registry.mjs`, `scripts/build-domain-registry.mjs`, `src/state/domain-compile.mjs` |
 | `durable-file` | — | infra | T0-native | none | live | atomic and durable file write primitives, fsync | file contents; lock acquisition | 1 | `docs/platform/component-boundary.md` | `packages/durable-file/` |
 | `event-store` | — | infra | T3-event | none | live | event sealing, refs/fgos/* publication; event streams and causal ordering | event schema definitions; business projection logic | 4 | `docs/platform/event-store/spec.md` | `src/event-store/`, `packages/event-store/rust/`, `packages/event-store/`, `docs/platform/event-store/` |
-| `execution-core` | — | infra | T5-execution | dispatcher | live | unit run execution loop; run admission and settlement; posture enforcement; Run creation; in-process Run mechanism | seat ranking; work lifecycle; git merge; Semantic operation choice; evidence confidence; coding merge/approval | 20 | `docs/platform/runner/spec.md` | `src/runner/execution/`, `packages/execution/engine/`, `packages/execution/rust/`, `packages/execution/` |
+| `execution-core` | — | infra | T5-execution | dispatcher | live | unit run execution loop; run admission and settlement; posture enforcement; Run creation; in-process Run mechanism | seat ranking; work lifecycle; git merge; Semantic operation choice; evidence confidence; coding merge/approval | 19 | `docs/platform/runner/spec.md` | `src/runner/execution/`, `packages/execution/engine/`, `packages/execution/rust/`, `packages/execution/` |
 | `executor-model` | `execution-core` | infra | T5-execution | dispatcher | live | executor model and derived facts; executor doctor judgments | seat ranking; dispatch launch | 2 | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/`, `packages/execution/rust/src/executor_model.rs` |
 | `fgos-gateway` | — | entry | T9-surface | surface | live | REST API, MCP gateway, embedded web dashboard bundle | transport internals; in-process runner | 1 | `docs/platform/herdr-web-dashboard/spec.md` | `apps/fgos-gateway/` |
 | `git` | — | infra | T2-workspace | none | live | git repository operations; worktree allocation and removal; refs management and publication; main-checkout mass-delete verdict | work lifecycle semantics; event stream interpretation | 9 | `docs/platform/git/spec.md` | `src/git/`, `packages/git/rust/`, `packages/git/`, `scripts/git-one-door-scan.mjs`, `scripts/lib/git-spawn-match.mjs` |
@@ -97,11 +97,10 @@ Ownership rows, one per component and subcomponent, sorted by id. <!-- rendered 
 | `herdr-transport` | — | infra | T1-identity | none | live | the dashboard reader over fgos JSON verbs: the owner-question source port, its row type, the fgos command builder and dashboard settings, used by herdr-dashboard and apps/fgos-gateway | assignment lifecycle decisions | 0 | `docs/platform/herdr-web-dashboard/spec.md` | `packages/herdr-fgos-common/rust/` |
 | `holder-lock` | — | infra | T1-identity | none | live | kernel locks and lock scopes; main checkout mutex; lock registry | writer identity; state store transaction semantics | 13 | `docs/platform/holder-lock/spec.md` | `src/holder-lock/`, `packages/holder-lock/rust/`, `packages/holder-lock/` |
 | `host-runtime` | — | kernel | T0-native | none | live | host command routing and its hand-edited route and manifest contracts; host exit codes; operation provider routing | the verbs themselves; runtime lifecycle truth | 4 | `docs/platform/host-invocation-routing/spec.md` | `packages/host-runtime/` |
-| `host-surface` | — | entry | T9-surface | surface | live | CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints; auth, envelopes, visibility; process control, operator diagnostics; cli command dispatch; top-level verb routing; cli IO and exit codes | Work truth; CoordinationSession truth; dispatch governance; evidence confidence; engine lifecycle truth; state store writes; lock acquisition outside doors | 29 | `docs/platform/README.md` | `bin/`, `src/cli/`, `src/verbs/`, `apps/fgos/`, `apps/fgctl/` |
+| `host-surface` | — | entry | T9-surface | surface | live | CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints; auth, envelopes, visibility; process control, operator diagnostics; cli command dispatch; top-level verb routing; cli IO and exit codes | Work truth; CoordinationSession truth; dispatch governance; evidence confidence; engine lifecycle truth; state store writes; lock acquisition outside doors | 29 | `docs/platform/README.md` | `bin/`, `src/cli/`, `apps/fgos/`, `apps/fgctl/` |
 | `human-gate` | — | domain | T3-event | none | live | gate decision and gate grant; enforcement at guarded steps | the question record; work item status | 0 | `docs/platform/human-gate/spec.md` | `packages/human-gate/`, `docs/platform/human-gate/` |
 | `identity` | — | infra | T1-identity | none | live | writer identity minting and verification; machine and project id minting; launcher env scrub | lock authority; claim authority | 2 | `docs/platform/identity/spec.md` | `src/identity/`, `packages/identity/rust/`, `packages/identity/` |
 | `launch-gate` | `run-supervisor` | infra | T4-agent-runtime | none | live | agent process gate, env scrub application, and hard ceiling enforcement | supervisor adoption; seat assignment | 3 | `docs/platform/run-supervisor/spec.md` | `packages/run-supervisor/rust/src/gate/`, `packages/run-supervisor/rust/src/gate.rs`, `packages/run-supervisor/rust/src/go_pipe.rs`, `packages/run-supervisor/rust/src/go_channel.rs` |
-| `learning-docs-registry` | — | domain | T9-surface | surface | live | knowledge registry and resolution; retrospective learning and doc indexing; retrospective knowledge capture; doc slot/topic registry, projections, traces; end-user docs index; learning outputs | work lifecycle mutation; run execution truth; Agent Coordination runtime; RunResult confidence | 0 | `docs/platform/work-state/contracts/knowledge-registry.md` | `src/report/` |
 | `observe` | — | infra | T3-event | none | live | friction repository and metrics collection; case lifecycle journals and telemetry; Measurement and scorecard calculation across substrate entities (run, session, executor, case, work); case lifecycle and snapshot journals, written as record kinds through RecordDoor under .fgos/observe/records/; independent friction repository (.fgos/observe/friction/); writer shards; store locks (.fgos/observe/.lock); snapshots; declaring ObservationSource / LegacyFrictionSource traits | work item status mutation; work item status/stage mutation; dispatch governance; RunResult confidence truth; Agent Coordination session lifecycle; direct dispatch governance | 3 | `docs/platform/observe/spec.md` | `src/observe/`, `packages/observe/rust/`, `packages/observe/`, `docs/platform/observe/` |
 | `packaging-distribution` | — | infra | T9-surface | surface | live | packaging, release artifacts, and distribution; doctor readiness registry and check execution; setup and global/project config precedence; config defaults, config merge; install/upgrade/distribution health; required binaries/services/directories; doctor checks/fixes registry | runtime lifecycle truth; state store writes; domain workflow execution; Domain behavior; lifecycle mutation; dispatch or evidence truth | 18 | `docs/platform/packaging-distribution/spec.md` | `src/setup/`, `packages/distribution/`, `install.sh`, `scripts/install.ps1`, `scripts/fgos-shell-integration.sh`, `docs/platform/packaging-distribution/` |
 | `platform-foundations` | — | kernel | T0-native | none | live | pure foundation utilities; common path and text helpers | domain-specific logic; lifecycle writes; direct process control | 0 | `docs/platform/platform-foundations.md` | `src/util/normalize-path.mjs`, `src/util/store-error.mjs`, `src/util/unique-tmp-tag.mjs` |
@@ -113,11 +112,12 @@ Ownership rows, one per component and subcomponent, sorted by id. <!-- rendered 
 | `runner` | — | use-case | T8-delivery | launcher | live | runner paths and repo locks; agent definitions and rigor rules; Ready-work selection; automation loop policy; declared Stage Operation choice; cross-flow routing; park/halt behavior; recovery/anti-loop around Work execution; invoking lifecycle verbs and dispatch surfaces | work lifecycle; state store truth | 4 | `docs/platform/runner/spec.md` | `src/runner/`, `docs/platform/runner/` |
 | `seat-binding` | — | infra | T5-execution | dispatcher | live | seat ranking and tier ladder; account assignment policy; executor binding; executor/provider/model/tier/mechanism selection; exactly two routing identities (capability, executor-id); purpose/--for is capability compatibility syntax; job is not a routing identity (ADR-004 (reserved unused job routing identity)) | execution launch; transport; confinement; seat list; Semantic operation choice; Work lifecycle; evidence confidence; coding merge/approval | 0 | `docs/platform/seat-binding/spec.md` | `src/seat-binding/`, `packages/seat-binding/rust/`, `packages/seat-binding/` |
 | `secrets` | — | infra | T1-identity | none | live | secrets storage and credential retrieval | config file parsing | 0 | `docs/platform/secrets/spec.md` | `packages/secrets/` |
+| `semantic-search` | — | kernel | T0-native | none | live | pkm linking: the only crate whose manifest names a pkm-* dependency, and the one pkm pin (packages/semantic-search/rust); search space declarations (packages/semantic-search/spaces.v1.json): id, owner, question, door, corpus, threshold, worker and worker idle time of every space; index databases, derived from the space id under .fgos/runtime/search-spaces/<id>/; rebuildable views, never source state; index lifecycle of every space: status, stop, reset and run (fgos search-space), and the worker entry a space runs in; the embedding model check and fetch, the machine model folder, and the semanticSearch config namespace (semanticSearch.modelSource); pkm's licence copies (packages/semantic-search/third-party/pkm) | what a consumer's door ranks or filters; process spawning; a query over several spaces or a merged score across spaces | 1 | `docs/platform/semantic-search/spec.md` | `packages/semantic-search/` |
 | `session-host` | — | infra | T3-event | none | live | agent session placement port; direct and terminal adapters; lineage folder of a head | pane allocation record; containment or receipts; identity minting | 1 | `docs/platform/session-host/spec.md` | `packages/session-host/`, `docs/platform/session-host/` |
 | `session-rotation` | — | infra | T2-workspace | none | live | session rotation mechanics; session handoff contract | work lifecycle writes; identity minting | 0 | `docs/platform/session-host/spec.md` | `packages/session-host/rust/src/rotation/` |
 | `supervision` | — | use-case | T8-delivery | orchestrator | live | project supervisor orchestration; plan admission and the pending footprint widen records; portfolio status and plan lane pool; the land door that merges a plan branch through the git and lock ports | work item state writes; git mutation primitives and the merge-slot lock (owned by git and holder-lock) | 0 | `docs/platform/supervision/spec.md` | `packages/supervision/`, `core/watcher/`, `core/skills/fgos-supervisor/`, `core/config-standard/supervisor.yaml`, `core/config-standard/watcher.yaml`, `scripts/plan-contract-check.mjs` |
 | `terminal-control` | — | infra | T2-workspace | none | live | terminal pane allocation and lifecycle; multiplexer driver port | run supervision; containment; agent protocol | 1 | `docs/platform/terminal-control/spec.md` | `packages/terminal-control/rust/`, `packages/terminal-control/` |
-| `work-item` | — | domain | T8-delivery | launcher | live | work item identity, status, and stage; structured item facts as Event Store events; the `fgos backlog` door and the item view and its queries; related refs, context refs, document refs; human gates on an item; plan and discussion claim facts and the `fgos backlog claim` verb; the frozen Work store (read-only until the item-record plans delete it) | Work's frozen runner claim and return; Work lifecycle verbs; unit execution; assignment membership; git merge and worktree mutation; Agent runtime; executor choice; evidence confidence; coding merge/worktree/technical approval | 2 | `docs/platform/work-state/spec.md` | `src/state/`, `packages/work-state/`, `packages/work-item/`, `docs/platform/work-state/`, `scripts/check-decision-citation-drift.mjs` |
+| `work-item` | — | domain | T8-delivery | launcher | live | work item identity, status, and stage; structured item facts as Event Store events; the `fgos backlog` door and the item view and its queries; related refs, context refs, document refs; human gates on an item; plan and discussion claim facts and the `fgos backlog claim` verb; the frozen Work store (read-only until the item-record plans delete it) | Work's frozen runner claim and return; Work lifecycle verbs; unit execution; assignment membership; git merge and worktree mutation; Agent runtime; executor choice; evidence confidence; coding merge/worktree/technical approval | 0 | `docs/platform/work-state/spec.md` | `src/state/`, `packages/work-state/`, `packages/work-item/`, `docs/platform/work-state/`, `scripts/check-decision-citation-drift.mjs` |
 | `workflow` | — | infra | T6-workflow | driver | live | workflow guide and case ledger; admission port implementation; reservations and route events | git mutation; work status; locks; unit execution | 5 | `docs/platform/workflow/spec.md` | `src/workflow/`, `packages/workflow/`, `docs/platform/workflow/` |
 | `write-door` | `documentation` | domain | T8-delivery | none | designed | documentation write procedure and template enforcement | document identity axes; admission policy | 0 | `docs/platform/documentation/subcomponents/write-door/spec.md` | `docs/platform/documentation/subcomponents/write-door/` |
 | `write-scope` | — | kernel | T0-native | none | live | write scope parsing, overlap detection, and set-level collisions | git commit enforcement; filesystem access | 1 | `docs/platform/write-scope/spec.md` | `packages/write-scope/` |
@@ -816,7 +816,7 @@ Dispatch should not:
 - decide which semantic operation should happen;
 - inspect sibling Assignments to implement cohort diversity;
 - infer task success from output text;
-- move Work lifecycle (driving fanout batches and mutating Work state via `pick`/`return` belongs strictly to Work Driver `src/runner/fanout-batch.mjs`);
+- move Work lifecycle (driving fanout batches and mutating Work state via `pick`/`return` belongs strictly to Work Driver `src/runner/fanout-batch.mjs` (deleted before 468c61e7a6));
 - append audit event logs directly (delegated to `src/runner/dispatch-log.mjs` (deleted in 5cf4fd52f), since removed with `dispatch log`, decision 0062);
 - implement team cognition or protocol graph rules.
 
@@ -1068,7 +1068,7 @@ Likely additional or more explicit boundaries:
 1. Work State And Event Store Kernel.
 
    Existing code under `src/state/events.mjs` (deleted in 53523a917), `src/state/replay.mjs`,
-   `src/state/store.mjs`, and `src/convention/fgos-file-registry.mjs` (since 2026-11 a T0 leaf every tier joins `.fgos` through) acts as the
+   `src/state/store.mjs` (deleted in c59e306753), and `src/convention/fgos-file-registry.mjs` (since 2026-11 a T0 leaf every tier joins `.fgos` through) acts as the
    append-only truth substrate, projection layer, lock/CAS layer, and well-known
    `.fgos/` path registry. This can stay internal to Work Lifecycle as an
    implementation boundary, but its authority should be named separately from
@@ -1085,16 +1085,16 @@ Likely additional or more explicit boundaries:
 
 3. Claim And Runtime Occupancy Coordination.
 
-   Existing code under `src/runner/claim-port.mjs`,
-   `src/state/runtime-coordination.mjs`, and
+   Existing code under `src/runner/claim-port.mjs` (deleted in c59e306753),
+   `src/state/runtime-coordination.mjs` (deleted in c59e306753), and
    `src/runner/main-checkout-lock.mjs` (deleted in cd7ed1207) owns effective claim state
    and main-checkout safety; worker seat pressure is owned by the lane pool in the run supervisor, enforced where a top-level seat starts. This is not the same thing as
    `CoordinationSession`; it is runtime occupancy around Work execution.
 
 4. Work Driver And Automation Engine.
 
-   Existing code under `src/runner/loop.mjs`,
-   `src/runner/operation-choice.mjs`, runner recovery/anti-loop
+   Existing code under `src/runner/loop.mjs` (deleted before 468c61e7a6),
+   `src/runner/operation-choice.mjs` (deleted before 468c61e7a6), runner recovery/anti-loop
    helpers, and the stage pool selectors decides which work is ready, which
    legal operation to attempt, when to dispatch, and when to park or halt. This
    should not be folded into Work Lifecycle truth. A cleaner boundary is:
@@ -1103,10 +1103,10 @@ Likely additional or more explicit boundaries:
 
 5. Coding Repository Integration Core.
 
-   Existing code under `src/runner/worktree.mjs`, `src/runner/merge.mjs`,
-   `src/verbs/merge/approve.mjs`, `src/state/graph-harness.mjs`,
-   `src/state/drift-status.mjs`, `src/state/cleanup-harness.mjs`,
-   `src/runner/iron-law-gate.mjs`, and repository adapters owns worktree,
+   Existing code under `src/runner/worktree.mjs`, `src/runner/merge.mjs` (deleted in 4b667b497c),
+   `src/verbs/merge/approve.mjs` (deleted in 4b667b497c), `src/state/graph-harness.mjs`,
+   `src/state/drift-status.mjs` (deleted in 4b667b497c), `src/state/cleanup-harness.mjs`,
+   `src/runner/iron-law-gate.mjs` (deleted in 4b667b497c), and repository adapters owns worktree,
    branch, merge readiness, drift, cleanup, verification, and approval gates.
    Architecturally this should be discussed as a subcomponent of Coding Domain
    Core, not as a generic foundation component. Its location under `runner`,
@@ -1133,8 +1133,8 @@ Likely additional or more explicit boundaries:
 
 8. Knowledge, Learning, And Documentation Registry.
 
-   Existing code under `src/state/knowledge-registry.mjs`,
-   `src/report/knowledge-resolver.mjs`, `src/report/item-trace.mjs`, and
+   Existing code under `src/state/knowledge-registry.mjs` (deleted in c59e306753),
+   `src/report/knowledge-resolver.mjs` (deleted in c59e306753), `src/report/item-trace.mjs`, and
    `src/evolve/**` owns retrospective knowledge, topic/doc slots, trace, and
    learning outputs. This is
    lifecycle-adjacent and evidence-adjacent, but it is not Agent Coordination.
@@ -1146,7 +1146,7 @@ Naming risks found during the scan:
 - `session.mjs` manages git checkout sessions, not coordination sessions.
 - `graph-harness.mjs` and `cleanup-harness.mjs` are not ADR-007 domain
   harnesses; they are merge/readiness and cleanup lifecycle gates.
-- `operation-choice.mjs` lives at `src/runner/operation-choice.mjs`, but its responsibility is closer
+- `operation-choice.mjs` lives at `src/runner/operation-choice.mjs` (deleted before 468c61e7a6), but its responsibility is closer
   to Work Driver / Workflow Interpreter than to Dispatch Control Plane.
 - `assignment-runner.mjs` and `result-ladder.mjs` carry some result
   interpretation behavior in the dispatch path. The target authority split

@@ -21,27 +21,21 @@
 // execution-failure=11, partial-writes=12, blocked=13, findings=14; RUL99),
 // plus src/runner/loop.mjs's EXIT_BUSY (code 6, runner-only state).
 //
-// This file never writes to `.fgos/` itself — every mutation goes through
-// src/state/store.mjs, the sole write door.
+// This file never writes to `.fgos/` itself. Every verb the payload once served has moved to the native host;
+// only `hook` still reaches it, and that only to name the native kinds.
 
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
 import { EXIT_CODES } from '../src/cli/exit-codes.mjs';
 import { exitCodeOf } from '../src/cli/verb-exit.mjs';
 import { wrapEnvelope } from '../src/state/envelope.mjs';
-import { loadRunnerConfigForDir } from '../src/native/execution-door.mjs';
 import { currentDispatchDepth } from '../src/native/dispatch-depth.mjs';
 
 import { resolveInvocationRoot } from '../src/runner/paths.mjs';
 import { fgosDirFromRoot } from '../src/convention/fgos-file-registry.mjs';
 import { runWithEventStoreLifecycle } from '../src/event-store/maintenance.mjs';
-import { runGoalCheck } from '../src/runner/goal-check.mjs';
-import { isWorkingTreeClean as isMainTreeClean } from '../src/runner/merge.mjs';
-import { unknownFlagMessage } from '../src/cli/flag-check.mjs';
 import { parseArgs } from '../src/cli/parse-args.mjs';
-import { isMainWorktree, admitStoreAccess, currentHead, resolveRefSha } from '../src/runner/worktree.mjs';
+import { admitStoreAccess } from '../src/runner/worktree.mjs';
 import { COMMAND_REGISTRY, declared, isNativeInvocation } from '../src/cli/command-registry.mjs';
 import { recordInvocationFault } from '../src/observe/invocation-fault-log.mjs';
 
@@ -56,259 +50,9 @@ function mainCheckoutRootAt(cwd) {
   return mainCheckoutRootOf({}, cwd);
 }
 
-// What `rebuild` reads: the project the `.fgos` `dir` belongs to, and the main checkout that owns the store.
-function eventStoreContext(dir) {
-  const cwd = path.dirname(dir);
-  return { cwd, trustedMain: mainCheckoutRootAt(cwd) };
-}
-
-// `currentHead`/`resolveRefSha` live in src/runner/worktree.mjs (tsk-49i
-// D3) — the merge-cluster use cases need the identical reads, and a use
-// case cannot import back up into this entry file.
-
-// `return`'s per-item gate — scoped to `cwd`'s OWN subtree, never the whole
-// real repo (`cwd` is the item's working directory, not necessarily the git
-// top-level: STR60 dogfood-fixture has `.fgos` under `repo/dogfood-fixture/`,
-// real top-level at `repo/`; an unrelated uncommitted file elsewhere in the
-// repo must never block a return for THIS item). Delegates to merge.mjs's
-// isWorkingTreeClean (imported above as isMainTreeClean) with `scope:
-// 'subtree'` — the single shared implementation `approve`'s whole-repo gate
-// also uses, so both gates share one prefix computation and one `.fgos/`
-// exclusion rule instead of two.
-function isWorkingTreeClean(cwd, ownFileSet = null) {
-  return isMainTreeClean(cwd, ownFileSet, { scope: 'subtree' });
-}
-
-// The gh binary the GitHub transport shells out to (github-adapter D2). Tests
-// substitute a fake executable through FGOS_GH_COMMAND; production leaves it
-// unset and the real `gh` on PATH is used.
-function ghCommandOpts() {
-  return { ghCommand: process.env.FGOS_GH_COMMAND || 'gh' };
-}
-
-// A bare `--flag` (no value) parses to boolean `true` (see parseArgs below);
-// treat that the same as an empty string — both mean "no value was given"
-// and must be refused as validation (exit 4), not passed downstream where a
-// lower layer might misclassify it as a different exit category.
-function requireField(value, message) {
-  if (value === undefined || value === null || value === '' || value === true) {
-    throw new StoreError('validation', message);
-  }
-  return value;
-}
-
-// Codes of a malformed head or rotation argument: refused as validation, never as a failed start.
-
-// Same rule as requireField but for a flag that is legitimately optional
-// when omitted entirely — only a bare or empty value (given but malformed)
-// is refused.
-function optionalField(value, message) {
-  if (value === undefined) return undefined;
-  return requireField(value, message);
-}
-
-// tsk-6c2 D3: retry-with-backoff on main-checkout-lock contention is
-// default ON for take/pick/approve -- no flag needed. Bare `--wait` (no
-// value) is a harmless no-op alias for the default. `--no-wait` is the
-// opt-out, restoring today's exact immediate-fail-on-HELD behavior.
-//
-// tsk-2rf D2/D3: an *explicit* `--wait <ms>` is the true wall-clock
-// ceiling for the merge lock wait (`landRunnerItem`'s `lockWaitMs`) --
-// not capped by the lock's own remainingTtlMs -- so a caller who
-// knows the holder is a legitimate long-running session can outlast it.
-// MAX_WAIT_MS bounds that ceiling: a mistyped value must not hang a CLI
-// call near-indefinitely against a holder that never actually releases.
-const MAX_WAIT_MS = 15 * 60 * 1000; // 900000ms, tsk-2rf D3
-
-function parseWaitFlags(flags, verbName) {
-  const noWait = Boolean(flags['no-wait']);
-  let waitMs;
-  if (flags.wait !== undefined && flags.wait !== true) {
-    waitMs = Number(flags.wait);
-    if (!Number.isFinite(waitMs) || waitMs <= 0) {
-      throw new StoreError('validation', `${verbName} --wait must be a positive number of milliseconds (got "${flags.wait}").`);
-    }
-    if (waitMs > MAX_WAIT_MS) {
-      throw new StoreError('validation', `${verbName} --wait must be at most ${MAX_WAIT_MS}ms (15 min) (got "${flags.wait}").`);
-    }
-  }
-  return { noWait, waitMs };
-}
-
-// Shared --timeout/--no-timeout resolution for approve/sync-root
-// (tsk-3vo D2/D3/D5): omitting both falls back to the runner
-// config's own timeoutMs -- the same value and the same runGoalCheck
-// primitive the runner loop already uses at loop.mjs -- instead of
-// silently running verify unbounded, which used to leave a hung verify
-// command with no diagnosis and the main-checkout lock held until TTL
-// expiry. --no-timeout is the only way left to opt into an actually-
-// unbounded verify run. Every call site passes `path.dirname(dir)`, not
-// `process.cwd()` (tsk-5hv, found by fgos-coding-implement): same
-// worktree-blindness fix as `discover`/`decompose` above -- `dir` already
-// reflects `--dir` when a skill passes it explicitly, `process.cwd()`
-// never does.
-// The ONE place the merge cluster's shared flags become a structured
-// options object (tsk-49i D3). `merge next` forwards this whole object down
-// to `approve`/`sync-root` unchanged rather than re-reading `flags` at each
-// hop: the old code passed the raw `flags` bag through a recursive
-// `runVerb('approve', flags, ...)` call, and re-enumerating options at each
-// new call site is exactly where one gets silently dropped and an
-// unattended run quietly changes behavior.
-//
-// `verb` names the calling verb because two of the parsers below put it in
-// their own refusal messages — forwarding from `merge next` therefore
-// builds the target verb's options with THAT verb's name, matching what the
-// recursive `runVerb` call produced before.
-// `resolveTimeoutMs` and `resolveWaitFlags` are thunks, not resolved
-// values, and that is load-bearing. Both of the parsers behind them can
-// refuse, and `resolveVerifyTimeoutMs` additionally falls through to
-// `loadRunnerConfigForDir`, which can refuse a broken config file.
-// Resolving either while building the options would move that refusal ahead of every
-// guard the use case runs:
-//
-//   - `sync-root` used to parse both only AFTER its item/worktree/branch/
-//     Iron-Law guards, so a refusal there named the real problem and
-//     touched nothing.
-//   - `merge next` used to reach either one ONLY by actually recursing into
-//     `approve`/`sync-root`, so an idle `{picked: null}` turn parsed no
-//     flags and wrote nothing. Parsing eagerly turned a stale `--wait` on
-//     an idle turn into exit 4, breaking the pool-empty shape merge-loop
-//     reads (tsk-2fx); the same eagerness did it for `--timeout` first
-//     (tsk-55f).
-//
-// Each use case calls these at exactly the point its old case block called
-// `parseWaitFlags`/`resolveVerifyTimeoutMs`.
-function parseMergeClusterOptions(verb, flags, dir, extra = {}) {
-  return {
-    resolveTimeoutMs: () => resolveVerifyTimeoutMs(verb, flags, path.dirname(dir)),
-    resolveWaitFlags: () => parseWaitFlags(flags, verb),
-    acknowledgeIronLaw: flags['acknowledge-iron-law'] === true,
-    acknowledgeDrift: flags['acknowledge-drift'] === true,
-    github: Boolean(flags.github),
-    prNumber: flags.pr,
-    ...ghCommandOpts(),
-    ...extra,
-  };
-}
-
-function resolveVerifyTimeoutMs(verb, flags, repoRoot) {
-  const timeoutFlag = optionalField(
-    flags.timeout,
-    `${verb} --timeout requires a numeric millisecond value (omit both --timeout and --no-timeout to use the configured default; pass --no-timeout for no limit)`,
-  );
-  const noTimeout = flags['no-timeout'] !== undefined;
-  if (noTimeout && timeoutFlag !== undefined) {
-    throw new StoreError('validation', `${verb}: --timeout and --no-timeout are mutually exclusive -- pass at most one.`);
-  }
-  if (noTimeout) {
-    return undefined;
-  }
-  if (timeoutFlag !== undefined) {
-    const timeoutMs = Number(timeoutFlag);
-    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-      throw new StoreError('validation', `${verb} --timeout must be a positive number of milliseconds (got "${timeoutFlag}").`);
-    }
-    return timeoutMs;
-  }
-  // The config is the main checkout's; a session worktree reaches it only through a `.fgos` link, which the door refuses.
-  return loadRunnerConfigForDir(mainCheckoutRootAt(repoRoot)).timeoutMs;
-}
-
-async function runVerb(verb, flags, positional, dir, rawArgv = process.argv.slice(3)) {
-  switch (verb) {
-    // Request-class per D1: a
-    // pure read. Merge-readiness ranking (docs/history/merge-standardization/
-    // CONTEXT.md/plan.md): "list" surfaces which `proposed` items are
-    // actually ready to merge right now (dependency-wait gate clear, no
-    // footprint conflict), ordered by `rankImpact`, alongside which ones are
-    // still waiting on an unmerged dep and which are footprint-conflicted.
-    // Wraps `mergeReadiness` (`src/state/graph-harness.mjs`) — never
-    // reimplements the ranking here.
-    case 'merge': {
-      const sub = requireField(positional[0], 'merge requires a sub-verb: fgos merge <list|next>');
-      if (sub === 'list') {
-        const { mergeList } = await import('../src/verbs/merge/merge.mjs');
-        return mergeList({ dir, cwd: process.cwd() });
-      }
-      if (sub === 'next') {
-        // Same `--trust-dir` resolution `approve`/`sync-root` apply to
-        // themselves — `merge next` used to reach them by re-dispatching
-        // through runVerb with the raw flags, which re-derived exactly
-        // this value on the way in.
-        const mergeRepoRoot = flags['trust-dir'] === true ? path.dirname(dir) : process.cwd();
-        // Both option blocks are built here, once, and forwarded whole:
-        // that is the whole point of parseMergeClusterOptions (tsk-49i
-        // D3). Building them only on this branch keeps `merge list` free
-        // of the timeout/wait parsing it never did before.
-        const { mergeNext } = await import('../src/verbs/merge/merge.mjs');
-        return await mergeNext(
-          { dir, cwd: process.cwd(), repoRoot: mergeRepoRoot },
-          {
-            acknowledgeIronLaw: flags['acknowledge-iron-law'] === true,
-            approveOptions: parseMergeClusterOptions('approve', flags, dir),
-            syncRootOptions: parseMergeClusterOptions('sync-root', flags, dir),
-          },
-        );
-      }
-      throw new StoreError('validation', `merge: unknown sub-verb "${sub}" (known: list, next).`);
-    }
-
-    case 'rebuild': {
-      const { rebuildStoreUseCase } = await import('../src/verbs/events/rebuild.mjs');
-      return rebuildStoreUseCase(eventStoreContext(dir));
-    }
-
-    case 'approve': {
-      const id = requireField(positional[0] ?? flags.id, 'approve requires an id: fgos approve <id> [--timeout <ms>|--no-timeout]');
-      // repoRoot: process.cwd() by default -- the use case's guards then
-      // refuse outright when cwd is any linked/session/ad-hoc worktree,
-      // catching a merge that would otherwise land on that worktree's own
-      // (possibly stale) checkout or a goal-check that verifies stale code
-      // while claiming "verified on main" (the P44/review-260718 incident
-      // history this file's own comments already document). --trust-dir
-      // (tsk-4uj) opts into deriving repoRoot from --dir instead, the same
-      // substitution as --dir elsewhere
-      // -- but gated behind this explicit flag, never the unconditional
-      // default, given approve's own incident history: the caller must say
-      // it knows --dir is trustworthy rather than getting the relaxed
-      // behavior silently. Byte-identical to today when the flag is
-      // omitted.
-      const repoRoot = flags['trust-dir'] === true ? path.dirname(dir) : process.cwd();
-      const { approveUseCase } = await import('../src/verbs/merge/approve.mjs');
-      return await approveUseCase(
-        { dir, repoRoot },
-        parseMergeClusterOptions('approve', flags, dir, { id }),
-      );
-    }
-
-    // sync-root (tsk-50i, docs/history/tsk-3bn-merge-conductor-harness-v2/):
-    // merges fgw/<root-id>'s current tip into its real target — `main`, or
-    // fgw/<parentId> for a nested root — WITHOUT touching the root item's
-    // own status/stage (CONTEXT.md's locked contract: this replaces the
-    // ad-hoc `git merge` tsk-3bn's own origin incident required by hand).
-    // Reuses `landRunnerItem`'s exact Land/verify path (constraint #1,
-    // fgos-coding-validating's gate) — never a second bespoke merge mechanism.
-    // Unlike `approve`'s root-into-main path, this never deletes fgw/<id>
-    // afterward: the root stays open for further leaf merges.
-    case 'sync-root': {
-      const id = requireField(positional[0] ?? flags.id, 'sync-root requires a root-id: fgos sync-root <root-id>');
-      // repoRoot: process.cwd() by default -- the use case's isMainWorktree
-      // guard then refuses outright when cwd is any linked worktree,
-      // catching a merge that would otherwise land on that worktree's own
-      // (possibly stale) checkout. --trust-dir (tsk-4uj) opts into deriving
-      // repoRoot from --dir instead -- but gated behind this
-      // explicit flag here, never the unconditional default: sync-root's
-      // guard is deliberate (mirrors approve's own discipline), so the caller must say it knows --dir is trustworthy
-      // rather than getting the relaxed behavior silently. Byte-identical
-      // to today when the flag is omitted.
-      const repoRoot = flags['trust-dir'] === true ? path.dirname(dir) : process.cwd();
-      const { syncRootUseCase } = await import('../src/verbs/merge/sync-root.mjs');
-      return await syncRootUseCase({ dir, repoRoot }, parseMergeClusterOptions('sync-root', flags, dir, { id }));
-    }
-
-    default:
-      throw new StoreError('validation', `unknown verb "${verb ?? ''}". Usage: fgos <${COMMAND_REGISTRY.map((e) => e.name).join('|')}> ...`);
-  }
+// No verb is served here any more: every call that reaches this point names a verb the payload does not run.
+async function runVerb(verb) {
+  throw new StoreError('validation', `unknown verb "${verb ?? ''}". Usage: fgos <${COMMAND_REGISTRY.map((e) => e.name).join('|')}> ...`);
 }
 
 // ─── --help: the host answers it, this channel only hands the call over ─────────────────────────────────
@@ -333,7 +77,7 @@ async function forwardHelp() {
 }
 
 // What a verb does about the `.fgos/` store (refuse when missing, warn, open the Event Store, guard against a
-// disconnected snapshot, run Land) is declared once on its registry entry: `store`, `mutatesStore`, `landsWork`
+// disconnected snapshot) is declared once on its registry entry: `store`, `mutatesStore`
 // (src/cli/command-registry.mjs). Nothing here keeps a verb list of its own.
 //
 // A worktree made outside fgOS's own lifecycle (a plain `git worktree add`, an external harness's worktree tool;
@@ -342,7 +86,7 @@ async function forwardHelp() {
 // `dataDir()`'s cwd-strict resolution accepts the snapshot as the live store. Every invocation that writes the
 // shared store says so with `mutatesStore` and is refused from there. Left unmarked on purpose: `doctor`,
 // `uninstall` and `git` (they resolve the main checkout themselves), `tool` (writes only the local status overlay),
-// and the verbs with a worktree guard of their own (`init`, `approve`, `sync-root`).
+// and the verbs with a worktree guard of their own (`init`).
 // Every hook kind is served by the native host; this channel only names them.
 async function handleHook(rest) {
   const [kind] = rest;
@@ -387,12 +131,6 @@ async function main() {
   try {
     const { flags, positional } = withFaultClass('arg-parse', () => parseArgs(rest));
 
-    const flagEntry = COMMAND_REGISTRY.find((e) => e.name === verb);
-    withFaultClass('unknown-flag', () => {
-      const unknownFlag = flagEntry && flagEntry.native !== true ? unknownFlagMessage(flagEntry, flags, positional) : null;
-      if (unknownFlag) throw new StoreError('validation', unknownFlag);
-    });
-
     dir = withFaultClass('dir-invalid', () => resolveInvocationRoot({ cwd: process.cwd(), dir: flags.dir, policy: verb === 'init' ? 'strict-cwd' : 'caller-tree' }).fgosDir);
     const entry = COMMAND_REGISTRY.find((e) => e.name === verb);
     if (isNativeInvocation(entry, positional)) {
@@ -423,14 +161,9 @@ async function main() {
       dispatched: currentDispatchDepth() > 0,
       opensStore: !!entry && entry.store !== 'none',
       creating: verb === 'init',
-      landed: declared(entry?.landsWork, positional),
       recordFault: (triggerFaultClass, message) => recordInvocationFault({ fgosDir: dir, cwd: process.cwd(), verb, sub, faultClass: triggerFaultClass, message, argv: process.argv.slice(2) }),
-      releaseLand: async (trustedMain) => {
-        const { releaseRecordedLand } = await import('../src/runner/merge.mjs');
-        for (const warning of releaseRecordedLand(trustedMain).warnings) process.stderr.write(`fgos: warning: Land candidate release: ${warning}\n`);
-      },
     }, async () => {
-      const data = await runVerb(verb, flags, positional, dir, rest);
+      const data = await runVerb(verb);
       process.stdout.write(`${JSON.stringify(wrapEnvelope(data), null, 2)}\n`);
       // The exit code is the verb's own call (`exitCodeOf` (src/cli/verb-exit.mjs)): outcome verbs map to the canonical execution
       // codes (RUL99), `doctor --strict` on a failing check. The default is 0.

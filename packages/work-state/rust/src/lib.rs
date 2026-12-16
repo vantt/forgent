@@ -1,10 +1,7 @@
 //! `fgos-work-state` crate.
 //!
-//! The Rust reader of the Work view (`WorkSource`) and its typed data.
+//! The Rust Work observation source (`WorkSource`) over the Event Store project stream.
 
 mod event_reader;
 pub mod work_source;
-pub use work_source::{
-    LearningChannelData, MissingOutcomeNagData, OutcomeEntry, SettlementChannelData,
-    WorkEntropySignals, WorkOutcomesReport, WorkSource, DOMAIN_ENTRY_STAGES_JSON, FINAL_STATUSES,
-};
+pub use work_source::WorkSource;

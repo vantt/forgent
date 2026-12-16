@@ -9,7 +9,7 @@ Canonical: Yes
 Owner: Component authority
 Source: packages/component-authority/
 Contracts: packages/component-authority/contracts/
-Last reviewed: 2026-12-14
+Last reviewed: 2026-12-15
 Related:
 - docs/platform/component-boundary.md
 - docs/platform/architecture-map.md
@@ -18,6 +18,7 @@ Related:
 - docs/platform/convention/spec.md
 - docs/platform/documentation/subcomponents/document-identity/spec.md
 - docs/platform/documentation/subcomponents/admission/spec.md
+- docs/platform/semantic-search/spec.md
 - docs/platform/agent-confinement/spec.md
 - docs/platform/system-overview/spec.md
 Implementation: Partially implemented
@@ -115,7 +116,7 @@ The schema, the Rust crate and the architecture test read the value lists from t
 
 `hexagon` and `stack` are orthogonal: every stack value holds every hexagon value. `orchestration-ring` is close to `stack` but cannot be derived from it; the two cross-check each other, and a pair ordered in opposite directions is a wrong declaration. The word `domain` appears in three layerings and is told apart by the field name: `hexagon: domain` is the rule core inside a component, `stack: T7-domain` is the Domain capability level, and `domain-scope: domain` is a business domain.
 
-**`stack` values.** `T0-native`, `T1-identity`, `T2-workspace`, `T3-event`, `T4-agent-runtime`, `T5-execution`, `T6-workflow`, `T7-domain`, `T8-delivery`, `T9-surface`. `T4-agent-runtime` is the environment that runs one agent (`run-supervisor`, `launch-gate`, `agent-mailbox`). `T8-delivery` takes a piece of work from the moment it is chosen to the moment it is delivered and durable on main. Domain sits at tier 7 and delivery at tier 8: delivery is not a base level and stands above Domain. The old tier descriptions are the `meaning` of each value. The Work rows `work-state`, `runner` and `supervision` carry `T8-delivery`; the Domain rows `domain-components`, `coding-domain`, `group-thinking` and `domain-registry-loader` carry `T7-domain`; `src/report/knowledge-resolver.mjs` is a `T8-delivery` exception of its component.
+**`stack` values.** `T0-native`, `T1-identity`, `T2-workspace`, `T3-event`, `T4-agent-runtime`, `T5-execution`, `T6-workflow`, `T7-domain`, `T8-delivery`, `T9-surface`. `T4-agent-runtime` is the environment that runs one agent (`run-supervisor`, `launch-gate`, `agent-mailbox`). `T8-delivery` takes a piece of work from the moment it is chosen to the moment it is delivered and durable on main. Domain sits at tier 7 and delivery at tier 8: delivery is not a base level and stands above Domain. The old tier descriptions are the `meaning` of each value. The Work rows `work-state`, `runner` and `supervision` carry `T8-delivery`; the Domain rows `domain-components`, `coding-domain`, `group-thinking` and `domain-registry-loader` carry `T7-domain`; `src/report/knowledge-resolver.mjs` (deleted in c59e306753) is a `T8-delivery` exception of its component.
 
 **`orchestration-ring` values.** The ring speaks the language of orchestration. The original ring names (`strategic`, `activation`, `flow`, `execution`) live in the `aliases` and `meaning` of the values. No value has a class or entity of its own.
 
@@ -233,9 +234,11 @@ Component Authority provides two operational doors (specified for implementation
 
 `locate` accepts a natural language sentence describing an intended task or capability and returns matching components, doors, and contracts.
 
-- First: Matches against canonical names, recorded aliases, and meaning sentences. An old component id resolves through the `aliases` of its successor.
+- **Text rank.** Every row kind is matched against canonical names, recorded aliases, and meaning sentences. An old component id resolves through the `aliases` of its successor. Best first: the sentence is a canonical name, the sentence is an alias, a canonical name inside the sentence, an alias inside the sentence, then the number of words shared with the meaning sentence; ties break by kind, then id.
 - When it suggests where code belongs, it answers all four layerings, so the caller sees the component from every view at once.
-- Once documentation H2 search lands: Integrates with the hybrid search mechanism (BM25 + embeddings, via pkm + OHS) from Documentation H2 (`docs/platform/documentation/subcomponents/document-identity/spec.md`).
+- **Components are also found by meaning.** The host asks search space `authority` of the semantic-search component (`docs/platform/semantic-search/spec.md`, section 3) which components the sentence means. That space holds the component rows only, one unit per row; contracts and doors are not in it. The component-authority code links neither the search engine nor semantic-search: the host hands it the component ids the search found, best first, cut at the space's threshold.
+- **The merge rule.** Contract and door rows are ranked by text as before and keep their place in the list exactly; only the places the text rank gave to components are refilled. Those places take, in order: the components the sentence names (a canonical name or alias match), in text order; then the components found by meaning, in the search's order; then the remaining components of the text rank. A component found only by meaning is added with `matchedOn: "semantic"` and score 0; components that no place is left for follow the list. So a component found both ways ranks above one found by text alone, a named component is never pushed down by the search, and nothing found among contracts and doors moves.
+- **The search never makes `locate` fail.** The answer carries `ranking.components`: `meaning` when the search answered, `text` with a `ranking.reason` when it did not (no embedding model, an index still being built when the bound of 20 seconds passed, an index that holds no component row). The first call in a checkout builds the index (5 to 16 seconds measured) and may answer by text; the next call goes on from what was indexed. Each checkout keeps its own index, under its own `.fgos/runtime/`.
 
 ### 3.2 `declare`
 
@@ -326,8 +329,15 @@ With the establishment of Component Authority, previous disparate ownership ledg
 13. A component owns code under `coverage.roots`, a contract it provides, a door, or points to the plan or backlog row that will make it; a `retired` row is deleted and its id becomes an alias of the successor.
 14. Four owners, one job each: structure here, rules in ACE (pointing here, never the reverse), decision history in D-ADR records, documentation as renders only.
 15. The model is checked against the code, not trusted: status and contract consumers are problems of `fgos authority check` like a coverage gap. They were measured over the tree in report mode first and the wrong rows fixed (two `designed` crates that run were made `live`, 26 consumers with no edge were removed), then the problems were turned on. There is no exception field for a consumer reached another way.
+16. `locate` ranks contract and door rows by text only. Component rows are ranked by text and by meaning: the host asks search space `authority` of semantic-search and hands the ids it found to the merge of section 3.1. The component-authority code links neither the search engine nor semantic-search, and a search that cannot answer leaves the text rank, with the reason in the answer.
 
 ## 7. Lịch sử quyết định
+
+### `locate` tìm component theo nghĩa; contract và door giữ nguyên chỗ
+
+- **Ngày**: 2026-12-15
+- **Nguồn**: [plan 261210-1810-semantic-search-space](../../../plans/261210-1810-semantic-search-space/plan.md) (phase 7, hàng backlog `p-peokivdmox`); số đo ở [measure-authority-recall](../../../plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md) và [authority-space](../../../plans/261210-1810-semantic-search-space/reports/authority-space.md)
+- **Nội dung**: `locate` hỏi thêm search space `authority` của semantic-search để tìm component theo nghĩa; contract và door vẫn xếp theo text. Luật ghép ở mục 3.1: hàng contract và door giữ đúng vị trí text đã cho; chỉ các vị trí của component được xếp lại, theo thứ tự component được gọi đúng tên, rồi component tìm theo nghĩa, rồi phần còn lại. Lý do giữ chỗ contract và door: đo trên 94 câu, đưa ba component theo nghĩa lên đầu thì component đạt 62,9% top-3 nhưng contract và door rơi từ 37,5% xuống 0%. Với luật đã chọn, component đi từ 37,1% lên 50,0% top-3 (50,0% lên 61,4% top-10), contract và door không đổi. Code của component-authority không link pkm lẫn semantic-search: host hỏi space rồi đưa danh sách id vào hàm ghép thuần. Corpus của space là bản mirror của riêng file `components.yaml`, vì thư mục model có thể nằm trong đường dẫn bị git bỏ qua. Khi search không trả lời được (thiếu model nhúng, index chưa xong trong 20 giây) `locate` trả thứ hạng text và ghi lý do, không bao giờ lỗi. Ngưỡng 0,93 của space là `provisional`: nó chỉ cắt độ dài danh sách, không phân biệt đúng sai.
 
 ### `hexagon` theo ports and adapters chuẩn: infra ở vòng ngoài
 

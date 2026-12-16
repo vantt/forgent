@@ -4965,6 +4965,7 @@ fn run_land(
         "retries": landed.retries,
         "gatesRun": landed.gates_run,
         "gatesReused": landed.gates_reused,
+        "gatesSlotted": outside_steps_json(&landed.gates_slotted),
         "outsideSteps": outside_steps_json(&landed.outside_steps),
         "slotHeldMs": landed.slot_held_ms,
         "slotWaitMs": landed.slot_wait_ms,
@@ -5071,6 +5072,29 @@ fn refused_code(refusal: &CategorisedRefusal) -> String {
         .to_owned()
 }
 
+/// The `fgos.land.outside.*` measure of each kind of step a land timed before its merge slot: steps of one name
+/// summed, every `gate:<command>` step in `gate`, in the order each kind first ran. A step no measure names is left out.
+fn outside_measures(outside: &[TailStep]) -> Vec<(&'static str, u64)> {
+    let mut measures: Vec<(&'static str, u64)> = Vec::new();
+    for step in outside {
+        let measure = match step.name.as_str() {
+            "sync" => "fgos.land.outside.sync",
+            "target-wait" => "fgos.land.outside.target_wait",
+            "candidate" => "fgos.land.outside.candidate",
+            "door-files" => "fgos.land.outside.door_files",
+            "regenerate" => "fgos.land.outside.regenerate",
+            "slot-wait" => "fgos.land.outside.slot_wait",
+            name if name.starts_with("gate:") => "fgos.land.outside.gate",
+            _ => continue,
+        };
+        match measures.iter_mut().find(|(name, _)| *name == measure) {
+            Some((_, ms)) => *ms = ms.saturating_add(step.ms),
+            None => measures.push((measure, step.ms)),
+        }
+    }
+    measures
+}
+
 /// One land attempt in Observe under `fgos.land.attempt`: how it ended (landed, or the refusal code), how long it took
 /// from the call to the answer, and the plan it served, so time a plan loses to refused lands can be read without
 /// asking anyone. A lost record never changes what the land did.
@@ -5088,6 +5112,10 @@ fn record_land_attempt(
     };
     let subject_id = command.branch.clone().unwrap_or_else(|| "paths".to_owned());
     let mut measures = vec![("fgos.duration", elapsed.as_millis() as u64)];
+    // One measure per kind of step timed before the merge slot, repeated steps of a name summed, every gate in one.
+    for (measure, ms) in outside_measures(outside) {
+        measures.push((measure, ms));
+    }
     if let Ok(data) = result {
         if let Some(held) = data["slotHeldMs"].as_u64() {
             measures.push(("fgos.land.slot_held", held));
@@ -5133,37 +5161,27 @@ fn record_land_attempt(
     record.refs.clone_from(&refs);
     let door = record_door(root, payload_root);
     let _ = door.write(record);
-    // One record per gate that passed, so the step that costs the time is readable without the log.
-    if let Ok(data) = result {
-        let gates = data["gatesRun"].as_array().into_iter().flatten();
-        let times = data["gateMs"].as_array().into_iter().flatten();
-        for (gate, ms) in gates.zip(times) {
-            let (Some(gate), Some(ms)) = (gate.as_str(), ms.as_u64()) else {
-                continue;
-            };
-            let mut record = span_record(
-                "fgos.land.gate",
-                subject.clone(),
-                vec![("fgos.land.gate.step", gate.to_owned())],
-                vec![("fgos.duration", ms)],
-            );
-            record.refs.clone_from(&refs);
-            let _ = door.write(record);
-        }
-    }
-    // One record per step the land timed before its merge slot, in run order, delivered or refused. A gate step of a
-    // delivered land already has its record above. The record kind is the declared per-gate one: the step name is
-    // its attribute, `outside:<name>`.
-    let delivered = result.is_ok();
-    for step in outside {
-        if delivered && step.name.starts_with("gate:") {
-            continue;
-        }
+    // One record per gate run, so the step that costs the time is readable without the log: each gate run outside
+    // the merge slot (every attempt's, delivered or refused) and each a delivered land ran under it. A gate a later
+    // attempt took from an earlier one is not run again and has no record of its own.
+    let slotted: Vec<(String, u64)> = match result {
+        Ok(data) => data["gatesSlotted"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|g| Some((g["name"].as_str()?.to_owned(), g["ms"].as_u64()?)))
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    let ran_outside = outside
+        .iter()
+        .filter_map(|step| Some((step.name.strip_prefix("gate:")?.to_owned(), step.ms)));
+    for (gate, ms) in ran_outside.chain(slotted) {
         let mut record = span_record(
             "fgos.land.gate",
             subject.clone(),
-            vec![("fgos.land.gate.step", format!("outside:{}", step.name))],
-            vec![("fgos.duration", step.ms)],
+            vec![("fgos.land.gate.step", gate)],
+            vec![("fgos.duration", ms)],
         );
         record.refs.clone_from(&refs);
         let _ = door.write(record);
@@ -5309,7 +5327,9 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
             .regenerate
             .map(|r| r.files)
             .unwrap_or_default();
-        if let Some(rule) = portfolio::fast_lane_not_small(&candidate_plan, &generated) {
+        if let Some(rule) = portfolio::fast_lane_not_small(&candidate_plan, &generated, &|entry| {
+            path_kind(&main, entry)
+        }) {
             let why = portfolio::WidenRefusal::FastLaneNotSmall(rule);
             return Err(refused(why.code(), why));
         }
@@ -5359,6 +5379,22 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         "commit": Value::Null,
         "warnings": warnings,
     }))
+}
+
+/// Reads whether `entry` under `project_root` is an existing file, an existing directory, or missing.
+fn path_kind(project_root: &Path, entry: &str) -> portfolio::PathKind {
+    if entry.is_empty()
+        || entry.starts_with('/')
+        || entry.contains(['\\', '\0'])
+        || entry.split('/').any(|seg| seg == "..")
+    {
+        return portfolio::PathKind::Missing;
+    }
+    match std::fs::metadata(project_root.join(entry)) {
+        Ok(meta) if meta.is_dir() => portfolio::PathKind::Dir,
+        Ok(_) => portfolio::PathKind::File,
+        Err(_) => portfolio::PathKind::Missing,
+    }
 }
 
 /// The statuses of a backlog row the fast lane takes: open, not started.
@@ -7297,6 +7333,7 @@ mod tests {
         let landed = Ok(json!({
             "slotHeldMs": 700, "retries": 1, "slotWaitMs": 250, "tailMs": 90,
             "gatesRun": ["cargo test", "npm test"], "gateMs": [1200, 3400],
+            "gatesSlotted": [{ "name": "cargo test", "ms": 1200 }],
         }));
         record_land_attempt(
             &root,
@@ -7309,9 +7346,22 @@ mod tests {
                     name: "candidate".to_owned(),
                     ms: 300,
                 },
+                // A gate an earlier attempt ran, then the delivering attempt's own: each run has one record.
+                TailStep {
+                    name: "gate:npm test".to_owned(),
+                    ms: 3000,
+                },
                 TailStep {
                     name: "slot-wait".to_owned(),
                     ms: 5,
+                },
+                TailStep {
+                    name: "gate:npm test".to_owned(),
+                    ms: 400,
+                },
+                TailStep {
+                    name: "slot-wait".to_owned(),
+                    ms: 7,
                 },
             ],
         );
@@ -7339,6 +7389,21 @@ mod tests {
         assert_eq!(ok.measures["fgos.land.retries"].as_u64(), Some(1));
         assert_eq!(ok.measures["fgos.land.slot_wait"].as_u64(), Some(250));
         assert_eq!(ok.measures["fgos.land.tail"].as_u64(), Some(90));
+        // One measure per kind of outside step: repeated steps sum, every gate step is in `gate`.
+        assert_eq!(
+            ok.measures["fgos.land.outside.candidate"].as_u64(),
+            Some(300)
+        );
+        assert_eq!(ok.measures["fgos.land.outside.gate"].as_u64(), Some(3400));
+        assert_eq!(
+            ok.measures["fgos.land.outside.slot_wait"].as_u64(),
+            Some(12)
+        );
+        assert!(!ok.measures.contains_key("fgos.land.outside.sync"));
+        assert_eq!(
+            refused.measures["fgos.land.outside.sync"].as_u64(),
+            Some(40)
+        );
         let mut gates: Vec<(String, u64)> = records
             .iter()
             .filter(|r| r.kind == "fgos.land.gate")
@@ -7354,11 +7419,8 @@ mod tests {
             gates,
             [
                 ("cargo test".to_owned(), 1200),
-                ("npm test".to_owned(), 3400),
-                // One record per step timed before the merge slot, the refused land's included.
-                ("outside:candidate".to_owned(), 300),
-                ("outside:slot-wait".to_owned(), 5),
-                ("outside:sync".to_owned(), 40),
+                ("npm test".to_owned(), 400),
+                ("npm test".to_owned(), 3000),
             ]
         );
         record_land_attempt(
@@ -8283,5 +8345,115 @@ mod tests {
             land_command(&comma_joined).unwrap().tests,
             vec!["tests/one.test.mjs", "tests/two.test.mjs"]
         );
+    }
+
+    #[test]
+    fn keeper_players_answered_treats_defaulted_as_answered_and_open_as_not_answered() {
+        use fgos_questions::record::{
+            Asked, Asker, Defaulted, Parts, QuestionOption, Ref, Scope, ASKED, DEFAULTED,
+        };
+        use fgos_questions::store::LogOpener;
+        let root = scratch_root("keeper-answered");
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["config", "fgos.machineid", "m1"]);
+        let locks = root.join(".git/fgos/events/locks");
+        std::fs::create_dir_all(&locks).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&locks, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let log = super::super::questions::HostLogOpener::new("test-session")
+            .open(&root)
+            .unwrap()
+            .expect("question log");
+        let asked = |id: &str| Asked {
+            id: id.to_owned(),
+            to: None,
+            asked_at: "2026-12-13T00:00:00Z".to_owned(),
+            asker: Asker {
+                session_id: "s1".to_owned(),
+                handle: "head:lead-p".to_owned(),
+                roles: vec!["head:lead-p".to_owned()],
+                persona: Some("lead".to_owned()),
+                pane: None,
+                machine: "m1".to_owned(),
+            },
+            stage: "planning".to_owned(),
+            origin: Ref {
+                value: "plan:p".to_owned(),
+                branch: "main".to_owned(),
+                commit: "0".repeat(40),
+            },
+            headline: "Which option?".to_owned(),
+            blocks: "phase 1".to_owned(),
+            parts: Parts {
+                what: "choose".to_owned(),
+                cause: "two options".to_owned(),
+                options: vec![QuestionOption {
+                    label: "opt a".to_owned(),
+                    does: "d".to_owned(),
+                    gain: "g".to_owned(),
+                    harm: "h".to_owned(),
+                    cost: "c".to_owned(),
+                    recommended: Some(true),
+                }],
+                recommendation: "opt a".to_owned(),
+                default: Some("opt a".to_owned()),
+                scope: Scope {
+                    allows: "this".to_owned(),
+                    forbids: "other".to_owned(),
+                },
+            },
+            migrated: false,
+            supersedes: None,
+            deadline: Some("2026-12-13T01:00:00Z".to_owned()),
+            boundary: None,
+        };
+        log.append(ASKED, serde_json::to_value(asked("q-open")).unwrap())
+            .unwrap();
+        log.append(ASKED, serde_json::to_value(asked("q-defaulted")).unwrap())
+            .unwrap();
+        log.append(
+            DEFAULTED,
+            serde_json::to_value(Defaulted {
+                id: "q-defaulted".to_owned(),
+                at: "2026-12-13T01:00:01Z".to_owned(),
+                default: "opt a".to_owned(),
+                deadline: "2026-12-13T01:00:00Z".to_owned(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+        let started = RefCell::new(BTreeSet::new());
+        let players = KeeperPlayers {
+            root: root.clone(),
+            started: &started,
+            host: PathBuf::new(),
+            lead_claims: Cell::new(0),
+            planner_claims: Cell::new(0),
+            starts: BTreeMap::new(),
+        };
+        assert!(!sources::Resolver::answered(&players, "q-open"));
+        assert!(sources::Resolver::answered(&players, "q-defaulted"));
+        assert!(!sources::Resolver::answered(&players, "q-missing"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

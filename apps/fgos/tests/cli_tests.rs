@@ -303,7 +303,7 @@ fn a_verb_with_no_near_miss_gets_no_suggestion() {
 #[test]
 fn test_recursion_trap_fails_closed() {
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .env("FGOS_RUST_HOST_RECURSION_GUARD", "1")
         .output()
         .expect("failed to execute fgos");
@@ -365,8 +365,8 @@ fn test_every_help_form_starts_no_node() {
         &["--help", "--json"],
         &["-h", "--json"],
         &["--help", "dispatch", "decide", "--json"],
-        &["rebuild", "--help"],
-        &["rebuild", "-h", "--json"],
+        &["hook", "--help"],
+        &["hook", "-h", "--json"],
         &["dispatch", "decide", "--help", "--json"],
         &["config", "--help"],
         &["config", "show", "-h", "--json"],
@@ -412,15 +412,15 @@ fn test_one_node_child_process_spy() {
     let (temp_dir, spy_log, modified_path) = node_spy_dir("fgos_test_spy");
 
     let output = host_command()
-        .args(["context-render"])
+        .args(["hook", "legacy-probe"])
         .env("PATH", modified_path)
         .env("FGOS_ACTIVE_RELEASE_PATH", &root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
         .expect("failed to execute fgos");
 
-    // The payload refuses `review` with no id; what is proved is that it ran once.
-    assert_eq!(output.status.code(), Some(4));
+    // The payload refuses a hook kind it does not know; what is proved is that it ran once.
+    assert_eq!(output.status.code(), Some(1));
 
     // Read spy log: must contain exactly one invocation of the `node` wrapper.
     let log_content = fs::read_to_string(&spy_log).unwrap_or_default();
@@ -919,16 +919,16 @@ fn test_legacy_exec_invocation_record_sink() {
     let _ = fs::remove_file(&record_file);
 
     let output = host_command()
-        .args(["context-render"])
+        .args(["hook", "legacy-probe"])
         .env("FGOS_ACTIVE_RELEASE_PATH", &root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .env("FGOS_INVOCATION_RECORD_PATH", &record_file)
         .output()
         .expect("failed to execute fgos");
 
-    // `review` with no id reaches the payload, which refuses it: the record carries the child's own exit.
-    assert_eq!(output.status.code(), Some(4));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("context-render requires an id"));
+    // A hook kind the host does not serve reaches the payload, which refuses it: the record carries the child's own exit.
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Unknown hook kind \"legacy-probe\""));
 
     let content = fs::read_to_string(&record_file).expect("invocation record file must exist");
     let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -941,10 +941,10 @@ fn test_legacy_exec_invocation_record_sink() {
     let parsed: serde_json::Value =
         serde_json::from_str(lines[0]).expect("record must be valid JSON");
     assert_eq!(parsed["host_kind"], "cli");
-    assert_eq!(parsed["operation_id"], "cli.legacy.context-render");
+    assert_eq!(parsed["operation_id"], "cli.legacy.hook");
     assert_eq!(parsed["provider_id"], "legacy-node");
     assert_eq!(parsed["terminal_state"], "semantic-failed");
-    assert_eq!(parsed["terminal_error"], "process exited with code 4");
+    assert_eq!(parsed["terminal_error"], "process exited with code 1");
     assert_eq!(parsed["dispatched"], true);
 
     let _ = fs::remove_file(&record_file);
@@ -1014,7 +1014,7 @@ fn test_absolute_manifest_entry_is_rejected() {
     .unwrap();
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
@@ -1062,7 +1062,7 @@ fn test_manifest_without_components_legacy_node_is_rejected() {
     .unwrap();
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
@@ -1126,7 +1126,7 @@ fn test_host_manifest_v1_invariants_are_rejected() {
         .unwrap();
 
         let output = host_command()
-            .arg("rebuild")
+            .args(["hook", "legacy-probe"])
             .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
             .output()
@@ -1190,7 +1190,7 @@ fn a_content_payload_release_is_verified_and_refuses_a_legacy_verb_by_name() {
         )
         .unwrap();
         let output = host_command()
-            .arg("add")
+            .args(["hook", "legacy-probe"])
             .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
             .output()
@@ -1235,7 +1235,7 @@ fn test_host_rejects_partial_manifest_missing_required_v1_fields() {
     .unwrap();
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .output()
@@ -1252,7 +1252,7 @@ fn test_host_rejects_partial_manifest_missing_required_v1_fields() {
 
 fn run_host_list(release_root: &Path, manifest_path: &Path) -> std::process::Output {
     host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", manifest_path)
@@ -1416,7 +1416,7 @@ fn test_host_rejects_full_manifest_with_legacy_node_digest_only_mismatch() {
     .unwrap();
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1470,7 +1470,7 @@ fn test_host_rejects_full_manifest_with_mismatched_artifact_digest() {
     .unwrap();
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1551,7 +1551,7 @@ fn test_host_rejects_full_manifest_with_path_traversal_before_launch() {
     let invocation_record_path = temp_dir.join("invocations.jsonl");
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1628,7 +1628,7 @@ fn test_host_rejects_manifest_with_in_root_directory_symlink() {
     let invocation_record_path = temp_dir.join("invocations.jsonl");
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -1710,7 +1710,7 @@ fn test_host_rejects_manifest_with_unlisted_payload_symlink() {
     let invocation_record_path = temp_dir.join("invocations.jsonl");
 
     let output = host_command()
-        .arg("rebuild")
+        .args(["hook", "legacy-probe"])
         .arg("--json")
         .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -2908,7 +2908,7 @@ fn host_pins_the_state_root_for_the_node_payload() {
     );
     let run = |pinned: Option<&str>| {
         let mut cmd = host_command();
-        cmd.args(["context-render"])
+        cmd.args(["hook", "legacy-probe"])
             .env("PATH", &path)
             .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
             .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
@@ -4425,13 +4425,13 @@ fn bridge_node(prefix: &str, request: &Path, answer: &str) -> (PathBuf, String) 
 
 #[cfg(target_os = "macos")]
 #[test]
-fn init_on_macos_installs_and_names_the_work_store_unsupported() {
+fn init_on_macos_installs_and_names_the_event_store_unsupported() {
     let world = InitWorld::new("fgos_init_macos");
     let request = world.base.join("request.json");
     let (node_dir, path) = bridge_node("fgos_init_macos_node", &request, BRIDGE_END_LINE);
 
     let answer = world.data(&world.init(&path, &["--json"]));
-    assert_eq!(answer["workStore"], "unsupported-platform");
+    assert_eq!(answer["eventStore"], "unsupported-platform");
     for file in ["config.yaml", "coexistence.json"] {
         assert!(world.fgos_file(file).is_file(), "{file}");
     }
@@ -4440,12 +4440,11 @@ fn init_on_macos_installs_and_names_the_work_store_unsupported() {
     let _ = fs::remove_dir_all(node_dir);
 }
 
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
 #[cfg(target_os = "linux")]
 #[test]
-fn init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_the_work_store() {
+fn init_makes_the_machine_and_project_files_in_process_and_never_starts_node() {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_the_work_store: running under the fgOS gate");
+        eprintln!("skip: init_makes_the_machine_and_project_files_in_process_and_never_starts_node: running under the fgOS gate");
         return;
     }
     let world = InitWorld::new("fgos_init_fresh");
@@ -4457,17 +4456,14 @@ fn init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_th
     assert_eq!(first["detectedHarnesses"], serde_json::json!([]));
     assert_eq!(first["config"]["project"]["created"], true);
     assert_eq!(first["config"]["global"]["created"], true);
-    assert!(first.get("workStore").is_none(), "{first}");
+    assert!(first.get("eventStore").is_none(), "{first}");
     for file in ["config.yaml", "coexistence.json"] {
         assert!(world.fgos_file(file).is_file(), "{file}");
     }
     assert!(world.state.join("machine-id").is_file());
     assert!(world.home.join(".fgos/config.yaml").is_file());
-    let asked: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&request).unwrap()).unwrap();
-    assert_eq!(asked["phase"], "work-store-init");
-    assert_eq!(asked["ids"], serde_json::json!([]));
-    assert_eq!(asked["dir"], world.project.to_str().unwrap());
+    // The Node on PATH records any request it gets: init sent none.
+    assert!(!request.exists(), "init started Node");
 
     let second = world.data(&world.init(&path, &[]));
     assert_eq!(second["config"]["project"]["created"], false);
@@ -4478,7 +4474,7 @@ fn init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_th
 
 /// After a fresh `init` the Git journal exists and is trusted, so the first doctor of the project finds the
 /// `git-operation-journal` row passing and has no Git fix to name.
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
+// Linux only: the Event Store, whose lock directories init prepares, exists there alone.
 #[cfg(target_os = "linux")]
 #[test]
 fn after_a_fresh_init_the_git_journal_row_passes_and_no_git_fix_is_named() {
@@ -4665,7 +4661,7 @@ fn init_never_replaces_a_private_token_that_differs_and_stops_before_the_later_s
     let _ = fs::remove_dir_all(&node_dir);
 }
 
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
+// Linux only: the Event Store, whose lock directories init prepares, exists there alone.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_refuses_it_by_name()
@@ -4703,48 +4699,14 @@ fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_r
     let _ = fs::remove_dir_all(&node_dir);
 }
 
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
-fn a_refusal_of_the_work_store_keeps_the_payloads_text_and_exit_category_and_the_later_steps_do_not_run(
-) {
-    let world = InitWorld::new("fgos_init_refused");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_refused_node",
-        r#"cat >/dev/null
-printf '\036FGOS-DOCTOR-BRIDGE {"kind":"refusal","message":"lock-timeout: the project lock stayed held","category":"lock-timeout"}\n'
-exit 2"#,
-    );
-    let output = world.init(&path, &[]);
-    assert_eq!(output.status.code(), Some(7));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr).trim(),
-        "fgos: lock-timeout: the project lock stayed held"
-    );
-    assert!(output.stdout.is_empty());
-    assert!(
-        !world.fgos_file("coexistence.json").exists(),
-        "a later step ran"
-    );
-    assert!(
-        world.state.join("machine-id").is_file(),
-        "an earlier step did not"
-    );
-    let _ = fs::remove_dir_all(&world.base);
-    let _ = fs::remove_dir_all(&node_dir);
-}
-
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
-#[cfg(target_os = "linux")]
-#[test]
-fn init_without_node_is_a_missing_precondition_after_the_steps_that_need_none() {
+fn init_without_node_on_path_runs_every_step() {
     let world = InitWorld::new("fgos_init_nonode");
     let output = world.init(&path_without_node(), &[]);
-    assert_eq!(output.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("Node 18 or newer"), "{stderr}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(world.state.join("machine-id").is_file());
-    assert!(!world.fgos_file("coexistence.json").exists());
+    assert!(world.fgos_file("coexistence.json").is_file());
     let _ = fs::remove_dir_all(&world.base);
 }
 
@@ -4823,8 +4785,7 @@ fn the_seat_binding_route_answers_protocol_two_through_the_host_wiring() {
 // ---- fgos dispatch decide, dispatch explain, hook dispatch-decide and agents list ----------------------------------
 //
 // Execution's read door is served by the host: each verb answers with a failing `node` first on PATH that records
-// being started, so a Node child is a failure of the test. Only `decide --work` reaches Node (the Work layer's hint
-// is read through the Node rows bridge), and it says so when Node fails.
+// being started, so a Node child is a failure of the test.
 
 /// A git project with one commit, its own HOME (private `.fgos` directory) and state root, and the dev release of
 /// this checkout as the payload.
@@ -5045,7 +5006,7 @@ fn dispatch_decide_names_a_retired_pattern_key_with_its_place_and_what_replaced_
 
 #[cfg(unix)]
 #[test]
-fn dispatch_decide_work_names_the_bridge_cause_when_node_fails_and_nothing_else_needs_node() {
+fn dispatch_decide_answers_without_starting_node() {
     let world = ExecutionWorld::new("fgos_decide_work");
     let answered = ExecutionWorld::data(&world.run(&[
         "dispatch",
@@ -5057,23 +5018,6 @@ fn dispatch_decide_work_names_the_bridge_cause_when_node_fails_and_nothing_else_
     ]));
     assert_eq!(answered["mechanism"], "in-process");
     assert!(!world.node_started());
-    let work = world.run(&["dispatch", "decide", "--work", "tsk-1", "--stage", "plan"]);
-    assert_eq!(
-        work.status.code(),
-        Some(2),
-        "{}",
-        String::from_utf8_lossy(&work.stderr)
-    );
-    let stderr = String::from_utf8_lossy(&work.stderr);
-    assert!(
-        stderr.contains("--work needs the Work layer, which is read through Node")
-            && stderr.contains("the Node rows bridge failed"),
-        "{stderr}"
-    );
-    assert!(
-        world.node_started(),
-        "the Work hint is the one read that reaches Node"
-    );
 }
 
 #[cfg(unix)]
@@ -5324,31 +5268,6 @@ fn agents_list_reads_the_project_and_the_payload_tiers_and_starts_no_node() {
     let missing_sub = world.run(&["agents"]);
     assert_eq!(missing_sub.status.code(), Some(4));
     assert!(!world.node_started());
-}
-
-#[cfg(unix)]
-#[test]
-fn dispatch_decide_work_asks_the_work_layer_through_the_node_bridge_for_an_item_the_store_lacks() {
-    let world = ExecutionWorld::new("fgos_decide_work_node");
-    let real_path = std::env::var("PATH").unwrap_or_default();
-    let output = world
-        .command(&[
-            "dispatch",
-            "decide",
-            "--work",
-            "tsk-unknown",
-            "--stage",
-            "plan",
-            "--has-live-task-access",
-        ])
-        .env("PATH", real_path)
-        .output()
-        .expect("failed to execute fgos");
-    assert_eq!(output.status.code(), Some(4));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "fgos: no work item \"tsk-unknown\" found -- cannot resolve its dispatch executor.\n"
-    );
 }
 
 // ---- the other `fgos dispatch` sub-commands: one wiring case each. What each answers is owned by
@@ -7170,7 +7089,7 @@ impl StagedRelease {
     /// One payload verb through the host, bound to this release as activation binds it.
     fn host(&self) -> std::process::Output {
         host_command()
-            .args(["context-render"])
+            .args(["hook", "legacy-probe"])
             .env("FGOS_ACTIVE_RELEASE_PATH", &self.root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &self.manifest_path)
             .output()

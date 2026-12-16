@@ -1,0 +1,10 @@
+# The pack of search space `authority`: how the component list of the component authority model is cut into
+# units. Each entry of the root list is one unit, named by its `id`, so a query answers one hit per component.
+# Embedded in the fgos-semantic-search crate; a change here starts the index of the space over.
+authority:
+  description: Rows of the component authority model.
+  node_types:
+    component:
+      description: One row of the component authority model; each list entry is one component.
+      units:
+        - {in: entry, id: id}

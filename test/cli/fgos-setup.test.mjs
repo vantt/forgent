@@ -1,88 +1,30 @@
-// fgos-setup.test.mjs -- phần "init, repair, rebuild, schedule, gate-bypass" của bộ test CLI, tách nguyên văn
-// từ test/cli/fgos.test.mjs (tsk-3um). Nội dung test không đổi, chỉ chỗ ở đổi.
-// Bộ đồ nghề dùng chung nằm ở ./helpers/fgos-cli-harness.mjs.
+// fgos-setup.test.mjs -- `fgos init` through the real CLI. The shared kit lives in ./helpers/fgos-cli-harness.mjs.
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 import {
-  ADD_BAD_FLAG_CASES,
-  FGOS,
-  REAL_REPO_ROOT,
-  StoreError,
-  addAdHocWorktree,
-  addBareOrigin,
-  addDiscovery,
-  addOk,
-  moveOk,
-  addOutcome,
-  addWork,
   assert,
   coexistPath,
-  commitFile,
-  commitPending,
-  commitPendingBeforeApprove,
-  docsIndexManifestPath,
-  editWork,
   envelopeData,
   execFileSync,
-  fileURLToPath,
   fs,
-  gitAtCwd,
-  gitHead,
   initGitCwd,
-  initGitCwdInSubdir,
-  initGitCwdMain,
-  initGitCwdWithWorktree,
   initHeadlessGitCwd,
-  linkFgosBinInto,
-  logPath,
-  makeBlockedBranchItem,
-  makeDriftedRoot,
-  makeLegacyProposedItem,
-  makeMilestone,
-  makeRunnerProposedItem,
-  makeRunnerProposedItemTouching,
-  makeRunnerProposedLeafItem,
-  mkLocalDependency,
-  moveStep,
-  moveWork,
   os,
   path,
   rawTmpCwd,
-  removeAdHocWorktree,
   run,
-  spawnSync,
-  rawPersistedView,
-  stateView,
   tmpCwd,
   tmpLinkedWorktree,
-  toDoneViaChain,
-  toProposed,
-  viewPath,
-  writeAuthFailFake,
-  writeCleanupTtlConfig,
-  writeCreateFake,
-  writeFakeGh,
-  writeHangScript,
-  writeMarkerFake,
-  writeMergeSuccessFake,
-  writeShortRunnerConfig,
-  writeViewFake,
 } from './helpers/fgos-cli-harness.mjs';
 
 
-test('init creates .fgos/ with a rebuilt (empty) view and no tracked event file, exit 0', () => {
+test('init creates .fgos/ with no tracked event file and no Work view, exit 0', () => {
   const cwd = tmpCwd();
   const result = run(cwd, ['init']);
-  assert.equal(result.status, 0);
-  assert.equal(fs.existsSync(logPath(cwd)), false, 'events live in the Event Store, not a tracked file');
-  const view = rawPersistedView(cwd);
-  assert.deepEqual(view.work, {});
-  assert.deepEqual(view.decisions, []);
-  // work-graph-intelligence S3: the persisted (on-disk) view now carries a
-  // deterministic revision-hash sibling — the fold return stays pure, but
-  // state.json fingerprints its own folded state.
-  assert.match(view.revision, /^[0-9a-f]{64}$/);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(path.join(cwd, '.fgos', 'events.jsonl')), false, 'events live in the Event Store, not a tracked file');
+  assert.equal(fs.existsSync(path.join(cwd, '.fgos', 'cache', 'state.json')), false, 'no Work view is folded: the Work store core is gone');
 });
 
 test('init on a repository that setup never touched creates the machine id and the store locks directory itself', () => {
@@ -128,63 +70,6 @@ test('init on a fresh checkout that is not a linked worktree still succeeds, exi
   const result = run(cwd, ['init']);
   assert.equal(result.status, 0);
   assert.ok(fs.existsSync(path.join(cwd, '.fgos')));
-});
-
-// The persisted view without its cursor. The cursor records which commits were certified when the view was written;
-// every command seals after it writes, so it differs between two reads of the same folded history, while the fold
-// and its revision do not.
-function foldedView(cwd) {
-  const { cursor, ...view } = rawPersistedView(cwd);
-  return view;
-}
-
-test('rebuild reconstructs state.json from the log alone after the view file is deleted', () => {
-  const cwd = tmpCwd();
-  addOk(cwd, 'a');
-  addOk(cwd, 'b');
-  moveOk(cwd, 'a', 'blocked');
-  const before = foldedView(cwd);
-
-  fs.rmSync(viewPath(cwd));
-  assert.ok(!fs.existsSync(viewPath(cwd)));
-
-  const result = run(cwd, ['rebuild']);
-  assert.equal(result.status, 0);
-  assert.deepEqual(foldedView(cwd), before);
-  assert.ok(rawPersistedView(cwd).cursor, 'the rebuilt view carries the cursor it was folded to');
-  // The answer is a per-consumer summary, never the views themselves.
-  const { rebuilt } = envelopeData(result.stdout);
-  assert.deepEqual(rebuilt.map((entry) => entry.consumer), ['work']);
-  assert.equal(rebuilt[0].counts.work, 2);
-  assert.equal(rebuilt[0].counts.decisions, 0);
-  assert.equal(rebuilt[0].revision, before.revision);
-  assert.equal(result.stdout.includes('"title"'), false, 'no item of the view is printed');
-});
-
-test('rebuild reconstructs state.json from the log alone when the view file still exists but is stale (not deleted)', () => {
-  const cwd = tmpCwd();
-  addOk(cwd, 'a');
-  addOk(cwd, 'b');
-  moveOk(cwd, 'a', 'blocked');
-  const freshFromLog = foldedView(cwd);
-
-  // Corrupt the view IN PLACE (file still exists) rather than deleting it:
-  // wrong status for "a" and a missing item "b" — the exact failure mode
-  // the risk map called out (a stale-but-present view), not a removed file.
-  const stale = {
-    work: {
-      a: { ...freshFromLog.work.a, status: 'todo' },
-    },
-    decisions: [],
-  };
-  fs.writeFileSync(viewPath(cwd), `${JSON.stringify(stale, null, 2)}\n`, 'utf8');
-  assert.ok(fs.existsSync(viewPath(cwd)));
-  assert.notDeepEqual(foldedView(cwd), freshFromLog);
-
-  const result = run(cwd, ['rebuild']);
-  assert.equal(result.status, 0);
-  assert.deepEqual(foldedView(cwd), freshFromLog);
-  assert.ok(rawPersistedView(cwd).cursor, 'the rebuilt view carries the cursor it was folded to');
 });
 
 test('init with no other harness present still writes .fgos/coexistence.json with an empty detected_harnesses', () => {

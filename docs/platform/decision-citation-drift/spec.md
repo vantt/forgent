@@ -75,7 +75,7 @@ not from this check.
 - **What changes:** nothing; `--write-baseline` is the only mode that writes, and it writes only the baseline file.
 - **Afterwards:** "no findings" or "no new findings (N baselined)" exits 0. A finding not in the baseline is listed and the process exits 1. No line is edited automatically.
 
-### Write-time sweep for `fgos decision --relation supersedes:<id>`
+### Write-time sweep for `fgos decision --relation supersedes:<id>` (removed in `3c685f853b`)
 
 `collectWideSourceFiles` and `findWideCitationFindings` are exported for the `decision`
 verb. After a `supersedes` write, it lists citations of the old id under `docs/`, `src/`,
@@ -120,4 +120,4 @@ run no sweep.
   stages the native addon in its main-only entry (`ensureAddonForScript`), so it runs from
   a checkout.
 - `test/scripts/check-decision-citation-drift.test.mjs`: the owning tests.
-- `test/state/decision-relation.test.mjs`: the write-time sweep through the `decision` verb.
+- `test/state/decision-relation.test.mjs`: the write-time sweep through the `decision` verb. (removed in `3c685f853b`)

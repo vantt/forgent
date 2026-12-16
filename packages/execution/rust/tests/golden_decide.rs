@@ -152,8 +152,6 @@ fn evaluate(vector: &Value) -> Value {
             let request = DecideRequest {
                 executor_id: text(&args, "executorId"),
                 purpose: text(&args, "for"),
-                work_id: text(&args, "workId"),
-                work_hint: args.get("workHint").cloned(),
                 assignment: text(&args, "assignment"),
                 assignment_record: args.get("assignmentItem").cloned(),
                 needs_soul: flag(&args, "needsSoul"),

@@ -1,39 +1,6 @@
 {
-  "test/cli/fgos-handoff.test.mjs": [
-    "test('regression: a handoff succeeds on an item with no explicit stage field (D8 lazy-default)', () => {",
-    "test('D28: recordCall threads a caller-supplied openSyncDepth into evaluateHandoff\\'s cap -- refuses when the caller reports it is already at cap, even on the FIRST call (nesting can never be derived from replay for sync calls, see recordCall\\'s own doc comment)', () => {",
-    "test('D28: omitting openSyncDepth defaults to 0 (byte-identical to every pre-D28-wiring caller) -- a sync call under cap still succeeds', () => {",
-    "test('D18: moveWork to awaiting-approval auto-fires the review handoff', () => {",
-    "test('D18: a domain with no roleGraph reaching awaiting-approval is unaffected (no crash, no callThreads)', () => {",
-    "test('D18: awaiting-approval auto-fire composes correctly with D16 delivered auto-close — full lifecycle leaves holder back at implementer', () => {",
-    "test('D16: moveWork to delivered auto-closes an open async call, resetting holder', () => {",
-    "test('D16: moveWork to delivered auto-closes a depth-2 nested call, one frame at a time', () => {",
-    "test('D16: moveWork to delivered with no open call is unaffected (no synthetic close event)', () => {",
-    "test('D16: a domain with no roleGraph reaching delivered is unaffected (no crash, no callThreads)', () => {"
-  ],
-  "test/cli/fgos-iron-law-gate.test.mjs": [
-    "test('a missing ironLaw key fails closed to ask — the root approve above still refuses (D7)', async () => {",
-    "test('an unrecognized ironLaw.level is refused by name and the approve never proceeds, so it never reads as warn (D7)', async () => {",
-    "test('ironLaw.level = warn lets the same root approve through AND writes exactly one decision record with kind engine (D3/D8)', async () => {",
-    "test('ironLaw.level = ask writes NO skip record when it refuses — the record marks a real skip, never an attempt (D8)', async () => {",
-    "test('approve with --acknowledge-iron-law on a gated ROOT proceeds AND writes exactly one \"acknowledged\" decision record with kind engine, never \"skipped\" (tsk-sdr)', async () => {"
-  ],
   "test/cli/fgos-manifest.test.mjs": [
     "test('docs-index registry flags reflect what the verb actually does (tsk-1wn D2/D4)', () => {"
-  ],
-  "test/cli/fgos-merge-next-idle-turn.test.mjs": [
-    "test('merge next with nothing ready ignores a malformed --wait and still reports an empty pool (tsk-2fx)', () => {",
-    "test('merge next with nothing ready ignores a malformed --timeout and still reports an empty pool (tsk-2fx)', () => {",
-    "test('approve still refuses a malformed --wait itself — laziness moved the parse, it did not remove it (tsk-2fx)', () => {",
-    "test('sync-root refusing an unknown id names the item, not a --wait typo — its guards run first (tsk-2fx)', () => {"
-  ],
-  "test/cli/fgos-merge-next-no-config-write.test.mjs": [
-    "test('merge next with nothing ready writes no runner config — its outcome is a pure read (tsk-55f)', () => {",
-    "test('sync-root refusing an unknown id writes no runner config — the refusal is side-effect-free (tsk-55f)', () => {"
-  ],
-  "test/cli/fgos-merge.test.mjs": [
-    "test('sync-root --trust-dir with --dir succeeds from inside a linked worktree (tsk-4uj)', async () => {",
-    "test('sync-root --trust-dir WITHOUT --dir is a no-op -- still refuses from inside a linked worktree (tsk-4uj)', async () => {"
   ],
   "test/cli/fgos-post-merge.test.mjs": [
     "test('the same state verb with no --dir, from the same .fgos/-less worktree cwd, still refuses exactly as before (tsk-4fu-2 regression guard)', () => {",
@@ -57,9 +24,6 @@
     "test('the RUL11 decision narrative (D-ADR0036) is present in the \"Lịch sử quyết định\" section', () => {",
     "test('the RUL11 and RUL104 anchor phrases are each owned by their rule unit, alone on a line, and rendered into AGENTS.md from it', () => {"
   ],
-  "test/e2e/fixture-marketing-domain.test.mjs": [
-    "test('adding \"fixture-marketing\" leaves DOMAINS.coding completely unchanged (RUL11 — purely additive)', () => {"
-  ],
   "test/e2e/main-checkout-lock-hook-worktree-commit.test.mjs": [
     "test('tsk-sir: a worktree commit is not refused while another process holds the main-checkout lock', { skip }, async () => {",
     "test('tsk-1d7: a commit from a worktree whose branch was force-moved forward (ancestor, but behind) is refused, naming fgos resync-worktree', () => {",
@@ -75,61 +39,11 @@
     "test('tsk-5pb: the same staged .fgos/ modification is allowed on main (not a fgw/* branch)', () => {",
     "test('tsk-5pb: a normal commit that never touches .fgos/ succeeds on a worker branch', () => {"
   ],
-  "test/report/context-render.test.mjs": [
-    "test('CLI: context-render on an item with ZERO logged decisions is idempotent across repeated calls -- B2 tsk-1lv round-2 regression (the header+separator this verb itself writes must never count as a \"real row\" the F6 guard refuses to overwrite)', () => {",
-    "test('CLI: context-render refuses (validation, exit 4) rather than blank a hand-typed table with no matching state.decisions yet -- F6 tsk-1lv regression', () => {",
-    "test('CLI: context-render finds CONTEXT.md via resolveContentRoot when the item declares a docsRef that only exists relative to process.cwd(), not --dir -- F5 tsk-1lv regression', () => {"
-  ],
-  "test/runner/anti-loop.test.mjs": [
-    "test('visitCount does NOT count a legacy standalone doing-move at all — hard migration, no dual-count legacy (tsk-40m D3)', () => {"
-  ],
-  "test/runner/attestation-guard.test.mjs": [
-    "test('checkDispatchAttestation: halts when recorded headRef diverges from actual branch name (tsk-43z shape)', () => {"
-  ],
-  "test/runner/claim-liveness.test.mjs": [
-    "test('tsk-f8f: lastActivityAt reflects an untracked file whose NAME CONTAINS A SPACE -- the exact Finding 9 scenario (git-quotes this path in default porcelain output)', () => {",
-    "test('tsk-f8f: lastActivityAt reflects a file RENAMED to a spaced name -- the porcelain -z rename record\\'s extra origin-path token is correctly skipped, never mistaken for a path to stat', () => {"
-  ],
-  "test/runner/claim-port.test.mjs": [
-    "test('claimWork on a claim-lock §3b-marked release preserves the ORIGINAL branchHeadAtTake on reclaim, instead of recomputing to the tip that already includes the pre-release commit (tsk-2zv)', async () => {",
-    "test('claimWork on an UNMARKED todo-with-branch reclaim (e.g. reject) still recomputes branchHeadAtTake fresh, never preserving a stale value (tsk-2zv D3)', async () => {",
-    "test('claimWork isolates a leaf whose dep is \"wontfix\" without throwing deps-not-merged (D1: wontfix satisfies the merge-guard, same as done)', async () => {",
-    "test('claimWork still refuses to isolate a leaf whose dep is only \"blocked\" (D1 does not over-broaden the merge-guard past done/wontfix)', async () => {",
-    "test('claimWork rejects a runner claim on an item already claimed (doing) by a live session claim, and leaves the session claim untouched (tsk-49a)', async () => {",
-    "test('claimWork reverts the todo->doing claim back to todo when createClaimWorktree fails, instead of orphaning the item in doing (tsk-4m0 D1)', async () => {",
-    "test('claimWork reverts a branch-take blocked->doing claim back to blocked when createClaimWorktree fails (tsk-4m0 D1)', async () => {",
-    "test('claimWork transparently reclaims a conclusively-quiet session doing claim via pick, reattaching to the existing branch (D2/D4/D5)', async () => {",
-    "test('a stale-claim reclaim records a durable work.attempt(result:\"reclaimed\") before releasing, distinguishing \"started then reclaimed\" from \"never started\" (tsk-40m)', async () => {",
-    "test('claimWork still refuses a session doing claim with recent activity, unchanged (tsk-2ec regression)', async () => {",
-    "test('claimWork pre-check is a no-op for a runner-claimed doing item -- stays startupReap\\'s domain alone (D2 scope)', async () => {",
-    "test('claimWork pre-check never fires for take (isolate:false), even against a conclusively-quiet session claim (implementation finding: take\\'s own branch-reuse gap is separately scoped, tsk-65n)', async () => {"
-  ],
   "test/runner/dispatch.test.mjs": [
     "test('the committed .fgos/config.json runner section wires the consolidated gemini executor to gemini\\'s own modelPolicies, not claude\\'s (D9, tsk-5tm-5 — the bug this piece originally fixed)', () => {",
     "test('the committed .fgos/config.json runner section no longer declares a coding-classify-intake executor (tsk-49u): tsk-4ns already stripped its only consumer (fgos-submit-assist\\'s dispatch-fallback branch), leaving the config entry orphaned, so it was removed via the same ADR0020 hand-commit-to-main path its own rename (tsk-3fj) originally used', () => {",
     "test('the committed .fgos/config.json runner section no longer declares a gather executor (tsk-5tm-2 D6): the one cross-provider path, retired -- no architectural reason on record for cross-provider, and native Task-tool dispatch already met the one documented reason (parallelizing wall-clock)', () => {",
     "test('the committed .fgos/config.json runner section declares \"impact-analysis\"/\"pane-labeling\" in its capabilities catalog (D4/D14, tsk-in1-3)', () => {"
-  ],
-  "test/runner/merge.test.mjs": [
-    "test('isWorkingTreeClean(repoRoot) with no ownFileSet argument reproduces the strict pre-tsk-598 default', () => {",
-    "test('isIgnorableStatusPath: omitted ownFileSet (default null) still blocks any non-.fgos path — fail-safe, unchanged from before tsk-598', () => {",
-    "test('landRunnerItem resolves two-sided-drift-after-forced-restore cleanly via merge=union for diagnostic logs (tsk-2xg regression)', async () => {",
-    "test('landRunnerItem merges cleanly when a merge=union .fgos/ file genuinely diverges between branch and main (tsk-4gi regression)', async () => {",
-    "test('landRunnerItem does not false-flag an already-merged branch over a legitimate .fgos/ divergence (tsk-52p regression)', async () => {",
-    "test('landRunnerItem merges cleanly when a non-union .fgos/ path auto-merges to a value differing from HEAD, but the branch\\'s own field is unchanged since branchHeadAtTake (tsk-4s6)', async () => {",
-    "test('landRunnerItem merges cleanly when a .fgos/ path is absent at branchHeadAtTake, absent on branch, and present on main (tsk-198)', async () => {",
-    "test('landRunnerItem merges cleanly when a .fgos/ path is unchanged on the branch since branchHeadAtTake but main has since fully untracked it (tsk-28x)', async () => {",
-    "test('landRunnerItem prefers item.lastAttempt.branchHeadAtTake over a stale top-level branchHeadAtTake when resolving whether a .fgos/ path is unchanged (tsk-28x)', async () => {",
-    "test('landRunnerItem still refuses a non-union .fgos/ path that auto-merges cleanly on non-overlapping lines (tsk-4gi: fix must not weaken this)', async () => {",
-    "test('D5: the merged tree already verified at return skips both the verify and the invariant checks', async () => {",
-    "test('D5: main advancing past the fork on an overlapping path forces the checks to run again', async () => {",
-    "test('D5: main advancing past the fork on a disjoint path still allows skip', async () => {",
-    "test('D5: main renaming a path that branch modified forces checks to run again', async () => {",
-    "test('D5: a branch tip that moved past branchHeadAtReturn forces the checks to run again', async () => {",
-    "test('D5: an item with no branchHeadAtReturn is never eligible for the skip', async () => {"
-  ],
-  "test/runner/prompt-templates.test.mjs": [
-    "test('selectTemplate omitting stage entirely (every pre-tsk-5mj call site) still resolves to the skill-pointer template, byte-identical to before', () => {"
   ],
   "test/runner/worktree.test.mjs": [
     "test('tsk-386: createBranchRef with no baseRef at all resolves through detectTrunk on a master-trunk repo, never a hardcoded \"main\"', () => {",
@@ -156,83 +70,5 @@
     "test('every .claude/skills/<name>/SKILL.md wrapper is genuinely thin — much smaller than its .agents/skills source, not a stale pre-tsk-1qi full copy', () => {",
     "test('.claude/skills has no _shared directory of its own (retired, tsk-1qi — every wrapper redirects to .agents/skills, whose own _shared already covers every reference)', () => {",
     "test('distill (the one non-fgos-* skill mirrored in .agents/skills and .claude/skills) does NOT carry user-invocable: false — only the 14 dev-skills are in scope for D6', () => {"
-  ],
-  "test/state/backward-compat.test.mjs": [
-    "test('D6 lazy-default: a pre-feature item that reached \"done\" via the old doing->done edge replays unchanged, no delivered/retrospective/cleanup history required', () => {"
-  ],
-  "test/state/compound-learn-done-gate.test.mjs": [
-    "test(\"composeLearning (RUL21) still fires on done's one remaining door in (cleanup->done)\", () => {",
-    "test('a synthetic-domain item (no compound-learn stage, no worktree) walks the SAME status chain, domain-agnostic per D5', () => {"
-  ],
-  "test/state/decision-scope-field.test.mjs": [
-    "test('addDecision never validates scope -- an arbitrary non-empty string round-trips unchanged (store stays lenient, per tsk-1lv-1\\'s relation precedent)', () => {"
-  ],
-  "test/state/dep-graph.test.mjs": [
-    "test('findUnifiedCycle catches a MIXED deps+mergeAfter cycle (D5\\'s named deadlock: A deps:[B], B mergeAfter:[A])', () => {"
-  ],
-  "test/state/domain-fields.test.mjs": [
-    "test('an item with no domainFields at all still validates and replays exactly as before (RUL11 zero-migration)', () => {"
-  ],
-  "test/state/drift-status.test.mjs": [
-    "test('driftStatus: a root branch ahead of main is flagged needsSync (reproduces the tsk-3bn incident shape)', () => {",
-    "test('driftStatus routes to trunk once the parent root has resolved -- reproduces the tsk-4n7 incident shape (tsk-2ec)', () => {",
-    "test('unmergedDeliveries reports a delivered item whose branch merged nowhere — the tsk-64h/tsk-2t5 case', () => {"
-  ],
-  "test/state/frontier.test.mjs": [
-    "test('an item is included once its dep reaches \"wontfix\" (D1: wontfix satisfies deps, same as done)', () => {",
-    "test(\"isResolvedStatus: literal 'wontfix' with NO statusCategory is resolved (legacy fallback -- an item written before tsk-38t-2 stamped this field, same as RESOLVED_STATUSES.has('wontfix') === true before this migration)\", () => {",
-    "test(\"isResolvedStatus: literal 'wontfix' WITH statusCategory 'canceled' (the real coding-domain write path, post tsk-38t-2) is resolved\", () => {",
-    "test('frontier: an item with literal status \"todo\" and NO statusCategory at all (legacy/pre-tsk-38t-2 data) is still ready -- zero regression for every pre-migration item', () => {"
-  ],
-  "test/state/fsm.test.mjs": [
-    "test('awaiting-human is not reachable from blocked, proposed, or done, and does not accept blocked/awaiting-approval/done as a resume target (todo/wontfix are the only two, per claim-lock §5.1 + tsk-40m hard-cut)', () => {",
-    "test('wontfix is not reachable from awaiting-approval, delivered, retrospective, cleanup, or done -- past-completion statuses, unlike awaiting-human (tsk-2ub)', () => {",
-    "test('wontfix IS reachable from awaiting-human (tsk-2ub): a park-for-question state with no committed work, same shape as todo/doing -- requires the usual awaiting-human exit answer', () => {"
-  ],
-  "test/state/graph-harness.test.mjs": [
-    "test('mergeReadiness: blockedOnSync is rank-ordered same as ready (tsk-173), not raw candidate-iteration order', () => {",
-    "test('mergeReadiness: a candidate whose resolved root is wontfix is ALSO strandedByResolvedRoot (D2 — wontfix blocks too)', () => {",
-    "test('mergeReadiness: duplicates is informational only -- zero effect on ready/waiting/mergeSets/supersededOut (D4)', () => {",
-    "test('mergeTree: sibling children under the same parent sort by blocks descending (D3/D6), recursively -- not just at top level', () => {",
-    "test('mergeTree: a blockedOnSync item shows status \"blocked-sync\" with a reason citing the real drift detail (D7)', () => {",
-    "test('mergeTree: a strandedByResolvedRoot item shows status \"stranded-resolved-root\" with a reason citing the real root and its status (tsk-4s0)', () => {",
-    "test('mergeTree: a footprint-conflicted item shows status \"conflicted\" with a reason citing the counterpart item (D7)', () => {",
-    "test('mergeTree: a superseded item shows status \"superseded\" with a reason citing the target item (D7)', () => {",
-    "test('mergeTree: every id mergeReadiness surfaces in any bucket appears somewhere in the tree (D2 -- never just ready)', () => {"
-  ],
-  "test/state/handoff.test.mjs": [
-    "test('legal call: implementer --consult--> researcher at discovery (D14 correction)', () => {",
-    "test('nested sync call under the cap succeeds, at the cap is refused (D25/D28)', () => {"
-  ],
-  "test/state/replay.test.mjs": [
-    "test('foldEvents accumulates every fresh ask into gates[id].askHistory, while gates[id].ask keeps overwriting as before (tsk-25g D1)', () => {",
-    "test('serializeView returns serialized JSON string and matching revision hash (tsk-37d)', () => {",
-    "test(\"foldEvents skips retired tool.register/tool.remove events (tsk-in1-1 D1) — forward-compatible, never an error, never creates view.tools\", () => {",
-    "test('work.handoff replay normalizes the retired human-advisor literal to advisor (tsk-397 D16 rename) -- an append-only history already carrying pre-rename events must not strand an item with a holder the current vocabulary rejects', () => {"
-  ],
-  "test/state/store.test.mjs": [
-    "test('tsk-37t: addDecision throws \"work <id> not found\" for a nonexistent id, same shape editWork/moveWork already use', () => {",
-    "test('tsk-37t: addDecision still succeeds when id names a real work item', () => {",
-    "test('tsk-37t: addDecision with no id at all is still legitimate (a global decision not scoped to one item)', () => {",
-    "test('editWork patch { parent: null } clears an existing parent (edit --parent \"\" clear semantics, D2)', () => {",
-    "test('concurrent editWork calls on DIFFERENT ids never lose a write to state.json (tsk-1q5)', async () => {",
-    "test('writeView writes state.json via a temp-file-then-rename, never a direct writeFileSync onto it (tsk-4mx)', () => {",
-    "test('tsk-2p6: moveWork refuses a doing->delivered close for a risk:heavy item with no plan.md on its own branch', () => {",
-    "test('tsk-2p6: moveWork allows a doing->delivered close for a risk:heavy item that DOES have a plan.md on its branch (docs/history/<id>/ shape)', () => {",
-    "test('tsk-2p6: moveWork allows a doing->delivered close for a risk:heavy item whose docsRef points straight at plan.md\\'s own dir', () => {",
-    "test('tsk-2p6: moveWork never gates a light/standard-risk item on plan.md — byte-identical to before this item', () => {",
-    "test('tsk-2p6: assertPlanEvidence fails gracefully (never throws an unrelated git error) when the item\\'s own branch does not exist at all', () => {",
-    "test('tsk-2jg: assertPlanEvidence allows a risk:heavy item with NO fgw/<id> branch when plan.md exists on current tree (docs/history/<id>/plan.md shape)', () => {",
-    "test('tsk-2jg: assertPlanEvidence allows a risk:heavy item with NO fgw/<id> branch when plan.md exists on current tree via docsRef', () => {"
-  ],
-  "test/state/work-size-rigor.test.mjs": [
-    "test('work.risk: heavy của item cũ không có rigor được đọc thành rigor: high (D18)', () => {"
-  ],
-  "test/state/work.test.mjs": [
-    "test('checkAcceptanceEvidenceTraceable rejects a clause whose evidence cites no real path (the confirmed tsk-d3c failure shape)', () => {",
-    "test('checkAcceptanceEvidenceTraceable leaves a text-only clause (no evidence yet) completely unaffected, preserving RUL58 D4', () => {"
-  ],
-  "test/state/working-tree-clean-unified.test.mjs": [
-    "test(\"isWorkingTreeClean scope:'subtree' still threads ownFileSet through exactly like scope:'whole-repo' (tsk-598)\", () => {"
   ]
 }

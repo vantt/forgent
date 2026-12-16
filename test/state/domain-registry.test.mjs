@@ -32,10 +32,8 @@ import {
   legalCallEdges,
 } from '../../src/state/domain-registry.mjs';
 import { resolveTaskSpecPath } from '../../src/runner/paths.mjs';
-import { foldEvents } from '../../src/state/replay.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURE_PATH = path.join(__dirname, '..', 'fixtures', 'phase1-events.jsonl');
 
 test('DEFAULT_DOMAIN is "coding"', () => {
   assert.equal(DEFAULT_DOMAIN, 'coding');
@@ -310,30 +308,6 @@ test('resolveTaskSpecPath resolves task spec paths for domains, core, and custom
   assert.equal(resolveTaskSpecPath('coding', 'implement-item'), path.join('domains', 'coding', 'task-specs', 'implement-item.md'));
   assert.equal(resolveTaskSpecPath('coding', 'implement-item', '/app'), path.join('/app', 'domains', 'coding', 'task-specs', 'implement-item.md'));
   assert.equal(resolveTaskSpecPath('core', 'fgos-routing'), path.join('core', 'task-specs', 'fgos-routing.md'));
-});
-
-// --- replay ---
-
-test('rebuild-determinism: the fixture log (zero domain events) rebuilds to the exact pre-retrofit view — no item gains a "domain" or step key', () => {
-  const view = foldEvents(fs.readFileSync(FIXTURE_PATH, 'utf8').trim().split('\n').map(JSON.parse));
-  for (const item of Object.values(view.work)) {
-    assert.equal('domain' in item, false);
-    assert.equal('workflowStep' in item, false);
-    assert.equal('stage' in item, false);
-  }
-  assert.deepEqual(Object.keys(view.work), ['setup-repo', 'design-api', 'build-feature']);
-});
-
-// The Rust work-state reader keeps its own copy of each domain's entry step (a contract file
-// it embeds at build time). It must name the same step the Workflows declare.
-test('packages/work-state/contracts/domain-entry-steps.json matches the entry step of every domain Workflow', async () => {
-  const fs = await import('node:fs');
-  const contract = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'packages', 'work-state', 'contracts', 'domain-entry-steps.json'), 'utf8'));
-  const expected = {};
-  for (const [name, domain] of Object.entries(DOMAINS)) {
-    expected[name] = stepForPhase(domain, 'clarify') ?? domainSteps(domain)[0];
-  }
-  assert.deepEqual(contract, expected);
 });
 
 test('the clarifying vocabulary is exactly the domain directories plus the registry keys that have no directory', async () => {

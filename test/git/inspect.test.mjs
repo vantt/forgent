@@ -10,7 +10,7 @@ import { createGitInspect } from '../../src/git/index.mjs';
 import { createGitRefs } from '../../src/git/refs.mjs';
 import { nativeDoor } from '../../src/native/door.mjs';
 import { gitPortOptions } from '../../src/git/inspect.mjs';
-import { withStateTx } from '../../src/state/hot-lock.mjs';
+import { inHotSection } from '../helpers/hot-section.mjs';
 const built = ensureGitAddon();
 const loader = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
 const bytes = p => [...Buffer.from(p)];
@@ -63,8 +63,7 @@ test('Inspect marshals real byte paths, explicit absence, reads, pages and snaps
       assert.equal(snapshot.head, second); assert.equal(snapshot.files.find(f => Buffer.from(f.path).toString() === 'missing').fingerprint.kind, 'missing');
       assert.throws(() => port.snapshotWrites({ paths: [bytes('../outside')], maxBytes: 4096 }), /invalid-literal-path/);
     }
-    const hot = path.join(temp, '.fgos'); fs.mkdirSync(hot);
-    withStateTx(hot, () => assert.throws(() => port.resolveRepo(), { code: 'exec-under-hot-lock' }));
+    inHotSection(() => assert.throws(() => port.resolveRepo(), { code: 'exec-under-hot-lock' }));
     const outside = path.join(temp, 'outside'); fs.mkdirSync(outside);
     const nonRepo = createGitInspect({ stateRoot: temp, repoPath: outside, trustedMain: outside }, loader);
     assert.deepEqual(nonRepo.resolveRepo(), { notARepository: true });
@@ -138,8 +137,7 @@ test('mutation port options reuse an inspect port the caller already holds', () 
 test('a Git refs port refused under a hot lock carries the holder-lock door code and message', () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-hot-refusal-'));
   try {
-    const hot = path.join(temp, '.fgos'); fs.mkdirSync(hot);
     const expected = nativeDoor().holderLock.hotExecRefusal('Git refs');
-    withStateTx(hot, () => assert.throws(() => createGitRefs({ stateRoot: temp, repoPath: temp, trustedMain: temp }, loader), { code: expected.code, message: expected.message }));
+    inHotSection(() => assert.throws(() => createGitRefs({ stateRoot: temp, repoPath: temp, trustedMain: temp }, loader), { code: expected.code, message: expected.message }));
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });

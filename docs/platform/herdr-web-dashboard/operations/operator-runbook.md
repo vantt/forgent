@@ -55,7 +55,7 @@ herdr tab focus <tab_id>
 3. **human-door** — a plain interactive shell. This pane *is* where you type
    the next `fgos` verb (`submit`, `ask`/`answer`, `review`/`approve`/
    `reject`, `catchup`) — intentionally unscripted.
-4. **fgos-dashboard** — polls `fgos list --json` every 5s, prints a compact
+4. **fgos-dashboard** — polls `fgos list --json` every 5s, prints a compact (removed in `ff458fddbb`)
    status line (counts per status), and fires exactly one native
    `herdr notification show` the first time an item enters `awaiting-human`
    (never again while it stays in that status; fires again if it leaves and
@@ -67,7 +67,7 @@ herdr tab focus <tab_id>
 `tab create`/`notification show`. This cockpit **never** calls
 `herdr agent start` and **never** reads herdr's own `agent_status`
 (idle/working/blocked/done) as a decision signal. Every real status signal
-comes from the fgOS event log, via the fgOS CLI (`fgos list`/`rollup`/
+comes from the fgOS event log, via the fgOS CLI (`fgos list`/`rollup`/ (removed in `ff458fddbb`)
 `triage`) — one source of truth.
 
 This is not a style preference: herdr's own agent-detection layer caused a

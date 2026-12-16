@@ -1191,7 +1191,7 @@
     {
       "name": "init",
       "invoke": "fgos init",
-      "description": "Initialize the .fgos/ store in the current directory (event log, empty view, coexistence manifest).",
+      "description": "Initialize the .fgos/ store in the current directory (machine id, Event Store directories, config files, coexistence manifest).",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -1201,7 +1201,7 @@
         "fgos init"
       ],
       "guide": {
-        "changes": "Creates .fgos/ in the current directory: the event log, an empty view and the coexistence manifest. Nothing outside the project. Safe to repeat.",
+        "changes": "Creates .fgos/ in the current directory: the Event Store's lock directories, the header-only config files and the coexistence manifest, and mints the machine id when it is missing. Safe to repeat.",
         "prerequisites": "A git repository, run in its main checkout (a linked worktree is refused). Normally `fgctl init` runs this for you.",
         "exitCodes": [
           "0 the store is ready",
@@ -2580,6 +2580,10 @@
           "catch-up": {
             "type": "boolean",
             "description": "Fast-forward the main checkout to origin under the merge slot instead of landing; takes no other argument."
+          },
+          "acknowledge-iron-law": {
+            "type": "boolean",
+            "description": "Confirm a failing test preceded a change the Iron Law flags, so the land's merge consent lets it through."
           }
         },
         "positional": [
@@ -2729,7 +2733,7 @@
       ],
       "subcommands": {
         "list": {
-          "description": "The open questions, one line each (id, headline, recommended option, what it blocks, age, answer command) behind a \"needs you: N\" count, then the open Workflow gates and `fgos ask` items. When the Work layer cannot be read the list says `work-sources: unavailable <reason>` and still exits 0. The default sub-command.",
+          "description": "The open questions, one line each (id, headline, recommended option, what it blocks, age, answer command) behind a \"needs you: N\" count, then the open Workflow gates. When the gates cannot be read the list says `work-sources: unavailable <reason>` and still exits 0. The default sub-command.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -2880,100 +2884,6 @@
           },
           "examples": [
             "fgos questions cancel q-abc --reason \"no longer blocks anything\""
-          ]
-        }
-      },
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "merge",
-      "invoke": "fgos merge <list|next>",
-      "description": "Merge the awaiting-approval items that are ready: \"list\" (read-only) ranks them, \"next\" merges the top-ranked one through the same approve/sync-root logic (never a parallel merge path).",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "sub": {
-            "type": "string",
-            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
-            "enum": [
-              "list",
-              "next"
-            ]
-          }
-        },
-        "positional": [
-          "sub"
-        ],
-        "required": [
-          "sub"
-        ]
-      },
-      "examples": [
-        "fgos merge list",
-        "fgos merge next"
-      ],
-      "subcommands": {
-        "list": {
-          "description": "Read-only: which awaiting-approval items are ready to merge now (every dep already done, no footprint conflict) ordered by rankImpact, which are still waiting on an unmerged dep, and which are footprint-conflicted pairs (same shape as fgos conflicts).",
-          "parameters": {
-            "type": "object",
-            "properties": {},
-            "required": []
-          },
-          "examples": [
-            "fgos merge list"
-          ]
-        },
-        "next": {
-          "description": "Merge the single top-ranked ready item by recursing into the same approve (or sync-root, for a root) logic. If that item trips the Iron Law gate it reports which item and why and merges nothing; it never auto-acknowledges or falls through to the next-ranked item. An idle turn returns {picked: null}.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "timeout": {
-                "type": "number",
-                "description": "Forwarded to approve/sync-root: verify timeout in milliseconds (default: the runner config's timeoutMs)."
-              },
-              "no-timeout": {
-                "type": "boolean",
-                "description": "Forwarded to approve/sync-root: run verify with no time limit. Exclusive with --timeout."
-              },
-              "wait": {
-                "type": "number",
-                "description": "Forwarded to approve/sync-root: millisecond ceiling for the default retry-with-backoff on lock contention (at most 900000)."
-              },
-              "no-wait": {
-                "type": "boolean",
-                "description": "Forwarded to approve/sync-root: fail immediately on lock contention instead of waiting."
-              },
-              "acknowledge-iron-law": {
-                "type": "boolean",
-                "description": "Acknowledge the Iron Law gate for the picked item's self-modifying runner diff before merging."
-              },
-              "acknowledge-drift": {
-                "type": "boolean",
-                "description": "Forwarded to approve: close a milestone anyway even though a targeted item's root branch has unsynced drift."
-              },
-              "github": {
-                "type": "boolean",
-                "description": "Forwarded to approve: merge a prior review --github PR through GitHub instead of a local git merge."
-              },
-              "pr": {
-                "type": "string",
-                "description": "With --github: the PR number to merge."
-              },
-              "trust-dir": {
-                "type": "boolean",
-                "description": "Run verify from the --dir store's checkout instead of the current directory."
-              }
-            },
-            "required": []
-          },
-          "examples": [
-            "fgos merge next",
-            "fgos merge next --no-wait"
           ]
         }
       },
@@ -3583,7 +3493,7 @@
           ]
         },
         "decide": {
-          "description": "Answer which mechanism (in-process, out-of-process, unavailable) and executor a dispatch resolves to, via bind(); runs nothing. Name an executor, a purpose (--for), or a work item (--work).",
+          "description": "Answer which mechanism (in-process, out-of-process, unavailable) and executor a dispatch resolves to, via bind(); runs nothing. Name an executor or a purpose (--for).",
           "parameters": {
             "type": "object",
             "properties": {
@@ -3594,14 +3504,6 @@
               "for": {
                 "type": "string",
                 "description": "Capability or purpose name to resolve when no executor is named."
-              },
-              "work": {
-                "type": "string",
-                "description": "Work item id to resolve."
-              },
-              "stage": {
-                "type": "string",
-                "description": "With --work: the work item stage."
               },
               "assignment": {
                 "type": "string",
@@ -3631,8 +3533,7 @@
           },
           "examples": [
             "fgos dispatch decide judge-discovery",
-            "fgos dispatch decide --for general-purpose --has-live-task-access",
-            "fgos dispatch decide --work tsk-abc --stage planning"
+            "fgos dispatch decide --for general-purpose --has-live-task-access"
           ]
         },
         "explain": {
@@ -3910,23 +3811,6 @@
       "deprecated": null
     },
     {
-      "name": "rebuild",
-      "invoke": "fgos rebuild",
-      "description": "Rebuild every registered consumer view (Work, porting) from the Event Store. Prints a per-consumer summary (counts, revision, cover), never the views.",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": []
-      },
-      "examples": [
-        "fgos rebuild"
-      ],
-      "touchesState": true,
-      "externalEffect": false,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "events",
       "invoke": "fgos events <sync|status|seal|export>",
       "description": "Synchronize, inspect or export the repository Event Store. `sync` writes (it pushes event refs to the remote); `status` and `export` only read.",
@@ -4052,134 +3936,6 @@
       "deprecated": null
     },
     {
-      "name": "approve",
-      "invoke": "fgos approve",
-      "description": "Merge a runner item into main (or re-verify a pull/legacy item on main) and move it to delivered, or park it blocked on conflict/verify failure. done is reached later via retrospective/cleanup.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "trust-dir": {
-            "type": "boolean",
-            "description": "Derive the repo root from --dir instead of the cwd."
-          },
-          "no-timeout": {
-            "type": "boolean",
-            "description": "Run the verify command without a time limit."
-          },
-          "id": {
-            "type": "string",
-            "description": "Work item id (positional or --id)."
-          },
-          "timeout": {
-            "type": "number",
-            "description": "Optional verify timeout in milliseconds."
-          },
-          "github": {
-            "type": "boolean",
-            "description": "Merge a prior review --github PR through GitHub instead of a local git merge."
-          },
-          "pr": {
-            "type": "string",
-            "description": "With --github: the PR number to merge."
-          },
-          "acknowledge-iron-law": {
-            "type": "boolean",
-            "description": "Acknowledge the Iron Law gate for a self-modifying runner diff before merging."
-          },
-          "acknowledge-drift": {
-            "type": "boolean",
-            "description": "Acknowledge the close-out drift guard: close a milestone (targets-bearing item) anyway even though a targeted item's root branch has unsynced drift ahead of its own target."
-          },
-          "wait": {
-            "type": "number",
-            "description": "Retry-with-backoff on lock contention is on by default (bounded by the lock's own remaining TTL); pass a millisecond value to tighten that wait budget."
-          },
-          "no-wait": {
-            "type": "boolean",
-            "description": "Disable the default retry-with-backoff and fail immediately on lock contention instead of waiting."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos approve build-cli",
-        "fgos approve build-cli --no-wait"
-      ],
-      "touchesState": true,
-      "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
-      "name": "sync-root",
-      "invoke": "fgos sync-root",
-      "description": "Merge a root branch (fgw/<root-id>) into its real target (main, or fgw/<parentId> for a nested root) WITHOUT changing the root item's own status/stage — closes the drift window a decomposed root can otherwise leave open between leaf merges (tsk-3bn).",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "trust-dir": {
-            "type": "boolean",
-            "description": "Derive the repo root from --dir instead of the cwd."
-          },
-          "github": {
-            "type": "boolean",
-            "description": "Use the PR flow."
-          },
-          "pr": {
-            "type": "string",
-            "description": "PR number for the PR flow."
-          },
-          "acknowledge-drift": {
-            "type": "boolean",
-            "description": "Proceed despite root drift."
-          },
-          "no-timeout": {
-            "type": "boolean",
-            "description": "Run the verify command without a time limit."
-          },
-          "id": {
-            "type": "string",
-            "description": "Root work item id (positional or --id)."
-          },
-          "timeout": {
-            "type": "number",
-            "description": "Optional verify timeout in milliseconds."
-          },
-          "acknowledge-iron-law": {
-            "type": "boolean",
-            "description": "Acknowledge the Iron Law gate for a self-modifying runner diff before merging."
-          },
-          "wait": {
-            "type": "number",
-            "description": "Retry-with-backoff on lock contention is on by default (bounded by the lock's own remaining TTL); pass a millisecond value to tighten that wait budget."
-          },
-          "no-wait": {
-            "type": "boolean",
-            "description": "Disable the default retry-with-backoff and fail immediately on lock contention instead of waiting."
-          }
-        },
-        "positional": [
-          "id"
-        ],
-        "required": [
-          "id"
-        ]
-      },
-      "examples": [
-        "fgos sync-root tsk-64p",
-        "fgos sync-root tsk-64p --no-wait"
-      ],
-      "touchesState": true,
-      "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
-    },
-    {
       "name": "docs-index",
       "invoke": "fgos docs-index",
       "description": "(Re)generate the end-user doc read-by-tag index, keyed by Diataxis quadrant (tutorial/how-to/reference/explanation). Enumerates docs/<quadrant>/, writes docs/enduser-docs-index.json with each entry's purpose/audience (fixed quadrant mapping), docPath, title, and sourceCaptureId (the compound-learn capture that produced the doc, or null when none is recorded). Never touches .fgos/state.json, but does write a real file outside .fgos/ (externalEffect) -- skipped when the computed content is unchanged.",
@@ -4284,8 +4040,8 @@
     },
     {
       "name": "doc",
-      "invoke": "fgos doc <locate|index|reserve|register|promote|supersede|retire>",
-      "description": "Documents: \"locate\" lists the documents most likely to already hold a draft (served by the Rust host over pkm), \"index run\" is the detached index worker it starts; reserve, register, promote, supersede and retire manage knowledge doc slots and lifecycles.",
+      "invoke": "fgos doc <locate|reserve|register|promote|supersede|retire>",
+      "description": "Documents: \"locate\" lists the documents most likely to already hold a draft (served by the Rust host from the search space doc-locate; its index is seen and repaired with fgos search-space); reserve, register, promote, supersede and retire manage knowledge doc slots and lifecycles.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4294,7 +4050,6 @@
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
               "locate",
-              "index",
               "reserve",
               "register",
               "promote",
@@ -4343,7 +4098,7 @@
               },
               "eval": {
                 "type": "string",
-                "description": "Measure locate over a gold set in pkm's gold format (repository paths) instead of answering a draft: recall@3, recall@10, right section first and the misses. Refused unless the index is ready."
+                "description": "Measure locate over a gold set (YAML \"cases:\", repository paths) instead of answering a draft: recall@3, recall@10, right section first and the misses. Refused unless the index is ready."
               }
             },
             "required": []
@@ -4353,46 +4108,6 @@
             "fgos doc locate --draft-file draft.md --area git --question current-truth",
             "fgos doc locate --draft \"A worktree with live uncommitted work must not be reclaimed.\" --exact worktree-reclaim",
             "fgos doc locate --eval docs/platform/documentation/subcomponents/document-identity/verification/recall/locate-gold-short.yaml --json"
-          ]
-        },
-        "index": {
-          "description": "The search index of the corpus under .fgos/runtime/doc-locate/. \"status\" shows its state, the worker and how far embedding is; \"stop\" asks the worker to stop; \"reset\" clears the worker's crash history (refused while a worker runs); \"run\" is the worker's entry, which locate starts detached and which exits after a quiet spell.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "action": {
-                "type": "string",
-                "description": "Positional: status, stop, reset or run.",
-                "enum": [
-                  "status",
-                  "stop",
-                  "reset",
-                  "run"
-                ]
-              },
-              "wait": {
-                "type": "integer",
-                "minimum": 0,
-                "description": "status only: seconds to wait for the index to be ready or broken before answering."
-              },
-              "json": {
-                "type": "boolean",
-                "description": "Answer as the fgos.v1 envelope."
-              }
-            },
-            "positional": [
-              "action"
-            ],
-            "required": [
-              "action"
-            ]
-          },
-          "examples": [
-            "fgos doc index status",
-            "fgos doc index status --wait 60 --json",
-            "fgos doc index stop",
-            "fgos doc index reset",
-            "fgos doc index run"
           ]
         },
         "reserve": {
@@ -4553,6 +4268,132 @@
           },
           "examples": [
             "fgos doc retire worktree-reclaim guide"
+          ]
+        }
+      },
+      "touchesState": true,
+      "externalEffect": false,
+      "paginated": false,
+      "deprecated": null
+    },
+    {
+      "name": "search-space",
+      "invoke": "fgos search-space <status|stop|reset|run> [--space <id>]",
+      "description": "The search indexes of this project, one per declared search space (a corpus with one question, one owner and one index; `fgos doc locate` asks the space doc-locate). \"status\" with no --space lists every space with its question, its door and the state of its index; with --space it shows one index, its worker and how far embedding is. \"stop\" asks the index worker of a space to stop; \"reset\" clears the worker's crash history and deletes nothing; \"run\" is the worker's entry, which the owning door starts detached and which exits after a quiet spell. An index is built on first use by its owner, never by this verb alone.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string",
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
+            "enum": [
+              "status",
+              "stop",
+              "reset",
+              "run"
+            ]
+          }
+        },
+        "positional": [
+          "sub"
+        ],
+        "required": [
+          "sub"
+        ]
+      },
+      "examples": [
+        "fgos search-space status",
+        "fgos search-space status --space doc-locate --wait 900",
+        "fgos search-space stop --space doc-locate"
+      ],
+      "subcommands": {
+        "status": {
+          "description": "With no --space: every declared space (id, question, door, owner, index state). With --space: the index of that space (state, worker, chunks embedded, pending and failed) and what to run about it. Reads only, unless --wait is given.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "description": "The id of one declared search space; leave it out to list them all."
+              },
+              "wait": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "With --space: seconds to wait for the index to be ready or broken before answering. Starts the index worker when the space has a worker process and none runs."
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Answer as the fgos.v1 envelope."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos search-space status",
+            "fgos search-space status --space doc-locate",
+            "fgos search-space status --space doc-locate --wait 900 --json"
+          ]
+        },
+        "stop": {
+          "description": "Ask the index worker of one space to stop and wait for it to release the index. Deletes nothing.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "description": "The id of the search space."
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Answer as the fgos.v1 envelope."
+              }
+            },
+            "required": [
+              "space"
+            ]
+          },
+          "examples": [
+            "fgos search-space stop --space doc-locate"
+          ]
+        },
+        "reset": {
+          "description": "Clear the crash history of the index worker of one space (the broken state after repeated crashes) and queue the documents that crashed it again. Deletes nothing; refused while a worker runs.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "description": "The id of the search space."
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Answer as the fgos.v1 envelope."
+              }
+            },
+            "required": [
+              "space"
+            ]
+          },
+          "examples": [
+            "fgos search-space reset --space doc-locate"
+          ]
+        },
+        "run": {
+          "description": "The index worker's entry: runs the worker of one space in this process until it goes idle or is stopped. Refused by name for a space whose worker is a thread of its caller, and for a space never opened in this project.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "space": {
+                "type": "string",
+                "description": "The id of the search space."
+              }
+            },
+            "required": [
+              "space"
+            ]
+          },
+          "examples": [
+            "fgos search-space run --space doc-locate"
           ]
         }
       },

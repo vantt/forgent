@@ -10,12 +10,13 @@
 //
 // The admission rule itself (which calls from which checkout are admitted or
 // refused, and why) is owned by the tests of
-// `packages/git/rust/src/store_admission.rs`; which invocation of which verb
-// mutates the store is owned by `test/rust-host/fixtures/store-declaration-vectors.json`
-// (read by `test/cli/fgos-manifest.test.mjs` and `apps/fgos/src/routing.rs`).
-// This file keeps the wiring through the real CLI: one refusal from a linked
-// worktree carrying a frozen `.fgos/` copy, one explicit `--dir` that bypasses
-// it, and the invocation-root cases below.
+// `packages/git/rust/src/store_admission.rs`, and its wiring into every native
+// verb (a frozen store refused, `--dir` resolved, a subdirectory acting on its
+// project) by `apps/fgos/src/invocation_doors.rs`; which invocation of which
+// verb mutates the store is owned by
+// `test/rust-host/fixtures/store-declaration-vectors.json`. No verb runs in the
+// Node payload any more, so this file keeps only the invocation-root cases below
+// through the real CLI.
 
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
@@ -23,12 +24,9 @@ import assert from 'node:assert/strict';
 import {
   execFileSync,
   fs,
-  os,
   path,
   run,
   tmpCwd,
-  addOk,
-  viewPath,
 } from './helpers/fgos-cli-harness.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 
@@ -50,67 +48,7 @@ function initGitCwdMainWithCommittedFgos() {
   return cwd;
 }
 
-// A plain `git worktree add` -- never through `createWorktree`
-// -- the exact shape an external harness's own worktree tool produces (this
-// investigation's own root-cause finding).
-function addDisconnectedAdHocWorktree(cwd, branch) {
-  const worktreePath = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-disconnected-wt-'));
-  fs.rmdirSync(worktreePath); // git worktree add requires the path not exist yet
-  execFileSync('git', ['worktree', 'add', '-b', branch, worktreePath, 'HEAD'], { cwd });
-  return worktreePath;
-}
-
-// --- Refusal from a linked worktree with a real disconnected .fgos/ ----
-
-test('disconnected-worktree guard: refuses a mutatesStore: true verb from an ad-hoc worktree carrying a real disconnected .fgos copy', () => {
-  const main = initGitCwdMainWithCommittedFgos();
-  const wt = addDisconnectedAdHocWorktree(main, 'adhoc-disconnected-branch');
-  try {
-    // sanity: this is genuinely the bug shape, not the already-handled
-    // ADR0020-stripped ENOENT case.
-    assert.ok(fs.existsSync(path.join(wt, '.fgos', 'coexistence.json')), 'ad-hoc worktree really carries a checked-out .fgos copy');
-    assert.equal(fs.lstatSync(path.join(wt, '.fgos')).isSymbolicLink(), false, 'not a session symlink either');
-
-    const result = run(wt, ['rebuild']);
-    assert.equal(result.status, 4, result.stderr); // EXIT_CODES.validation
-    assert.match(result.stderr, /disconnected snapshot/);
-    assert.match(result.stderr, /--dir/);
-  } finally {
-    execFileSync('git', ['worktree', 'remove', '--force', wt], { cwd: main });
-  }
-});
-
-// --- Explicit --dir bypasses the guard -----------------------------------
-
-test('disconnected-worktree guard: --dir <mainRoot> bypasses the guard and the write lands in the real main store, not the worktree copy', () => {
-  const main = initGitCwdMainWithCommittedFgos();
-  const wt = addDisconnectedAdHocWorktree(main, 'adhoc-disconnected-branch-dir');
-  try {
-    const mainView = viewPath(main);
-    const worktreeView = viewPath(wt);
-    fs.rmSync(mainView, { force: true });
-    fs.rmSync(worktreeView, { force: true });
-    const result = run(wt, ['rebuild', '--dir', main]);
-    assert.equal(result.status, 0, result.stderr);
-    assert.ok(fs.existsSync(mainView), 'the rebuilt view landed in the real main store via --dir');
-    assert.equal(fs.existsSync(worktreeView), false, 'nothing was written into the worktree copy');
-  } finally {
-    execFileSync('git', ['worktree', 'remove', '--force', wt], { cwd: main });
-  }
-});
-
-// --- Invocation root: a subdirectory of the project acts on the project --
-
-test('invocation root: rebuild from a subdirectory acts on the real store, and no store appears under the subdirectory', () => {
-  const cwd = initGitCwdMainWithCommittedFgos();
-  assert.equal(addOk(cwd, 'seen-from-docs', { title: 'a task seen from docs' }).status, 0);
-  const docs = path.join(cwd, 'docs');
-  fs.mkdirSync(docs);
-  const result = run(docs, ['rebuild']);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(fs.readFileSync(viewPath(cwd), 'utf8'), /a task seen from docs/);
-  assert.equal(fs.existsSync(path.join(docs, '.fgos')), false, 'no phantom store under the subdirectory');
-});
+// --- Invocation root ---------------------------------------------------
 
 test('invocation root: init from a subdirectory of a repository is refused naming the top level, creating nothing', () => {
   const cwd = initGitCwdMainWithCommittedFgos();

@@ -148,7 +148,7 @@ Gap:
 
 Observed code:
 
-- `src/state/store.mjs` treats old `.fgos/events.jsonl` as baseline-0.
+- `src/state/store.mjs` (deleted in c59e306753) treats old `.fgos/events.jsonl` as baseline-0.
 - New writes go to `.fgos/events/<writer-id>-<openTs>.jsonl`.
 - Append/CAS plus `state.json` refresh happen under `events.lock`.
 - `.gitattributes` has `merge=union` for `.fgos/events/*.jsonl`.
@@ -179,7 +179,7 @@ Architecture implication:
 
 Observed code:
 
-- `src/state/runtime-coordination.mjs` stores active claims under
+- `src/state/runtime-coordination.mjs` (deleted in c59e306753) stores active claims under
   `.fgos/runtime/claims/<id>.json`.
 - Claim reads fail closed on corrupt/unreadable files.
 - `getMainFgosDir()` forces claim state to main `.fgos` from a worktree.

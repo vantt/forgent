@@ -60,7 +60,7 @@ requires reading.
    real attention, and the region order is what makes it short.
 5. **Answer** (M01) — the question and its "why" are repeated inside the
    modal, so nothing has to be dismissed to re-read. Submit runs
-   `fgos answer` through the gateway.
+   `fgos answer` through the gateway. (removed in `3c685f853b`)
 6. **Confirmation** — the item resumes, `question.answered` arrives, the
    row leaves S04 and the open round on S03's timeline closes.
 

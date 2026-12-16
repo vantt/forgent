@@ -26,3 +26,5 @@ Second run, 2026-12-15, ticket c-3284250-1797309378551 at 7b452a5aa4: checks-fai
 - Timeouts (5s to 60s waits that ran out; two leads were running work on the machine): the iron-law sync-root test (event-store-lock-timeout, row p-rbkxhb3ke4), e2e crash-idempotency, e2e self-improve loop ("Rust host timed out after 5000ms"), the spawnWorker output-budget test, and two dev-door tests. Load as the cause is inferred, not proven by a quiet rerun.
 - Not a timeout: the convention-conformance test, 4 post-cutoff names (row p-zay2fvvqi4, down from 121).
 - The Rust checks did not run, because the recipe stops at the first failing check.
+
+Evidence of 2026-12-16: the Node step passed in two release checks, c-694087-1797390298466 at 1c80e0b00f (all three checks green) and c-6588-1797396995396 at edbeb9d640 (only one Rust test red, row p-ln6kvsltgm). The supervisor therefore started a release run at 13:01, ticket c-3172643-1797400864163.

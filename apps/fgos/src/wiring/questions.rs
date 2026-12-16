@@ -1,12 +1,11 @@
 //! The host provider behind `fgos questions [list] [--all] [--answered]`, `show`, `ask`, `answer`, `ack` and
 //! `cancel`. The crate `fgos-questions` owns every rule (shape, ref, who may answer or close, the fold); this module
 //! wires its ports: the stream of owner questions in the Event Store (`StoreLogDoor::open_stream`), the caller from
-//! Identity, the open gates of the Workflow cases, and the Work layer's `fgos ask` items through the doctor bridge
-//! request `work-questions`.
+//! Identity, and the open gates of the Workflow cases.
 //!
 //! The list prints what waits for the owner first ("needs you: N"), then one line per question, then the Work
-//! section. The Work section is fail-open: when the bridge fails the list says `work-sources: unavailable <reason>`
-//! and still exits 0 with the store's questions. A refusal of the crate keeps its stable code
+//! section (the open Workflow gates). The Work section is fail-open: when it cannot be read the list says
+//! `work-sources: unavailable <reason>` and still exits 0 with the store's questions. A refusal of the crate keeps its stable code
 //! (`packages/questions/contracts/refusals.v1.json`) in the message and takes the exit status of the code's category.
 
 use std::borrow::Cow;
@@ -42,7 +41,7 @@ pub const DEFAULT_SUBCOMMAND: &str = "list";
 /// The write sub-commands: the ones the invocation doors count as writing the shared store.
 pub const WRITE_SUBCOMMANDS: &[&str] = &["ask", "answer", "ack", "cancel"];
 
-/// How many characters of a Work question the list shows; `--json` carries all of it.
+/// How many characters of a gate's question the list shows; `--json` carries all of it.
 const WORK_QUESTION_WIDTH: usize = 120;
 
 const REFUSALS: &str = include_str!("../../../../packages/questions/contracts/refusals.v1.json");
@@ -608,69 +607,33 @@ fn show_text(question: &Question) -> String {
 // ---------------------------------------------------------------------------------------------
 // The Work section
 
-/// What the Work layer holds for the owner, or why it could not be read.
+/// What the Work section holds for the owner (the open Workflow gates), or why it could not be read.
 pub type WorkSection = Result<Value, String>;
 
-/// Reads the Work section through the doctor bridge. The reason of a failure is one line.
+/// Reads the Work section: the open gates of the Workflow cases of the main checkout. The reason of a failure is
+/// one line.
 pub fn read_work_section(root: &Path) -> WorkSection {
     let main = match fgos_git::main_checkout_root(root) {
         Ok(Some(main)) => main,
         Ok(None) => return Err("not inside a repository".to_owned()),
         Err(error) => return Err(one_line(&error.cause)),
     };
-    let mut section = super::doctor::bridge::NodeBridge::new()
-        .work_questions(&main)
-        .map_err(|fault| one_line(&fault.message()))?;
-    // The open gates of the Workflow cases are Workflow's own read; the bridge answers the `fgos ask` items.
-    if let Some(map) = section.as_object_mut() {
-        let asks = map.shift_remove("asks").unwrap_or(Value::Array(Vec::new()));
-        map.insert(
-            "gates".into(),
-            Value::Array(fgos_workflow::records::open_gate_questions(&main)),
-        );
-        map.insert("asks".into(), asks);
-    }
-    Ok(section)
+    Ok(json!({ "gates": fgos_workflow::records::open_gate_questions(&main) }))
 }
 
-/// The Work items with an open gate question of the human gate door in the store (ref `work:<id>[#<gate>]`).
-fn gated_items(questions: &[Question]) -> Vec<&str> {
-    questions
-        .iter()
-        .filter(|q| q.state == State::Open)
-        .filter_map(|q| q.asked.origin.value.strip_prefix("work:"))
-        .map(|rest| rest.split('#').next().unwrap_or(rest))
-        .collect()
-}
-
-/// The Work section without the `fgos ask` item of each item in `gated`: a gate park is listed once, as its question.
-fn without_gated_asks(mut section: Value, gated: &[&str]) -> Value {
-    if let Some(asks) = section["asks"].as_array_mut() {
-        asks.retain(|ask| {
-            ask["ref"]
-                .as_str()
-                .and_then(|r| r.strip_prefix("work:"))
-                .is_none_or(|id| !gated.contains(&id))
-        });
-    }
-    section
-}
-
-/// How many items of the Work section wait for the owner: the `fgos ask` items and the open gates of a case. A case
-/// whose ledger cannot be read comes as a gate with no step (`workflow:<runId>`, no `#`): it is listed for the owner to
-/// look at, but is no question to answer, so it does not count.
+/// How many items of the Work section wait for the owner: the open gates of a case. A case whose ledger cannot be
+/// read comes as a gate with no step (`workflow:<runId>`, no `#`): it is listed for the owner to look at, but is no
+/// question to answer, so it does not count.
 fn work_count(section: &Value) -> usize {
-    let asks = section["asks"].as_array().map_or(0, Vec::len);
-    let gates = section["gates"]
+    section["gates"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|gate| gate["ref"].as_str().is_some_and(|r| r.contains('#')))
-        .count();
-    asks + gates
+        .count()
 }
 
-/// The first `max` characters of `text`, marked when cut: a parked item's question is its whole five-part text.
+/// The first `max` characters of `text`, marked when cut: a gate's question can be its whole five-part text.
 fn clipped(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_owned();
@@ -679,33 +642,22 @@ fn clipped(text: &str, max: usize) -> String {
     format!("{head}...")
 }
 
+/// One line per open gate: its ref, its question (cut at [`WORK_QUESTION_WIDTH`]) and the command that answers it.
 fn work_lines(section: &Value) -> Vec<String> {
-    let mut lines = Vec::new();
-    for key in ["gates", "asks"] {
-        for item in section[key].as_array().into_iter().flatten() {
-            let text = |field: &str| {
-                let line = one_line(item[field].as_str().unwrap_or(""));
-                if field == "question" {
-                    clipped(&line, WORK_QUESTION_WIDTH)
-                } else {
-                    line
-                }
-            };
-            let title = text("title");
-            lines.push(format!(
-                "{}  {}{}  answer: {}",
+    section["gates"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|gate| {
+            let text = |field: &str| one_line(gate[field].as_str().unwrap_or(""));
+            format!(
+                "{}  {}  answer: {}",
                 text("ref"),
-                if title.is_empty() {
-                    String::new()
-                } else {
-                    format!("{title}: ")
-                },
-                text("question"),
+                clipped(&text("question"), WORK_QUESTION_WIDTH),
                 text("answerDoor"),
-            ));
-        }
-    }
-    lines
+            )
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -793,8 +745,7 @@ pub fn answer(
             let work = if *which == WhichList::Answered {
                 None
             } else {
-                let gated = gated_items(&value.questions);
-                Some((env.work)(checkout).map(|section| without_gated_asks(section, &gated)))
+                Some((env.work)(checkout))
             };
             let rows = ordered(value.questions, |reference| {
                 plan_priority(checkout, reference)
@@ -1173,9 +1124,9 @@ mod tests {
     }
 
     #[test]
-    fn a_long_work_question_is_cut_in_the_list_and_whole_in_the_data() {
+    fn a_long_gate_question_is_cut_in_the_list_and_whole_in_the_data() {
         let long = "x".repeat(300);
-        let section = json!({ "gates": [], "asks": [{ "ref": "work:t", "title": "T", "question": long, "answerDoor": "fgos answer t" }] });
+        let section = json!({ "gates": [{ "ref": "workflow:r#s", "question": long, "answerDoor": "fgos workflow answer r" }] });
         let lines = work_lines(&section);
         assert_eq!(lines.len(), 1);
         assert!(
@@ -1184,7 +1135,7 @@ mod tests {
             lines[0]
         );
         assert!(!lines[0].contains(&"x".repeat(WORK_QUESTION_WIDTH + 1)));
-        assert!(lines[0].ends_with("answer: fgos answer t"));
+        assert!(lines[0].ends_with("answer: fgos workflow answer r"));
     }
 
     #[test]
@@ -1193,11 +1144,10 @@ mod tests {
             "gates": [
                 { "ref": "workflow:r1#s1", "question": "q", "answerDoor": "d" },
                 { "ref": "workflow:r2", "question": "unreadable workflow case: x", "answerDoor": "d" }
-            ],
-            "asks": [{ "ref": "work:t", "title": "T", "question": "q", "answerDoor": "d" }]
+            ]
         });
-        assert_eq!(work_count(&section), 2);
-        assert_eq!(work_lines(&section).len(), 3);
+        assert_eq!(work_count(&section), 1);
+        assert_eq!(work_lines(&section).len(), 2);
     }
 
     #[test]

@@ -1,20 +1,18 @@
-//! The locate use case: check the question, make sure an index worker runs, open the locator, keep the ten best, and
-//! beside them list where the corpus files hold each literal term of the draft.
+//! The locate use case: check the question, open the locator, keep the ten best, and beside them list where the
+//! corpus files hold each literal term of the draft.
 
 use crate::port::{
-    Answer, IndexKind, LocateError, Locator, MentionScanner, Part, Query, WorkerLauncher,
-    CANDIDATES_MAX, PARTS_MAX, TERMS_MAX, TERM_MIN_CHARS,
+    Answer, IndexKind, LocateError, Locator, MentionScanner, Part, Query, CANDIDATES_MAX,
+    PARTS_MAX, TERMS_MAX, TERM_MIN_CHARS,
 };
 
-/// Answers `query`. The question is checked before anything starts. When no index worker runs, one is started before
-/// the locator is opened: a locator opened before a worker holds the index reads the missing index as broken. A
-/// broken index is the worker's to refuse (it exits at once), so a start is always tried. A worker that fails to
-/// start leaves the answer partial and names the failure in `action`. The mention scan reads the files on disk after
-/// the locator answers, so it runs whatever state the index is in; a failed scan leaves `mentions` empty and says so
-/// in `action`, never failing the call.
+/// Answers `query`. The question is checked before anything opens. Opening the locator is what makes sure an index
+/// worker runs (the search space starts one when none holds the index); a worker that fails to start leaves the
+/// answer partial and names the failure in `action`. A locator that cannot open or fails still answers, partial and
+/// without candidates. The mention scan reads the files on disk after the locator answers, so it runs whatever
+/// state the index is in; a failed scan leaves `mentions` empty and says so in `action`, never failing the call.
 pub fn locate<L: Locator>(
-    open: impl FnOnce() -> L,
-    launcher: &dyn WorkerLauncher,
+    open: impl FnOnce() -> Result<L, LocateError>,
     scanner: &dyn MentionScanner,
     query: &Query,
 ) -> Result<Answer, LocateError> {
@@ -36,13 +34,16 @@ pub fn locate<L: Locator>(
             parts.len()
         )));
     }
-    let start_failure = ensure_worker(launcher).err();
-    let locator = open();
     let query = Query {
         parts,
         ..query.clone()
     };
-    let mut answer = match locator.locate(&query) {
+    let mut start_failure = None;
+    let located = open().and_then(|locator| {
+        start_failure = locator.worker_failure();
+        locator.locate(&query)
+    });
+    let mut answer = match located {
         Ok(answer) => answer,
         Err(LocateError::Failed(e)) => {
             let mut answer = Answer {
@@ -189,14 +190,6 @@ fn attach_mentions(
     Ok(())
 }
 
-/// Starts a worker when none runs; `Ok(true)` when it started one.
-pub fn ensure_worker(launcher: &dyn WorkerLauncher) -> std::io::Result<bool> {
-    if launcher.running() {
-        return Ok(false);
-    }
-    launcher.start().map(|()| true)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,6 +200,8 @@ mod tests {
     struct FakeLocator {
         kind: IndexKind,
         candidates: usize,
+        /// Why the worker did not start when this locator opened.
+        worker_failure: Option<&'static str>,
     }
 
     impl Locator for FakeLocator {
@@ -241,34 +236,8 @@ mod tests {
                 action: String::new(),
             }
         }
-    }
-
-    /// Records the order of events: `start` and `open`.
-    struct FakeLauncher<'a> {
-        running: bool,
-        fails: bool,
-        log: &'a Cell<Vec<&'static str>>,
-    }
-
-    impl FakeLauncher<'_> {
-        fn note(&self, event: &'static str) {
-            let mut log = self.log.take();
-            log.push(event);
-            self.log.set(log);
-        }
-    }
-
-    impl WorkerLauncher for FakeLauncher<'_> {
-        fn running(&self) -> bool {
-            self.running
-        }
-        fn start(&self) -> std::io::Result<()> {
-            self.note("start");
-            if self.fails {
-                Err(std::io::Error::other("no fork"))
-            } else {
-                Ok(())
-            }
+        fn worker_failure(&self) -> Option<String> {
+            self.worker_failure.map(str::to_owned)
         }
     }
 
@@ -279,29 +248,27 @@ mod tests {
         }
     }
 
+    /// The answer, and whether the locator was opened.
     fn run(
-        running: bool,
-        fails: bool,
+        worker_failure: Option<&'static str>,
         kind: IndexKind,
         candidates: usize,
         parts: &[&str],
-    ) -> (Result<Answer, LocateError>, Vec<&'static str>) {
-        let log = Cell::new(Vec::new());
-        let launcher = FakeLauncher {
-            running,
-            fails,
-            log: &log,
-        };
+    ) -> (Result<Answer, LocateError>, bool) {
+        let opened = Cell::new(false);
         let answer = locate(
             || {
-                launcher.note("open");
-                FakeLocator { kind, candidates }
+                opened.set(true);
+                Ok(FakeLocator {
+                    kind,
+                    candidates,
+                    worker_failure,
+                })
             },
-            &launcher,
             &NoScan,
             &query(parts),
         );
-        (answer, log.take())
+        (answer, opened.get())
     }
 
     /// A scanner that finds nothing anywhere.
@@ -353,15 +320,14 @@ mod tests {
         candidates: usize,
         query: &Query,
     ) -> Answer {
-        let log = Cell::new(Vec::new());
-        let launcher = FakeLauncher {
-            running: true,
-            fails: false,
-            log: &log,
-        };
         locate(
-            || FakeLocator { kind, candidates },
-            &launcher,
+            || {
+                Ok(FakeLocator {
+                    kind,
+                    candidates,
+                    worker_failure: None,
+                })
+            },
             scanner,
             query,
         )
@@ -429,7 +395,7 @@ mod tests {
 
     impl Locator for FailingLocator {
         fn locate(&self, _: &Query) -> Result<Answer, LocateError> {
-            Err(LocateError::Failed("pkm down".into()))
+            Err(LocateError::Failed("index down".into()))
         }
         fn state(&self) -> IndexState {
             IndexState {
@@ -437,32 +403,33 @@ mod tests {
                 action: String::new(),
             }
         }
+        fn worker_failure(&self) -> Option<String> {
+            None
+        }
     }
 
     #[test]
-    fn a_failed_locator_still_answers_with_the_scan_mentions_and_names_the_failure() {
-        let log = Cell::new(Vec::new());
-        let launcher = FakeLauncher {
-            running: true,
-            fails: false,
-            log: &log,
-        };
+    fn a_locator_that_fails_or_cannot_open_still_answers_with_the_scan_mentions_and_names_the_failure(
+    ) {
         let q = query(&["a `term` here"]);
-        let answer = locate(
-            || FailingLocator,
-            &launcher,
-            &FoundIn(vec!["docs/x.md"]),
+        let found = FoundIn(vec!["docs/x.md"]);
+        let failed = locate(|| Ok(FailingLocator), &found, &q).unwrap();
+        let unopened = locate(
+            || Err::<FailingLocator, _>(LocateError::Failed("no space".into())),
+            &found,
             &q,
         )
         .unwrap();
-        assert!(answer.partial);
-        assert_eq!(answer.state, IndexKind::Broken);
-        assert!(answer.parts[0].candidates.is_empty());
-        assert_eq!(answer.parts[0].mentions[0].term, "term");
-        assert!(answer
-            .action
-            .unwrap()
-            .contains("the locator failed: pkm down"));
+        for (answer, why) in [(failed, "index down"), (unopened, "no space")] {
+            assert!(answer.partial);
+            assert_eq!(answer.state, IndexKind::Broken);
+            assert!(answer.parts[0].candidates.is_empty());
+            assert_eq!(answer.parts[0].mentions[0].term, "term");
+            assert!(answer
+                .action
+                .unwrap()
+                .contains(&format!("the locator failed: {why}")));
+        }
     }
 
     #[test]
@@ -476,40 +443,27 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_is_started_before_the_locator_opens_and_only_when_none_runs() {
-        assert_eq!(
-            run(false, false, IndexKind::Starting, 1, &["a draft"]).1,
-            vec!["start", "open"]
-        );
-        assert_eq!(
-            run(true, false, IndexKind::Indexing, 1, &["a draft"]).1,
-            vec!["open"]
-        );
-    }
-
-    #[test]
     fn a_worker_that_fails_to_start_leaves_a_partial_answer_that_names_the_failure() {
-        let (answer, _) = run(false, true, IndexKind::Starting, 0, &["a draft"]);
+        let (answer, _) = run(Some("no fork"), IndexKind::Starting, 0, &["a draft"]);
         let answer = answer.unwrap();
         assert!(answer.partial);
         assert!(answer.action.unwrap().contains("did not start: no fork"));
+        let (started, _) = run(None, IndexKind::Starting, 0, &["a draft"]);
+        assert_eq!(started.unwrap().action, None);
     }
 
     #[test]
     fn a_question_needs_one_to_eight_non_empty_parts_and_keeps_ten_candidates_each() {
-        let (empty, log) = run(false, false, IndexKind::Ready, 14, &[" ", ""]);
+        let (empty, opened) = run(None, IndexKind::Ready, 14, &[" ", ""]);
         assert!(matches!(empty, Err(LocateError::Invalid(_))));
-        assert!(
-            log.is_empty(),
-            "a refused question starts and opens nothing"
-        );
+        assert!(!opened, "a refused question opens nothing");
         assert!(matches!(
-            run(true, false, IndexKind::Ready, 14, &["x"; 9]).0,
+            run(None, IndexKind::Ready, 14, &["x"; 9]).0,
             Err(LocateError::Invalid(_))
         ));
-        let answer = run(true, false, IndexKind::Ready, 14, &["one", "  ", "two"])
-            .0
-            .unwrap();
+        let (answer, opened) = run(None, IndexKind::Ready, 14, &["one", "  ", "two"]);
+        assert!(opened);
+        let answer = answer.unwrap();
         assert_eq!(answer.parts.len(), 2);
         assert!(answer
             .parts

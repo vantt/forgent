@@ -102,13 +102,13 @@ test('each registry entry is its manifest command with its route\'s store declar
   assert.deepEqual(COMMAND_REGISTRY.map((e) => e.name), manifest.commands.map((c) => c.name));
   for (const [i, entry] of COMMAND_REGISTRY.entries()) {
     const route = routes[entry.name];
-    const { store, native, mutatesStore, landsWork, eventStoreChild, retiredFlags, ...command } = entry;
+    const { store, native, mutatesStore, eventStoreChild, retiredFlags, ...command } = entry;
     assert.deepEqual(command, manifest.commands[i], entry.name);
     assert.equal(store, route.store, entry.name);
     assert.deepEqual(native, route.route_kind === 'native' ? true : route.native_subcommands, entry.name);
     assert.deepEqual(
-      [mutatesStore, landsWork, eventStoreChild, retiredFlags],
-      [route.mutates_store, route.lands_work, route.event_store_child, route.retired_flags],
+      [mutatesStore, eventStoreChild, retiredFlags],
+      [route.mutates_store, route.event_store_child, route.retired_flags],
       entry.name,
     );
   }

@@ -28,22 +28,12 @@ export function fgosDirFromRoot(root) {
 
 export const FGOS_FILE = {
   STATE: 'state',
-  EVENT_HISTORY: 'eventHistory',
-  APPROVE_FAULT_LOG: 'approveFaultLog',
   INVOCATION_FAULTS: 'invocationFaults',
-  COORDINATION_SCHEMA_FAULTS: 'coordinationSchemaFaults',
-  CLAIMS_DIR: 'claimsDir',
-  OBSERVE_DIR: 'observeDir',
 };
 
 const FGOS_FILE_RESOLVERS = {
   [FGOS_FILE.STATE]: (fgosDir) => path.join(fgosDir, 'cache', 'state.json'),
-  [FGOS_FILE.EVENT_HISTORY]: (fgosDir) => path.join(fgosDir, 'cache', 'event-history.json'),
-  [FGOS_FILE.APPROVE_FAULT_LOG]: (fgosDir) => path.join(fgosDir, 'logs', 'approve-post-success-faults.jsonl'),
   [FGOS_FILE.INVOCATION_FAULTS]: (fgosDir) => path.join(fgosDir, 'logs', 'invocation-faults.jsonl'),
-  [FGOS_FILE.COORDINATION_SCHEMA_FAULTS]: (fgosDir) => path.join(fgosDir, 'logs', 'coordination-schema-faults.jsonl'),
-  [FGOS_FILE.CLAIMS_DIR]: (fgosDir) => path.join(fgosDir, 'runtime', 'claims'),
-  [FGOS_FILE.OBSERVE_DIR]: (fgosDir) => path.join(fgosDir, 'observe'),
 };
 
 /**

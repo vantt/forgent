@@ -360,7 +360,7 @@ The list of files admitted at the repository root left `.githooks/pre-commit` (`
 - The source pre-commit hook and the repository conformance test now call
   Convention through the thin Node client.
 - No current JavaScript source generates report names from a duplicated
-  template. `scripts/measure-verify-cost.mjs` writes a fixed historical name;
+  template. `scripts/measure-verify-cost.mjs` (deleted in c59e306753) writes a fixed historical name;
   `scripts/measure-p08-performance.mjs` targets an archived plan path and is a
   separate dead-write cleanup. None moves in this change.
 - External `ak plan create` and ak/ck hooks remain external callers. Checking

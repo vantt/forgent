@@ -13,12 +13,5 @@ names:
 allowed:
   - path: packages/holder-lock/rust/src/hot_record.rs
     count: 2
-  - path: packages/execution/node-addon/src/holder_lock.rs
-    count: 3
-    reason: carries the door to Node
-  - path: src/state/hot-lock.mjs
-    count: 11
-    reason: the client of the door, and the writer of the record in withStateTx
 debt: []
-retiredBy: "261124-1026-harden-next-round#T7: the Node record writer in src/state/hot-lock.mjs moves with the Work state store"
-reason: the hot record's reader and compare-and-clear are the holder-lock crate's (hot_record.rs); Node's functions call it, so a second reader or cleaner of the record cannot disagree about a torn record or clear a record that changed
+reason: the hot record's reader and compare-and-clear are the holder-lock crate's (hot_record.rs) alone; since harden 5m deleted the Node record writer (src/state/hot-lock.mjs) and its addon bindings, no second reader or cleaner of the record exists to disagree about a torn record or clear a record that changed

@@ -11,7 +11,6 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { initFixtureRepo } from '../helpers/git-fixture.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
-import { readInvariantCheckCommands } from '../../src/runner/merge.mjs';
 import { runWorktreeSetupCommands } from '../../src/runner/worktree.mjs';
 
 // The facade layers the machine's own global file under the project file; a test never reads the real one.
@@ -30,12 +29,6 @@ function mainWithLinkedWorktree() {
   return { main, linked };
 }
 
-test('a linked worktree root still reads the main checkout invariant-check commands', () => {
-  const { main, linked } = mainWithLinkedWorktree();
-  assert.deepEqual(readInvariantCheckCommands(linked), ['main-check']);
-  assert.deepEqual(readInvariantCheckCommands(main), ['main-check']);
-});
-
 test('a linked worktree root still runs the main checkout worktree-setup commands, never its own', () => {
   const { linked } = mainWithLinkedWorktree();
   runWorktreeSetupCommands(linked, linked);
@@ -46,7 +39,6 @@ test('a linked worktree root still runs the main checkout worktree-setup command
 test('a directory that is not a repository reads its own commands', () => {
   const dir = mkdtemp('fgos-config-trust-plain-');
   writeProjectConfig(dir, { invariantChecks: { commands: ['own-check'] }, worktreeSetup: { commands: [touch('ran-own.txt')] } });
-  assert.deepEqual(readInvariantCheckCommands(dir), ['own-check']);
   runWorktreeSetupCommands(dir, dir);
   assert.equal(fs.existsSync(path.join(dir, 'ran-own.txt')), true);
 });

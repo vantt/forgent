@@ -49,7 +49,7 @@ fn write_unit(project: &Path, entry: &Value, default_source: &str) {
     fs::write(path, text).unwrap();
 }
 
-/// A project with the rule type's pack file and no rule yet.
+/// A project with no rule yet. The rule type's profile and pack are constants of the host, not project files.
 fn temp_project() -> PathBuf {
     let project = std::env::temp_dir().join(format!(
         "fgos-context-engine-{}-{}",
@@ -58,15 +58,6 @@ fn temp_project() -> PathBuf {
     ));
     let _ = fs::remove_dir_all(&project);
     fs::create_dir_all(project.join(".fgos")).unwrap();
-    let pack = Path::new("packages/agent-context-engine/pkm");
-    fs::create_dir_all(project.join(pack)).unwrap();
-    for file in ["profile.yaml", "ace.yaml"] {
-        fs::copy(
-            repo_root().join(pack).join(file),
-            project.join(pack).join(file),
-        )
-        .unwrap();
-    }
     project
 }
 
@@ -127,9 +118,9 @@ fn compile_writes_the_verified_set_and_the_index_view_for_a_clean_project() {
     let set = EffectiveSet::read(&bytes).expect("the written set verifies its digest");
     assert_eq!(set.rules.len(), 1);
     assert_eq!(answer["result"]["digest"], json!(set.digest));
-    assert!(project
-        .join(".fgos/runtime/context-engine/rules.db")
-        .is_file());
+    // The index view is the search space's own, under the project's `.fgos`; the route keeps none itself.
+    assert!(project.join(".fgos/runtime").is_dir());
+    assert!(!project.join(".fgos/runtime/context-engine").exists());
 }
 
 #[test]
@@ -203,7 +194,7 @@ fn check_with_paths_searches_those_units_and_is_refused_by_name_without_the_embe
         refusals[0]["message"]
             .as_str()
             .unwrap()
-            .contains("doc-locate-model-fetch"),
+            .contains("semantic-search-model-fetch"),
         "{answer}"
     );
 

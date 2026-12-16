@@ -88,7 +88,8 @@ printf '{"status":"done","summary":"Done","assessment":{"verdict":"pass"}%s}' "$
 "#;
 
 /// A project with one bwrap-confined executor `test-sh` serving `docs:write`, its own HOME, state root and confinement
-/// registry, under the test temp directory (bwrap mounts a tmpfs over `/tmp`).
+/// registry, under the test temp directory; the worker script sits under the cargo target, outside the private `/tmp`
+/// a confined launch gets.
 struct Project {
     root: PathBuf,
     home: PathBuf,
@@ -140,7 +141,11 @@ impl Project {
         )
         .unwrap();
         fgos_identity::machine::mint_here(&state).unwrap();
-        let worker = side.join("worker.sh");
+        // A confined launch's /tmp is private to it, so the worker lives where the sandbox sees the host's file.
+        let worker_dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join(side.file_name().expect("side dir has a name"));
+        fs::create_dir_all(&worker_dir).unwrap();
+        let worker = worker_dir.join("worker.sh");
         fs::write(&worker, WORKER).unwrap();
         fs::set_permissions(&worker, fs::Permissions::from_mode(0o755)).unwrap();
         let registry = side.join("confinement-backends.json");

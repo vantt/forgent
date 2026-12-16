@@ -1,7 +1,8 @@
 // Owning proof of the Event Store lifecycle triggers (spec §16, §14): what a trigger seals, when it publishes, and
 // that it never reads the integrity status. What a trigger seals and when a publish is due is owned by the crate's
-// `lifecycle` tests; this file proves the Node hand-offs (the child, the records, the CLI wiring). The runner, session and
-// gateway wiring are proven in their own files.
+// `lifecycle` tests; this file proves the Node hand-offs (the child and the records). No Node verb opens the store any
+// more, so the CLI's own start and end triggers have no verb to run under; the runner, session and gateway wiring are
+// proven in their own files.
 import '../helpers/process-tmp-root.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +13,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { maintainEventStore, runWithEventStoreLifecycle } from '../../src/event-store/maintenance.mjs';
 import { processSealCoalescer } from '../../src/event-store/seal-coalescing.mjs';
 import { loadNativeAddon } from '../../src/git/native.mjs';
-import { prepareWorkStore } from '../../src/state/work-event-store.mjs';
+import { prepareStore, readEventStoreConfig } from '../../src/event-store/index.mjs';
 import { installFetchMapping } from './phase07-fixture.mjs';
 import { resolveStateRoot } from '../../src/holder-lock/state-root.mjs';
 import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
@@ -31,7 +32,7 @@ function workRepo(t, { remote = false } = {}) {
     execFileSync('git', ['-C', repo, 'remote', 'add', 'origin', path.join(temp, 'remote')]);
     installFetchMapping({ repo, stateRoot: resolveStateRoot().stateRoot });
   }
-  return { temp, repo, dir, store: prepareWorkStore(dir, dir).store };
+  return { temp, repo, dir, store: prepareStore(repo, { trustedMain: repo, config: { eventStore: readEventStoreConfig(repo) } }) };
 }
 const addAt = (store, ageSec) => store.append('project', [{
   eventType: 'work.add', schemaVersion: 1, payload: { id: `item-${ageSec}` }, ts: new Date(Date.now() - ageSec * 1000).toISOString(),
@@ -166,94 +167,14 @@ test('a shared config that exists but does not parse still seals and never publi
   assert.equal(store.maintenance([]).lastPush, null, 'the defaults of a file that cannot be read never decide a publish');
 });
 
-/** Run the real CLI with a preload that logs each native call a lifecycle trigger or a Land release makes. */
-function cliWithNativeSpy(t) {
-  const { temp, repo, dir } = workRepo(t);
-  const spy = path.join(temp, 'native-calls.log');
-  const preload = path.join(temp, 'spy.mjs');
-  const root = path.resolve(import.meta.dirname, '../..');
-  fs.writeFileSync(preload, `
-    import fs from 'node:fs';
-    import { loadNativeAddon } from ${JSON.stringify(path.join(root, 'src/git/native.mjs'))};
-    const addon = loadNativeAddon();
-    const log = (name) => fs.appendFileSync(${JSON.stringify(spy)}, name + '\\n');
-    const status = addon.EventStore.prototype.status;
-    addon.EventStore.prototype.status = function (...args) { log('status'); return status.apply(this, args); };
-    const maintain = addon.maintainEventStore;
-    addon.maintainEventStore = function (...args) { log('maintain'); return maintain.apply(this, args); };
-    const call = addon.GitRecovery.prototype.call;
-    addon.GitRecovery.prototype.call = function (method, ...args) { if (method === 'listRetainedLand') log(method); return call.call(this, method, ...args); };
-  `);
-  // The Land verbs and `rebuild` derive the repository from the cwd.
-  return (args, { dispatched = true, storeDir = true } = {}) => {
-    fs.rmSync(spy, { force: true });
-    const env = { ...process.env };
-    if (dispatched) env.FGOS_DISPATCH_DEPTH = '1'; else delete env.FGOS_DISPATCH_DEPTH;
-    // boundary: the start and end triggers are called from the CLI's verb dispatcher in bin/fgos.mjs, so only a real verb run proves them.
-    const result = spawnSync(process.execPath, ['--import', preload, path.join(root, 'bin/fgos.mjs'), ...args, ...(storeDir ? ['--dir', dir] : [])], { cwd: repo, encoding: 'utf8', env });
-    return { ...result, calls: fs.existsSync(spy) ? fs.readFileSync(spy, 'utf8').trim().split('\n') : [] };
-  };
-}
-
-test('a CLI verb that opens the store runs its triggers through the crate policy', (t) => {
-  const cli = cliWithNativeSpy(t);
-  const list = cli(['rebuild'], { storeDir: false });
-  assert.equal(JSON.parse(list.stdout).contract, 'fgos.v1');
-  assert.deepEqual(list.calls, ['maintain', 'maintain'], 'one trigger at the start and one at the end, no integrity status');
-  // A command that hands its seals to a child skips the start trigger: only the end trigger reads facts and seals what is due.
-  assert.deepEqual(cli(['rebuild'], { dispatched: false, storeDir: false }).calls, ['maintain'], 'a hand-off command runs the end trigger only');
-  assert.equal(cli(['events', 'nonsense']).status, 4, 'a Node-run `events` call is refused: the verb runs in the host');
-});
-
-test('only a Land verb in a non-dispatched session sweeps retained Land candidates, at the end of the command', (t) => {
-  const cli = cliWithNativeSpy(t);
-  const sweeps = (args, options) => cli(args, { ...options, storeDir: false }).calls.filter((call) => call === 'listRetainedLand').length;
-  // A refusal still ends the command, so the sweep is proven without building a landable item.
-  for (const args of [['approve', 'tsk-absent'], ['sync-root', 'tsk-absent'], ['merge', 'next']]) {
-    assert.equal(sweeps(args, { dispatched: false }), 1, `${args[0]} sweeps once at its end`);
-    assert.equal(sweeps(args, { dispatched: true }), 0, `${args[0]} in a dispatched worker never sweeps`);
-  }
-  assert.equal(sweeps(['merge', 'list'], { dispatched: false }), 0, '`merge list` does not land: a verb that does not land never sweeps');
-});
-
 /** The fault records of a repository's invocation-fault log, oldest first. */
 function faultRecords(repo, dir) {
   const file = resolveFaultLogPath(dir, repo);
   return file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
 }
-const BIN = path.resolve(import.meta.dirname, '../../bin/fgos.mjs');
 const HOST = process.env.FGOS_HOST_BIN;
 /** A group-writable locks directory makes every seal refuse, while a read verb never takes that lock. */
 const refuseSeals = (repo) => fs.chmodSync(path.join(repo, '.git/fgos/events/locks'), 0o775);
-
-test('a failing end trigger leaves a record, and the command it ended still succeeds', async (t) => {
-  const { repo, dir, store } = workRepo(t);
-  addAt(store, 3600);
-  refuseSeals(repo);
-  const env = { ...process.env }; delete env.FGOS_DISPATCH_DEPTH;
-  const list = spawnSync(process.execPath, [BIN, 'rebuild', '--dir', repo], { cwd: repo, encoding: 'utf8', env });
-  assert.equal(list.status, 0, list.stderr);
-  // The sync child the command handed off fails on the same refused locks directory and records that too, whenever it gets
-  // to run; the record is read once the child has written its own, so the set is the same on a slow machine.
-  const records = await waitFor('the detached sync child to record its failure', () => {
-    const found = faultRecords(repo, dir);
-    return found.some((record) => record.faultClass === 'event-store-child') ? found : null;
-  });
-  assert.deepEqual(records.map((record) => record.faultClass).sort(), ['event-store-child', 'event-store-end-trigger']);
-  assert.match(records.find((record) => record.faultClass === 'event-store-end-trigger').message, /^event-store-lock-dir-invalid(: |$)/);
-});
-
-test('a failing start trigger of a dispatched worker leaves a record before the verb runs, and the command still succeeds', (t) => {
-  const { repo, dir, store } = workRepo(t);
-  addAt(store, 3600);
-  refuseSeals(repo);
-  const env = { ...process.env, FGOS_DISPATCH_DEPTH: '1' };
-  const list = spawnSync(process.execPath, [BIN, 'rebuild', '--dir', repo], { cwd: repo, encoding: 'utf8', env });
-  assert.equal(list.status, 0, list.stderr);
-  const records = faultRecords(repo, dir);
-  assert.deepEqual(records.map((record) => record.faultClass), ['event-store-start-trigger', 'event-store-end-trigger']);
-  for (const record of records) assert.match(record.message, /^event-store-lock-dir-invalid(: |$)/);
-});
 
 test('a detached seal or sync child that fails leaves a record and exits non-zero', (t) => {
   const { repo, dir, store } = workRepo(t, { remote: true });
