@@ -423,22 +423,6 @@ fn a_catch_up_whose_merge_slot_is_held_briefly_waits_and_succeeds_once_it_is_rel
     );
 }
 
-#[test]
-fn land_config_reads_gates_with_and_without_when_and_a_regenerate() {
-    let config = json!({"land": {
-        "gates": [{"run": "true"}, {"run": "make", "when": ["docs/**"]}],
-        "regenerate": {"run": "gen", "files": ["a.json"]},
-    }});
-    let read = session_write_publish::land_config_of(&config).unwrap();
-    assert_eq!(read.gates.len(), 2);
-    assert!(read.gates[0].when.is_empty());
-    assert_eq!(read.gates[1].when, vec!["docs/**".to_owned()]);
-    assert_eq!(read.regenerate.unwrap().files, vec!["a.json".to_owned()]);
-    assert!(
-        session_write_publish::land_config_of(&json!({"land": {"gates": [{"when": []}]}})).is_err()
-    );
-}
-
 /// A write based on a blob a newer remote commit replaced is refused and the newer content survives; the current
 /// blob id is accepted. (A step of the scene's one scenario: the scene holds process-wide state, so only one runs.)
 fn a_stale_base_is_refused_and_the_current_one_written(scene: &Scene) {

@@ -1646,7 +1646,7 @@ fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
 #[test]
 fn a_land_onto_the_trunk_asks_the_iron_law_and_the_human_gate_door_through_the_real_host() {
     // Owns: the host wires the land's consent port to the human gate door and the Iron Law. The rules are owned by
-    // `packages/human-gate/rust/tests/` and the port by `packages/supervision/rust/tests/land.rs`; no other test
+    // `packages/human-gate/rust/tests/` and the port by `packages/land/rust/tests/land.rs`; no other test
     // runs `fgos land` over a project with risk classes.
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: a_land_onto_the_trunk_asks_the_iron_law_and_the_human_gate_door_through_the_real_host: running under the fgOS gate");

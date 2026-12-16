@@ -198,7 +198,7 @@ A plan's footprint is one planner's estimate of the files an approved acceptance
 - **Answer (`--json`).** `{ plan, phase, criterion, added, unchanged, overlaps: [{ plan, paths }], pending, commit, warnings }`: `added` names the paths recorded, `unchanged` those already covered, `pending` is true when something was recorded, and `commit` is always null, because the land writes the plan, not this door. Without `--json`, a no-op answers `unchanged <plan-dir>`.
 - **Caller boundary.** The supervisor may widen any eligible plan; a lead only its own, through a ticket read by `request result` as for `land` ([session-host/spec.md](../session-host/spec.md) 8.9). The lead route resolves its plan from the caller's envelope and refuses `plan-not-own` for another plan; the supervisor's permission is a plain forward allow. The lead's sandbox write grant does not change: the host publishes the footprint edit.
 
-Executable authority: `apps/fgos/src/wiring/supervision.rs` (arguments, the `footprint` answer and the widen answer), `packages/supervision/rust/src/portfolio.rs` (eligibility, both copies, overlap and `effective_footprint`), `packages/supervision/rust/src/pending.rs` (the store), `packages/supervision/rust/src/land.rs` (settling with the land).
+Executable authority: `apps/fgos/src/wiring/supervision.rs` (arguments, the `footprint` answer and the widen answer), `packages/supervision/rust/src/portfolio.rs` (eligibility, both copies, overlap and `effective_footprint`), `packages/supervision/rust/src/pending.rs` (the store), `apps/fgos/src/wiring/backlog_checkpoint.rs` (writing the widens into `plan.md` and settling them at `fgos backlog checkpoint`).
 
 ### 4.3 The backlog row door
 

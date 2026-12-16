@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Owner, maintainer, implementation agent
 Purpose: One authority for committing an accepted change to the trunk: a branch or exact main-checkout paths, merged cleanly onto the current trunk tip, refused when the trunk changed the same paths since the branch's base, and pushed, published and recovered under the merge slot
 Design status: Settled by the owner (brainstorm plans/reports/brainstorm-261215-1137-core-domain-responsibility-land.md, 2026-12-15) and decided inside that frame by plan 261215-1220-land-trunk-transaction-only
-Implementation: Planned by plan 261215-1220-land-trunk-transaction-only (crate fgos-land at packages/land/rust, host wiring apps/fgos/src/wiring/land.rs); until it lands, the door lives in packages/supervision/rust/src/land.rs and still runs gates and work-item steps
+Implementation: crate fgos-land at packages/land/rust, host wiring apps/fgos/src/wiring/land.rs (plan 261215-1220-land-trunk-transaction-only). The legacy door in packages/supervision/rust/src/land.rs, which ran gates and work-item steps, is deleted; its work-item steps are `fgos backlog checkpoint` (apps/fgos/src/wiring/backlog_checkpoint.rs).
 Canonical: Yes for the scope below
 Owner: Land component
 Source: packages/land/rust (crate fgos-land), apps/fgos/src/wiring/land.rs, apps/fgos/src/wiring/land/

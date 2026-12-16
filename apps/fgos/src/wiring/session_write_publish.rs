@@ -27,7 +27,6 @@ use fgos_git::{
 };
 use fgos_land::land::{catch_up, LandCommand, LandPorts};
 use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
-use serde_json::Value;
 
 use super::backlog_checkpoint::{self, SupervisionEdit};
 
@@ -607,71 +606,6 @@ fn publish_with_edit(
         .map_err(refused)?
         .map_err(refused)
     })?
-}
-
-// ---- legacy bridge, deleted with its last caller ---------------------------------------------------------------
-//
-// `wiring/supervision.rs` still lands through the legacy door (`fgos_supervision::land`) until LTTO phase 7 moves it
-// onto `fgos_land`; these two keep it compiling meanwhile. The portfolio checkpoint no longer rides any land: the
-// legacy door is handed no checkpoint, and `fgos backlog checkpoint` renders, closes and settles instead.
-
-/// The legacy land door's backlog port: the classifier and the index generator, without a checkpoint.
-pub fn with_backlog_port<'a, T>(
-    _main: &Path,
-    _writer: &str,
-    index: &'a fgos_supervision::land::BacklogIndexFn<'a>,
-    run: impl FnOnce(
-        fgos_supervision::land::BacklogPort<'_>,
-    ) -> Result<T, fgos_supervision::land::LandRefusal>,
-) -> Result<T, fgos_supervision::land::LandRefusal> {
-    run(fgos_supervision::land::BacklogPort {
-        classify: &portfolio::classify_backlog_ref,
-        index,
-        checkpoint: None,
-    })
-}
-
-/// The legacy land door's `land.gates` and `land.regenerate` from a config value.
-pub fn land_config_of(config: &Value) -> Result<fgos_supervision::land::LandConfig, String> {
-    let strings = |value: &Value| -> Result<Vec<String>, String> {
-        match value {
-            Value::Null => Ok(Vec::new()),
-            Value::Array(items) => items
-                .iter()
-                .map(|v| v.as_str().map(str::to_owned))
-                .collect::<Option<_>>()
-                .ok_or_else(|| "a land path list holds a non-string".to_owned()),
-            _ => Err("a land path list is not a list".to_owned()),
-        }
-    };
-    let gates = match &config["land"]["gates"] {
-        Value::Null => Vec::new(),
-        Value::Array(items) => items
-            .iter()
-            .map(|gate| {
-                Ok(fgos_supervision::land::Gate {
-                    run: gate["run"]
-                        .as_str()
-                        .ok_or_else(|| "a land gate has no run command".to_owned())?
-                        .to_owned(),
-                    when: strings(&gate["when"])?,
-                })
-            })
-            .collect::<Result<_, String>>()?,
-        _ => return Err("land.gates is not a list".to_owned()),
-    };
-    let regenerate = match &config["land"]["regenerate"] {
-        Value::Null => None,
-        value => Some(fgos_supervision::land::Regenerate {
-            run: value["run"]
-                .as_str()
-                .ok_or_else(|| "land.regenerate has no run command".to_owned())?
-                .to_owned(),
-            files: strings(&value["files"])?,
-            when: strings(&value["when"])?,
-        }),
-    };
-    Ok(fgos_supervision::land::LandConfig { gates, regenerate })
 }
 
 #[cfg(test)]
