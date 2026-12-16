@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "The semantic-search spec carries the rules first-query time and the fgos binary size change"
 lane: fast
-status: running
+status: done
 priority: P3
 blockedBy: []
 base: 1a6b851bdbfae8e5be3da596b8932485e04d60fb
@@ -42,7 +42,7 @@ Named debt of plan 261210-1810-semantic-search-space, criterion 13. First-query 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-nsvu76fsx7](phase-01-fast-lane.md) | - | `plans/261216-1433-fast-p-nsvu76fsx7/**`, `docs/platform/semantic-search/spec.md` | 1 | ready |
+| 1 | [Execute fast-lane row p-nsvu76fsx7](phase-01-fast-lane.md) | - | `plans/261216-1433-fast-p-nsvu76fsx7/**`, `docs/platform/semantic-search/spec.md` | 1 | done |
 
 ## Unattended run
 
