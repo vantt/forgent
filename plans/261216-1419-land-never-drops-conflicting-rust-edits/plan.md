@@ -36,6 +36,10 @@ does not check. The branch's edits are lost in three cases:
 | Only a block of the file is generated | `AGENTS.md`, `docs/platform/governance.md`, `docs/platform/observe/spec.md` and the other view files | the block is rebuilt; hand-written prose around it stays main's |
 | The regeneration does not run | a conflicted path outside `land.regenerate.when`, such as a change to `AGENTS.md` alone | main's copy stands untouched (`land.rs:3189-3196`) |
 
+**It has already happened once, and luck stopped it.** On 2026-12-16 land `c-696745` took main's copy of `land.rs` over a
+branch's conflicting edit. It was refused only because the mixed tree did not compile, under the code
+`land-regenerate-failed`, which says nothing about a conflict (friction class `land-conflict-settled-by-regenerate-list`).
+
 The row names the first case. The other two lose edits through the same lines, so this plan closes all three.
 
 **Why the Rust globs are in the list.** Owner decision 2026-12-08 (Q2 option A, commit `fa6cd47522`): the land formats
@@ -65,7 +69,7 @@ When a conflicted path matches the list, the land runs the regeneration twice in
 target's copies of the conflicted files, as today, and once with the branch's copies. The same result both times proves
 that the generator alone decides those files, so the choice of side lost nothing and the land goes on. A different
 result proves that something hand-written depends on the side, so the land refuses `land-conflict-aborted` and names the
-files.
+files. It refuses the same way when either run fails, because a tree that mixes the two sides may not build.
 
 A land with no such conflict runs the regeneration once, as now.
 
@@ -143,7 +147,7 @@ Phase 2 is also the integration phase: there is one code branch, so nothing has 
 | closing gate on the plan's own change | fgos release check --worktree <path> | lead |
 | land the branch | fgos land <branch> --test test/state/domain-registry.test.mjs | lead |
 | report the audit | fgos mailbox send --to head:secretary-forgent "<summary and report path>" | lead |
-| land the closing report | fgos land --paths plans/261216-1419-land-never-drops-conflicting-rust-edits --message "<message>" | lead |
+| land the closing report | fgos land --paths "plans/261216-1419-land-never-drops-conflicting-rust-edits/**" --message "<message>" | lead |
 
 ### Cleanup
 

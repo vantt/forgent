@@ -26,6 +26,8 @@ never edit it by hand.
    - the same file conflicting together with a fully generated one: still refused;
    - a file where the command rewrites only a marked block and the conflict is in the prose outside it: refused;
    - a listed file whose `when` matches no landed path: refused;
+   - a conflicting file whose target copy makes the command itself fail: `land-conflict-aborted` naming the file, where the
+     base code answers `land-regenerate-failed`;
    - two sides that differ only in formatting: the land succeeds. This one is expected to pass on the base code too; it
      guards against refusing too much.
 2. **Pass the conflicted listed paths from `branch_attempt` to `plan_outside_slot`**, each with the branch's bytes
@@ -39,8 +41,9 @@ never edit it by hand.
    - answers differ: refuse. Apply nothing to the candidate before this point.
 4. **Word the refusal.** Code `land-conflict-aborted`. The detail starts with the conflicted paths whose final bytes
    differ (all of them when only another file differs), then says: merge the target into the branch, keep both sides'
-   edits, regenerate, land again. If the second run fails as a command, refuse with the same code, name the conflicted
-   paths and carry that failure's text and log. A failure of the first run stays `land-regenerate-failed`.
+   edits, regenerate, land again. If either run fails as a command while such paths remain, refuse with the same code,
+   name the conflicted paths and carry that failure's text and log: a tree holding the target's copy of a conflicted file
+   may not compile. Without such a conflict a failed run stays `land-regenerate-failed`.
 5. **Check the reuse path.** `Outside::Carried` does not regenerate. It is reached only when the branch tip is the same
    and the trunk moved outside `when` and the listed files, so the earlier attempt's comparison still holds. Confirm this
    in `reusable` and state it in the comment there. If it does not hold, compare again instead.
@@ -58,7 +61,7 @@ never edit it by hand.
 - `node scripts/test-affected.mjs run --base <branch point>`
 - `cargo fmt --all --check`
 
-Pass: all green, and step 1's refusal tests were seen to fail on the base code because the land succeeded.
+Pass: all green, and step 1's refusal tests were seen to fail on the base code.
 
 ## Rollback
 
