@@ -153,7 +153,7 @@ Indexing is done by a worker. A space declares which of two kinds it uses.
 | Kind | Where it runs | Lifetime | Fits |
 |---|---|---|---|
 | `external` | A separate, detached process, one per corpus | Lives `worker_idle` seconds after its last use, then exits by itself | A large corpus whose first index takes longer than one command lives. `doc-locate` on the fgOS corpus takes about 20 minutes to build. |
-| `thread` | Inside the calling process | Dies with the call (`worker_idle` 0) | A small corpus whose index is ready within a bounded wait. `rules` takes about 5 seconds; `authority` took 5 to 16 seconds on a loaded machine. |
+| `thread` | Inside the calling process | Dies with the call (`worker_idle` 0) | A small corpus whose index is ready within a bounded wait. a first check of one unit against `rules` takes about 7 to 10 seconds (section 12); `authority` took 5 to 16 seconds on a loaded machine. |
 
 Rules that follow from the kinds:
 
@@ -290,13 +290,13 @@ All spaces share one embedding model. It is the only thing they share.
 
 ## 12. Measured
 
-Named slots, filled by the plan's integration phase from its measure reports. An empty slot means "not measured yet",
+Named slots, filled from measure reports. An empty slot means "not measured yet",
 never zero.
 
 | Measure | Value | Measured on | Source |
 |---|---|---|---|
 | First-query time, `doc-locate` (index absent, until the first complete answer) | about 5 minutes (11,676 chunks) | 2026-12-15, the 692 maintained documents of commit `977e3f9e`, one 24-thread machine, CPU embedding | `plans/261210-1810-semantic-search-space/reports/integration.md` |
-| First-query time, `rules` | about 7 to 10 s for one unit, 28 to 35 s for all 37; on a built index 4.7 s and 26 to 31 s | 2026-12-16, the 37 rule units of commit `9746bceb2c`, debug build of that commit, one 24-thread machine (i7-13700) under load, CPU embedding | `plans/261216-1433-fast-p-nsvu76fsx7/reports/lead-261216-1443-rules-first-query-and-binary-size.md` |
+| First-query time, `rules` | about 7 to 10 s for one unit, 28 to 35 s for all 37; on a built index about 4.7 s for one unit, 26 to 31 s for all 37 | 2026-12-16, the 37 rule units of commit `9746bceb2c`, debug build of that commit, one 24-thread machine (i7-13700) under load, CPU embedding | `plans/261216-1433-fast-p-nsvu76fsx7/reports/lead-261216-1443-rules-first-query-and-binary-size.md` |
 | First-query time, `rows` | about 4 to 5 s; 3.8 s for a later process on a built index | 2026-12-15, 60 real backlog rows plus the candidate, debug build | `plans/261210-1810-semantic-search-space/reports/integration.md` |
 | Index size on disk, per space | `doc-locate` 99 MB; `authority` 2.6 MB plus 0.5 MB graph index | 2026-12-15, the corpora named in the rows above and the 52-component model | `plans/261210-1810-semantic-search-space/reports/integration.md`, `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
 | Per-worktree index: does each linked worktree build its own index of a space? | Yes. The index lives under the checkout the call stands in; only the model folder is shared | 2026-12-15 | `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
