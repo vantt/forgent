@@ -1,8 +1,10 @@
-//! LEGACY land door, kept compiled only until LTTO phase 7 moves `apps/fgos` onto the `fgos-land` crate
-//! (`packages/land/rust`) and phase 6 re-homes the work-item checkpoint (index render, cited-item close, plan-close
-//! row resolution, pending widens) into `apps/fgos/src/wiring/backlog_checkpoint.rs`. New callers use `fgos_land`.
-//! Phase 7 deletes this file and `tests/land.rs`; their gate, regenerate and plan-guard behaviour is retired or owned
-//! elsewhere (`fgos_land::land`, `crate::plan_guard`).
+//! LEGACY land door. `fgos land` and the fast lane no longer call it: they run on the `fgos-land` crate
+//! (`packages/land/rust`) through `apps/fgos/src/wiring/land.rs`. It stays compiled only for the session-write
+//! publisher and its checkpoint (`apps/fgos/src/wiring/session_write_publish.rs`, `backlog_host.rs`, `portfolio.rs`),
+//! until LTTO phase 6 re-homes the work-item checkpoint (index render, cited-item close, plan-close row resolution,
+//! pending widens) into `apps/fgos/src/wiring/backlog_checkpoint.rs` and moves those callers to `fgos_land`. The
+//! integration then deletes this file, `tests/land.rs` and their git-one-door declaration; new callers use
+//! `fgos_land`.
 //!
 //! The landing use case behind `fgos land`: fetch, prepare a Land candidate under the target's
 //! merge slot, gate, push the candidate, then publish (fast-forward local main).

@@ -12,14 +12,14 @@ mod refusal;
 
 use super::agents::PayloadRoot;
 use crate::routing::Call;
-use fgos_git::{GitDriver, Inspect, RemoteGrant};
+use fgos_git::{GitDriver, HeadFact, Inspect, RemoteGrant, RepoHandle};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
     ProviderOutcome, VerbAnswer,
 };
 use fgos_land::land::{
-    land_with, ConsentRefusal, LandCommand, LandHooks, LandPorts, TailStep, TrunkChange,
+    catch_up, land_with, ConsentRefusal, LandCommand, LandHooks, LandPorts, TailStep, TrunkChange,
 };
 use fgos_observe::record::types::SubjectRef;
 use refusal::refused;
@@ -234,14 +234,10 @@ pub(crate) fn run_land(
     if let Some(hold) = capacity() {
         return Err(refused("capacity-held", hold));
     }
-    let main = fgos_git::main_checkout_root(root)
-        .map_err(|e| refused("land-root-unreadable", e.cause))?
-        .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;
+    let main = main_checkout(root)?;
     let mut command = command.clone();
     command.derived = derived_files(&main)?;
     let (state, _) = fgos_holder_lock::state_root();
-    let helper = fgos_holder_lock::HelperExe::current()
-        .map_err(|e| refused("land-git-unavailable", e.to_string()))?;
     // The trunk boundary: the Iron Law and the human gate door's merge consent, on the branch's own diff.
     let consent = |change: &TrunkChange| {
         let subject = super::human_gate::land_subject(
@@ -258,23 +254,7 @@ pub(crate) fn run_land(
             },
         )
     };
-    let driver = GitDriver::new(&state)
-        .map_err(|e| refused("land-git-unavailable", e.cause))?
-        .with_helper(helper);
-    let repo = match driver
-        .resolve_repo(&main, &main)
-        .map_err(|e| refused("land-git-unavailable", e.cause))?
-    {
-        fgos_git::ResolveRepo::Repository(repo) => repo,
-        fgos_git::ResolveRepo::NotARepository => {
-            return Err(refused("land-root-not-a-repository", main.display()))
-        }
-    };
-    let grant = RemoteGrant {
-        name: "origin".to_owned(),
-        pinned_url: Inspect::remote_url(&driver, &repo, "origin")
-            .map_err(|e| refused("land-remote-unreadable", e.cause))?,
-    };
+    let (driver, repo, grant) = open_trunk(&state, &main)?;
     let writer = writer();
     let remove_worktree = |path: &Path, target: &str| -> Result<(), String> {
         super::worktree::remove_delivered(&main, &path.to_string_lossy(), target, true)
@@ -362,25 +342,81 @@ pub(crate) fn run_land(
     Ok(answer)
 }
 
-/// `land --catch-up`, and the catch-up a supervisor door runs before it reads the trunk tip: the one catch-up
-/// composition (`session_write_publish`) for the checked-out branch of the main checkout, waiting for the merge slot
-/// to the ceiling. A checkout ahead of its target is `land-target-ahead`.
+/// `land --catch-up`, and the catch-up a supervisor door runs before it reads the trunk tip: the land's own sync step
+/// alone (`fgos_land::land::catch_up`) for the checked-out branch of the main checkout, under that branch's merge slot,
+/// waiting for it to the ceiling. A checkout ahead of its target is `land-target-ahead`.
 pub(crate) fn run_catch_up(root: &Path) -> Result<(), CategorisedRefusal> {
-    let main = fgos_git::main_checkout_root(root)
+    let main = main_checkout(root)?;
+    let (state, _) = fgos_holder_lock::state_root();
+    let (driver, repo, grant) = open_trunk(&state, &main)?;
+    let target = match driver.resolve_head(&repo) {
+        Ok(HeadFact::Attached { target, .. }) => target
+            .as_str()
+            .strip_prefix("refs/heads/")
+            .map(str::to_owned),
+        _ => None,
+    }
+    .ok_or_else(|| {
+        refused(
+            "land-target-not-checked-out",
+            "the main checkout is not on a branch",
+        )
+    })?;
+    let writer = writer();
+    let writer_is_dead = super::git_incidents::writer_is_dead(&state);
+    let ports = LandPorts {
+        git: &driver,
+        repo: &repo,
+        remote: &grant,
+        writer: &writer,
+        operation_id: &operation_id,
+        writer_is_dead: &writer_is_dead,
+        wait_ms: 30_000,
+        slot_wait_ms: fgos_holder_lock::BUSY_CEILING_MS,
+        worktree_removal: None,
+        load_1m: None,
+        capacity: None,
+        consent: None,
+    };
+    let command = LandCommand {
+        target: Some(target),
+        ..LandCommand::default()
+    };
+    catch_up(&command, &ports).map_err(|why| refused(&why.code, why.detail))
+}
+
+/// The main checkout of the repository `root` is in.
+fn main_checkout(root: &Path) -> Result<PathBuf, CategorisedRefusal> {
+    fgos_git::main_checkout_root(root)
         .map_err(|e| refused("land-root-unreadable", e.cause))?
-        .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;
-    super::session_write_publish::catch_up_main_within(
-        &main,
-        &writer(),
-        fgos_holder_lock::BUSY_CEILING_MS,
-    )
-    .map_err(|e| match e {
-        fgos_run_supervisor::route::CatchUpRefusal::BranchAhead(detail) => {
-            refused("land-target-ahead", detail)
+        .ok_or_else(|| refused("land-root-not-a-repository", root.display()))
+}
+
+/// The Git door on the main checkout, with the process's helper, and the `origin` grant pinned to its URL.
+fn open_trunk(
+    state: &Path,
+    main: &Path,
+) -> Result<(GitDriver, RepoHandle, RemoteGrant), CategorisedRefusal> {
+    let helper = fgos_holder_lock::HelperExe::current()
+        .map_err(|e| refused("land-git-unavailable", e.to_string()))?;
+    let driver = GitDriver::new(state)
+        .map_err(|e| refused("land-git-unavailable", e.cause))?
+        .with_helper(helper);
+    let repo = match driver
+        .resolve_repo(main, main)
+        .map_err(|e| refused("land-git-unavailable", e.cause))?
+    {
+        fgos_git::ResolveRepo::Repository(repo) => repo,
+        fgos_git::ResolveRepo::NotARepository => {
+            return Err(refused("land-root-not-a-repository", main.display()))
         }
-        fgos_run_supervisor::route::CatchUpRefusal::Busy { code, detail } => refused(&code, detail),
-        fgos_run_supervisor::route::CatchUpRefusal::Refused(why) => refused(&why.code, why.detail),
-    })
+    };
+    let grant = RemoteGrant {
+        name: "origin".to_owned(),
+        pinned_url: Inspect::remote_url(&driver, &repo, "origin")
+            .map_err(|e| refused("land-remote-unreadable", e.cause))?,
+    };
+    Ok((driver, repo, grant))
 }
 
 // ---------------------------------------------------------------------------------------------
