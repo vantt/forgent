@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { assetName, checksumLines, releaseAssetNames, writeChecksums } from '../../scripts/package-release-assets.mjs';
+import { NATIVE_ADDON_BUILD_ARGS } from '../../scripts/build-rust-distribution.mjs';
 import { RELEASE_TARGETS } from '../../src/setup/release-targets.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -357,4 +358,12 @@ test('publish waits for the suite and assets but decides from the run jobs, drop
   const compare = assets.slice(assets.indexOf('\n  compare-addon:'));
   assert.match(compare, /if: \$\{\{ !cancelled\(\) \}\}/, 'the Linux comparison runs when Windows fails');
   assert.match(compare, /target: \[x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc\]/);
+});
+
+test('the shipped addon is built with the same workspace selection as the independent rebuild, so their bytes match', () => {
+  // A package-scoped build resolves a smaller feature graph and yields a different library than `--workspace`.
+  assert.ok(NATIVE_ADDON_BUILD_ARGS.includes('--workspace'));
+  assert.ok(!NATIVE_ADDON_BUILD_ARGS.some((arg) => arg === '-p' || arg === '--package'));
+  const assets = read('.github', 'workflows', 'release-assets.yml');
+  assert.match(assets, /- run: cargo build --locked --release --workspace\n\s+- name: Record independent digest/);
 });
