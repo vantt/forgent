@@ -124,6 +124,10 @@ jobs:
         if: runner.os == 'Windows'
         run: echo 'RUSTFLAGS=-C link-arg=/Brepro' >> "$GITHUB_ENV"
 
+      - name: Show Linux build host toolchain
+        if: runner.os == 'Linux'
+        run: dpkg-query -W gcc-11 g++-11 libc6-dev binutils | sed 's/^/  /'
+
       - uses: ./.github/actions/pkm-build-env
         with:
           pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
@@ -147,13 +151,11 @@ jobs:
           if-no-files-found: error
 
       - name: Resolve staged addon path
-        if: matrix.target == 'x86_64-pc-windows-msvc'
         id: staged-addon
         run: |
           echo "path=$(node -pe "const m=JSON.parse(require('fs').readFileSync('dist/tree/manifest.json')); 'dist/tree/' + m.components.nativeAddon.path")" >> "$GITHUB_OUTPUT"
 
-      - name: Upload windows-msvc staged addon file
-        if: matrix.target == 'x86_64-pc-windows-msvc'
+      - name: Upload staged addon file
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-prefix }}-shipped-addon-file-${{ matrix.target }}
@@ -225,65 +227,76 @@ jobs:
         if: runner.os == 'Windows'
         run: echo 'RUSTFLAGS=-C link-arg=/Brepro' >> "$GITHUB_ENV"
       # Same workspace feature graph, independent machine and Cargo outputs; no cache.
+      - name: Show Linux build host toolchain
+        if: runner.os == 'Linux'
+        run: dpkg-query -W gcc-11 g++-11 libc6-dev binutils | sed 's/^/  /'
+
       - uses: ./.github/actions/pkm-build-env
         with:
           pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
       - run: cargo build --locked --release --workspace
       - name: Record independent digest
-        run: node --input-type=module -e "import fs from 'node:fs'; import {hashFile,nativeAddonLibraryName} from './scripts/lib/release-artifact.mjs'; fs.writeFileSync('addon-digest.txt',hashFile('target/release/'+nativeAddonLibraryName())+'\n');"
+        id: independent-addon
+        run: node --input-type=module -e "import fs from 'node:fs'; import {hashFile,nativeAddonLibraryName,normalizeNativeAddon} from './scripts/lib/release-artifact.mjs'; const file='target/release/'+nativeAddonLibraryName(); normalizeNativeAddon(file); fs.writeFileSync('addon-digest.txt',hashFile(file)+'\n'); fs.appendFileSync(process.env.GITHUB_OUTPUT,'path='+file+'\n');"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-prefix }}-independent-addon-${{ matrix.target }}
           path: addon-digest.txt
           if-no-files-found: error
 
-      - name: Upload windows-msvc independent addon file
-        if: matrix.target == 'x86_64-pc-windows-msvc'
+      - name: Upload independent addon file
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact-prefix }}-independent-addon-file-${{ matrix.target }}
-          path: target/release/fgos_node_addon.dll
+          path: ${{ steps.independent-addon.outputs.path }}
           if-no-files-found: error
           retention-days: 3
 
+  # One comparison per target. `!cancelled()` runs both even when a job of the other target
+  # failed, so the Linux comparison is not skipped by a Windows failure; a target whose own
+  # digests are missing fails its comparison.
   compare-addon:
-    name: compare addon digests
+    name: compare addon digests (${{ matrix.target }})
     needs: [build, independent-addon]
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: ${{ inputs.artifact-prefix }}-*addon-*
+          pattern: ${{ inputs.artifact-prefix }}-*addon-*${{ matrix.target }}
           path: addon-digests
-      - name: Compare both published targets
+      - name: Compare the shipped and independent addon digests
         shell: bash
         env:
           PREFIX: ${{ inputs.artifact-prefix }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -eu
-          for triple in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
-            shipped="addon-digests/$PREFIX-shipped-addon-$triple/addon-digest.txt"
-            independent="addon-digests/$PREFIX-independent-addon-$triple/addon-digest.txt"
-            if ! cmp "$shipped" "$independent"; then
-              echo "::error::Addon digest mismatch for $triple"
-              mismatch_dir="addon-mismatch-$triple"
-              mkdir -p "$mismatch_dir"
-              shipped_file=$(find "addon-digests/$PREFIX-shipped-addon-file-$triple" -type f 2>/dev/null | head -n 1 || true)
-              independent_file=$(find "addon-digests/$PREFIX-independent-addon-file-$triple" -type f 2>/dev/null | head -n 1 || true)
-              if [ -n "$shipped_file" ]; then
-                cp "$shipped_file" "$mismatch_dir/shipped-$(basename "$shipped_file")"
-              fi
-              if [ -n "$independent_file" ]; then
-                cp "$independent_file" "$mismatch_dir/independent-$(basename "$independent_file")"
-              fi
-              cmp "$shipped" "$independent"
+          shipped="addon-digests/$PREFIX-shipped-addon-$TARGET/addon-digest.txt"
+          independent="addon-digests/$PREFIX-independent-addon-$TARGET/addon-digest.txt"
+          if ! cmp "$shipped" "$independent"; then
+            echo "::error::Addon digest mismatch for $TARGET"
+            mismatch_dir="addon-mismatch-$TARGET"
+            mkdir -p "$mismatch_dir"
+            shipped_file=$(find "addon-digests/$PREFIX-shipped-addon-file-$TARGET" -type f 2>/dev/null | head -n 1 || true)
+            independent_file=$(find "addon-digests/$PREFIX-independent-addon-file-$TARGET" -type f 2>/dev/null | head -n 1 || true)
+            if [ -n "$shipped_file" ]; then
+              cp "$shipped_file" "$mismatch_dir/shipped-$(basename "$shipped_file")"
             fi
-          done
+            if [ -n "$independent_file" ]; then
+              cp "$independent_file" "$mismatch_dir/independent-$(basename "$independent_file")"
+            fi
+            cmp "$shipped" "$independent"
+          fi
       - name: Upload addon mismatch evidence
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.artifact-prefix }}-addon-mismatch-x86_64-pc-windows-msvc
-          path: addon-mismatch-x86_64-pc-windows-msvc/
+          name: ${{ inputs.artifact-prefix }}-addon-mismatch-${{ matrix.target }}
+          path: addon-mismatch-${{ matrix.target }}/
           if-no-files-found: ignore
           retention-days: 14

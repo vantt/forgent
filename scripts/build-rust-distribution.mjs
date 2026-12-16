@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { releaseBinaryPath } from './lib/release-binary-path.mjs';
 import { manifestTargetForHost } from './lib/release-targets.mjs';
 import { refuseSymlink } from '../src/util/refuse-symlink.mjs';
-import { computeArtifactDigest, gitCapabilitiesForHost, hashFile, nativeAddonComponent, nativeAddonLibraryName } from './lib/release-artifact.mjs';
+import { computeArtifactDigest, gitCapabilitiesForHost, hashFile, nativeAddonComponent, nativeAddonLibraryName, normalizeNativeAddon } from './lib/release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -173,11 +173,19 @@ export function buildRustDistribution(options = {}) {
 }
 
 /**
+ * The addon is built with the whole workspace selected, exactly like the `cargo build --release --workspace` that
+ * produced the binaries: cargo unifies crate features over the selected packages, so `-p fgos-node-addon` alone
+ * resolves a different feature graph, recompiles the closure and overwrites the library with different bytes than
+ * an independent workspace build produces. With the same selection the build is a no-op that still reports the library.
+ */
+export const NATIVE_ADDON_BUILD_ARGS = ['build', '--locked', '--release', '--workspace', '--message-format=json'];
+
+/**
  * Builds the addon into the release target and refuses unless cargo succeeded and reported the library that
  * will be shipped as a compiled artifact (cargo's own record, not file times: a fresh addon may predate the binary).
  */
 function buildNativeAddon(repoRoot, addonLibrary, env = process.env) {
-  const result = spawnSync('cargo', ['build', '--locked', '--release', '-p', 'fgos-node-addon', '--message-format=json'], {
+  const result = spawnSync('cargo', NATIVE_ADDON_BUILD_ARGS, {
     cwd: repoRoot,
     env,
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -286,6 +294,7 @@ function stageReleaseTree({
   fs.mkdirSync(path.dirname(stagedAddon), { recursive: true });
   fs.copyFileSync(addonLibrary, stagedAddon);
   fs.chmodSync(stagedAddon, 0o644);
+  normalizeNativeAddon(stagedAddon);
   const nativeAddon = nativeAddonComponent(stagedAddon, ADDON_RELATIVE, resolvedRepo);
   // That addon reads the checkout's file list (no `git` child of our own) and writes the census.
   const sourceFiles = readCheckoutWithAddon(resolvedRepo, resolvedOut, releaseBin);

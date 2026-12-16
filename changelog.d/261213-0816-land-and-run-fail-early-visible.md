@@ -1,6 +1,0 @@
-- Changed: `fgos request result <id> --wait` now waits up to 110 seconds in frames of at most 10 seconds and prints one status line on stderr per frame; a running ticket shows its `progress` (phase, gate, attempt, unit run id), how many lands wait `ahead` of it for the merge slot, and one `status` string, and every frame settles a ticket whose runner died.
-- Changed: when a `land` or `run` ticket settles, its runner sends one wake to the owning head, so a lead no longer has to hold its turn; a refused wake is recorded on the ticket as `wake: "refused:<code>"` and changes nothing else.
-- Changed: a failed `run` ticket carries a readable code, `<outcome>:<reason>` with the outcome's message, instead of a bare `exit-11`.
-- Changed: when a worker passed but a hook refused its commit, the in-scope writes stay in the worktree, the run ends `commit-failed:hook-refused` with the hook's first error lines and the `fgos run --resume <id>` command in its message, and a transient git lock or timeout error is retried twice inside the run.
-- Changed: the trim of `cleanup.landTargetBudgetGb` now covers both warm land target slots, each only while it holds that slot's lock without waiting.
-- Removed: the lead skill's rule to repeat `request result --wait 50` and park the phase after 18 waits.

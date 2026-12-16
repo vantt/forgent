@@ -15,7 +15,7 @@ Writer type: Agent draft writer
 Canonical for: What a search space is and its fields, the two corpus kinds, the two worker kinds, the two granularities of a hit, index freshness, the one-space query rule, the search-space lifecycle door, the pkm pin rule and licence copies, the model source key
 Use this when: Adding or changing a search space, a threshold, the index lifecycle door, the pinned engine tag, or the model source
 Do not use this for: What `fgos doc locate` does around its search (document identity), the rule checks and the backlog near-duplicate check (agent context engine), authority locate's text ranking and how it merges the two ranks (component authority)
-Last reviewed: 2026-12-15
+Last reviewed: 2026-12-16
 Related:
 - docs/platform/documentation/subcomponents/document-identity/spec.md
 - docs/platform/agent-context-engine/spec.md
@@ -153,7 +153,7 @@ Indexing is done by a worker. A space declares which of two kinds it uses.
 | Kind | Where it runs | Lifetime | Fits |
 |---|---|---|---|
 | `external` | A separate, detached process, one per corpus | Lives `worker_idle` seconds after its last use, then exits by itself | A large corpus whose first index takes longer than one command lives. `doc-locate` on the fgOS corpus takes about 20 minutes to build. |
-| `thread` | Inside the calling process | Dies with the call (`worker_idle` 0) | A small corpus whose index is ready within a bounded wait. `rules` takes about 5 seconds; `authority` took 5 to 16 seconds on a loaded machine. |
+| `thread` | Inside the calling process | Dies with the call (`worker_idle` 0) | A small corpus whose index is ready within a bounded wait. a first check of one unit against `rules` takes about 7 to 10 seconds (section 12); `authority` took 5 to 16 seconds on a loaded machine. |
 
 Rules that follow from the kinds:
 
@@ -236,7 +236,7 @@ The catalogue comes from the declaration file and nowhere else, so a space that 
 is listed is declared.
 
 Doctor carries one read-only pointer row for every space, `semantic-search-index`: it counts the spaces that are not
-built and names `fgos search-space status`. It warns, never repairs and never fails. Repair of an index is this door's
+built and names the `status` verb of this door. It warns, never repairs and never fails. Repair of an index is this door's
 job, on its normal path.
 
 ## 9. The embedding model and its source key
@@ -290,17 +290,18 @@ All spaces share one embedding model. It is the only thing they share.
 
 ## 12. Measured
 
-Named slots, filled by the plan's integration phase from its measure reports. An empty slot means "not measured yet",
+Named slots, filled from measure reports. An empty slot means "not measured yet",
 never zero.
 
 | Measure | Value | Measured on | Source |
 |---|---|---|---|
 | First-query time, `doc-locate` (index absent, until the first complete answer) | about 5 minutes (11,676 chunks) | 2026-12-15, the 692 maintained documents of commit `977e3f9e`, one 24-thread machine, CPU embedding | `plans/261210-1810-semantic-search-space/reports/integration.md` |
-| First-query time, `rules` | _empty_ | _empty_ | _empty_ |
+| First-query time, `rules` | about 7 to 10 s for one unit, 28 to 35 s for all 37; on a built index about 4.7 s for one unit, 26 to 31 s for all 37 | 2026-12-16, the 37 rule units of commit `9746bceb2c`, debug build of that commit, one 24-thread machine (i7-13700) under load, CPU embedding | `plans/261216-1433-fast-p-nsvu76fsx7/reports/lead-261216-1443-rules-first-query-and-binary-size.md` |
 | First-query time, `rows` | about 4 to 5 s; 3.8 s for a later process on a built index | 2026-12-15, 60 real backlog rows plus the candidate, debug build | `plans/261210-1810-semantic-search-space/reports/integration.md` |
 | Index size on disk, per space | `doc-locate` 99 MB; `authority` 2.6 MB plus 0.5 MB graph index | 2026-12-15, the corpora named in the rows above and the 52-component model | `plans/261210-1810-semantic-search-space/reports/integration.md`, `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
 | Per-worktree index: does each linked worktree build its own index of a space? | Yes. The index lives under the checkout the call stands in; only the model folder is shared | 2026-12-15 | `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
 | `rows` threshold measured on the real backlog (replaces `provisional`) | no separating value found; 0.93 stays `provisional` | 2026-12-15, 72 labelled pairs over 110 rows | `plans/261210-1810-semantic-search-space/reports/measure-rows-threshold.md` |
+| Size of the `fgos` unit test binary before and after the semantic-search plan | 516.3 MB before, 530.2 MB after (+13.9 MB, +2.7%) | 2026-12-16, commits `45d3f907a6` (before) and `9746bceb2c` (the plan's land), default test profile, x86_64 Linux, the same machine | `plans/261216-1433-fast-p-nsvu76fsx7/reports/lead-261216-1443-rules-first-query-and-binary-size.md` |
 
 ## 13. Lịch sử quyết định
 

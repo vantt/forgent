@@ -1,1 +1,0 @@
-- Changed: the how-to for staging a release now names the supported route for a second machine, `FGCTL_VERSION=<tag> fgctl upgrade`, which downloads the asset CI built for that tag and checks it against `SHA256SUMS`, so a tagged release is no longer rebuilt with `cargo build --release` on every machine.

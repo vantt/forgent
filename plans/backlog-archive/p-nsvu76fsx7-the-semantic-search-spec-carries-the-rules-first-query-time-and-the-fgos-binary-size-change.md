@@ -1,7 +1,8 @@
 ---
 id: p-nsvu76fsx7
 title: The semantic-search spec carries the rules first-query time and the fgos binary size change
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: semantic-search
 workType: task
