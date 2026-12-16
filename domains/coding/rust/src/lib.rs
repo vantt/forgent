@@ -7,3 +7,4 @@
 pub mod authority;
 pub mod cli;
 pub mod host;
+pub mod test;

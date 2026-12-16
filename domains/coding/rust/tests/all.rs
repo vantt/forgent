@@ -21,3 +21,6 @@ mod authority_model_checks;
 
 #[path = "authority_verb.rs"]
 mod authority_verb;
+
+#[path = "test_cargo_adapter.rs"]
+mod test_cargo_adapter;
