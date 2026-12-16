@@ -1,1 +1,0 @@
-- Changed: `fgos backlog show` and `fgos backlog query` start one Git child instead of four and copy no event twice while ordering: an Event Store read of a stream the legacy history holds no event of no longer reads the legacy fence, seal or tree, so a query answers 15 to 25 ms sooner (about 95 to 108 ms on the reference portfolio).

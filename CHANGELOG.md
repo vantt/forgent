@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.36] - 2026-12-16
+
+- Changed: `fgos backlog show` and `fgos backlog query` start one Git child instead of four and copy no event twice while ordering: an Event Store read of a stream the legacy history holds no event of no longer reads the legacy fence, seal or tree, so a query answers 15 to 25 ms sooner (about 95 to 108 ms on the reference portfolio).
+- Fixed: `fgos backlog checkpoint` no longer refuses with `duplicate-id` when a row was closed on another machine while its file still sits in `plans/backlog/`: the stale status is read as the store's own earlier value, the file moves to `plans/backlog-archive/` and the open copy is removed in the same checkpoint. A row whose file the checkpoint skips is no longer archived beside it.
+
 ## [v0.2.0-rc.35] - 2026-12-16
 
 - Removed: `fgos approve`, `fgos sync-root` and `fgos merge list|next` are gone, with the Node Iron Law gate, the gateway's `approve_work` call and `POST /v1/work/{id}/approve`, and the plugin skills `approve` and `merge-*`. Merge consent and the Iron Law are asked at the trunk by `fgos land`. `fgos doctor` no longer carries the `root-drift` and `delivered-not-on-trunk` rows, which read the retired Work store.
