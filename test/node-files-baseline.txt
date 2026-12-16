@@ -27,14 +27,17 @@ scripts/install-git-hooks.mjs
 scripts/lib/dev-host-manifest.mjs
 scripts/lib/doc-links.mjs
 scripts/lib/fgos-write-witness.mjs
+scripts/lib/fs-safe.mjs # reason: moved from src/util/refuse-symlink.mjs and copied from src/util/unique-tmp-tag.mjs (HARDEN 5o), not new logic; repository tooling stops importing src/
 scripts/lib/full-suite-queue.mjs
 scripts/lib/git-addon-stage.mjs
 scripts/lib/git-dir-layout.mjs
 scripts/lib/git-ports.mjs
 scripts/lib/git-spawn-match.mjs
+scripts/lib/host-bin.mjs # reason: moved from src/native/host-bin{,-path}.mjs for repository tooling (HARDEN 5o), not new logic; the src copies go with bin/fgos.mjs in 5p
 scripts/lib/instruction-projections.mjs # reason: moved from src/setup, not new code; repository tooling of npm run build:skills, shipped to no project
 scripts/lib/is-main-module.mjs
 scripts/lib/js-source-lexer.mjs
+scripts/lib/native-door.mjs # reason: moved from src/native/{door,process-identity,stop-processes-inside}.mjs for repository tooling (HARDEN 5o), not new logic; the src copies go with bin/fgos.mjs in 5p
 scripts/lib/outside-labels.mjs # reason: moved from src/setup, not new code; repository tooling of npm run build:skills that relabels held outside units
 scripts/lib/release-artifact.mjs # reason: moved out of scripts/build-rust-distribution.mjs, not new code; the release-artifact helpers as a leaf so their users stop importing the whole builder and its test reach
 scripts/lib/release-binary-path.mjs # reason: moved from src/setup, not new code; release build tooling
@@ -49,6 +52,7 @@ scripts/lib/test-file-cpu.mjs
 scripts/lib/test-file-watchdog.mjs
 scripts/lib/test-git-config-guard.mjs
 scripts/lib/test-shards.mjs
+scripts/lib/yaml.mjs # reason: the repo-tooling YAML door of D-R10 (HARDEN 5o), moved from src/config/yaml.mjs; the src copy goes with bin/fgos.mjs in 5p
 scripts/list-doc-anchors.mjs
 scripts/measure-p08-performance.mjs
 scripts/merge-test-shards.mjs
@@ -110,11 +114,8 @@ src/native/door.mjs
 src/native/execution-door.mjs
 src/native/legacy-view.mjs
 src/native/process-identity.mjs
-src/native/proof-helpers.mjs
-src/native/stop-processes-inside.mjs
 src/observe/invocation-fault-log.mjs
 src/runner/agent-definitions.mjs
-src/runner/main-checkout-activity.mjs
 src/runner/paths.mjs
 src/runner/rigor.mjs
 src/runner/worker-log.mjs
@@ -132,9 +133,7 @@ src/native/host-bin.mjs
 src/native/host-bin-path.mjs
 src/util/normalize-path.mjs
 src/native/payload-root.mjs
-src/util/refuse-symlink.mjs
 src/identity/session-identity.mjs
-src/util/slug.mjs
 src/native/spawn-detached-fgos.mjs
 src/util/store-error.mjs
 src/util/unique-tmp-tag.mjs

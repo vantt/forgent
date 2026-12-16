@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Event Store real-forge probe (spec section 23.2 item 5, last step; owner
-# authorization Q3). Through the facade, clone A appends one event; the host's
+# authorization Q3). Through the addon's store handle, clone A appends one event; the host's
 # `fgos events sync` then pushes refs/fgos/events/<probe-id> to the forge; a fresh
 # clone B installs the fetch refspec, syncs without pushing and must read the event.
 # Pushes one ref to the forge; the last line prints how to delete it.
@@ -20,10 +20,9 @@ for r in a b; do "${SANDBOX_GIT[@]}" init -q "$P/$r"; "${SANDBOX_GIT[@]}" -C "$P
 cd "$CHECKOUT" && node --input-type=module - "$P" <<'EOF'
 import fs from 'node:fs'; import path from 'node:path';
 import { sandboxGit } from './scripts/lib/sandbox-git.mjs';
-import { loadNativeAddon } from './src/git/native.mjs';
-import { openStore } from './src/event-store/index.mjs';
+import { loadNativeAddon } from './scripts/lib/native-door.mjs';
 import { gitAddonDirectory } from './scripts/lib/git-addon-stage.mjs';
-import { resolveHostBin } from './src/native/host-bin.mjs';
+import { resolveHostBin } from './scripts/lib/host-bin.mjs';
 import { execFileSync } from 'node:child_process';
 const P = process.argv[2];
 const git = sandboxGit(P);
@@ -51,8 +50,9 @@ function clone(name, machine) {
   // The fetch mappings go in through RepositoryConfig, the one door that writes them (what `fgos doctor --fix` runs).
   addon.prepareGitDriverDirectories(state);
   addon.ensureGitFetchMapping(state, repo, repo, 'origin', addon.gitFetchMappings('origin'), `forge-probe-${machine}`);
-  const resolved = addon.resolveEventStore(repo, state, repo);
-  return { repo, state, store: openStore(resolved, resolved.machineId, [contract], loaderOptions) };
+  const resolved = addon.resolveEventStore(repo, state, repo, false);
+  // The raw store handle: no lock is held, so every call passes no held ranks and a hot-lock depth of 0.
+  return { repo, state, store: addon.openStore(resolved, resolved.machineId, [contract], 'origin') };
 }
 const a = clone('a', id);
 const appended = a.store.append('project', [{ eventType: 'forge.probe', schemaVersion: 1, payload: { id }, ts: new Date().toISOString() }], {}, 'forge-probe', []);
@@ -61,8 +61,8 @@ const ref = `refs/fgos/events/${id}`;
 const b = clone('b', `${id}-reader`);
 const fetched = hostSync(b, '--no-push');
 // The fresh clone's mirror of A's ref is what the forge served.
-const remoteTip = Object.entries(b.store.status([]).refs).find(([name]) => name.endsWith(`/events/${id}`))?.[1] ?? null;
-const seen = b.store.read({ streams: ['project'] }, []).events.some(e => e.h === appended.events[0].h);
+const remoteTip = Object.entries(b.store.status('origin', [], 0).refs).find(([name]) => name.endsWith(`/events/${id}`))?.[1] ?? null;
+const seen = b.store.read({ streams: ['project'], cursor: null, folded: '[]', project: true }, [], 0).result.events.some(e => e.h === appended.events[0].h);
 const result = { forgeRef: ref, remoteTip, pushWarnings: pushed.warnings, fetchWarnings: fetched.warnings, freshCloneReadsEvent: seen, verdict: remoteTip && seen ? 'PASS' : 'FAIL' };
 console.log(JSON.stringify(result));
 console.log(`remove the probe ref afterwards: git push ${process.env.FORGE ?? '<forge-url>'} :${ref}`);

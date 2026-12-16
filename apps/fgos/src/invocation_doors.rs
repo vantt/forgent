@@ -619,7 +619,7 @@ mod tests {
 
     fn route(json: serde_json::Value) -> CommandRouteDescriptor {
         let mut route = serde_json::json!({
-            "selector": "probe", "route_kind": "native", "operation_id": "probe.run",
+            "selector": "probe", "operation_id": "probe.run",
             "owner_path": "x", "compatibility_tests": ["x"],
             "accepted_flags": ["dir", "json", "help"],
         });

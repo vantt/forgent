@@ -18,6 +18,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { releaseBinaryPath } from './lib/release-binary-path.mjs';
 import { manifestTargetForHost } from './lib/release-targets.mjs';
+import { refuseSymlink } from './lib/fs-safe.mjs';
 import { canonicalJson, computeArtifactDigest, gitCapabilitiesForHost, hashFile } from './lib/release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -28,14 +29,6 @@ export const REPO_ROOT = path.resolve(__dirname, '..');
 export const PAYLOAD_ROOT = 'share/fgos';
 
 /** The lstat of `file`, refusing a symbolic link: a release ships files only, never a link that could point out. */
-function refuseSymlink(file, what) {
-  const stat = fs.lstatSync(file);
-  if (stat.isSymbolicLink()) {
-    throw new Error(`Refusing to copy a symbolic link into the ${what}: ${file}`);
-  }
-  return stat;
-}
-
 /** Where `cargo build --release` leaves its artifacts for `repoRoot`: `$CARGO_TARGET_DIR/release`, else `target/release`. */
 export function releaseOutputDir(repoRoot = REPO_ROOT, env = process.env) {
   return path.resolve(repoRoot, env.CARGO_TARGET_DIR || 'target', 'release');

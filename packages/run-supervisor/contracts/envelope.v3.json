@@ -57,7 +57,7 @@
     "host": { "enum": ["direct", "terminal"], "meaning": "where the Session Host places the attempt (with slot.key and slot.groupKey, its placement). A record written before placement went through the Session Host names this field `mode`; readers accept it where `host` is absent, writers never emit it. terminal requires slot, terminal, a CLI with a terminal adapter and the release-slot builtin step; direct forbids all of them, except that an adopt-not-started envelope may carry slot and the release-slot builtin (see origin)" },
     "protocolId": { "const": 1, "meaning": "internal-route protocol the supervisor, gate and steps must speak (internal-route.run-supervisor.v1.json)" },
     "hostBin": "absolute path of the fgos host binary of the release that wrote the envelope; resolved once by the controller, never through PATH or a shim",
-    "payloadRoot": "absolute path of the legacy-node payload root of the same release (components.legacyNode.root of the activated manifest); resolved like apps/fgos/src/legacy_exec.rs",
+    "payloadRoot": "absolute path of the payload root of the same release (components.payload.root of the activated manifest, components.legacyNode.root of a version 1 one); resolved like apps/fgos/src/legacy_exec.rs",
     "cwd": "absolute working directory of the agent",
     "mutation": { "enum": ["mutating", "read-only"], "meaning": "mutating attempts also hold the dispatch-cwd lease (rank 30) handed to the supervisor at fd 4. Windows: a LockFileEx lock is never inherited, so the supervisor takes the attempt lock and, when mutating, the lease itself; see optionalFields.cwdLeaseFile" },
     "launch": {

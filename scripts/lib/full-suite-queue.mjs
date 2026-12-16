@@ -11,20 +11,24 @@
 // to run beside another run (a chosen run of many files, the affected-test
 // selector and its whole-workspace cargo test) queues by the same rule.
 //
-// The queue is the `full-suite` kernel lock (src/holder-lock) at
-// `<state root>/locks/full-suite.lock`, one per machine and user. A run that
-// dies releases it at once: there is no record to read and nothing stale to
-// reclaim. Waiting is unbounded, one `--try` every POLL_MS. The description
-// is close-on-exec, so the suite's children never hold the queue; they get
-// QUEUE_HELD_ENV instead, so a test that itself spawns the full-suite door
-// never waits on the lock its own parent run holds.
+// The queue is the `full-suite` kernel lock at `<state root>/locks/full-suite.lock`
+// (packages/holder-lock/contracts/lock-registry.v1.json), one per machine and
+// user, taken through the holder-lock crate behind the combined addon: one
+// exclusive try on a description this process opens, every POLL_MS. A run
+// that dies releases it at once: there is no record to read and nothing stale
+// to reclaim. The description is close-on-exec, so the suite's children never
+// hold the queue; they get QUEUE_HELD_ENV instead, so a test that itself
+// spawns the full-suite door never waits on the lock its own parent run holds.
 //
-// Run from a checkout, the lock needs a host binary: FGOS_HOST_BIN (the
+// Run from a checkout, the addon comes with a host binary: FGOS_HOST_BIN (the
 // run-tests door builds one first), or the activation above the checkout.
-// Without one the run stops with the named error and the way to run
-// unqueued.
+// Without one, or on Windows (whose lock lives in a helper process, not a
+// shared description), the run stops with `lock-driver-unavailable` and the
+// way to run unqueued.
 
-import { acquireSync, createLockScope, HolderLockError, lockHolders, resolveLockRoot } from '../../src/holder-lock/index.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { nativeDoor } from './native-door.mjs';
 
 export const QUEUE_HELD_ENV = 'FGOS_FULL_SUITE_QUEUE_HELD';
 export const QUEUE_SWITCH_ENV = 'FGOS_FULL_SUITE_QUEUE';
@@ -50,10 +54,54 @@ function sleepSync(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-function withQueueHint(err) {
-  if (!(err instanceof HolderLockError) || err.code !== 'lock-driver-unavailable') return err;
-  err.message += ` -- the full-suite queue needs it; set ${QUEUE_SWITCH_ENV}=off to run without queuing.`;
-  return err;
+const LOCK_NAME = 'full-suite';
+const unavailable = (detail) => Object.assign(
+  new Error(`lock-driver-unavailable: ${detail} -- the full-suite queue needs it; set ${QUEUE_SWITCH_ENV}=off to run without queuing.`),
+  { code: 'lock-driver-unavailable' },
+);
+
+let lockDoor = null; // { ns, capability }: the holder-lock capability is taken once per process
+function door() {
+  if (lockDoor) return lockDoor;
+  if (process.platform === 'win32') throw unavailable('Windows keeps a kernel lock in a helper process, which this queue does not run');
+  let addon;
+  try {
+    addon = nativeDoor();
+  } catch (err) {
+    throw unavailable(err.message);
+  }
+  lockDoor = { ns: addon.holderLock, capability: addon.holderLock.take() };
+  return lockDoor;
+}
+
+/** `<state root>/locks` of `env`: a non-blank FGOS_STATE_ROOT verbatim, else the holder-lock crate's formula. */
+function lockRootOf(env) {
+  const pinned = env.FGOS_STATE_ROOT;
+  if (typeof pinned === 'string' && pinned.trim() !== '') return path.join(pinned, 'locks');
+  return door().ns.stateRoot({ ...env }).lockRoot;
+}
+
+/** One exclusive try: a `release()` when this process now holds `lockPath`, else null (the description is closed). */
+function tryLock(lockPath) {
+  const { ns, capability } = door();
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  const fd = fs.openSync(lockPath, fs.constants.O_RDWR | fs.constants.O_CREAT, 0o644);
+  let answer;
+  try {
+    answer = ns.lockFd(capability, fd, 'ex', { kind: 'try' }, ns.killWaitMs(), []);
+  } catch (err) {
+    fs.closeSync(fd);
+    throw err;
+  }
+  if (answer.result !== 'acquired') {
+    fs.closeSync(fd);
+    if (answer.result === 'unavailable') throw unavailable(answer.detail);
+    return null;
+  }
+  return () => {
+    fs.closeSync(fd);
+    ns.releaseFd(capability, answer.lock);
+  };
 }
 
 function holderText(holders) {
@@ -78,27 +126,19 @@ export function acquireFullSuiteQueue({
 } = {}) {
   if (env[QUEUE_SWITCH_ENV] === 'off' || env[QUEUE_HELD_ENV] === '1') return () => {};
 
-  let handle;
+  let unlock;
   let announced = null;
   const waitStart = now();
-  try {
-    const params = { lockRoot: lockRoot ?? resolveLockRoot({ env }) };
-    const scope = createLockScope('full-suite');
-    for (;;) {
-      const res = acquireSync(scope, 'full-suite', params);
-      if (res.result === 'acquired') {
-        handle = res.handle;
-        break;
-      }
-      const holder = holderText(lockHolders('full-suite', params));
-      if (announced !== holder) {
-        log(`run-tests: another full-suite run holds the machine-wide queue (${holder}) -- waiting. Set ${QUEUE_SWITCH_ENV}=off to skip the queue.`);
-        announced = holder;
-      }
-      sleep(POLL_MS);
+  const lockPath = path.join(lockRoot ?? lockRootOf(env), `${LOCK_NAME}.lock`);
+  for (;;) {
+    unlock = tryLock(lockPath);
+    if (unlock) break;
+    const holder = holderText(door().ns.holders(path.resolve(lockPath), LOCK_NAME));
+    if (announced !== holder) {
+      log(`run-tests: another full-suite run holds the machine-wide queue (${holder}) -- waiting. Set ${QUEUE_SWITCH_ENV}=off to skip the queue.`);
+      announced = holder;
     }
-  } catch (err) {
-    throw withQueueHint(err);
+    sleep(POLL_MS);
   }
   if (announced !== null) log(`run-tests: queue acquired after ${Math.round((now() - waitStart) / 1000)}s.`);
 
@@ -107,7 +147,7 @@ export function acquireFullSuiteQueue({
     if (released) return;
     released = true;
     process.removeListener('exit', release);
-    handle.release();
+    unlock();
   };
   process.on('exit', release);
   return release;

@@ -42,12 +42,10 @@ function fixture(t, { marker = true } = {}) {
   const hookDestination = path.join(host, '.githooks/pre-commit');
   fs.mkdirSync(path.dirname(hookDestination), { recursive: true });
   fs.copyFileSync(path.join(sourceRoot, '.githooks/pre-commit'), hookDestination);
-  // The hook's imports resolve through symlinks to this checkout's src; the
-  // convention client is left out on purpose (a copied hook without it must warn and pass).
-  fs.mkdirSync(path.join(host, 'src'));
-  for (const entry of fs.readdirSync(path.join(sourceRoot, 'src'))) {
-    if (entry !== 'convention') fs.symlinkSync(path.join(sourceRoot, 'src', entry), path.join(host, 'src', entry));
-  }
+  // The hook's one static import resolves through a symlink to this checkout's host locator; the
+  // optional checkers beside it (doc-health, plan-contract-check) are left out on purpose (a copied hook without them must pass).
+  fs.mkdirSync(path.join(host, 'scripts', 'lib'), { recursive: true });
+  fs.symlinkSync(path.join(sourceRoot, 'scripts', 'lib', 'host-bin.mjs'), path.join(host, 'scripts', 'lib', 'host-bin.mjs'));
   fs.chmodSync(path.join(host, '.githooks/pre-commit'), 0o755);
   git(['config', 'core.hooksPath', path.join(host, '.githooks')]);
   const commit = (cwd = repo, extraEnv = {}) => spawnSync('git', ['commit', '-q', '-m', 'guard scenario'], {

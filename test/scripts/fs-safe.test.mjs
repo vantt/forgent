@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { refuseSymlink } from '../../src/util/refuse-symlink.mjs';
+import { refuseSymlink } from '../../scripts/lib/fs-safe.mjs';
 
 const canLink = process.platform !== 'win32';
 

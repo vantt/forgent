@@ -11,6 +11,8 @@ allowed:
   - path: src/native/host-bin-path.mjs
     count: 11
     reason: the one Node reader; two of the matches are refusal messages that name activation.json as text
+  - path: scripts/lib/host-bin.mjs
+    reason: the host locator, the script-local copy for repository tooling and the git hook, which load no src module (harden-next-round 5o); its src twin retires with the Node payload (5p)
   - path: packages/distribution/rust/src/init.rs
     count: 17
   - path: packages/distribution/rust/src/lib.rs

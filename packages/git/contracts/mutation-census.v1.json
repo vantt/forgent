@@ -1,8 +1,8 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "42d0714a04edbd0a25e19a63720d899f283a1ff561d85272a6b18d0141841a62",
+  "payloadDigest": "81bb2089f790d64ce3fe666b31c12608a1d70f1d519348968b6658dd98ce845b",
   "files": {
-    ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
+    ".githooks/pre-commit": "cc6f4716140d9b3c09af358f7c7cce37d582606ba30f928ae5dcb738b61f346b",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
     "apps/fgctl/src/help.rs": "f58512ad8bfb6491c4b5cb395b9fe4ea8b59713d39f6a30d6671b81d37c8c85e",
     "apps/fgctl/src/main.rs": "76ee45ff693ba1f3ec1f5363085adbc4af53de3d30a4be74ab00248af8e831e4",
@@ -22,10 +22,10 @@
     "apps/fgos-gateway/src/remote_invocation.rs": "01b0f89737de047458a0467111e8088102118dfdc5f64c03ef0374e20dbf69a2",
     "apps/fgos/examples/identity-mint-machine.rs": "e5ae8784739511aa945f936188f9c3720174fa94fed32f56b7841f76a67f355e",
     "apps/fgos/examples/mailbox-ident-cost.rs": "694f216767532946846ecc69dc584fbb8bf28a7183f741a037ba05c7b4793bc9",
-    "apps/fgos/src/cli_presenter.rs": "de06a9d5477c8a1c9b626fab1d98824b063f15b3e43a0f5a0d9201029978e0a3",
+    "apps/fgos/src/cli_presenter.rs": "101b5cefbe6eeefe629ce69a6da53886d9e8330d82ccf0de1324c7a7c21e4456",
     "apps/fgos/src/cli_projector.rs": "7e7953127229217ce017206b669728cf74b4ea9b044b9d12c6368465037f8927",
     "apps/fgos/src/help.rs": "7d5992803c982ad4f1934d5f24536be6bb7646cd4a1910e84c17ecd4e068369a",
-    "apps/fgos/src/invocation_doors.rs": "106271721fe09102a958304140ea4793dc541ac8b9874103b79fea8a3f943a0f",
+    "apps/fgos/src/invocation_doors.rs": "aa4498b296313db35f2eeb958fdf21cf9eeae2b897191b1da7f548a1fae98a09",
     "apps/fgos/src/legacy_exec.rs": "41d8e2b40b13ff5120d331d631f8de2dfd19f21b58914b6dd4f0a94ab8f2e05e",
     "apps/fgos/src/main.rs": "9c14112044ab8596ddff601ab0121f4a45f1744ad2b90666472a348567cf7aef",
     "apps/fgos/src/routing.rs": "7d6e60bf82a70397abae07675f7b0eabfda3b25b3e683925481899f3d27b922d",
@@ -131,7 +131,7 @@
     "apps/fgos/src/wiring/run_dirs.rs": "78007c9d788ccffb96e2d38e7fc7dc5ba8f18ef4f4349ce2add529b166f3f63b",
     "apps/fgos/src/wiring/search_space.rs": "3231f8c7cd0552289f2ef5c579f6ad645794307ec72700c60f21a6d42ba9ac4c",
     "apps/fgos/src/wiring/seat_binding.rs": "22d5b86ffc4550da4419a70d512098168222809628e02a296954f5260748c4de",
-    "apps/fgos/src/wiring/session_rotation_hook.rs": "c26f4322b9cf05d54372c1460753caac4adf8177d2910568a786d4ae86b218b9",
+    "apps/fgos/src/wiring/session_rotation_hook.rs": "15506c2aefd0e9f5b550e49b735b5f95cd7b4105b9182de8035e95cf05110afc",
     "apps/fgos/src/wiring/session_rotation_hook_unsupported.rs": "a02dbd8ee5af50c05f69b4aabbd5c4c4cbe36e0fe261e463997abd04176e4c4a",
     "apps/fgos/src/wiring/session_write_publish.rs": "8705dfe5bd8ed3c5a68831aeaa12ad81545d0154da959aedce87225c36043423",
     "apps/fgos/src/wiring/start_context.rs": "0ba25edc278494ef0f8b051078ee4b1ed9632eb26184b3bcab83f9ef36744a16",
@@ -1617,12 +1617,12 @@
     "packages/yaml-doc/third-party/saphyr-parser-0.2.2/tools/run_bench.rs": "7c99d04da135fe307e478caf7326f0b85975c56e3707451ebfc402af4042ede0",
     "packages/yaml-doc/third-party/saphyr-parser-0.2.2/tools/time_parse.rs": "670e368656d0d860059d31288991be29fdc2484e4fa3069da9155ae745e99c32",
     "scripts/build-domain-registry.mjs": "703b8b8558d07d63fcb3e1ce98e7cd93a0cd182cc4af62577c158291d003f7b3",
-    "scripts/build-rust-distribution.mjs": "2f35c3e761571d1085f8533b89a91cb9f0b3ff14c637f447459003f8988a3c2b",
+    "scripts/build-rust-distribution.mjs": "346eb319997573fd90fa44df58ea91be94c2657f7510d8ef3edaf5ad0da07e83",
     "scripts/build-skill-wrappers.mjs": "1def3b99cff6c96e1fac9e1914870a1ea79b1be26f45c6fc6129460fd2eef5b9",
     "scripts/check-backlog-reconciliation.mjs": "090f2a2a937be351159558866403c0e62db3c1b038887e7016aafb30fd0ba330",
     "scripts/check-decision-citation-drift.mjs": "0cb3edb1e5e06e829513d0970e8acc9cb27dc55c8d5d474fa2c1bc58c397e8a5",
     "scripts/check-decision-codes.mjs": "c9f0ae0dbb6f6368eec818de11a785428d4517736f180359a344c73ad789571c",
-    "scripts/check-decision-supersession.mjs": "b78fd38c767887488acaabc5084fc9e010d301f7b67dd62ce3cfbb4451957951",
+    "scripts/check-decision-supersession.mjs": "49c260e35ccb0cbf2fa6c1481117bc31353bb3006f5a8ca565b46947dbe1ca1c",
     "scripts/check-glibc-ceiling.sh": "6ce52ee1a3197104aded910b937b593153f51915001a5946e2c822702df07e99",
     "scripts/check-hook-registrations-guarded.mjs": "a1e096999674b75b07f6d539997f7e471288a556dc0dbf597d27a9dfb9d804e5",
     "scripts/check-locked-decisions-heading-drift.mjs": "c4b6471ff2732354a7dac248c4e031916b0c045123a261fc47122084019242b8",
@@ -1630,10 +1630,10 @@
     "scripts/ci-asset-server.mjs": "db479c949a224effe5b48dbd373da1819c697abb82769df2b7bc47b2b6b780af",
     "scripts/ci-external-consumer.sh": "ba7ea9bc3d1c26224a7314264e6f80e0fd7e69608693ee4361e02d02271f547a",
     "scripts/ci-setup-bwrap.sh": "04e07490fff85c7e2116f4fe8b9b78f300a4ee488c6475e37aadbaf1c15de9ce",
-    "scripts/convention-conformance.mjs": "c9a84e23165ca0bd1e47230b321ab1dda33fffb9a5f65a465e11dcd7ce34754d",
-    "scripts/doc-health.mjs": "07cc5c66b65e5429ffd36a8287c23d24f9e29e402d8d99225d518abf2c50ab84",
-    "scripts/event-store/forge-probe.sh": "47ba3df18ff4999953e6b588c01ca2d6ed5f0ab4a853864d25cbe041e268b131",
-    "scripts/event-store/power-loss-driver.mjs": "f7f88a6d9e80fe17027d7d6981c04f544d4b49e6629e46b0cfbdcbdeac75a7a3",
+    "scripts/convention-conformance.mjs": "a166381bf3f8e459eef8b147664e81e6c5797874aa165dabb01740fb36737178",
+    "scripts/doc-health.mjs": "0e8d21b3bac67c13f0dee64a8e5b4c5a8fdd070022261e3fd989baf4df12559a",
+    "scripts/event-store/forge-probe.sh": "de590d67491b62ea42872ea1ec329aaf4ded3da107f6b7d9fcc0e9293c3da2bd",
+    "scripts/event-store/power-loss-driver.mjs": "825f8d1625cbef590a9c7aa67dc602b560da576943602c2d62637c5cf0436802",
     "scripts/event-store/power-loss.sh": "2b3584ef8f3065c67c01f613ffe7118a9e1b30474ec642678f162093f92e40a6",
     "scripts/explain-command-route.mjs": "8ebf1fd99bbfbe05053844e8ddaf8c6f40e1fe0cb2b9e548c2829ee184c738e9",
     "scripts/fgos-session-start-hook.mjs": "0fa0be2038dbbb9c646c8920df25b8a36e872dfbc165295993869e71fb256dd3",
@@ -1647,262 +1647,84 @@
     "scripts/git/p-space.sh": "9fc536fd05c049005dc37dbbeeff90979a2056d542012da0bc9677a12644b5f3",
     "scripts/herdr-cockpit-notify.mjs": "e05a1f069aea6df7b01a74c8446a336ba0c1fa9eb619b0924f35ee8bd3731d92",
     "scripts/herdr-cockpit.sh": "8af20008056216e50e1edc4dd59b89c41abc89dbc4414fe24419f56d50262319",
-    "scripts/identity-ids-unique.mjs": "754d8e0fec565b49c5a223104208016c89be7cea909c1ca0cd8ee9bf58cb713a",
-    "scripts/install-git-hooks.mjs": "8fbc772b19093dc36c0b911992380021efef0dee4122ceeed71677bbbbc41715",
+    "scripts/identity-ids-unique.mjs": "e0c0c2cf64c7c8c02d5ac29bfc61eaf3f009a9a39be1b13a959d7c1ca0444387",
+    "scripts/install-git-hooks.mjs": "947c986041a1308abcb4ab9b23190d353718fbd50c38a15239e5210c24e09bbe",
     "scripts/lib/dev-host-manifest.mjs": "e2fc1d35b55835344054dd9cc4b31ee0db9585027478c8616813ccbf351d2c07",
     "scripts/lib/doc-links.mjs": "a4f2720a80234e2f3d5000877efdf2be95dd7c5ca11eda519f025d65df711cd1",
     "scripts/lib/fgos-write-witness.mjs": "550fae7fb5d60089475b390d79d69742307f98103c5ac8eeca43a0a024bc7137",
-    "scripts/lib/full-suite-queue.mjs": "488ffcd32f7465d4f12530b1cedf79227d60f11fef2b6a77490557c57a0788cc",
-    "scripts/lib/git-addon-stage.mjs": "558e8957f318eaae9f19ad8f0302208a0c13f88c9786f639e74a8f0bae172924",
+    "scripts/lib/fs-safe.mjs": "af25d60632ce9e322720c41b7f4b4e7b3734d23b740181a6534c3670b9e1f352",
+    "scripts/lib/full-suite-queue.mjs": "bdae939aa610d21ac695b6116948aa66a42e0c79d2ff156362d9bb928e9e1684",
+    "scripts/lib/git-addon-stage.mjs": "72f959c676b200bbf0fb187d06e2d84d8c685fa47eb12b213080d673c9a50887",
     "scripts/lib/git-dir-layout.mjs": "20ca3557d024f47fcf2eec4ce0c7aadc684fa5e234cbcb232265d1352bdd4849",
-    "scripts/lib/git-ports.mjs": "92437a918786d9d5bc902c557ae2993e36167ab2e866afca0395d107e247a0b2",
-    "scripts/lib/git-spawn-match.mjs": "834dc68ff9b71ad14ff80f06db472944b228fe4976536bb6c3dc9ccd823acc23",
-    "scripts/lib/instruction-projections.mjs": "186f310228b2d1615e2788a10b2a3c1baba106b4a4ed08f52a10d4a55c08ec36",
+    "scripts/lib/git-ports.mjs": "875943045e7abf21431e284104daa5aa894cc8732cf31a8cf63fd123276b1b57",
+    "scripts/lib/git-spawn-match.mjs": "216c610fd670d4c8bc37d2c06317e8bc60399b3e0c4f9334fc400841aaad6561",
+    "scripts/lib/host-bin.mjs": "4ab339f23456223292af2e81587521e4ca63719eda2d7435ebf5657baa013e7c",
+    "scripts/lib/instruction-projections.mjs": "52b95c9076a5a04553f77fc21f03d952e6d763f8de86761cfe06f1d87a851ea0",
     "scripts/lib/is-main-module.mjs": "e39f98fb73a497be73b7d92f0335d9f0c88eb627a77f2ab964f9c7034f711a45",
     "scripts/lib/js-source-lexer.mjs": "3effa44590fde482bbc593d49fa46fac7f5519198232fe56c704f09508a071a4",
-    "scripts/lib/outside-labels.mjs": "a725d8c3a35c75cfbd922aae2513ddcd60b951965060306e6ff50e06cd6924bc",
+    "scripts/lib/native-door.mjs": "fd89bd76e4e7b76de9e5166b6899f1b86a3c009d0a109997ebe2b753dd07af14",
+    "scripts/lib/outside-labels.mjs": "a8529ef42b8bf37116c6f0e41cb4e75220240e0ac894d61ae990e0d35b382d40",
     "scripts/lib/release-artifact.mjs": "b8f0c1911fc67c135cd886e5fd963a1e8475d133ae8b21f2357c42519d84fdce",
     "scripts/lib/release-binary-path.mjs": "f74aefea9a51b750049a9d32b62c2dbd9fb9782f944535b293e9cc352b466f76",
     "scripts/lib/release-targets.mjs": "70506033b228e93512b336a5b793c1531d858abc580531c94be4785a0ce410b2",
     "scripts/lib/rust-source.mjs": "c4b3e57b99f377e182742d1540c9f88e3a028863e005485d0485fdf830edb7bf",
     "scripts/lib/sandbox-git.mjs": "c45bc75afc8e5666e13d70f9ea65c6ff4e79243aeca7bae5046d4ea3e914088f",
-    "scripts/lib/skill-wrappers.mjs": "32fca57789f0d67600780157fe0956bf5df3c7c794947cc3d2132c7ee25e36da",
-    "scripts/lib/start-context.mjs": "7002c5ba0360a0a1b0e690d3ae42c46f072195b241c3a35fbcf5f17ed6104ce4",
+    "scripts/lib/skill-wrappers.mjs": "18e36a94b6d3e7cb2f2ca3bb0d2c5a769c933550be6589af23c7f41fb4b8c77c",
+    "scripts/lib/start-context.mjs": "79f47ed8ccb88d17034370fd4e4366292816ec216b799edd5b7babbcecd54bc0",
     "scripts/lib/test-dep-recorder.mjs": "d9858813fbc3a4afd08060bb3b32de8607c28636b2c0c87d1b348572b58296d6",
-    "scripts/lib/test-deps.mjs": "3f81c582860cc3b26c73bb91d04e561987ee25b9e2f67ddd094c7a2eaae0fc7b",
+    "scripts/lib/test-deps.mjs": "fb002956f97f773ea2a4a55fef8e3bdb7aaa6e4b0dde31ac6119e20d6b0fc5e3",
     "scripts/lib/test-file-cpu.mjs": "f54eb34a6f6f01607c123fbeb04d1a8be61805c7fe687f7887a0adac2068e4a7",
-    "scripts/lib/test-file-watchdog.mjs": "29f19bc81672f7165cbba3edb8d907f267705aa1754d652953178268a44613e4",
+    "scripts/lib/test-file-watchdog.mjs": "b3454f551da6e0aed2308172726355848e7f2ca204e3d45468de2a0d404cb670",
     "scripts/lib/test-git-config-guard.mjs": "6a00f9c92c54eb11fb35ca67250e3cf05a199376e86e9b7fa160caed5be506e2",
     "scripts/lib/test-shards.mjs": "040e5c6eb57759c52db91e3afe74cad04693a12a4d7da8ac66139f357f711976",
+    "scripts/lib/yaml.mjs": "f456032c8e5c50784fa70f389d0fa1b491b465b705dcb3ef0f3b5df0ba055e54",
     "scripts/list-doc-anchors.mjs": "fe4d901d266dc9d93e8a405051b618210f17808cc10f29663d48ad55a13e253f",
     "scripts/measure-p08-performance.mjs": "2ab686e2e3f880f584a2f9278a6bbb27a49d71effcdb65215f1cbd3865099e3e",
     "scripts/merge-test-shards.mjs": "bd5868bb24fd51a042ddabca60d8a3d5bca12c33b4837e54fb19fbfe10001c77",
     "scripts/ort-static.mjs": "306426ce23822f5187c447fd07f30fc150181e7c1539b7f5a38d5d6645b0d4b2",
     "scripts/package-release-assets.mjs": "be7148035d1e75bc9294d29d5f085152a7d181a8969f41336408ca9ad1c886f1",
-    "scripts/plan-contract-check.mjs": "371fe1836ce3e3c4b7c66401a8221bd1ffcc24fa4233129a6b4ce5e9c76aa20f",
+    "scripts/plan-contract-check.mjs": "f7ed9f20c6e9b690c7febf9843dcdc8d982659c5fd966c996280964972cf007e",
     "scripts/prepare-release.mjs": "9bfc454f0a5c90f4ad121c107fbe16f16d7e60a5f03e7c1b35641ce3bc561c69",
     "scripts/previous-release-tag.mjs": "d79809904f630061da723099f65817f18367462d1d9d64982426c58eb05d6a0f",
-    "scripts/project-agents.mjs": "a74add38556f6ff0ee9b46fb442de3621acf3cb2e7070fbad8be1358a2419251",
-    "scripts/regenerate-observe-fixtures.mjs": "582d85470927ceb64440c2cbb8da86c837ef942b8eba035a0c1039ae5d516e7d",
+    "scripts/project-agents.mjs": "568816e3be2397a6acf1bce5a5e20e13fe9af5c61000e45207b94fdbdb790961",
+    "scripts/regenerate-observe-fixtures.mjs": "e5f7d63ffa458a85b9373f62aa9db680fa79093d614b6263093c3339e1391bbf",
     "scripts/render-doctor-howto-tables.mjs": "242fc6e77cf5824e4d52cb003b19f67f35fb1cdc4f0f6d63cfb58090cf9a0456",
-    "scripts/run-rust-dev-host.mjs": "ccbf6920c8b8d491147ada3c2afa50ed0aa4fc2ab7ec3b176396ee8e7c7e6cc2",
+    "scripts/run-rust-dev-host.mjs": "1b7f66d767c8eae0286de5a54a3de09c81e28e6133c82114b263a35c7ea24717",
     "scripts/run-test-canary.mjs": "ef25e2f8237ffefddbf707c68289c0fe00ee95bd10da6a51a80fd965b30c42ba",
-    "scripts/run-tests.mjs": "b5ce0f9dd8e2c4976a34c6baf0e32db301fd981d4f6464b6b231f82ece7f55bd",
+    "scripts/run-tests.mjs": "0a5ca2959e6e0f21a36c4ea1579761d92b8f34214e6851233a851d3c2be9cdeb",
     "scripts/stress-test-files.mjs": "1c9298587bae21b5971c2e1eba5effd3c2a0c85ba94372936fa5e0c1d70d4f4e",
     "scripts/test-affected.mjs": "68c95259e29610edbca4d1d34de9bcbab6597654cb235fdda8f736e34c443df4",
-    "scripts/test-proof-inventory.mjs": "f7c2b903fdda326d77b967482a4d8f3bfb7717c0fc91b31f87665ea89a20a882",
+    "scripts/test-proof-inventory.mjs": "20bca919379f0b912371b782c574435f93b6890a14bfe099a1d536164adb0b36",
     "scripts/test-timing.mjs": "9b9dd13f78f4aaeaf60d43909e3224c465a4e34270032bf9845c23529bc243c1",
     "scripts/write-test-marker.mjs": "1445d9ed19f0fb35ddf6e94ecfc936423e97ac8f1cfe2a81da714535cf05867b",
     "scripts/write-wrapper-script.mjs": "e9e76f2b72329bb4dee9ec980db7a5df7515da3ff339e232466049de259d5c50",
     "scripts/lib/git-one-door-declarations.v1.json": "a921646767ed81268cd8720fb42a2fae98fe5efaf4be1ea3372a4d27a90d6ab3"
   },
-  "sites": [
-    {
-      "path": ".githooks/pre-commit",
-      "line": 521,
-      "spawn": "hostStdout -> .githooks/pre-commit:122",
-      "binary": "? resolveActiveHostBin({ fgosDir: path.join(committingToplevel, '.fgos'), cwd: com",
-      "family": "unresolved-binary",
-      "siteId": "configCheckRefusal:d32291ebbb52974e6867c3abbf68c380e67e1e1a56abd69503aeef242d3d392c"
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 712,
-      "spawn": "hostStdout -> .githooks/pre-commit:122",
-      "binary": "? resolveActiveHostBin({ fgosDir: path.join(committingToplevel, '.fgos'), cwd: com",
-      "family": "unresolved-binary",
-      "siteId": "contextEngineRefusal:7c7c9cb0e694a817ddd986bfd28b449bc65952787b2a5854f9b88b38e1ff9adb"
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 865,
-      "spawn": "identityData -> .githooks/pre-commit:128",
-      "binary": "? resolveActiveHostBin({ fgosDir })",
-      "family": "unresolved-binary",
-      "siteId": "main:8dac80cfa2076ba00bee5113f30c2fff3f1f1d4808d6e0aa128b8a1aac41aaed"
-    },
-    {
-      "path": "scripts/doc-health.mjs",
-      "line": 393,
-      "spawn": "execFileSync",
-      "binary": "? resolveHostBin(repoRoot)",
-      "family": "unresolved-binary",
-      "siteId": "return:91f865698093904542f6cab3e1d31d688aa2f51bfdb89ac280f8b0c793967a78",
-      "callerDigests": [],
-      "escapes": []
-    },
-    {
-      "path": "scripts/lib/instruction-projections.mjs",
-      "line": 156,
-      "spawn": "spawnSync",
-      "binary": "? resolveHostBin(projectRoot)",
-      "family": "unresolved-binary",
-      "siteId": "runHostRoute:dfefe6f5db8137d9b84876a51778309de6653ef139dfb21cdc3b1fc38b224872",
-      "callerDigests": [
-        "888a4b46d5f6f595e14a6274af66961b153a5cf593bd372b00cf72a0a87159f2",
-        "ac31688d6d3178ab86e66d0b3920985681a5fe2f2a2c15f1b6a0d159e8110941"
-      ],
-      "escapes": []
-    },
-    {
-      "path": "scripts/lib/outside-labels.mjs",
-      "line": 174,
-      "spawn": "spawnHost -> scripts/lib/outside-labels.mjs:57",
-      "binary": "? resolveHostBin(projectRoot)",
-      "family": "unresolved-binary",
-      "siteId": "relabelPending:3eeda588346aef959b9e046331f6c43557f0ab94faa8dab766a6dcabdc67a367"
-    },
-    {
-      "path": "scripts/lib/outside-labels.mjs",
-      "line": 182,
-      "spawn": "labelOne -> scripts/lib/outside-labels.mjs:138",
-      "binary": "? resolveHostBin(projectRoot)",
-      "family": "unresolved-binary",
-      "siteId": "relabelPending:04aa233984a7d0844cdb111d9ecd727747ddb673c927f348f894128f5b3ffbc7",
-      "callerDigests": [
-        "cbc2353bf3647915127e8e606154fc17ce4e24e79947674dd43b3588575e56e0"
-      ],
-      "escapes": []
-    },
-    {
-      "path": "scripts/lib/start-context.mjs",
-      "line": 31,
-      "spawn": "spawnSync",
-      "binary": "? resolveHostBin(root)",
-      "family": "unresolved-binary",
-      "siteId": "composeStart:19be58c81eb5af9a2f9b89b4d597c64252cd19de045db5658089197dfd8d0378"
-    },
-    {
-      "path": "scripts/plan-contract-check.mjs",
-      "line": 250,
-      "spawn": "spawnSync",
-      "binary": "? resolveHostBin()",
-      "family": "unresolved-binary",
-      "siteId": "call:ccf50022aa82629d97be9c695feaef66a1bc4adea75fda40bfe11892afdedae6",
-      "callerDigests": [
-        "77a93eb03a84b54420c044293b26feefac14f8b2ec0f0d40ce177865286f5940",
-        "e8cc38adf2160fa085e68b08c9bdfd78612771c51c4a3972ab6668983d8c4d6d"
-      ],
-      "escapes": []
-    },
-    {
-      "path": "scripts/plan-contract-check.mjs",
-      "line": 445,
-      "spawn": "execFileSync",
-      "binary": "? resolveHostBin()",
-      "family": "unresolved-binary",
-      "siteId": "checkPlan:ee7ec9cd6e5d39507708518a9cc1cdb5f1881d83e08054483ff83d70193208d4",
-      "callerDigests": [
-        "d08f25c2a16a8f8293efbe5f3134f3719afea5e9b8b6e31c8f92dc3539b536df"
-      ],
-      "escapes": []
-    },
-    {
-      "path": "scripts/plan-contract-check.mjs",
-      "line": 474,
-      "spawn": "execFileSync",
-      "binary": "? resolveHostBin()",
-      "family": "unresolved-binary",
-      "siteId": "hostQuestions:dfb444824548bd59073244c1ed5fb85a84017157dbf9884fa832acb8519ca51b",
-      "callerDigests": [
-        "459978c9fcb7d6fa4d33ea5186133351f6bf349b11ae3e52ad29f3fcb7aeb019",
-        "63206635b4868849f450c5dc2f63c3ed7c1132cf7959f936e1635b6cf47ac531"
-      ],
-      "escapes": []
-    },
-    {
-      "path": "scripts/test-proof-inventory.mjs",
-      "line": 732,
-      "spawn": "cliCost -> scripts/test-proof-inventory.mjs:684",
-      "binary": "? resolveActiveHostBin({ cwd: process.cwd() })",
-      "family": "unresolved-binary",
-      "siteId": "<module>:4ba295f644e15b443642f6bf5ec34ca21aaa2d0168c1bed598af7f14ad7cd14b",
-      "callerDigests": [],
-      "escapes": []
-    }
-  ],
+  "sites": [],
   "classes": [
     {
       "path": ".githooks/pre-commit",
-      "line": 60,
+      "line": 56,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:65",
+        ".githooks/pre-commit:61",
+        ".githooks/pre-commit:63",
         ".githooks/pre-commit:67",
-        ".githooks/pre-commit:71",
-        ".githooks/pre-commit:74",
-        ".githooks/pre-commit:273",
-        ".githooks/pre-commit:279",
-        ".githooks/pre-commit:282",
-        ".githooks/pre-commit:284",
-        ".githooks/pre-commit:440",
-        ".githooks/pre-commit:443",
-        ".githooks/pre-commit:446",
-        ".githooks/pre-commit:450",
-        ".githooks/pre-commit:466",
-        ".githooks/pre-commit:468",
-        ".githooks/pre-commit:477",
-        ".githooks/pre-commit:484"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "rev-parse",
-        "diff",
-        "diff",
-        "show",
-        "rev-parse",
-        "ls-files",
-        "ls-tree",
-        "merge-base",
-        "rev-parse",
-        "symbolic-ref read",
-        "symbolic-ref read",
-        "show-ref",
-        "ls-files",
-        "diff",
-        "cat-file",
-        "show"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 256,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:771"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "diff"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 272,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:65",
-        ".githooks/pre-commit:67",
-        ".githooks/pre-commit:71",
-        ".githooks/pre-commit:74",
-        ".githooks/pre-commit:273",
-        ".githooks/pre-commit:279",
-        ".githooks/pre-commit:282",
-        ".githooks/pre-commit:284",
-        ".githooks/pre-commit:440",
-        ".githooks/pre-commit:443",
-        ".githooks/pre-commit:446",
-        ".githooks/pre-commit:450",
-        ".githooks/pre-commit:466",
-        ".githooks/pre-commit:468",
-        ".githooks/pre-commit:477",
-        ".githooks/pre-commit:484"
+        ".githooks/pre-commit:70",
+        ".githooks/pre-commit:311",
+        ".githooks/pre-commit:317",
+        ".githooks/pre-commit:320",
+        ".githooks/pre-commit:322",
+        ".githooks/pre-commit:478",
+        ".githooks/pre-commit:481",
+        ".githooks/pre-commit:484",
+        ".githooks/pre-commit:488",
+        ".githooks/pre-commit:504",
+        ".githooks/pre-commit:506",
+        ".githooks/pre-commit:515",
+        ".githooks/pre-commit:522"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1931,21 +1753,7 @@
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:779"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "symbolic-ref read"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 304,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:779"
+        ".githooks/pre-commit:809"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -1954,181 +1762,27 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 324,
+      "line": 310,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:830"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "rev-parse"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 325,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:830"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "rev-parse"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 330,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:830"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "symbolic-ref read"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 341,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:357"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "ls-files"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 344,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:357"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "ls-tree"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 347,
-      "spawn": "spawnSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:357"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "rev-parse"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 358,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:758"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "diff"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 385,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:764"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "symbolic-ref read"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 393,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:764"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "reflog show"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 403,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:764"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "rev-parse"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 416,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:764"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "merge-base"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 437,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:65",
+        ".githooks/pre-commit:61",
+        ".githooks/pre-commit:63",
         ".githooks/pre-commit:67",
-        ".githooks/pre-commit:71",
-        ".githooks/pre-commit:74",
-        ".githooks/pre-commit:273",
-        ".githooks/pre-commit:279",
-        ".githooks/pre-commit:282",
-        ".githooks/pre-commit:284",
-        ".githooks/pre-commit:440",
-        ".githooks/pre-commit:443",
-        ".githooks/pre-commit:446",
-        ".githooks/pre-commit:450",
-        ".githooks/pre-commit:466",
-        ".githooks/pre-commit:468",
-        ".githooks/pre-commit:477",
-        ".githooks/pre-commit:484"
+        ".githooks/pre-commit:70",
+        ".githooks/pre-commit:311",
+        ".githooks/pre-commit:317",
+        ".githooks/pre-commit:320",
+        ".githooks/pre-commit:322",
+        ".githooks/pre-commit:478",
+        ".githooks/pre-commit:481",
+        ".githooks/pre-commit:484",
+        ".githooks/pre-commit:488",
+        ".githooks/pre-commit:504",
+        ".githooks/pre-commit:506",
+        ".githooks/pre-commit:515",
+        ".githooks/pre-commit:522"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2152,78 +1806,21 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 503,
+      "line": 332,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:799"
+        ".githooks/pre-commit:817"
       ],
       "class": "hook-read-context",
       "verbs": [
-        "diff"
+        "symbolic-ref read"
       ]
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 561,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:482",
-        ".githooks/pre-commit:593"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "cat-file"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 582,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:655"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "ls-files"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 614,
-      "spawn": "spawnSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:217"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "rev-parse"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 629,
-      "spawn": "execFileSync",
-      "binary": "git",
-      "family": "spawn",
-      "callers": [
-        ".githooks/pre-commit:811"
-      ],
-      "class": "hook-read-context",
-      "verbs": [
-        "diff"
-      ]
-    },
-    {
-      "path": ".githooks/pre-commit",
-      "line": 690,
+      "line": 342,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
@@ -2237,12 +1834,96 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 746,
+      "line": 362,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:805"
+        ".githooks/pre-commit:868"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "rev-parse"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 363,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:868"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "rev-parse"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 368,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:868"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "symbolic-ref read"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 379,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:395"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "ls-files"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 382,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:395"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "ls-tree"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 385,
+      "spawn": "spawnSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:395"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "rev-parse"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 396,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:796"
       ],
       "class": "hook-read-context",
       "verbs": [
@@ -2251,17 +1932,251 @@
     },
     {
       "path": ".githooks/pre-commit",
-      "line": 762,
+      "line": 423,
       "spawn": "execFileSync",
       "binary": "git",
       "family": "spawn",
       "callers": [
-        ".githooks/pre-commit:895"
+        ".githooks/pre-commit:802"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "symbolic-ref read"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 431,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:802"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "reflog show"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 441,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:802"
       ],
       "class": "hook-read-context",
       "verbs": [
         "rev-parse"
       ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 454,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:802"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "merge-base"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 475,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:61",
+        ".githooks/pre-commit:63",
+        ".githooks/pre-commit:67",
+        ".githooks/pre-commit:70",
+        ".githooks/pre-commit:311",
+        ".githooks/pre-commit:317",
+        ".githooks/pre-commit:320",
+        ".githooks/pre-commit:322",
+        ".githooks/pre-commit:478",
+        ".githooks/pre-commit:481",
+        ".githooks/pre-commit:484",
+        ".githooks/pre-commit:488",
+        ".githooks/pre-commit:504",
+        ".githooks/pre-commit:506",
+        ".githooks/pre-commit:515",
+        ".githooks/pre-commit:522"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "rev-parse",
+        "diff",
+        "diff",
+        "show",
+        "rev-parse",
+        "ls-files",
+        "ls-tree",
+        "merge-base",
+        "rev-parse",
+        "symbolic-ref read",
+        "symbolic-ref read",
+        "show-ref",
+        "ls-files",
+        "diff",
+        "cat-file",
+        "show"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 541,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:837"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "diff"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 559,
+      "spawn": "hostStdout -> .githooks/pre-commit:121",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 599,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:520",
+        ".githooks/pre-commit:631"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "cat-file"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 620,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:693"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "ls-files"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 652,
+      "spawn": "spawnSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:255"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "rev-parse"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 667,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:849"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "diff"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 728,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:855"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "diff"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 750,
+      "spawn": "hostStdout -> .githooks/pre-commit:121",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 784,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:843"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "diff"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 800,
+      "spawn": "execFileSync",
+      "binary": "git",
+      "family": "spawn",
+      "callers": [
+        ".githooks/pre-commit:932"
+      ],
+      "class": "hook-read-context",
+      "verbs": [
+        "rev-parse"
+      ]
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 876,
+      "spawn": "mainLockVerdict -> .githooks/pre-commit:201",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 904,
+      "spawn": "identityData -> .githooks/pre-commit:170",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": ".githooks/pre-commit",
+      "line": 917,
+      "spawn": "lockRoute -> .githooks/pre-commit:136",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
     },
     {
       "path": "apps/fgctl/tests/git_wal_activation_gate.rs",
@@ -4751,8 +4666,15 @@
     },
     {
       "path": "scripts/build-rust-distribution.mjs",
-      "line": 74,
+      "line": 67,
       "spawn": "spawnSync",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "scripts/doc-health.mjs",
+      "line": 393,
+      "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     },
@@ -4792,6 +4714,34 @@
       "class": "configured-binary"
     },
     {
+      "path": "scripts/lib/host-bin.mjs",
+      "line": 243,
+      "spawn": "execFileSync",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "scripts/lib/instruction-projections.mjs",
+      "line": 156,
+      "spawn": "spawnSync",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "scripts/lib/outside-labels.mjs",
+      "line": 174,
+      "spawn": "spawnHost -> scripts/lib/outside-labels.mjs:57",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "scripts/lib/outside-labels.mjs",
+      "line": 182,
+      "spawn": "labelOne -> scripts/lib/outside-labels.mjs:138",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
       "path": "scripts/lib/sandbox-git.mjs",
       "line": 49,
       "spawn": "execFileSync",
@@ -4811,9 +4761,44 @@
       "class": "sandbox-door"
     },
     {
+      "path": "scripts/lib/start-context.mjs",
+      "line": 31,
+      "spawn": "spawnSync",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "scripts/plan-contract-check.mjs",
+      "line": 249,
+      "spawn": "spawnSync",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "scripts/plan-contract-check.mjs",
+      "line": 444,
+      "spawn": "execFileSync",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "scripts/plan-contract-check.mjs",
+      "line": 473,
+      "spawn": "execFileSync",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
       "path": "scripts/test-proof-inventory.mjs",
       "line": 684,
       "spawn": "spawn",
+      "binary": "(env FGOS_HOST_BIN)",
+      "class": "configured-binary"
+    },
+    {
+      "path": "scripts/test-proof-inventory.mjs",
+      "line": 732,
+      "spawn": "cliCost -> scripts/test-proof-inventory.mjs:684",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"
     }

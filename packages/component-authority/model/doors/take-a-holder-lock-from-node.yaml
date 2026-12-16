@@ -6,5 +6,8 @@ patterns:
 allowed:
   - path: src/holder-lock/driver.mjs
     count: 1
+  - path: scripts/lib/full-suite-queue.mjs
+    count: 1
+    reason: the repository's own full-suite queue takes one exclusive try on its own lock file; a test run never loads the src facade beside it
 debt: []
 reason: the native holder-lock capability is taken once per process, by the driver the facade uses; a second taker is refused at run time by holder-lock-already-taken
