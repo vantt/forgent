@@ -11,9 +11,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use fgos_agent_context_engine::store::{
-    nearest_rows, row_thresholds, EmbedderChoice, RowFile, RowSearchPaths, PROFILE,
-};
+use fgos_agent_context_engine::store::{nearest_rows, EmbedderChoice, RowFile, StoreHome};
 use fgos_component_authority::{locate, MatchKind, Model};
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use fgos_host_runtime::{
@@ -1510,8 +1508,6 @@ const FILE_MAX_BYTES: usize = 24 * 1024;
 const INPUT_MAX_BYTES: u64 = 64 * 1024;
 /// The persona whose heads may open a P0 row: the owner's own front session, relaying the owner.
 const OWNER_PERSONA: &str = "secretary";
-/// Where the row search keeps its views, beside the rule index (`runtime/context-engine/rules.db`).
-const ROW_INDEX_DIR: &str = ".fgos/runtime/context-engine/rows";
 /// Keys of the input that are never read: the door writes them.
 const DOOR_KEYS: &[&str] = &["id", "created", "createdBy"];
 
@@ -1648,11 +1644,9 @@ pub fn held_persona(named: Option<&str>, head_roles: &[&String]) -> Result<Strin
     }
 }
 
-/// What the near-duplicate search needs beyond the repository: where the shipped rule profile is, the embedding model
-/// folder and the embedder.
+/// What the near-duplicate search needs beyond the repository: the embedding model folder and the embedder.
 #[derive(Clone)]
 pub struct RowSearch {
-    pub payload_root: fn() -> Result<PathBuf, String>,
     pub model_dir: PathBuf,
     pub embedder: EmbedderChoice,
 }
@@ -1915,24 +1909,8 @@ pub fn backlog_row_ids(root: &Path) -> Result<std::collections::BTreeSet<String>
         .collect())
 }
 
-/// The rule profile the thresholds are read from: the project's own, else the active release's.
-fn rule_profile(root: &Path, search: &RowSearch) -> Result<PathBuf, String> {
-    let own = root.join(PROFILE);
-    if own.is_file() {
-        return Ok(own);
-    }
-    let shipped = (search.payload_root)()
-        .map_err(|why| format!("no rule profile: {why}"))?
-        .join(PROFILE);
-    if shipped.is_file() {
-        Ok(shipped)
-    } else {
-        Err(format!("no rule profile at {}", shipped.display()))
-    }
-}
-
 /// The open row nearest in meaning to the row `rel_path` whose file text is `text` (not written anywhere), when it is
-/// at or above the refusal threshold: `Ok(None)` when none is; `Err` with the reason when the search cannot run.
+/// at or above the refusal threshold of the search space `rows`: `Ok(None)` when none is; `Err` with the reason when the search cannot run.
 /// Rows recorded but not yet landed are searched too.
 fn near_duplicate(
     root: &Path,
@@ -1941,21 +1919,19 @@ fn near_duplicate(
     rel_path: &str,
     text: &[u8],
 ) -> Result<Option<(String, String)>, String> {
-    let profile = rule_profile(root, search)?;
-    let (refuse_min, _) = row_thresholds(&profile).map_err(|e| e.to_string())?;
     let open = open_rows(root, id).map_err(|why| format!("cannot list the open rows: {why}"))?;
-    let paths = RowSearchPaths {
-        rule_profile: profile,
-        dir: root.join(ROW_INDEX_DIR),
+    let home = StoreHome {
+        project_root: root.to_path_buf(),
         model_dir: search.model_dir.clone(),
         embedder: search.embedder,
     };
-    let hits = nearest_rows(&paths, rel_path, text, &open).map_err(|e| e.0)?;
-    Ok(hits
+    let near = nearest_rows(&home, rel_path, text, &open).map_err(|e| e.0)?;
+    let Some(duplicate) = near.duplicate() else {
+        return Ok(None);
+    };
+    Ok(open
         .into_iter()
-        .filter(|hit| hit.score >= refuse_min)
-        .max_by(|a, b| a.score.total_cmp(&b.score))
-        .and_then(|hit| open.into_iter().find(|row| row.id == hit.id))
+        .find(|row| row.id == duplicate.id)
         .map(|row| (row.id, row.path)))
 }
 

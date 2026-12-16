@@ -144,8 +144,8 @@
       "agent-cli-project-trusted",
       "seat-binding-route",
       "models-served-by-cli",
-      "doc-locate-model",
-      "doc-locate-index",
+      "semantic-search-model",
+      "semantic-search-index",
       "runner-patterns-config",
       "workflow-capabilities-configured",
       "seat-binding-dry-bind",
@@ -185,7 +185,7 @@
       "confinement-orphaned-resources-reaped",
       "credential-copies-retained",
       "runtime-socket-dir",
-      "doc-locate-model-fetch",
+      "semantic-search-model-fetch",
       "workflow-case-binding-sentinel"
     ]
   },
@@ -846,15 +846,15 @@
       "pointer": true
     },
     {
-      "id": "doc-locate-model",
-      "description": "documentation: the embedding model fgos doc locate uses is complete under the machine model folder, every file at its pinned size and sha256; missing or corrupt files warn (locate still answers from text alone) and fgos doctor --fix fetches them from docLocate.modelSource",
-      "owner": "rust:documentation",
+      "id": "semantic-search-model",
+      "description": "semantic-search: the embedding model every search space reads (fgos doc locate, the rules check, the backlog near-duplicate check) is complete under the machine model folder, every file at its pinned size and sha256; missing or corrupt files warn (a space still answers from text alone) and fgos doctor --fix fetches them from semanticSearch.modelSource",
+      "owner": "rust:semantic-search",
       "scope": "machine"
     },
     {
-      "id": "doc-locate-index",
-      "description": "documentation: the state of the fgos doc locate search index of this project; a pointer to fgos doc index status that warns when the index is not ready and never fails",
-      "owner": "rust:documentation",
+      "id": "semantic-search-index",
+      "description": "semantic-search: the state of the search index of every declared search space in this project; a pointer to fgos search-space status that warns with the number of spaces whose index exists and is not ready, and never fails",
+      "owner": "rust:semantic-search",
       "scope": "machine",
       "pointer": true
     }
@@ -974,10 +974,10 @@
       ]
     },
     {
-      "id": "doc-locate-model-fetch",
-      "owner": "rust:documentation",
+      "id": "semantic-search-model-fetch",
+      "owner": "rust:semantic-search",
       "repairs": [
-        "doc-locate-model"
+        "semantic-search-model"
       ]
     }
   ]

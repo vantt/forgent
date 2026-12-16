@@ -1960,3 +1960,17 @@
   path: packages/human-gate/contracts/refusals.v1.json
   evidence: []
   status: live
+- id: semantic-search-spaces
+  canonical: semantic-search-spaces
+  aliases:
+    - semantic-search/spaces.v1
+    - search space declaration file
+  meaning: "Declaration file of every search space, a code contract of the component and not a user config key: one entry per space with id, owner, question, door, corpus, threshold (with its measure source or provisional), worker and worker_idle. The index path is derived from the id, and the file is the one source of a threshold."
+  provider: semantic-search
+  consumers:
+    - document-identity
+    - agent-context-engine
+  path: packages/semantic-search/spaces.v1.json
+  evidence:
+    - packages/semantic-search/spaces.v1.json
+  status: live

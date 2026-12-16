@@ -139,7 +139,6 @@ impl Scene {
                     backlog_host::record_row(root, shipped_payload, row, caller)
                 }),
                 near: portfolio::model_search(RowSearch {
-                    payload_root: shipped_payload,
                     model_dir: base.join("models"),
                     embedder: EmbedderChoice::Model,
                 }),
@@ -148,7 +147,7 @@ impl Scene {
         scene
     }
 
-    /// The same scene with the search answered by `near`: the threshold and the index are the engine's own proof
+    /// The same scene with the search answered by `near`: the threshold and the search are the engine's own proof
     /// (`packages/agent-context-engine/rust/tests/store.rs`); what the door does with an answer is proved here.
     fn with_near(mut self, near: Arc<NearRows>) -> Self {
         self.env.near = near;
@@ -511,8 +510,12 @@ fn a_second_near_duplicate_of_a_pending_row_is_refused_and_no_row_file_ever_appe
     // The real search over the fake embedder: identical text is as near as text gets, and the first row is only
     // pending (recorded, not landed), so only the pending listing can show it to the second add.
     let mut scene = Scene::new("pending-near-duplicate");
+    // As in every fgOS project, git ignores `.fgos/`, where the search keeps its copy of the rows: the search must
+    // find the near row all the same (the index leaves out what the enclosing repository ignores; that the copy
+    // is exempt is proved in `packages/semantic-search/rust/tests/thread_spaces.rs`, and here that the door's
+    // search runs through it).
+    fs::write(scene.project.join(".gitignore"), ".fgos/\n").unwrap();
     scene.env.near = portfolio::model_search(RowSearch {
-        payload_root: shipped_payload,
         model_dir: scene.project.parent().unwrap().join("models"),
         embedder: EmbedderChoice::Fake,
     });
@@ -550,7 +553,6 @@ fn two_adds_of_one_idea_at_once_record_one_row_and_refuse_the_other_as_a_near_du
     // pending, both pass, and the search's own index rebuild deletes the other's working files.
     let mut scene = Scene::new("concurrent-near-duplicate");
     scene.env.near = portfolio::model_search(RowSearch {
-        payload_root: shipped_payload,
         model_dir: scene.project.parent().unwrap().join("models"),
         embedder: EmbedderChoice::Fake,
     });

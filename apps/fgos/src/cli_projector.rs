@@ -257,9 +257,8 @@ pub fn project_cli_invocation(
             ContractRef::from_static("land.run.request", "1.0.0"),
             Box::new(crate::wiring::land::project_request(args, root?)?),
         ),
-        crate::wiring::doc_locate::LOCATE_OPERATION_ID
-        | crate::wiring::doc_locate::INDEX_OPERATION_ID => (
-            ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
+        crate::wiring::doc_locate::LOCATE_OPERATION_ID => (
+            ContractRef::from_static("doc.locate.request", "1.0.0"),
             Box::new(crate::wiring::doc_locate::project_request(args, root?)?),
         ),
         crate::wiring::knowledge::OPERATION_ID
@@ -271,6 +270,12 @@ pub fn project_cli_invocation(
         crate::wiring::workflow::OPERATION_ID => (
             ContractRef::from_static("workflow.read.request", "1.0.0"),
             Box::new(crate::wiring::workflow::project_request(args, root)?),
+        ),
+        crate::wiring::search_space::OPERATION_ID => (
+            crate::wiring::search_space::DESCRIPTOR
+                .request_contract
+                .clone(),
+            Box::new(crate::wiring::search_space::project_request(args, root?)?),
         ),
         crate::wiring::human_gate::READ_OPERATION_ID
         | crate::wiring::human_gate::WRITE_OPERATION_ID => (
@@ -401,10 +406,6 @@ pub fn native_operation_id(
         && crate::routing::Call::new(args).sub_word() == Some("status")
     {
         return Ok(crate::wiring::knowledge::READ_OPERATION_ID.to_string());
-    }
-    if route_operation == crate::wiring::doc_locate::LOCATE_OPERATION_ID {
-        let request = crate::wiring::doc_locate::project_request(args, std::path::PathBuf::new())?;
-        return Ok(request.operation_id().to_string());
     }
     Ok(route_operation.to_string())
 }

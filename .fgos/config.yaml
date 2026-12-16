@@ -363,6 +363,8 @@ land:
         - core/**
         - domains/**
         - .githooks/**
+        - plugins/**
+        - herdr-dashboard/**/*.rs
         - Cargo.toml
         - packages/**/Cargo.toml
     # @fgos:why owner decision q-4xaqvkcthy (option A): the land door runs cargo test on the Rust crates the land changes, so a broken crate fails the land and not the later release check
@@ -371,14 +373,16 @@ land:
         - apps/**/*.rs
         - packages/**/*.rs
         - test/**/*.rs
-        # @fgos:why crate tests read core/ definitions and schemas, docs/ and plans/ trees, the workspace manifests and Cargo.lock at run time, so a move there must rerun this gate when only the gates whose paths changed rerun
+        # @fgos:why crate tests read core/ definitions and schemas, the docs/ tree, test fixtures, package.json, the workspace manifests and Cargo.lock at run time, so a move there must rerun this gate when only the gates whose paths changed rerun; plans/ stays out because a plans-only land runs no crate test either (no crate changed)
         - core/**
         - docs/**
-        - plans/**
+        - test/**
+        - package.json
         - Cargo.toml
         - Cargo.lock
         - packages/**/Cargo.toml
         - apps/**/Cargo.toml
+        - herdr-dashboard/**/Cargo.toml
   # @fgos:doc The command that regenerates derived files after a landing, with the files it rewrites; null runs none.
   # @fgos:why [74bda49f-655f-46ea-b76a-7a230bb878a6] restore land.regenerate for code paths only (when globs, 0414ccf9b); heads have cargo on PATH (timer re-rendered)
   regenerate:
@@ -435,8 +439,8 @@ watcher:
 # @fgos:doc The project supervisor head and its lead pool.
 supervisor:
   # @fgos:doc Most plans that may be running at once: the wake door counts plans with status running, with or without a live lead, plus every live lead no running plan accounts for, and holds every further ready plan. It equals the default lane count and is not derived at read time. In plans. Minimum: 1. Default: 4.
-  # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] owner order 2026-12-01 12:50: at most two plans run at once (plans/standing-orders.md)
-  maxLeads: 2
+  # @fgos:why [65f5abb9-0a59-4b1e-a94f-fa1efa01d338] owner order 2026-12-16: third lead slot to land plan 261210-1810-semantic-search-space alongside the two running plans
+  maxLeads: 3
   # @fgos:doc Free-disk floor in GiB on the filesystem holding the project: below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held. Minimum: 0. Default: 2.
   # @fgos:why [907480] disk floor accepted by the owner (Q1): 20, equal to the sweep trigger
   diskFreeFloorGb: 20

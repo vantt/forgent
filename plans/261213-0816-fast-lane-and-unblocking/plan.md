@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Fast lane and unblocking: a small row runs as a one-phase plan through the lead door, question defaults apply at their deadline, confined workers regenerate and write inside the plan footprint, a lead that stops with phases left is seen at once"
-status: running
+status: done
 priority: P0
 blockedBy: []
 base: 05af4367a8036875ea7eb8ef16d790ac19cb1f52
@@ -87,7 +87,7 @@ footprint:
   - docs/platform/workflow/spec.md
   - docs/platform/architecture-map.md
 lead: head:lead-forgent-261213-0816-fast-l-09347
-host: fg-server-sqs7es
+host: fg-server2-jdp2bv
 ---
 
 # Fast lane and unblocking
@@ -256,14 +256,14 @@ turn-end event. Found and reused:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Fast-lane rules as data and the plan check](phase-01-fast-lane-rules.md) | - | packages/supervision/contracts/plan-vocabulary.v1.json, scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, test/scripts/fixtures/fast-lane-plan/**, core/skills/_shared/plan-contract.md, core/instructions/ready-plan-runs-unattended.md | 1 | draft |
-| 3 | [Question deadline, boundary and the defaulted record](phase-03-question-defaults.md) | - | packages/questions/contracts/**, packages/questions/rust/**, core/questions/definitions/question-defaulted.query.json, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/questions_hook.rs, apps/fgos/src/wiring/head_questions.rs, apps/fgos/src/wiring/authority.rs, apps/fgos/tests/questions_verb.rs, apps/fgos/tests/questions_hook.rs, apps/fgos/tests/questions_head.rs, apps/fgos/tests/authority.rs, docs/platform/questions/spec.md, core/skills/_shared/owner-communication.md | 1 | draft |
-| 4 | [Confined worker regenerate chain and plan-footprint writes](phase-04-worker-regenerate-and-footprint.md) | - | packages/execution/engine/src/unit_run/**, packages/execution/engine/src/confinement/policy/**, packages/execution/engine/tests/unit_run.rs, packages/execution/engine/tests/confinement_policy.rs, apps/fgos/src/wiring/run.rs, apps/fgos/src/wiring/unit_run_host/**, packages/agent-context-engine/rust/src/**, packages/agent-context-engine/rust/tests/**, core/config-schema/runner.schema.yaml, core/config-standard/runner.yaml, docs/platform/agent-confinement/spec.md, domains/coding/AGENTS.md, domains/coding/task-specs/implement-item.md | 1 | draft |
-| 5 | [A lead that stops with phases left is raised at once](phase-05-lead-turn-ended.md) | - | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/watcher/README.md, docs/platform/supervision/spec.md, .fgos/config.yaml | 1 | ready |
-| 2 | [The fast-lane door, its slot and its widen limit](phase-02-fast-lane-door.md) | 1, 5 | packages/supervision/rust/src/fast_lane.rs, packages/supervision/rust/src/lib.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/supervisor.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/Cargo.toml, packages/supervision/rust/tests/fast_lane.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/portfolio.rs, src/cli/command-registry.mjs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md | 2 | draft |
-| 6 | [The watcher applies due question defaults](phase-06-watcher-applies-defaults.md) | 2, 3 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/config-standard/watcher.yaml, core/config-schema/watcher.schema.yaml, docs/platform/supervision/spec.md | 3 | draft |
-| 7 | [Skills, switches and changelog](phase-07-skills-and-switches.md) | 1, 2, 3, 4, 5 | core/skills/fgos-lead/SKILL.md, core/skills/fgos-secretary/SKILL.md, core/skills/fgos-supervisor/SKILL.md, .fgos/config.yaml, changelog.d/261213-0816-fast-lane-and-unblocking.md | 3 | draft |
-| 8 | [Integration and closing gate](phase-08-integration.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261213-0816-fast-lane-and-unblocking/reports/** | 4 | draft |
+| 1 | [Fast-lane rules as data and the plan check](phase-01-fast-lane-rules.md) | - | packages/supervision/contracts/plan-vocabulary.v1.json, scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, test/scripts/fixtures/fast-lane-plan/**, core/skills/_shared/plan-contract.md, core/instructions/ready-plan-runs-unattended.md | 1 | done |
+| 3 | [Question deadline, boundary and the defaulted record](phase-03-question-defaults.md) | - | packages/questions/contracts/**, packages/questions/rust/**, core/questions/definitions/question-defaulted.query.json, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/questions_hook.rs, apps/fgos/src/wiring/head_questions.rs, apps/fgos/src/wiring/authority.rs, apps/fgos/tests/questions_verb.rs, apps/fgos/tests/questions_hook.rs, apps/fgos/tests/questions_head.rs, apps/fgos/tests/authority.rs, docs/platform/questions/spec.md, core/skills/_shared/owner-communication.md | 1 | done |
+| 4 | [Confined worker regenerate chain and plan-footprint writes](phase-04-worker-regenerate-and-footprint.md) | - | packages/execution/engine/src/unit_run/**, packages/execution/engine/src/confinement/policy/**, packages/execution/engine/tests/unit_run.rs, packages/execution/engine/tests/confinement_policy.rs, apps/fgos/src/wiring/run.rs, apps/fgos/src/wiring/unit_run_host/**, packages/agent-context-engine/rust/src/**, packages/agent-context-engine/rust/tests/**, core/config-schema/runner.schema.yaml, core/config-standard/runner.yaml, docs/platform/agent-confinement/spec.md, domains/coding/AGENTS.md, domains/coding/task-specs/implement-item.md | 1 | done |
+| 5 | [A lead that stops with phases left is raised at once](phase-05-lead-turn-ended.md) | - | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/watcher/README.md, docs/platform/supervision/spec.md, .fgos/config.yaml | 1 | done |
+| 2 | [The fast-lane door, its slot and its widen limit](phase-02-fast-lane-door.md) | 1, 5 | packages/supervision/rust/src/fast_lane.rs, packages/supervision/rust/src/lib.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/supervisor.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/Cargo.toml, packages/supervision/rust/tests/fast_lane.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/portfolio.rs, src/cli/command-registry.mjs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md | 2 | done |
+| 6 | [The watcher applies due question defaults](phase-06-watcher-applies-defaults.md) | 2, 3 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/config-standard/watcher.yaml, core/config-schema/watcher.schema.yaml, docs/platform/supervision/spec.md | 3 | done |
+| 7 | [Skills, switches and changelog](phase-07-skills-and-switches.md) | 1, 2, 3, 4, 5 | core/skills/fgos-lead/SKILL.md, core/skills/fgos-secretary/SKILL.md, core/skills/fgos-supervisor/SKILL.md, .fgos/config.yaml, changelog.d/261213-0816-fast-lane-and-unblocking.md | 3 | done |
+| 8 | [Integration and closing gate](phase-08-integration.md) | 1, 2, 3, 4, 5, 6, 7 | plans/261213-0816-fast-lane-and-unblocking/reports/** | 4 | done |
 
 Phase 5 holds no owner decision (the owner set the idle limit and the turn-end event directly) and is `ready`; every
 other phase waits on the question named in Owner questions and starts when it is answered. The serial waves carry

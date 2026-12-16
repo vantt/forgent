@@ -117,7 +117,7 @@ pub fn render(row: &Row, facts: &Facts) -> Rendered {
         Some(lead) => ("running", format!("lead: {lead}\n")),
         None => ("ready", String::new()),
     };
-    let title = row.title.replace('"', "'");
+    let title = escape_yaml_double_quoted(&row.title);
     let plan_md = format!(
         r#"---
 contract: plan-v1
@@ -234,6 +234,24 @@ Revert the land commit; if withdrawn before land, the kept worktree preserves un
         phase_file: PHASE_FILE.to_owned(),
         phase_md,
     }
+}
+
+/// Escapes `text` for placement inside a double-quoted YAML scalar so backslashes, quotes and control characters
+/// survive render and read-back unchanged.
+fn escape_yaml_double_quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// A row field folded to one line, so a criterion stays one numbered item.

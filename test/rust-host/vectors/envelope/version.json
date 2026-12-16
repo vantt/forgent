@@ -43,6 +43,7 @@
       "resource-check",
       "resync-worktree",
       "run",
+      "search-space",
       "session",
       "slots",
       "supervisor",
@@ -56,12 +57,12 @@
       "worktree"
     ]
   },
-  "compact_hash_input": "{\"packageVersion\":\"0.1.0\",\"gitCommit\":\"0123456\",\"verbs\":[\"agents\",\"approve\",\"authority\",\"backlog\",\"can-i\",\"config\",\"convention\",\"decision-index\",\"dispatch\",\"doc\",\"docs-index\",\"doctor\",\"events\",\"friction\",\"gate\",\"gate-bypass\",\"gateway\",\"git\",\"hook\",\"identity\",\"init\",\"knowledge\",\"land\",\"lock\",\"lock-status\",\"mailbox\",\"main-checkout-reset\",\"merge\",\"metrics\",\"migrate\",\"plan-lint\",\"questions\",\"rebuild\",\"release\",\"request\",\"resource-check\",\"resync-worktree\",\"run\",\"session\",\"slots\",\"supervisor\",\"sync-root\",\"topic\",\"uninstall\",\"version\",\"watcher\",\"wire-agents\",\"workflow\",\"worktree\"]}",
-  "data_hash": "a58220af005edb83d23c099029d2a400270964812eada31a6ba3e92dbd82d113",
+  "compact_hash_input": "{\"packageVersion\":\"0.1.0\",\"gitCommit\":\"0123456\",\"verbs\":[\"agents\",\"approve\",\"authority\",\"backlog\",\"can-i\",\"config\",\"convention\",\"decision-index\",\"dispatch\",\"doc\",\"docs-index\",\"doctor\",\"events\",\"friction\",\"gate\",\"gate-bypass\",\"gateway\",\"git\",\"hook\",\"identity\",\"init\",\"knowledge\",\"land\",\"lock\",\"lock-status\",\"mailbox\",\"main-checkout-reset\",\"merge\",\"metrics\",\"migrate\",\"plan-lint\",\"questions\",\"rebuild\",\"release\",\"request\",\"resource-check\",\"resync-worktree\",\"run\",\"search-space\",\"session\",\"slots\",\"supervisor\",\"sync-root\",\"topic\",\"uninstall\",\"version\",\"watcher\",\"wire-agents\",\"workflow\",\"worktree\"]}",
+  "data_hash": "f5857d8646b51fdf3365f9be4144dc249696681b2dbf6a542fb370254eaf421e",
   "envelope": {
     "contract": "fgos.v1",
     "generated_at": "2026-09-10T17:00:00.000Z",
-    "data_hash": "a58220af005edb83d23c099029d2a400270964812eada31a6ba3e92dbd82d113",
+    "data_hash": "f5857d8646b51fdf3365f9be4144dc249696681b2dbf6a542fb370254eaf421e",
     "data": {
       "packageVersion": "0.1.0",
       "gitCommit": "0123456",
@@ -104,6 +105,7 @@
         "resource-check",
         "resync-worktree",
         "run",
+        "search-space",
         "session",
         "slots",
         "supervisor",
@@ -118,7 +120,7 @@
       ]
     }
   },
-  "envelope_bytes": "{\n  \"contract\": \"fgos.v1\",\n  \"generated_at\": \"2026-09-10T17:00:00.000Z\",\n  \"data_hash\": \"a58220af005edb83d23c099029d2a400270964812eada31a6ba3e92dbd82d113\",\n  \"data\": {\n    \"packageVersion\": \"0.1.0\",\n    \"gitCommit\": \"0123456\",\n    \"verbs\": [\n      \"agents\",\n      \"approve\",\n      \"authority\",\n      \"backlog\",\n      \"can-i\",\n      \"config\",\n      \"convention\",\n      \"decision-index\",\n      \"dispatch\",\n      \"doc\",\n      \"docs-index\",\n      \"doctor\",\n      \"events\",\n      \"friction\",\n      \"gate\",\n      \"gate-bypass\",\n      \"gateway\",\n      \"git\",\n      \"hook\",\n      \"identity\",\n      \"init\",\n      \"knowledge\",\n      \"land\",\n      \"lock\",\n      \"lock-status\",\n      \"mailbox\",\n      \"main-checkout-reset\",\n      \"merge\",\n      \"metrics\",\n      \"migrate\",\n      \"plan-lint\",\n      \"questions\",\n      \"rebuild\",\n      \"release\",\n      \"request\",\n      \"resource-check\",\n      \"resync-worktree\",\n      \"run\",\n      \"session\",\n      \"slots\",\n      \"supervisor\",\n      \"sync-root\",\n      \"topic\",\n      \"uninstall\",\n      \"version\",\n      \"watcher\",\n      \"wire-agents\",\n      \"workflow\",\n      \"worktree\"\n    ]\n  }\n}\n",
+  "envelope_bytes": "{\n  \"contract\": \"fgos.v1\",\n  \"generated_at\": \"2026-09-10T17:00:00.000Z\",\n  \"data_hash\": \"f5857d8646b51fdf3365f9be4144dc249696681b2dbf6a542fb370254eaf421e\",\n  \"data\": {\n    \"packageVersion\": \"0.1.0\",\n    \"gitCommit\": \"0123456\",\n    \"verbs\": [\n      \"agents\",\n      \"approve\",\n      \"authority\",\n      \"backlog\",\n      \"can-i\",\n      \"config\",\n      \"convention\",\n      \"decision-index\",\n      \"dispatch\",\n      \"doc\",\n      \"docs-index\",\n      \"doctor\",\n      \"events\",\n      \"friction\",\n      \"gate\",\n      \"gate-bypass\",\n      \"gateway\",\n      \"git\",\n      \"hook\",\n      \"identity\",\n      \"init\",\n      \"knowledge\",\n      \"land\",\n      \"lock\",\n      \"lock-status\",\n      \"mailbox\",\n      \"main-checkout-reset\",\n      \"merge\",\n      \"metrics\",\n      \"migrate\",\n      \"plan-lint\",\n      \"questions\",\n      \"rebuild\",\n      \"release\",\n      \"request\",\n      \"resource-check\",\n      \"resync-worktree\",\n      \"run\",\n      \"search-space\",\n      \"session\",\n      \"slots\",\n      \"supervisor\",\n      \"sync-root\",\n      \"topic\",\n      \"uninstall\",\n      \"version\",\n      \"watcher\",\n      \"wire-agents\",\n      \"workflow\",\n      \"worktree\"\n    ]\n  }\n}\n",
   "timestamp_predicate": {
     "format": "iso-8601",
     "regex": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",

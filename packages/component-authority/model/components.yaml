@@ -1107,13 +1107,10 @@
     - document-identity-axes
     - locate-before-write-search
     - doc locate
-    - doc index
-    - docLocate
     - locate port
     - locate crate
-    - pkm adapter
   meaning: Defines how maintained documentation is placed in axes so writers find before create.
-  summary: "Indexes maintained documentation and runs hybrid search plus exact scan through fgos doc locate."
+  summary: "Finds maintained documentation by hybrid search plus exact scan through fgos doc locate; its search door is semantic-search (space doc-locate)."
   hexagon: domain
   stack: T8-delivery
   orchestration-ring: none
@@ -1122,16 +1119,14 @@
     - packages/documentation/
   exceptions: []
   owns:
-    - "document axis model, locate before write, and claim units"
-    - "locate port and its pkm adapter (packages/documentation/rust, third-party/pkm)"
-    - "fgos doc locate and fgos doc index sub-verbs (wiring apps/fgos/src/wiring/doc_locate.rs, doctor rows apps/fgos/src/wiring/doctor/documentation.rs)"
-    - "index worker process (fgos doc index run), started only through the process door, so the parent's code execution boundary stays with that door"
-    - "rebuildable locate cache .fgos/runtime/doc-locate/ and the machine embedding model folder; derived views rebuilt from the docs, never source state, so the parent's runtime state mutation boundary holds"
+    - document axis model, locate before write, and claim units
+    - locate port (packages/documentation/rust); its search runs through semantic-search, space doc-locate
+    - fgos doc locate sub-verb (wiring apps/fgos/src/wiring/doc_locate.rs)
     - Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json)
-    - "docLocate config namespace (core/config-standard/docLocate.yaml, core/config-schema/docLocate.schema.yaml)"
   mustNotOwn:
     - convention placement
     - doc checks
+    - the search engine link, index databases, index lifecycle and the embedding model (semantic-search is the search door)
   spec: docs/platform/documentation/subcomponents/document-identity/spec.md
   status: live
 - id: write-door
@@ -1649,4 +1644,35 @@
     - the question record
     - work item status
   spec: docs/platform/human-gate/spec.md
+  status: live
+- id: semantic-search
+  canonical: semantic-search
+  aliases:
+    - tìm kiếm ngữ nghĩa
+    - search space
+    - search-space
+    - search spaces
+    - pkm
+    - pkm link
+    - semantic index
+  meaning: "The one door to search by meaning: the only crate that links pkm and opens an index database. Each search space is declared once (id, owner, question, door, corpus, threshold, worker) and a query names exactly one space."
+  summary: Links pkm, declares the search spaces, and builds, queries and manages each space's rebuildable index.
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
+  paths:
+    - packages/semantic-search/
+  exceptions: []
+  owns:
+    - "pkm linking: the only crate whose manifest names a pkm-* dependency, and the one pkm pin (packages/semantic-search/rust)"
+    - "search space declarations (packages/semantic-search/spaces.v1.json): id, owner, question, door, corpus, threshold, worker and worker idle time of every space"
+    - index databases, derived from the space id under .fgos/runtime/search-spaces/<id>/; rebuildable views, never source state
+    - "index lifecycle of every space: status, stop, reset and run (fgos search-space), and the worker entry a space runs in"
+    - the embedding model check and fetch, the machine model folder, and the semanticSearch config namespace (semanticSearch.modelSource)
+    - pkm's licence copies (packages/semantic-search/third-party/pkm)
+  mustNotOwn:
+    - what a consumer's door ranks or filters
+    - process spawning
+    - a query over several spaces or a merged score across spaces
+  spec: docs/platform/semantic-search/spec.md
   status: live

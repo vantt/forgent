@@ -2045,6 +2045,101 @@ fn supervisor_widen_refuses_bad_args() {
     assert!(text(&out).contains("bad-args"), "{}", text(&out));
 }
 
+#[test]
+fn supervisor_widen_on_a_fast_plan_refuses_fast_lane_not_small_without_pending_or_plan_edit() {
+    let scene = Scene::new("widen-fast-not-small", WATCHER_CONFIG);
+    let project = scene.project();
+    let plan_path = project.join(format!("plans/{PLAN}/plan.md"));
+    let content = format!(
+        "---\n\
+contract: plan-v1\n\
+title: demo\n\
+lane: fast\n\
+status: running\n\
+priority: P2\n\
+footprint:\n\
+  - plans/{PLAN}/**\n\
+created: 2026-12-13\n\
+lead: lead:S6A\n\
+---\n\
+\n\
+# Demo\n\
+\n\
+## Acceptance criteria\n\
+\n\
+1. [core] First criterion.\n\
+\n\
+## Phases\n\
+\n\
+| id | title | depends-on | footprint | wave | status |\n\
+|---|---|---|---|---|---|\n\
+| 1 | one | - | `plans/{PLAN}/**` | 1 | ready |\n"
+    );
+    fs::write(&plan_path, &content).unwrap();
+    fs::create_dir_all(project.join("src/some_dir")).unwrap();
+    fs::write(project.join("src/some_dir/inner.rs"), "// existing dir\n").unwrap();
+    fs::write(project.join("Makefile"), "all:\n\techo ok\n").unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(&project, &["commit", "-q", "-m", "fast plan running"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let commits_before = git(&project, &["rev-list", "--count", "main"]);
+
+    for bad_paths in [
+        vec![".fgos/config.yaml"],
+        vec!["src/some_dir"],
+        vec!["src/missing_dir"],
+        vec![
+            "src/a.rs", "src/b.rs", "src/c.rs", "src/d.rs", "src/e.rs", "src/f.rs", "src/g.rs",
+        ],
+    ] {
+        let mut args = vec!["supervisor", "widen", PLAN, "--phase", "1"];
+        for path in &bad_paths {
+            args.push("--path");
+            args.push(path);
+        }
+        args.extend(["--criterion", "1", "--json"]);
+        let out = scene.command(&args).output().unwrap();
+        assert!(!out.status.success(), "{bad_paths:?}: {}", text(&out));
+        assert!(
+            text(&out).contains("fast-lane-not-small"),
+            "{bad_paths:?}: {}",
+            text(&out)
+        );
+    }
+
+    let footprint = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert_eq!(footprint["pending"], serde_json::json!([]), "{footprint}");
+    assert_eq!(
+        footprint["footprint"],
+        serde_json::json!([format!("plans/{PLAN}/**")]),
+        "{footprint}"
+    );
+    assert_eq!(
+        git(&project, &["rev-list", "--count", "main"]),
+        commits_before
+    );
+    assert_eq!(
+        fs::read_to_string(&plan_path).unwrap(),
+        content,
+        "plan.md must remain unchanged"
+    );
+
+    // An existing extensionless file is accepted as a concrete file.
+    let ok = scene.data(&[
+        "supervisor",
+        "widen",
+        PLAN,
+        "--phase",
+        "1",
+        "--path",
+        "Makefile",
+        "--criterion",
+        "1",
+        "--json",
+    ]);
+    assert_eq!(ok["added"], serde_json::json!(["Makefile"]), "{ok}");
+}
+
 /// A fake request socket: answers the first request with `reply` and returns the request it read.
 fn fake_socket(path: &Path, reply: Value) -> std::thread::JoinHandle<Value> {
     let listener = UnixListener::bind(path).unwrap();

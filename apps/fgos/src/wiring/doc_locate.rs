@@ -1,16 +1,17 @@
-//! `fgos doc locate` and `fgos doc index run`, served by the host; the other `doc` sub-verbs stay in the payload.
-//! This module carries the call to the `fgos-documentation` crate: the paths (the corpus is `<project>/docs`, the
-//! index and profile live under `.fgos/runtime/doc-locate/`, the model in the machine folder), the index worker as a
-//! detached process of this binary, the answer as the `fgos.v1` envelope, and one `fgos.doc.locate` record per call.
-//! What locate answers and when a worker starts is the crate's.
+//! `fgos doc locate`, served by the host; the other `doc` sub-verbs stay in the payload. This module carries the
+//! call to the `fgos-documentation` crate: what it hands over (the project, its corpus `<project>/docs`, the machine
+//! model folder and the host's worker launcher), the answer as the `fgos.v1` envelope, and one `fgos.doc.locate`
+//! record per call. What locate answers is the crate's; the index, its worker and its lifecycle verb belong to the
+//! `doc-locate` search space (`search_space.rs`).
 
 use super::agents::PayloadRoot;
+use super::search_space::{self, completed, HostLauncher};
 use crate::routing::Call;
-use fgos_documentation::locate::{ensure_worker, locate};
-use fgos_documentation::pkm::{self, EmbedderChoice, LocatePaths, PkmLocator, ResetOutcome};
-use fgos_documentation::port::{Answer, IndexKind, LocateError, Query, WorkerLauncher, TERMS_MAX};
+use fgos_documentation::locate::locate;
+use fgos_documentation::port::{Answer, IndexKind, LocateError, Query, TERMS_MAX};
 use fgos_documentation::profile;
 use fgos_documentation::scan::FsMentionScanner;
+use fgos_documentation::space::{EmbedderChoice, EvalError, LocateHome, SpaceLocator};
 use fgos_host_runtime::cli_args::{parse_args_repeating, FlagScalar, FlagValue, ParsedArgs};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -21,6 +22,7 @@ use fgos_observe::record::store::RecordDoor;
 use fgos_observe::record::types::{
     AttrValue, Basis, Origin, Record, Redaction, SubjectRef, DETAIL_MAX_BYTES, RECORD_VERSION,
 };
+use fgos_semantic_search::DOC_LOCATE;
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -32,11 +34,7 @@ use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 pub const LOCATE_OPERATION_ID: &str = "doc.locate";
-pub const INDEX_OPERATION_ID: &str = "doc.index";
 
-/// The words `fgos doc index` takes. `run` is the detached worker's entry; `status`, `stop` and `reset` are how a
-/// person sees and repairs the index.
-pub const INDEX_SUBCOMMANDS: &[&str] = &["reset", "run", "status", "stop"];
 
 /// The record kind of one locate call.
 pub const LOCATE_KIND: &str = "fgos.doc.locate";
@@ -46,41 +44,21 @@ pub const LOCATE_KIND: &str = "fgos.doc.locate";
 /// is draft text, so it never appears.
 const DETAIL_REDACTION_REV: &str = "doc-locate-draft-digests.v2";
 
-/// How long a started worker gets to take the index lock before the locator opens anyway.
-const WORKER_LOCK_WAIT: Duration = Duration::from_secs(5);
-
-/// How long `doc index stop` and `doc index reset` wait for the worker to release the index lock.
-pub const WORKER_STOP_WAIT: Duration = Duration::from_secs(10);
-
-const fn descriptor(
-    id: &'static str,
-    request: &'static str,
-    outcome: &'static str,
-) -> ProviderDescriptor {
-    ProviderDescriptor {
-        provider_id: Cow::Borrowed(id),
-        operation_id: OperationId::from_static(id),
-        component_class: Cow::Borrowed("documentation"),
-        mechanism: Cow::Borrowed("builtin"),
-        lifecycle: ProviderLifecycle::Singleton,
-        request_contract: ContractRef::from_static(request, "1.0.0"),
-        outcome_contract: ContractRef::from_static(outcome, "1.0.0"),
-        allowed_hosts: &["cli"],
-        allowed_modes: &["sync"],
-        capabilities: &[],
-        replacement: None,
-        concurrency: None,
-        health: None,
-    }
-}
-
-pub const LOCATE_DESCRIPTOR: ProviderDescriptor = descriptor(
-    LOCATE_OPERATION_ID,
-    "doc.locate.request",
-    "doc.locate.outcome",
-);
-pub const INDEX_DESCRIPTOR: ProviderDescriptor =
-    descriptor(INDEX_OPERATION_ID, "doc.index.request", "doc.index.outcome");
+pub const LOCATE_DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
+    provider_id: Cow::Borrowed(LOCATE_OPERATION_ID),
+    operation_id: OperationId::from_static(LOCATE_OPERATION_ID),
+    component_class: Cow::Borrowed("documentation"),
+    mechanism: Cow::Borrowed("builtin"),
+    lifecycle: ProviderLifecycle::Singleton,
+    request_contract: ContractRef::from_static("doc.locate.request", "1.0.0"),
+    outcome_contract: ContractRef::from_static("doc.locate.outcome", "1.0.0"),
+    allowed_hosts: &["cli"],
+    allowed_modes: &["sync"],
+    capabilities: &[],
+    replacement: None,
+    concurrency: None,
+    health: None,
+};
 
 /// One call, as the projector read it. `root` is the project the doors resolved.
 #[derive(Debug, Clone)]
@@ -95,35 +73,11 @@ pub enum DocVerb {
         query: Query,
         json: bool,
     },
-    /// `doc locate --eval <gold>`: the gold set's text, in pkm's gold format with repository paths.
+    /// `doc locate --eval <gold>`: the gold set's text (YAML `cases:`) with repository paths.
     LocateEval {
         gold: String,
         json: bool,
     },
-    IndexRun,
-    /// `wait`: seconds to wait for the index to be ready or broken before answering.
-    IndexStatus {
-        wait: Option<u64>,
-        json: bool,
-    },
-    IndexStop {
-        json: bool,
-    },
-    IndexReset {
-        json: bool,
-    },
-}
-
-impl DocRequest {
-    pub fn operation_id(&self) -> &'static str {
-        match self.verb {
-            DocVerb::Locate { .. } | DocVerb::LocateEval { .. } => LOCATE_OPERATION_ID,
-            DocVerb::IndexRun
-            | DocVerb::IndexStatus { .. }
-            | DocVerb::IndexStop { .. }
-            | DocVerb::IndexReset { .. } => INDEX_OPERATION_ID,
-        }
-    }
 }
 
 fn validation(message: impl Into<String>) -> CategorisedRefusal {
@@ -147,8 +101,8 @@ fn values(parsed: &ParsedArgs, name: &str, sub: &str) -> Result<Vec<String>, Cat
 }
 
 /// Reads `doc locate --draft <text>... --draft-file <path>... [--area <v>]... [--question <v>]... [--json]`,
-/// `doc locate --eval <gold> [--json]` and `doc index ...`. A draft or gold file is read here, so an unreadable one is
-/// the caller's error.
+/// and `doc locate --eval <gold> [--json]`. A draft or gold file is read here, so an unreadable one is the caller's
+/// error.
 pub fn project_request(args: &[OsString], root: PathBuf) -> Result<DocRequest, CategorisedRefusal> {
     let call = Call::new(args);
     let verb = match call.sub_word() {
@@ -184,36 +138,6 @@ pub fn project_request(args: &[OsString], root: PathBuf) -> Result<DocRequest, C
                 json,
             }
         }
-        Some("index") => match call.parsed().positional.get(1).map(String::as_str) {
-            Some("run") => DocVerb::IndexRun,
-            Some("status") => DocVerb::IndexStatus {
-                wait: call
-                    .value("wait")
-                    .map_err(validation)?
-                    .map(|w| {
-                        w.parse::<u64>().map_err(|_| {
-                            validation(format!(
-                                "doc index status --wait takes whole seconds (got \"{w}\")"
-                            ))
-                        })
-                    })
-                    .transpose()?,
-                json: call.switch("json").map_err(validation)?,
-            },
-            Some("stop") => DocVerb::IndexStop {
-                json: call.switch("json").map_err(validation)?,
-            },
-            Some("reset") => DocVerb::IndexReset {
-                json: call.switch("json").map_err(validation)?,
-            },
-            other => {
-                return Err(validation(format!(
-                    "doc index needs one of: {}{}",
-                    INDEX_SUBCOMMANDS.join(", "),
-                    other.map(|o| format!(" (got \"{o}\")")).unwrap_or_default()
-                )))
-            }
-        },
         other => {
             return Err(validation(format!(
                 "no host-served doc sub-verb named {}",
@@ -235,96 +159,39 @@ fn read_caller_file(file: &str, flag: &str) -> Result<String, CategorisedRefusal
         .map_err(|e| validation(format!("doc locate --{flag} {file}: {e}")))
 }
 
-/// The adapter's paths for the project at `root`.
-pub fn locate_paths(root: &Path) -> LocatePaths {
-    let runtime = runtime_dir(root);
-    LocatePaths {
-        docs_root: root.join("docs"),
-        graph_db: runtime.join("graph.db"),
-        search_db: runtime.join("search").join("search.db"),
-        model_dir: fgos_distribution::store::machine_model_root(),
-        profile: runtime.join("profile.yaml"),
+/// The corpus of the project at `root`, or the caller's refusal when there is none.
+fn docs_root(root: &Path, purpose: &str) -> Result<PathBuf, CategorisedRefusal> {
+    let docs = root.join("docs");
+    if docs.is_dir() {
+        return Ok(docs);
     }
-}
-
-fn runtime_dir(root: &Path) -> PathBuf {
-    root.join(".fgos").join("runtime").join("doc-locate")
-}
-
-/// The index worker as a detached `fgos doc index run --dir <root>`: it leads its own session, writes to
-/// `worker.log`, and pkm's `writer.lock` keeps it the only worker of the corpus.
-struct ProcessLauncher<'a> {
-    root: &'a Path,
-    paths: &'a LocatePaths,
-}
-
-impl WorkerLauncher for ProcessLauncher<'_> {
-    fn running(&self) -> bool {
-        pkm::worker_running(self.paths)
-    }
-
-    /// Returns once the started worker holds the index, or after a short wait: a locator opened earlier would read
-    /// the missing index as broken.
-    fn start(&self) -> std::io::Result<()> {
-        spawn_worker(self.root)?;
-        let deadline = Instant::now() + WORKER_LOCK_WAIT;
-        while !self.running() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        Ok(())
-    }
-}
-
-#[cfg(unix)]
-fn spawn_worker(root: &Path) -> std::io::Result<()> {
-    let runtime = runtime_dir(root);
-    std::fs::create_dir_all(&runtime)?;
-    let argv: Vec<OsString> = vec![
-        std::env::current_exe()?.into_os_string(),
-        "doc".into(),
-        "index".into(),
-        "run".into(),
-        "--dir".into(),
-        root.as_os_str().to_owned(),
-    ];
-    // `doc index run` is served by the host itself, so the legacy payload's recursion guard never applies to it.
-    fgos_process::mapped::spawn_detached(&argv, root, &[], &[], Some(&runtime.join("worker.log")))
-        .map(drop)
-}
-
-/// No detached spawn off Unix: the answer stays partial and its action names this.
-#[cfg(not(unix))]
-fn spawn_worker(_root: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "the index worker runs only on Unix hosts for now",
+    Err(CategorisedRefusal::new(
+        "precondition",
+        format!(
+            "no corpus to {purpose}: {} is not a directory [no-docs]",
+            docs.display()
+        ),
     ))
+}
+
+/// Opens the locator of the project at `root` over `docs`, starting the index worker when none runs.
+fn open_locator(root: &Path, docs: &Path) -> Result<SpaceLocator, LocateError> {
+    SpaceLocator::open(&LocateHome {
+        project_root: root,
+        docs_root: docs,
+        model_dir: &search_space::model_dir(),
+        embedder: EmbedderChoice::Model,
+        launcher: Some(&HostLauncher),
+    })
 }
 
 /// The locate answer, or the caller's refusal.
 fn answer_locate(root: &Path, query: &Query) -> Result<Answer, CategorisedRefusal> {
-    let paths = locate_paths(root);
-    if !paths.docs_root.is_dir() {
-        return Err(CategorisedRefusal::new(
-            "precondition",
-            format!(
-                "no corpus to locate in: {} is not a directory [no-docs]",
-                paths.docs_root.display()
-            ),
-        ));
-    }
-    profile::check_region(&paths.docs_root, &query.area, &query.question).map_err(validation)?;
-    profile::write_if_changed(&paths.docs_root, &paths.profile).map_err(|e| {
-        CategorisedRefusal::unexpected(format!("cannot write the locate profile: {e}"))
-    })?;
-    let launcher = ProcessLauncher {
-        root,
-        paths: &paths,
-    };
+    let docs = docs_root(root, "locate in")?;
+    profile::check_region(&docs, &query.area, &query.question).map_err(validation)?;
     locate(
-        || PkmLocator::open(&paths, EmbedderChoice::Model),
-        &launcher,
-        &FsMentionScanner::new(&paths.docs_root),
+        || open_locator(root, &docs),
+        &FsMentionScanner::new(&docs),
         query,
     )
     .map_err(|e| match e {
@@ -334,53 +201,35 @@ fn answer_locate(root: &Path, query: &Query) -> Result<Answer, CategorisedRefusa
 }
 
 /// The locate measurement over a gold set, only on a ready index: a partial index would measure the text branch
-/// alone. When the index is not ready the worker is started, so a later call finds it ready.
+/// alone. Opening the locator starts the worker when none runs, so a later call finds the index ready.
 fn answer_eval(root: &Path, gold: &str) -> Result<serde_json::Value, CategorisedRefusal> {
-    let paths = locate_paths(root);
-    if !paths.docs_root.is_dir() {
-        return Err(CategorisedRefusal::new(
+    let docs = docs_root(root, "measure")?;
+    let locator =
+        open_locator(root, &docs).map_err(|e| CategorisedRefusal::unexpected(e.to_string()))?;
+    locator.eval(gold).map_err(|e| match e {
+        EvalError::NotReady {
+            state,
+            eta_s,
+            worker_started,
+        } => CategorisedRefusal::new(
             "precondition",
             format!(
-                "no corpus to measure: {} is not a directory [no-docs]",
-                paths.docs_root.display()
-            ),
-        ));
-    }
-    profile::write_if_changed(&paths.docs_root, &paths.profile).map_err(|e| {
-        CategorisedRefusal::unexpected(format!("cannot write the locate profile: {e}"))
-    })?;
-    let launcher = ProcessLauncher {
-        root,
-        paths: &paths,
-    };
-    let status = pkm::index_status(&paths, None);
-    if status.state != IndexKind::Ready {
-        let started = ensure_worker(&launcher).unwrap_or(false);
-        return Err(CategorisedRefusal::new(
-            "precondition",
-            format!(
-                "the locate index is {}{}{}; run `fgos doc index status --wait 900` and measure again [index-not-ready]",
-                kind_name(status.state),
-                status
-                    .eta_s
+                "the locate index is {}{}{}; run `fgos search-space status --space {DOC_LOCATE} --wait 900` and \
+                 measure again [index-not-ready]",
+                kind_name(state),
+                eta_s
                     .map(|s| format!(", about {s} s left"))
                     .unwrap_or_default(),
-                if started { "; the index worker was started" } else { "" }
+                if worker_started {
+                    "; the index worker was started"
+                } else {
+                    ""
+                }
             ),
-        ));
-    }
-    PkmLocator::open(&paths, EmbedderChoice::Model)
-        .eval(gold)
-        .map_err(|e| {
-            let error = e["error"]
-                .as_str()
-                .map_or_else(|| e.to_string(), str::to_owned);
-            if e.get("state").is_some() {
-                CategorisedRefusal::new("precondition", format!("{error} [index-not-ready]"))
-            } else {
-                validation(error)
-            }
-        })
+        ),
+        EvalError::Invalid(why) => validation(why),
+        EvalError::Failed(why) => CategorisedRefusal::unexpected(why),
+    })
 }
 
 /// The measurement as a person reads it.
@@ -605,105 +454,7 @@ fn answer(
             let text = eval_text(&out);
             completed(&out, *json, text)
         }
-        DocVerb::IndexRun => {
-            let code = pkm::run_worker(&locate_paths(&request.root), EmbedderChoice::Model);
-            Ok(VerbAnswer {
-                data: serde_json::json!({ "exit": code }),
-                exit: i32::from(code),
-                text: Some(String::new()),
-            })
-        }
-        DocVerb::IndexStatus { wait, json } => {
-            let paths = locate_paths(&request.root);
-            // Waiting only makes sense while a worker embeds, so a wait starts one; a bare status reads and writes
-            // nothing.
-            if wait.is_some() && paths.docs_root.is_dir() {
-                profile::write_if_changed(&paths.docs_root, &paths.profile).map_err(|e| {
-                    CategorisedRefusal::unexpected(format!("cannot write the locate profile: {e}"))
-                })?;
-                let launcher = ProcessLauncher {
-                    root: &request.root,
-                    paths: &paths,
-                };
-                let started = ensure_worker(&launcher).map_err(|e| {
-                    CategorisedRefusal::new(
-                        "precondition",
-                        format!("the index worker did not start: {e} [worker-not-started]"),
-                    )
-                })?;
-                // A session opened before the new worker holds its lock reads a missing index as broken.
-                let deadline = Instant::now() + WORKER_LOCK_WAIT;
-                while started && !launcher.running() && Instant::now() < deadline {
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-            }
-            let status = pkm::index_status(&paths, wait.map(Duration::from_secs));
-            let text = format!(
-                "index {}{}: {} of {} chunks embedded, {} pending, {} failed{}\n  {}\n",
-                kind_name(status.state),
-                if status.worker_running {
-                    ", worker running"
-                } else {
-                    ""
-                },
-                status.indexed,
-                status.total,
-                status.pending,
-                status.failed,
-                status
-                    .eta_s
-                    .map(|s| format!(", about {s} s left"))
-                    .unwrap_or_default(),
-                status.action
-            );
-            completed(&status, *json, text)
-        }
-        DocVerb::IndexStop { json } => {
-            let stopped = pkm::stop_worker(&locate_paths(&request.root), WORKER_STOP_WAIT)
-                .map_err(|e| CategorisedRefusal::new("precondition", e))?;
-            let text = if stopped {
-                "the index worker stopped\n"
-            } else {
-                "no index worker was running\n"
-            };
-            completed(
-                &serde_json::json!({ "stopped": stopped }),
-                *json,
-                text.to_owned(),
-            )
-        }
-        DocVerb::IndexReset { json } => {
-            let outcome = pkm::reset_index(&locate_paths(&request.root), WORKER_STOP_WAIT)
-                .map_err(CategorisedRefusal::unexpected)?;
-            let text = match outcome {
-                ResetOutcome::Reset { notes } => format!(
-                    "the index worker's crash history is cleared; {notes} documents are queued again\n"
-                ),
-                ResetOutcome::NoIndex => "no search index exists yet\n".to_owned(),
-                ResetOutcome::Busy => {
-                    return Err(CategorisedRefusal::new(
-                        "precondition",
-                        "an index worker is running; run `fgos doc index stop` first [busy]",
-                    ))
-                }
-            };
-            completed(&outcome, *json, text)
-        }
     }
-}
-
-/// A completed answer: the data in the envelope, and `text` unless the call asked for JSON.
-fn completed(
-    data: &impl serde::Serialize,
-    json: bool,
-    text: String,
-) -> Result<VerbAnswer, CategorisedRefusal> {
-    Ok(VerbAnswer {
-        data: serde_json::to_value(data)
-            .map_err(|e| CategorisedRefusal::unexpected(e.to_string()))?,
-        exit: 0,
-        text: (!json).then_some(text),
-    })
 }
 
 /// The wire name of an index state (`model-missing`, ...).
@@ -714,16 +465,16 @@ fn kind_name(kind: IndexKind) -> String {
         .unwrap_or_default()
 }
 
-/// The provider of `doc.locate` and `doc.index`.
+/// The provider of `doc.locate`.
 pub struct DocProvider {
     descriptor: ProviderDescriptor,
     payload_root: PayloadRoot,
 }
 
 impl DocProvider {
-    pub fn for_descriptor(descriptor: ProviderDescriptor, payload_root: PayloadRoot) -> Self {
+    pub fn new(payload_root: PayloadRoot) -> Self {
         Self {
-            descriptor,
+            descriptor: LOCATE_DESCRIPTOR,
             payload_root,
         }
     }
@@ -742,10 +493,7 @@ impl OperationProvider for DocProvider {
         events: &'a dyn EventSink,
     ) -> Pin<Box<dyn Future<Output = Result<ProviderOutcome, ProviderError>> + Send + 'a>> {
         Box::pin(async move {
-            events.record_event(&format!(
-                "{}.invoked",
-                self.descriptor.operation_id.as_str()
-            ));
+            events.record_event(&format!("{LOCATE_OPERATION_ID}.invoked"));
             let request = request.input.downcast_ref::<DocRequest>().ok_or_else(|| {
                 ProviderError::SemanticValidation("input is not DocRequest".into())
             })?;
@@ -807,20 +555,17 @@ mod tests {
             }
             other => panic!("expected locate, got {other:?}"),
         }
-        assert_eq!(request.operation_id(), LOCATE_OPERATION_ID);
     }
 
     #[test]
-    fn an_unreadable_draft_file_and_a_bare_index_are_the_callers_errors() {
+    fn an_unreadable_draft_file_and_a_sub_verb_the_host_does_not_serve_are_the_callers_errors() {
         let missing = project_request(
             &os(&["doc", "locate", "--draft-file", "/nonexistent/draft.md"]),
             PathBuf::new(),
         );
         assert_eq!(missing.unwrap_err().category, "validation");
-        let bare = project_request(&os(&["doc", "index"]), PathBuf::new());
-        assert_eq!(bare.unwrap_err().category, "validation");
-        let run = project_request(&os(&["doc", "index", "run"]), PathBuf::new()).unwrap();
-        assert_eq!(run.operation_id(), INDEX_OPERATION_ID);
+        let retired = project_request(&os(&["doc", "index", "status"]), PathBuf::new());
+        assert_eq!(retired.unwrap_err().category, "validation");
     }
 
     #[test]

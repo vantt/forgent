@@ -120,3 +120,12 @@ fn a_rows_why_and_done_when_are_read_from_its_markdown_up_to_the_next_heading() 
     assert_eq!(row_section(row, "Done when").as_deref(), Some("It works."));
     assert_eq!(row_section(row, "Missing"), None);
 }
+
+#[test]
+fn a_title_with_a_backslash_and_a_quote_reads_back_equal() {
+    let mut with_specials = row();
+    with_specials.title = r#"Fix \path\ "quoted" edge case"#.into();
+    let rendered = render(&with_specials, &fixture_facts(None));
+    let plan = read_plan(&rendered.dir, &rendered.plan_md).unwrap();
+    assert_eq!(plan.title, with_specials.title);
+}

@@ -863,6 +863,16 @@ fn two_land_candidates_gating_at_once_never_hold_the_same_target_slot_and_build_
             "{target} is outside the target pool"
         );
     }
+    assert_eq!(
+        fs::read_to_string(
+            f.main
+                .join(fgos_git::LAND_CARGO_TARGET)
+                .join("CACHEDIR.TAG")
+        )
+        .unwrap(),
+        fgos_git::CACHEDIR_TAG_SIGNATURE,
+        "taking a pool slot tags the land target root so trim covers branch-first projects"
+    );
     assert!(
         third.0 == first.0 || third.0 == second.0,
         "the pool has two slots: {} is a third",
@@ -2300,6 +2310,13 @@ fn a_paths_land_whose_push_is_rejected_undoes_its_commit_and_lands_on_the_retry(
         .land(&paths(&["a"]), &config(vec![gate(&mover(&f, true))]))
         .unwrap();
     assert_eq!(out.retries, 1);
+    assert_eq!(out.gates_run.len(), 1);
+    assert_eq!(
+        out.gates_slotted.len(),
+        2,
+        "every slotted gate run across the lost attempt and the delivered attempt is kept: {:?}",
+        out.gates_slotted
+    );
     assert_eq!(out.main_sha, f.remote_tip());
     assert_eq!(f.local_tip(), f.remote_tip());
     assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "landed\n");
@@ -2758,20 +2775,67 @@ fn a_paths_land_refuses_busy_while_a_land_of_its_target_holds_the_merge_slot() {
         .unwrap();
     let (remote_before, local_before) = (f.remote_tip(), f.local_tip());
     fs::write(f.main.join("a"), "landed\n").unwrap();
-    let refusal = run_land(
-        &f.env,
-        "paths",
-        &f.ids,
+    let phases = std::cell::RefCell::new(Vec::<String>::new());
+    let progress =
+        |phase: &str, _: Option<&str>, _: u32| phases.borrow_mut().push(phase.to_owned());
+    let next = || format!("paths-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let run = land_with(
         &paths(&["a"]),
         &config(vec![gate("true")]),
-        0,
-    )
-    .unwrap_err();
+        &ports(&f.env, &next, 0),
+        LandHooks {
+            progress: Some(&progress),
+            now: None,
+        },
+    );
+    let refusal = run.result.unwrap_err();
     assert_eq!(refusal.code, "merge-slot-busy", "{refusal}");
+    // The wait that ended in a refusal is still reached and timed, once.
+    assert_eq!(*phases.borrow(), ["slot-wait"]);
+    let steps: Vec<&str> = run.outside_steps.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(steps, ["slot-wait"]);
     assert_eq!(f.local_tip(), local_before);
     assert_eq!(f.remote_tip(), remote_before);
     assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "landed\n");
     drop(session);
+}
+
+#[test]
+fn a_paths_land_reports_its_phases_and_times_its_slot_wait_as_an_outside_step() {
+    // Why no other test proves it: the branch-land tests read the phases and steps of a branch attempt, and the
+    // busy-slot refusal above stops before the gate; this is the paths land that delivers.
+    let f = Fixture::new();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    let seen = std::cell::RefCell::new(Vec::<(String, Option<String>)>::new());
+    let progress = |phase: &str, gate: Option<&str>, _: u32| {
+        seen.borrow_mut()
+            .push((phase.to_owned(), gate.map(str::to_owned)));
+    };
+    let next = counter(&f);
+    let run = land_with(
+        &paths(&["a"]),
+        &config(vec![gate("true")]),
+        &ports(&f.env, &next, 30_000),
+        LandHooks {
+            progress: Some(&progress),
+            now: None,
+        },
+    );
+    let out = run.result.unwrap();
+    let expected = |phase: &str, gate: Option<&str>| (phase.to_owned(), gate.map(str::to_owned));
+    assert_eq!(
+        *seen.borrow(),
+        [
+            expected("slot-wait", None),
+            expected("slot-held", None),
+            expected("gate", Some("true")),
+            expected("pushing", None),
+            expected("tail", None),
+        ]
+    );
+    let names: Vec<&str> = out.outside_steps.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["slot-wait"]);
+    assert_eq!(run.outside_steps, out.outside_steps);
 }
 
 #[test]
@@ -4089,6 +4153,7 @@ fn branch_land_worktree_listing_failure_is_reported_without_failing_land() {
         tail_steps: Vec::new(),
         outside_steps: Vec::new(),
         gates_reused: Vec::new(),
+        gates_slotted: Vec::new(),
         journal_entries: 0,
         load_1m_centi: None,
     };
@@ -4509,6 +4574,7 @@ fn blank_outcome() -> LandOutcome {
         tail_steps: Vec::new(),
         outside_steps: Vec::new(),
         gates_reused: Vec::new(),
+        gates_slotted: Vec::new(),
         journal_entries: 0,
         load_1m_centi: None,
     }
@@ -4882,6 +4948,15 @@ fn land_with_gate_open(
     cfg: &LandConfig,
     during: impl FnOnce(),
 ) -> Result<LandOutcome, fgos_supervision::land::LandRefusal> {
+    land_while_gate_open(f, || f.land(command, cfg), during)
+}
+
+/// `land_with_gate_open` for any way of running the land (with the backlog port, say).
+fn land_while_gate_open(
+    f: &Fixture,
+    run: impl FnOnce() -> Result<LandOutcome, fgos_supervision::land::LandRefusal> + Send,
+    during: impl FnOnce(),
+) -> Result<LandOutcome, fgos_supervision::land::LandRefusal> {
     /// Opens the gate even when `during` panics, so a failed test ends instead of hanging on the gate.
     struct Release<'a>(&'a Path);
     impl Drop for Release<'_> {
@@ -4890,7 +4965,7 @@ fn land_with_gate_open(
         }
     }
     std::thread::scope(|s| {
-        let land = s.spawn(|| f.land(command, cfg));
+        let land = s.spawn(run);
         let release = Release(&f.temp);
         // A land that ends before its gate started (a refusal) is the result to show.
         if wait_for(&f.temp.join("started"), || land.is_finished()) {
@@ -4952,6 +5027,21 @@ fn moved_tip_outside_gates_lands_without_regating() {
     let cfg = config(vec![gate_when(&blocking_gate(&f), &["a"])]);
     let out = land_with_gate_open(&f, &branch("topic"), &cfg, || land_other_path(&f, "e")).unwrap();
     assert_eq!(gate_runs(&f), vec!["e=absent".to_string()]);
+    // The prepare that found the trunk moved and the one that delivered each timed their wait once: the steps add up
+    // to the wait the outcome reports.
+    let waits: Vec<u64> = out
+        .outside_steps
+        .iter()
+        .filter(|s| s.name == "slot-wait")
+        .map(|s| s.ms)
+        .collect();
+    assert_eq!(waits.len(), 2, "{:?}", out.outside_steps);
+    let summed: u64 = waits.iter().sum();
+    assert!(
+        summed <= out.slot_wait_ms && out.slot_wait_ms <= summed + 2,
+        "{waits:?} against {} ms",
+        out.slot_wait_ms
+    );
     assert_eq!(out.main_sha, f.remote_tip());
     assert_eq!(f.local_tip(), f.remote_tip());
     assert_eq!(git(&f.main, &["show", "trunk:a"]), "incoming");
@@ -5059,10 +5149,17 @@ fn fourth_attempt_gates_under_the_slot_and_lands() {
     .unwrap();
     // The first gate names only `a`: the races move `moved-*` paths, so its result is kept and never runs under the slot.
     let steady = counting_gate(&f, "steady");
-    let cfg = config(vec![
-        gate_when(&steady, &["a"]),
-        gate_when(&format!("sh {}", script.display()), &["a", "moved-*"]),
-    ]);
+    let cfg = LandConfig {
+        gates: vec![
+            gate_when(&steady, &["a"]),
+            gate_when(&format!("sh {}", script.display()), &["a", "moved-*"]),
+        ],
+        regenerate: Some(Regenerate {
+            run: "cp a census.txt".into(),
+            files: vec!["census.txt".into()],
+            when: vec!["a".into()],
+        }),
+    };
     let mut busy = false;
     let begun = std::time::Instant::now();
     let out = land_with_gate_open(&f, &branch("topic"), &cfg, || {
@@ -5088,20 +5185,24 @@ fn fourth_attempt_gates_under_the_slot_and_lands() {
     assert_eq!(out.main_sha, f.remote_tip());
     // The steps before the slot are timed in run order and fit in the land's duration.
     let outside: Vec<&str> = out.outside_steps.iter().map(|s| s.name.as_str()).collect();
-    for expected in [
-        "sync",
-        "target-wait",
-        "candidate",
-        "door-files",
-        "slot-wait",
-    ] {
-        assert!(outside.contains(&expected), "{expected} in {outside:?}");
-    }
-    assert!(
-        outside.iter().any(|n| n.starts_with("gate:")),
-        "a gate step in {outside:?}"
+    // The first attempt runs every step in this order, ending at the slot it asks for after its gates.
+    let steady_gate = format!("gate:{}", cfg.gates[0].run);
+    let racing_gate = format!("gate:{}", cfg.gates[1].run);
+    assert_eq!(
+        outside[..8],
+        [
+            "sync",
+            "target-wait",
+            "candidate",
+            "door-files",
+            "regenerate",
+            steady_gate.as_str(),
+            racing_gate.as_str(),
+            "slot-wait",
+        ],
+        "{outside:?}"
     );
-    assert_eq!(outside.first(), Some(&"sync"), "{outside:?}");
+    assert_eq!(outside.last(), Some(&"slot-wait"), "{outside:?}");
     assert!(
         out.outside_steps.iter().map(|s| s.ms).sum::<u64>() <= elapsed_ms,
         "steps {:?} fit in the {elapsed_ms} ms land",
@@ -5133,6 +5234,44 @@ fn fourth_attempt_gates_under_the_slot_and_lands() {
         "each passed gate reports its own duration: {:?}",
         out.gate_ms
     );
+    let slotted: Vec<&str> = out.gates_slotted.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(slotted.len(), 1, "one gate ran under the slot: {slotted:?}");
+
+    // The same four attempts when the moves touched no gate path: every gate result is kept, so no gate runs under
+    // the slot (the races come from outside the gates, as the land builds its candidate).
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let cfg = config(vec![gate_when(&counting_gate(&f, "kept"), &["a"])]);
+    let moved = std::cell::Cell::new(0);
+    let progress = |phase: &str, _: Option<&str>, _: u32| {
+        if phase == "candidate" && moved.get() < 3 {
+            moved.set(moved.get() + 1);
+            git(&f.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+            fs::write(f.other.join(format!("moved-{}", moved.get())), "moved\n").unwrap();
+            git(&f.other, &["add", "."]);
+            git(&f.other, &["commit", "-qm", "moved"]);
+            git(&f.other, &["push", "-q", "origin", "trunk"]);
+        }
+    };
+    let run = run_land_with(
+        &f.env,
+        &f.ids,
+        &branch("topic"),
+        &cfg,
+        LandHooks {
+            progress: Some(&progress),
+            now: None,
+        },
+    );
+    let out = run.result.unwrap();
+    assert_eq!(out.retries, 3);
+    assert_eq!(
+        counted_runs(&f, "kept"),
+        1,
+        "no gate ran after the first attempt"
+    );
+    assert!(out.gates_slotted.is_empty(), "{:?}", out.gates_slotted);
+    assert_eq!(out.main_sha, f.remote_tip());
 }
 
 #[test]
@@ -5152,6 +5291,238 @@ fn reused_gates_keep_regenerated_files() {
     assert_eq!(gate_runs(&f).len(), 1, "the gate was reused");
     assert_eq!(git(&f.main, &["show", "trunk:census.txt"]), "topic-src");
     assert_eq!(git(&f.main, &["show", "trunk:e"]), "moved");
+    assert_eq!(out.main_sha, f.remote_tip());
+}
+
+#[test]
+fn a_reused_gate_runs_again_when_the_door_writes_a_file_it_names_differently() {
+    // Owns: reuse also sees the land's own files. The trunk moves only a row file no gate names, but the door's
+    // regenerated index now differs from the one the gate passed on, so the gate that names the index runs again
+    // and the gate that names neither stays reused.
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    f.topic(
+        "rows",
+        &[
+            (ITEM_C, &item_text(ID_C, "proposed")),
+            ("src.txt", "topic-src\n"),
+        ],
+    );
+    let steady = counting_gate(&f, "steady");
+    let cfg = config(vec![
+        gate_when(&steady, &["src.txt"]),
+        gate_when(&blocking_gate(&f), &[INDEX]),
+    ]);
+    let next = counter(&f);
+    let out = land_while_gate_open(
+        &f,
+        || land_with_index_config(&f, &branch("rows"), &cfg, &next),
+        || {
+            git(&f.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+            fs::write(
+                f.other.join("plans/backlog/p-dddddddddd-fourth.md"),
+                item_text("p-dddddddddd", "proposed"),
+            )
+            .unwrap();
+            git(&f.other, &["add", "."]);
+            git(&f.other, &["commit", "-qm", "row"]);
+            git(&f.other, &["push", "-q", "origin", "trunk"]);
+        },
+    )
+    .unwrap();
+    assert_eq!(gate_runs(&f).len(), 2, "the index gate ran on both indexes");
+    assert_eq!(
+        counted_runs(&f, "steady"),
+        1,
+        "the untouched gate was reused"
+    );
+    assert_eq!(out.gates_reused, vec![steady]);
+    let index = git(&f.main, &["show", &format!("{}:{INDEX}", out.main_sha)]);
+    assert!(index.contains("p-dddddddddd-fourth.md proposed"), "{index}");
+    assert_eq!(out.main_sha, f.remote_tip());
+}
+
+#[test]
+fn a_slot_first_attempt_whose_door_writes_a_file_a_passed_gate_names_reruns_only_that_gate() {
+    // Owns: on the slot-first attempt (after three lost races), both the carried-regeneration path and the
+    // trunk-moved path check differing door-written files and rerun only the affected gates under the merge slot.
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    f.topic(
+        "rows",
+        &[
+            (ITEM_C, &item_text(ID_C, "proposed")),
+            ("src.txt", "topic-src\n"),
+        ],
+    );
+    let steady = counting_gate(&f, "steady");
+    let index_gate = counting_gate(&f, "index");
+    let cfg = config(vec![
+        gate_when(&steady, &["src.txt"]),
+        gate_when(&index_gate, &[INDEX]),
+    ]);
+    let moved = std::cell::Cell::new(0u32);
+    let progress = |phase: &str, _: Option<&str>, _: u32| {
+        if phase == "candidate" && moved.get() < 3 {
+            let n = moved.get() + 1;
+            moved.set(n);
+            git(&f.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+            if n < 3 {
+                fs::write(f.other.join(format!("moved-{n}")), "m\n").unwrap();
+            } else {
+                fs::write(
+                    f.other.join("plans/backlog/p-dddddddddd-fourth.md"),
+                    item_text("p-dddddddddd", "proposed"),
+                )
+                .unwrap();
+            }
+            git(&f.other, &["add", "."]);
+            git(&f.other, &["commit", "-qm", "move"]);
+            git(&f.other, &["push", "-q", "origin", "trunk"]);
+        }
+    };
+    let next = counter(&f);
+    let mut land_ports = ports(&f.env, &next, 30_000);
+    land_ports.backlog_index = Some(BacklogPort {
+        classify: &classify,
+        index: &fixture_index,
+        checkpoint: None,
+    });
+    let out = land_with(
+        &branch("rows"),
+        &cfg,
+        &land_ports,
+        LandHooks {
+            progress: Some(&progress),
+            now: None,
+        },
+    )
+    .result
+    .unwrap();
+    assert_eq!(out.retries, 3);
+    assert_eq!(counted_runs(&f, "steady"), 1, "untouched gate stays reused");
+    assert_eq!(
+        counted_runs(&f, "index"),
+        2,
+        "door-written index changed on slot-first attempt, so the index gate reran"
+    );
+    assert_eq!(out.gates_reused, vec![steady]);
+    let slotted: Vec<&str> = out.gates_slotted.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(slotted, vec![index_gate.as_str()]);
+
+    // Also on the slot-first path when the trunk move itself invalidates another gate (reaching `drive` via
+    // `Outside::Files`): the gate named only by the differing door file still reruns under the slot while the
+    // untouched gate stays reused.
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    f.topic(
+        "rows2",
+        &[
+            (ITEM_C, &item_text(ID_C, "proposed")),
+            ("src.txt", "topic-src\n"),
+        ],
+    );
+    let steady = counting_gate(&f, "steady");
+    let moved_gate = counting_gate(&f, "moved");
+    let index_gate = counting_gate(&f, "index");
+    let cfg = config(vec![
+        gate_when(&steady, &["src.txt"]),
+        gate_when(&moved_gate, &["src.txt", "moved-*"]),
+        gate_when(&index_gate, &[INDEX]),
+    ]);
+    let moved = std::cell::Cell::new(0u32);
+    let progress = |phase: &str, _: Option<&str>, _: u32| {
+        if phase == "candidate" && moved.get() < 3 {
+            let n = moved.get() + 1;
+            moved.set(n);
+            git(&f.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+            fs::write(f.other.join(format!("moved-{n}")), "m\n").unwrap();
+            if n == 3 {
+                fs::write(
+                    f.other.join("plans/backlog/p-dddddddddd-fourth.md"),
+                    item_text("p-dddddddddd", "proposed"),
+                )
+                .unwrap();
+            }
+            git(&f.other, &["add", "."]);
+            git(&f.other, &["commit", "-qm", "move"]);
+            git(&f.other, &["push", "-q", "origin", "trunk"]);
+        }
+    };
+    let next = counter(&f);
+    let mut land_ports = ports(&f.env, &next, 30_000);
+    land_ports.backlog_index = Some(BacklogPort {
+        classify: &classify,
+        index: &fixture_index,
+        checkpoint: None,
+    });
+    let out = land_with(
+        &branch("rows2"),
+        &cfg,
+        &land_ports,
+        LandHooks {
+            progress: Some(&progress),
+            now: None,
+        },
+    )
+    .result
+    .unwrap();
+    assert_eq!(out.retries, 3);
+    assert_eq!(counted_runs(&f, "steady"), 1, "untouched gate stays reused");
+    assert_eq!(
+        counted_runs(&f, "index"),
+        2,
+        "index gate reran under the slot after door wrote a differing index"
+    );
+    assert_eq!(out.gates_reused, vec![steady]);
+    let slotted: Vec<&str> = out.gates_slotted.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(slotted, vec![moved_gate.as_str(), index_gate.as_str()]);
+}
+
+#[test]
+fn a_retry_whose_door_newly_writes_a_file_runs_a_gate_that_did_not_apply_before() {
+    // Owns: when the earlier attempt skipped a gate because nothing matched its `when`, and a retry's door
+    // newly writes a file that gate names, the retry runs that gate while reusing the earlier passed gates.
+    let f = Fixture::new();
+    running_plan_with_items(&f);
+    let edited_plan = format!("{}\nNote.\n", plan_with_sources("running", &CITED));
+    f.topic(
+        "plan-note",
+        &[(PLAN_PATH, &edited_plan), ("src.txt", "topic-src\n")],
+    );
+    let blocking = blocking_gate(&f);
+    let index_gate = counting_gate(&f, "index");
+    let cfg = config(vec![
+        gate_when(&blocking, &["src.txt"]),
+        gate_when(&index_gate, &[INDEX]),
+    ]);
+    let next = counter(&f);
+    let out = land_while_gate_open(
+        &f,
+        || land_with_index_config(&f, &branch("plan-note"), &cfg, &next),
+        || {
+            git(&f.other, &["pull", "-q", "--ff-only", "origin", "trunk"]);
+            fs::write(
+                f.other.join("plans/backlog/p-dddddddddd-fourth.md"),
+                item_text("p-dddddddddd", "proposed"),
+            )
+            .unwrap();
+            git(&f.other, &["add", "."]);
+            git(&f.other, &["commit", "-qm", "row"]);
+            git(&f.other, &["push", "-q", "origin", "trunk"]);
+        },
+    )
+    .unwrap();
+    assert_eq!(gate_runs(&f).len(), 1, "the untouched gate ran once");
+    assert_eq!(
+        counted_runs(&f, "index"),
+        1,
+        "the index gate did not apply before and must run once the door newly writes the index"
+    );
+    assert_eq!(out.gates_reused, vec![blocking.clone()]);
+    assert_eq!(out.gates_run, vec![blocking, index_gate]);
+    let index = git(&f.main, &["show", &format!("{}:{INDEX}", out.main_sha)]);
+    assert!(index.contains("p-dddddddddd-fourth.md proposed"), "{index}");
     assert_eq!(out.main_sha, f.remote_tip());
 }
 
