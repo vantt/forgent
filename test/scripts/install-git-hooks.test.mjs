@@ -121,25 +121,18 @@ test('installGitHooks treats a pre-existing absolute core.hooksPath resolving to
 
 // --- CLI: real end-to-end run, mirroring the production <repoRoot>/scripts/ layout ---
 
-const isMainModulePath = fileURLToPath(new URL('../../scripts/lib/is-main-module.mjs', import.meta.url));
-const srcPath = fileURLToPath(new URL('../../src', import.meta.url));
+const libPath = fileURLToPath(new URL('../../scripts/lib', import.meta.url));
 
-// The real script is a thin shim over src/setup/git-hooks.mjs (that layer
-// ships with the npm package; scripts/ does not — see the script's own
-// header comment) and resolves the repository it wires from its own
-// location. A fixture exercising it as a real CLI therefore copies the shim
-// and its entrypoint-guard helper at their real relative nesting, and links
-// the real src/ tree beside them: git-hooks.mjs reaches Git through src/git/*
-// and the native addon, which loads only from this checkout's own payload.
+// The real script resolves the repository it wires from its own location. A fixture exercising it as a real CLI
+// therefore copies it at its real nesting and links the real scripts/lib beside it: it reaches Git through
+// lib/git-ports.mjs and the native addon, which loads only from this checkout's own payload (the link resolves there).
 function setupCliFixture() {
   const fixtureRoot = mkTempDir('install-git-hooks-cli-');
   const scriptsDir = path.join(fixtureRoot, 'scripts');
-  const libDir = path.join(scriptsDir, 'lib');
-  fs.mkdirSync(libDir, { recursive: true });
+  fs.mkdirSync(scriptsDir, { recursive: true });
   const scriptCopyPath = path.join(scriptsDir, 'install-git-hooks.mjs');
   fs.copyFileSync(scriptPath, scriptCopyPath);
-  fs.copyFileSync(isMainModulePath, path.join(libDir, 'is-main-module.mjs'));
-  fs.symlinkSync(srcPath, path.join(fixtureRoot, 'src'), 'dir');
+  fs.symlinkSync(libPath, path.join(scriptsDir, 'lib'), 'dir');
   return { fixtureRoot, scriptCopyPath };
 }
 
