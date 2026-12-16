@@ -3577,6 +3577,9 @@ impl Lander<'_> {
         mut passed: GatesPassed,
         differing: &[String],
     ) -> Result<GatesPassed, LandRefusal> {
+        if differing.is_empty() {
+            return Ok(passed);
+        }
         let mut dropped = Vec::new();
         for gate in &passed.gates {
             if self.any_matches(differing, &self.config.gates[gate.index].when)? {
