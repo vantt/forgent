@@ -1105,12 +1105,17 @@ fn fast_plan(lane: &str, footprint: &[&str]) -> Plan {
 #[test]
 fn a_fast_plan_widened_past_six_code_paths_or_onto_a_guarded_glob_is_not_small_and_a_normal_plan_is_never_judged(
 ) {
-    use fgos_supervision::portfolio::fast_lane_not_small;
+    use fgos_supervision::portfolio::{fast_lane_not_small, PathKind};
     let generated = vec![
         "AGENTS.md".to_owned(),
         ".agents/skills/**".to_owned(),
         "packages/**/*.rs".to_owned(),
     ];
+    let path_kind = |path: &str| match path {
+        "packages" | "dir.with.dot" => PathKind::Dir,
+        "LICENSE" => PathKind::File,
+        _ => PathKind::Missing,
+    };
     let six = [
         "src/a.mjs",
         "src/b.mjs",
@@ -1122,14 +1127,23 @@ fn a_fast_plan_widened_past_six_code_paths_or_onto_a_guarded_glob_is_not_small_a
     let mut with_generated: Vec<&str> = six.to_vec();
     with_generated.extend(["AGENTS.md", ".agents/skills/fgos-lead/SKILL.md"]);
     assert_eq!(
-        fast_lane_not_small(&fast_plan("lane: fast\n", &with_generated), &generated),
+        fast_lane_not_small(
+            &fast_plan("lane: fast\n", &with_generated),
+            &generated,
+            &path_kind,
+        ),
         None
     );
 
     let mut seven = six.to_vec();
     seven.push("packages/x/src/g.rs");
-    let broken =
-        |footprint: &[&str]| fast_lane_not_small(&fast_plan("lane: fast\n", footprint), &generated);
+    let broken = |footprint: &[&str]| {
+        fast_lane_not_small(
+            &fast_plan("lane: fast\n", footprint),
+            &generated,
+            &path_kind,
+        )
+    };
     assert!(
         broken(&seven).is_some_and(|r| r.starts_with("7 code paths")),
         "{:?}",
@@ -1137,15 +1151,35 @@ fn a_fast_plan_widened_past_six_code_paths_or_onto_a_guarded_glob_is_not_small_a
     );
     assert!(broken(&["src/**"]).is_some_and(|r| r.contains("glob")));
     assert!(broken(&["packages/questions/contracts/x.json"]).is_some_and(|r| r.contains("guarded")));
+    assert!(broken(&[".fgos/config.yaml"]).is_some_and(|r| r.contains("guarded")));
+    assert!(broken(&[".fgos//config.yaml"]).is_some_and(|r| r.contains("guarded")));
+    assert!(broken(&["./ .fgos/config.yaml"]).is_some_and(|r| r.contains("guarded")));
+    assert!(broken(&["core//instructions/x.md"]).is_some_and(|r| r.contains("guarded")));
+    assert!(broken(&["./ core/instructions/x.md"]).is_some_and(|r| r.contains("guarded")));
+    assert!(broken(&["packages"]).is_some_and(|r| r.contains("concrete files")));
+    assert!(broken(&["./ packages"]).is_some_and(|r| r.contains("concrete files")));
+    assert!(broken(&["src/a.mjs/"]).is_some_and(|r| r.contains("concrete files")));
+    assert!(broken(&["dir.with.dot"]).is_some_and(|r| r.contains("concrete files")));
+    assert!(broken(&["./ dir.with.dot"]).is_some_and(|r| r.contains("concrete files")));
+    assert!(broken(&["src/missing_dir"]).is_some_and(|r| r.contains("concrete files")));
     assert!(broken(&["plans/other/plan.md"]).is_some_and(|r| r.contains("plans/")));
+    assert!(broken(&["plans//other/plan.md"]).is_some_and(|r| r.contains("plans/")));
+    assert!(broken(&["./ plans/other/plan.md"]).is_some_and(|r| r.contains("plans/")));
+    assert!(broken(&["../outside.rs"]).is_some_and(|r| r.contains("not a valid footprint entry")));
+    assert!(broken(&["./"]).is_some_and(|r| r.contains("not a valid footprint entry")));
+    assert_eq!(broken(&["LICENSE"]), None);
 
     for footprint in [
         &seven[..],
         &["src/**"],
         &["packages/questions/contracts/x.json"],
+        &[".fgos/config.yaml"],
+        &["packages"],
+        &["dir.with.dot"],
+        &["src/missing_dir"],
     ] {
         assert_eq!(
-            fast_lane_not_small(&fast_plan("", footprint), &generated),
+            fast_lane_not_small(&fast_plan("", footprint), &generated, &path_kind),
             None
         );
     }

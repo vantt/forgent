@@ -557,15 +557,6 @@ Items (backlog rows and the facts on them) live in the event record; the markdow
 
 Verbs, arguments, answers and refusal codes: `packages/work-item/contracts/backlog-door.v1.json`.
 
-### Outside tools
-
-- AgentKit baseline for code edits: KISS and DRY, quality gates, commit format, tooling. (held outside text of agentkit; read .fgos/instructions/outside/agentkit/development-rules.md when it applies)
-- How to start, reuse and stop long-running dev processes and ports without leaving orphans. (held outside text of agentkit; read .fgos/instructions/outside/agentkit/process-management.md when it applies)
-- How to treat verified decisions, user decisions and threat models when reviewing or applying audit feedback. (held outside text of agentkit; read .fgos/instructions/outside/agentkit/review-audit-self-decision.md when it applies)
-- Maps a user intent to a capability and picks an installed skill from the live catalog. (held outside text of agentkit; read .fgos/instructions/outside/agentkit/skill-domain-routing.md when it applies)
-- AgentKit chooses workflow capabilities from the live skill catalog (feature, bugfix, investigation sequences). (held outside text of agentkit; read .fgos/instructions/outside/agentkit/skill-workflow-routing.md when it applies)
-- After writing or changing a markdown file, make it viewable with the mdview tool in one call. (held outside text of mdview; read .fgos/instructions/outside/mdview/mdview.md when it applies)
-
 <!-- fgos:instruction-projection:end -->
 
 

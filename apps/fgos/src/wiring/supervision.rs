@@ -5164,7 +5164,9 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
             .regenerate
             .map(|r| r.files)
             .unwrap_or_default();
-        if let Some(rule) = portfolio::fast_lane_not_small(&candidate_plan, &generated) {
+        if let Some(rule) = portfolio::fast_lane_not_small(&candidate_plan, &generated, &|entry| {
+            path_kind(&main, entry)
+        }) {
             let why = portfolio::WidenRefusal::FastLaneNotSmall(rule);
             return Err(refused(why.code(), why));
         }
@@ -5214,6 +5216,22 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         "commit": Value::Null,
         "warnings": warnings,
     }))
+}
+
+/// Reads whether `entry` under `project_root` is an existing file, an existing directory, or missing.
+fn path_kind(project_root: &Path, entry: &str) -> portfolio::PathKind {
+    if entry.is_empty()
+        || entry.starts_with('/')
+        || entry.contains(['\\', '\0'])
+        || entry.split('/').any(|seg| seg == "..")
+    {
+        return portfolio::PathKind::Missing;
+    }
+    match std::fs::metadata(project_root.join(entry)) {
+        Ok(meta) if meta.is_dir() => portfolio::PathKind::Dir,
+        Ok(_) => portfolio::PathKind::File,
+        Err(_) => portfolio::PathKind::Missing,
+    }
 }
 
 /// The statuses of a backlog row the fast lane takes: open, not started.
@@ -7969,5 +7987,115 @@ mod tests {
             land_command(&comma_joined).unwrap().tests,
             vec!["tests/one.test.mjs", "tests/two.test.mjs"]
         );
+    }
+
+    #[test]
+    fn keeper_players_answered_treats_defaulted_as_answered_and_open_as_not_answered() {
+        use fgos_questions::record::{
+            Asked, Asker, Defaulted, Parts, QuestionOption, Ref, Scope, ASKED, DEFAULTED,
+        };
+        use fgos_questions::store::LogOpener;
+        let root = scratch_root("keeper-answered");
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .current_dir(&root)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {out:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["config", "fgos.machineid", "m1"]);
+        let locks = root.join(".git/fgos/events/locks");
+        std::fs::create_dir_all(&locks).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&locks, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let log = super::super::questions::HostLogOpener::new("test-session")
+            .open(&root)
+            .unwrap()
+            .expect("question log");
+        let asked = |id: &str| Asked {
+            id: id.to_owned(),
+            to: None,
+            asked_at: "2026-12-13T00:00:00Z".to_owned(),
+            asker: Asker {
+                session_id: "s1".to_owned(),
+                handle: "head:lead-p".to_owned(),
+                roles: vec!["head:lead-p".to_owned()],
+                persona: Some("lead".to_owned()),
+                pane: None,
+                machine: "m1".to_owned(),
+            },
+            stage: "planning".to_owned(),
+            origin: Ref {
+                value: "plan:p".to_owned(),
+                branch: "main".to_owned(),
+                commit: "0".repeat(40),
+            },
+            headline: "Which option?".to_owned(),
+            blocks: "phase 1".to_owned(),
+            parts: Parts {
+                what: "choose".to_owned(),
+                cause: "two options".to_owned(),
+                options: vec![QuestionOption {
+                    label: "opt a".to_owned(),
+                    does: "d".to_owned(),
+                    gain: "g".to_owned(),
+                    harm: "h".to_owned(),
+                    cost: "c".to_owned(),
+                    recommended: Some(true),
+                }],
+                recommendation: "opt a".to_owned(),
+                default: Some("opt a".to_owned()),
+                scope: Scope {
+                    allows: "this".to_owned(),
+                    forbids: "other".to_owned(),
+                },
+            },
+            migrated: false,
+            supersedes: None,
+            deadline: Some("2026-12-13T01:00:00Z".to_owned()),
+            boundary: None,
+        };
+        log.append(ASKED, serde_json::to_value(asked("q-open")).unwrap())
+            .unwrap();
+        log.append(ASKED, serde_json::to_value(asked("q-defaulted")).unwrap())
+            .unwrap();
+        log.append(
+            DEFAULTED,
+            serde_json::to_value(Defaulted {
+                id: "q-defaulted".to_owned(),
+                at: "2026-12-13T01:00:01Z".to_owned(),
+                default: "opt a".to_owned(),
+                deadline: "2026-12-13T01:00:00Z".to_owned(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+
+        let started = RefCell::new(BTreeSet::new());
+        let players = KeeperPlayers {
+            root: root.clone(),
+            started: &started,
+            host: PathBuf::new(),
+            lead_claims: Cell::new(0),
+            planner_claims: Cell::new(0),
+            starts: BTreeMap::new(),
+        };
+        assert!(!sources::Resolver::answered(&players, "q-open"));
+        assert!(sources::Resolver::answered(&players, "q-defaulted"));
+        assert!(!sources::Resolver::answered(&players, "q-missing"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
