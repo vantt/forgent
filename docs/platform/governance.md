@@ -577,6 +577,7 @@ strings do not get renamed in historical decisions. The generated
 | host-surface<br>Host And Surface Layer | `docs/platform/README.md` | `docs/platform/README.md` |
 | human-gate<br>human gate door<br>gate-bypass level | `docs/platform/human-gate/spec.md` | `docs/platform/human-gate/spec.md` |
 | identity<br>writer-identity<br>machine-identity-mint | `docs/platform/identity/spec.md` | `docs/platform/identity/spec.md` |
+| land<br>land door<br>fgos land<br>trunk transaction | `docs/platform/land/spec.md` | `docs/platform/land/spec.md` |
 | launch-gate<br>agent-launch-gate<br>gate-process-root | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
 | learning-docs-registry<br>enduser-docs-authoring<br>decision-kind:enduser-docs-authoring<br>enduser-docs-author<br>enduser-docs-index<br>decision-kind:enduser-docs-index<br>enduser-docs-tag-index<br>Knowledge, Learning, And Documentation Registry<br>Learning, Knowledge, And Documentation Registry<br>agent memory system | `docs/platform/work-state/contracts/knowledge-registry.md` | `docs/platform/work-state/contracts/knowledge-registry.md` |
 | observe<br>decision-kind:observe<br>observability-telemetry<br>friction-repository<br>scorecard-metrics<br>agent feedback loop | `docs/platform/observe/spec.md` | `docs/platform/observe/decisions/` |
