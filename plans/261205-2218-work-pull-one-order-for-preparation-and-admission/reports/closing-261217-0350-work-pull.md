@@ -79,3 +79,7 @@ None. Every point above fell inside D14-D21 and the re-plan.
 
 - The `supervisor plans` view shows `admissible: false` without the hold reason; adding the reason (already computed)
   would let the owner see `held-no-ceiling` without reading wake spans. Benefit: one read instead of a metrics query.
+
+## Cutover done by the landing session (2026-12-17)
+
+Minted, sourced to their plan and set to ceiling `execute`: p-s6sggnota4 (261106-1216), p-pijhji3bbt (261215-1236), p-cdntao532p (261215-1327, retitled to pass the near-duplicate check), p-i7e43pixcs (261117-0831), p-zigtvnhwgb (261122-2110), p-52qutnzrkv (261118-1117), p-vwx3tyruhf (261030-1029), p-juhjtvai27 (261021-1656). Ceiling `execute` set on p-f367pplkhu, p-xz3rns7o52, p-3ulx4375vx, p-ixrbglli5o, p-wrohrsasnp. `cutover-admittable-after.txt`, read with this branch's host, equals the before file: criterion 10 passes.
