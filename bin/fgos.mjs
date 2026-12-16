@@ -31,9 +31,6 @@ import { addWork, moveWork, editWork, resolveParkReason, addDecision, recordFric
 import { StoreError, categoryOf, withFaultClass } from '../src/util/store-error.mjs';
 import { EXIT_CODES } from '../src/cli/exit-codes.mjs';
 import { exitCodeOf } from '../src/cli/verb-exit.mjs';
-import { knowledgeFindings } from '../src/report/knowledge-lints.mjs';
-import { computeDecisionIndex, generateDecisionIndex, staleRoleFieldHolders } from '../src/report/decision-index.mjs';
-import { renderLockedDecisionsTable } from '../src/report/context-render.mjs';
 import { runFourDoorChecks, collectWideSourceFiles, findWideCitationFindings, isDLocalId } from '../src/state/retrospective-doors.mjs';
 import { conflictsFor } from '../src/state/replay.mjs';
 import { deriveTitle, classify } from '../src/intake/classify.mjs';
@@ -45,8 +42,7 @@ import { gateGrantPendingOf } from '../src/native/human-gate-door.mjs';
 
 import { resolveInvocationRoot } from '../src/runner/paths.mjs';
 import { fgosDirFromRoot } from '../src/convention/fgos-file-registry.mjs';
-import { replaceLockedDecisionsSection, resolveContentRoot } from '../src/intake/plan.mjs';
-import { generateEnduserDocsIndex } from '../src/report/enduser-index-generate.mjs';
+import { resolveContentRoot } from '../src/intake/plan.mjs';
 import { rankImpact } from '../src/state/impact.mjs';
 import { runWithEventStoreLifecycle } from '../src/event-store/maintenance.mjs';
 import { paginate } from '../src/state/cursor.mjs';

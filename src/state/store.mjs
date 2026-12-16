@@ -1526,9 +1526,8 @@ export function addDiscovery(dir, payload) {
  * `source`/`kind`) — an area slug (e.g. `'repo'`, or one matching
  * `docs/platform/governance.md#decision-scope-to-holder-table`) marking a PLATFORM/repo-wide decision, as
  * opposed to `id`'s per-item scoping. Absent entirely for an item-scoped
- * or unscoped decision; `src/report/decision-index.mjs`'s
- * `buildDecisionIndexMarkdown` is the one reader that filters on its
- * presence to build `docs/decisions/index.md`. This function never
+ * or unscoped decision. Nothing reads it back today: `docs/decisions/index.md` is
+ * regenerated from its own committed rows. This function never
  * validates or defaults it — same "CLI validates, store persists"
  * split `relation` already established (see the CLI-layer comment above
  * `parseDecisionRelation` below).

@@ -8,9 +8,8 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkDeadReferences, checkDocuments, checkPlatformLinks, checkPlatformMetadata, checkRuleClaims, checkVerbReferences, governanceBaselineFields } from '../../scripts/doc-health.mjs';
 import { checkIdentityIdsUnique, readBacklogItemIdentity } from '../../scripts/identity-ids-unique.mjs';
+import { initFixtureRepo } from '../helpers/git-fixture.mjs';
 import { checkBacklogReconciliation } from '../../scripts/check-backlog-reconciliation.mjs';
-import { enumerateDocEntries, manifestPathFor } from '../../src/report/enduser-index-generate.mjs';
-import { buildDecisionIndexMarkdown, indexPathFor, narrativeHolderResolver } from '../../src/report/decision-index.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const BUILT_HOST = process.env.FGOS_HOST_BIN || path.join(REPO_ROOT, 'target', 'debug', 'fgos');
@@ -231,23 +230,30 @@ test('live self-check: every repository platform doc passes every doc-health rul
   assert.deepEqual(report.findings, []);
 });
 
-// Owns the committed end-user docs index: the doc path set it lists is the one on disk.
-// Reads only the checkout (no Work history), so a clone without `.fgos` gives the same answer.
+// Owns the committed end-user docs index: the doc path set it lists is the one the host's generator finds on disk.
+// The generator runs over a copy of `docs/` in a fresh repository, so nothing in the checkout is written and no
+// Work history is read: a clone without `.fgos` gives the same answer.
 test('the committed end-user docs index lists exactly the end-user docs on disk', () => {
-  const indexed = new Set(JSON.parse(fs.readFileSync(manifestPathFor(REPO_ROOT), 'utf8')).map((entry) => entry.docPath));
-  const onDisk = new Set(enumerateDocEntries(REPO_ROOT).map((entry) => entry.docPath));
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-health-index-'));
+  fs.cpSync(path.join(REPO_ROOT, 'docs'), path.join(copy, 'docs'), { recursive: true });
+  initFixtureRepo(copy);
+  const result = spawnSync(BUILT_HOST, ['docs-index', '--json', '--dir', copy], { cwd: copy, encoding: 'utf8', timeout: 120_000 });
+  assert.equal(result.status, 0, result.stderr);
+  const indexed = new Set(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'docs/enduser-docs-index.json'), 'utf8')).map((entry) => entry.docPath));
+  const onDisk = new Set(JSON.parse(result.stdout).data.entries.map((entry) => entry.docPath));
+  assert.ok(onDisk.size > 0, 'the generator must find end-user docs');
   assert.deepEqual({
     missingFromIndex: [...onDisk].filter((docPath) => !indexed.has(docPath)).sort(),
     orphanedInIndex: [...indexed].filter((docPath) => !onDisk.has(docPath)).sort(),
   }, { missingFromIndex: [], orphanedInIndex: [] }, 'run `fgos docs-index` and commit docs/enduser-docs-index.json');
 });
 
-// Owns the committed decisions index: it is a fixpoint of the renderer over its own rows
-// (with no local state the generator reduces to the committed rows).
+// Owns the committed decisions index: it is a fixpoint of the host's generator over its own rows
+// (`--check` writes nothing and refuses when a regenerate would change the file).
 test('the committed decisions index is a fixpoint of the generator over its own rows', () => {
-  const committed = fs.readFileSync(indexPathFor(REPO_ROOT), 'utf8');
-  assert.equal(buildDecisionIndexMarkdown([], committed, { holderFor: narrativeHolderResolver(REPO_ROOT) }), committed,
-    'run `fgos decision-index` and commit docs/decisions/index.md');
+  const result = spawnSync(BUILT_HOST, ['decision-index', '--check', '--json', '--dir', REPO_ROOT], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 120_000 });
+  assert.equal(result.status, 0, `${result.stderr}\nrun \`fgos decision-index\` and commit docs/decisions/index.md`);
+  assert.equal(JSON.parse(result.stdout).data.changed, false);
 });
 
 // Owns the id registries: ids that travel between machines come from `fgos identity mint <kind>`,

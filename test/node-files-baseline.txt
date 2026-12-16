@@ -27,7 +27,6 @@ scripts/git/p-space-resource.mjs
 scripts/herdr-cockpit-notify.mjs
 scripts/identity-ids-unique.mjs
 scripts/install-git-hooks.mjs
-scripts/knowledge-bootstrap.mjs
 scripts/lib/dev-host-manifest.mjs
 scripts/lib/doc-links.mjs
 scripts/lib/fgos-write-witness.mjs
@@ -128,13 +127,7 @@ src/native/stop-processes-inside.mjs
 src/observe/approve-fault-log.mjs
 src/observe/friction-client.mjs
 src/observe/invocation-fault-log.mjs
-src/report/authoritative-match.mjs
-src/report/context-render.mjs
-src/report/decision-index.mjs
-src/report/enduser-index-generate.mjs
-src/report/enduser-index.mjs
 src/report/item-trace.mjs
-src/report/knowledge-lints.mjs
 src/report/knowledge-resolver.mjs
 src/runner/agent-definitions.mjs
 src/runner/agent-roster.mjs

@@ -14,7 +14,7 @@ Do not use this for: The redesign as a whole, migration or resolver hosting, whi
 Last reviewed: 2026-10-23
 Related:
 - docs/platform/work-state/spec.md
-- src/report/enduser-index-generate.mjs
+- packages/documentation/rust/src/knowledge/enduser_index.rs
 - src/setup/registrations.mjs
 ```
 
@@ -24,7 +24,7 @@ Canonical for: Framework/role vocabulary, durable document identity, lifecycle a
 
 The source clauses below are conserved verbatim from `docs/architect/knowledge-registry-redesign.md` at `947dc310396071a4d530216d5c06d05993d63bf5`. Section numbering remains stable so the existing §5.5/§7.2/§7.3/§7.4/§8/§13.5/§14.1/§14.3 citations can resolve without guessing an alias write path. §13.5 describes the migration rule, not permission to run a migration. The original design's open questions, planned work and implementation sequencing are not promoted. Existing end-user Diataxis paths remain registry-managed and unchanged.
 
-Owning proof: `test/state/knowledge-registry.test.mjs` (registry/schema semantics), `test/state/knowledge-bootstrap.test.mjs` (bootstrap role vocabulary), `packages/documentation/rust/tests/knowledge.rs` (the host's fold, writer and path resolver over vectors recorded from the Node registry), `apps/fgos/tests/knowledge_verbs.rs` (CLI producer wiring: the `topic`, `doc` lifecycle and `knowledge attest|handoff` verbs, served by the host since 2026-12-15). No new registry mechanism or test-only bypass is introduced.
+Owning proof: `test/state/knowledge-registry.test.mjs` (registry/schema semantics), `packages/documentation/rust/tests/knowledge.rs` (the host's fold, writer and path resolver over vectors recorded from the Node registry), `apps/fgos/tests/knowledge_verbs.rs` (CLI producer wiring: the `topic`, `doc` lifecycle and `knowledge attest|handoff` verbs, served by the host since 2026-12-15). No new registry mechanism or test-only bypass is introduced.
 
 ## 5. Vocabulary
 
@@ -369,7 +369,7 @@ Producer tests:
 
 The following two source contracts are conserved with their original source metadata. Their original metadata is retained in fenced YAML; heading depth alone is adapted for this contract. Dated implementation pointers, gaps and historical vocabulary are preserved, not silently modernized. The maintained registry constraints above still apply to producers; these source passages do not restore alias write targets or bypass attestation.
 
-Code truth for the index is `src/report/enduser-index-generate.mjs`; `fgos docs-index` calls that generator and `test/scripts/doc-health.test.mjs` judges that the committed index is current.
+Code truth for the index is `packages/documentation/rust/src/knowledge/enduser_index.rs`; `fgos docs-index` (native host) calls that generator and `test/scripts/doc-health.test.mjs` judges that the committed index is current.
 
 ## Spec: Soạn & nuôi tài liệu người-dùng-cuối (enduser-docs-authoring)
 

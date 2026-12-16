@@ -17,7 +17,7 @@
 // machine and fail on any other clone/CI checkout. The `--scope` field and
 // `fgos decision-index` verb's own capability is already covered by
 // tsk-1lv-2's test/state/decision-scope-field.test.mjs and
-// test/report/decision-index.test.mjs -- this file only re-verifies the
+// packages/documentation/rust/tests/knowledge_indexes.rs -- this file only re-verifies the
 // structural/narrative side that IS portable.
 
 import '../helpers/process-tmp-root.mjs';

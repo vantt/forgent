@@ -78,11 +78,11 @@ Each effect passes admission at the existing door that records it, for new event
 
 | Effect | Door that records it | Admission |
 |---|---|---|
-| A user topic is created, split or renamed | registry store door, `fgos topic`; `scripts/knowledge-bootstrap.mjs` | reviewer inside the frame; with `area` closed (document identity 5.7) this comes only from the observer, never from a writer naming a new topic |
+| A user topic is created, split or renamed | registry store door, `fgos topic` | reviewer inside the frame; with `area` closed (document identity 5.7) this comes only from the observer, never from a writer naming a new topic |
 | A sub-area is opened | the area's overview document and the registry | reviewer inside the frame |
 | A top-level area is opened | its area spec and overview; the area value list | owner |
 | A slot is opened with a role | `fgos doc reserve` | the role must map to a `question` value (document identity 7.2); no reviewer needed |
-| A document starts `active` | registry reducer, `scripts/knowledge-bootstrap.mjs` | refused for a new document; `active` is reached only by `doc promote` |
+| A document starts `active` | registry reducer | refused for a new document; `active` is reached only by `doc promote` |
 | Authority moves to a successor | registry `doc supersede` | the successor must already be `active` |
 | A document moves across area, sub-area or holder | registry `doc path-move`; Convention for platform paths | reviewer inside the moves budget; owner beyond it |
 | A register value is added, aliased or retired | the register (a `lookup` document or an external register) | reviewer, listed in the digest |
@@ -149,7 +149,7 @@ fgOS has no proof of a person: the Identity spec leaves out human accounts, and 
 ### 6.8. Alternatives rejected
 
 - **The owner approves every new topic** (the 2026-11-07 draft): it makes the owner wait on every write, against product priority 2 ("release people"). Replaced by the frame.
-- **A `proposed` topic status**: its activation, replay, merge and reader meaning are not written, and the reader leak in `src/report/enduser-index.mjs` already shows how an unaccepted state reaches readers.
+- **A `proposed` topic status**: its activation, replay, merge and reader meaning are not written, and the reader leak in the end-user index (`packages/documentation/rust/src/knowledge/enduser_index.rs`) already shows how an unaccepted state reaches readers.
 - **A writer-prefix gate (`att-*`)**: an id prefix is not authorization.
 - **A reviewed batch file of admitted topics**: a second registry beside the event store.
 
