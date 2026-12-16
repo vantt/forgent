@@ -4,7 +4,8 @@
 //! The run supervisor resolves the caller's persona from its digest-protected envelope and asks [`decide`]; the
 //! sandbox cannot change the answer. Personas inherit (`head < supervisor < secretary`; lead, planner and shaper are
 //! `head` plus their own rows). The longest matching prefix wins, the strictest decision wins a tie, and an argv no
-//! row matches is `ask`.
+//! row matches is `ask`. A domain pack adds its own rows from its `pack.yaml` through [`install_pack_loader`]; they
+//! join the table when it is built and decide like its rows.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -60,6 +61,9 @@ pub struct Rule {
     pub limits: BTreeMap<String, u64>,
     /// The argv index of a session target (a role, handle or slot key) the forwarder checks.
     pub target_at: Option<usize>,
+    /// Why the row is there when the table made it rather than read it: the deny that stands for a domain pack whose
+    /// rows were refused (`pack-rows-invalid: ...`).
+    pub reason: Option<String>,
 }
 
 /// The cage size of a persona: project paths it may write, and whether it binds the mailbox or the peer sessions.
@@ -140,7 +144,103 @@ fn rule_of(row: &Value) -> Rule {
             })
             .unwrap_or_default(),
         target_at: row["targetAt"].as_u64().map(|at| at as usize),
+        reason: None,
     }
+}
+
+/// The head permission rows one domain pack declares in its `pack.yaml`, by persona.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PackRows {
+    pub pack: String,
+    pub rows: BTreeMap<String, Vec<Value>>,
+}
+
+/// Reads the rows of every pack the running release ships: one result per pack, so a failure is pinned to that
+/// pack's prefix.
+pub type PackLoader = fn() -> Vec<(String, Result<PackRows, String>)>;
+
+static PACK_LOADER: OnceLock<PackLoader> = OnceLock::new();
+
+/// Installs the reader of the packs' rows. The host calls it first thing in `main`, before any route (so the run
+/// supervisor's request socket sees the rows too); the table reads it once, the first time it is used. A second call
+/// is ignored, and without one the table is the compiled one alone.
+pub fn install_pack_loader(loader: PackLoader) {
+    let _ = PACK_LOADER.set(loader);
+}
+
+/// Whether one prefix equals, extends or is extended by another: a pack row may never stand over a compiled row.
+fn overlaps(a: &[String], b: &[String]) -> bool {
+    let shorter = a.len().min(b.len());
+    a[..shorter] == b[..shorter]
+}
+
+/// The rows the packs add, by persona. A pack row is always forwarded. A pack whose rows could not be read, name a
+/// persona the table lacks, or stand over a compiled row adds none of its rows: one denying row over its whole prefix
+/// takes their place on the base persona, so every persona inherits the deny.
+fn pack_rules(raw: &serde_json::Map<String, Value>) -> BTreeMap<String, Vec<Rule>> {
+    let Some(loader) = PACK_LOADER.get() else {
+        return BTreeMap::new();
+    };
+    let compiled: Vec<Rule> = raw
+        .values()
+        .flat_map(|persona| persona["rules"].as_array().into_iter().flatten())
+        .map(rule_of)
+        .collect();
+    let mut by_persona: BTreeMap<String, Vec<Rule>> = BTreeMap::new();
+    for (pack, loaded) in loader() {
+        let accepted = loaded.and_then(|loaded| {
+            let mut rules = Vec::new();
+            for (persona, rows) in &loaded.rows {
+                if !raw.contains_key(persona) {
+                    return Err(format!("unknown persona '{persona}'"));
+                }
+                for row in rows {
+                    let rule = Rule {
+                        policy: Policy::Forward,
+                        ..rule_of(row)
+                    };
+                    if rule.prefix.first() != Some(&pack) || rule.prefix.len() < 2 {
+                        return Err(format!(
+                            "row '{}' is outside the pack's prefix",
+                            rule.prefix.join(" ")
+                        ));
+                    }
+                    if let Some(core) = compiled
+                        .iter()
+                        .find(|core| overlaps(&core.prefix, &rule.prefix))
+                    {
+                        return Err(format!(
+                            "row '{}' stands over the compiled row '{}'",
+                            rule.prefix.join(" "),
+                            core.prefix.join(" ")
+                        ));
+                    }
+                    rules.push((persona.clone(), rule));
+                }
+            }
+            Ok(rules)
+        });
+        match accepted {
+            Ok(rules) => {
+                for (persona, rule) in rules {
+                    by_persona.entry(persona).or_default().push(rule);
+                }
+            }
+            Err(detail) => by_persona.entry(BASE.to_owned()).or_default().push(Rule {
+                prefix: vec![pack.clone()],
+                decision: Decision::Deny,
+                policy: Policy::Forward,
+                read: false,
+                append: Vec::new(),
+                refuse_flags: Vec::new(),
+                args: BTreeMap::new(),
+                limits: BTreeMap::new(),
+                target_at: None,
+                reason: Some(format!("pack-rows-invalid: {pack}: {detail}")),
+            }),
+        }
+    }
+    by_persona
 }
 
 /// The compiled table. A table that does not parse is a build fault; the contract test keeps it parseable.
@@ -149,6 +249,7 @@ fn table() -> &'static Table {
     LOADED.get_or_init(|| {
         let doc: Value = serde_json::from_str(TABLE).expect("head-permissions.v1.json parses");
         let raw = doc["personas"].as_object().expect("personas is an object");
+        let packs = pack_rules(raw);
         let mut personas = BTreeMap::new();
         for name in raw.keys() {
             // Walk from the root ancestor down so a child's row replaces the inherited row of the same prefix.
@@ -164,7 +265,9 @@ fn table() -> &'static Table {
             };
             for level in chain.iter().rev() {
                 let row = &raw[*level];
-                for rule in row["rules"].as_array().into_iter().flatten().map(rule_of) {
+                let own = row["rules"].as_array().into_iter().flatten().map(rule_of);
+                let from_packs = packs.get(*level).into_iter().flatten().cloned();
+                for rule in own.chain(from_packs) {
                     rules.retain(|have| have.prefix != rule.prefix);
                     rules.push(rule);
                 }

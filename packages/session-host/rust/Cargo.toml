@@ -36,3 +36,8 @@ path = "tests/all.rs"
 # in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
 [[test]]
 name = "permissions"
+
+# Installs a pack loader, which the permission table reads once per process: a process of its own, so the other
+# tests read the compiled table alone.
+[[test]]
+name = "permissions_packs"

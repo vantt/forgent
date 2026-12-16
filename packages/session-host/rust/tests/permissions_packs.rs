@@ -1,0 +1,122 @@
+//! Domain pack rows in the head permission table (`permissions::install_pack_loader`). A file of its own: the
+//! loader is read once per process when the table is built, and `tests/permissions.rs` (the owner of compiled-table
+//! decisions) reads the table with no loader installed.
+
+use fgos_session_host::forwarder::can_i;
+use fgos_session_host::permissions::{self, Decision, PackRows, Policy};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+fn rows(pairs: &[(&str, serde_json::Value)]) -> BTreeMap<String, Vec<serde_json::Value>> {
+    pairs
+        .iter()
+        .map(|(persona, list)| {
+            (
+                (*persona).to_owned(),
+                list.as_array().cloned().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+/// Three fixture packs: `demo` declares good rows; `session` declares a row that extends the compiled `session read`
+/// row; `broken` could not be read at all.
+fn loader() -> Vec<(String, Result<PackRows, String>)> {
+    vec![
+        (
+            "demo".to_owned(),
+            Ok(PackRows {
+                pack: "demo".to_owned(),
+                rows: rows(&[
+                    (
+                        "head",
+                        json!([{ "prefix": "demo tool show", "decision": "allow", "read": true }]),
+                    ),
+                    (
+                        "planner",
+                        json!([
+                            { "prefix": "demo tool run", "decision": "allow", "refuseFlags": ["--force"] },
+                            { "prefix": "demo tool show", "decision": "deny" }
+                        ]),
+                    ),
+                ]),
+            }),
+        ),
+        (
+            "session".to_owned(),
+            Ok(PackRows {
+                pack: "session".to_owned(),
+                rows: rows(&[(
+                    "lead",
+                    json!([{ "prefix": "session read extra", "decision": "allow" }]),
+                )]),
+            }),
+        ),
+        (
+            "broken".to_owned(),
+            Err("pack-manifest-invalid: bad yaml".to_owned()),
+        ),
+    ]
+}
+
+fn argv(line: &str) -> Vec<String> {
+    line.split(' ').map(str::to_owned).collect()
+}
+
+#[test]
+fn a_pack_row_is_decided_like_a_table_row_and_inherited_by_every_persona_from_the_base() {
+    permissions::install_pack_loader(loader);
+    // A head row reaches every persona; a persona row overrides it by prefix, as a table row does.
+    for persona in ["lead", "supervisor", "secretary", "shaper"] {
+        let verdict = permissions::decide(persona, &argv("demo tool show x")).unwrap();
+        assert_eq!(verdict.decision, Decision::Allow, "{persona}");
+        let rule = verdict.rule.unwrap();
+        assert!(rule.read && rule.policy == Policy::Forward, "{persona}");
+    }
+    assert_eq!(
+        permissions::decide("planner", &argv("demo tool show"))
+            .unwrap()
+            .decision,
+        Decision::Deny
+    );
+    let run = permissions::decide("planner", &argv("demo tool run")).unwrap();
+    assert_eq!(run.decision, Decision::Allow);
+    assert_eq!(run.rule.unwrap().refuse_flags, ["--force"]);
+    // An argv of the pack no row names is asked, as any unmatched argv; the route sees the pack rows.
+    assert_eq!(
+        permissions::decide("lead", &argv("demo other"))
+            .unwrap()
+            .decision,
+        Decision::Ask
+    );
+    assert!(permissions::route_of(&argv("demo tool run")).is_some());
+    assert!(permissions::allowed_verbs("lead").contains(&"demo tool show".to_owned()));
+    let (decision, why) = can_i(
+        "planner",
+        &json!(["demo", "tool", "run", "--force"]),
+        Path::new("/p"),
+    );
+    assert_eq!(decision, Decision::Deny, "{why}");
+}
+
+#[test]
+fn a_pack_row_that_shadows_or_extends_a_compiled_row_or_a_failed_pack_denies_the_whole_pack_prefix()
+{
+    permissions::install_pack_loader(loader);
+    // `session` stands over the compiled `session read` rows: none of its rows is taken, its prefix is denied, and
+    // the deny names why; the compiled rows under it still win by length.
+    let (decision, why) = can_i("lead", &json!(["broken", "verb"]), Path::new("/p"));
+    assert_eq!(decision, Decision::Deny);
+    assert!(why.contains("pack-rows-invalid: broken"), "{why}");
+    let extra = permissions::decide("lead", &argv("session read extra")).unwrap();
+    assert_ne!(
+        extra.rule.as_ref().map(|rule| rule.prefix.join(" ")),
+        Some("session read extra".to_owned())
+    );
+    let denied = permissions::rows()
+        .find(|(_, rule)| rule.prefix == ["session"])
+        .map(|(_, rule)| rule.reason.clone().unwrap_or_default())
+        .unwrap();
+    assert!(denied.contains("stands over the compiled row"), "{denied}");
+}
