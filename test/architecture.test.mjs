@@ -1193,13 +1193,9 @@ const ENTRY_LEAF_IMPORTS = [
   '../src/util/store-error.mjs',
 ];
 const ARM_STATIC_IMPORTS = [
-  '../src/cli/flag-check.mjs',
   '../src/convention/fgos-file-registry.mjs',
   '../src/event-store/maintenance.mjs',
-  '../src/native/execution-door.mjs',
   '../src/observe/invocation-fault-log.mjs',
-  '../src/runner/goal-check.mjs',
-  '../src/runner/merge.mjs',
   '../src/runner/paths.mjs',
   '../src/runner/worktree.mjs',
 ];
@@ -1575,12 +1571,12 @@ test('door check: every name of the retired Node init code fails when a file dec
 test('door check: the init steps live in init.rs only: a second composition under the same names fails, a comment does not', () => {
   const row = doors.find((r) => r.job === 'init steps');
   assert.deepEqual(row.allowed.map((e) => e.path ?? e), ['apps/fgos/src/wiring/init.rs']);
-  for (const text of ['const WORK_STORE_NOTE: &str = "x";\n', 'pub const GLOBAL_MOVED_NOTE: &str = "x";\n', 'pub fn run(steps: &dyn Steps) {}\n']) {
+  for (const text of ['pub const GLOBAL_MOVED_NOTE: &str = "x";\n', 'pub fn run(steps: &dyn Steps) {}\n']) {
     const owner = ['apps/fgos/src/wiring/init.rs', text];
     assert.equal(checkDoors([withoutCounts(row)], new Map([owner, ['apps/fgos/src/wiring/other.rs', text]])).length, 1, text);
     assert.deepEqual(checkDoors([withoutCounts(row)], new Map([owner])), [], text);
   }
-  assert.deepEqual(checkDoors([withoutCounts(row)], new Map([['apps/fgos/src/wiring/init.rs', 'const WORK_STORE_NOTE: &str = "x";\n'], ['apps/fgos/src/wiring/other.rs', '// the WORK_STORE_NOTE is init.rs\n']])), []);
+  assert.deepEqual(checkDoors([withoutCounts(row)], new Map([['apps/fgos/src/wiring/init.rs', 'const GLOBAL_MOVED_NOTE: &str = "x";\n'], ['apps/fgos/src/wiring/other.rs', '// the GLOBAL_MOVED_NOTE is init.rs\n']])), []);
 });
 
 test('door check: every name of the retired Node Git and Event Store doctor rows fails when a file declares it again', () => {
@@ -1738,7 +1734,7 @@ test('door check: a new importer of the Execution seam or a second spawn of its 
   for (const text of ["import { runUnitInHost } from '../native/execution-door.mjs';\n", "const door = await import('../../native/execution-door.mjs');\n", "spawn(bin, ['internal', 'execution', op]);\n"]) {
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }
-  assert.deepEqual(doorHits(row, 'src/runner/work-dispatch.mjs', "import { runUnitInHost } from '../native/execution-door.mjs';\n"), []);
+  assert.deepEqual(doorHits(row, 'src/runner/agent-definitions.mjs', "import { RunnerConfigError } from '../native/execution-door.mjs';\n"), [], 'a named caller passes');
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "// see src/native/execution-door.mjs\n"), []);
 });
 

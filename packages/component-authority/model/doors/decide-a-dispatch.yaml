@@ -10,7 +10,7 @@ names:
   - compile_dispatch_plan
 allowed:
   - path: packages/execution/rust/src/decide.rs
-    count: 5
+    count: 4
     reason: "the decider: executor id, assignment, Work hint and purpose selectors, purpose seats through bind"
 debt: []
 reason: fgos dispatch decide, explain and the hook are native over packages/execution/rust/src/decide.rs. launch and fanout compile their plan in the host since S6a; the former Node twin is gone

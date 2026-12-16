@@ -14,9 +14,6 @@ allowed:
   - path: src/cli/verb-exit.mjs
     count: 1
     reason: "S7: the Node verb exit table reads the outcome exit codes"
-  - path: bin/fgos.mjs
-    count: 1
-    reason: "S7: the Node payload loads the runner config for its remaining verbs"
   - path: src/runner/agent-definitions.mjs
     count: 1
     reason: "S7: the Node agent definition reader names the runner config error class"
