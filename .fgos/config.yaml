@@ -1,11 +1,6 @@
 # @fgos:v1
 # see: fgos config standard
 
-# @fgos:doc Which orchestration steps the herdr launcher starts by itself.
-herdrOrchestrator:
-  # @fgos:doc When true the launcher starts the discover step on its own. Default: false.
-  # @fgos:why [9548be33-0b94-4fe0-b02c-5d5eb0240a61] [migrate] carried over from config.json, reason never recorded
-  autoDiscover: true
 # @fgos:doc The runner: executors, capabilities, model policies, tier fallback, patterns and run limits.
 # nano: cơ học, không suy luận; self-check: chỉ nhận ra hoặc biến đổi theo mẫu?; e.g. classify, extract, format, route, vote
 # mini: suy luận nhẹ trên đầu vào cho sẵn, phạm vi hẹp; self-check: đủ thông tin, chỉ hiểu và tóm tắt?; e.g. tóm tắt, trả lời từ tài liệu cho, sửa nhỏ chính xác, review diff nhỏ
