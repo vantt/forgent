@@ -13,7 +13,7 @@
     "58": { "kinds": ["mutex"], "note": "event-seal" },
     "60": { "kinds": ["hot-mutex"], "note": "hot state (events + claims)" },
     "70": { "kinds": ["mutex"], "note": "event-append" },
-    "80": { "kinds": ["mutex", "lease"], "note": "leaves: advance, reconcile, recovery, observe, provider account, activation, install, gate, full-suite, repo-config, git-operation, mailbox, session-rotation" }
+    "80": { "kinds": ["mutex", "lease"], "note": "leaves: advance, reconcile, recovery, observe, provider account, activation, install, gate, full-suite, repo-config, git-operation, mailbox, session-rotation, test-deps-map" }
   },
   "locks": [
     {
@@ -316,6 +316,15 @@
       "v3Path": "<fgosDir>/locks/session-rotation--<id>.lock",
       "owner": "session-host",
       "note": "new lock, no v1 predecessor; one rotation at a time per head lineage, <id> is <persona>-<name> (Rust owner apps/fgos/src/wiring/head_session/rotate.rs)"
+    },
+    {
+      "name": "test-deps-map",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 80,
+      "v3Path": "<fgosDir>/locks/test-deps-map.lock",
+      "owner": "coding-pack",
+      "note": "v1 source: the pid file <map>.lock of scripts/lib/test-deps.mjs withDepMapLock; one writer of the main checkout's .fgos/runtime/test-deps.json at a time (Rust owner domains/coding/rust/src/test/depmap.rs)"
     }
   ]
 }

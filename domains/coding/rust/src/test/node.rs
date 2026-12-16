@@ -1,0 +1,334 @@
+//! The Node adapter of test selection: the project's test files (by the globs `verify.tests.node.files` declares),
+//! the import graph of the checkout's JavaScript, and the importers a changed module reaches through an import edge
+//! the recorded map cannot know.
+//!
+//! The recorded map says what a test loaded when it was recorded; the import graph says who imports whom now, so a
+//! module that gained an import since the recording still reaches the tests of its importers.
+
+use regex::Regex;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+use std::sync::OnceLock;
+
+/// Directories the import graph never walks.
+const SKIP_DIRS: [&str; 4] = ["node_modules", "target", ".git", ".fgos"];
+/// What a relative specifier may leave out.
+const EXTENSIONS: [&str; 6] = ["", ".mjs", ".js", ".cjs", "/index.mjs", "/index.js"];
+
+/// importee -> the files that import it by a relative specifier, each list in walk order.
+pub type Importers = BTreeMap<String, Vec<String>>;
+
+/// A text reader at a revision: the file's text, `None` when it is absent there, an error when it cannot be read.
+pub type ReadAt = Box<dyn Fn(&str) -> Result<Option<String>, String>>;
+
+/// A relative module specifier in `import ... from`, `import(...)`, `import '...'` and `require(...)`.
+fn specifier() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?:(?-u:\b)from(?-u:\s)*|(?-u:\b)import(?-u:\s)*\(?(?-u:\s)*|(?-u:\b)require(?-u:\s)*\((?-u:\s)*)['"](\.{1,2}/[^'"]+)['"]"#,
+        )
+        .expect("the specifier pattern compiles")
+    })
+}
+
+/// Whether `path` is a JavaScript module.
+pub fn is_js(path: &str) -> bool {
+    path.ends_with(".mjs") || path.ends_with(".js") || path.ends_with(".cjs")
+}
+
+/// `path.posix.normalize(path.posix.join(dir, spec))`: `.` and empty segments dropped, `..` folded, a trailing `/`
+/// kept.
+fn joined(dir: &str, spec: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in dir.split('/').chain(spec.split('/')) {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|p| *p != "..") => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    let mut out = parts.join("/");
+    if out.is_empty() {
+        out.push('.');
+    }
+    if spec.ends_with('/') && !out.ends_with('/') {
+        out.push('/');
+    }
+    out
+}
+
+fn dirname(file: &str) -> &str {
+    file.rfind('/').map_or("", |at| &file[..at])
+}
+
+/// The specifier bases `source` (the text of `file`) imports, normalised against `file`'s directory.
+fn import_bases<'a>(file: &'a str, source: &'a str) -> impl Iterator<Item = String> + 'a {
+    let dir = dirname(file);
+    specifier()
+        .captures_iter(source)
+        .filter_map(move |c| c.get(1).map(|m| joined(dir, m.as_str())))
+}
+
+/// Every file under `root` a glob of `globs` matches, repo-relative with `/`, sorted and deduplicated. The walk
+/// starts at each glob's literal prefix and never descends a symlinked directory; a symlinked file is a file.
+pub fn discover_tests(root: &Path, globs: &[String]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for glob in globs {
+        let Ok(glob) = fgos_write_scope::canonicalize(glob) else {
+            continue;
+        };
+        let start = fgos_write_scope::prefix(&glob);
+        let scope = [glob.clone()];
+        walk(root, &start, &mut |rel, is_dir| {
+            if !is_dir && fgos_write_scope::matches(rel.as_bytes(), &scope).unwrap_or(false) {
+                found.push(rel.to_owned());
+            }
+            true
+        });
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// Walks `root/dir` depth first in directory order, calling `visit(relative path, is a real directory)`; a real
+/// directory is entered when `visit` answers true. Symlinks are never followed.
+fn walk(root: &Path, dir: &str, visit: &mut dyn FnMut(&str, bool) -> bool) {
+    let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let rel = if dir.is_empty() {
+            name
+        } else {
+            format!("{dir}/{name}")
+        };
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            if visit(&rel, true) {
+                walk(root, &rel, visit);
+            }
+        } else {
+            visit(&rel, false);
+        }
+    }
+}
+
+/// Every regular JavaScript file of the checkout, in walk order, outside [`SKIP_DIRS`].
+fn js_files(root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    walk(root, "", &mut |rel, is_dir| {
+        let name = rel.rsplit('/').next().unwrap_or(rel);
+        if is_dir {
+            return !SKIP_DIRS.contains(&name);
+        }
+        if is_js(name) && root.join(rel).symlink_metadata().is_ok_and(|m| m.is_file()) {
+            out.push(rel.to_owned());
+        }
+        true
+    });
+    out
+}
+
+/// The current import graph of the checkout's JavaScript.
+pub fn importer_graph(root: &Path) -> Importers {
+    let files = js_files(root);
+    importer_graph_of(&files, &|rel| std::fs::read_to_string(root.join(rel)).ok())
+}
+
+/// The import graph of `files`, `read` giving each one's text (an unreadable file imports nothing).
+pub fn importer_graph_of(files: &[String], read: &dyn Fn(&str) -> Option<String>) -> Importers {
+    let known: HashSet<&str> = files.iter().map(String::as_str).collect();
+    let mut importers = Importers::new();
+    for file in files {
+        let Some(source) = read(file) else { continue };
+        for base in import_bases(file, &source) {
+            let target = EXTENSIONS
+                .iter()
+                .map(|ext| format!("{base}{ext}"))
+                .find(|candidate| known.contains(candidate.as_str()));
+            if let Some(target) = target {
+                let list = importers.entry(target).or_default();
+                if !list.contains(file) {
+                    list.push(file.clone());
+                }
+            }
+        }
+    }
+    importers
+}
+
+/// `paths` plus the files whose import of them, direct or through other files, the recorded map may not hold. The
+/// walk goes up the whole importer graph; an importer joins when `is_new(importer, imported)` says that edge is new
+/// since the map was recorded. `paths` come first, then the importers in the order they joined.
+pub fn with_importers(
+    paths: &[String],
+    importers: &Importers,
+    is_new: &dyn Fn(&str, &str) -> bool,
+) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut in_out: HashSet<String> = HashSet::new();
+    for path in paths {
+        if in_out.insert(path.clone()) {
+            out.push(path.clone());
+        }
+    }
+    let mut seen: HashSet<String> = in_out.clone();
+    let mut queue: Vec<String> = paths.to_vec();
+    while let Some(imported) = queue.pop() {
+        for importer in importers.get(&imported).into_iter().flatten() {
+            if !in_out.contains(importer) && is_new(importer, &imported) {
+                in_out.insert(importer.clone());
+                out.push(importer.clone());
+            }
+            if seen.insert(importer.clone()) {
+                queue.push(importer.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Whether `source`, the text of `file`, imports `target` by a relative specifier.
+fn imports_target(file: &str, source: &str, target: &str) -> bool {
+    import_bases(file, source).any(|base| {
+        EXTENSIONS
+            .iter()
+            .any(|ext| format!("{base}{ext}") == target)
+    })
+}
+
+/// Whether the edge "`importer` imports `imported`" is new since the map's commit: true when the importer is absent
+/// there, did not import that file there, or cannot be read there. No reader (no commit): every edge is new.
+pub fn import_edge_new_since(read_at: Option<ReadAt>) -> Box<dyn Fn(&str, &str) -> bool> {
+    let Some(read_at) = read_at else {
+        return Box::new(|_, _| true);
+    };
+    let before: RefCell<HashMap<String, Option<String>>> = RefCell::new(HashMap::new());
+    Box::new(move |importer, imported| {
+        let cached = before.borrow().get(importer).cloned();
+        let text = match cached {
+            Some(text) => text,
+            None => {
+                let text = read_at(importer).ok().flatten();
+                before
+                    .borrow_mut()
+                    .insert(importer.to_owned(), text.clone());
+                text
+            }
+        };
+        match text {
+            Some(text) => !imports_target(importer, &text, imported),
+            None => true,
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn files(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn graph(sources: &[(&str, &str)]) -> Importers {
+        let map: HashMap<&str, &str> = sources.iter().copied().collect();
+        let names: Vec<String> = sources.iter().map(|(n, _)| n.to_string()).collect();
+        importer_graph_of(&names, &|f| map.get(f).map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn a_changed_module_reaches_its_importers_by_the_current_graph() {
+        let importers = graph(&[
+            ("scripts/lib/a.mjs", "export const a = 1;"),
+            (
+                "scripts/lib/b.mjs",
+                "import { a } from './a.mjs';\nconst x = require( '../lib/a' );",
+            ),
+            ("scripts/c.mjs", "const m = await import ('./lib/b.mjs');"),
+            ("scripts/d.mjs", "import './lib/index.js';"),
+            ("scripts/lib/index.js", ""),
+            ("test/e.test.mjs", "import x from \"../scripts/c.mjs\";"),
+        ]);
+        assert_eq!(importers["scripts/lib/a.mjs"], ["scripts/lib/b.mjs"]);
+        assert_eq!(importers["scripts/lib/index.js"], ["scripts/d.mjs"]);
+        let reached = with_importers(&files(&["scripts/lib/a.mjs"]), &importers, &|_, _| true);
+        assert_eq!(
+            reached,
+            [
+                "scripts/lib/a.mjs",
+                "scripts/lib/b.mjs",
+                "scripts/c.mjs",
+                "test/e.test.mjs"
+            ]
+        );
+        // An import through the directory index resolves too.
+        let dir = graph(&[("a.mjs", "import './lib';"), ("lib/index.mjs", "")]);
+        assert_eq!(dir["lib/index.mjs"], ["a.mjs"]);
+    }
+
+    #[test]
+    fn an_importer_joins_only_through_an_edge_new_since_the_maps_commit() {
+        let importers = graph(&[
+            ("a.mjs", ""),
+            ("b.mjs", "import './a.mjs';"),
+            ("c.mjs", "import './b.mjs';"),
+        ]);
+        // At the map's commit b already imported a; c is new there, so only c joins (through b).
+        let read_at: ReadAt = Box::new(|f| {
+            Ok(match f {
+                "b.mjs" => Some("import './a.mjs';".to_owned()),
+                "c.mjs" => None,
+                _ => Some(String::new()),
+            })
+        });
+        let is_new = import_edge_new_since(Some(read_at));
+        let reached = with_importers(&files(&["a.mjs"]), &importers, &*is_new);
+        assert_eq!(reached, ["a.mjs", "c.mjs"]);
+        // An unreadable importer counts as new; no commit: every edge is new.
+        let failing: ReadAt = Box::new(|_| Err("unreadable".to_owned()));
+        assert!(import_edge_new_since(Some(failing))("b.mjs", "a.mjs"));
+        assert!(import_edge_new_since(None)("b.mjs", "a.mjs"));
+    }
+
+    #[test]
+    fn discovery_skips_symlinked_dirs_and_sorts() {
+        let root = std::env::temp_dir().join(format!("fgos-coding-discover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for file in ["test/b.test.mjs", "test/a/c.test.mjs", "test/a/helper.mjs", "other/x.test.mjs"] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("other"), root.join("test/linked")).unwrap();
+            std::os::unix::fs::symlink(root.join("other/x.test.mjs"), root.join("test/l.test.mjs"))
+                .unwrap();
+        }
+        let found = discover_tests(&root, &["test/**/*.test.mjs".to_owned()]);
+        let mut expected = vec!["test/a/c.test.mjs", "test/b.test.mjs"];
+        if cfg!(unix) {
+            expected.push("test/l.test.mjs");
+            expected.sort();
+        }
+        assert_eq!(found, expected);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_specifier_path_normalises_like_node() {
+        assert_eq!(joined("scripts/lib", "../a.mjs"), "scripts/a.mjs");
+        assert_eq!(joined("", "./a.mjs"), "a.mjs");
+        assert_eq!(joined("a", "../../b.mjs"), "../b.mjs");
+        assert_eq!(joined("a", "./lib/"), "a/lib/");
+    }
+}

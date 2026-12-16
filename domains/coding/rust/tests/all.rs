@@ -24,3 +24,6 @@ mod authority_verb;
 
 #[path = "test_cargo_adapter.rs"]
 mod test_cargo_adapter;
+
+#[path = "test_depmap_lock.rs"]
+mod test_depmap_lock;

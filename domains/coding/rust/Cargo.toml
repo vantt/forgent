@@ -28,7 +28,10 @@ fgos-host-runtime = { path = "../../../packages/host-runtime/rust" }
 fgos-identity = { path = "../../../packages/identity/rust" }
 fgos-process = { path = "../../../packages/process/rust" }
 fgos-semantic-search = { path = "../../../packages/semantic-search/rust", features = ["index"] }
+fgos-write-scope = { path = "../../../packages/write-scope" }
 fgos-yaml-doc = { path = "../../../packages/yaml-doc/rust" }
+# The import-specifier pattern of the Node adapter (src/test/node.rs); already in the workspace lock.
+regex = { version = "=1.13.1", default-features = false, features = ["std"] }
 serde = { workspace = true }
 # The host's features, so the envelope the pack prints keeps the bytes the host printed.
 serde_json = { workspace = true, features = ["preserve_order", "arbitrary_precision"] }

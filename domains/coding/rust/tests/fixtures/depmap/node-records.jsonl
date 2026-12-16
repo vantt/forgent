@@ -1,0 +1,4 @@
+{"owner":"test/a.test.mjs","deps":["scripts/lib/b.mjs","target/debug/fgos","cmd:cargo",".fgos/runtime/tmp/x.json"]}
+{"owner":"test/a.test.mjs","deps":["scripts/lib/a.mjs",".fgos/runtime/addon/fgos.node","rust:bin:fgctl"]}
+not json, a torn line
+{"owner":"test/b.test.mjs","deps":["scripts/lib/a.mjs","docs/","x/target/release/fgos-coding"]}
