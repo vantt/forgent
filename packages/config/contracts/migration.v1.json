@@ -12,6 +12,11 @@
       "path": "herdrOrchestrator",
       "reason": "The herdr dashboard stopped reading the auto-launch toggles when its Work panels were retired.",
       "commit": "f050d2bef2"
+    },
+    {
+      "path": "land",
+      "reason": "Land runs no gate and no regenerate step: land.gates is gone and land.regenerate moved whole to verify.regenerate (move it with fgos config set).",
+      "plan": "261215-1220-land-trunk-transaction-only"
     }
   ]
 }

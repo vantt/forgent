@@ -368,8 +368,11 @@ impl Judged<'_> {
             found.fix = found.fix.filter(|_| !stuck);
             out.push(found);
         }
+        let retired = crate::migrate::retired_paths();
         for path in ctx.schemas.undescribed(&json) {
-            self.put(out, "config-unknown-key", &path, "unknown");
+            let gone = retired.iter().any(|r| path.starts_with(r));
+            let detail = if gone { "retired" } else { "unknown" };
+            self.put(out, "config-unknown-key", &path, detail);
         }
         for path in leaves(&json) {
             // A key in the wrong place is reported once, as that; its comments are not.
