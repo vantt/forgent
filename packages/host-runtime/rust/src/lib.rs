@@ -5,6 +5,7 @@
 pub mod activation;
 pub mod authority_gate;
 pub mod catalog;
+pub mod child_env;
 pub mod civil_time;
 pub mod cli_args;
 pub mod contracts;

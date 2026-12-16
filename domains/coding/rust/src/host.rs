@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// The variable the host sets to its own binary when it starts the pack.
-pub const HOST_BIN_ENV: &str = "FGOS_HOST_BIN";
+pub use fgos_host_runtime::child_env::HOST_BIN_VAR as HOST_BIN_ENV;
 
 /// The host binary the pack asks: the project's activated host, else `FGOS_HOST_BIN` when the project has no ready
 /// activation, else `host-missing`. `project` is the main checkout, which holds the activation.
