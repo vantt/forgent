@@ -749,12 +749,12 @@ mod tests {
                 .filter(|row| row.owner.kind == OwnerKind::Bridge && row.owner.label == step)
                 .count()
         };
-        assert_eq!(registry.rows.len(), 123);
+        assert_eq!(registry.rows.len(), 122);
         assert_eq!(
             (count("S5"), count("S6a"), count("S6b"), count("S7")),
             (0, 0, 0, 3)
         );
-        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 120);
+        assert_eq!(registry.row_ids(OwnerKind::Native).len(), 119);
         assert_eq!(registry.fixes.len(), 33);
         assert_eq!(registry.fix_ids(OwnerKind::Bridge).len(), 0);
     }

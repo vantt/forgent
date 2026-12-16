@@ -11,7 +11,6 @@ use std::path::Path;
 pub const ROWS: &[&str] = &[
     "supervisor-events-unhandled",
     "supervision-pace",
-    "land-gates-configured",
     "worker-slots-ceiling-usable",
 ];
 
@@ -36,7 +35,6 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 None => match *id {
                     "supervisor-events-unhandled" => events_unhandled(root),
                     "supervision-pace" => pace(root),
-                    "land-gates-configured" => land_gates(root),
                     "worker-slots-ceiling-usable" => worker_slots_ceiling(root),
                     other => unreachable!("supervision group asked for row {other}"),
                 },
@@ -81,17 +79,6 @@ fn pace(root: &Path) -> RowOutcome {
             format!("warning: the pace definitions could not be run ({why}); run `fgos metrics query --def core/watcher/pace`"),
         ),
     }
-}
-
-/// When the watcher is on, every landing needs a gate: an empty `land.gates` refuses each `fgos land`.
-fn land_gates(root: &Path) -> RowOutcome {
-    if supervision::watcher_enabled(root) && supervision::land_gates_empty(root) {
-        return judged(
-            true,
-            "warning: every `fgos land` refuses land-gate-missing; set land.gates",
-        );
-    }
-    judged(true, "land.gates is set, or the watcher is not enabled")
 }
 
 /// `workerSlots.ceiling`, the worker seats per machine, read through the config door: the door refuses a value its
