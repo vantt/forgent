@@ -953,7 +953,7 @@ of it).
 #### Edge Cases Settled
 
 - The reproducible addon digest check for `x86_64-pc-windows-msvc` holds for
-  one pinned toolchain (full version 14.52.37025 is pinned). When a runner image drops the pinned toolset or SDK,
+  one pinned toolchain (full version 14.44.35207 is pinned; 14.52.37025 was serviced in place from link.exe 14.52.37029 to 14.52.37032 between runner images 20261207.335 and 20261213.340, which alone made the shipped and independent addons differ, in the Rich header and the derived PE fields). When a runner image drops the pinned toolset or SDK,
   both Windows jobs fail by name, and someone changes the one value
   `MSVC_TOOLSET_VERSION` or `WINDOWS_SDK_VERSION` in
   `.github/workflows/release-assets.yml` (the `env` block at the top).
