@@ -328,8 +328,6 @@
         "help",
         "executor-id",
         "for",
-        "work",
-        "stage",
         "assignment",
         "has-live-task-access",
         "needs-soul",

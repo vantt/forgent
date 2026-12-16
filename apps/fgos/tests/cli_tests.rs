@@ -4823,8 +4823,7 @@ fn the_seat_binding_route_answers_protocol_two_through_the_host_wiring() {
 // ---- fgos dispatch decide, dispatch explain, hook dispatch-decide and agents list ----------------------------------
 //
 // Execution's read door is served by the host: each verb answers with a failing `node` first on PATH that records
-// being started, so a Node child is a failure of the test. Only `decide --work` reaches Node (the Work layer's hint
-// is read through the Node rows bridge), and it says so when Node fails.
+// being started, so a Node child is a failure of the test.
 
 /// A git project with one commit, its own HOME (private `.fgos` directory) and state root, and the dev release of
 /// this checkout as the payload.
@@ -5045,7 +5044,7 @@ fn dispatch_decide_names_a_retired_pattern_key_with_its_place_and_what_replaced_
 
 #[cfg(unix)]
 #[test]
-fn dispatch_decide_work_names_the_bridge_cause_when_node_fails_and_nothing_else_needs_node() {
+fn dispatch_decide_answers_without_starting_node() {
     let world = ExecutionWorld::new("fgos_decide_work");
     let answered = ExecutionWorld::data(&world.run(&[
         "dispatch",
@@ -5057,23 +5056,6 @@ fn dispatch_decide_work_names_the_bridge_cause_when_node_fails_and_nothing_else_
     ]));
     assert_eq!(answered["mechanism"], "in-process");
     assert!(!world.node_started());
-    let work = world.run(&["dispatch", "decide", "--work", "tsk-1", "--stage", "plan"]);
-    assert_eq!(
-        work.status.code(),
-        Some(2),
-        "{}",
-        String::from_utf8_lossy(&work.stderr)
-    );
-    let stderr = String::from_utf8_lossy(&work.stderr);
-    assert!(
-        stderr.contains("--work needs the Work layer, which is read through Node")
-            && stderr.contains("the Node rows bridge failed"),
-        "{stderr}"
-    );
-    assert!(
-        world.node_started(),
-        "the Work hint is the one read that reaches Node"
-    );
 }
 
 #[cfg(unix)]
@@ -5324,31 +5306,6 @@ fn agents_list_reads_the_project_and_the_payload_tiers_and_starts_no_node() {
     let missing_sub = world.run(&["agents"]);
     assert_eq!(missing_sub.status.code(), Some(4));
     assert!(!world.node_started());
-}
-
-#[cfg(unix)]
-#[test]
-fn dispatch_decide_work_asks_the_work_layer_through_the_node_bridge_for_an_item_the_store_lacks() {
-    let world = ExecutionWorld::new("fgos_decide_work_node");
-    let real_path = std::env::var("PATH").unwrap_or_default();
-    let output = world
-        .command(&[
-            "dispatch",
-            "decide",
-            "--work",
-            "tsk-unknown",
-            "--stage",
-            "plan",
-            "--has-live-task-access",
-        ])
-        .env("PATH", real_path)
-        .output()
-        .expect("failed to execute fgos");
-    assert_eq!(output.status.code(), Some(4));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "fgos: no work item \"tsk-unknown\" found -- cannot resolve its dispatch executor.\n"
-    );
 }
 
 // ---- the other `fgos dispatch` sub-commands: one wiring case each. What each answers is owned by

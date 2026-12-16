@@ -3489,7 +3489,7 @@
           ]
         },
         "decide": {
-          "description": "Answer which mechanism (in-process, out-of-process, unavailable) and executor a dispatch resolves to, via bind(); runs nothing. Name an executor, a purpose (--for), or a work item (--work).",
+          "description": "Answer which mechanism (in-process, out-of-process, unavailable) and executor a dispatch resolves to, via bind(); runs nothing. Name an executor or a purpose (--for).",
           "parameters": {
             "type": "object",
             "properties": {
@@ -3500,14 +3500,6 @@
               "for": {
                 "type": "string",
                 "description": "Capability or purpose name to resolve when no executor is named."
-              },
-              "work": {
-                "type": "string",
-                "description": "Work item id to resolve."
-              },
-              "stage": {
-                "type": "string",
-                "description": "With --work: the work item stage."
               },
               "assignment": {
                 "type": "string",
@@ -3537,8 +3529,7 @@
           },
           "examples": [
             "fgos dispatch decide judge-discovery",
-            "fgos dispatch decide --for general-purpose --has-live-task-access",
-            "fgos dispatch decide --work tsk-abc --stage planning"
+            "fgos dispatch decide --for general-purpose --has-live-task-access"
           ]
         },
         "explain": {

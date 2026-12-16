@@ -27,15 +27,11 @@ use crate::tools::{tool_providers, ToolProbe, ToolStatus};
 use serde_json::{json, Map, Value};
 
 /// The usage refusal when no selector is given.
-pub const USAGE: &str = "usage: fgos dispatch decide <executorId> [--has-live-task-access] | decide --for <purpose> [--needs-soul] [--has-live-task-access] | decide --work <workId> [--stage <stage>] [--has-live-task-access] | decide --assignment <assignmentId> [--has-live-task-access] | decide --needs-soul [--has-live-task-access]";
+pub const USAGE: &str = "usage: fgos dispatch decide <executorId> [--has-live-task-access] | decide --for <purpose> [--needs-soul] [--has-live-task-access] | decide --assignment <assignmentId> [--has-live-task-access] | decide --needs-soul [--has-live-task-access]";
 
 // ---- reading the JSON ----------------------------------------------------------------------------------
 
 // ---- the request and the answer --------------------------------------------------------------------------
-
-/// What the Work layer resolved for `--work` at its step (`resolveWorkForDispatch`): the executor identity its
-/// Workflow names (`null` when it names none; the key absent is refused), the agent type, rigor and domain.
-pub type WorkHint = Value;
 
 /// A dispatch question. At least one selector is set.
 #[derive(Debug, Clone, Default)]
@@ -44,9 +40,6 @@ pub struct DecideRequest {
     pub executor_id: Option<String>,
     /// `--for <purpose>`.
     pub purpose: Option<String>,
-    /// `--work <id>` with what the Work layer resolved for it (`None` when it found no item).
-    pub work_id: Option<String>,
-    pub work_hint: Option<WorkHint>,
     /// `--assignment <id>` with its record when one was read (`None` when there is no readable record).
     pub assignment: Option<String>,
     pub assignment_record: Option<Value>,
@@ -61,7 +54,6 @@ impl DecideRequest {
         let set = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.is_empty());
         set(&self.executor_id)
             || set(&self.purpose)
-            || set(&self.work_id)
             || set(&self.assignment)
             || self.needs_soul
     }
@@ -738,7 +730,6 @@ pub fn decide_over(
     }
     let named_id = text(&req.executor_id);
     let purpose = text(&req.purpose);
-    let work_id = text(&req.work_id);
     let assignment = text(&req.assignment);
     let live = req.has_live_task_access;
     let indirect = |(mut out, id): (DecideAnswer, Option<String>)| {
@@ -751,8 +742,6 @@ pub fn decide_over(
         "executor"
     } else if assignment.is_some() {
         "assignment"
-    } else if work_id.is_some() {
-        "work"
     } else if purpose.is_some() {
         "purpose"
     } else {
@@ -768,51 +757,6 @@ pub fn decide_over(
             req.assignment_record.as_ref().filter(|r| !r.is_null()),
         ) {
             executor_id = Some(assignment_executor(runner, record, binder)?);
-        }
-    }
-
-    if executor_id.is_none() {
-        if let Some(work) = work_id {
-            let Some(hint) = &req.work_hint else {
-                return Err(refused(format!(
-                    "no work item \"{work}\" found -- cannot resolve its dispatch executor."
-                )));
-            };
-            let item_keys: Vec<&str> = ["work", "workItem"]
-                .into_iter()
-                .filter(|key| hint.get(*key).is_some())
-                .collect();
-            if !item_keys.is_empty() {
-                return Err(refused(format!(
-                    "the --work resolver result takes no Work item ({}): pass its demand as generic inputs (assignment rigor/domain, a work hint, capability hints, agent type)",
-                    item_keys.join(", ")
-                )));
-            }
-            let Some(work_executor) = hint.get("workExecutorId") else {
-                return Err(refused(format!(
-                    "work item \"{work}\" was supplied without the executor identity its Workflow step resolves to -- the Work layer must resolve it (dispatch does not look steps up)."
-                )));
-            };
-            let work_input = work_executor.as_str().map(str::to_string);
-            let seat = purpose_seat(runner, work_input.as_deref(), probe, binder)
-                .map_err(DecideFailure::Refused)?;
-            if let Some(final_answer) = purpose_final(&seat) {
-                return Ok(indirect(final_answer));
-            }
-            match seat {
-                PurposeAnswer::Named {
-                    configured: false, ..
-                } => {
-                    // A work item whose step executor has no registry entry of its own dispatches native-first.
-                    let out = answer(native_first(live), false, vec![native_first_code(live)]);
-                    return Ok(indirect((out, work_input.clone())));
-                }
-                PurposeAnswer::Bound(seat) => {
-                    executor_id = Some(seat.executor.clone());
-                    bound = Some(seat);
-                }
-                _ => executor_id = work_input.clone(),
-            }
         }
     }
 

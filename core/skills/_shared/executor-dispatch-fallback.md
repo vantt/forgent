@@ -57,7 +57,6 @@ calls in a row (e.g. a research pass running `WebSearch` repeatedly).
 fgos dispatch decide <EXECUTOR_ID> [--has-live-task-access]
 # when you have no executor id, use the door that matches what you know:
 #   decide --for <PURPOSE>  [--has-live-task-access]
-#   decide --work <WORK_ID> [--stage <STAGE>] [--has-live-task-access]
 #   decide --for <LABEL> --needs-soul [--has-live-task-access]
 ```
 
@@ -70,7 +69,7 @@ What each result needs: Rule: dispatch-decide-door (in AGENTS.md; set in .fgos/i
   `fgos run`). Print the announce line, then read its answer through Step C.
 - **`out-of-process`** — continue to Step B.
 
-When `--for`/`--work` resolved a `executorId` (carried in this same JSON
+When `--for` resolved an `executorId` (carried in this same JSON
 response, additive), reuse that exact value for `<EXECUTOR_ID>` in every
 step below — never re-derive it.
 
