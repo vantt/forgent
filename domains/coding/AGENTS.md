@@ -6,16 +6,42 @@ on open work, claims one item through the pull door, then points to
 `fgos-coding-discovering`, `fgos-coding-exploring`, `fgos-coding-planning`,
 or `fgos-coding-validating` based on where that item's `stage` puts it.
 
-## Land-ready close step
+## Pre-land verification
 
-Run this in the phase or integration worktree before a branch is pushed and before `fgos release check --worktree`.
-Every command is read from `.fgos/config.yaml` at the time you run it, never copied from here.
-When `runner.confinement.regenerateChain` is enabled, the confined worker runs `land.regenerate.run` itself as part of closing the worktree.
+The land door runs no command: it checks only that the branch merges cleanly onto the target and that the target did
+not change, since the branch's base, a path the branch also changed. Everything that proves the change is this step,
+and it is mandatory. A plan runs it on its plan branch (`<plan slug>/plan`, in the plan-branch worktree) before each
+land point, `fgos land <plan slug>/plan`; a single branch outside a plan runs it in its own worktree before
+`fgos land <branch>`. Every command is read from `.fgos/config.yaml` at the time you run it, never copied from here.
 
-1. Merge the target branch. On a conflict in a file listed in `land.regenerate.files`, take the target's copy and
-   regenerate; never hand-merge that file.
-2. `cargo fmt --all`.
-3. Run `land.regenerate.run`.
-4. Run each `land.gates` command whose `when` globs match the branch's changed paths.
+Around it, on a plan branch:
+- Phase verification: a parallel phase runs `node scripts/test-affected.mjs run --base <plan slug>/plan` in its own
+  worktree before the lead merges it into the plan branch; a sequential phase runs it on the plan branch against the
+  commit before its own.
+- Integration verification after each wave: the combined-tree gate of `core/skills/_shared/plan-contract.md` section 4
+  on the plan branch.
+- Refresh against the target: rebase the plan branch between waves and once before a land point, when no parallel
+  phase worktree of the plan is live. When a refresh is forced while one is live, merge the target into the plan
+  branch instead, so the plan branch's pushed history is not rewritten under the phase branches forked from it.
 
-Commit the result, then run the full gate.
+1. Rebase the branch onto the target (`git rebase origin/<target>`), within the timing above. Prefer rebase over
+   merging the target: a merge moves the merge base, so the land's overlap check then sees only what the target did
+   after that merge. On a conflict in a file listed in `verify.regenerate.files`, take the target's copy; never
+   hand-merge that file.
+2. Run `verify.regenerate.run` and commit what it changed. The confined write seat runs it itself when
+   `runner.confinement.regenerateChain` is on (the standard default), else the unit that implements the phase runs
+   it; a lead never hand-edits a generated file.
+3. Run the cheap checks the diff calls for:
+   - a branch carrying `plans/*/plan.md` or `plans/*/phase-*.md`: `node scripts/plan-contract-check.mjs <those files>`
+     (the plan contract; the footprint, host and marker guards are the head land frame's, not a step here);
+   - a branch carrying `plans/backlog/**` or `docs/**`: `node scripts/check-decision-citation-drift.mjs`;
+   - a branch carrying code: `fgos authority check --diff <target>`.
+4. Phase verify: `node scripts/test-affected.mjs run --base <target>`.
+5. Closing gate: `fgos release check --worktree <path>`.
+6. Any rebase or merge of the target after step 4 means steps 2 to 5 again.
+
+Then `fgos land <branch>`; the host passes the `verify.regenerate.files` globs to the land as derived paths, so no
+flag is needed. A land refused `land-base-overlap`: rebase onto the named target, run steps 2 to 5, land again; after
+two such refusals on one branch raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason
+"land-base-overlap twice: <paths>"`. A land refused `land-conflict-aborted` on a generated file: take the target's
+copy, regenerate, commit, land again.
