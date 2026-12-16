@@ -1041,24 +1041,37 @@ mod checkpoint {
     use super::backlog_door::{CompiledRegistry, Door, NewRow, SetItem, SystemClock, WriteOpts};
     use super::session_write_publish::{
         checkpoint_close_items, checkpoint_load, checkpoint_settle, owner_question_input,
-        CheckpointEnv, OwnerQuestion,
+        CheckpointEnv, OwnerQuestion, RenderLedger, StoreSnapshot,
     };
-    use fgos_supervision::land::{Checkpoint, CheckpointCaller, CheckpointRequest, Settlement};
+    use fgos_supervision::land::{
+        Checkpoint, CheckpointCaller, CheckpointRequest, ClosingRow, PlanRows, Settlement,
+    };
     use fgos_supervision::pending::{PendingFile, PendingFileStore};
     use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, Event, ItemLog, Refusal};
     use std::cell::RefCell;
     use std::fs;
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
     const ID: &str = "p-aaaaaaaaaa";
     const PATH: &str = "plans/backlog/p-aaaaaaaaaa-a-row.md";
 
     #[derive(Clone, Default)]
-    struct MemoryLog(Arc<Mutex<Vec<(u64, Event)>>>);
+    struct MemoryLog(Arc<Mutex<Vec<(u64, Event)>>>, Arc<AtomicBool>);
+
+    impl MemoryLog {
+        /// While on, every append is refused: a store that cannot be written for a moment.
+        fn refuse_appends(&self, on: bool) {
+            self.1.store(on, Ordering::SeqCst);
+        }
+    }
 
     impl ItemLog for MemoryLog {
         fn append(&self, event: &Event) -> Result<(), Refusal> {
+            if self.1.load(Ordering::SeqCst) {
+                return Err(Refusal::new("store-unavailable"));
+            }
             let mut events = self.0.lock().unwrap();
             let at = events.len() as u64 + 1;
             events.push((at, event.clone()));
@@ -1210,7 +1223,31 @@ mod checkpoint {
             committing: &[&str],
             closing: &[String],
         ) -> Result<Checkpoint, String> {
+            self.land_closing_between(committing, closing, &|| {})
+        }
+
+        /// [`Scene::land_closing`] with `between` run once the files are written and before the settle: what happens
+        /// to the store after the checkpoint judged the land and before the publish replays its writes.
+        fn land_closing_between(
+            &self,
+            committing: &[&str],
+            closing: &[String],
+            between: &dyn Fn(),
+        ) -> Result<Checkpoint, String> {
             let pending = self.pending.list().unwrap();
+            let closing: Vec<ClosingRow> = closing
+                .iter()
+                .map(|id| ClosingRow {
+                    id: id.clone(),
+                    plan: "demo".to_owned(),
+                })
+                .collect();
+            // A land that closes rows judged the plan that cites them.
+            let judged: Vec<String> = if closing.is_empty() {
+                Vec::new()
+            } else {
+                vec!["demo".to_owned()]
+            };
             let mut all: Vec<String> = committing.iter().map(|s| s.to_string()).collect();
             all.extend(pending.iter().map(|f| f.path.clone()));
             let committed = self.committed.borrow().clone();
@@ -1223,13 +1260,22 @@ mod checkpoint {
                         root: &self.main,
                         committing: &all,
                         pending: &pending,
-                        closing,
+                        closing: &closing,
+                        judged: &judged,
                         caller: &caller,
                         base: &base,
                     },
                 )
             });
             let answer = answer.map_err(|why| format!("{}: {}", why.code, why.detail))?;
+            // The land commits the plan it judged and accepted, whether or not its settle later fails.
+            if answer.unclosed.is_none() && !judged.is_empty() {
+                if let Ok(plan) = fs::read_to_string(self.main.join("plans/demo/plan.md")) {
+                    self.committed
+                        .borrow_mut()
+                        .insert("plans/demo/plan.md".to_owned(), plan);
+                }
+            }
             for file in &answer.files {
                 let full = self.main.join(&file.path);
                 match &file.bytes {
@@ -1242,6 +1288,7 @@ mod checkpoint {
                     }
                 }
             }
+            between();
             // The publish step's own settle: the deferred store writes, the pending files, the render record.
             self.with_door(|_, env| {
                 checkpoint_settle(
@@ -1353,6 +1400,21 @@ mod checkpoint {
                 },
             }))
             .unwrap();
+    }
+
+    /// The row's status set through the door, as a person on this host sets it.
+    fn set_status(scene: &Scene, status: &str) {
+        scene.with_door(|door, _| {
+            door.set(
+                ID,
+                &SetItem {
+                    status: Some(status.to_owned()),
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
     }
 
     /// A scene whose one row has been added and landed once, so its file is the last render.
@@ -1607,17 +1669,39 @@ mod checkpoint {
     fn a_plan_turning_done_closes_the_cited_items_it_knows_through_the_store() {
         let scene = rendered_row("close");
         // An item not yet delivered is refused by the status table, with its code, and nothing is written.
+        let ask = |rows: &[&str]| {
+            vec![PlanRows {
+                plan: "demo".to_owned(),
+                rows: rows.iter().map(|id| id.to_string()).collect(),
+            }]
+        };
+        // A backlog row is accepted: a done plan closes it.
+        let accepted = scene
+            .with_door(|_, env| checkpoint_close_items(env, &StoreSnapshot::default(), &ask(&[ID])))
+            .unwrap();
+        assert!(accepted[0].refused.is_none(), "{accepted:?}");
+        set_status(&scene, "todo");
+        set_status(&scene, "blocked");
+        let snapshot = StoreSnapshot::default();
         let refused = scene
-            .with_door(|_, env| checkpoint_close_items(env, &[ID.to_owned()]))
-            .unwrap_err();
-        assert_eq!(refused.code, "transition-not-allowed");
+            .with_door(|_, env| checkpoint_close_items(env, &snapshot, &ask(&[ID])))
+            .unwrap();
+        let refusal = refused[0]
+            .refused
+            .as_ref()
+            .expect("the table refuses the row");
+        assert_eq!(refusal.row, ID);
+        assert_eq!(refusal.refusal.code, "transition-not-allowed");
+        set_status(&scene, "todo");
         deliver(&scene);
-        let unknown = scene
+        let answered = scene
             .with_door(|_, env| {
-                checkpoint_close_items(env, &[ID.to_owned(), "p-zzzzzzzzzz".into()])
+                checkpoint_close_items(env, &StoreSnapshot::default(), &ask(&[ID, "p-zzzzzzzzzz"]))
             })
             .unwrap();
-        assert_eq!(unknown, vec!["p-zzzzzzzzzz".to_owned()]);
+        assert_eq!(answered.len(), 1);
+        assert_eq!(answered[0].unknown, vec!["p-zzzzzzzzzz".to_owned()]);
+        assert!(answered[0].refused.is_none());
         assert_eq!(
             scene.item().status,
             "delivered",
@@ -1635,9 +1719,530 @@ mod checkpoint {
         let events_after = scene.log.0.lock().unwrap().len();
         assert!(events_after > events);
         scene
-            .with_door(|_, env| checkpoint_close_items(env, &[ID.to_owned()]))
+            .with_door(|_, env| checkpoint_close_items(env, &StoreSnapshot::default(), &ask(&[ID])))
             .unwrap();
         assert_eq!(scene.log.0.lock().unwrap().len(), events_after);
+    }
+
+    const DONE_DEMO: &str = "---\nstatus: done\nsource:\n  - p-aaaaaaaaaa\n---\n\n# Demo\n";
+    const ARCHIVED: &str = "plans/backlog-archive/p-aaaaaaaaaa-a-row.md";
+
+    #[test]
+    fn a_close_that_fails_after_the_publish_is_recovered_by_the_next_land() {
+        let scene = rendered_row("close-recovers");
+        scene.write("plans/demo/plan.md", DONE_DEMO);
+        let failed = scene
+            .land_closing_between(&[], &[ID.to_owned()], &|| scene.log.refuse_appends(true))
+            .unwrap_err();
+        scene.log.refuse_appends(false);
+        assert!(failed.contains(&format!("close {ID}")), "{failed}");
+        assert_eq!(scene.item().status, "backlog", "the store write failed");
+        let ledger = RenderLedger::read(&scene.main).unwrap();
+        assert_ne!(
+            ledger.renders[ID].path, ARCHIVED,
+            "a row whose close failed keeps no record of the render that said done: {:?}",
+            ledger.renders[ID]
+        );
+        // What the failed land published is the tip the next land reads against.
+        scene.committed.borrow_mut().remove(PATH);
+        scene
+            .committed
+            .borrow_mut()
+            .insert(ARCHIVED.to_owned(), scene.read(ARCHIVED));
+        scene.land(&[ARCHIVED]).unwrap();
+        assert_eq!(scene.item().status, "done");
+    }
+
+    /// What a land that failed in its settle published is the tip the next land reads against: the archived file.
+    fn adopt_archived_as_tip(scene: &Scene) {
+        scene.committed.borrow_mut().remove(PATH);
+        scene
+            .committed
+            .borrow_mut()
+            .insert(ARCHIVED.to_owned(), scene.read(ARCHIVED));
+    }
+
+    #[test]
+    fn a_row_blocked_between_load_and_settle_keeps_its_value_and_never_stops_a_later_land() {
+        let scene = rendered_row("blocked-between-load-and-settle");
+        scene.write("plans/demo/plan.md", DONE_DEMO);
+        let failed = scene
+            .land_closing_between(&[], &[ID.to_owned()], &|| {
+                set_status(&scene, "todo");
+                set_status(&scene, "blocked");
+            })
+            .unwrap_err();
+        assert!(failed.contains(&format!("close {ID}")), "{failed}");
+        assert_eq!(scene.item().status, "blocked");
+        adopt_archived_as_tip(&scene);
+        // The row's file says done and the table has no way from blocked to done: the next land, whatever it commits,
+        // keeps the store's value and names the plan and the row.
+        let answer = scene
+            .land(&[])
+            .expect("a row nobody can close does not stop an unrelated land");
+        assert!(
+            answer
+                .notes
+                .iter()
+                .any(|note| note.contains("demo") && note.contains(ID)),
+            "{:?}",
+            answer.notes
+        );
+        assert_eq!(scene.item().status, "blocked");
+        assert!(scene.asked.borrow().is_empty());
+        assert!(
+            scene.read(ARCHIVED).contains("status: blocked"),
+            "the row's file is rendered back from the store: {}",
+            scene.read(ARCHIVED)
+        );
+        scene
+            .land(&[])
+            .expect("a further unrelated land also succeeds");
+        assert_eq!(scene.item().status, "blocked");
+        assert!(scene.asked.borrow().is_empty(), "nothing was asked");
+    }
+
+    #[test]
+    fn a_row_set_todo_after_the_last_render_is_closed_by_the_recovery_of_a_failed_close() {
+        let scene = rendered_row("todo-then-failed-close");
+        set_status(&scene, "todo");
+        scene.write("plans/demo/plan.md", DONE_DEMO);
+        scene
+            .land_closing_between(&[], &[ID.to_owned()], &|| scene.log.refuse_appends(true))
+            .unwrap_err();
+        scene.log.refuse_appends(false);
+        assert_eq!(scene.item().status, "todo", "the store write failed");
+        adopt_archived_as_tip(&scene);
+        scene.land(&[ARCHIVED]).unwrap();
+        assert_eq!(scene.item().status, "done");
+        assert!(
+            scene.asked.borrow().is_empty(),
+            "done is final: no owner is asked: {:?}",
+            scene.asked.borrow()
+        );
+    }
+
+    #[test]
+    fn a_row_set_todo_is_closed_by_the_recovery_of_a_failed_close_when_the_render_ledger_is_empty()
+    {
+        let scene = rendered_row("todo-then-failed-close-no-ledger");
+        set_status(&scene, "todo");
+        scene.write("plans/demo/plan.md", DONE_DEMO);
+        scene
+            .land_closing_between(&[], &[ID.to_owned()], &|| scene.log.refuse_appends(true))
+            .unwrap_err();
+        scene.log.refuse_appends(false);
+        adopt_archived_as_tip(&scene);
+        fs::remove_file(scene.main.join(".fgos/cache/work-render.json")).unwrap();
+        scene.land(&[ARCHIVED]).unwrap();
+        assert_eq!(scene.item().status, "done");
+        assert!(
+            scene.asked.borrow().is_empty(),
+            "done is final: no owner is asked: {:?}",
+            scene.asked.borrow()
+        );
+    }
+
+    #[test]
+    fn a_row_that_stops_closing_after_the_land_asked_is_answered_with_its_plan_and_row_and_writes_nothing(
+    ) {
+        let scene = rendered_row("row-changed-after-ask");
+        scene.write("plans/demo/plan.md", DONE_DEMO);
+        set_status(&scene, "todo");
+        set_status(&scene, "blocked");
+        let answer = scene
+            .land_closing(&[], &[ID.to_owned()])
+            .expect("the load answers instead of refusing: the land decides");
+        let unclosed = answer
+            .unclosed
+            .as_ref()
+            .expect("the row the table will not close");
+        assert_eq!(unclosed.plan, "demo");
+        assert_eq!(unclosed.row, ID);
+        assert_eq!(unclosed.code, "transition-not-allowed");
+        assert!(
+            answer.files.is_empty()
+                && answer.rendered.is_empty()
+                && answer.after_publish.is_empty()
+                && answer.notes.is_empty(),
+            "an answer that names an unclosed row carries no writes: {answer:?}"
+        );
+        assert_eq!(scene.item().status, "blocked");
+    }
+
+    #[test]
+    fn a_plan_the_land_judged_closes_a_row_whose_file_says_done_though_its_own_file_says_running() {
+        let scene = rendered_row("judged-plan-closes");
+        scene.write(
+            "plans/demo/plan.md",
+            "---\nstatus: running\nsource:\n  - p-aaaaaaaaaa\n---\n\n# Demo\n",
+        );
+        scene.write(
+            PATH,
+            &scene.read(PATH).replace("status: backlog", "status: done"),
+        );
+        let pending = scene.pending.list().unwrap();
+        let committing = vec![PATH.to_owned()];
+        let caller = fixture_caller();
+        let tip = scene.committed.borrow().clone();
+        let load = |judged: &[String]| {
+            let base = |path: &str| Ok(tip.get(path).cloned());
+            scene.with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &committing,
+                        pending: &pending,
+                        closing: &[],
+                        judged,
+                        caller: &caller,
+                        base: &base,
+                    },
+                )
+            })
+        };
+        assert!(
+            load(&[]).is_err(),
+            "no plan the land judged and none done: the hand-set done is refused"
+        );
+        let answer = load(&["demo".to_owned()]).expect("the judged plan closes the row");
+        assert!(
+            answer
+                .after_publish
+                .iter()
+                .any(|write| write.contains("SetStatus") && write.contains("demo")),
+            "{:?}",
+            answer.after_publish
+        );
+    }
+
+    #[test]
+    fn a_hand_set_done_on_a_blocked_row_is_answered_unclosed_with_its_judged_plan_and_writes_nothing(
+    ) {
+        let scene = rendered_row("judged-plan-hand-set-done-blocked");
+        set_status(&scene, "todo");
+        set_status(&scene, "blocked");
+        scene.write(
+            "plans/demo/plan.md",
+            "---\nstatus: running\nsource:\n  - p-aaaaaaaaaa\n---\n\n# Demo\n",
+        );
+        scene.write(
+            PATH,
+            &scene.read(PATH).replace("status: backlog", "status: done"),
+        );
+        let pending = scene.pending.list().unwrap();
+        let committing = vec![PATH.to_owned(), "plans/demo/plan.md".to_owned()];
+        let caller = fixture_caller();
+        let tip = scene.committed.borrow().clone();
+        let base = |path: &str| Ok(tip.get(path).cloned());
+        let judged = vec!["demo".to_owned()];
+        let answer = scene
+            .with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &committing,
+                        pending: &pending,
+                        closing: &[],
+                        judged: &judged,
+                        caller: &caller,
+                        base: &base,
+                    },
+                )
+            })
+            .expect("the load answers; the land decides");
+        let unclosed = answer
+            .unclosed
+            .as_ref()
+            .expect("the table has no way from blocked to done");
+        assert_eq!(unclosed.plan, "demo");
+        assert_eq!(unclosed.row, ID);
+        assert_eq!(unclosed.code, "transition-not-allowed");
+        assert!(
+            answer.files.is_empty() && answer.after_publish.is_empty(),
+            "{answer:?}"
+        );
+        assert_eq!(scene.item().status, "blocked");
+    }
+
+    #[test]
+    fn a_judged_plan_answers_for_a_blocked_row_before_a_plan_already_done_at_the_tip_that_sorts_first(
+    ) {
+        let scene = rendered_row("judged-plan-before-tip-done");
+        set_status(&scene, "todo");
+        set_status(&scene, "blocked");
+        scene.write(
+            "plans/demo/plan.md",
+            "---\nstatus: running\nsource:\n  - p-aaaaaaaaaa\n---\n\n# Demo\n",
+        );
+        scene
+            .committed
+            .borrow_mut()
+            .insert("plans/aaa-first/plan.md".to_owned(), DONE_DEMO.to_owned());
+        scene.write("plans/aaa-first/plan.md", DONE_DEMO);
+        scene.write(
+            PATH,
+            &scene.read(PATH).replace("status: backlog", "status: done"),
+        );
+        let pending = scene.pending.list().unwrap();
+        let committing = vec![PATH.to_owned(), "plans/demo/plan.md".to_owned()];
+        let caller = fixture_caller();
+        let tip = scene.committed.borrow().clone();
+        let base = |path: &str| Ok(tip.get(path).cloned());
+        let load = |judged: &[String]| {
+            scene.with_door(|_, env| {
+                checkpoint_load(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing: &committing,
+                        pending: &pending,
+                        closing: &[],
+                        judged,
+                        caller: &caller,
+                        base: &base,
+                    },
+                )
+            })
+        };
+        let answer = load(&["demo".to_owned()]).expect("the load answers; the land decides");
+        let unclosed = answer
+            .unclosed
+            .as_ref()
+            .expect("the judged plan cannot close a blocked row");
+        assert_eq!(unclosed.plan, "demo");
+        assert_eq!(unclosed.row, ID);
+        assert_eq!(scene.item().status, "blocked");
+        let kept = load(&[]).expect("with no judged plan the store keeps its value");
+        assert!(kept.unclosed.is_none(), "{kept:?}");
+        assert!(
+            kept.notes.iter().any(|note| note.contains("aaa-first")),
+            "the note names the plan done at the tip: {:?}",
+            kept.notes
+        );
+        assert_eq!(scene.item().status, "blocked");
+    }
+
+    #[test]
+    fn a_left_over_done_in_a_plan_file_nobody_judged_is_neither_rendered_nor_shown_in_the_index() {
+        let scene = rendered_row("left-over-done");
+        let plan = "plans/demo/plan.md";
+        let ready = format!(
+            "---\nstatus: ready\nsource:\n  - {ID}\n---\n\n# Demo\n\n| ID | Title | Depends on | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 01 | one | - | src/** | 1 | pending |\n"
+        );
+        scene
+            .committed
+            .borrow_mut()
+            .insert(plan.to_owned(), ready.clone());
+        // The ready plan was landed and rendered: this machine's record holds the render, and so does the tip.
+        let position = scene.with_door(|_, env| env.door.log.read_since(0).unwrap().len() as u64);
+        RenderLedger::record(
+            &scene.main,
+            &[fgos_supervision::land::RenderedBlob {
+                target: "plan:demo".to_owned(),
+                path: plan.to_owned(),
+                sha: fgos_work_item::render::blob_sha(&ready),
+                text: ready.clone(),
+                version: "v0".to_owned(),
+                position,
+            }],
+        )
+        .unwrap();
+        // The checkout's file says `done`, which no land committed or judged; the store holds only a phase fact.
+        // The reverse load compares the tip's file with the last render, never the checkout's file: the hand-made
+        // `done` is not imported, not refused, and the target never reads it.
+        scene.write(plan, &ready.replace("status: ready", "status: done"));
+        scene.with_door(|door, _| {
+            door.set_artifact(
+                "plan:demo#phase-01",
+                "done",
+                None,
+                None,
+                &WriteOpts::default(),
+            )
+            .unwrap();
+        });
+        let answer = scene.land(&[]).unwrap();
+        assert!(
+            answer.files.iter().all(|f| f.path != plan),
+            "a plan nobody judged is not written: {:?}",
+            answer.files
+        );
+        assert!(
+            answer.rendered.iter().all(|b| b.target != "plan:demo"),
+            "and its render record is left alone"
+        );
+        let index = answer
+            .files
+            .iter()
+            .find(|f| f.path == "plans/backlog.md")
+            .expect("the index is rendered from the store");
+        let index = String::from_utf8(index.bytes.clone().unwrap()).unwrap();
+        assert!(
+            index.contains("[demo](demo/plan.md) (ready)"),
+            "the index names the plan by the target tip's status: {index}"
+        );
+    }
+
+    #[test]
+    fn a_done_plan_whose_file_is_the_render_this_machine_recorded_is_not_answered_but_one_without_a_record_is(
+    ) {
+        let scene = Scene::new("done-plans-answered");
+        let plan = "plans/demo/plan.md";
+        let done = "---\nstatus: done\n---\n\n# Demo\n";
+        scene.write(plan, done);
+        scene.with_door(|door, _| {
+            door.set_artifact("plan:demo", "done", None, None, &WriteOpts::default())
+                .unwrap();
+        });
+        let answered = |scene: &Scene| {
+            scene.with_door(|_, env| {
+                super::session_write_publish::checkpoint_done_plans(
+                    env,
+                    &StoreSnapshot::default(),
+                    &scene.main,
+                )
+                .unwrap()
+            })
+        };
+        assert_eq!(
+            answered(&scene),
+            vec!["demo".to_owned()],
+            "a done file with no matching record is answered"
+        );
+        RenderLedger::record(
+            &scene.main,
+            &[fgos_supervision::land::RenderedBlob {
+                target: "plan:demo".to_owned(),
+                path: plan.to_owned(),
+                sha: fgos_work_item::render::blob_sha(done),
+                text: done.to_owned(),
+                version: "v0".to_owned(),
+                position: 0,
+            }],
+        )
+        .unwrap();
+        assert!(
+            answered(&scene).is_empty(),
+            "a done file equal to the recorded render was published"
+        );
+        scene.write(plan, &format!("{done}\nedited after the render\n"));
+        assert_eq!(answered(&scene), vec!["demo".to_owned()]);
+    }
+
+    #[test]
+    fn a_store_that_is_behind_imports_done_for_a_row_a_done_plan_closed_and_refuses_a_hand_set_done(
+    ) {
+        let scene = rendered_row("store-behind");
+        let by_hand = scene.read(PATH).replace("status: backlog", "status: done");
+        scene.write(PATH, &by_hand);
+        let refusal = scene.land(&[PATH]).unwrap_err();
+        assert!(
+            refusal.starts_with("land-reverse-load-refused"),
+            "no plan closed the row: {refusal}"
+        );
+        assert_eq!(scene.item().status, "backlog");
+        // A `done` in a plan file nobody committed is no evidence either.
+        scene.write("plans/demo/plan.md", DONE_DEMO);
+        let dirty = scene.land(&[PATH]).unwrap_err();
+        assert!(
+            dirty.starts_with("land-reverse-load-refused"),
+            "a done plan.md that is not at the target tip closed nothing: {dirty}"
+        );
+        assert_eq!(scene.item().status, "backlog");
+        // The plan that finished it is on the target tip: the same file is now an import, with the plan as the reason.
+        scene
+            .committed
+            .borrow_mut()
+            .insert("plans/demo/plan.md".to_owned(), DONE_DEMO.to_owned());
+        scene.land(&[PATH]).unwrap();
+        assert_eq!(scene.item().status, "done");
+        let reason = scene
+            .log
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|(_, e)| match e {
+                Event::StatusSet(s) => s.reason.clone(),
+                _ => None,
+            });
+        assert!(
+            reason.is_some_and(|r| r.contains("plan:demo")),
+            "the reason names the plan"
+        );
+    }
+
+    #[test]
+    fn a_plan_the_store_calls_done_keeps_its_file_and_render_record_unless_the_land_judged_it() {
+        let scene = Scene::new("withheld-plan");
+        let plan = "plans/demo/plan.md";
+        scene.write(plan, "---\nstatus: ready\n---\n\n# Demo\n");
+        let set_status = |status: &str| {
+            scene.with_door(|door, _| {
+                door.set_artifact("plan:demo", status, None, None, &WriteOpts::default())
+                    .unwrap();
+            });
+        };
+        set_status("ready");
+        // This land renders `ready` and records it, as the land that first publishes the plan does.
+        scene.land(&[plan]).unwrap();
+        // The store moves on to `done` after the land asked and before this load.
+        set_status("done");
+        let pending = scene.pending.list().unwrap();
+        let committing = vec![plan.to_owned()];
+        let caller = fixture_caller();
+        let load = |judged: &[String], tip: &std::collections::BTreeMap<String, String>| {
+            let base = |path: &str| Ok(tip.get(path).cloned());
+            scene
+                .with_door(|_, env| {
+                    checkpoint_load(
+                        env,
+                        &CheckpointRequest {
+                            root: &scene.main,
+                            committing: &committing,
+                            pending: &pending,
+                            closing: &[],
+                            judged,
+                            caller: &caller,
+                            base: &base,
+                        },
+                    )
+                })
+                .unwrap()
+        };
+        let tip = scene.committed.borrow().clone();
+        let unjudged = load(&[], &tip);
+        assert!(
+            unjudged.files.iter().all(|f| f.path != plan),
+            "a plan nobody judged is not written: {:?}",
+            unjudged.files
+        );
+        assert!(
+            unjudged.rendered.iter().all(|b| b.target != "plan:demo"),
+            "and its render record is left alone"
+        );
+        let judged = load(&["demo".to_owned()], &tip);
+        let written = judged
+            .files
+            .iter()
+            .find(|f| f.path == plan)
+            .expect("a judged plan is rendered");
+        assert!(String::from_utf8(written.bytes.clone().unwrap())
+            .unwrap()
+            .contains("status: done"));
+        assert!(judged.rendered.iter().any(|b| b.target == "plan:demo"));
+        // A target tip that already says done is rendered whatever this land judged.
+        let mut done_tip = tip;
+        done_tip.insert(
+            plan.to_owned(),
+            "---\nstatus: done\n---\n\n# Demo\n".to_owned(),
+        );
+        let on_tip = load(&[], &done_tip);
+        assert!(on_tip.files.iter().any(|f| f.path == plan));
     }
 
     #[test]
@@ -1698,6 +2303,7 @@ mod checkpoint {
                         committing: &["plans/demo/plan.md".into()],
                         pending: &[],
                         closing: &[],
+                        judged: &[],
                         caller: &caller,
                         base: &base,
                     },
@@ -1750,6 +2356,7 @@ mod checkpoint {
                         committing: &[PATH.into()],
                         pending: &[],
                         closing: &[],
+                        judged: &[],
                         caller: &caller,
                         base: &base_invalid,
                     },
@@ -1789,6 +2396,7 @@ mod checkpoint {
                         committing: &[PATH.into(), "plans/demo/plan.md".into()],
                         pending: &[],
                         closing: &[],
+                        judged: &[],
                         caller: &caller,
                         base: &base_both,
                     },
@@ -1834,6 +2442,7 @@ mod checkpoint {
                         committing: &[PATH.into()],
                         pending: &[],
                         closing: &[],
+                        judged: &[],
                         caller: &caller,
                         base: &mixed_base,
                     },
@@ -1895,6 +2504,7 @@ mod checkpoint {
                         committing: &[PATH.into()],
                         pending: &[],
                         closing: &[],
+                        judged: &[],
                         caller: &caller,
                         base: &base_1,
                     },
@@ -1923,6 +2533,7 @@ mod checkpoint {
                         committing: &[PATH.into()],
                         pending: &[],
                         closing: &[],
+                        judged: &[],
                         caller: &caller,
                         base: &base_2,
                     },
@@ -2005,6 +2616,7 @@ mod checkpoint {
                         committing: &["plans/demo/plan.md".into()],
                         pending: &[],
                         closing: &[],
+                        judged: &[],
                         caller: &caller,
                         base: &base,
                     },
@@ -2041,6 +2653,7 @@ mod checkpoint {
                         committing: &["plans/demo/plan.md".into()],
                         pending: &[],
                         closing: &[],
+                        judged: &[],
                         caller: &caller,
                         base: &base,
                     },
@@ -2067,6 +2680,7 @@ mod checkpoint {
                         committing: &["plans/demo/plan.md".into()],
                         pending: &[],
                         closing: &[],
+                        judged: &[],
                         caller: &caller,
                         base: &base,
                     },
@@ -3024,102 +3638,402 @@ mod integration {
         );
     }
 
+    /// A door call `sub` on `target` (a plan address or a row id), as a lead on this host makes it.
+    fn door_call(
+        scene: &RepoScene,
+        sub: &str,
+        target: &str,
+        holder: Option<&str>,
+        status: Option<&str>,
+    ) {
+        let caller = AddCaller {
+            machine: fgos_identity::machine::read(&scene.state).unwrap(),
+            ..scene.caller()
+        };
+        let call = DoorCall {
+            sub: sub.into(),
+            positional: vec![target.into()],
+            holder: holder.map(str::to_owned),
+            status: status.map(str::to_owned),
+            ..Default::default()
+        };
+        backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &caller).unwrap();
+    }
+
+    /// A status call for `target` through the door verb, as a lead sets it.
+    fn set_status_call(scene: &RepoScene, target: &str, status: &str) {
+        door_call(scene, "set", target, None, Some(status));
+    }
+
+    /// A plan in `plans/<dir>` that cites `sources`: landed `ready`, claimed and set `running` through the store,
+    /// then landed again so the render of `status: running` is on record; `front` is appended to its frontmatter.
+    fn running_plan(scene: &RepoScene, dir: &str, sources: &[&str], front: &str) -> String {
+        fs::create_dir_all(scene.project.join(format!("plans/{dir}"))).unwrap();
+        let plan_path = format!("plans/{dir}/plan.md");
+        let address = format!("plan:{dir}");
+        let cited: String = sources.iter().map(|id| format!("  - {id}\n")).collect();
+        let text =
+            |body: &str| format!("---\nstatus: ready\nsource:\n{cited}{front}---\n\n# {body}\n");
+        fs::write(scene.project.join(&plan_path), text("Demo")).unwrap();
+        publish_within(&scene.project, &plan_path, ROLE, "att-own", 30_000).unwrap();
+        set_status_call(scene, &address, "ready");
+        door_call(
+            scene,
+            "claim",
+            &address,
+            Some(&format!("head:lead-{dir}")),
+            None,
+        );
+        set_status_call(scene, &address, "running");
+        // This publish renders the store's `running` and the claim into the file and records the render.
+        fs::write(scene.project.join(&plan_path), text("Demo again")).unwrap();
+        publish_within(&scene.project, &plan_path, ROLE, "att-own", 30_000).unwrap();
+        plan_path
+    }
+
     #[test]
-    fn plan_turned_done_closes_cited_items_through_real_checkpoint_close_items_and_settle() {
+    fn a_plan_the_store_calls_done_closes_its_backlog_and_todo_rows_when_its_own_land_commits() {
         run_in_child(
-            "integration::plan_turned_done_closes_cited_items_through_real_checkpoint_close_items_and_settle",
+            "integration::a_plan_the_store_calls_done_closes_its_backlog_and_todo_rows_when_its_own_land_commits",
             || {
                 let scene = RepoScene::new("close-cited");
-                let id = "p-fghijklmno";
-                let row_path = scene.add_row(id, "To close", "to-close");
-                let log = StoreItemLog::open(&scene.project, "sam").unwrap();
-                let base_ver = scene.view().version(id).to_owned();
-                log.append(&Event::StatusSet(StatusSet {
-                    id: id.into(),
-                    status: "delivered".into(),
-                    status_b: None,
-                    status_c: None,
-                    status_category: "active".into(),
-                    reason: None,
-                    park_reason: None,
-                    not_before: None,
-                    waiting_on: None,
-                    envelope: Envelope {
-                        writer: Writer {
-                            kind: Some("person".into()),
-                            session_id: None,
-                            handle: "sam".into(),
-                            roles: vec![],
-                            persona: None,
-                            pane: None,
-                            machine: "m-test".into(),
-                            author: None,
-                            commit: None,
-                        },
-                        base_version: base_ver,
-                        idempotency_key: "deliver-item".into(),
-                        at: "2026-12-10T00:00:00Z".into(),
-                    },
-                }))
-                .unwrap();
-                log.append(&Event::StageSet(StageSet {
-                    id: id.into(),
-                    stage: "execute".into(),
-                    step: None,
-                    workflow: None,
-                    workflow_digest: None,
-                    envelope: Envelope {
-                        writer: Writer {
-                            kind: Some("person".into()),
-                            session_id: None,
-                            handle: "sam".into(),
-                            roles: vec![],
-                            persona: None,
-                            pane: None,
-                            machine: "m-test".into(),
-                            author: None,
-                            commit: None,
-                        },
-                        base_version: "deliver-item".into(),
-                        idempotency_key: "stage-item".into(),
-                        at: "2026-12-10T00:00:00Z".into(),
-                    },
-                }))
-                .unwrap();
+                let (open, queued) = ("p-fghijklmno", "p-fghijklmnp");
+                let open_path = scene.add_row(open, "To close", "to-close");
+                let queued_path = scene.add_row(queued, "Queued", "queued");
+                set_status_call(&scene, queued, "todo");
+                assert_eq!(scene.view().items[open].status, "backlog");
+                assert_eq!(scene.view().items[queued].status, "todo");
+                let plan_path = running_plan(&scene, "demo", &[open, queued], "");
+                assert!(scene.project.join(&open_path).exists());
+                assert!(scene.project.join(&queued_path).exists());
 
-                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
-                let plan_path = "plans/demo/plan.md";
-                fs::write(
-                    scene.project.join(plan_path),
-                    format!("---\nstatus: running\nsource:\n  - {id}\n---\n\n# Demo\n"),
-                )
-                .unwrap();
-                publish_within(&scene.project, plan_path, ROLE, "att-own", 30_000).unwrap();
-                assert!(scene.project.join(&row_path).exists());
-
-                // Turn the plan `done` on `land`: `checkpoint_close_items` + `checkpoint_load` + `checkpoint_settle`.
-                fs::write(
-                    scene.project.join(plan_path),
-                    format!("---\nstatus: done\nsource:\n  - {id}\n---\n\n# Demo\n"),
-                )
-                .unwrap();
+                // The lead sets the plan done in the store alone: its file still says running.
+                set_status_call(&scene, "plan:demo", "done");
+                assert!(fs::read_to_string(scene.project.join(&plan_path))
+                    .unwrap()
+                    .contains("status: running"));
                 let out = scene
                     .land_in(
                         &scene.project,
                         &LandCommand {
-                            paths: Some(vec![plan_path.into()]),
+                            paths: Some(vec![plan_path.clone()]),
                             message: "plan: close cited".into(),
                             ..LandCommand::default()
                         },
                         "att-own",
                     )
                     .unwrap();
-                assert_eq!(scene.view().items[id].status, "done");
-                let archived = "plans/backlog-archive/p-fghijklmno-to-close.md";
-                assert!(git(&scene.project, &["show", &format!("{}:{archived}", out.main_sha)]).contains("status: done"));
-                assert!(!scene.project.join(&row_path).exists());
+                assert!(out.checkpoint_warning.is_none(), "{out:?}");
+                for id in [open, queued] {
+                    assert_eq!(scene.view().items[id].status, "done", "{id}");
+                }
+                let reasons: Vec<Option<String>> = scene
+                    .events()
+                    .iter()
+                    .filter_map(|e| match e {
+                        Event::StatusSet(s)
+                            if s.status == "done" && s.id.starts_with("p-fghijklmn") =>
+                        {
+                            Some(s.reason.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(reasons.len(), 2, "{reasons:?}");
+                assert!(
+                    reasons
+                        .iter()
+                        .all(|r| r.as_deref().is_some_and(|r| r.contains("plan:demo"))),
+                    "{reasons:?}"
+                );
+                for archived in [
+                    "plans/backlog-archive/p-fghijklmno-to-close.md",
+                    "plans/backlog-archive/p-fghijklmnp-queued.md",
+                ] {
+                    let landed = git(&scene.project, &["show", &format!("{}:{archived}", out.main_sha)]);
+                    assert!(landed.contains("status: done"), "{archived}: {landed}");
+                }
+                assert!(!scene.project.join(&open_path).exists());
+                assert!(!scene.project.join(&queued_path).exists());
+                let plan = git(&scene.project, &["show", &format!("{}:{plan_path}", out.main_sha)]);
+                assert!(plan.contains("status: done"), "{plan}");
                 let index = git(&scene.project, &["show", &format!("{}:plans/backlog.md", out.main_sha)]);
                 assert!(index.contains("(backlog-archive/p-fghijklmno-to-close.md)"), "{index}");
+            },
+        );
+    }
+
+    const OPEN_ROW: &str = "p-fghijklmno";
+    const QUEUED_ROW: &str = "p-fghijklmnp";
+    const OPEN_ARCHIVED: &str = "plans/backlog-archive/p-fghijklmno-to-close.md";
+    const QUEUED_ARCHIVED: &str = "plans/backlog-archive/p-fghijklmnp-queued.md";
+
+    /// A project with a `backlog` row and a `todo` row cited by the running plan `demo` (whose frontmatter also holds
+    /// `front`), and a second running plan `other` that cites nothing. The plan paths come back as `(demo, other)`.
+    fn two_running_plans(scene: &RepoScene, front: &str) -> (String, String) {
+        scene.add_row(OPEN_ROW, "To close", "to-close");
+        scene.add_row(QUEUED_ROW, "Queued", "queued");
+        set_status_call(scene, QUEUED_ROW, "todo");
+        let demo = running_plan(scene, "demo", &[OPEN_ROW, QUEUED_ROW], front);
+        let other = running_plan(scene, "other", &[], "");
+        (demo, other)
+    }
+
+    /// A land of `path` alone, as a lead lands its own plan file.
+    fn land_path(
+        scene: &RepoScene,
+        path: &str,
+    ) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
+        scene.land_in(
+            &scene.project,
+            &LandCommand {
+                paths: Some(vec![path.to_owned()]),
+                message: format!("plan: edit {path}"),
+                ..LandCommand::default()
+            },
+            "att-own",
+        )
+    }
+
+    /// The body of the plan file edited, so a land of it has a change to commit.
+    fn touch_plan(scene: &RepoScene, path: &str, label: &str) {
+        let text = fs::read_to_string(scene.project.join(path)).unwrap();
+        let body = text.lines().last().unwrap().to_owned();
+        fs::write(
+            scene.project.join(path),
+            text.replace(&body, &format!("# {label}")),
+        )
+        .unwrap();
+    }
+
+    fn landed(scene: &RepoScene, sha: &str, path: &str) -> String {
+        git(&scene.project, &["show", &format!("{sha}:{path}")])
+    }
+
+    #[test]
+    fn a_plan_the_store_calls_done_closes_its_rows_when_another_plans_land_renders_it() {
+        run_in_child(
+            "integration::a_plan_the_store_calls_done_closes_its_rows_when_another_plans_land_renders_it",
+            || {
+                let scene = RepoScene::new("close-by-other-plan");
+                let (_, other) = two_running_plans(&scene, "");
+                set_status_call(&scene, "plan:demo", "done");
+                touch_plan(&scene, &other, "Other edited");
+                let out = land_path(&scene, &other).unwrap();
+                assert!(out.checkpoint_warning.is_none(), "{out:?}");
+                for id in [OPEN_ROW, QUEUED_ROW] {
+                    assert_eq!(scene.view().items[id].status, "done", "{id}");
+                }
+                for archived in [OPEN_ARCHIVED, QUEUED_ARCHIVED] {
+                    assert!(landed(&scene, &out.main_sha, archived).contains("status: done"));
+                }
+                assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: done"));
+                assert!(landed(&scene, &out.main_sha, &other).contains("status: running"));
+                let reasons: Vec<Option<String>> = scene
+                    .events()
+                    .iter()
+                    .filter_map(|e| match e {
+                        Event::StatusSet(s) if s.status == "done" && s.id.starts_with("p-fghijklmn") => {
+                            Some(s.reason.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(reasons.len(), 2, "{reasons:?}");
+                assert!(reasons.iter().all(|r| r.as_deref().is_some_and(|r| r.contains("plan:demo"))));
+            },
+        );
+    }
+
+    #[test]
+    fn a_plan_the_store_calls_done_closes_its_rows_when_a_branch_land_renders_it() {
+        run_in_child(
+            "integration::a_plan_the_store_calls_done_closes_its_rows_when_a_branch_land_renders_it",
+            || {
+                let scene = RepoScene::new("close-by-branch");
+                let (_, other) = two_running_plans(&scene, "");
+                set_status_call(&scene, "plan:demo", "done");
+                git(&scene.project, &["checkout", "-qb", "feat"]);
+                touch_plan(&scene, &other, "Other edited on a branch");
+                git(&scene.project, &["commit", "-qam", "edit the other plan"]);
+                git(&scene.project, &["checkout", "-q", "trunk"]);
+                let out = scene
+                    .land_in(
+                        &scene.project,
+                        &LandCommand {
+                            branch: Some("feat".into()),
+                            message: "land feat".into(),
+                            ..LandCommand::default()
+                        },
+                        "att-own",
+                    )
+                    .unwrap();
+                assert!(out.checkpoint_warning.is_none(), "{out:?}");
+                for id in [OPEN_ROW, QUEUED_ROW] {
+                    assert_eq!(scene.view().items[id].status, "done", "{id}");
+                }
+                for archived in [OPEN_ARCHIVED, QUEUED_ARCHIVED] {
+                    assert!(landed(&scene, &out.main_sha, archived).contains("status: done"));
+                }
+                assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: done"));
+            },
+        );
+    }
+
+    #[test]
+    fn a_blocked_row_refuses_its_own_plans_land_and_holds_the_plan_back_in_another_plans_land() {
+        run_in_child(
+            "integration::a_blocked_row_refuses_its_own_plans_land_and_holds_the_plan_back_in_another_plans_land",
+            || {
+                let scene = RepoScene::new("blocked-row");
+                let (demo, other) = two_running_plans(&scene, "");
+                set_status_call(&scene, QUEUED_ROW, "blocked");
+                set_status_call(&scene, "plan:demo", "done");
+
+                // The plan's own land is refused by name; nothing lands and the store is untouched.
+                let tip = scene.remote_tip();
+                let refusal = land_path(&scene, &demo).unwrap_err();
+                assert_eq!(refusal.code, "transition-not-allowed", "{refusal}");
+                assert!(
+                    refusal.detail.contains("demo") && refusal.detail.contains(QUEUED_ROW),
+                    "{refusal}"
+                );
+                assert_eq!(scene.remote_tip(), tip);
+                assert_eq!(scene.view().items[OPEN_ROW].status, "backlog");
+
+                // Another plan's land goes on without it: the plan reads running on the target and in the index.
+                touch_plan(&scene, &other, "Other edited");
+                let out = land_path(&scene, &other).unwrap();
+                let warning = out.checkpoint_warning.clone().expect("the held plan is reported");
+                assert!(warning.contains("demo") && warning.contains(QUEUED_ROW), "{warning}");
+                assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: running"));
+                let index = landed(&scene, &out.main_sha, "plans/backlog.md");
+                assert!(index.contains("[demo](demo/plan.md) (running)"), "{index}");
+                assert_eq!(scene.view().items[OPEN_ROW].status, "backlog");
+                assert_eq!(scene.view().items[QUEUED_ROW].status, "blocked");
+                let ledger = RenderLedger::read(&scene.project).unwrap();
+                assert!(
+                    ledger
+                        .renders
+                        .get("plan:demo")
+                        .is_none_or(|last| !last.text.contains("status: done")),
+                    "a held plan keeps its last render record"
+                );
+
+                // Once the row can close, the next land renders the plan done and closes both rows.
+                set_status_call(&scene, QUEUED_ROW, "todo");
+                touch_plan(&scene, &other, "Other edited again");
+                let out = land_path(&scene, &other).unwrap();
+                assert!(out.checkpoint_warning.is_none(), "{out:?}");
+                for id in [OPEN_ROW, QUEUED_ROW] {
+                    assert_eq!(scene.view().items[id].status, "done", "{id}");
+                }
+                assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: done"));
+            },
+        );
+    }
+
+    #[test]
+    fn a_row_under_keep_open_is_untouched_when_the_store_alone_calls_its_plan_done() {
+        run_in_child(
+            "integration::a_row_under_keep_open_is_untouched_when_the_store_alone_calls_its_plan_done",
+            || {
+                let scene = RepoScene::new("keep-open");
+                let (demo, _) =
+                    two_running_plans(&scene, &format!("keepOpen:\n  - {QUEUED_ROW}\n"));
+                set_status_call(&scene, "plan:demo", "done");
+                let out = land_path(&scene, &demo).unwrap();
+                assert_eq!(scene.view().items[OPEN_ROW].status, "done");
+                assert_eq!(scene.view().items[QUEUED_ROW].status, "todo");
+                assert!(landed(&scene, &out.main_sha, OPEN_ARCHIVED).contains("status: done"));
+                let kept = "plans/backlog/p-fghijklmnp-queued.md";
+                assert!(landed(&scene, &out.main_sha, kept).contains("status: todo"));
+                assert!(landed(&scene, &out.main_sha, &demo).contains("status: done"));
+            },
+        );
+    }
+
+    #[test]
+    fn a_row_under_keep_open_is_untouched_when_another_plans_land_renders_its_plan_done() {
+        run_in_child(
+            "integration::a_row_under_keep_open_is_untouched_when_another_plans_land_renders_its_plan_done",
+            || {
+                let scene = RepoScene::new("keep-open-other-plan");
+                let (_, other) =
+                    two_running_plans(&scene, &format!("keepOpen:\n  - {QUEUED_ROW}\n"));
+                set_status_call(&scene, "plan:demo", "done");
+                touch_plan(&scene, &other, "Other edited");
+                let out = land_path(&scene, &other).unwrap();
+                assert!(out.checkpoint_warning.is_none(), "{out:?}");
+                assert_eq!(scene.view().items[OPEN_ROW].status, "done");
+                assert_eq!(scene.view().items[QUEUED_ROW].status, "todo");
+                assert!(landed(&scene, &out.main_sha, OPEN_ARCHIVED).contains("status: done"));
+                let kept = "plans/backlog/p-fghijklmnp-queued.md";
+                assert!(landed(&scene, &out.main_sha, kept).contains("status: todo"));
+                assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: done"));
+            },
+        );
+    }
+
+    /// A branch `feat` that edits the plan `other` alone, left unlanded, with the checkout back on `trunk`.
+    fn branch_editing(scene: &RepoScene, other: &str) {
+        git(&scene.project, &["checkout", "-qb", "feat"]);
+        touch_plan(scene, other, "Other edited on a branch");
+        git(&scene.project, &["commit", "-qam", "edit the other plan"]);
+        git(&scene.project, &["checkout", "-q", "trunk"]);
+    }
+
+    fn land_feat(scene: &RepoScene) -> Result<fgos_supervision::land::LandOutcome, LandRefusal> {
+        scene.land_in(
+            &scene.project,
+            &LandCommand {
+                branch: Some("feat".into()),
+                message: "land feat".into(),
+                ..LandCommand::default()
+            },
+            "att-own",
+        )
+    }
+
+    #[test]
+    fn a_row_under_keep_open_is_untouched_when_a_branch_land_renders_its_plan_done() {
+        run_in_child(
+            "integration::a_row_under_keep_open_is_untouched_when_a_branch_land_renders_its_plan_done",
+            || {
+                let scene = RepoScene::new("keep-open-branch");
+                let (_, other) =
+                    two_running_plans(&scene, &format!("keepOpen:\n  - {QUEUED_ROW}\n"));
+                set_status_call(&scene, "plan:demo", "done");
+                branch_editing(&scene, &other);
+                let out = land_feat(&scene).unwrap();
+                assert!(out.checkpoint_warning.is_none(), "{out:?}");
+                assert_eq!(scene.view().items[OPEN_ROW].status, "done");
+                assert_eq!(scene.view().items[QUEUED_ROW].status, "todo");
+                assert!(landed(&scene, &out.main_sha, OPEN_ARCHIVED).contains("status: done"));
+                let kept = "plans/backlog/p-fghijklmnp-queued.md";
+                assert!(landed(&scene, &out.main_sha, kept).contains("status: todo"));
+                assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: done"));
+            },
+        );
+    }
+
+    #[test]
+    fn a_branch_land_over_the_real_store_holds_a_plan_whose_row_is_blocked_and_still_lands() {
+        run_in_child(
+            "integration::a_branch_land_over_the_real_store_holds_a_plan_whose_row_is_blocked_and_still_lands",
+            || {
+                let scene = RepoScene::new("blocked-row-branch");
+                let (_, other) = two_running_plans(&scene, "");
+                set_status_call(&scene, QUEUED_ROW, "blocked");
+                set_status_call(&scene, "plan:demo", "done");
+                branch_editing(&scene, &other);
+                let out = land_feat(&scene).expect("another plan's row never stops a branch land");
+                let warning = out.checkpoint_warning.clone().expect("the held plan is reported");
+                assert!(warning.contains("demo") && warning.contains(QUEUED_ROW), "{warning}");
+                assert!(landed(&scene, &out.main_sha, "plans/demo/plan.md").contains("status: running"));
+                assert!(landed(&scene, &out.main_sha, &other).contains("Other edited on a branch"));
+                assert_eq!(scene.view().items[OPEN_ROW].status, "backlog");
+                assert_eq!(scene.view().items[QUEUED_ROW].status, "blocked");
             },
         );
     }
@@ -3345,8 +4259,12 @@ mod integration {
                     let _guard = held_a()?;
                     super::session_write_publish::checkpoint_load(&env_a, req)
                 };
-                let close_a = |ids: &[String]| {
-                    super::session_write_publish::checkpoint_close_items(&env_a, ids)
+                let snapshot_a = super::session_write_publish::StoreSnapshot::default();
+                let done_a = |root: &Path| {
+                    super::session_write_publish::checkpoint_done_plans(&env_a, &snapshot_a, root)
+                };
+                let close_a = |plans: &[fgos_supervision::land::PlanRows]| {
+                    super::session_write_publish::checkpoint_close_items(&env_a, &snapshot_a, plans)
                 };
 
                 // Clone another working directory for Land B so Land B can run concurrently on the same project.
@@ -3444,6 +4362,7 @@ mod integration {
                     checkpoint: Some(fgos_supervision::land::CheckpointPort {
                         caller: &caller_a,
                         pending: &pending_fn,
+                        done_plans: &done_a,
                         load: &load_a,
                         close_items: &close_a,
                         settle: &settle_a,

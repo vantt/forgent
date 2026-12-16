@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A plan that closes brings its source backlog rows to done, or the land says which row it could not close"
-status: running
+status: done
 priority: P1
 blockedBy: []
 footprint:
@@ -42,6 +42,8 @@ footprint:
   - plans/261208-1813-no-waiting-on-people/plan.md
   - plans/261213-0816-stop-self-congestion/plan.md
   - plans/261215-1038-land-ignored-collision-bounded/plan.md
+  - src/cli/command-registry.mjs
+  - packages/host-runtime/contracts/command-manifest.json
 lead: head:lead-forgent-261215-2006-plan-c-c405b
 host: fg-server2-jdp2bv
 base: 8afcb2feacfd246d649b9fd114178f6ec1f541c7
@@ -155,10 +157,10 @@ closed with `fgos backlog set`, and the 20 rows found open are each either close
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [A row can go to done when a done plan closes it](phase-01-plan-closed-condition.md) | - | packages/work-item/contracts/work-item-vocabulary.v2.json, packages/work-item/contracts/work-item-refusals.v1.json, packages/work-item/contracts/backlog-door.v1.json, packages/work-item/rust/src/model/vocabulary.rs, packages/work-item/rust/src/model/transition.rs, packages/work-item/rust/src/render/index.rs, packages/work-item/rust/tests/model/transitions.rs, packages/work-item/rust/tests/render/index.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/backlog_door.rs | 1 | draft |
-| 2 | [The land closes the rows of every plan it turns done](phase-02-land-judges-committed-status.md) | 1 | apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs | 2 | draft |
-| 3 | [Judge the 20 rows left open under done plans](phase-03-judge-open-rows.md) | - | plans/261215-2006-plan-close-brings-source-rows-to-done/reports/rows-under-done-plans.md, plans/261124-1853-confinement-to-rust/plan.md, plans/261125-2137-domain-agnostic-item-component/plan.md, plans/261202-0538-tier-0-process-and-shared-leaves-one-door/plan.md, plans/261202-1059-tier-1-identity-config-holder-lock-one-door/plan.md, plans/261203-0800-tier-2-git-terminal-rotation-one-door/plan.md, plans/261203-1159-tier-4-run-supervisor-launch-gate-mailbox/plan.md, plans/261203-1922-tiers-0-3-late-rows/plan.md, plans/261205-1653-stabilize-speed-resources-and-flaky-tests/plan.md, plans/261208-1033-full-gate-green-under-load/plan.md, plans/261208-1813-no-waiting-on-people/plan.md, plans/261213-0816-stop-self-congestion/plan.md, plans/261215-1038-land-ignored-collision-bounded/plan.md | 1 | draft |
-| 4 | [Docs, integration and the closing gate](phase-04-integration-and-close.md) | 1, 2, 3 | docs/platform/work-state/spec.md, docs/platform/supervision/spec.md, core/skills/_shared/plan-contract.md, core/skills/fgos-lead/SKILL.md, .agents/skills/**, plugins/fgOS/skills/**, packages/git/contracts/mutation-census.v1.json, changelog.d/261215-2006-plan-close-brings-source-rows-to-done.md | 3 | draft |
+| 1 | [A row can go to done when a done plan closes it](phase-01-plan-closed-condition.md) | - | packages/work-item/contracts/work-item-vocabulary.v2.json, packages/work-item/contracts/work-item-refusals.v1.json, packages/work-item/contracts/backlog-door.v1.json, packages/work-item/rust/src/model/vocabulary.rs, packages/work-item/rust/src/model/transition.rs, packages/work-item/rust/src/render/index.rs, packages/work-item/rust/tests/model/transitions.rs, packages/work-item/rust/tests/render/index.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/backlog_door.rs, `src/cli/command-registry.mjs`, `packages/host-runtime/contracts/command-manifest.json` | 1 | done |
+| 2 | [The land closes the rows of every plan it turns done](phase-02-land-judges-committed-status.md) | 1 | apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs | 2 | done |
+| 3 | [Judge the 20 rows left open under done plans](phase-03-judge-open-rows.md) | - | plans/261215-2006-plan-close-brings-source-rows-to-done/reports/rows-under-done-plans.md, plans/261124-1853-confinement-to-rust/plan.md, plans/261125-2137-domain-agnostic-item-component/plan.md, plans/261202-0538-tier-0-process-and-shared-leaves-one-door/plan.md, plans/261202-1059-tier-1-identity-config-holder-lock-one-door/plan.md, plans/261203-0800-tier-2-git-terminal-rotation-one-door/plan.md, plans/261203-1159-tier-4-run-supervisor-launch-gate-mailbox/plan.md, plans/261203-1922-tiers-0-3-late-rows/plan.md, plans/261205-1653-stabilize-speed-resources-and-flaky-tests/plan.md, plans/261208-1033-full-gate-green-under-load/plan.md, plans/261208-1813-no-waiting-on-people/plan.md, plans/261213-0816-stop-self-congestion/plan.md, plans/261215-1038-land-ignored-collision-bounded/plan.md | 1 | done |
+| 4 | [Docs, integration and the closing gate](phase-04-integration-and-close.md) | 1, 2, 3 | docs/platform/work-state/spec.md, docs/platform/supervision/spec.md, core/skills/_shared/plan-contract.md, core/skills/fgos-lead/SKILL.md, .agents/skills/**, plugins/fgOS/skills/**, packages/git/contracts/mutation-census.v1.json, changelog.d/261215-2006-plan-close-brings-source-rows-to-done.md | 3 | done |
 
 Phases 1, 2 and 4 are `code:implement`. Phase 3 is reading and judgment, done by the lead or a read-only unit.
 
