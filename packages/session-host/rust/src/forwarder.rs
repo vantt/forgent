@@ -514,6 +514,14 @@ impl StderrRefusal {
     }
 }
 
+/// The code of a line that ends with ` [<code>]`.
+fn trailing_code(line: &str) -> Option<&str> {
+    let line = line.trim_end();
+    let open = line.rfind(" [")?;
+    let code = line[open + 2..].strip_suffix(']')?;
+    is_verb_word(code).then_some(code)
+}
+
 const FAULT_NOTE: &str = "fgos: invocation fault recorded";
 
 /// The one reader of a host refusal printed on stderr: the last line starting with `fgos: ` (not the fault note)
@@ -527,11 +535,28 @@ pub fn read_refusal(stderr: &str) -> Option<StderrRefusal> {
         .iter()
         .position(|l| l.starts_with(FAULT_NOTE))
         .map_or(lines.len(), |at| start + at);
+    // Text printed after the bracketed line (a cleanup note) is not part of the refusal: end at the last line
+    // that ends with ` [<code>]` when there is one.
+    let end = lines[start..end]
+        .iter()
+        .rposition(|l| trailing_code(l).is_some())
+        .map_or(end, |at| start + at + 1);
     let block = lines[start..end].join("\n");
     let text = block["fgos: ".len()..].trim().to_owned();
     let bracketed = text.rfind(" [").and_then(|open| {
         let code = text[open + 2..].strip_suffix(']')?;
-        is_verb_word(code).then(|| (code.to_owned(), text[..open].to_owned()))
+        is_verb_word(code).then(|| {
+            let head = &text[..open];
+            // A several-line block that opens with the same `<code>: ` does not repeat the code in its message.
+            let message = if head.contains('\n') {
+                head.strip_prefix(code)
+                    .and_then(|rest| rest.strip_prefix(": "))
+                    .unwrap_or(head)
+            } else {
+                head
+            };
+            (code.to_owned(), message.to_owned())
+        })
     });
     let prefixed = if bracketed.is_none() {
         text.split_once(": ")

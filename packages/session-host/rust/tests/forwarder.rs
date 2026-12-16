@@ -790,11 +790,18 @@ fgos: invocation fault recorded in the log\n";
     assert_eq!(refusal.code(), Some("commit-rejected"));
     assert_eq!(
         refusal.message(),
-        "commit-rejected: commit refused: plan contract:\nERROR plan.md: footprint overlap\nERROR phase-01.md: bad step"
+        "commit refused: plan contract:\nERROR plan.md: footprint overlap\nERROR phase-01.md: bad step"
     );
     let (code, message) = read_answer(false, "", stderr, Some(1)).unwrap_err();
     assert_eq!(code, "commit-rejected");
     assert!(message.contains("ERROR phase-01.md: bad step"), "{message}");
+
+    let after = read_refusal("fgos: resource busy [lock-busy]\ncleanup completed\n").unwrap();
+    assert_eq!(after.code(), Some("lock-busy"));
+    assert_eq!(after.message(), "resource busy");
+    let kept = read_refusal("fgos: x: failed:\nERROR a\nERROR b [x]\ncleanup completed\n").unwrap();
+    assert_eq!(kept.code(), Some("x"));
+    assert_eq!(kept.message(), "failed:\nERROR a\nERROR b");
 
     let prefixed = read_refusal("fgos: no-head-role: nothing here\n").unwrap();
     assert_eq!(prefixed.code(), Some("no-head-role"));

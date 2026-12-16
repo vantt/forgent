@@ -1402,8 +1402,7 @@ const REPLY_DETAIL_CHARS: usize = 1024;
 /// A forwarded verb's refusal for the reply: at most [`REPLY_DETAIL_CHARS`] characters with its line breaks kept,
 /// so a head reads every `ERROR` line of a multi-line refusal; other control characters become spaces.
 fn reply_detail(text: &str) -> String {
-    let mut plain: String = text
-        .chars()
+    text.chars()
         .take(REPLY_DETAIL_CHARS)
         .map(|c| {
             if c.is_control() && c != '\n' {
@@ -1412,11 +1411,7 @@ fn reply_detail(text: &str) -> String {
                 c
             }
         })
-        .collect();
-    if text.chars().count() > REPLY_DETAIL_CHARS {
-        plain.push_str("...");
-    }
-    plain
+        .collect()
 }
 
 struct Busy<'a>(&'a AtomicBool);
