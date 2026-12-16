@@ -8,7 +8,7 @@
 
 pub mod check;
 pub mod declare;
-mod git;
+pub(crate) mod git;
 pub mod locate;
 pub mod model;
 pub mod model_dir;

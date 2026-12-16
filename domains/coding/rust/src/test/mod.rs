@@ -3,5 +3,7 @@
 //! (`cargo`) and the change itself (`changes`), by the rules of `select`.
 
 pub mod cargo;
+pub mod changes;
 pub mod depmap;
 pub mod node;
+pub mod select;
