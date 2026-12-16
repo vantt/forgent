@@ -199,6 +199,54 @@ impl PendingStore {
         Ok(())
     }
 
+    /// Takes `paths` out of the pending widens of `phase`. Every named path must be pending in that phase, else
+    /// `pending-widen-not-found` and nothing changes. An entry that holds a named path is replaced by one with
+    /// its remaining paths (none when nothing remains): the replacement is installed before the old file goes, so
+    /// a crash in between leaves a superset and never loses a path. Returns the paths withdrawn.
+    pub fn withdraw(
+        &self,
+        plan_dir: &str,
+        phase: &str,
+        paths: &[String],
+    ) -> Result<Vec<String>, String> {
+        plain_dir(plan_dir)?;
+        let entries = self.entries(plan_dir)?.0;
+        let pending = |path: &String| {
+            entries
+                .iter()
+                .any(|(_, w)| w.phase == phase && w.paths.contains(path))
+        };
+        if let Some(missing) = paths.iter().find(|p| !pending(p)) {
+            return Err(format!(
+                "pending-widen-not-found: {missing} is not pending in phase {phase} of {plan_dir}"
+            ));
+        }
+        let dir = self.dir.join(plan_dir);
+        for (file, widen) in &entries {
+            if widen.phase != phase || !widen.paths.iter().any(|p| paths.contains(p)) {
+                continue;
+            }
+            let rest: Vec<String> = widen
+                .paths
+                .iter()
+                .filter(|p| !paths.contains(p))
+                .cloned()
+                .collect();
+            if !rest.is_empty() {
+                let kept = PendingWiden {
+                    phase: widen.phase.clone(),
+                    paths: rest,
+                    criterion: widen.criterion,
+                };
+                install_entry(&dir, &kept, "pending-widen-write-failed")?;
+            }
+            std::fs::remove_file(file).map_err(|e| format!("pending-widen-clear-failed: {e}"))?;
+        }
+        // An emptied directory goes with its last entry; another widen may have just made it, so a refusal is fine.
+        let _ = std::fs::remove_dir(&dir);
+        Ok(paths.to_vec())
+    }
+
     #[allow(clippy::type_complexity)]
     fn entries(
         &self,
@@ -338,6 +386,55 @@ mod pending_widen_tests {
         store.record("p", &widen("1", "lib/late.rs")).unwrap();
         store.clear("p", std::slice::from_ref(&first)).unwrap();
         assert_eq!(store.read("p").unwrap(), [widen("1", "lib/late.rs")]);
+    }
+
+    #[test]
+    fn a_withdraw_removes_only_the_named_paths_and_keeps_the_rest_of_the_entry() {
+        let store = PendingStore::under(&scratch("withdraw-part"));
+        store
+            .record(
+                "p",
+                &PendingWiden {
+                    phase: "1".into(),
+                    paths: vec!["lib/a.rs".into(), "lib/b.rs".into()],
+                    criterion: 2,
+                },
+            )
+            .unwrap();
+        store.record("p", &widen("2", "lib/a.rs")).unwrap();
+        store.withdraw("p", "1", &["lib/a.rs".to_owned()]).unwrap();
+        let left = store.read("p").unwrap();
+        assert_eq!(left.len(), 2);
+        assert!(left.contains(&PendingWiden {
+            phase: "1".into(),
+            paths: vec!["lib/b.rs".into()],
+            criterion: 2,
+        }));
+        assert!(
+            left.contains(&widen("2", "lib/a.rs")),
+            "another phase is untouched"
+        );
+    }
+
+    #[test]
+    fn a_withdraw_of_a_path_not_pending_in_the_phase_changes_nothing() {
+        let store = PendingStore::under(&scratch("withdraw-missing"));
+        store.record("p", &widen("1", "lib/a.rs")).unwrap();
+        let err = store
+            .withdraw("p", "1", &["lib/a.rs".to_owned(), "lib/zz.rs".to_owned()])
+            .unwrap_err();
+        assert!(err.starts_with("pending-widen-not-found"), "{err}");
+        assert_eq!(store.read("p").unwrap(), [widen("1", "lib/a.rs")]);
+    }
+
+    #[test]
+    fn withdrawing_the_last_path_removes_the_plan_directory() {
+        let root = scratch("withdraw-last");
+        let store = PendingStore::under(&root);
+        store.record("p", &widen("1", "lib/a.rs")).unwrap();
+        store.withdraw("p", "1", &["lib/a.rs".to_owned()]).unwrap();
+        assert!(store.read("p").unwrap().is_empty());
+        assert!(!root.join(PENDING_DIR).join("p").exists());
     }
 
     #[test]

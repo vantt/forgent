@@ -1165,6 +1165,9 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     })?;
                     args.insert("criterion".to_owned(), json!(number));
                 }
+                if call.switch("withdraw")? {
+                    args.insert("withdraw".to_owned(), json!(true));
+                }
             }
             // The records themselves are read from stdin by the socket sender, which holds the stream.
             "metrics record" if !words.is_empty() => {
@@ -2070,6 +2073,26 @@ mod confined_tests {
             ConfinedCall {
                 verb: "supervisor widen",
                 args: json!({"plan": "p", "phase": "2", "paths": ["a.md", "b/c.md", "d.md"], "criterion": 3})
+            }
+        );
+    }
+
+    #[test]
+    fn a_withdraw_widen_call_carries_the_switch_and_no_criterion() {
+        assert_eq!(
+            built(&[
+                "supervisor",
+                "widen",
+                "p",
+                "--phase",
+                "2",
+                "--path",
+                "a.md",
+                "--withdraw",
+            ]),
+            ConfinedCall {
+                verb: "supervisor widen",
+                args: json!({"plan": "p", "phase": "2", "paths": ["a.md"], "withdraw": true})
             }
         );
     }

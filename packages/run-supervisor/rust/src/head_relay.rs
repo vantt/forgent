@@ -374,7 +374,15 @@ fn widen(
             "only a lead or the supervisor widens a plan footprint",
         ));
     }
-    exact_keys(args, &["plan", "phase", "path", "paths", "criterion"])?;
+    exact_keys(
+        args,
+        &["plan", "phase", "path", "paths", "criterion", "withdraw"],
+    )?;
+    let withdraw = match args.get("withdraw") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(flag)) => *flag,
+        Some(_) => return Err(bad_args("withdraw must be a boolean")),
+    };
     let mut paths: Vec<Value> = Vec::new();
     if let Some(path) = args.get("path") {
         if !path.is_string() {
@@ -434,6 +442,23 @@ fn widen(
             .ok_or_else(|| bad_args(format!("invalid path entry {p}")))?;
         no_dash("path", Some(p))?;
         words.push(text.to_string());
+    }
+    if withdraw {
+        if !matches!(args.get("criterion"), None | Some(Value::Null)) {
+            return Err(bad_args("criterion is not allowed with withdraw"));
+        }
+        let mut argv: Vec<String> = vec![
+            "supervisor".into(),
+            "widen".into(),
+            dir,
+            "--phase".into(),
+            phase,
+        ];
+        for p in words {
+            argv.extend(["--path".into(), p]);
+        }
+        argv.extend(["--withdraw".into(), "--json".into()]);
+        return ports.start_ticket("supervisor widen", argv);
     }
     let criterion = match args.get("criterion") {
         None | Some(Value::Null) => return Err(bad_args("criterion is required")),
