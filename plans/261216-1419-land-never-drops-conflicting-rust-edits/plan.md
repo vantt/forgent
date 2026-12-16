@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A land never drops a branch's hand-written edits: a conflict is settled by regeneration only when both sides regenerate to the same bytes"
-status: draft
+status: ready
 priority: P0
 blockedBy: []
 footprint:
@@ -146,7 +146,7 @@ Phase 2 is also the integration phase: there is one code branch, so nothing has 
 |---|---|---|
 | closing gate on the plan's own change | fgos release check --worktree <path> | lead |
 | land the branch | fgos land <branch> --test test/state/domain-registry.test.mjs | lead |
-| report the audit | fgos mailbox send --to head:secretary-forgent "<summary and report path>" | lead |
+| report the audit | fgos mailbox send --to head:secretary-miu "<summary and report path>" | lead |
 | land the closing report | fgos land --paths "plans/261216-1419-land-never-drops-conflicting-rust-edits/**" --message "<message>" | lead |
 
 ### Cleanup
