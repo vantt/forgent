@@ -907,9 +907,6 @@
     - path: src/runner/anti-loop.mjs
       hexagon: domain
       reason: anti-loop guard counting execute-phase visits and tracking consecutive goal-check misses per item
-    - path: src/runner/main-checkout-activity.mjs
-      hexagon: infra
-      reason: the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there (file work); it does this work itself, so it is an adapter
     - path: src/runner/worker-log.mjs
       hexagon: infra
       reason: the sole writer of .fgos/logs; it appends worker dispatch logs to disk (file work); it does this work itself, so it is an adapter

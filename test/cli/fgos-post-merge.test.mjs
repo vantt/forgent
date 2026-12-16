@@ -4,7 +4,6 @@
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import { resolveWriterIdentity } from '../../src/identity/session-identity.mjs';
-import { writeBeacon, beaconPath } from '../../src/runner/main-checkout-activity.mjs';
 import {
   ADD_BAD_FLAG_CASES,
   FGOS,

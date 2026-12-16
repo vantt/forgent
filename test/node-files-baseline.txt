@@ -139,7 +139,6 @@ src/runner/execution/outcome.mjs
 src/runner/github-adapter.mjs
 src/runner/goal-check.mjs
 src/runner/iron-law-gate.mjs
-src/runner/main-checkout-activity.mjs
 src/runner/merge.mjs
 src/runner/operation-capability.mjs
 src/runner/paths.mjs

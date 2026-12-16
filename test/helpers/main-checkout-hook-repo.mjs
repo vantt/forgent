@@ -1,20 +1,20 @@
 // Disposable git repos wired with the real pre-commit hook for the
 // main-checkout hook tests. The hook is copied (it derives its repo root from
-// its own location); `src/` is a symlink to this checkout's, so the hook's
-// relative imports resolve exactly as in an install while the copy stays the
-// real code.
+// its own location); `scripts/lib/host-bin.mjs`, its one static import, is a
+// symlink to this checkout's, so the import resolves exactly as in an install
+// while the copy stays the real code. The optional checkers beside it are absent.
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { resolveActiveHostBin } from '../../src/native/host-bin-path.mjs';
+import { resolveActiveHostBin } from '../../scripts/lib/host-bin.mjs';
 import { activateGitFixture } from './git-fixture.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const REAL_HOOK = path.join(ROOT, '.githooks', 'pre-commit');
-const REAL_SRC = path.join(ROOT, 'src');
+const REAL_HOST_BIN = path.join(ROOT, 'scripts', 'lib', 'host-bin.mjs');
 
 const { bin: HOST_BIN } = resolveActiveHostBin({ fgosDir: path.join(ROOT, '.fgos') });
 // The hook in a /tmp repo finds its host only through the env: hand it the one this run resolved.
@@ -51,13 +51,17 @@ export function initRepo(prefix = 'fgos-hook-repo-') {
   return repoRoot;
 }
 
-/** Puts the real hook and a `src` symlink into `root` and points core.hooksPath at it. */
+/** Puts the real hook and its host locator (a symlink) into `root` and points core.hooksPath at it. */
 export function installHook(root, { absolute = false } = {}) {
   const hooksDir = path.join(root, '.githooks');
   fs.mkdirSync(hooksDir, { recursive: true });
   fs.copyFileSync(REAL_HOOK, path.join(hooksDir, 'pre-commit'));
   fs.chmodSync(path.join(hooksDir, 'pre-commit'), 0o755);
-  if (!fs.existsSync(path.join(root, 'src'))) fs.symlinkSync(REAL_SRC, path.join(root, 'src'), 'dir');
+  const locator = path.join(root, 'scripts', 'lib', 'host-bin.mjs');
+  if (!fs.existsSync(locator)) {
+    fs.mkdirSync(path.dirname(locator), { recursive: true });
+    fs.symlinkSync(REAL_HOST_BIN, locator);
+  }
   git(root, ['config', 'core.hooksPath', absolute ? hooksDir : '.githooks']);
 }
 

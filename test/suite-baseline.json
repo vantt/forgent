@@ -245,7 +245,6 @@
     "test/runner/loop/loop-validate-plan-happy.test.mjs": 18.4,
     "test/runner/loop/loop-validate-plan-staleness.test.mjs": 38.2,
     "test/runner/loop/loop-verify-retry-breaker.test.mjs": 54.9,
-    "test/runner/main-checkout-activity.test.mjs": 0.1,
     "test/runner/merge-land.test.mjs": 8.5,
     "test/runner/merge-quoted-paths.test.mjs": 2.6,
     "test/runner/merge-target-slot-multiprocess.test.mjs": 4.4,

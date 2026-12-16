@@ -11,7 +11,7 @@
     "windowMs": "positive safe integer, the activity window the writer sets",
     "auditPid": "integer, debugging only; liveness is never probed"
   },
-  "readers": "A file that does not parse, or parses to anything else than the record above, is 'corrupt': the pre-commit hook fails open and overwrites it, lock-status reports it. Every reader (src/runner/main-checkout-activity.mjs, packages/holder-lock/rust/src/beacon.rs) answers the rows of vectors the same way.",
+  "readers": "A file that does not parse, or parses to anything else than the record above, is 'corrupt': the pre-commit hook fails open and overwrites it, lock-status reports it. The one reader (packages/holder-lock/rust/src/beacon.rs) answers the rows of vectors as written.",
   "vectors": [
     {
       "name": "a complete beacon",
