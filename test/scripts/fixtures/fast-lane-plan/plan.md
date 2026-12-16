@@ -24,7 +24,7 @@ The supervision edge case described in `p-abcdef2345` behaves as specified witho
 ## Acceptance criteria
 
 1. [core] The behaviour described in `p-abcdef2345`'s Done when holds and is covered by its owning test.
-2. [core] the land gate passes with the tests the lead names
+2. [core] the pre-land verification of the domain doctrine passes on the branch before its land
 
 ## Non-goals
 
@@ -48,7 +48,7 @@ The supervision edge case described in `p-abcdef2345` behaves as specified witho
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| land the phase branch with the named tests | fgos land <branch> --test <path> | lead |
+| land the phase branch after the pre-land verification | fgos land <branch> | lead |
 
 ### Cleanup
 Standing rule.

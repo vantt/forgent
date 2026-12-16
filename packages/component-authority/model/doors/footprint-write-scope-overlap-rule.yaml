@@ -15,6 +15,9 @@ allowed:
   - path: packages/git/rust/src/land.rs
     count: 1
     reason: asks the package which landed paths fall inside a footprint
+  - path: packages/land/rust/src/land.rs
+    count: 2
+    reason: refuses a land whose branch and the trunk's moves since its base touch the same path, and names the trunk commits that touched it
   - path: src/state/graph-metrics.mjs
     count: 1
   - path: src/state/graph-harness.mjs

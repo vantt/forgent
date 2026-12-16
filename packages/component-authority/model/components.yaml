@@ -582,6 +582,7 @@
     - "related refs, context refs, document refs"
     - "human gates on an item"
     - "plan and discussion claim facts and the `fgos backlog claim` verb"
+    - "the checkpoint: reverse load, render and landing of its own files (`fgos backlog checkpoint`)"
     - "the frozen Work store (read-only until the item-record plans delete it)"
   mustNotOwn:
     - "Work's frozen runner claim and return"
@@ -616,9 +617,6 @@
     - core/config-standard/watcher.yaml
     - scripts/plan-contract-check.mjs
   exceptions:
-    - path: packages/supervision/rust/src/land.rs
-      hexagon: infra
-      reason: "the land door: it spawns sh for the land gate and tests, and takes the merge slot and git through ports, so it reaches infra adapters"
     - path: packages/supervision/rust/src/pending.rs
       hexagon: infra
       reason: "keeps the pending footprint widen records as files under the state root with std::fs, so it reaches the file system as an adapter"
@@ -641,13 +639,47 @@
     - project supervisor orchestration
     - plan admission and the pending footprint widen records
     - portfolio status and plan lane pool
-    - the land door that merges a plan branch through the git and lock ports
+    - when a plan lands and the reaction to a land refusal
   mustNotOwn:
     - work item state writes
     - git mutation primitives and the merge-slot lock (owned by git and holder-lock)
+    - the land door (owned by land)
   spec: docs/platform/supervision/spec.md
   status: live
-  reason: The crate packages/supervision/rust and supervisor verbs exist at HEAD, including plan admission and the land door.
+  reason: The crate packages/supervision/rust and supervisor verbs exist at HEAD, including plan admission.
+- id: land
+  canonical: land
+  aliases:
+    - land door
+    - fgos land
+    - trunk transaction
+    - cửa land
+  meaning: "Commits an accepted change to the trunk: a branch merged cleanly onto the current tip, refused when the trunk changed the same paths since the branch's base, or exact main-checkout paths, pushed, published and recovered under the merge slot. It runs no command and reads no plan, backlog or rendered file."
+  summary: "Commits a verified branch or exact paths to the trunk through the git and lock ports, with the base-overlap refusal."
+  hexagon: use-case
+  stack: T8-delivery
+  orchestration-ring: launcher
+  paths:
+    - packages/land/
+    - docs/platform/land/
+    - apps/fgos/src/wiring/land.rs
+    - apps/fgos/src/wiring/land/
+  exceptions:
+    - path: packages/land/rust/src/land.rs
+      hexagon: infra
+      reason: "the land door: it reaches the git and lock ports (merge, scoped commit, push, the merge slot) and spawns nothing"
+  owns:
+    - "the land door: commits an accepted change to the trunk through the git and lock ports"
+    - the base-overlap refusal
+    - the land attempt record (`fgos.land.attempt`)
+  mustNotOwn:
+    - work item records and their renders (owned by work-item)
+    - plan, backlog and discussion files
+    - "verification: tests, gates, regenerate, plan contract (owned by the producing domain, coding-domain for code)"
+    - git mutation primitives and the merge-slot lock (owned by git and holder-lock)
+    - when to land and the reaction to a refusal (owned by supervision)
+  spec: docs/platform/land/spec.md
+  status: live
 - id: session-rotation
   canonical: session-rotation
   aliases:
@@ -1473,6 +1505,7 @@
   exceptions: []
   owns:
     - "coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine"
+    - "the pre-land verification a code branch passes before `fgos land` (domains/coding/AGENTS.md) and the verify config namespace (core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml)"
     - "product/design, cook, bugfix, and small-change policies"
     - "repo scope, footprint, worktree/branch/isolation"
     - "merge/catchup, technical approval"

@@ -2,15 +2,6 @@ diff --git a/.fgos/config.yaml b/.fgos/config.yaml
 index 4eaf965b3a..f19a6d1335 100644
 --- a/.fgos/config.yaml
 +++ b/.fgos/config.yaml
-@@ -273,7 +273,7 @@ runner:
-     memoryMax: 16G
-   # @fgos:doc Runner-wide confinement setting.
-   confinement:
--    # @fgos:doc When true a confined write seat may run the exact land.regenerate.run command string of the effective config (owner question q-t4msjydzwk option A; on by default since 2026-12-15, owner). Default: true.
-+    # @fgos:doc When true a confined write seat may run the exact verify.regenerate.run command string of the effective config (owner question q-t4msjydzwk option A; on by default since 2026-12-15, owner). Default: true.
-     # @fgos:why [377978eb-8ec2-4413-944d-22e6e639be05] owner question q-t4msjydzwk option A (2026-12-13): on in this project; owner 2026-12-15 confirmed confined seats must regenerate
-     regenerateChain: true
-     # @fgos:doc When true a run carrying --plan <dir> binds the plan's effective footprint writable instead of only --writes and records changed paths outside --writes as selfWidened (owner question q-t4msjydzwk, option A). Default: false.
 @@ -327,71 +327,16 @@ eventStore:
      # @fgos:doc Seconds between syncs with the remote; 0 turns the timer off. Minimum: 0. Default: 300.
      # @fgos:why [d1289d42-7a12-4c3e-a3bc-dc1d687aaf99] owner 2026-11-06: cross-machine mail should arrive in about a minute; an empty fetch measured 0.64 s

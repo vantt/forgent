@@ -158,12 +158,13 @@ whitespace, UTF-8) of the `rules` array. The vector `vectors/effective-set.json`
 
 When a branch changes a rule unit (`core/instructions/**`, `components/*/instructions/**`, `domains/*/instructions/**`)
 or another compile input, the unit changes only rule-unit sources — never `.fgos/instructions/effective/rules.json`
-(which units cannot write and which stays skip-worktree in worker worktrees). During `fgos land`, `land.regenerate`'s
-existing `npm run build:skills` step recompiles `.fgos/instructions/effective/rules.json` from the candidate tree
-(staging a host built from that candidate), and `land.regenerate.files` keeps `.fgos/instructions/effective/rules.json`
-so the land commits the compiled file onto trunk. The same compile re-renders the managed block of `AGENTS.md`, which
-`land.regenerate.files` also keeps (config patch
-`plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-agents.yaml`).
+(which units cannot write and which stays skip-worktree in worker worktrees). Before the land, the pre-land
+verification runs `verify.regenerate.run` in the branch's worktree; its `npm run build:skills` step recompiles
+`.fgos/instructions/effective/rules.json` from that tree, and `verify.regenerate.files` keeps
+`.fgos/instructions/effective/rules.json`, so the branch commits the compiled file and the land carries it onto trunk.
+The same compile re-renders the managed block of `AGENTS.md`, which `verify.regenerate.files` also keeps (config patch
+`plans/261201-1240-land-judges-only-what-it-writes/reports/land-regenerate-agents.yaml`, when the key was
+`land.regenerate`). The land door itself runs no regenerate step (plan `261215-1220-land-trunk-transaction-only`).
 
 ## 8. Read path
 
