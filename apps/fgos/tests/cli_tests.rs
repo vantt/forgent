@@ -919,16 +919,17 @@ fn test_legacy_exec_invocation_record_sink() {
     let _ = fs::remove_file(&record_file);
 
     let output = host_command()
-        .args(["approve"])
+        .args(["hook", "no-such-kind"])
         .env("FGOS_ACTIVE_RELEASE_PATH", &root)
         .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
         .env("FGOS_INVOCATION_RECORD_PATH", &record_file)
         .output()
         .expect("failed to execute fgos");
 
-    // `approve` with no id reaches the payload, which refuses it: the record carries the child's own exit.
-    assert_eq!(output.status.code(), Some(4));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("approve requires an id"));
+    // A hook kind the host does not name reaches the payload, which refuses it before any store admission: the
+    // record carries the child's own exit.
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Unknown hook kind \"no-such-kind\""));
 
     let content = fs::read_to_string(&record_file).expect("invocation record file must exist");
     let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
@@ -941,10 +942,10 @@ fn test_legacy_exec_invocation_record_sink() {
     let parsed: serde_json::Value =
         serde_json::from_str(lines[0]).expect("record must be valid JSON");
     assert_eq!(parsed["host_kind"], "cli");
-    assert_eq!(parsed["operation_id"], "cli.legacy.approve");
+    assert_eq!(parsed["operation_id"], "cli.legacy.hook");
     assert_eq!(parsed["provider_id"], "legacy-node");
     assert_eq!(parsed["terminal_state"], "semantic-failed");
-    assert_eq!(parsed["terminal_error"], "process exited with code 4");
+    assert_eq!(parsed["terminal_error"], "process exited with code 1");
     assert_eq!(parsed["dispatched"], true);
 
     let _ = fs::remove_file(&record_file);
