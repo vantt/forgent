@@ -1,7 +1,8 @@
 ---
 id: p-fyjduxzj53
 title: Measure branch lands one week after the release that carries per-gate reuse and the warm target pool
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: supervision
 workType: task

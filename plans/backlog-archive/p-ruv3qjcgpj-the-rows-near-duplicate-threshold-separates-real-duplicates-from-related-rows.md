@@ -1,7 +1,8 @@
 ---
 id: p-ruv3qjcgpj
 title: The rows near-duplicate threshold separates real duplicates from related rows
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: semantic-search
 workType: task

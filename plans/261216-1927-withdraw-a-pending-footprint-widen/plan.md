@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A wrong footprint widen can be withdrawn, and never blocks a checkpoint"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 footprint:
@@ -41,6 +41,9 @@ footprint:
 source:
   - p-7qnyzwo3wa
 created: 2026-12-16
+lead: head:lead-forgent-261216-1927-withdr-f454e
+host: fg-server2-jdp2bv
+base: d02558c8edcf88d514ae9fb39fa42c239cb4692b
 ---
 
 # A wrong footprint widen can be withdrawn, and never blocks a checkpoint
@@ -117,9 +120,9 @@ Prior art: `git log -S'pending-widens'` shows no withdraw ever existed. GitNexus
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Withdraw, refuse and skip a wrong widen](phase-01-withdraw-refuse-and-skip.md) | - | packages/supervision/rust/src/pending.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/portfolio_verdict.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/portfolio_verdict.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/resource_check.rs, apps/fgos/src/routing.rs, apps/fgos/tests/supervision_verbs.rs, apps/fgos/tests/backlog_checkpoint.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/run-supervisor/rust/src/head_relay.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/run-supervisor/contracts/head-request-refusals.v1.json | 1 | draft |
-| 2 | [A head reads the whole refusal](phase-02-whole-refusal.md) | - | packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/forwarder.rs, packages/run-supervisor/rust/src/head_ticket.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 1 | draft |
-| 3 | [Specs, skills and integration](phase-03-docs-and-integration.md) | 1, 2 | docs/platform/supervision/spec.md, docs/platform/work-state/spec.md, docs/platform/run-supervisor/spec.md, core/skills/fgos-lead/SKILL.md, core/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-lead/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-lead/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md, packages/git/contracts/mutation-census.v1.json, changelog.d/261216-1927-withdraw-a-pending-footprint-widen.md | 2 | draft |
+| 1 | [Withdraw, refuse and skip a wrong widen](phase-01-withdraw-refuse-and-skip.md) | - | packages/supervision/rust/src/pending.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/portfolio_verdict.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/portfolio_verdict.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/resource_check.rs, apps/fgos/src/routing.rs, apps/fgos/tests/supervision_verbs.rs, apps/fgos/tests/backlog_checkpoint.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/run-supervisor/rust/src/head_relay.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/run-supervisor/contracts/head-request-refusals.v1.json | 1 | done |
+| 2 | [A head reads the whole refusal](phase-02-whole-refusal.md) | - | packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/forwarder.rs, packages/run-supervisor/rust/src/head_ticket.rs, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/head_request.rs | 1 | done |
+| 3 | [Specs, skills and integration](phase-03-docs-and-integration.md) | 1, 2 | docs/platform/supervision/spec.md, docs/platform/work-state/spec.md, docs/platform/run-supervisor/spec.md, core/skills/fgos-lead/SKILL.md, core/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-lead/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-lead/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md, packages/git/contracts/mutation-census.v1.json, changelog.d/261216-1927-withdraw-a-pending-footprint-widen.md | 2 | done |
 
 Phases 1 and 2 are `code:implement`, each reviewed (`code:review`) before it merges into the plan branch; phase 3 is
 `code:implement`, then `code:test` for the gate.

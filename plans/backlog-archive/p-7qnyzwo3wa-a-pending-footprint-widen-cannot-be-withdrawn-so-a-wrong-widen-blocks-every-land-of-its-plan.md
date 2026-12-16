@@ -1,7 +1,8 @@
 ---
 id: p-7qnyzwo3wa
 title: A pending footprint widen cannot be withdrawn, so a wrong widen blocks every land of its plan
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: supervision
 created: 2026-12-09

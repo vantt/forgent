@@ -1,7 +1,7 @@
 ---
 title: "Land becomes a trunk transaction only"
 description: "Strip gates, regenerate and every work-item job out of the land door, split land into its own platform component, and guard the trunk with a path-overlap check against the branch's base."
-status: draft
+status: done
 priority: P1
 effort: 16h
 branch: plan/land-trunk-transaction-only
