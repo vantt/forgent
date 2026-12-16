@@ -26,8 +26,9 @@ Around it, on a plan branch:
 
 1. Rebase the branch onto the target (`git rebase origin/<target>`), within the timing above. Prefer rebase over
    merging the target: a merge moves the merge base, so the land's overlap check then sees only what the target did
-   after that merge. On a conflict in a file listed in `verify.regenerate.files`, take the target's copy; never
-   hand-merge that file.
+   after that merge. On a conflict in a file that `verify.regenerate.run` writes whole, take the target's copy and
+   regenerate. Merge by hand any conflict in hand-written content, including every source file the command only
+   formats, Rust included, and prose outside a generated block.
 2. Run `verify.regenerate.run` and commit what it changed. The confined write seat runs it itself when
    `runner.confinement.regenerateChain` is on (the standard default), else the unit that implements the phase runs
    it; a lead never hand-edits a generated file.
