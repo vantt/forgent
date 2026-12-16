@@ -533,16 +533,18 @@ riskPaths:
       # @fgos:why [plan 261030-1029 phase 7] the Iron Law module list MODULE_RULES of the retired src/evolve/iron-law.mjs, moved verbatim (its src/evolve/ and src/intake/risk-keywords.mjs rows went with those files)
       ironLaw: true
       # @fgos:doc Path globs, relative to the project root, in the write-scope glob grammar.
-      # @fgos:why [plan 261030-1029 phase 7] the Iron Law module list MODULE_RULES of the retired src/evolve/iron-law.mjs, moved verbatim (its src/evolve/ and src/intake/risk-keywords.mjs rows went with those files)
+      # @fgos:why [plan 261030-1029 phase 7] the Iron Law module list MODULE_RULES of the retired src/evolve/iron-law.mjs; each retired Node module is repointed to the Rust file that does its job now (runner -> execution crates, CLI entry -> main.rs, Work store -> backlog_door.rs, status/step FSM -> work-item transition/stage, classify -> workflow propose, domain registry -> workflow catalog, bin discovery -> bin_cache.rs)
       patterns:
-        - src/runner/**
+        - packages/execution/rust/src/**
+        - packages/execution/engine/src/**
         - bin/fgos.mjs
-        - src/state/store.mjs
-        - src/state/status-fsm.mjs
-        - src/intake/classify.mjs
-        - src/state/step-fsm.mjs
-        - src/state/domain-registry.mjs
-        - src/setup/bin-discovery.mjs
+        - apps/fgos/src/main.rs
+        - apps/fgos/src/wiring/backlog_door.rs
+        - packages/work-item/rust/src/model/transition.rs
+        - packages/workflow/rust/src/propose/classify.rs
+        - packages/work-item/rust/src/model/stage.rs
+        - packages/workflow/rust/src/definition/catalog.rs
+        - packages/distribution/rust/src/bin_cache.rs
     # @fgos:doc One path class.
     cores:
       # @fgos:doc Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for. Values: high | medium.

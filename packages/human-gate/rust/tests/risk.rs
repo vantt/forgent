@@ -164,17 +164,20 @@ fn the_bundled_standard_classes_make_migrations_ci_and_secrets_high_without_the_
 #[test]
 fn every_former_iron_law_module_path_still_trips_the_iron_law_under_this_repositorys_config() {
     let classes = repo_classes();
-    // The rows of `MODULE_RULES` (retired `src/evolve/iron-law.mjs`) whose files still exist: the `src/runner/`
-    // prefix and the exact paths. `src/evolve/` and `src/intake/` were deleted since.
+    // The rows of `MODULE_RULES` (retired `src/evolve/iron-law.mjs`), each at the Rust file that does its job now:
+    // the runner, the CLI entry, the Work store, the status and step machines, classify, the domain registry and
+    // bin discovery.
     let former = [
-        "src/runner/merge.mjs",
-        "src/runner/nested/deeper.mjs",
+        "packages/execution/rust/src/bind.rs",
+        "packages/execution/engine/src/unit_run/mod.rs",
         "bin/fgos.mjs",
-        "src/state/store.mjs",
-        "src/state/status-fsm.mjs",
-        "src/state/step-fsm.mjs",
-        "src/state/domain-registry.mjs",
-        "src/setup/bin-discovery.mjs",
+        "apps/fgos/src/main.rs",
+        "apps/fgos/src/wiring/backlog_door.rs",
+        "packages/work-item/rust/src/model/transition.rs",
+        "packages/workflow/rust/src/propose/classify.rs",
+        "packages/work-item/rust/src/model/stage.rs",
+        "packages/workflow/rust/src/definition/catalog.rs",
+        "packages/distribution/rust/src/bin_cache.rs",
     ];
     for path in former {
         let risk = risk_of(&paths(&[path]), &classes);
@@ -199,8 +202,8 @@ fn every_former_iron_law_module_path_still_trips_the_iron_law_under_this_reposit
         );
     }
     for path in [
-        "src/state/other.mjs",
-        "src/runnerish.mjs",
+        "packages/execution/contracts/bind.v1.json",
+        "apps/fgos/src/routing.rs",
         "docs/platform/runner/spec.md",
     ] {
         assert!(!risk_of(&paths(&[path]), &classes).iron_law, "{path}");
