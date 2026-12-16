@@ -208,6 +208,14 @@ fn every_vector_of_the_relay_refusals_is_refused_by_its_code_or_runs_the_argv_it
         {
             failures.push(format!("{name}: a refused request ran the host {host:?}"));
         }
+        // A refused request starts no ticket (a used id's ticket is the fixture's own).
+        let ticket = head_ticket::ticket_dir(&tickets, &role).map(|d| d.join(format!("{id}.json")));
+        if vector.get("code").is_some()
+            && vector["code"] != "ticket-used"
+            && ticket.as_ref().is_ok_and(|t| t.exists())
+        {
+            failures.push(format!("{name}: a refused request wrote its ticket"));
+        }
     }
     let _ = std::fs::remove_dir_all(&scratch);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -241,6 +249,9 @@ fn every_refusal_code_the_vectors_name_is_produced_by_at_least_one_vector_and_no
         "ticket-unknown",
         "ticket-used",
         "bad-role",
+        "footprint-change-refused",
+        "host-change-refused",
+        "plan-contract-marker-removed",
     ] {
         assert!(codes.contains(code), "no vector produces {code}");
     }

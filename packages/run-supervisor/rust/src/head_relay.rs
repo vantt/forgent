@@ -286,28 +286,16 @@ fn land(
     caller: &Caller,
     ports: &dyn RelayPorts,
 ) -> Result<Value, Refusal> {
-    exact_keys(args, &["branch", "paths", "tests", "message"])?;
-    let (branch, paths, tests, message) = (
-        args.get("branch"),
-        args.get("paths"),
-        args.get("tests"),
-        args.get("message"),
-    );
+    exact_keys(args, &["branch", "paths", "message"])?;
+    let (branch, paths, message) = (args.get("branch"), args.get("paths"), args.get("message"));
     if branch.is_none() == paths.is_none() {
         return Err(bad_args("exactly one of branch and paths"));
     }
-    let tests = match tests {
-        None => Vec::new(),
-        Some(t) => string_array(t).ok_or_else(|| bad_args("tests must be an array of strings"))?,
-    };
     if message.is_some() && non_empty_str(message).is_none() {
         return Err(bad_args("message must be a non-empty string"));
     }
     no_dash("branch", branch)?;
     no_dash("message", message)?;
-    for t in &tests {
-        no_dash("tests", Some(&json!(t)))?;
-    }
     for p in paths.and_then(Value::as_array).into_iter().flatten() {
         no_dash("paths", Some(p))?;
     }
@@ -340,6 +328,7 @@ fn land(
         } else {
             footprint_of(ports, "a branch")?.join(",")
         };
+        ports.plan_file_change(&PlanFileLand::Branch { branch })?;
         argv.extend([
             "--branch".into(),
             branch.into(),
@@ -359,22 +348,17 @@ fn land(
                 format!("{} lies outside the paths this role may write", quoted(p)),
             ));
         }
+        // The plan-file guards run here, before any ticket: land itself reads no plan file.
+        ports.plan_file_change(&PlanFileLand::Paths {
+            paths: &paths,
+            footprint: lead,
+        })?;
         argv.extend([
             "--paths".into(),
             paths.join(","),
             "--message".into(),
             message.into(),
         ]);
-        if lead {
-            // The land compares the plan files of its own commit with the trunk tip's footprint; the bound has to reach it.
-            argv.extend([
-                "--footprint".into(),
-                footprint_of(ports, "a land")?.join(","),
-            ]);
-        }
-    }
-    for t in tests {
-        argv.extend(["--test".into(), t]);
     }
     ports.start_ticket("land", argv)
 }
