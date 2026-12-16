@@ -1,7 +1,7 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: urn:fgos:config-schema:verify:v1
 $comment: "owner: coding-domain"
-description: "How a change is verified before it lands: the command that regenerates derived files and the files it rewrites."
+description: "How a change is verified before it lands: the command that regenerates derived files and the files it rewrites, the checks `fgos coding verify` runs, and how `fgos coding test` finds and runs the project's tests."
 type: object
 properties:
   regenerate:
@@ -29,3 +29,67 @@ properties:
         items:
           type: string
           minLength: 1
+  checks:
+    $comment: "justification: read from the trusted main checkout, so a branch never chooses the checks its own verify evidence records; a head cannot change it (verify is a protected config path)"
+    description: "The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout."
+    type: array
+    x-fgos-scope: both
+    x-fgos-sensitivity: command
+    items:
+      type: object
+      additionalProperties: false
+      required: [name, run]
+      properties:
+        name:
+          description: The check's name in the evidence.
+          type: string
+          pattern: "\\S"
+        run:
+          description: The command, a list of words run with no shell.
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+  tests:
+    $comment: "justification: read whole from the trusted main checkout, so a branch never chooses the runner, files or weights whose result its own verify evidence records; project-only, one policy source for what \"tests passed\" means"
+    description: How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.
+    type: object
+    additionalProperties: false
+    x-fgos-scope: project-only
+    x-fgos-sensitivity: command
+    properties:
+      node:
+        description: The Node test files and the runner that runs them.
+        type: object
+        additionalProperties: false
+        properties:
+          run:
+            description: "The runner, a list of words run with no shell; it gets the chosen test files, then the arguments after `--`. It appends the absolute path of each failing test file to the file `FGOS_TEST_FAILED_FILES_TO` names, writes dependency records to `FGOS_TEST_DEP_RECORD_TO` when that is set, and does not queue when `FGOS_FULL_SUITE_QUEUE_HELD=1`. Null: no Node runner (test files without one are refused, never a green empty run)."
+            type: [array, "null"]
+            minItems: 1
+            items:
+              type: string
+              minLength: 1
+          files:
+            description: Project-relative globs of the Node test files.
+            type: array
+            items:
+              type: string
+              minLength: 1
+          weights:
+            description: "A project-relative JSON file whose `fileCpu` maps a test file to the CPU seconds it costs; a test selected only through a dependency and costing at least 20 seconds is left to the full run. Null: no weights, nothing deferred."
+            type: [string, "null"]
+            minLength: 1
+      rust:
+        description: The Rust side of the project's tests.
+        type: object
+        additionalProperties: false
+        properties:
+          artifacts:
+            description: "Built artifact file name to the cargo package that builds it, for the dependency map: a test that starts, copies or loads the artifact depends on that package."
+            type: object
+            additionalProperties:
+              description: The cargo package that builds the artifact.
+              type: string
+              minLength: 1

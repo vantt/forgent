@@ -19,6 +19,7 @@ path = "src/main.rs"
 # Low tiers only: the pack never links the host (`apps/fgos`), the work-item, supervision or questions crates; it
 # asks the host for an owner answer through `fgos questions show` (src/host.rs).
 [dependencies]
+fgos-canonical-json = { path = "../../../packages/canonical-json/rust" }
 fgos-config = { path = "../../../packages/config/rust", features = ["host-provider"] }
 fgos-durable-file = { path = "../../../packages/durable-file/rust" }
 fgos-event-store = { path = "../../../packages/event-store/rust" }
@@ -33,6 +34,7 @@ fgos-yaml-doc = { path = "../../../packages/yaml-doc/rust" }
 # The import-specifier pattern of the Node adapter (src/test/node.rs); already in the workspace lock.
 regex = { version = "=1.13.1", default-features = false, features = ["std"] }
 serde = { workspace = true }
+sha2 = { workspace = true }
 # The host's features, so the envelope the pack prints keeps the bytes the host printed.
 serde_json = { workspace = true, features = ["preserve_order", "arbitrary_precision"] }
 thiserror = { workspace = true }
