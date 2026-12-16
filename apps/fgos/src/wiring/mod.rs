@@ -6,6 +6,7 @@ pub mod authority;
 pub mod authority_git;
 pub mod authority_model_dir;
 pub mod authority_score;
+pub mod backlog_checkpoint;
 #[allow(dead_code)]
 pub mod backlog_door;
 pub mod backlog_host;

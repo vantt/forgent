@@ -436,8 +436,8 @@ Plan outcome
     let _ = fs::remove_dir_all(&dir);
 }
 
-fn refused(item: &str, rule: &str) -> fgos_supervision::land::RefusedItem {
-    fgos_supervision::land::RefusedItem {
+fn refused(item: &str, rule: &str) -> fgos_supervision::portfolio::RefusedItem {
+    fgos_supervision::portfolio::RefusedItem {
         item: item.to_owned(),
         rule: rule.to_owned(),
     }
@@ -781,7 +781,7 @@ fn a_land_that_closes_the_row_and_sets_its_plan_done_together_is_accepted_but_ro
     ) {
         Err(portfolio::CommitIndexError::Invalid { items, .. }) => assert_eq!(
             items,
-            vec![fgos_supervision::land::RefusedItem {
+            vec![fgos_supervision::portfolio::RefusedItem {
                 item: "p-rw5iadsp2p".to_owned(),
                 rule: "drift-done-item-plan-running".to_owned(),
             }]
@@ -838,7 +838,7 @@ fn the_index_builder_names_the_refused_item_and_rule_as_structured_data() {
     match drift {
         Err(portfolio::CommitIndexError::Invalid { items, .. }) => assert_eq!(
             items,
-            vec![fgos_supervision::land::RefusedItem {
+            vec![fgos_supervision::portfolio::RefusedItem {
                 item: "p-rw5iadsp2p".to_owned(),
                 rule: "drift-done-item-plan-running".to_owned(),
             }]
@@ -860,7 +860,7 @@ fn the_index_builder_names_the_refused_item_and_rule_as_structured_data() {
     );
     match duplicate {
         Err(portfolio::CommitIndexError::Invalid { items, .. }) => assert!(
-            items.contains(&fgos_supervision::land::RefusedItem {
+            items.contains(&fgos_supervision::portfolio::RefusedItem {
                 item: "p-rw5iadsp2p".to_owned(),
                 rule: "duplicate-id".to_owned(),
             }),
@@ -927,7 +927,7 @@ fn test_check_portfolio_index_drift() {
 
 #[test]
 fn test_classify_backlog_ref_reads_each_id_shape_once() {
-    use fgos_supervision::land::BacklogRef;
+    use fgos_supervision::portfolio::BacklogRef;
     for (src, want) in [
         ("p-aaaaaaaaaa", BacklogRef::Minted),
         ("p-0123abcd", BacklogRef::Legacy),
