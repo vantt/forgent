@@ -1,2 +1,0 @@
-- Changed: `fgos init` no longer starts Node: it prepares the Event Store directories and no longer builds a Work store. On a platform without an Event Store its answer names `eventStore: unsupported-platform` with an `eventStoreNote` (was `workStore`/`workStoreNote`).
-- Removed: `fgos questions` and the gateway's needs-answer screen no longer list `fgos ask` items; the Work section is the open Workflow gates. The doctor bridge carries only the `check` and `fix` requests.

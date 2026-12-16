@@ -1,1 +1,0 @@
-- Removed: `fgos dispatch decide --work <id> [--stage <stage>]` is gone with the Work store it read; name the executor, or the purpose with `--for`.
