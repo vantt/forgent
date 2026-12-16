@@ -7,6 +7,7 @@
  * (docs/platform/packaging-distribution/contracts/release-manifest.md section 10):
  * - bin/fgos (copied from the release build output)
  * - bin/fgctl (bin/fgctl.exe on Windows), copied from the same place; `fgctl upgrade` installs it
+ * - bin/fgos-<pack> for each domain pack (entries.packs), copied from the same place
  * - share/fgos/ (the content payload: the files package.json declares)
  * - manifest.json (canonical release manifest with artifactDigest)
  */
@@ -23,6 +24,9 @@ import { computeArtifactDigest, contentPayloadDigest, gitCapabilitiesForHost, ha
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 export const REPO_ROOT = path.resolve(__dirname, '..');
+
+/** The domain packs a release ships (`domains/<pack>/pack.yaml`, binary `fgos-<pack>`, `entries.packs`). */
+export const DOMAIN_PACKS = ['coding'];
 
 /** Where the content payload sits in the release tree (`components.payload.root`). */
 export const PAYLOAD_ROOT = 'share/fgos';
@@ -135,6 +139,13 @@ function stageReleaseTree({
   if (!fs.existsSync(fgctlBin)) {
     throw new Error(`Compiled fgctl not found at ${fgctlBin}. Run "cargo build --release --workspace" first.`);
   }
+  // The domain packs this release ships: each binary the host runs for `fgos <pack> ...` (domains/<pack>/pack.yaml).
+  const packBins = Object.fromEntries(DOMAIN_PACKS.map((pack) => [pack, releaseBinaryPath(outputDir, `fgos-${pack}`)]));
+  for (const [pack, bin] of Object.entries(packBins)) {
+    if (!fs.existsSync(bin)) {
+      throw new Error(`Compiled domain pack ${pack} not found at ${bin}. Run "cargo build --release --workspace" first.`);
+    }
+  }
   // Refuse a non-empty pre-existing --out: silently absorbing stale or
   // planted content into the staged tree (and its artifactDigest) breaks
   // the "reproducible from a virgin directory" property P11/P12 stage and
@@ -162,6 +173,15 @@ function stageReleaseTree({
   const stagedFgctl = path.join(resolvedOut, fgctlEntry);
   fs.copyFileSync(fgctlBin, stagedFgctl);
   fs.chmodSync(stagedFgctl, 0o755);
+
+  // 1c. Stage each domain pack binary beside fgos, under its real basename (`fgos-coding.exe` on Windows).
+  const packEntries = {};
+  for (const [pack, bin] of Object.entries(packBins)) {
+    packEntries[pack] = `bin/${path.basename(bin)}`;
+    const staged = path.join(resolvedOut, packEntries[pack]);
+    fs.copyFileSync(bin, staged);
+    fs.chmodSync(staged, 0o755);
+  }
 
   // 2. Stage the content payload: the checkout's files package.json declares, listed by the host just built.
   const payloadRoot = path.join(resolvedOut, ...PAYLOAD_ROOT.split('/'));
@@ -238,6 +258,7 @@ function stageReleaseTree({
     entries: {
       fgos: 'bin/fgos',
       fgctl: fgctlEntry,
+      packs: packEntries,
     },
     capabilities: gitCapabilitiesForHost(),
     components: {

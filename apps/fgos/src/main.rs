@@ -7,13 +7,15 @@
 //! the checked `command-routes.json` routing descriptor, runs `hook` kinds
 //! before the composition root, and routes every other verb's native
 //! operation through the `fgos-host-runtime` `InvocationService` kernel
-//! pipeline. `legacy_exec` locates the active release's payload.
+//! pipeline; a domain pack's verb (`fgos coding ...`) runs in the pack's binary
+//! (`pack_exec`). `legacy_exec` locates the active release's payload.
 
 mod cli_presenter;
 mod cli_projector;
 mod help;
 mod invocation_doors;
 mod legacy_exec;
+mod pack_exec;
 mod routing;
 mod wiring;
 use fgos_distribution::suggest::suggest;
@@ -53,17 +55,6 @@ fn native_invocation_reads_stdin(op_id: &str, cli_args: &[std::ffi::OsString]) -
             use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
             Call::new(cli_args).parsed().flag("input")
                 == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
-        }
-        // `authority check --plan` carries the placement rows on stdin unless `--input <file>` names a file.
-        "authority.locate" => {
-            use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
-            let call = Call::new(cli_args);
-            call.sub_word() == Some("check")
-                && call.parsed().flag("plan").is_some()
-                && match call.parsed().flag("input") {
-                    None => true,
-                    Some(flag) => flag == &FlagValue::One(FlagScalar::Str("-".to_owned())),
-                }
         }
         _ => false,
     }
@@ -212,7 +203,6 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::land::DESCRIPTOR,
     wiring::supervision::SLOTS_DESCRIPTOR,
     wiring::migrate::DESCRIPTOR,
-    wiring::authority::DESCRIPTOR,
     wiring::doc_locate::LOCATE_DESCRIPTOR,
     wiring::knowledge::DESCRIPTOR,
     wiring::knowledge::READ_DESCRIPTOR,
@@ -229,6 +219,9 @@ pub(crate) fn active_payload_root() -> Result<std::path::PathBuf, String> {
 }
 
 fn main() {
+    // The head permission table takes the rows of the packs the active release ships; installed before any route,
+    // the `fgos internal` ones included, so the run supervisor's request socket reads the same table.
+    fgos_session_host::permissions::install_pack_loader(pack_exec::load_pack_rows);
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
 
     // `fgos internal ...`: host routes for the Node payload (lock-fd,
@@ -453,6 +446,10 @@ fn main() {
             HookKind::DecisionQuestion => wiring::decision_question_hook::main(&cli_args[2..]),
         }
     }
+    // A domain pack's verb runs in the pack's own binary, after the same doors as a native verb.
+    if let Lane::Pack { pack } = &lane {
+        std::process::exit(pack_exec::run(route, pack, cli_args));
+    }
 
     // Composition root: build snapshot and InvocationService.
     let snapshot = build_snapshot(CATALOG, COMPOSITION_PROVIDERS, "fgos-composition-root-v1");
@@ -478,7 +475,6 @@ fn main() {
         )));
     }
     service.register_provider(Arc::new(fgos_convention::ConventionProvider::new()));
-    service.register_provider(Arc::new(wiring::authority::AuthorityProvider::new()));
     for descriptor in [
         fgos_identity::IDENTITY_DESCRIPTOR,
         fgos_identity::IDENTITY_READ_DESCRIPTOR,
@@ -656,8 +652,8 @@ fn main() {
     }
 
     match lane {
-        Lane::HookProtocol(_) | Lane::HookRefused(_) => {
-            unreachable!("a hook call ends the process above")
+        Lane::HookProtocol(_) | Lane::HookRefused(_) | Lane::Pack { .. } => {
+            unreachable!("a hook or pack call ends the process above")
         }
         Lane::Native { operation_id } => {
             let doors = invocation_doors::Doors::new(

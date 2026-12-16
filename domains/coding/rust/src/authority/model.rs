@@ -3,7 +3,7 @@
 //!
 //! The model is YAML, read through `fgos-yaml-doc` under the `tool` profile: the shared door decides what the
 //! text means, and the typed rows are decoded from its JSON view. This crate is the only reader of the model;
-//! Node code asks `fgos authority model --json` instead of parsing a model file.
+//! Node code asks `fgos coding authority model --json` instead of parsing a model file.
 
 use fgos_yaml_doc::model::Profile;
 use serde::{Deserialize, Serialize};

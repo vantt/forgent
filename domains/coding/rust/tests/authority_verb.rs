@@ -1,9 +1,9 @@
-//! `fgos authority locate` as a process, over the real model of this checkout: a Vietnamese and an English
-//! description of the same work both rank the `durable-file` component first, in a `fgos.v1` envelope. In a
-//! project that is not this repository the verb reads and writes `.fgos/authority/model/`: with no model
-//! `locate` answers `inactive`, and the first approved `declare` creates the model. The loader, the ranking
-//! rules and every refusal of `declare` are owned by the crate's tests (`packages/component-authority/rust/`);
-//! this file proves the wiring of the binary over them.
+//! `fgos coding authority locate` as the pack's process, over the real model of this checkout: a Vietnamese and an
+//! English description of the same work both rank the `durable-file` component first, in a `fgos.v1` envelope. In a
+//! project that is not this repository the verb reads and writes `.fgos/authority/model/`: with no model `locate`
+//! answers `inactive`, and the first `declare` an answered owner question approves creates the model; the answer is
+//! the host's (`questions show`), here a stub host. The loader, the ranking rules and every refusal of `declare` are
+//! owned by the crate's unit tests; this file proves the wiring of the binary over them.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ static PROJECTS: AtomicUsize = AtomicUsize::new(0);
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
+        .join("../../..")
         .canonicalize()
         .unwrap()
 }
@@ -86,7 +86,7 @@ fn authority_data(args: &[&str]) -> serde_json::Value {
 
 /// Runs the verb in `project` and leaves the project in place.
 fn authority_data_in(project: &Path, args: &[&str]) -> serde_json::Value {
-    let output = Command::new(env!("CARGO_BIN_EXE_fgos"))
+    let output = Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
         .arg("authority")
         .args(args)
         .arg("--json")
@@ -209,7 +209,7 @@ fn a_project_that_is_not_fgos_is_active_through_the_model_directory_its_configur
 #[test]
 fn authority_render_check_finds_every_view_of_this_repository_in_sync_with_the_model() {
     let root = repo_root();
-    let output = Command::new(env!("CARGO_BIN_EXE_fgos"))
+    let output = Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
         .args(["authority", "render", "--check", "--json", "--dir"])
         .arg(&root)
         .env_remove("FGOS_CONFINED")
@@ -311,7 +311,7 @@ fn a_linked_worktree_without_its_own_project_config_reads_the_model_its_main_che
     let (_main, wt) = seeded_main_and_linked_worktree();
     fs::remove_file(wt.join(".fgos/config.yaml")).unwrap();
     fs::create_dir_all(wt.join(".fgos/runtime")).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_fgos"))
+    let output = Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
         .args(["authority", "render", "--check", "--json", "--dir"])
         .arg(&wt)
         .env_remove("FGOS_CONFINED")
@@ -340,7 +340,7 @@ fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_le
     let (main, wt) = seeded_main_and_linked_worktree();
 
     // Initial render in main so main is completely in sync with the model
-    let output = Command::new(env!("CARGO_BIN_EXE_fgos"))
+    let output = Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
         .args(["authority", "render", "--json", "--dir"])
         .arg(&main)
         .env_remove("FGOS_CONFINED")
@@ -369,8 +369,8 @@ fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_le
     assert_ne!(tampered, wt_content_before);
     fs::write(&wt_file, &tampered).unwrap();
 
-    // Run fgos authority render --json --dir <main> with cwd inside wt
-    let output = Command::new(env!("CARGO_BIN_EXE_fgos"))
+    // Run fgos coding authority render --json --dir <main> with cwd inside wt
+    let output = Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
         .args(["authority", "render", "--json", "--dir"])
         .arg(&main)
         .env_remove("FGOS_CONFINED")
@@ -467,18 +467,27 @@ fn authority_declare_update_changes_a_component_row_and_rerenders_the_views() {
     let _ = fs::remove_dir_all(&project);
 }
 
-/// A project that is not this repository: its own Git repository with an event store, a state root and a
-/// release, so `fgos questions` can ask and answer in it.
-#[cfg(target_os = "linux")]
+/// A project that is not this repository, in its own Git repository. The owner's answer is read from the host
+/// (`questions show <id> --dir <root> --json`): here a stub host that prints the question its own `questions/`
+/// directory holds, so each case says what the host answers without a question store.
+#[cfg(unix)]
 mod project_without_a_model {
     use super::*;
-    use sha2::{Digest, Sha256};
-    use std::io::Write;
-    use std::process::{Output, Stdio};
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Output;
 
-    const SESSION: &str = "00000000-0000-4000-8000-0000000000aa";
+    /// `questions show <id> ...`: the envelope `<own dir>/questions/<id>.json`, or the host's unknown-id refusal.
+    const HOST_STUB: &str = r#"#!/bin/sh
+dir=$(dirname "$0")
+if [ "$1" = questions ] && [ "$2" = show ] && [ -f "$dir/questions/$3.json" ]; then
+  cat "$dir/questions/$3.json"
+  exit 0
+fi
+echo "fgos: error: no question has the id $3 [question-unknown]" >&2
+exit 4
+"#;
 
-    const QUESTION: &str = r#"{"stage":"planning","headline":"May the model gain a component?","blocks":"plan p","parts":{"what":"declare a component","cause":"the project has none","options":[{"label":"A","does":"d","gain":"g","harm":"h","cost":"c","recommended":true},{"label":"B","does":"d","gain":"g","harm":"h","cost":"c"}],"recommendation":"A","default":"Without an answer the asker declares no component and the project keeps no model","scope":{"allows":"one component","forbids":"others"}}}"#;
+    const DIGEST: &str = "1111111111111111111111111111111111111111111111111111111111111111";
 
     fn git(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
@@ -493,30 +502,29 @@ mod project_without_a_model {
         assert!(out.status.success(), "git {args:?}: {out:?}");
     }
 
-    fn digest(bytes: &[u8]) -> String {
-        format!("sha256:{:x}", Sha256::digest(bytes))
-    }
-
-    /// A release with no Node: one content payload over the whole release tree, which declares no files, so its
-    /// digest is that of the empty row list (contract release-manifest section 10).
-    fn release(root: &Path) {
-        let release = root.join("release");
-        fs::create_dir_all(&release).unwrap();
-        let mut manifest = serde_json::json!({
-            "schemaVersion": 2,
-            "entries": { "fgos": "target/debug/fgos" },
-            "components": { "payload": { "root": ".", "digest": digest(b"[]") } },
-            "target": { "os": "linux", "arch": "x64" },
-            "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
-            "files": [],
-        });
-        let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
-        manifest["artifactDigest"] = serde_json::json!(digest(canonical.as_bytes()));
-        fs::write(
-            release.join("manifest.json"),
-            serde_json::to_string_pretty(&manifest).unwrap(),
-        )
-        .unwrap();
+    /// A stub host at `bin` answering each `(id, state, answered)` question.
+    fn host(bin: &Path, questions: &[(&str, &str, bool)]) {
+        let dir = bin.parent().unwrap();
+        let _ = fs::remove_dir_all(dir.join("questions"));
+        fs::create_dir_all(dir.join("questions")).unwrap();
+        fs::write(bin, HOST_STUB).unwrap();
+        fs::set_permissions(bin, fs::Permissions::from_mode(0o755)).unwrap();
+        for (id, state, answered) in questions {
+            let answer = if *answered {
+                serde_json::json!({ "option": "A" })
+            } else {
+                serde_json::Value::Null
+            };
+            let envelope = serde_json::json!({
+                "contract": "fgos.v1",
+                "data": { "question": { "id": id, "state": state, "answer": answer } },
+            });
+            fs::write(
+                dir.join(format!("questions/{id}.json")),
+                envelope.to_string(),
+            )
+            .unwrap();
+        }
     }
 
     struct Scene {
@@ -526,39 +534,21 @@ mod project_without_a_model {
     impl Scene {
         fn new() -> Self {
             let root = std::env::temp_dir().join(format!(
-                "fgos-authority-project-{}-{}",
+                "fgos-coding-authority-project-{}-{}",
                 std::process::id(),
                 PROJECTS.fetch_add(1, Ordering::SeqCst)
             ));
             let _ = fs::remove_dir_all(&root);
-            fs::create_dir_all(root.join("home")).unwrap();
             fs::create_dir_all(root.join("state")).unwrap();
+            fs::create_dir_all(root.join("home")).unwrap();
             let root = fs::canonicalize(root).unwrap();
             let project = root.join("project");
             fs::create_dir_all(project.join("plans/p")).unwrap();
             git(&root, &["init", "-q", "-b", "work", "project"]);
-            git(&project, &["config", "fgos.machineid", "m-test"]);
             fs::write(project.join("plans/p/plan.md"), "plan\n").unwrap();
             git(&project, &["add", "."]);
             git(&project, &["commit", "-q", "-m", "init"]);
-            // What an initialised project holds before its first append.
-            let fence = project.join(".fgos/locks/activation.lock");
-            fs::create_dir_all(&fence).unwrap();
-            fs::write(
-                fence.join("TOMBSTONE"),
-                "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
-            )
-            .unwrap();
-            let locks = project.join(".git/fgos/events/locks");
-            fs::create_dir_all(&locks).unwrap();
-            {
-                use std::os::unix::fs::PermissionsExt;
-                for dir in [root.join("state"), project.join(".git/fgos"), locks] {
-                    fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
-                }
-            }
-            fgos_identity::machine::mint_here(&root.join("state")).unwrap();
-            release(&root);
+            fs::create_dir_all(project.join(".fgos")).unwrap();
             Self { root }
         }
 
@@ -570,30 +560,48 @@ mod project_without_a_model {
             self.project().join(".fgos/authority/model")
         }
 
-        fn run(&self, args: &[&str], stdin: &[u8]) -> Output {
-            let mut child = Command::new(env!("CARGO_BIN_EXE_fgos"))
+        /// The host that started the pack (`FGOS_HOST_BIN`).
+        fn caller_host(&self) -> PathBuf {
+            self.root.join("caller/fgos")
+        }
+
+        /// Activates a release whose host is a stub, as `fgctl` records an activation.
+        fn activate(&self, questions: &[(&str, &str, bool)]) {
+            let release = self.root.join(format!("state/releases/sha256:{DIGEST}"));
+            host(&release.join("bin/fgos"), questions);
+            let installation = self.project().join(".fgos/installation");
+            fs::create_dir_all(&installation).unwrap();
+            fs::write(
+                installation.join("activation.json"),
+                serde_json::json!({
+                    "status": "ready",
+                    "artifactDigest": format!("sha256:{DIGEST}"),
+                })
+                .to_string(),
+            )
+            .unwrap();
+        }
+
+        /// Runs the pack; `FGOS_HOST_BIN` names the caller's host once the case has made one.
+        fn run(&self, args: &[&str]) -> Output {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_fgos-coding"));
+            command
                 .current_dir(self.project())
                 .env_clear()
                 .env("HOME", self.root.join("home"))
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-                .env("FGOS_STATE_ROOT", self.root.join("state"))
-                .env("FGOS_SESSION_ID", SESSION)
-                .env("FGOS_ACTIVE_RELEASE_PATH", self.root.join("release"))
-                .args(args)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
-            let _ = child.stdin.take().unwrap().write_all(stdin);
-            child.wait_with_output().unwrap()
+                .env("FGOS_STATE_ROOT", self.root.join("state"));
+            if self.caller_host().exists() {
+                command.env("FGOS_HOST_BIN", self.caller_host());
+            }
+            command.args(args).output().unwrap()
         }
 
         fn data(&self, args: &[&str]) -> serde_json::Value {
             let mut all = vec!["authority"];
             all.extend_from_slice(args);
             all.push("--json");
-            let out = self.run(&all, b"");
+            let out = self.run(&all);
             assert!(
                 out.status.success(),
                 "{all:?}: {}{}",
@@ -610,7 +618,7 @@ mod project_without_a_model {
             if let Some(question) = approved_by {
                 args.extend(["--approved-by", question]);
             }
-            self.run(&args, b"")
+            self.run(&args)
         }
     }
 
@@ -622,51 +630,51 @@ mod project_without_a_model {
 
     const ROW: &str = r#"{"id":"billing","canonical":"billing","aliases":["invoicing"],"meaning":"charges customers","summary":"Charges customers for usage.","paths":["plans/"],"owns":[],"mustNotOwn":[],"spec":"plans/p/plan.md","status":"designed"}"#;
 
-    fn under_an_agent() -> bool {
-        let tree = fgos_identity::os_process_tree();
-        fgos_identity::resolve::agent_in_ancestry(tree.as_ref(), Some(std::process::id())).is_some()
+    fn refused_as_not_answered(out: &Output, why: &str) {
+        assert!(!out.status.success(), "{why}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("approval-not-answered"),
+            "{why}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     #[test]
     fn locate_answers_inactive_and_an_approved_declare_creates_the_model_under_dot_fgos() {
         let scene = Scene::new();
+        host(
+            &scene.caller_host(),
+            &[
+                ("q-open", "open", false),
+                ("q-defaulted", "defaulted", false),
+                ("q-cancelled", "cancelled", false),
+                ("q-acked", "acked", true),
+            ],
+        );
 
         let inactive = scene.data(&["locate", "billing"]);
         assert_eq!(inactive["authority"], "inactive", "{inactive}");
         assert_eq!(scene.data(&["model"])["authority"], "inactive");
 
-        let refused = scene.declare(ROW, None);
-        assert!(!refused.status.success(), "{refused:?}");
-
-        let asked = scene.run(
-            &["questions", "ask", "--ref", "plan:p", "--input", "-"],
-            QUESTION.as_bytes(),
-        );
-        assert!(asked.status.success(), "ask: {asked:?}");
-        let question = String::from_utf8(asked.stdout).unwrap().trim().to_owned();
-        let open = scene.declare(ROW, Some(&question));
-        assert!(
-            !open.status.success(),
-            "an open question approves nothing: {open:?}"
-        );
-        assert!(
-            String::from_utf8_lossy(&open.stderr).contains("approval-not-answered"),
-            "{}",
-            String::from_utf8_lossy(&open.stderr)
-        );
+        assert!(!scene.declare(ROW, None).status.success());
+        // `show` prints an acked default as `defaulted`: no approval, like an open, a cancelled or an unknown one.
+        for (question, why) in [
+            ("q-open", "an open question approves nothing"),
+            (
+                "q-defaulted",
+                "a defaulted question approves nothing, even after ack",
+            ),
+            ("q-cancelled", "a cancelled question approves nothing"),
+            ("q-none", "an unknown question approves nothing"),
+        ] {
+            refused_as_not_answered(&scene.declare(ROW, Some(question)), why);
+        }
         assert!(
             !scene.project().join(".fgos/authority").exists(),
             "a refused declare created a model"
         );
 
-        let answered = scene.run(&["questions", "answer", &question, "--option", "A"], b"");
-        if under_an_agent() {
-            // The owner rule of `answer` refuses an agent caller; the approved half runs from a person's shell.
-            assert_eq!(answered.status.code(), Some(2), "{answered:?}");
-            return;
-        }
-        assert!(answered.status.success(), "answer: {answered:?}");
-
+        // An acked question that carries an answer is answered.
         let declared = scene.data(&[
             "declare",
             "--kind",
@@ -674,7 +682,7 @@ mod project_without_a_model {
             "--row",
             ROW,
             "--approved-by",
-            &question,
+            "q-acked",
         ]);
         assert_eq!(declared["declared"]["id"], "billing", "{declared}");
         assert_eq!(declared["declared"]["createdModel"], true, "{declared}");
@@ -683,7 +691,7 @@ mod project_without_a_model {
             !scene.project().join("packages").exists(),
             "the model of another project must not land under packages/"
         );
-        let model = fgos_component_authority::Model::load_dir(&scene.model())
+        let model = fgos_coding::authority::Model::load_dir(&scene.model())
             .expect("the five created files load and validate");
         assert_eq!(model.components.len(), 1);
         assert!(model.contracts.is_empty() && model.doors.is_empty());
@@ -693,80 +701,35 @@ mod project_without_a_model {
         assert_ne!(found["authority"], "inactive", "{found}");
     }
 
+    // New with the pack (the owner answer is read from the host, no longer from the question store in-process): the
+    // host asked is the project's activated one, never a caller-set `FGOS_HOST_BIN`, and without either the call is
+    // refused by name.
     #[test]
-    fn a_defaulted_question_is_not_an_approval_even_after_ack() {
-        use fgos_event_store::{
-            append::{append, AppendRequest, EventInput},
-            layout::{Layout, StreamId},
-            registry::Registry,
-        };
-        use fgos_git::{GitDriver, ResolveRepo};
-
+    fn a_declare_asks_the_activated_host_for_the_answer_and_never_a_caller_set_host_when_an_activation_exists(
+    ) {
         let scene = Scene::new();
-        let asked = scene.run(
-            &["questions", "ask", "--ref", "plan:p", "--input", "-"],
-            QUESTION.as_bytes(),
-        );
-        assert!(asked.status.success(), "ask: {asked:?}");
-        let question = String::from_utf8(asked.stdout).unwrap().trim().to_owned();
-
-        let driver = GitDriver::new(&scene.root.join("state")).unwrap();
-        let repo = match driver
-            .resolve_repo(&scene.project(), &scene.project())
-            .unwrap()
-        {
-            ResolveRepo::Repository(repo) => repo,
-            _ => panic!("fixture repository"),
-        };
-        let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
-        let stream = StreamId::parse("project:questions").unwrap();
-        append(
-            &layout,
-            &Registry::shipped().unwrap(),
-            AppendRequest {
-                stream: &stream,
-                events: &[EventInput {
-                    event_type: "questions.defaulted".into(),
-                    schema_version: 1,
-                    payload: serde_json::json!({
-                        "id": question,
-                        "at": "2026-11-18T12:00:00.000Z",
-                        "default": "Without an answer the asker declares no component and the project keeps no model",
-                        "deadline": "2026-11-18T12:00:00.000Z"
-                    }),
-                    ts: "2026-11-18T12:00:00.000Z".into(),
-                }],
-                cursor: &Default::default(),
-                writer: "fixture",
-                machine: "m-test",
-                held_ranks: &[],
-            },
-        )
-        .unwrap();
-
-        let defaulted = scene.declare(ROW, Some(&question));
+        let missing = scene.declare(ROW, Some("q-1"));
+        assert!(!missing.status.success());
         assert!(
-            !defaulted.status.success(),
-            "a defaulted question approves nothing: {defaulted:?}"
-        );
-        assert!(
-            String::from_utf8_lossy(&defaulted.stderr).contains("approval-not-answered"),
+            String::from_utf8_lossy(&missing.stderr).contains("host-missing"),
             "{}",
-            String::from_utf8_lossy(&defaulted.stderr)
+            String::from_utf8_lossy(&missing.stderr)
         );
-        assert!(!scene.project().join(".fgos/authority").exists());
 
-        let acked = scene.run(&["questions", "ack", &question], b"");
-        assert!(acked.status.success(), "ack: {acked:?}");
-        let acked_default = scene.declare(ROW, Some(&question));
-        assert!(
-            !acked_default.status.success(),
-            "an acked default still approves nothing: {acked_default:?}"
+        // The caller's host says answered, the activated release's host says open: the activated one decides.
+        host(&scene.caller_host(), &[("q-1", "answered", true)]);
+        scene.activate(&[("q-1", "open", false)]);
+        refused_as_not_answered(
+            &scene.declare(ROW, Some("q-1")),
+            "the caller-set host never stands in for the activated one",
         );
+
+        scene.activate(&[("q-1", "answered", true)]);
+        let declared = scene.declare(ROW, Some("q-1"));
         assert!(
-            String::from_utf8_lossy(&acked_default.stderr).contains("approval-not-answered"),
+            declared.status.success(),
             "{}",
-            String::from_utf8_lossy(&acked_default.stderr)
+            String::from_utf8_lossy(&declared.stderr)
         );
     }
 }

@@ -40,8 +40,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   try {
     const route = explainCommandRoute(selector);
     console.log(`selector: ${route.selector}`);
-    // Every verb names its native operation except `hook`, whose kinds the host runs before the composition root.
-    console.log(`operation_id: ${route.operation_id ?? '(hook kinds, run before the composition root)'}`);
+    // Every verb names its native operation except `hook`, whose kinds the host runs before the composition root,
+    // and a domain pack, whose verbs run in the pack's own binary.
+    if (route.pack) {
+      console.log(`pack: ${route.pack} (verbs, sub-commands and flags in domains/${route.pack}/pack.yaml)`);
+    } else {
+      console.log(`operation_id: ${route.operation_id ?? '(hook kinds, run before the composition root)'}`);
+    }
     console.log(`owner_path: ${route.owner_path}`);
     console.log(`compatibility_tests: ${route.compatibility_tests.join(', ')}`);
     process.exit(0);

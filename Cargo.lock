@@ -529,7 +529,6 @@ dependencies = [
  "fgos-agent-start-context",
  "fgos-canonical-json",
  "fgos-checkout",
- "fgos-component-authority",
  "fgos-config",
  "fgos-convention",
  "fgos-distribution",
@@ -629,10 +628,19 @@ dependencies = [
 ]
 
 [[package]]
-name = "fgos-component-authority"
+name = "fgos-coding"
 version = "0.2.0"
 dependencies = [
+ "fgos-config",
+ "fgos-distribution",
  "fgos-durable-file",
+ "fgos-event-store",
+ "fgos-git",
+ "fgos-holder-lock",
+ "fgos-host-runtime",
+ "fgos-identity",
+ "fgos-process",
+ "fgos-semantic-search",
  "fgos-yaml-doc",
  "serde",
  "serde_json",

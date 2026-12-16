@@ -5,7 +5,7 @@
 
 use super::rules::{owner_of, Owner};
 use super::run::{Report, RuleCount};
-use crate::model::Model;
+use crate::authority::model::Model;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

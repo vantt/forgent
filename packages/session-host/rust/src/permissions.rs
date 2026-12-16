@@ -305,6 +305,16 @@ pub fn personas() -> Vec<&'static str> {
         .collect()
 }
 
+/// Every persona the compiled table names, its base included: what a pack's row may name. Read from the contract
+/// alone, so a pack loader may ask it while the table is still being built.
+pub fn compiled_personas() -> Vec<String> {
+    let doc: Value = serde_json::from_str(TABLE).expect("head-permissions.v1.json parses");
+    doc["personas"]
+        .as_object()
+        .map(|personas| personas.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
 /// The table's cage of `persona`; `None` for a persona the table does not name (it holds nothing).
 fn cage_of(persona: &str) -> Option<Cage> {
     table().personas.get(persona).map(|p| p.cage.clone())

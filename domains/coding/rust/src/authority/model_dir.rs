@@ -1,7 +1,6 @@
 //! The one door to where a project keeps its component authority model: the configured `authority.modelDir`.
 //!
-//! A leaf module: it imports only the config door and the invocation-root door, so `authority.rs`, `portfolio.rs`,
-//! `context_engine/owners.rs` and the test crates that include `portfolio.rs` by `#[path]` all reach the same rule.
+//! A leaf module: it imports only the config door and the invocation-root door.
 
 use fgos_git::invocation_root::{resolve_invocation_root, InvocationRoot, RootPolicy, RootRequest};
 use std::path::{Component, Path, PathBuf};
@@ -47,6 +46,12 @@ pub fn model_dir(root: &Path) -> Result<PathBuf, String> {
         Ok(below) => Ok(main.fgos_dir.join(below)),
         Err(_) => Ok(root.join(relative)),
     }
+}
+
+/// The main checkout of the project at `root` (`root` itself outside a linked worktree): it holds the project's
+/// activation.
+pub fn main_checkout(root: &Path) -> Result<PathBuf, String> {
+    main_checkout_of(root).map(|main| main.root)
 }
 
 /// The main checkout of the project at `root` (`root` itself outside a linked worktree), with its `.fgos`

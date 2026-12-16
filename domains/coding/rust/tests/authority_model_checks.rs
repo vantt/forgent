@@ -6,12 +6,12 @@
 //! a row missing a field, carrying an unnamed field or holding the wrong type cannot be loaded, so the
 //! tests below start from a loaded model.
 
-use fgos_component_authority::model::{
+use fgos_coding::authority::model::{
     check_all_ring_stack_orders, check_component_owns_something, check_declared_layerings,
     check_live_contract_provider, check_not_retired, check_same_as, DoorPathReason, Exception,
     Severity, LAYERING_RULE_KINDS, LAYERING_SOURCES,
 };
-use fgos_component_authority::{
+use fgos_coding::authority::{
     Component, Contract, Coverage, Door, DoorPath, Layering, LayeringValue, Layers, Model, Port,
 };
 use serde::de::DeserializeOwned;

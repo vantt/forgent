@@ -1008,185 +1008,32 @@
       "deprecated": null
     },
     {
-      "name": "authority",
-      "invoke": "fgos authority <locate \"<sentence>\" [--limit N]|model|declare --kind component|door|contract --row <json|file> [--approved-by <q-id>] [--update]|render [--check] [--preview-holder <path>]|check --all [--record]|--diff <base>|--plan [--input <file|->]>",
-      "description": "Find the components, doors and contracts of the component authority model that match a description of the work, print the model, add or update a model row, render its ownership views into the platform docs, or check the layering rules of the model over a tree, a change or a plan. Each component row is a decision scope and may carry a decisions field naming where its decision narrative lives (default: its spec). Run locate before writing a function, module or decision, so new code lands under the row that owns it; run declare when no row owns it.",
+      "name": "coding",
+      "invoke": "fgos coding <verb> [<sub>] ...",
+      "description": "The coding domain pack: the code-ownership tools of a software project (authority: which component owns a piece of work, the layering rules over a tree, a change or a plan). Its verbs, sub-commands and flags are the pack's own (domains/coding/pack.yaml) and run in the pack's binary after the same checks as any verb; `fgos --help coding` lists them.",
       "parameters": {
         "type": "object",
         "properties": {
-          "sub": {
+          "verb": {
             "type": "string",
-            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
-            "enum": [
-              "locate",
-              "model",
-              "declare",
-              "render",
-              "check"
-            ]
+            "description": "The pack's verb (positional); its sub-commands and flags are listed by `fgos --help coding <verb>`."
           }
         },
         "positional": [
-          "sub"
+          "verb"
         ],
         "required": [
-          "sub"
+          "verb"
         ]
       },
       "examples": [
-        "fgos authority locate \"atomic file write\" --json",
-        "fgos authority model --json",
-        "fgos authority declare --kind door --row door.json",
-        "fgos authority render --check",
-        "fgos authority check --diff origin/main"
+        "fgos coding authority locate \"atomic file write\" --json",
+        "fgos coding authority check --diff origin/main",
+        "fgos --help coding authority"
       ],
-      "subcommands": {
-        "locate": {
-          "description": "Rank the model rows that match a sentence: an exact canonical name first, then an alias, then overlap with the row's meaning. Vietnamese diacritics are folded.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "sentence": {
-                "type": "string",
-                "description": "The description of the work, one positional argument."
-              },
-              "limit": {
-                "type": "integer",
-                "description": "Return at most this many matches (default 10)."
-              }
-            },
-            "positional": [
-              "sentence"
-            ],
-            "required": [
-              "sentence"
-            ]
-          },
-          "examples": [
-            "fgos authority locate \"atomic file write\" --json",
-            "fgos authority locate \"ghi file nguyên tử\" --limit 3"
-          ]
-        },
-        "model": {
-          "description": "Print the loaded, validated component authority model: layers, components, doors with their slugs, and contracts. Read-only; the way Node code reads the model. Answers {\"authority\": \"inactive\"} where the project has no model.",
-          "parameters": {
-            "type": "object",
-            "properties": {},
-            "required": []
-          },
-          "examples": [
-            "fgos authority model --json"
-          ]
-        },
-        "declare": {
-          "description": "Add a row to the model of the project, or update a component row. The row is checked against the model schema, against every row already there (canonical names and aliases, parents, owners, providers, consumers, one provider per contract path) and against the files it names. A new component needs --approved-by naming an answered owner question; a component row may carry decisions, where its decision narrative lives. The first declare in a project without a model creates it. Nothing is written when any check refuses.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "description": "Which row: component, door or contract.",
-                "enum": [
-                  "component",
-                  "door",
-                  "contract"
-                ]
-              },
-              "row": {
-                "type": "string",
-                "description": "The row as JSON, or the path of a file holding it. A door row also carries slug, the name of its file."
-              },
-              "approved-by": {
-                "type": "string",
-                "description": "The id of the answered owner question that approves a new component."
-              },
-              "update": {
-                "type": "boolean",
-                "description": "Update an existing component row: the row carries its id and the fields to change; id and parent cannot change. Needs no --approved-by."
-              }
-            },
-            "required": [
-              "kind",
-              "row"
-            ]
-          },
-          "examples": [
-            "fgos authority declare --kind component --row component.json --approved-by q-abc123",
-            "fgos authority declare --kind component --update --row <file>"
-          ]
-        },
-        "render": {
-          "description": "Render the generated ownership views (component table, owner table, holder table, area map, shared entities, architecture map) from the model into the platform docs. With no flag it writes the views; --check writes nothing and fails on drift; --preview-holder writes only the holder-view preview report.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "check": {
-                "type": "boolean",
-                "description": "Report views whose block differs from the model and write nothing; exit 1 on drift."
-              },
-              "preview-holder": {
-                "type": "string",
-                "description": "Write the holder-view preview report to this path (relative to the project) instead of the views."
-              }
-            },
-            "required": []
-          },
-          "examples": [
-            "fgos authority render",
-            "fgos authority render --check",
-            "fgos authority render --preview-holder .fgos/runtime/tmp/holder-preview.md"
-          ]
-        },
-        "check": {
-          "description": "Judge the layering rules of the model (order-downward, isolation, port-wiring) over dependency edges, and model coverage. --all reads every covered file of the working tree and reports without failing on violations (a file with no single owner fails); --all --record also appends the counts (by rule, by component, exceptions, unchecked, unowned) to the project's event store as an authority.score-measured event, prints every count that rose since the previous one and the five components with most violations with their open backlog rows, and exits 0 whatever the counts, failing only when the scan or the write cannot run; --diff <base> reads the working tree and the tree at <base> and refuses a violation the change adds, reports an old one on a touched file, and refuses a new exceptions line that has no reason or names no existing backlog row (p-...), printing each valid one as a land-report line; --plan judges the placement rows {path, component?, layerings?, uses?} of a plan (from --input <file>, or stdin) for a layering value the model does not list, one that contradicts ring against stack, a path no component owns, and an expected edge that breaks a rule. Answers authority: inactive where the project has no model.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "all": {
-                "type": "boolean",
-                "description": "Judge every covered file of the working tree."
-              },
-              "record": {
-                "type": "boolean",
-                "description": "With --all: append the score to the project event store and compare it with the previous one; exits 0 whatever the counts."
-              },
-              "diff": {
-                "type": "string",
-                "description": "Judge the working tree against the tree at this commit (any revision git resolves)."
-              },
-              "plan": {
-                "type": "boolean",
-                "description": "Judge the placement rows of a plan, read from --input or stdin."
-              },
-              "input": {
-                "type": "string",
-                "description": "With --plan: the file holding the rows as a JSON array, or - for stdin (the default)."
-              }
-            },
-            "required": []
-          },
-          "examples": [
-            "fgos authority check --all --json",
-            "fgos authority check --all --record",
-            "fgos authority check --diff origin/main",
-            "fgos authority check --plan --input plan-rows.json --json"
-          ]
-        }
-      },
-      "guide": {
-        "changes": "locate and model read the model files of the directory the project's authority.modelDir names (default .fgos/authority/model/) and write nothing; declare writes one row into them, creating the model on a project's first declare; render rewrites the generated blocks inside the platform docs (or, with --check, writes nothing); check reads the working tree, the git tree at the base commit and the backlog rows, and writes nothing, except that --all --record appends one authority.score-measured event to the project's event store.",
-        "prerequisites": "None: where the project has no model, locate and model answer authority: inactive. render needs a checkout that holds the component authority model.",
-        "exitCodes": [
-          "0 answered, with zero or more matches, or inactive where there is no model; declare wrote its row; render wrote the views or found no drift",
-          "4 refused: unknown sub-command, option or a missing sentence, kind or row",
-          "1 failed: a model file is missing or invalid, declare refused the row by name, render --check found drift, or check found a new violation, a new exceptions line it refuses, a placement it returns, or a file with no single owner"
-        ],
-        "next": "Write the new code under the owning row, or declare a new row when none owns it."
-      },
       "touchesState": false,
       "externalEffect": true,
-      "paginated": false,
-      "deprecated": null
+      "paginated": false
     },
     {
       "name": "init",

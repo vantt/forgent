@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { buildRustDistribution, listPayloadSourceFiles } from '../../scripts/build-rust-distribution.mjs';
 import { nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
+import { parseYaml } from '../../scripts/lib/yaml.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ROUTES = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'packages/host-runtime/contracts/command-routes.json'), 'utf8'));
@@ -168,8 +169,10 @@ test('fgos <verb> --help --json through the host returns the manifest entry for 
   const native = Object.values(ROUTES).filter((r) => r.operation_id).map((r) => r.selector);
   assert.ok(native.length >= 5, `expected the native routes, got ${native}`);
   assert.equal(selectors.length, MANIFEST.commands.length, 'the route table and the manifest name the same verbs');
+  // A domain pack's verb is answered from the pack the release ships (`domains/<pack>/pack.yaml`), not the entry.
+  const packed = new Set(Object.values(ROUTES).filter((r) => r.pack).map((r) => r.selector));
   const cases = [
-    ...selectors.flatMap((name) => [
+    ...selectors.filter((name) => !packed.has(name)).flatMap((name) => [
       { args: [name, '--help', '--json'], expected: entryOf(name) },
       { args: [name, '-h', '--json'], expected: entryOf(name) },
       { args: ['--help', name, '--json'], expected: entryOf(name) },
@@ -190,6 +193,26 @@ test('fgos <verb> --help --json through the host returns the manifest entry for 
     assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`);
     assert.deepEqual(JSON.parse(result.stdout), expected, args.join(' '));
   }
+  assert.deepEqual(fs.readdirSync(cwd), [], 'help wrote into the working directory');
+});
+
+test('help for a pack verb lists the pack verbs with its version and renders a verb entry from the shipped pack', () => {
+  const cwd = emptyCwd('pack-help');
+  const pack = parseYaml(fs.readFileSync(path.join(REPO_ROOT, 'domains/coding/pack.yaml'), 'utf8'));
+  const listed = host(['coding', '--help', '--json'], cwd);
+  assert.equal(listed.status, 0, listed.stderr);
+  const entry = JSON.parse(listed.stdout);
+  assert.deepEqual(Object.keys(entry.subcommands), pack.verbs.map((v) => v.name));
+  assert.ok(entry.description.endsWith(`(pack coding ${pack.version})`), entry.description);
+
+  const verb = host(['--help', 'coding', 'authority', '--json'], cwd);
+  assert.equal(verb.status, 0, verb.stderr);
+  const authority = pack.verbs.find((v) => v.name === 'authority');
+  assert.deepEqual(JSON.parse(verb.stdout), { ...authority, name: 'coding authority' });
+
+  const text = host(['coding', 'authority', 'check', '--help'], cwd);
+  assert.equal(text.status, 0, text.stderr);
+  assert.ok(text.stdout.includes('fgos coding authority check'), text.stdout.slice(0, 200));
   assert.deepEqual(fs.readdirSync(cwd), [], 'help wrote into the working directory');
 });
 

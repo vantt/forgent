@@ -55,10 +55,10 @@ This section answers one question: from which angles can the same system be look
 
 Read each section below in order: the heading is the question the layering answers, then its meaning, a diagram of the value order, each value with a few example components, how it differs from the others, and its rules. Detailed component authority is in `component-boundary.md`, and the component specs hold the detail behind each row.
 
-To change anything in the block, edit the model (`packages/component-authority/model/layers.yaml` for the layerings, `components.yaml` for the example components) and run `fgos authority render`. Never edit between the markers; `fgos authority render --check` reports any drift.
+To change anything in the block, edit the model (`packages/component-authority/model/layers.yaml` for the layerings, `components.yaml` for the example components) and run `fgos coding authority render`. Never edit between the markers; `fgos coding authority render --check` reports any drift.
 
 <!-- generated:component-authority:architecture-map-layerings -->
-Layerings rendered from `layers.yaml`, one per layering. <!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
+Layerings rendered from `layers.yaml`, one per layering. <!-- rendered from packages/component-authority/model/ by `fgos coding authority render`; edit the model, never this block -->
 
 ### Where does a piece of code stand against the world outside fgOS?
 
@@ -577,7 +577,7 @@ mô hình (không còn đếm tay module). `test/{state,runner,cli,e2e}` follow 
 ##### Component registry (from model)
 
 <!-- generated:component-authority:architecture-map-components -->
-Component registry rows from the model, one per component and subcomponent, sorted by id. <!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
+Component registry rows from the model, one per component and subcomponent, sorted by id. <!-- rendered from packages/component-authority/model/ by `fgos coding authority render`; edit the model, never this block -->
 
 | Component | Parent | Hexagon | Stack | Orchestration ring | Status | Owns | Must not own | Owner doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -668,7 +668,7 @@ mũi tên nội bộ (frontier, recovery) không cần — đó không phải l�
 Cột Contract lấy từ trường `meaning` của model (phần sau `": "` là nội dung hợp đồng; cột Boundary giữ nhãn ranh giới). Ô Path để trống (`—`) khi model không có file (planned/idea).
 
 <!-- generated:component-authority:architecture-map-contracts -->
-Contract registry rows from the model, one per contract, sorted by id. <!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
+Contract registry rows from the model, one per contract, sorted by id. <!-- rendered from packages/component-authority/model/ by `fgos coding authority render`; edit the model, never this block -->
 
 | ID | Boundary | Contract | Provider | Consumers | Status | Path |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -780,6 +780,7 @@ Contract registry rows from the model, one per contract, sorted by id. <!-- rend
 | `holder-lock/state-root.vectors.v1` | Machine-readable contract file state-root.vectors.v1.json owned under packages/holder-lock/contracts/. Provider holder-lock via package (component path prefix did not cover this file). | Machine-readable contract file state-root.vectors.v1.json owned under packages/holder-lock/contracts/. Provider holder-lock via package (component path prefix did not cover this file). | `holder-lock` | — | live | `packages/holder-lock/contracts/state-root.vectors.v1.json` |
 | `host-runtime/command-manifest` | Machine-readable contract file command-manifest.json owned under packages/host-runtime/contracts/. | Machine-readable contract file command-manifest.json owned under packages/host-runtime/contracts/. | `host-runtime` | — | live | `packages/host-runtime/contracts/command-manifest.json` |
 | `host-runtime/command-routes` | Machine-readable contract file command-routes.json owned under packages/host-runtime/contracts/. | Machine-readable contract file command-routes.json owned under packages/host-runtime/contracts/. | `host-runtime` | — | live | `packages/host-runtime/contracts/command-routes.json` |
+| `host-runtime/domain-pack.v1` | Machine-readable contract file domain-pack.v1.json owned under packages/host-runtime/contracts/. The manifest a domain pack ships (`domains/<pack>/pack.yaml`) and the host reads to route `fgos <pack> ...` to the pack's binary. | Machine-readable contract file domain-pack.v1.json owned under packages/host-runtime/contracts/. The manifest a domain pack ships (`domains/<pack>/pack.yaml`) and the host reads to route `fgos <pack> ...` to the pack's binary. | `host-runtime` | — | live | `packages/host-runtime/contracts/domain-pack.v1.json` |
 | `human-gate/human-gate-event-payloads.v1` | Machine-readable contract file human-gate-event-payloads.v1.json owned under packages/human-gate/contracts/. | Machine-readable contract file human-gate-event-payloads.v1.json owned under packages/human-gate/contracts/. | `human-gate` | `event-store` | live | `packages/human-gate/contracts/human-gate-event-payloads.v1.json` |
 | `human-gate/human-gate-event-streams.v1` | Machine-readable contract file human-gate-event-streams.v1.json owned under packages/human-gate/contracts/. | Machine-readable contract file human-gate-event-streams.v1.json owned under packages/human-gate/contracts/. | `human-gate` | `event-store` | live | `packages/human-gate/contracts/human-gate-event-streams.v1.json` |
 | `human-gate/refusals.v1` | Machine-readable contract file refusals.v1.json owned under packages/human-gate/contracts/. | Machine-readable contract file refusals.v1.json owned under packages/human-gate/contracts/. | `human-gate` | `host-surface` | live | `packages/human-gate/contracts/refusals.v1.json` |

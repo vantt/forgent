@@ -34,8 +34,6 @@ use fgos_distribution::outside_text::{
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use serde_json::{json, Value};
 
-use super::authority_git::Checkout;
-
 /// The protocol this route speaks.
 pub const PROTOCOL: u64 = 1;
 /// The prefix of the answer line; any other stdout line is stray output.
@@ -260,9 +258,24 @@ fn problem_json(p: &Problem) -> Value {
 
 /// The paths the repository tracks; `None` when the project is not inside one (every file is then the project's).
 fn tracked_set(root: &Path) -> Result<Option<BTreeSet<String>>, String> {
-    match Checkout::open(root)? {
-        None => Ok(None),
-        Some(checkout) => Ok(Some(checkout.tracked()?.into_iter().collect())),
+    let Some((driver, repo)) = fgos_git::GitDriver::open_at(root).map_err(|e| e.cause)? else {
+        return Ok(None);
+    };
+    let mut tracked = BTreeSet::new();
+    let mut cursor = None;
+    loop {
+        let page = driver
+            .tracked_paths(&repo, cursor, 4096)
+            .map_err(|e| e.cause)?;
+        tracked.extend(
+            page.entries
+                .iter()
+                .map(|p| String::from_utf8_lossy(p).into_owned()),
+        );
+        if page.complete {
+            return Ok(Some(tracked));
+        }
+        cursor = page.next_cursor;
     }
 }
 

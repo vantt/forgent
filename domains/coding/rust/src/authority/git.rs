@@ -1,11 +1,11 @@
-//! The git side of `fgos authority check --diff <base>`: the files of a checkout and of the tree at a commit, the
+//! The git side of `fgos coding authority check --diff <base>`: the files of a checkout and of the tree at a commit, the
 //! blobs the edge readers need, the model files at the base and the changes between the base and the working
 //! tree, all through the Git door's read verbs.
 //!
 //! The component authority crate sits below the git component and reads trees through its own `Tree` port; this
 //! adapter fills that port with the tree at a commit.
 
-use fgos_component_authority::check::MemTree;
+use super::check::MemTree;
 use fgos_git::{
     DiffScope, DiffSides, GitDriver, Inspect, ObjectType, Oid, PathValue, RepoHandle, TreeCursor,
 };

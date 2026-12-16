@@ -71,11 +71,15 @@ pub fn top_level(args: &[OsString]) -> Result<String, Refusal> {
             "unknown option \"{option}\" for --help. {TOP_USAGE}"
         )));
     }
-    if words.len() > 2 {
+    let pack = words.first().and_then(|name| pack_of(name));
+    if words.len() > 2 + usize::from(pack.is_some()) {
         return Err(Refusal(format!(
             "too many words for --help: \"{}\". {TOP_USAGE}",
             words.join(" ")
         )));
+    }
+    if let Some(pack) = pack {
+        return pack_help(pack, words.get(1).copied(), words.get(2).copied(), json);
     }
     if let Some(verb_name) = words.first() {
         return verb(verb_name, words.get(1).copied(), json);
@@ -112,6 +116,18 @@ pub fn for_verb(cli_args: &[OsString]) -> Result<String, Refusal> {
     }
     let parsed = parse_args(&rest).map_err(|err| Refusal(err.to_string()))?;
     let json = parsed.flag("json").is_some();
+    if let Some(pack) = pack_of(&name) {
+        let help_word = match parsed.flag("help") {
+            Some(FlagValue::One(FlagScalar::Str(word))) => Some(word.as_str()),
+            _ => None,
+        };
+        let words: Vec<&str> = help_word
+            .into_iter()
+            .chain(parsed.positional.iter().map(String::as_str))
+            .filter(|word| *word != "-h")
+            .collect();
+        return pack_help(pack, words.first().copied(), words.get(1).copied(), json);
+    }
     let has_subcommands = commands()
         .iter()
         .find(|e| e.get("name").and_then(Value::as_str) == Some(name.as_str()))
@@ -140,6 +156,72 @@ pub fn verb(name: &str, sub: Option<&str>, json: bool) -> Result<String, Refusal
     else {
         return Err(Refusal(format!("unknown verb \"{name}\". {TOP_USAGE}")));
     };
+    entry_help(entry, name, sub, json)
+}
+
+/// The domain pack a selector is, by its route (`domains/<pack>/pack.yaml` holds its verbs).
+fn pack_of(name: &str) -> Option<&'static str> {
+    crate::routing::command_routes().get(name)?.pack.as_deref()
+}
+
+/// A domain pack's help from its manifest: with no `verb`, the pack's manifest entry listing the pack's verbs and
+/// its version; with one, that verb's entry (narrowed to `sub`) rendered like any verb's. A pack the release does
+/// not ship, or whose manifest does not load, is refused by its code.
+fn pack_help(
+    pack: &str,
+    verb: Option<&str>,
+    sub: Option<&str>,
+    json: bool,
+) -> Result<String, Refusal> {
+    let shipped =
+        crate::pack_exec::shipped(pack).map_err(|refusal| Refusal(refusal.to_string()))?;
+    manifest_help(pack, &shipped.manifest, verb, sub, json)
+}
+
+/// [`pack_help`] over a loaded manifest.
+fn manifest_help(
+    pack: &str,
+    manifest: &fgos_host_runtime::packs::PackManifest,
+    verb: Option<&str>,
+    sub: Option<&str>,
+    json: bool,
+) -> Result<String, Refusal> {
+    let Some(verb) = verb else {
+        let mut shown = commands()
+            .iter()
+            .find(|e| e.get("name").and_then(Value::as_str) == Some(pack))
+            .cloned()
+            .ok_or_else(|| Refusal(format!("unknown verb \"{pack}\". {TOP_USAGE}")))?;
+        let verbs: Map<String, Value> = manifest
+            .verbs
+            .iter()
+            .filter_map(|entry| {
+                let name = entry.get("name")?.as_str()?;
+                let mut listed = Map::new();
+                listed.insert("description".to_owned(), entry.get("description")?.clone());
+                Some((name.to_owned(), Value::Object(listed)))
+            })
+            .collect();
+        shown["subcommands"] = Value::Object(verbs);
+        let description = shown["description"].as_str().unwrap_or_default().to_owned();
+        shown["description"] =
+            Value::String(format!("{description} (pack {pack} {})", manifest.version));
+        return entry_help(&shown, pack, None, json);
+    };
+    let Some(entry) = manifest.entry(verb) else {
+        return Err(Refusal(format!(
+            "unknown {pack} verb \"{verb}\" (known: {}).",
+            manifest.verb_names().join(", ")
+        )));
+    };
+    let mut shown = entry.clone();
+    let name = format!("{pack} {verb}");
+    shown["name"] = Value::String(name.clone());
+    entry_help(&shown, &name, sub, json)
+}
+
+/// One entry's help, narrowed to one sub-verb when `sub` is given; `name` is how the call names the verb.
+fn entry_help(entry: &Value, name: &str, sub: Option<&str>, json: bool) -> Result<String, Refusal> {
     let mut shown = entry.clone();
     if let Some(sub) = sub {
         let subcommands = entry.get("subcommands").and_then(Value::as_object);
@@ -994,5 +1076,56 @@ mod tests {
             .find(|b| b.starts_with("show-run\n"))
             .expect("show-run block");
         assert!(show_run.contains("positional: run-id"), "{show_run}");
+    }
+
+    /// The pack lane's help is new: a pack verb's entry comes from its manifest, rendered by the manifest renderer
+    /// under the pack's selector, and the pack's own entry lists its verbs with the pack's version.
+    #[test]
+    fn help_for_a_pack_verb_renders_the_pack_entry_with_the_manifest_renderer() {
+        let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let manifest = fgos_host_runtime::packs::load(&checkout, "coding", &[]).unwrap();
+
+        let listed = manifest_help("coding", &manifest, None, None, false).unwrap();
+        assert!(listed.contains("fgos coding <verb>"), "{listed}");
+        assert!(listed.contains("    fgos coding authority\n"), "{listed}");
+        assert!(
+            listed.contains(&format!("(pack coding {})", manifest.version)),
+            "{listed}"
+        );
+
+        let check =
+            manifest_help("coding", &manifest, Some("authority"), Some("check"), false).unwrap();
+        assert!(
+            check.contains("    fgos coding authority check\n"),
+            "{check}"
+        );
+        assert!(check.contains("--diff <value>"), "{check}");
+        assert!(
+            !check.contains("fgos coding authority locate\n"),
+            "narrowed to check: {check}"
+        );
+
+        let json: Value = serde_json::from_str(
+            &manifest_help("coding", &manifest, Some("authority"), None, true).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(json["name"], "coding authority");
+
+        assert!(refusal(manifest_help(
+            "coding",
+            &manifest,
+            Some("nope"),
+            None,
+            false
+        ))
+        .contains("unknown coding verb \"nope\" (known: authority)"));
+        assert!(refusal(manifest_help(
+            "coding",
+            &manifest,
+            Some("authority"),
+            Some("nope"),
+            false
+        ))
+        .contains("unknown coding authority sub-verb \"nope\""));
     }
 }

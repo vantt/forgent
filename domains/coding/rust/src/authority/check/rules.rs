@@ -6,7 +6,7 @@
 
 use super::edges::Edge;
 use super::tree::Tree;
-use crate::model::{Component, Contract, Coverage, Layering, Model};
+use crate::authority::model::{Component, Contract, Coverage, Layering, Model};
 use serde::Serialize;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

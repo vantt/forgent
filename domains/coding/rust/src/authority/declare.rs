@@ -8,8 +8,8 @@
 //! nothing and creates no model. The new text of an existing file comes from the YAML door (`fgos-yaml-doc`),
 //! which keeps the notes people wrote on other rows; every file lands through the durable-file door.
 
-use crate::locate::fold;
-use crate::model::{
+use crate::authority::locate::fold;
+use crate::authority::model::{
     check_component_owns_something, check_component_ring_stack_order,
     check_contract_ring_stack_order, check_declared_layerings,
     check_exceptions_off_subcomponent_paths, check_live_contract_provider, check_not_retired,
@@ -364,10 +364,10 @@ fn one_of(field: &str, value: &str, allowed: &[&str]) -> Result<(), Refusal> {
     }
 }
 
-fn path_text(item: &crate::model::DoorPath) -> &str {
+fn path_text(item: &crate::authority::model::DoorPath) -> &str {
     match item {
-        crate::model::DoorPath::Plain(path) => path,
-        crate::model::DoorPath::Reasoned(reasoned) => &reasoned.path,
+        crate::authority::model::DoorPath::Plain(path) => path,
+        crate::authority::model::DoorPath::Reasoned(reasoned) => &reasoned.path,
     }
 }
 
@@ -568,7 +568,7 @@ fn check_layering_values(
     owner: &str,
     values: &BTreeMap<String, String>,
 ) -> Result<(), Refusal> {
-    let declared: BTreeMap<&str, &crate::model::Layering> = layers
+    let declared: BTreeMap<&str, &crate::authority::model::Layering> = layers
         .declared_layerings()
         .map(|l| (l.id.as_str(), l))
         .collect();
@@ -1117,8 +1117,10 @@ coverage:
     /// starts with no layering.
     #[test]
     fn the_row_checks_match_the_model_schema_and_empty_bootstrap_has_no_layering() {
-        let schema: serde_json::Value =
-            serde_json::from_str(include_str!("../../contracts/model.v1.json")).unwrap();
+        let schema: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../packages/component-authority/contracts/model.v1.json"
+        ))
+        .unwrap();
         let defs = &schema["$defs"];
         let strings = |value: &serde_json::Value| -> Vec<String> {
             value

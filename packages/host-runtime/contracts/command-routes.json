@@ -17,56 +17,6 @@
     },
     "store": "none"
   },
-  "authority": {
-    "selector": "authority",
-    "operation_id": "authority.locate",
-    "owner_path": "packages/component-authority/rust",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "subcommands": true,
-    "subcommand_flags": {
-      "check": [
-        "dir",
-        "json",
-        "help",
-        "all",
-        "record",
-        "diff",
-        "plan",
-        "input"
-      ],
-      "declare": [
-        "dir",
-        "json",
-        "help",
-        "kind",
-        "row",
-        "approved-by",
-        "update"
-      ],
-      "locate": [
-        "dir",
-        "json",
-        "help",
-        "sentence",
-        "limit"
-      ],
-      "model": [
-        "dir",
-        "json",
-        "help"
-      ],
-      "render": [
-        "dir",
-        "json",
-        "help",
-        "check",
-        "preview-holder"
-      ]
-    },
-    "store": "none"
-  },
   "backlog": {
     "selector": "backlog",
     "operation_id": "backlog.read",
@@ -170,6 +120,15 @@
       "dir",
       "json",
       "help"
+    ],
+    "store": "none"
+  },
+  "coding": {
+    "selector": "coding",
+    "pack": "coding",
+    "owner_path": "domains/coding/pack.yaml",
+    "compatibility_tests": [
+      "apps/fgos/tests/pack_route.rs"
     ],
     "store": "none"
   },

@@ -12,7 +12,9 @@ use super::rules::{
     owner_of, Basis, Judge, Owner, RuleError, Violation,
 };
 use super::tree::Tree;
-use crate::model::{check_component_ring_stack_order, Component, Exception, Layering, Model};
+use crate::authority::model::{
+    check_component_ring_stack_order, Component, Exception, Layering, Model,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 

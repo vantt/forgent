@@ -17,9 +17,6 @@
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
-#[path = "../src/wiring/authority_model_dir.rs"]
-mod authority_model_dir;
-#[allow(dead_code)]
 #[path = "../src/wiring/backlog_checkpoint.rs"]
 mod backlog_checkpoint;
 #[allow(dead_code)]

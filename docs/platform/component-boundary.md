@@ -61,12 +61,12 @@ If the boundary changes, update this document or the current detailed source lis
 
 ## 4. Current High-Level Components
 
-This section is generated from the structural model at `packages/component-authority/model/`: one row per component and subcomponent, with what it owns, what it must not own, how many door rows name it, and where to read more. Do not edit the block by hand; edit the model (the YAML files) and run `fgos authority render`. The long-form role narrative of each component lives in the area spec the row points at.
+This section is generated from the structural model at `packages/component-authority/model/`: one row per component and subcomponent, with what it owns, what it must not own, how many door rows name it, and where to read more. Do not edit the block by hand; edit the model (the YAML files) and run `fgos coding authority render`. The long-form role narrative of each component lives in the area spec the row points at.
 
 Two words keep a fixed meaning here. A module is a packaging unit: a crate, a package or a directory. A component is an ownership unit: it owns what its row says and answers for it. Every module belongs to exactly one component, which `paths` in the model records and a test checks; the model has no module rows. "Layer" is never used alone: say which layering is meant (`hexagon`, `stack`, `orchestration-ring` or `domain-scope`), which `architecture-map.md` defines.
 
 <!-- generated:component-authority:component-boundary -->
-Ownership rows, one per component and subcomponent, sorted by id. <!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
+Ownership rows, one per component and subcomponent, sorted by id. <!-- rendered from packages/component-authority/model/ by `fgos coding authority render`; edit the model, never this block -->
 
 | Component | Parent | Hexagon | Stack | Orchestration ring | Status | Owns | Must not own | Doors | Owner doc | Source links |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

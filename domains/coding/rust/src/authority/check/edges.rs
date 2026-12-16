@@ -6,7 +6,7 @@ use super::node::NodeReader;
 use super::paths::basename;
 use super::rust::RustReader;
 use super::tree::Tree;
-use crate::model::Coverage;
+use crate::authority::model::Coverage;
 
 /// A dependency of file `from` on file `to`, both repository-relative.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]

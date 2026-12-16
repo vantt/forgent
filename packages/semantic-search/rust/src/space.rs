@@ -19,7 +19,7 @@ pub const DOC_LOCATE: &str = "doc-locate";
 pub const RULES: &str = "rules";
 /// The space the backlog write door asks: the open backlog rows.
 pub const ROWS: &str = "rows";
-/// The space `fgos authority locate` asks: the component rows of the component authority model.
+/// The space `fgos coding authority locate` asks: the component rows of the component authority model.
 pub const AUTHORITY: &str = "authority";
 
 /// The id of one declared search space.

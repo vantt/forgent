@@ -20,6 +20,9 @@ pub struct Payload {
     pub root: PathBuf,
     /// The release manifest's `requires.node`: only a version 1 release declares one.
     pub requires_node: Option<String>,
+    /// Each domain pack the release ships (`entries.packs`) with its binary's path. Every binary is a `files[]`
+    /// entry of the manifest verified here, so the pack lane runs it without reading the manifest again.
+    pub packs: std::collections::BTreeMap<String, PathBuf>,
 }
 
 /// The active release's payload, verified.
@@ -127,9 +130,16 @@ fn verify_active_release() -> Result<Payload, String> {
         Some(verified) => verified,
         None => accept_by_hash(release_root, &manifest, &running)?,
     };
+    let packs = manifest
+        .pack_files()
+        .map_err(|invariant| format!("manifest {invariant}"))?
+        .into_iter()
+        .map(|(name, file)| (name.to_owned(), release_root.join(&file.path)))
+        .collect();
     Ok(Payload {
         root: verified.root,
         requires_node: manifest.requires.node.clone(),
+        packs,
     })
 }
 

@@ -1,14 +1,14 @@
 //! The layering rules and the three runs of the check, over small models and trees held in memory: what each
 //! rule kind flags and lets through, how a file reads as a value, model coverage, exceptions that change
 //! nothing, and how `--all`, `--diff` and `--plan` report. The wiring over git and the binary is proven in
-//! `apps/fgos/tests/authority_check.rs`.
+//! `authority_check_verb.rs`.
 
-use fgos_component_authority::check::{
+use fgos_coding::authority::check::{
     check_all, check_diff, check_model_coverage, check_plan, exceptions_changing_nothing,
     layering_value_for_file, order_downward, owner_of, BacklogRows, Basis, Change, DiffInput,
     MemTree, Owner, PlanRow, RuleError, Side, Status,
 };
-use fgos_component_authority::{Component, Contract, Layering, Model};
+use fgos_coding::authority::{Component, Contract, Layering, Model};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
@@ -78,15 +78,15 @@ fn model(layerings: Vec<Layering>, components: Vec<Component>, contracts: Vec<Co
     }
 }
 
-fn edge(from: &str, to: &str) -> fgos_component_authority::check::Edge {
-    fgos_component_authority::check::Edge::new(from, to)
+fn edge(from: &str, to: &str) -> fgos_coding::authority::check::Edge {
+    fgos_coding::authority::check::Edge::new(from, to)
 }
 
-fn edges(pairs: &[(&str, &str)]) -> Vec<fgos_component_authority::check::Edge> {
+fn edges(pairs: &[(&str, &str)]) -> Vec<fgos_coding::authority::check::Edge> {
     pairs.iter().map(|(f, t)| edge(f, t)).collect()
 }
 
-fn messages(violations: &[fgos_component_authority::check::Violation]) -> Vec<String> {
+fn messages(violations: &[fgos_coding::authority::check::Violation]) -> Vec<String> {
     violations.iter().map(ToString::to_string).collect()
 }
 
@@ -123,8 +123,8 @@ fn judged(
     m: &Model,
     layering: &Layering,
     pairs: &[(&str, &str)],
-) -> Result<Vec<fgos_component_authority::check::Violation>, RuleError> {
-    fgos_component_authority::check::Judge::new(m).violations(layering, &edges(pairs))
+) -> Result<Vec<fgos_coding::authority::check::Violation>, RuleError> {
+    fgos_coding::authority::check::Judge::new(m).violations(layering, &edges(pairs))
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn order_downward_lets_an_inner_implementer_of_a_port_call_back_up_to_the_file_t
     );
     let order = |pairs: &[(&str, &str)]| {
         let l = &m.layers.layerings[0];
-        let judge = fgos_component_authority::check::Judge::new(&m);
+        let judge = fgos_coding::authority::check::Judge::new(&m);
         let value_of = |f: &str| judge.value(l, f);
         let component_of = |f: &str| judge.component(f).map(|c| c.id.clone());
         let basis = Basis {
@@ -637,7 +637,7 @@ fn diff_report(
     renames: &[(String, String)],
     touched: &[&str],
     rows: &[&'static str],
-) -> fgos_component_authority::check::Report {
+) -> fgos_coding::authority::check::Report {
     let (base_files, head_files) = (listed(base), listed(head));
     let touched: Vec<String> = touched.iter().map(|t| (*t).to_owned()).collect();
     check_diff(&DiffInput {
@@ -726,7 +726,7 @@ fn a_diff_refuses_an_edge_it_adds_that_breaks_a_rule_and_only_reports_an_old_vio
     assert_eq!(report.counts.violations, 1);
 }
 
-fn by_status_of(report: &fgos_component_authority::check::Report, status: Status) -> usize {
+fn by_status_of(report: &fgos_coding::authority::check::Report, status: Status) -> usize {
     report
         .violations
         .iter()

@@ -1,8 +1,8 @@
-//! `fgos authority check` as a process, in a project that is not fgOS: its model sits at the directory its
-//! configuration names, inside a real git repository with real commits. The rules, the three runs and every
-//! refusal are owned by `packages/component-authority/rust/tests/check_rules.rs`; this file proves the wiring:
-//! the tree at the base commit and the model at it come from git, the backlog rows come from the portfolio,
-//! the plan rows come from stdin, and the verdict is the exit status and the text a land gate logs.
+//! `fgos coding authority check` as the pack's process, in a project that is not fgOS: its model sits at the
+//! directory its configuration names, inside a real git repository with real commits. The rules, the three runs and
+//! every refusal are owned by `authority_check_rules.rs`; this file proves the wiring: the tree at the base commit
+//! and the model at it come from git, the backlog rows are the tracked row files, the plan rows come from stdin, and
+//! the verdict is the exit status and the text a land gate logs.
 
 use std::fs;
 use std::io::Write;
@@ -127,7 +127,7 @@ fn project() -> PathBuf {
 }
 
 fn run(project: &Path, args: &[&str], stdin: Option<&str>) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_fgos"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
         .arg("authority")
         .arg("check")
         .args(args)

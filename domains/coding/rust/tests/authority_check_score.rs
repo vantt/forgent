@@ -1,8 +1,8 @@
 //! The measure an `--all` run records and how two measures compare. The recording wiring over the event store
-//! is proven in `apps/fgos/tests/authority_check.rs`.
+//! is proven in `authority_check_verb.rs`.
 
-use fgos_component_authority::check::{check_all, Measure, MemTree, Side};
-use fgos_component_authority::{Component, Layering, Model};
+use fgos_coding::authority::check::{check_all, Measure, MemTree, Side};
+use fgos_coding::authority::{Component, Layering, Model};
 use serde_json::{json, Value};
 
 fn stack() -> Layering {

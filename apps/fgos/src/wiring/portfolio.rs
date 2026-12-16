@@ -1807,25 +1807,6 @@ pub fn open_rows(root: &Path, except: &str) -> Result<Vec<RowFile>, String> {
     Ok(rows)
 }
 
-/// The `(id, area)` of every backlog row whose status is not `done` or `dropped`, sorted.
-pub fn open_row_areas(root: &Path) -> Result<Vec<(String, String)>, String> {
-    let mut rows: Vec<(String, String)> = tracked_rows(root)?
-        .into_iter()
-        .filter(|item| !matches!(item.status.as_str(), "done" | "dropped"))
-        .map(|item| (item.id, item.area))
-        .collect();
-    rows.sort();
-    Ok(rows)
-}
-
-/// The ids of every tracked backlog row, whatever its status.
-pub fn backlog_row_ids(root: &Path) -> Result<std::collections::BTreeSet<String>, String> {
-    Ok(tracked_rows(root)?
-        .into_iter()
-        .map(|item| item.id)
-        .collect())
-}
-
 /// The open rows nearest in meaning to the row `rel_path` whose file text is `text` (not written anywhere): the row
 /// at or above the refusal threshold of the search space `rows` (if any), plus up to three non-refusing rows from
 /// the advice floor up, best first; `Err` with the reason when the search cannot run. Rows recorded but not yet

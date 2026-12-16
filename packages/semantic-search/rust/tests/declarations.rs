@@ -54,7 +54,7 @@ fn the_declaration_file_declares_doc_locate_rules_rows_and_authority_with_their_
     // only space that answers units instead of whole notes.
     let authority = space(AUTHORITY).space();
     assert_eq!(authority.owner, "component-authority");
-    assert_eq!(authority.door, "fgos authority locate");
+    assert_eq!(authority.door, "fgos coding authority locate");
     assert_eq!(authority.corpus.kind, CorpusKind::Mirror);
     assert_eq!(authority.corpus.profile, ProfileKind::Fixed);
     assert_eq!(authority.corpus.scope, SearchScope::Profile);

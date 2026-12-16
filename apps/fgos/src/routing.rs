@@ -61,6 +61,10 @@ pub struct CommandRouteDescriptor {
     /// Flags the verb no longer takes; its handler refuses each with its own migration hint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retired_flags: Option<Vec<String>>,
+    /// The domain pack the verb is (`domains/<pack>/pack.yaml`): its verbs, sub-commands and flags are the pack's
+    /// own, run by the pack lane (`pack_exec`); such a route names no operation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack: Option<String>,
 }
 
 static ROUTES: OnceLock<HashMap<String, CommandRouteDescriptor>> = OnceLock::new();
@@ -81,7 +85,6 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
         fgos_observe::friction_cli::AVAILABLE_SUBCOMMANDS,
     ),
     ("convention", fgos_convention::AVAILABLE_SUBCOMMANDS),
-    ("authority", wiring::authority::AVAILABLE_SUBCOMMANDS),
     ("mailbox", wiring::mailbox_verbs::AVAILABLE_SUBCOMMANDS),
     ("config", fgos_config::provider::AVAILABLE_SUBCOMMANDS),
     ("gateway", wiring::gateway_control::AVAILABLE_SUBCOMMANDS),
@@ -201,6 +204,8 @@ pub enum Lane {
     HookRefused(Option<String>),
     /// A native operation of the composition root.
     Native { operation_id: String },
+    /// A domain pack's verb, run by the pack's binary (`pack_exec`).
+    Pack { pack: String },
 }
 
 /// Whether one shape of a declaration (`sub`, `sub --flag`, `sub --flag=true`) matches the parsed call: the first
@@ -243,11 +248,14 @@ pub fn decide(route: &CommandRouteDescriptor, call: &Call) -> Lane {
             None => Lane::HookRefused(kind.map(str::to_owned)),
         };
     }
+    if let Some(pack) = &route.pack {
+        return Lane::Pack { pack: pack.clone() };
+    }
     Lane::Native {
         operation_id: route
             .operation_id
             .clone()
-            .expect("every route but hook names its operation"),
+            .expect("every route but hook and a pack names its operation"),
     }
 }
 
@@ -278,11 +286,21 @@ pub fn check_call(
     let selector = route.selector.as_str();
     let mut served_sub = None;
     if route.subcommands == Some(true) {
+        // A pack verb's route is built from the pack's manifest: the sub-commands it serves are its flag table's.
+        let declared: Vec<&str> = {
+            let mut subs: Vec<&str> = route
+                .subcommand_flags
+                .iter()
+                .flat_map(|by_sub| by_sub.keys().map(String::as_str))
+                .collect();
+            subs.sort_unstable();
+            subs
+        };
         let (name, available) = NATIVE_SUBCOMMANDS
             .iter()
             .find(|(name, _)| *name == selector)
             .copied()
-            .unwrap_or((selector, &[]));
+            .unwrap_or((selector, declared.as_slice()));
         match call.sub_word() {
             Some(sub) if available.contains(&sub) => served_sub = Some(sub.to_owned()),
             Some(sub) => {
@@ -334,7 +352,7 @@ pub fn check_call(
 const NODE_SUB_VERB_WORDING: &[&str] = &["agents", "worktree"];
 
 /// The refusal text for a missing (`None`) or unknown sub-command of `verb`.
-fn sub_verb_refusal(verb: &str, available: &[&str], sub: Option<&str>) -> String {
+pub(crate) fn sub_verb_refusal(verb: &str, available: &[&str], sub: Option<&str>) -> String {
     if NODE_SUB_VERB_WORDING.contains(&verb) {
         let usage = format!("fgos {verb} <{}>", available.join("|"));
         return match sub {
@@ -1145,8 +1163,8 @@ mod tests {
         for route in command_routes().values() {
             assert_eq!(
                 route.operation_id.is_some(),
-                route.selector != RAW_KIND_VERB,
-                "{}: every verb but hook names its operation",
+                route.selector != RAW_KIND_VERB && route.pack.is_none(),
+                "{}: every verb but hook and a pack names its operation",
                 route.selector
             );
             if route.subcommands == Some(true) {
@@ -1205,7 +1223,7 @@ mod tests {
                 assert_eq!(flags, &want, "{name} {sub}");
             }
             assert_eq!(
-                name != RAW_KIND_VERB && route.accepted_flags.is_none(),
+                name != RAW_KIND_VERB && route.pack.is_none() && route.accepted_flags.is_none(),
                 route.subcommand_flags.is_some(),
                 "{name}: a native verb lists its flags whole or per sub-verb"
             );
@@ -1258,11 +1276,49 @@ mod tests {
                     Some(Declaration::All(false)) => panic!("{name} declares false"),
                 }
             }
+            // A pack's route names the pack and its manifest, and nothing the pack owns: its sub-commands and flags
+            // are the manifest's, and the manifest loads.
+            if let Some(pack) = &route.pack {
+                assert!(fgos_host_runtime::packs::is_word(pack), "{name} pack");
+                assert_eq!(
+                    route.owner_path,
+                    format!("domains/{pack}/pack.yaml"),
+                    "{name}"
+                );
+                assert!(
+                    route.subcommands.is_none()
+                        && route.accepted_flags.is_none()
+                        && route.subcommand_flags.is_none()
+                        && route.mutates_store.is_none()
+                        && route.event_store_child.is_none(),
+                    "{name}: a pack's route declares none of the pack's own surface"
+                );
+                let entry = commands.iter().find(|c| c["name"] == name).unwrap();
+                assert!(
+                    entry.get("subcommands").is_none(),
+                    "{name}: the pack owns its sub-commands"
+                );
+                let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+                let personas = fgos_session_host::permissions::compiled_personas();
+                let personas: Vec<&str> = personas.iter().map(String::as_str).collect();
+                fgos_host_runtime::packs::load(&checkout, pack, &personas)
+                    .unwrap_or_else(|refusal| panic!("{name}: {refusal}"));
+            }
         }
     }
 
     #[test]
-    fn the_lane_is_the_first_token_of_a_hook_and_the_operation_of_every_other_verb() {
+    fn the_lane_is_the_first_token_of_a_hook_the_pack_of_a_pack_verb_and_the_operation_of_every_other_verb(
+    ) {
+        assert_eq!(
+            decide(
+                route("coding"),
+                &call("coding", &["authority", "locate", "atomic write"])
+            ),
+            Lane::Pack {
+                pack: "coding".to_owned()
+            }
+        );
         assert_eq!(
             decide(
                 route("hook"),

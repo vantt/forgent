@@ -1,6 +1,6 @@
 // Content guards that keep the architecture honest by machine (architecture-map §9.3, record 0010).
 // The layering rules (hexagon, stack, orchestration-ring, domain-scope), model coverage and the exceptions rule are
-// judged by `fgos authority check` (Rust: packages/component-authority/rust), not here. What stays:
+// judged by `fgos coding authority check` (Rust: the coding pack, domains/coding/rust), not here. What stays:
 //   (f) doors: one door per job; the name or pattern of a job appears only in the `allowed` or `debt` files of its
 //       row (see checkDoors).
 //   (e) src/workflow names no worktree-custody mechanism (cwd-lock, scope unit-custody / workflow-worktree).
@@ -34,9 +34,9 @@ function mjsFilesUnder(dir) {
     .map((e) => path.relative(root, path.join(e.parentPath, e.name)).split(path.sep).join('/'));
 }
 
-// The one-door rows come from the host (`fgos authority model --json`), the one reader of the YAML model files.
+// The one-door rows come from the host (`fgos coding authority model --json`), the one reader of the YAML model files.
 // The bound is a hang guard, not a latency check: a loaded machine (a land gate beside other suites) takes over 5 s.
-const doors = invokeHost(['authority', 'model', '--json'], { dir: root, timeoutMs: 60_000 }).doors ?? [];
+const doors = invokeHost(['coding', 'authority', 'model', '--json'], { dir: root, timeoutMs: 60_000 }).doors ?? [];
 
 const onDisk = [...mjsFilesUnder('src'), ...mjsFilesUnder('bin')].sort();
 

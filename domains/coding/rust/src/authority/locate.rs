@@ -9,7 +9,7 @@
 //! first, to `rank_components_by_meaning`, which reorders the component rows of the text rank and leaves every
 //! contract and door row where it is. This crate does not search by meaning itself and links no search engine.
 
-use crate::model::{component_layering_values, Model, Severity};
+use crate::authority::model::{component_layering_values, Model, Severity};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -302,7 +302,7 @@ pub fn rank_components_by_meaning(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Component, Coverage, Layers};
+    use crate::authority::model::{Component, Coverage, Layers};
     use std::collections::BTreeMap;
 
     fn component(id: &str, canonical: &str, aliases: &[&str], meaning: &str) -> Component {
@@ -391,7 +391,7 @@ mod tests {
     #[test]
     fn a_door_match_carries_its_severity_and_other_matches_carry_none() {
         let mut m = model(vec![component("c", "write-file", &[], "x")]);
-        m.doors.push(crate::model::Door {
+        m.doors.push(crate::authority::model::Door {
             slug: "write-file-door".into(),
             job: "write file".into(),
             kind: "door".into(),
@@ -416,8 +416,8 @@ mod tests {
         assert_eq!(door["severity"], "high");
     }
 
-    fn door(slug: &str, job: &str, reason: &str) -> crate::model::Door {
-        crate::model::Door {
+    fn door(slug: &str, job: &str, reason: &str) -> crate::authority::model::Door {
+        crate::authority::model::Door {
             slug: slug.into(),
             job: job.into(),
             kind: "door".into(),
@@ -540,7 +540,7 @@ mod tests {
 
     #[test]
     fn a_component_match_carries_its_four_layerings_with_domain_scope_from_paths() {
-        use crate::model::{Layering, LayeringValue};
+        use crate::authority::model::{Layering, LayeringValue};
 
         let mut core_comp = component("runner", "runner", &[], "runs work");
         core_comp.paths = vec!["src/runner/".into()];
@@ -580,7 +580,7 @@ mod tests {
             rules: vec!["isolation".into()],
             source: "fromPaths".into(),
         });
-        m.doors.push(crate::model::Door {
+        m.doors.push(crate::authority::model::Door {
             slug: "run-door".into(),
             job: "runs work".into(),
             kind: "door".into(),
@@ -647,7 +647,7 @@ mod tests {
             &["work-driver"],
             "drives work",
         )]);
-        m.doors.push(crate::model::Door {
+        m.doors.push(crate::authority::model::Door {
             slug: "work-only".into(),
             job: "work".into(),
             kind: "door".into(),

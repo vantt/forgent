@@ -27,7 +27,7 @@ sha2.workspace = true
 jsonschema.workspace = true
 
 [features]
-# Off by default: only `apps/fgos` turns it on, so the addon and the gateway never pull the Git crate or identity's provider through config.
+# Off by default: only `apps/fgos` and the coding pack (`domains/coding/rust`) turn it on, so the addon and the gateway never pull the Git crate or identity's provider through config.
 default = []
 host-provider = ["dep:fgos-git", "fgos-identity/provider"]
 

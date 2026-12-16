@@ -8,7 +8,9 @@
 //! and is never touched. A view is drift when its block is missing (`required`) or when the block on disk
 //! differs from the render.
 
-use crate::model::{component_layering_values, Component, DoorPath, Layering, Model, ModelError};
+use crate::authority::model::{
+    component_layering_values, Component, DoorPath, Layering, Model, ModelError,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,7 +27,7 @@ fn note_for(repo_root: &Path, model_dir: &Path) -> String {
         .map(|part| part.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
         .join("/");
-    format!("<!-- rendered from {shown}/ by `fgos authority render`; edit the model, never this block -->")
+    format!("<!-- rendered from {shown}/ by `fgos coding authority render`; edit the model, never this block -->")
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -868,7 +870,7 @@ pub fn build_holder_view_preview(
         String::new(),
         "The render verb owns the `governance-holder-table` view with `required: true`, so"
             .to_owned(),
-        "`fgos authority render --check` demands its markers once they are".to_owned(),
+        "`fgos coding authority render --check` demands its markers once they are".to_owned(),
         "inserted and the block must match the model.".to_owned(),
         String::new(),
         "## Generated table".to_owned(),
@@ -1415,7 +1417,7 @@ coverage:
         write_views(&root, &root.join(MODEL_DIR)).unwrap();
         let text = read(&root, "docs/platform/component-boundary.md");
         assert!(
-            text.contains("by `fgos authority render`; edit the model, never this block"),
+            text.contains("by `fgos coding authority render`; edit the model, never this block"),
             "{text}"
         );
         assert!(!text.contains("component-authority-render.mjs"), "{text}");

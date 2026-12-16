@@ -1247,7 +1247,7 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
     // Standard default (false) and explicit false: nothing added to args or resources when seatTarget is false.
     fs::write(
         format!("{}/main/.fgos/config.yaml", fixture.root),
-        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: false\nverify:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
+        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: false\nverify:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills && fgos coding authority render\"\n    files: [\"AGENTS.md\"]\n",
     )
     .unwrap();
     let off_cmd = regenerate_chain_command(&fgos);
@@ -1262,13 +1262,13 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
     // separately) and nothing else; host binary is still bound.
     fs::write(
         format!("{}/main/.fgos/config.yaml", fixture.root),
-        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: true\nverify:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills && fgos authority render\"\n    files: [\"AGENTS.md\"]\n",
+        "runner:\n  confinement:\n    seatTarget: false\n    regenerateChain: true\nverify:\n  regenerate:\n    run: \"cargo fmt --all && npm run build:skills && fgos coding authority render\"\n    files: [\"AGENTS.md\"]\n",
     )
     .unwrap();
     let on_cmd = regenerate_chain_command(&fgos);
     assert_eq!(
         on_cmd.as_deref(),
-        Some("cargo fmt --all && npm run build:skills && fgos authority render")
+        Some("cargo fmt --all && npm run build:skills && fgos coding authority render")
     );
     let updated = allow_regenerate_chain_in_args(&base_args, on_cmd.as_deref());
     let expected_args = vec![
@@ -1277,18 +1277,18 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
         "--permission-mode",
         "acceptEdits",
         "--allowedTools",
-        "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(cargo fmt --all),Bash(npm run build:skills),Bash(fgos authority render)",
+        "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(cargo fmt --all),Bash(npm run build:skills),Bash(fgos coding authority render)",
     ];
     assert_eq!(updated, expected_args);
     assert_eq!(
-        allow_regenerate_chain_in_args(&base_args, Some("echo \"a && b\" && fgos authority render")),
+        allow_regenerate_chain_in_args(&base_args, Some("echo \"a && b\" && fgos coding authority render")),
         vec![
             "-p",
             "{prompt}",
             "--permission-mode",
             "acceptEdits",
             "--allowedTools",
-            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(echo \"a && b\"),Bash(fgos authority render)",
+            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(echo \"a && b\"),Bash(fgos coding authority render)",
         ]
     );
     // Splitter edge cases: '||', ';', '|' stay inside one segment; empty segments and trailing `&&` are dropped;
@@ -1296,7 +1296,7 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
     assert_eq!(
         allow_regenerate_chain_in_args(
             &base_args,
-            Some("echo a || echo b; echo c | cat && fgos authority render")
+            Some("echo a || echo b; echo c | cat && fgos coding authority render")
         ),
         vec![
             "-p",
@@ -1304,7 +1304,7 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
             "--permission-mode",
             "acceptEdits",
             "--allowedTools",
-            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(echo a || echo b; echo c | cat),Bash(fgos authority render)",
+            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(echo a || echo b; echo c | cat),Bash(fgos coding authority render)",
         ]
     );
     assert_eq!(
@@ -1321,8 +1321,10 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
             "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(cargo fmt --all),Bash(npm run build:skills)",
         ]
     );
-    let with_comma =
-        allow_regenerate_chain_in_args(&base_args, Some("echo a,b && fgos authority render"));
+    let with_comma = allow_regenerate_chain_in_args(
+        &base_args,
+        Some("echo a,b && fgos coding authority render"),
+    );
     assert_eq!(
         with_comma,
         vec![
@@ -1331,12 +1333,15 @@ fn regenerate_chain_allows_only_the_configured_command_when_on_and_leaves_args_u
             "--permission-mode",
             "acceptEdits",
             "--allowedTools",
-            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(fgos authority render)",
+            "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(fgos coding authority render)",
             "Bash(echo a,b)",
         ]
     );
     assert_eq!(
-        allow_regenerate_chain_in_args(&with_comma, Some("echo a,b && fgos authority render")),
+        allow_regenerate_chain_in_args(
+            &with_comma,
+            Some("echo a,b && fgos coding authority render")
+        ),
         with_comma
     );
     assert_eq!(host_binds(&resolve_write_seat()).len(), 1);

@@ -1,11 +1,11 @@
-//! `fgos authority check --all --record`: the score of a whole-tree run appended to the project's event store
+//! `fgos coding authority check --all --record`: the score of a whole-tree run appended to the project's event store
 //! (stream `project`, type `authority.score-measured`), compared with the previous score. The measure and the
-//! comparison are `fgos_component_authority::check::Measure`; this module is the event-store and backlog side.
+//! comparison are `super::check::Measure`; this module is the event-store side.
 //!
 //! Recording never fails on counts: it fails only when the event cannot be read or written.
 
-use fgos_component_authority::check::{Measure, Report};
-use fgos_component_authority::Model;
+use super::check::{Measure, Report};
+use super::Model;
 use fgos_event_store::clone::{self as event_store_clone, AppendFault};
 use fgos_event_store::{append::EventInput, layout::StreamId};
 use serde_json::json;
@@ -57,7 +57,6 @@ pub fn record(
         .as_ref()
         .map(|before| measure.rises_over(before))
         .unwrap_or_default();
-    let rows = open_rows_by_component(root, model, &measure);
     let mut lines = Vec::new();
     match &previous {
         None => lines.push("authority score: first measure".to_owned()),
@@ -72,14 +71,8 @@ pub fn record(
     ));
     let mut top = Vec::new();
     for (component, violations) in measure.top_components(TOP_COMPONENTS) {
-        let open = rows.get(component).cloned().unwrap_or_default();
-        let shown = if open.is_empty() {
-            "no open backlog row".to_owned()
-        } else {
-            format!("open rows: {}", open.join(", "))
-        };
-        lines.push(format!("  {component}: {violations} violation(s); {shown}"));
-        top.push(json!({ "component": component, "violations": violations, "openRows": open }));
+        lines.push(format!("  {component}: {violations} violation(s)"));
+        top.push(json!({ "component": component, "violations": violations }));
     }
     if top.is_empty() {
         lines.push("  none".to_owned());
@@ -112,32 +105,4 @@ fn latest_measure(
         .transpose()
         .map_err(|e| format!("the previous score is not a measure: {e}"))?;
     Ok((latest, result.cursor.cover.into_iter().collect()))
-}
-
-/// The open backlog rows whose `area` names each component the top list shows (id, canonical name or alias).
-fn open_rows_by_component(
-    root: &Path,
-    model: &Model,
-    measure: &Measure,
-) -> std::collections::BTreeMap<String, Vec<String>> {
-    let Ok(rows) = super::portfolio::open_row_areas(root) else {
-        return Default::default();
-    };
-    measure
-        .top_components(TOP_COMPONENTS)
-        .into_iter()
-        .filter_map(|(id, _)| {
-            let component = model.components.iter().find(|c| c.id == id)?;
-            let ids = rows
-                .iter()
-                .filter(|(_, area)| {
-                    *area == component.id
-                        || *area == component.canonical
-                        || component.aliases.contains(area)
-                })
-                .map(|(row, _)| row.clone())
-                .collect();
-            Some((id.to_owned(), ids))
-        })
-        .collect()
 }

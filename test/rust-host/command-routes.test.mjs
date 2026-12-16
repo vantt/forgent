@@ -12,7 +12,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const EXPLAIN_SCRIPT = path.join(REPO_ROOT, 'scripts/explain-command-route.mjs');
 
-test('explain-command-route explains a verb and hook and rejects unknown', () => {
+test('explain-command-route explains a verb, hook and a pack and rejects unknown', () => {
   const versionInfo = explainCommandRoute('version');
   assert.equal(versionInfo.selector, 'version');
   assert.equal(versionInfo.operation_id, 'distribution.build.show');
@@ -30,6 +30,11 @@ test('explain-command-route explains a verb and hook and rejects unknown', () =>
   assert.equal(hookInfo.operation_id, undefined);
   assert.equal(hookInfo.owner_path, 'apps/fgos/src/routing.rs');
   assert.deepEqual(hookInfo.compatibility_tests, ['test/rust-host/command-routes.test.mjs']);
+
+  const packInfo = explainCommandRoute('coding');
+  assert.equal(packInfo.pack, 'coding');
+  assert.equal(packInfo.operation_id, undefined);
+  assert.equal(packInfo.owner_path, 'domains/coding/pack.yaml');
 
   assert.throws(
     () => {
@@ -52,6 +57,13 @@ test('explain-command-route explains a verb and hook and rejects unknown', () =>
   });
   assert.match(gateBypassOutput, /operation_id: gate\.level\.show/);
   assert.match(gateBypassOutput, /owner_path: packages\/human-gate\/rust/);
+
+  const packOutput = execFileSync('node', [EXPLAIN_SCRIPT, 'coding'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+  });
+  assert.match(packOutput, /pack: coding \(verbs, sub-commands and flags in domains\/coding\/pack\.yaml\)/);
+  assert.doesNotMatch(packOutput, /operation_id/);
 
   assert.throws(
     () => {

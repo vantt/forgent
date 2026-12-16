@@ -1,0 +1,228 @@
+//! The pack lane: `fgos <pack> <verb> [<sub>] ...` for a domain pack the active release ships (`entries.packs` of
+//! its verified manifest, `domains/<pack>/pack.yaml` under its payload root). The call passes the same invocation
+//! doors as a native verb (unknown sub-command or flag, root resolution, untrusted checkouts, fault records) over a
+//! route descriptor built from the pack's own manifest, then runs the pack's binary with the argv after the pack
+//! name, the resolved project as `--dir` when the caller named none, this host as `FGOS_HOST_BIN` and the state
+//! root pinned; stdio is inherited and the pack's exit status is the call's.
+//!
+//! The same manifests feed the head permission table (`load_pack_rows`) and the help door (`help.rs`).
+
+use crate::invocation_doors::{self, Ended};
+use crate::legacy_exec::resolve_payload;
+use crate::routing::{self, Call, CommandRouteDescriptor};
+use fgos_host_runtime::exit_codes;
+use fgos_host_runtime::packs::{self, PackManifest, PackRefusal};
+use fgos_session_host::permissions::PackRows;
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// The variable a pack reads to call back into this host.
+const HOST_BIN_ENV: &str = "FGOS_HOST_BIN";
+
+/// A shipped pack: its binary and its manifest.
+pub struct Shipped {
+    pub binary: PathBuf,
+    pub manifest: PackManifest,
+}
+
+/// Pack `name` as the active release ships it: `pack-not-shipped` when the release names no such pack (or no
+/// release could be verified), else its manifest as `packs::load` reads it, whose `binary` must name the shipped
+/// file.
+pub fn shipped(name: &str) -> Result<Shipped, PackRefusal> {
+    let not_shipped = |detail: String| PackRefusal {
+        code: "pack-not-shipped",
+        detail,
+    };
+    let payload = resolve_payload().map_err(|why| {
+        not_shipped(format!(
+            "no verified release to find pack '{name}' in: {why}"
+        ))
+    })?;
+    let binary = payload.packs.get(name).cloned().ok_or_else(|| {
+        not_shipped(format!(
+            "the active release ships no pack '{name}' (its manifest's entries.packs)"
+        ))
+    })?;
+    let personas = fgos_session_host::permissions::compiled_personas();
+    let personas: Vec<&str> = personas.iter().map(String::as_str).collect();
+    let manifest = packs::load(&payload.root, name, &personas)?;
+    let file = binary
+        .file_name()
+        .map(|file| file.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let stem = file
+        .strip_suffix(std::env::consts::EXE_SUFFIX)
+        .filter(|_| !std::env::consts::EXE_SUFFIX.is_empty())
+        .unwrap_or(&file);
+    if stem != manifest.binary {
+        return Err(PackRefusal {
+            code: "pack-manifest-invalid",
+            detail: format!(
+                "pack '{name}' names binary '{}' but the release ships '{file}'",
+                manifest.binary
+            ),
+        });
+    }
+    Ok(Shipped { binary, manifest })
+}
+
+/// The head permission rows of every pack the active release ships, one result per pack, for
+/// `fgos_session_host::permissions::install_pack_loader`. A release with no packs, or none to verify, adds none.
+pub fn load_pack_rows() -> Vec<(String, Result<PackRows, String>)> {
+    let Ok(payload) = resolve_payload() else {
+        return Vec::new();
+    };
+    payload
+        .packs
+        .keys()
+        .map(|name| {
+            let rows = shipped(name)
+                .map(|pack| PackRows {
+                    pack: name.clone(),
+                    rows: pack.manifest.permissions,
+                })
+                .map_err(|refusal| refusal.to_string());
+            (name.clone(), rows)
+        })
+        .collect()
+}
+
+/// The route of one pack verb, `<pack> <verb>`, as the invocation doors read a native verb's: its sub-commands and
+/// each one's flags from the pack's manifest, the store and owner of the pack's own route.
+fn verb_route(
+    pack: &CommandRouteDescriptor,
+    manifest: &PackManifest,
+    verb: &str,
+) -> CommandRouteDescriptor {
+    let subs = manifest.subs(verb);
+    let (subcommands, subcommand_flags, accepted_flags) = if subs.is_empty() {
+        (None, None, Some(manifest.flags(verb, None)))
+    } else {
+        let by_sub: HashMap<String, Vec<String>> = subs
+            .iter()
+            .map(|sub| (sub.to_string(), manifest.flags(verb, Some(sub))))
+            .collect();
+        (Some(true), Some(by_sub), None)
+    };
+    CommandRouteDescriptor {
+        selector: format!("{} {verb}", pack.selector),
+        operation_id: None,
+        owner_path: pack.owner_path.clone(),
+        compatibility_tests: pack.compatibility_tests.clone(),
+        subcommands,
+        accepted_flags,
+        subcommand_flags,
+        store: pack.store.clone(),
+        mutates_store: None,
+        event_store_child: None,
+        retired_flags: None,
+        pack: None,
+    }
+}
+
+/// Runs `fgos <pack> ...` and returns the exit status. `cli_args[0]` is the pack's selector.
+pub fn run(route: &CommandRouteDescriptor, pack: &str, cli_args: &[OsString]) -> i32 {
+    let shipped = match shipped(pack) {
+        Ok(shipped) => shipped,
+        Err(refusal) => {
+            eprintln!("fgos: {refusal}");
+            return exit_codes::precondition();
+        }
+    };
+    let verbs = shipped.manifest.verb_names();
+    let call = Call::new(cli_args);
+    let verb = match call.sub_word() {
+        Some(verb) if verbs.contains(&verb) => verb.to_owned(),
+        other => {
+            let message = routing::sub_verb_refusal(&route.selector, &verbs, other);
+            eprintln!("fgos: {message}");
+            if let Some(path) =
+                invocation_doors::record_unknown_verb(&route.selector, cli_args, &message)
+            {
+                eprintln!("fgos: invocation fault recorded to {}", path.display());
+            }
+            return exit_codes::validation();
+        }
+    };
+    let verb_route = verb_route(route, &shipped.manifest, &verb);
+    let rest = &cli_args[1..];
+    let verb_call = Call::new(rest);
+    let doors = invocation_doors::Doors::new(
+        &verb_route,
+        &verb_call,
+        cli_args,
+        &invocation_doors::EventStoreLifecycle,
+    );
+    let entered = match doors.enter() {
+        Ok(entered) => entered,
+        Err(refused) => return refused.report(),
+    };
+    let mut argv: Vec<OsString> = rest.to_vec();
+    if let (None, Ok(project)) = (verb_call.named_dir(), &entered.project) {
+        argv.push(OsString::from("--dir"));
+        argv.push(project.clone().into_os_string());
+    }
+    let ended = match host_child(&shipped.binary).args(&argv).status() {
+        Ok(status) => Ended {
+            code: exit_code(status),
+            failure: None,
+        },
+        Err(error) => {
+            let message = format!(
+                "pack '{pack}' could not start: {}: {error}",
+                shipped.binary.display()
+            );
+            eprintln!("fgos: error: {message}");
+            Ended {
+                code: exit_codes::unexpected(),
+                failure: Some(message),
+            }
+        }
+    };
+    doors.leave(&entered, &ended);
+    ended.code
+}
+
+/// What `<pack> <args...> --dir <dir> --json` printed on stdout, for a host verb that reads a pack's answer;
+/// `None` when the active release ships no such pack. A pack that fails is `Err` with what it said.
+pub fn capture(pack: &str, args: &[&str], dir: &Path) -> Result<Option<Vec<u8>>, String> {
+    let shipped = match shipped(pack) {
+        Ok(shipped) => shipped,
+        Err(refusal) if refusal.code == "pack-not-shipped" => return Ok(None),
+        Err(refusal) => return Err(refusal.to_string()),
+    };
+    let output = host_child(&shipped.binary)
+        .args(args)
+        .arg("--dir")
+        .arg(dir)
+        .arg("--json")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("{}: {error}", shipped.binary.display()))?;
+    if !output.status.success() {
+        return Err(format!(
+            "fgos {pack} {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(Some(output.stdout))
+}
+
+/// A child process of this host: the pack calls back into this host (`FGOS_HOST_BIN`) and reads the same state root.
+fn host_child(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    if let Ok(host) = std::env::current_exe() {
+        command.env(HOST_BIN_ENV, host);
+    }
+    let (state_root, _) = fgos_holder_lock::state_root();
+    command.env(fgos_holder_lock::state_root::PINNED_ROOT_ENV, state_root);
+    command
+}
+
+/// The exit status a child ended with; a child ended by a signal is an unexpected failure.
+fn exit_code(status: std::process::ExitStatus) -> i32 {
+    status.code().unwrap_or_else(exit_codes::unexpected)
+}

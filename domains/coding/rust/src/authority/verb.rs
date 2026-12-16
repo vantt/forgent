@@ -1,56 +1,39 @@
-//! `fgos authority locate "<sentence>" [--limit N]`, `fgos authority model`,
-//! `fgos authority declare --kind <kind> --row <json|file> [--approved-by <q-id>] [--plan <dir>] [--move] [--update]` and
-//! `fgos authority render [--check] [--preview-holder <path>]` and
-//! `fgos authority check --all | --diff <base> | --plan [--input <file|->]`: the components, contracts and doors
-//! of the component authority model that match a description of the work, the whole loaded model, a new, moved or updated
-//! row written into it, the generated ownership views of the platform docs, and the layering rules judged over a
-//! tree, a change or a plan. The model, the ranking, the
-//! write path, the renderer and the rules are `fgos_component_authority`; this module projects the call, picks the model
-//! directory of the project the call is aimed at (one rule, `authority_model_dir::model_dir`), wires the owner question store,
-//! and fills the rules' ports: the tree at the base commit (`authority_git`) and the backlog rows (`portfolio`).
+//! `fgos coding authority locate "<sentence>" [--limit N]`, `fgos coding authority model`,
+//! `fgos coding authority declare --kind <kind> --row <json|file> [--approved-by <q-id>] [--update]`,
+//! `fgos coding authority render [--check] [--preview-holder <path>]` and
+//! `fgos coding authority check --all | --diff <base> | --plan [--input <file|->]`: the components, contracts and
+//! doors of the component authority model that match a description of the work, the whole loaded model, a new or
+//! updated row written into it, the generated ownership views of the platform docs, and the layering rules judged
+//! over a tree, a change or a plan. The model, the ranking, the write path, the renderer and the rules are the
+//! sibling modules; this module projects the call, picks the model directory of the project the call is aimed at
+//! (one rule, `model_dir`), asks the host for the owner's answer (`crate::host`), and fills the rules' ports: the
+//! tree at the base commit (`git`) and the backlog rows (`rows`).
 //! `locate` and `model` answer read-only, and answer `authority: "inactive"` where the project has no model;
 //! `locate` also asks search space `authority` (`fgos_semantic_search`) which components the sentence means and
-//! hands that list to the model crate's merge, and answers with the text rank alone, saying why, whenever that
+//! hands that list to the model's merge, and answers with the text rank alone, saying why, whenever that
 //! search cannot answer in time;
 //! `declare` writes the model's YAML (`--update` changes an existing component row) and, in the fgOS repository,
 //! re-renders the views in the same call; `render` writes the views unless `--check` asks only for drift.
 
-use super::authority_git::{Checkout, Scratch};
-use super::authority_model_dir::model_dir;
-use crate::routing::Call;
-use fgos_component_authority::check::{
-    check_all, check_diff, check_plan, BacklogRows, Change, DiffInput, DirTree, PlanRow, Report,
-    Side,
+use super::check::{
+    check_all, check_diff, check_plan, Change, DiffInput, DirTree, PlanRow, Report, Side,
 };
-use fgos_component_authority::render::{
-    build_holder_view_preview, check_views, write_views, ViewRef,
-};
-use fgos_component_authority::{
-    declare, locate, rank_components_by_meaning, Approvals, DeclareRequest, Kind, Model,
-    QuestionState,
-};
+use super::git::{Checkout, Scratch};
+use super::model_dir::{main_checkout, model_dir};
+use super::render::{build_holder_view_preview, check_views, write_views, ViewRef};
+use super::rows::TrackedRows;
+use super::{declare, locate, rank_components_by_meaning, DeclareRequest, Kind, Model};
+use crate::host::HostApprovals;
 use fgos_git::invocation_root::{read_repo_facts, RepoFacts};
-use fgos_host_runtime::{
-    ContractRef, EventSink, HostInvocation, InvocationControl, JsonOutcome, OperationId,
-    OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
-    ProviderOutcome, VerbAnswer,
-};
-use fgos_questions::store::LogOpener;
+use fgos_host_runtime::cli_args::Call;
+use fgos_host_runtime::VerbAnswer;
 use fgos_semantic_search::{
     packs, Ask, Corpus, EmbedderChoice, MirrorFile, Pack, SpaceId, SpaceInputs, AUTHORITY,
 };
 use serde_json::json;
-use std::borrow::Cow;
 use std::ffi::OsString;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 use std::time::Duration;
-
-pub const OPERATION_ID: &str = "authority.locate";
-
-/// The sub-commands `fgos authority` serves.
-pub const AVAILABLE_SUBCOMMANDS: &[&str] = &["locate", "model", "declare", "render", "check"];
 
 /// The component's own contract: a root that carries it holds the documents the generated views live in.
 const OWN_CONTRACT: &str = "packages/component-authority/contracts/model.v1.json";
@@ -69,22 +52,6 @@ const MEANING_WAIT: Duration = Duration::from_secs(20);
 /// How many hits `locate` asks the space for before it cuts the list at the space's threshold. The threshold was
 /// chosen on lists asked with this number, which is above the number of components of a model.
 const MEANING_POOL: usize = 60;
-
-pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
-    provider_id: Cow::Borrowed(OPERATION_ID),
-    operation_id: OperationId::from_static(OPERATION_ID),
-    component_class: Cow::Borrowed("component-authority"),
-    mechanism: Cow::Borrowed("builtin"),
-    lifecycle: ProviderLifecycle::Singleton,
-    request_contract: ContractRef::from_static("authority.locate.request", "1.0.0"),
-    outcome_contract: ContractRef::from_static("authority.locate.outcome", "1.0.0"),
-    allowed_hosts: &["cli"],
-    allowed_modes: &["sync"],
-    capabilities: &[],
-    replacement: None,
-    concurrency: None,
-    health: None,
-};
 
 /// What an `authority` call asks of the model.
 #[derive(Debug, Clone)]
@@ -174,9 +141,9 @@ pub fn source_tree(root: &Path, cwd: &Path) -> PathBuf {
     root.to_path_buf()
 }
 
-/// Projects `fgos authority locate "<sentence>" [--limit N]`, `fgos authority model`,
-/// `fgos authority declare --kind <kind> --row <json|file> [--approved-by <q-id>] [--update]` and
-/// `fgos authority render [--check] [--preview-holder <path>]`.
+/// Projects `fgos coding authority locate "<sentence>" [--limit N]`, `fgos coding authority model`,
+/// `fgos coding authority declare --kind <kind> --row <json|file> [--approved-by <q-id>] [--update]` and
+/// `fgos coding authority render [--check] [--preview-holder <path>]`.
 pub fn project_authority_request(
     args: &[OsString],
     root: Result<PathBuf, String>,
@@ -345,32 +312,6 @@ fn carries_views(tree: &Path) -> bool {
     tree.join(OWN_CONTRACT).is_file()
 }
 
-/// The question store, read as `declare`'s owner-answer check.
-struct StoreApprovals<'a> {
-    root: &'a Path,
-}
-
-impl Approvals for StoreApprovals<'_> {
-    fn state(&self, question: &str) -> Result<QuestionState, String> {
-        use fgos_questions::store::State;
-        let log = super::questions::HostLogOpener::reader()
-            .open(self.root)
-            .map_err(|refusal| refusal.to_string())?
-            .ok_or("there is no repository to hold the question store")?;
-        let events = log.read().map_err(|refusal| refusal.to_string())?;
-        Ok(match fgos_questions::store::fold(&events).get(question) {
-            None => QuestionState::Unknown,
-            Some(found) => match found.state {
-                State::Open | State::Defaulted => QuestionState::Open,
-                State::Answered => QuestionState::Answered,
-                State::Acked if found.answer.is_some() => QuestionState::Answered,
-                State::Acked => QuestionState::Open,
-                State::Cancelled => QuestionState::Cancelled,
-            },
-        })
-    }
-}
-
 /// What the search by meaning of `locate` runs with. Production is [`MeaningSearch::of_this_machine`]; a test
 /// hands in the deterministic embedder and its own bound.
 #[derive(Debug, Clone)]
@@ -518,8 +459,10 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
                     approved_by: approved_by.as_deref(),
                     update: *update,
                 },
-                &StoreApprovals {
+                &HostApprovals {
                     root: &request.root,
+                    project: &main_checkout(&request.root)?,
+                    release_root: fgos_holder_lock::state_root::release_root(),
                 },
             )
             .map_err(|refusal| refusal.to_string())?;
@@ -542,7 +485,7 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
             if carries_views(&request.tree) {
                 let report = write_views(&request.tree, &dir).map_err(|error| {
                     format!(
-                        "the row was written to {} and the views were not: {error}\nrepair with `fgos authority render`.",
+                        "the row was written to {} and the views were not: {error}\nrepair with `fgos coding authority render`.",
                         files.join(", ")
                     )
                 })?;
@@ -583,28 +526,6 @@ pub fn answer(request: &AuthorityRequest) -> Result<serde_json::Value, String> {
                 &MeaningSearch::of_this_machine(),
             ))
         }
-    }
-}
-
-/// The backlog rows, read through the portfolio door the first time a new `exceptions` line asks for one.
-struct PortfolioRows<'a> {
-    root: &'a Path,
-    ids: std::cell::OnceCell<Result<std::collections::BTreeSet<String>, String>>,
-}
-
-impl BacklogRows for PortfolioRows<'_> {
-    fn exists(&self, row_id: &str) -> bool {
-        self.ids
-            .get_or_init(|| super::portfolio::backlog_row_ids(self.root))
-            .as_ref()
-            .is_ok_and(|ids| ids.contains(row_id))
-    }
-}
-
-impl PortfolioRows<'_> {
-    /// The cause when the rows could not be read: a row that could not be looked up is not an unknown row.
-    fn unreadable(&self) -> Option<&str> {
-        self.ids.get()?.as_ref().err().map(String::as_str)
     }
 }
 
@@ -690,10 +611,7 @@ fn judge_diff(
         }
         None => Some(model),
     };
-    let backlog = PortfolioRows {
-        root: &request.tree,
-        ids: std::cell::OnceCell::new(),
-    };
+    let backlog = TrackedRows::new(&request.tree);
     let report = check_diff(&DiffInput {
         head_model: model,
         base_model,
@@ -764,7 +682,7 @@ fn check_answer(
     // the counts, so a release check that records stays green while the violations are being paid down.
     let recorded = if record {
         let writer = fgos_identity::resolve::resolve_current().id.to_string();
-        Some(super::authority_score::record(
+        Some(super::score::record(
             &request.root,
             &model,
             &report,
@@ -825,7 +743,7 @@ fn render(
             })
             .collect();
         return Err(format!(
-            "{}\nregenerate with `fgos authority render`.",
+            "{}\nregenerate with `fgos coding authority render`.",
             lines.join("\n")
         ));
     }
@@ -837,67 +755,17 @@ fn render(
     }))
 }
 
-#[derive(Debug, Clone)]
-pub struct AuthorityProvider {
-    descriptor: ProviderDescriptor,
-}
-
-impl AuthorityProvider {
-    pub fn new() -> Self {
-        Self {
-            descriptor: DESCRIPTOR,
-        }
+/// Runs one projected call: `check` answers with its own text and exit status, every other sub-command with its data
+/// (printed as the `fgos.v1` envelope) and exit 0. `Err` is a failure of the call.
+pub fn run(request: &AuthorityRequest) -> Result<VerbAnswer, String> {
+    if let Action::Check { run, json, record } = &request.action {
+        return check_answer(request, run, *json, *record);
     }
-}
-
-impl Default for AuthorityProvider {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl OperationProvider for AuthorityProvider {
-    fn descriptor(&self) -> &ProviderDescriptor {
-        &self.descriptor
-    }
-
-    fn invoke<'a>(
-        &'a self,
-        _invocation: &'a HostInvocation,
-        request: OperationRequest,
-        _control: InvocationControl,
-        events: &'a dyn EventSink,
-    ) -> Pin<Box<dyn Future<Output = Result<ProviderOutcome, ProviderError>> + Send + 'a>> {
-        Box::pin(async move {
-            events.record_event(&format!("{OPERATION_ID}.invoked"));
-            let request = request
-                .input
-                .downcast_ref::<AuthorityRequest>()
-                .ok_or_else(|| {
-                    ProviderError::SemanticValidation("input is not AuthorityRequest".into())
-                })?
-                .clone();
-            if let Action::Check { run, json, record } = request.action.clone() {
-                let verb =
-                    tokio::task::spawn_blocking(move || check_answer(&request, &run, json, record))
-                        .await
-                        .map_err(|error| ProviderError::ProviderFailed(error.to_string()))?
-                        .map_err(ProviderError::ProviderFailed)?;
-                return Ok(ProviderOutcome::completed(
-                    DESCRIPTOR.outcome_contract.clone(),
-                    Box::new(verb),
-                ));
-            }
-            let value = tokio::task::spawn_blocking(move || answer(&request))
-                .await
-                .map_err(|error| ProviderError::ProviderFailed(error.to_string()))?
-                .map_err(|error| ProviderError::ProviderFailed(error.to_string()))?;
-            Ok(ProviderOutcome::completed(
-                DESCRIPTOR.outcome_contract.clone(),
-                Box::new(JsonOutcome(value)),
-            ))
-        })
-    }
+    Ok(VerbAnswer {
+        exit: 0,
+        text: None,
+        data: answer(request)?,
+    })
 }
 
 #[cfg(test)]
@@ -1139,7 +1007,7 @@ mod tests {
 
     /// A temporary repository holding the real model and every generated view document of this checkout.
     fn seeded_repository(name: &str) -> PathBuf {
-        let checkout = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let checkout = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
         let root = std::env::temp_dir().join(format!(
             "fgos-wiring-authority-{name}-{}",
             std::process::id()
@@ -1195,7 +1063,7 @@ mod tests {
     #[test]
     fn a_cold_locate_that_cannot_wait_answers_by_text_and_says_why_and_the_next_call_ranks_components_by_meaning(
     ) {
-        use fgos_component_authority::{MatchKind, MatchedOn};
+        use crate::authority::{MatchKind, MatchedOn};
 
         let root = seeded_repository("locate-by-meaning");
         let dir = model_dir(&root).unwrap();
@@ -1298,7 +1166,7 @@ mod tests {
         let file = root.join("docs/platform/component-boundary.md");
         let start = format!(
             "{}\n",
-            fgos_component_authority::render::start_marker("component-boundary")
+            crate::authority::render::start_marker("component-boundary")
         );
         let before = std::fs::read_to_string(&file).unwrap();
         let tampered = before.replace(&start, &format!("{start}HAND EDITED\n"));

@@ -1,10 +1,10 @@
 //! The edge readers: what each language form of a dependency reads as, over trees held in memory and on disk.
 
-use fgos_component_authority::check::{
+use fgos_coding::authority::check::{
     covered_files, read_edges, CargoReader, DirTree, DomainScopeReader, Edge, EdgeReader, MemTree,
     NodeReader, RustReader,
 };
-use fgos_component_authority::Coverage;
+use fgos_coding::authority::Coverage;
 use std::fs;
 
 fn paths(tree: &MemTree) -> Vec<String> {
