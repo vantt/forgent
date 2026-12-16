@@ -416,7 +416,7 @@
     },
     {
       "id": "rust-host-binary-present",
-      "description": "the active release's entries.fgos binary exists and is executable",
+      "description": "the active release's entries.fgos binary and every domain pack binary of entries.packs exist and are executable (a missing pack names its pack; digests are the release verification's)",
       "owner": "rust:packaging",
       "scope": "release"
     },

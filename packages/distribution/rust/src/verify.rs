@@ -776,6 +776,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                packs: Default::default(),
             },
             components: ComponentsInfo {
                 native_addon: None,
@@ -852,6 +853,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                packs: Default::default(),
             },
             components: ComponentsInfo {
                 native_addon: None,
@@ -1007,6 +1009,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                packs: Default::default(),
             },
             components: ComponentsInfo {
                 native_addon: None,
@@ -1210,6 +1213,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                packs: Default::default(),
             },
             components: ComponentsInfo {
                 native_addon: None,

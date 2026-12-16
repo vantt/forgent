@@ -16,6 +16,7 @@
 //!   it through [`ReleaseManifest::payload`], never through the version-specific fields.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
 /// Schema version of a release whose payload is the staged Node package.
@@ -160,19 +161,65 @@ impl ReleaseManifest {
         let Some(path) = &self.entries.fgctl else {
             return Ok(None);
         };
+        self.binary_file(
+            path,
+            "entries.fgctl must be a canonical relative path",
+            "entries.fgctl must have a matching files entry",
+        )
+        .map(Some)
+    }
+
+    /// The `files[]` entry of domain pack `name`'s binary, or `None` when the release ships no such pack.
+    pub fn pack_file(&self, name: &str) -> Result<Option<&ManifestFileEntry>, &'static str> {
+        let Some(path) = self.entries.packs.get(name) else {
+            return Ok(None);
+        };
+        self.binary_file(
+            path,
+            "entries.packs must name canonical relative paths",
+            "entries.packs must each have a matching files entry",
+        )
+        .map(Some)
+    }
+
+    /// Every shipped pack with its binary's `files[]` entry. A pack name is a lowercase word (`[a-z][a-z0-9-]*`) and
+    /// its path a canonical release-relative path with a matching regular-file entry.
+    pub fn pack_files(&self) -> Result<Vec<(&str, &ManifestFileEntry)>, &'static str> {
+        self.entries
+            .packs
+            .keys()
+            .map(|name| {
+                let mut chars = name.chars();
+                let word = chars.next().is_some_and(|c| c.is_ascii_lowercase())
+                    && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+                if !word {
+                    return Err("entries.packs keys must be lowercase words");
+                }
+                let file = self.pack_file(name)?.expect("the key is present");
+                Ok((name.as_str(), file))
+            })
+            .collect()
+    }
+
+    /// The regular-file entry of a shipped binary at the canonical release-relative `path`.
+    fn binary_file(
+        &self,
+        path: &str,
+        not_canonical: &'static str,
+        no_entry: &'static str,
+    ) -> Result<&ManifestFileEntry, &'static str> {
         if path.contains('\\')
             || path.contains(':')
             || path
                 .split('/')
                 .any(|part| part.is_empty() || part == "." || part == "..")
         {
-            return Err("entries.fgctl must be a canonical relative path");
+            return Err(not_canonical);
         }
         self.files
             .iter()
-            .find(|file| &file.path == path && file.kind == "file")
-            .map(Some)
-            .ok_or("entries.fgctl must have a matching files entry")
+            .find(|file| file.path == path && file.kind == "file")
+            .ok_or(no_entry)
     }
 
     /// Validates the semantics enforced at every trusted manifest read boundary, for either
@@ -186,6 +233,7 @@ impl ReleaseManifest {
         }
         self.validate_payload_invariant()?;
         self.fgctl_file()?;
+        self.pack_files()?;
         if self
             .state_schemas
             .as_ref()
@@ -246,6 +294,11 @@ pub struct EntriesInfo {
     /// `fgctl` with it. Absent in releases built before `fgctl` shipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fgctl: Option<String>,
+    /// The domain pack binaries this release ships, by pack name (`coding` → `bin/fgos-coding`), release-relative.
+    /// Each digest is the matching `files[]` entry; the host runs one for every `fgos <pack> ...` call. Absent in
+    /// releases built before packs shipped.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub packs: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

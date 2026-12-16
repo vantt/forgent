@@ -249,7 +249,38 @@ fn is_executable(_path: &Path) -> bool {
     true
 }
 
-/// Row `rust-host-binary-present`.
+/// The first domain pack binary of the active release's `entries.packs` that is not there or not executable, in
+/// words naming the pack; `None` when every one is. Its digest is the release verification's, not this row's.
+fn missing_pack_binary(release_path: &Path, manifest: &Value) -> Option<String> {
+    let packs = manifest.pointer("/entries/packs")?.as_object()?;
+    for (pack, entry) in packs {
+        let Some(entry) = entry.as_str() else {
+            return Some(format!(
+                "active release manifest's entries.packs.{pack} is not a path"
+            ));
+        };
+        let Some(path) = confined(release_path, &[entry]) else {
+            return Some(format!(
+                "active release manifest's entries.packs.{pack} (\"{entry}\") escapes the active release path"
+            ));
+        };
+        if !path.exists() {
+            return Some(format!(
+                "domain pack {pack} binary does not exist at {}",
+                path.display()
+            ));
+        }
+        if !is_executable(&path) {
+            return Some(format!(
+                "domain pack {pack} binary at {} is not executable",
+                path.display()
+            ));
+        }
+    }
+    None
+}
+
+/// Row `rust-host-binary-present`: the host binary, and every domain pack binary the release ships.
 pub fn check_rust_host_binary_present(cwd: &Path, env: &ReleaseEnv) -> RowResult {
     let candidates = candidate_dirs(cwd, env);
     let release = resolve_active_release(cwd, &candidates, env.get);
@@ -294,6 +325,13 @@ pub fn check_rust_host_binary_present(cwd: &Path, env: &ReleaseEnv) -> RowResult
         );
     }
     if is_executable(&binary) {
+        if let Some(missing) = release
+            .manifest
+            .as_ref()
+            .and_then(|manifest| missing_pack_binary(&release.release_path, manifest))
+        {
+            return judged(false, missing);
+        }
         judged(
             true,
             format!(
@@ -858,6 +896,29 @@ mod tests {
                 binary.components().collect::<PathBuf>().display()
             )
         );
+        // A pack binary the release names must be there and executable too, named by its pack.
+        put_json(
+            &release,
+            "manifest.json",
+            &json!({ "entries": { "fgos": "bin/fgos", "packs": { "coding": "bin/fgos-coding" } } }),
+        );
+        let row = check_rust_host_binary_present(&cwd, &env);
+        assert!(!row.passed);
+        assert!(
+            message(&row).starts_with("domain pack coding binary does not exist at "),
+            "{}",
+            message(&row)
+        );
+        let pack = put(&release, "bin/fgos-coding", "#!/bin/sh\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let row = check_rust_host_binary_present(&cwd, &env);
+            assert!(message(&row).contains("domain pack coding binary at"));
+            assert!(message(&row).ends_with("is not executable"));
+            fs::set_permissions(&pack, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(check_rust_host_binary_present(&cwd, &env).passed);
         put_json(&release, "manifest.json", &json!({ "entries": {} }));
         assert_eq!(
             message(&check_rust_host_binary_present(&cwd, &env)),

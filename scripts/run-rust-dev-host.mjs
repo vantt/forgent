@@ -113,8 +113,9 @@ export function stageLauncherDoor(targetDir = path.resolve(checkoutRoot, process
   };
   const fgosBin = stage(process.platform === 'win32' ? 'fgos.exe' : 'fgos', path.join(targetDir, 'debug', process.platform === 'win32' ? 'fgos.exe' : 'fgos'), 0o755);
   const addonFile = stage('fgos.node', path.join(targetDir, 'debug', nativeAddonLibraryName()), 0o644);
+  const packBins = Object.fromEntries(builtPacks(targetDir).map(([pack, source]) => [pack, stage(path.basename(source), source, 0o755)]));
   const manifestPath = path.join(dir, 'manifest.json');
-  writeDevHostRelease(manifestPath, { checkoutRoot, fgosBin, addonFile }, (file, text) => {
+  writeDevHostRelease(manifestPath, { checkoutRoot, fgosBin, addonFile, packBins }, (file, text) => {
     if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text) return;
     atomicWrite(file, (temporary) => {
       fs.writeFileSync(temporary, text);
@@ -122,6 +123,17 @@ export function stageLauncherDoor(targetDir = path.resolve(checkoutRoot, process
     });
   });
   Object.assign(process.env, devHostEnv({}, { fgosBin, checkoutRoot, manifestPath }));
+}
+
+/** The domain packs the dev host stages (binary `fgos-<pack>`, manifest `domains/<pack>/pack.yaml`). */
+const DOMAIN_PACKS = ['coding'];
+
+/** `[pack, built binary]` for each domain pack cargo built into `targetDir`; a pack that did not build is left out. */
+function builtPacks(targetDir) {
+  const suffix = process.platform === 'win32' ? '.exe' : '';
+  return DOMAIN_PACKS
+    .map((pack) => [pack, path.join(targetDir, 'debug', `fgos-${pack}${suffix}`)])
+    .filter(([, file]) => fs.existsSync(file));
 }
 
 function main() {
@@ -132,6 +144,21 @@ function main() {
   });
   const buildStatus = forwardResult(build, 'Failed to run cargo build');
   if (buildStatus !== 0) return buildStatus;
+  // The packs build in a call of their own: a pack that does not compile leaves every core verb running, and its
+  // own verbs answer `pack-not-shipped`.
+  const targetForPacks = path.resolve(checkoutRoot, process.env.CARGO_TARGET_DIR ?? 'target');
+  const suffix = process.platform === 'win32' ? '.exe' : '';
+  for (const pack of DOMAIN_PACKS) {
+    const packBuild = spawnSync('cargo', ['build', '--locked', '--package', `fgos-${pack}`], {
+      cwd: checkoutRoot,
+      stdio: 'inherit',
+      env: { ...process.env, ...ensureOrtStatic() },
+    });
+    if (packBuild.status !== 0) {
+      console.error(`fgos:dev: domain pack ${pack} did not build; \`fgos ${pack} ...\` answers pack-not-shipped`);
+      fs.rmSync(path.join(targetForPacks, 'debug', `fgos-${pack}${suffix}`), { force: true });
+    }
+  }
 
   const targetDir = path.resolve(checkoutRoot, process.env.CARGO_TARGET_DIR ?? 'target');
   const binaryName = process.platform === 'win32' ? 'fgos.exe' : 'fgos';
@@ -160,10 +187,20 @@ function main() {
       fs.copyFileSync(path.join(targetDir, 'debug', nativeAddonLibraryName()), temporary);
       fs.chmodSync(temporary, 0o644);
     });
+    const packBins = {};
+    for (const [pack, source] of builtPacks(targetDir)) {
+      const name = path.basename(source);
+      assertLocalPath(`${runtimeBaseRelative}/${path.basename(runtimeDir)}/${name}`);
+      packBins[pack] = path.join(runtimeDir, name);
+      atomicWrite(packBins[pack], (temporary) => {
+        fs.copyFileSync(source, temporary);
+        fs.chmodSync(temporary, 0o755);
+      });
+    }
     const manifestPath = path.join(runtimeDir, 'manifest.json');
     assertLocalPath(`${runtimeBaseRelative}/${path.basename(runtimeDir)}/manifest.json`);
     assertLocalPath(`${runtimeBaseRelative}/${path.basename(runtimeDir)}/${DEV_ADDON_FILE}`);
-    writeDevHostRelease(manifestPath, { checkoutRoot, fgosBin, addonFile }, (file, text) => atomicWrite(file, (temporary) => {
+    writeDevHostRelease(manifestPath, { checkoutRoot, fgosBin, addonFile, packBins }, (file, text) => atomicWrite(file, (temporary) => {
       fs.writeFileSync(temporary, text);
       fs.chmodSync(temporary, 0o644);
     }));
