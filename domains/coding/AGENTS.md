@@ -36,7 +36,7 @@ Around it, on a plan branch:
    - a branch carrying `plans/*/plan.md` or `plans/*/phase-*.md`: `node scripts/plan-contract-check.mjs <those files>`
      (the plan contract; the footprint, host and marker guards are the head land frame's, not a step here);
    - a branch carrying `plans/backlog/**` or `docs/**`: `node scripts/check-decision-citation-drift.mjs`;
-   - a branch carrying code: `fgos authority check --diff <target>`.
+   - a branch carrying code: `fgos coding authority check --diff <target>`.
 4. Phase verify: `node scripts/test-affected.mjs run --base <target>`.
 5. Closing gate: `fgos release check --worktree <path>`.
 6. Any rebase or merge of the target after step 4 means steps 2 to 5 again.

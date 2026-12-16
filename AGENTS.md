@@ -327,7 +327,7 @@ check exists it is named, otherwise the reviewer checks it.
    (process identity, liveness, atomic writes, path resolution) live in the
    lowest layer that needs them, not in a feature or adapter module. When an
    import guard blocks you, import the shared leaf module it names; never copy
-   the code. Checked by `fgos authority check` against the
+   the code. Checked by `fgos coding authority check` against the
    project's component authority model.
 3. **Hexagonal and pluggable.** Keep shared logic independent of any one tool;
    the CLI, herdr, tmux and each agent CLI are thin, replaceable drivers behind
@@ -480,7 +480,7 @@ Standing process law for every plan, recorded with no per-plan owner approval. W
 
 **Fast-lane plans (`lane: fast`) close at branch land.** For a `lane: fast` plan, the closing gate is its branch land (`fgos land <branch>`) after the pre-land verification of the plan's domain doctrine; `fgos release check --worktree` is not run. The release still certifies the trunk, unchanged.
 
-**Beyond the rule asks once, before `ready`.** One batched owner question, and only the phases it touches wait, for any of: debt on a `core` criterion or narrowing one; a new or widened trust boundary (a new grant, a sandbox read, a global config change, a `protectedConfigPaths` key); a new component (`fgos authority declare`) or a change to a locked law; an irreversible step; a plan-specific fallback ("if X, do Y") the plan wants pre-approved. Everything else in U1-U4 is decided by the agent and reported, never asked.
+**Beyond the rule asks once, before `ready`.** One batched owner question, and only the phases it touches wait, for any of: debt on a `core` criterion or narrowing one; a new or widened trust boundary (a new grant, a sandbox read, a global config change, a `protectedConfigPaths` key); a new component (`fgos coding authority declare`) or a change to a locked law; an irreversible step; a plan-specific fallback ("if X, do Y") the plan wants pre-approved. Everything else in U1-U4 is decided by the agent and reported, never asked.
 
 **What the check enforces.** For a plan going `ready`, `scripts/plan-contract-check.mjs` fails when: the Unattended run section is missing; a host step has no argv or no executor; an acceptance criterion has no `core` / `debt-ok` mark; a `[core][live-proof]` criterion names no owner; a beyond-the-rule item has no answered `q-` id. It reads shape only. Whether the permission table allows an argv, and whether the footprint trace is complete, are the validator's judgment.
 

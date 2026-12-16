@@ -273,7 +273,7 @@ fn open_project(root: &Path) -> Result<Project, String> {
     let fgos = fgos_dir(&root);
     let home = StoreHome {
         project_root: root,
-        model_dir: fgos_distribution::store::machine_model_root(),
+        model_dir: fgos_holder_lock::state_root::model_root(),
         embedder: EmbedderChoice::Model,
     };
     Ok(Project {

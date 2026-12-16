@@ -51,8 +51,8 @@ default for the portfolio flow) there are none.
   a row with `fgos session write`, which edits a row's prose only; mail the secretary only for a row that needs the
   owner's own wording.
 - Before the discussion or a spec names a component or contract, run
-  `fgos authority locate "<one sentence>"` and use the owning row's name; when a
-  spec creates one, run `fgos authority declare` (a new component or decision
+  `fgos coding authority locate "<one sentence>"` and use the owning row's name; when a
+  spec creates one, run `fgos coding authority declare` (a new component or decision
   kind needs the owner's answered question, `--approved-by <q-id>`). Where
   the project has no model, `locate` answers `authority: inactive`: note
   `authority: inactive` and go on.

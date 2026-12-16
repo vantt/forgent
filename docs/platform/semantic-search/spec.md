@@ -58,7 +58,7 @@ in one index and two spaces are never ranked together.
 | The index lifecycle of every space through one door (section 8) | The order in which a caller asks several spaces (the asking skill or workflow) |
 | Readiness, the bounded wait and the named states of an index (section 7) | Starting a process: an external worker is started by the host through a port this component declares (section 5) |
 | The check and fetch of the shared embedding model, and the model source key (section 9) | Which doctor group shows the rows (packaging-distribution) |
-| pkm's licence copies shipped in a release (section 10) | The text ranking of `fgos authority locate` and the rule that merges it with the hits of space `authority` (component authority) |
+| pkm's licence copies shipped in a release (section 10) | The text ranking of `fgos coding authority locate` and the rule that merges it with the hits of space `authority` (component authority) |
 | The pack and profile text of space `authority`, kept here so that component authority names nothing of the engine (section 3) | Which rows of the authority model are searched and what a hit means there (component authority) |
 
 Layer: T0-native, a foundation leaf (hexagon `kernel`, no orchestration ring, platform scope). It knows no component
@@ -98,7 +98,7 @@ The declared spaces:
 | `doc-locate` | document-identity | Which maintained document already holds this draft, and where would new content go? | `fgos doc locate` | `tree`: the project's `docs/` directory; the profile is rendered from the corpus on each call; every note of the tree is searched | `external`, 600 s | none: the space ranks and refuses nothing by score | `note` |
 | `rules` | agent-context-engine | Which rule in force says nearly the same as this rule unit? | `internal` (the rules check at write time) | `tree`: the project root; a fixed profile includes the three rule roots only | `thread`, 0 | 0.93, measured (`plans/261130-0940-any-agent-row-and-planner-claim/plan.md`) | `note` |
 | `rows` | agent-context-engine | Which open backlog row is nearly the same work as this new row? | `internal` (the near-duplicate check when a row is opened) | `mirror`: the open backlog rows the caller hands in; fixed profile | `thread`, 0 | 0.956, measured (`plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md`) | `note` |
-| `authority` | component-authority | Which component of the authority model owns the work this sentence describes? | `fgos authority locate` | `mirror`: the one file `components.yaml` of the project's authority model directory, handed in by the host; fixed profile; contracts and doors are not indexed | `thread`, 0 | 0.93, `provisional` | `unit` |
+| `authority` | component-authority | Which component of the authority model owns the work this sentence describes? | `fgos coding authority locate` | `mirror`: the one file `components.yaml` of the project's authority model directory, handed in by the host; fixed profile; contracts and doors are not indexed | `thread`, 0 | 0.93, `provisional` | `unit` |
 
 The file is the truth; this table is orientation. A test of the component reads the file and asserts these values.
 
@@ -348,7 +348,7 @@ Later directions:
   model's component list entry by entry (granularity `unit`, decision 6). The plan named a `tree` corpus with an
   include rule; it became a `mirror` of the one file, because a model directory may lie inside a path the project's
   git ignores, where a tree is refused and would index nothing (section 4). Decided inside the plan's frame by the
-  phase that built the space and reported, not asked. How the hits change the answer of `fgos authority locate` is
+  phase that built the space and reported, not asked. How the hits change the answer of `fgos coding authority locate` is
   component authority's rule ([component authority spec](../component-authority/spec.md), section 3.1). Source:
   [authority space report](../../../plans/261210-1810-semantic-search-space/reports/authority-space.md).
 - **2026-12-16: `rows` moves to the measured threshold `0.956`, with advice from `0.91` at the backlog door.**

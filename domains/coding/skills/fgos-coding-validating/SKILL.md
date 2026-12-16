@@ -101,14 +101,14 @@ FAIL on any dimension stops here and returns the item to
 
 Also check the plan's **Authority map** (`../_shared/plan-contract.md`
 §3) wherever the project has a component authority model. Run
-`fgos authority locate "<new thing>"` for each row and confirm the map names
+`fgos coding authority locate "<new thing>"` for each row and confirm the map names
 the row that owns it, or a `declare: <kind> <id>` with its reason, and a
 `survivor:` for every overlap. A missing or unproven map is a FAIL here: reject
 and return the plan to `fgos-coding-planning`. What this review admits, and
 what still needs the owner's answered question, is set in
 `../_shared/plan-contract.md` (Authority map). Where `locate` answers `authority: inactive`, record
-`authority: inactive` in the verify note and go on. A plan row with `at:` is judged by `fgos authority check --plan`; the
-implementing unit runs `fgos authority check --diff <base>` (rule `coding-verification-discipline`).
+`authority: inactive` in the verify note and go on. A plan row with `at:` is judged by `fgos coding authority check --plan`; the
+implementing unit runs `fgos coding authority check --diff <base>` (rule `coding-verification-discipline`).
 
 Also check the plan's **Unattended run** section against the units `ready-plan-runs-unattended`
 (Rule: in AGENTS.md; set in .fgos/instructions/effective/rules.json) and `coding-footprint-tracing`

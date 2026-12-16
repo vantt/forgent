@@ -18,11 +18,13 @@
 use super::check::{
     check_all, check_diff, check_plan, Change, DiffInput, DirTree, PlanRow, Report, Side,
 };
+use super::declare::{declare, DeclareRequest, Kind};
 use super::git::{Checkout, Scratch};
+use super::locate::{locate, rank_components_by_meaning};
+use super::model::Model;
 use super::model_dir::{main_checkout, model_dir};
 use super::render::{build_holder_view_preview, check_views, write_views, ViewRef};
 use super::rows::TrackedRows;
-use super::{declare, locate, rank_components_by_meaning, DeclareRequest, Kind, Model};
 use crate::host::HostApprovals;
 use fgos_git::invocation_root::{read_repo_facts, RepoFacts};
 use fgos_host_runtime::cli_args::Call;
@@ -327,7 +329,7 @@ impl MeaningSearch {
     /// The machine's model folder, the real model and the standing bound.
     fn of_this_machine() -> Self {
         Self {
-            model_dir: fgos_distribution::store::machine_model_root(),
+            model_dir: fgos_holder_lock::state_root::model_root(),
             embedder: EmbedderChoice::Model,
             wait: MEANING_WAIT,
         }
@@ -1063,7 +1065,7 @@ mod tests {
     #[test]
     fn a_cold_locate_that_cannot_wait_answers_by_text_and_says_why_and_the_next_call_ranks_components_by_meaning(
     ) {
-        use crate::authority::{MatchKind, MatchedOn};
+        use crate::authority::locate::{MatchKind, MatchedOn};
 
         let root = seeded_repository("locate-by-meaning");
         let dir = model_dir(&root).unwrap();

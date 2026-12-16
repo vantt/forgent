@@ -51,7 +51,7 @@ pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
 
 /// The folder that holds the embedding model every space of this machine reads.
 pub fn model_dir() -> PathBuf {
-    fgos_distribution::store::machine_model_root()
+    fgos_holder_lock::state_root::model_root()
 }
 
 /// The index worker of an `external` space as a detached `fgos search-space run --space <id> --dir <root>`: it

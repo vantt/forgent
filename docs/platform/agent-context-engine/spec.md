@@ -66,7 +66,7 @@ profile cannot disagree; the rows profile and pack are constants of the store. N
 |---|---|---|
 | `RuleStore` | index the three roots, list rules in force, validate the graph | search space `rules` of `semantic-search`, graph questions only (lifecycle classes, effective set, typed edges, rules R12, R14, R15, R16); no model |
 | `NearestRules` | find the in-force rules nearest in meaning to a unit; write time only | search space `rules`, asked by the unit's own note (needs the embedding model) |
-| `OwnerRegistry` | say whether an owner is a component or domain | component authority model |
+| `OwnerRegistry` | say whether an owner is `core` or a doctrine directory | the project's `components/` and `domains/` directory names (since plan `261215-1236-coding-pack-and-authority`; the component authority model is the coding pack's tool and the core does not read it) |
 | `ValueSource` | live allowed values for a `when:` key | supplied by the caller (ASC or host); ACE declares the source, never owns the data |
 
 ## 4. Rule schema
@@ -116,7 +116,7 @@ owning test there:
 - `rule-unit-invalid`: the unit does not read: frontmatter, schema, a `superseded_by` that is not exactly one link.
 - `rule-when-key-unknown`: a `when:` key is not in the registry.
 - `rule-when-value-invalid`: a value is not allowed by the key's value source.
-- `rule-owner-unknown`: the owner is not in the authority model.
+- `rule-owner-unknown`: the owner is not `core` and names no `components/` or `domains/` directory of the project. Because a unit's owner must also be the directory it sits in, the host's own tree never raises it; the crate's vectors prove it with a fixed registry.
 - `rule-id-duplicate`: two units share an id.
 - `rule-replacement-incomplete`: a replaced rule lacks `superseded_by` or `valid_to`, or its replacement is missing.
 - `rule-dependency-not-in-force`: a `depends_on` or `refines` target is not in force.

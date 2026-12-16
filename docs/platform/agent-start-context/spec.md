@@ -72,7 +72,7 @@ The owner is the agent-start-context component, a pure Rust crate at tier 3 (pac
 phase 3 of plan `261122-1946` builds it). It may depend on components at tier 3 or below, ACE's reader included, and on
 nothing above. Its callers sit above it or beside it at tier 3.
 
-`fgos authority locate "compose the start text an agent receives"` (2026-11-27, 38 rows) matched `session-host`
+`fgos coding authority locate "compose the start text an agent receives"` (2026-11-27, 38 rows) matched `session-host`
 first (score 2), then `agent-confinement`, `agent-context-engine`, `agent-coordination`, `agent-mailbox`,
 `group-thinking`, `launch-gate`, `runner`, `seat-binding` and `write-door` (score 1 each); no row owns start text.
 The overlap is `session-host`, which renders a head's opening today (`apps/fgos/src/wiring/head_session/start.rs`). It keeps

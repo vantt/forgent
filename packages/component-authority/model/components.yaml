@@ -12,10 +12,17 @@
     - layering check
   meaning: "Defines the single structural model of layers, components, doors, contracts, and file-to-component mappings, and runs the architecture gate: its layering check can check and rate the foundation architecture against the layering rules at plan review, land and release."
   summary: "Maintains the single structural model of components, layerings, doors, contracts, and path ownership."
-  hexagon: kernel
-  stack: T1-identity
+  hexagon: domain
+  stack: T7-domain
   orchestration-ring: none
   paths:
+    - domains/coding/rust/src/authority/
+    - domains/coding/rust/tests/authority_check_edges.rs
+    - domains/coding/rust/tests/authority_check_rules.rs
+    - domains/coding/rust/tests/authority_check_score.rs
+    - domains/coding/rust/tests/authority_check_verb.rs
+    - domains/coding/rust/tests/authority_model_checks.rs
+    - domains/coding/rust/tests/authority_verb.rs
     - packages/component-authority/
     - docs/platform/component-authority/
   exceptions: []
@@ -23,6 +30,7 @@
     - "who owns what: components, subcomponents, doors, contract index, file-to-component mappings"
     - single structural model at packages/component-authority/model/
     - locate and declare doors for structural registration
+    - "the `fgos coding authority` verb of the coding pack: locate, model, declare, render and check"
   mustNotOwn:
     - contract contents (owned by providing components)
     - runtime agent confinement (owned by Agent Confinement Authority)
@@ -1266,6 +1274,55 @@
     - direct executor launch
     - final confidence outside Run Result Evaluator
   spec: docs/platform/component-boundary.md
+  status: live
+- id: coding-pack
+  parent: coding-domain
+  canonical: coding-pack
+  aliases:
+    - fgos-coding
+    - coding domain pack
+    - gói miền lập trình
+  meaning: "The coding domain pack: its manifest declares the verbs the host routes as `fgos coding <verb>`, and its binary fgos-coding runs them."
+  summary: "Declares the coding pack's verbs and runs them in the fgos-coding binary the release ships."
+  hexagon: entry
+  stack: T7-domain
+  orchestration-ring: none
+  paths:
+    - domains/coding/pack.yaml
+    - domains/coding/rust/
+    - domains/coding/rust/src/authority/mod.rs
+    - domains/coding/rust/src/authority/verb.rs
+  exceptions: []
+  owns:
+    - "the pack manifest domains/coding/pack.yaml: verbs, sub-verbs, flags and permission rows"
+    - "the fgos-coding binary: argument checks against the manifest, project root, and the call into each verb"
+  mustNotOwn:
+    - "routing a verb to a pack (owned by host-surface: apps/fgos/src/pack_exec.rs)"
+    - "the component authority model and its rules (owned by component-authority)"
+  spec: docs/platform/component-authority/spec.md
+  status: live
+- id: component-authority-adapters
+  parent: component-authority
+  canonical: component-authority-adapters
+  aliases:
+    - authority adapters
+  meaning: "The adapters of the component authority verb: the checkout's tracked files and commit trees, the backlog row files, the model directory, the score measure in the event store, and the owner answers asked of the host."
+  summary: "Reads the checkout, the backlog rows, the model directory, the score store and the host's answers for the authority verb."
+  hexagon: infra
+  stack: T7-domain
+  orchestration-ring: none
+  paths:
+    - domains/coding/rust/src/authority/git.rs
+    - domains/coding/rust/src/authority/model_dir.rs
+    - domains/coding/rust/src/authority/rows.rs
+    - domains/coding/rust/src/authority/score.rs
+    - domains/coding/rust/src/host.rs
+  exceptions: []
+  owns:
+    - "the ports' implementations the authority verb wires: checkout, backlog rows, model directory, score store, host approvals"
+  mustNotOwn:
+    - "the model and its rules (owned by component-authority)"
+  spec: docs/platform/component-authority/spec.md
   status: live
 - id: group-thinking
   canonical: group-thinking

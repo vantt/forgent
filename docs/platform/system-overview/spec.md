@@ -128,9 +128,13 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | repo scope, footprint, worktree/branch/isolation | `coding-domain` | `docs/platform/component-boundary.md` |
 | merge/catchup, technical approval | `coding-domain` | `docs/platform/component-boundary.md` |
 | coding evidence adapters | `coding-domain` | `docs/platform/component-boundary.md` |
+| the pack manifest domains/coding/pack.yaml: verbs, sub-verbs, flags and permission rows | `coding-pack` | `docs/platform/component-authority/spec.md` |
+| the fgos-coding binary: argument checks against the manifest, project root, and the call into each verb | `coding-pack` | `docs/platform/component-authority/spec.md` |
 | who owns what: components, subcomponents, doors, contract index, file-to-component mappings | `component-authority` | `docs/platform/component-authority/spec.md` |
 | single structural model at packages/component-authority/model/ | `component-authority` | `docs/platform/component-authority/spec.md` |
 | locate and declare doors for structural registration | `component-authority` | `docs/platform/component-authority/spec.md` |
+| the `fgos coding authority` verb of the coding pack: locate, model, declare, render and check | `component-authority` | `docs/platform/component-authority/spec.md` |
+| the ports' implementations the authority verb wires: checkout, backlog rows, model directory, score store, host approvals | `component-authority-adapters` | `docs/platform/component-authority/spec.md` |
 | configuration files, schemas, and effective config snapshot | `config` | `docs/platform/config/spec.md` |
 | containment port contract and process domain guarantees | `containment-port` | `docs/platform/process/spec.md` |
 | artifact placement rules | `convention` | `docs/platform/convention/spec.md` |

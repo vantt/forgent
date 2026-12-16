@@ -88,7 +88,7 @@ not a guess here. Full mechanics (impact-analysis posture, the `consult`
 escape hatch): `references/approach-and-shape.md`.
 
 For each new decision, function, module, verb or contract the approach
-introduces, run `fgos authority locate "<one sentence>"` and write the plan's
+introduces, run `fgos coding authority locate "<one sentence>"` and write the plan's
 **Authority map** (`../_shared/plan-contract.md` §3): the
 model row that owns it, or `declare: <kind> <id>` when none does, and
 `survivor: <id>; retired: <path>` where it overlaps something that exists.
@@ -154,7 +154,7 @@ item steps (bootstrap, `Mode:` lane, split specs, verify sync) and:
 1. Read the settled discussion (`plans/discussions/<dir>/`) or the bound backlog row (`plans/backlog/<id>-*.md`), or the
    shaping report its marker names. When the planner was bound to a row, list the row id in the plan's `source:`.
 2. Write `plans/<dir>/plan.md` and its phase files per `../_shared/plan-contract.md`; take `<dir>`
-   from `fgos convention path --kind plan`. Before the phase table, run `fgos authority locate` for each new
+   from `fgos convention path --kind plan`. Before the phase table, run `fgos coding authority locate` for each new
    thing and write the Authority map (Step 2); `authority: inactive` where the project has no model.
    Write `host` (an Identity machine id) only when the discussion or the owner names the machine that must run the
    plan; otherwise leave it out, so any machine may claim it.

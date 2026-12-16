@@ -5,7 +5,7 @@
 //! Recording never fails on counts: it fails only when the event cannot be read or written.
 
 use super::check::{Measure, Report};
-use super::Model;
+use super::model::Model;
 use fgos_event_store::clone::{self as event_store_clone, AppendFault};
 use fgos_event_store::{append::EventInput, layout::StreamId};
 use serde_json::json;

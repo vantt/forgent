@@ -80,6 +80,7 @@ flowchart TD
 - `entry`: Thin boundary adapters and CLI/HTTP entry points that accept external input; the composition root and the only value that wires an adapter to a port.
   - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
   - `fgos-gateway`: Runs the detached HTTP/REST and MCP gateway daemon serving the embedded web dashboard.
+  - `coding-pack`: Declares the coding pack's verbs and runs them in the fgos-coding binary the release ships.
 - `infra`: Outer-ring adapters to external technology (OS, filesystem, git, process, network); they implement ports declared by use-case and may import kernel, domain, and from use-case only the port they implement with its argument and return types.
   - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
   - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
@@ -90,13 +91,13 @@ flowchart TD
   - `runner`: Orchestrates runner paths, repo locks, rigor rules and agent definitions, and invokes the dispatch surfaces.
 - `domain`: Business rules, invariants, and domain logic inside a component.
   - Distinct from `stack.T7-domain`, `domain-scope.domain`.
+  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `convention`: Generates deterministic artifact names and checks repository path placement conformance.
   - `work-item`: Maintains work item identity and structured facts as Event Store events behind the one `fgos backlog` door, with a fast view and the status and stage design.
-  - `questions`: Stores and manages structured owner questions from asking through answer receipt.
 - `kernel`: Pure shared primitives and core state/schema foundations of fgOS itself with no external I/O adapters.
-  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `canonical-json`: Encodes JSON values into deterministic RFC 8785 canonical byte sequences for hashing and signing.
   - `yaml-document`: Parses, edits, and merges YAML documents losslessly while preserving comments and source positions.
+  - `write-scope`: Parses declared path write scopes and detects set-level overlap between concurrent footprints.
 
 Distinct from: stack ranks capability dependencies between components; hexagon ranks adapter vs core boundaries inside and across components.
 
@@ -140,9 +141,9 @@ flowchart TD
   - `supervision`: Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance.
   - `land`: Commits a verified branch or exact paths to the trunk through the git and lock ports, with the base-overlap refusal.
 - `T7-domain`: Skill and Domain: domain doctrines, domain workflows, and domain-specific capabilities; components domain-components, domain-registry-loader, coding-domain and group-thinking
+  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `domain-components`: Houses isolated business-domain workflows, skills, task specifications, and doctrines under domains/.
   - `domain-registry-loader`: Loads and validates domain declarations, workflow definitions, stage operations, and role mappings at runtime.
-  - `coding-domain`: Defines coding-domain workflows, worktree isolation doctrine, merge catchup policies, and verification rules.
 - `T6-workflow`: Workflow: guide schema, case ledger, reservations, admission and propose
   - `workflow`: Manages workflow guide schemas, case ledgers, reservations, and unit admission.
 - `T5-execution`: Execution: Execution Core, Dispatch Transport, Seat Binding, Agent Confinement, Run Result, Executor Model
@@ -162,9 +163,9 @@ flowchart TD
   - `terminal-control`: Allocates, addresses, and manages terminal multiplexer panes across multiplexer drivers.
   - `session-rotation`: Rotates active agent sessions across context-window boundaries and writes continuation handoffs.
 - `T1-identity`: holder-lock, identity, convention, config facade
-  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
   - `convention`: Generates deterministic artifact names and checks repository path placement conformance.
+  - `holder-lock`: Arbitrates resource lock ownership, main-checkout mutexes, and state root resolution.
 - `T0-native`: process facts, native door and shared leaves
   - `process`: Determines OS process liveness by identity and delivers controlled termination signals.
   - `containment-port`: Defines the OS-neutral process domain port and containment guarantees for each worker attempt.
@@ -233,11 +234,12 @@ flowchart TD
 ```
 
 - `core`: Shared fgOS platform code outside domains/<name>/ that never couples to a specific business domain.
-  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
   - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
+  - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
 - `domain`: Code private to one business domain under domains/<name>/ that never imports another domain.
   - Distinct from `stack.T7-domain`.
+  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `domain-components`: Houses isolated business-domain workflows, skills, task specifications, and doctrines under domains/.
   - `coding-domain`: Defines coding-domain workflows, worktree isolation doctrine, merge catchup policies, and verification rules.
 
@@ -588,7 +590,9 @@ Component registry rows from the model, one per component and subcomponent, sort
 | `agent-start-context` | — | infra | T3-event | none | live | selection of rules for a start; start facts and their live values; payload and contributor placement; per-delivery byte budget; the per-start record | rule storage and the when: key registry; spawning a session or delivering text to it; writing host files and the projection ledger | `docs/platform/agent-start-context/spec.md` |
 | `canonical-json` | — | kernel | T0-native | none | live | RFC 8785 canonical JSON serialization | json parsing outside canonical form | `docs/platform/component-boundary.md` |
 | `coding-domain` | `domain-components` | use-case | T7-domain | none | live | coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine; the pre-land verification a code branch passes before `fgos land` (domains/coding/AGENTS.md) and the verify config namespace (core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml); product/design, cook, bugfix, and small-change policies; repo scope, footprint, worktree/branch/isolation; merge/catchup, technical approval; coding evidence adapters | generic Work lifecycle; generic Agent Coordination runtime; direct executor launch; final confidence outside Run Result Evaluator | `docs/platform/component-boundary.md` |
-| `component-authority` | — | kernel | T1-identity | none | live | who owns what: components, subcomponents, doors, contract index, file-to-component mappings; single structural model at packages/component-authority/model/; locate and declare doors for structural registration | contract contents (owned by providing components); runtime agent confinement (owned by Agent Confinement Authority); business rules and RULs (owned by individual area specs); L1-L10 platform laws and design principles (owned by platform foundations); decision records and historical narratives (owned by individual area specs) | `docs/platform/component-authority/spec.md` |
+| `coding-pack` | `coding-domain` | entry | T7-domain | none | live | the pack manifest domains/coding/pack.yaml: verbs, sub-verbs, flags and permission rows; the fgos-coding binary: argument checks against the manifest, project root, and the call into each verb | routing a verb to a pack (owned by host-surface: apps/fgos/src/pack_exec.rs); the component authority model and its rules (owned by component-authority) | `docs/platform/component-authority/spec.md` |
+| `component-authority` | — | domain | T7-domain | none | live | who owns what: components, subcomponents, doors, contract index, file-to-component mappings; single structural model at packages/component-authority/model/; locate and declare doors for structural registration; the `fgos coding authority` verb of the coding pack: locate, model, declare, render and check | contract contents (owned by providing components); runtime agent confinement (owned by Agent Confinement Authority); business rules and RULs (owned by individual area specs); L1-L10 platform laws and design principles (owned by platform foundations); decision records and historical narratives (owned by individual area specs) | `docs/platform/component-authority/spec.md` |
+| `component-authority-adapters` | `component-authority` | infra | T7-domain | none | live | the ports' implementations the authority verb wires: checkout, backlog rows, model directory, score store, host approvals | the model and its rules (owned by component-authority) | `docs/platform/component-authority/spec.md` |
 | `config` | — | infra | T1-identity | none | live | configuration files, schemas, and effective config snapshot | secrets storage; lock implementations; yaml parsing | `docs/platform/config/spec.md` |
 | `containment-port` | `process` | infra | T0-native | none | live | containment port contract and process domain guarantees | attempt envelope; run supervisor process | `docs/platform/process/spec.md` |
 | `convention` | — | domain | T1-identity | none | live | artifact placement rules; path conventions and slugs; convention check | filesystem operations; state store writes | `docs/platform/convention/spec.md` |
@@ -780,7 +784,7 @@ Contract registry rows from the model, one per contract, sorted by id. <!-- rend
 | `holder-lock/state-root.vectors.v1` | Machine-readable contract file state-root.vectors.v1.json owned under packages/holder-lock/contracts/. Provider holder-lock via package (component path prefix did not cover this file). | Machine-readable contract file state-root.vectors.v1.json owned under packages/holder-lock/contracts/. Provider holder-lock via package (component path prefix did not cover this file). | `holder-lock` | — | live | `packages/holder-lock/contracts/state-root.vectors.v1.json` |
 | `host-runtime/command-manifest` | Machine-readable contract file command-manifest.json owned under packages/host-runtime/contracts/. | Machine-readable contract file command-manifest.json owned under packages/host-runtime/contracts/. | `host-runtime` | — | live | `packages/host-runtime/contracts/command-manifest.json` |
 | `host-runtime/command-routes` | Machine-readable contract file command-routes.json owned under packages/host-runtime/contracts/. | Machine-readable contract file command-routes.json owned under packages/host-runtime/contracts/. | `host-runtime` | — | live | `packages/host-runtime/contracts/command-routes.json` |
-| `host-runtime/domain-pack.v1` | Machine-readable contract file domain-pack.v1.json owned under packages/host-runtime/contracts/. The manifest a domain pack ships (`domains/<pack>/pack.yaml`) and the host reads to route `fgos <pack> ...` to the pack's binary. | Machine-readable contract file domain-pack.v1.json owned under packages/host-runtime/contracts/. The manifest a domain pack ships (`domains/<pack>/pack.yaml`) and the host reads to route `fgos <pack> ...` to the pack's binary. | `host-runtime` | — | live | `packages/host-runtime/contracts/domain-pack.v1.json` |
+| `host-runtime/domain-pack.v1` | Machine-readable contract file domain-pack.v1.json owned under packages/host-runtime/contracts/. The manifest a domain pack ships (`domains/<pack>/pack.yaml`) and the host reads to route `fgos <pack> ...` to the pack's binary. | Machine-readable contract file domain-pack.v1.json owned under packages/host-runtime/contracts/. The manifest a domain pack ships (`domains/<pack>/pack.yaml`) and the host reads to route `fgos <pack> ...` to the pack's binary. | `host-runtime` | `coding-pack` | live | `packages/host-runtime/contracts/domain-pack.v1.json` |
 | `human-gate/human-gate-event-payloads.v1` | Machine-readable contract file human-gate-event-payloads.v1.json owned under packages/human-gate/contracts/. | Machine-readable contract file human-gate-event-payloads.v1.json owned under packages/human-gate/contracts/. | `human-gate` | `event-store` | live | `packages/human-gate/contracts/human-gate-event-payloads.v1.json` |
 | `human-gate/human-gate-event-streams.v1` | Machine-readable contract file human-gate-event-streams.v1.json owned under packages/human-gate/contracts/. | Machine-readable contract file human-gate-event-streams.v1.json owned under packages/human-gate/contracts/. | `human-gate` | `event-store` | live | `packages/human-gate/contracts/human-gate-event-streams.v1.json` |
 | `human-gate/refusals.v1` | Machine-readable contract file refusals.v1.json owned under packages/human-gate/contracts/. | Machine-readable contract file refusals.v1.json owned under packages/human-gate/contracts/. | `human-gate` | `host-surface` | live | `packages/human-gate/contracts/refusals.v1.json` |

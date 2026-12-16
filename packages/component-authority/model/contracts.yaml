@@ -1056,7 +1056,8 @@
   aliases: []
   meaning: Machine-readable contract file domain-pack.v1.json owned under packages/host-runtime/contracts/. The manifest a domain pack ships (`domains/<pack>/pack.yaml`) and the host reads to route `fgos <pack> ...` to the pack's binary.
   provider: host-runtime
-  consumers: []
+  consumers:
+    - coding-pack
   path: packages/host-runtime/contracts/domain-pack.v1.json
   evidence:
     - packages/host-runtime/rust/tests/packs.rs

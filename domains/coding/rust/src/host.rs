@@ -3,7 +3,7 @@
 //! the project's activated host. Only a project with no ready activation (a dev host, a test) falls back to the host
 //! that started the pack (`FGOS_HOST_BIN`): a caller-set `FGOS_HOST_BIN` never stands in for an activated release.
 
-use crate::authority::{Approvals, QuestionState};
+use crate::authority::declare::{Approvals, QuestionState};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
