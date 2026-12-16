@@ -1112,3 +1112,114 @@ fn the_coding_guide_lets_a_review_start_once_the_plan_is_validated_while_integra
         .unwrap()
         .contains("child-verified"));
 }
+
+// ---- chaining by declared artifacts: input, output, runner and the workType variants ----------------------------
+
+fn chained(extra: Value) -> Value {
+    let mut raw = json!({
+        "id": "t/plan",
+        "steps": [{ "id": "planning", "skill": "fgos-coding-planning" }],
+        "milestones": [{ "id": "decisions-locked" }, { "id": "plan-validated" }],
+        "activities": [
+            { "id": "shape-plan", "entry": ["decisions-locked"], "produces": ["plan-validated"], "effects": "none" },
+            { "id": "validate-plan", "entry": ["decisions-locked"], "produces": ["plan-validated"], "effects": "none" },
+            { "id": "scout-blast-radius", "entry": ["decisions-locked"], "produces": [], "effects": "none" }
+        ],
+        "input": { "artifact": "discussion", "status": "settled", "stage": "plan" },
+        "output": [{ "artifact": "plan", "status": "ready" }, { "items": "discoveredFrom" }],
+        "runner": { "kind": "role", "ref": "planner", "maxRounds": 1 }
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        if value.is_null() {
+            raw.as_object_mut().unwrap().remove(key);
+        } else {
+            raw[key] = value.clone();
+        }
+    }
+    raw
+}
+
+fn refusal(raw: &Value) -> String {
+    validate_workflow(raw, Source::Registered)
+        .expect_err("refused")
+        .message
+}
+
+#[test]
+fn a_workflow_declares_its_input_output_and_runner_and_rebuilding_it_keeps_them() {
+    let built = validate_workflow(&chained(json!({})), Source::Registered).unwrap();
+    assert_eq!(
+        built["input"],
+        json!({ "artifact": "discussion", "status": "settled", "stage": "plan" })
+    );
+    assert_eq!(
+        built["output"],
+        json!([{ "artifact": "plan", "status": "ready" }, { "items": "discoveredFrom" }])
+    );
+    assert_eq!(
+        built["runner"],
+        json!({ "kind": "role", "ref": "planner", "maxRounds": 1 })
+    );
+    let again = validate_workflow(&built, Source::Registered).unwrap();
+    assert_eq!(again, built, "a built definition builds again to the same JSON");
+}
+
+#[test]
+fn a_workflow_without_chaining_keys_normalizes_without_them() {
+    let raw = chained(json!({ "input": null, "output": null, "runner": null }));
+    let built = validate_workflow(&raw, Source::Registered).unwrap();
+    for key in ["input", "output", "runner"] {
+        assert!(built.get(key).is_none(), "{key} is written only when declared");
+    }
+    assert!(built["guide"].get("variants").is_none());
+}
+
+#[test]
+fn a_bad_input_output_or_runner_is_refused_by_name() {
+    let cases = [
+        (json!({ "runner": { "kind": "pool", "ref": "x" } }), "runner.kind must be one of [role, case]"),
+        (json!({ "runner": { "kind": "role", "ref": "" } }), "runner.ref must be a non-empty string"),
+        (json!({ "runner": { "kind": "role", "ref": "lead", "maxRounds": -1 } }), "runner.maxRounds must be a non-negative integer"),
+        (json!({ "runner": { "kind": "role", "ref": "lead", "maxRounds": 1.5 } }), "runner.maxRounds must be a non-negative integer"),
+        (json!({ "runner": { "kind": "role", "ref": "lead", "model": "big" } }), "runner contains disallowed infrastructure field \"model\""),
+        (json!({ "input": { "artifact": "plan", "status": " " , "stage": "execute" } }), "input.status must be a non-empty string"),
+        (json!({ "input": { "artifact": "plan", "status": "ready", "stage": "nowhere" } }), "input.stage must be the root stage"),
+        (json!({ "output": [] }), "output must be a non-empty array"),
+        (json!({ "output": [{ "items": "everything" }] }), "output[0] puts out new items only as { items: discoveredFrom }"),
+    ];
+    for (extra, expected) in cases {
+        let message = refusal(&chained(extra.clone()));
+        assert!(message.contains(expected), "{extra}: {message}");
+    }
+}
+
+#[test]
+fn a_decision_and_the_purpose_carry_a_variant_per_work_type_read_like_the_row_itself() {
+    let raw = chained(json!({
+        "purpose": "Turn locked decisions into a validated plan.",
+        "variants": { "bug": { "purpose": "Turn locked decisions into a validated plan, cause shown before the edit." } },
+        "decisions": [{
+            "at": "decisions-locked", "should": ["shape-plan", "validate-plan"], "reason": "a validated plan is the frame",
+            "variants": { "bug": { "should": "validate-plan", "mayInstead": ["scout-blast-radius", "shape-plan"], "reason": "the cause first" } }
+        }]
+    }));
+    let built = validate_workflow(&raw, Source::Registered).unwrap();
+    assert_eq!(
+        built["guide"]["decisions"][0]["variants"],
+        json!({ "bug": { "should": ["validate-plan"], "reason": "the cause first", "mayInstead": ["scout-blast-radius", "shape-plan"] } })
+    );
+    assert_eq!(
+        built["guide"]["variants"]["bug"]["purpose"],
+        json!("Turn locked decisions into a validated plan, cause shown before the edit.")
+    );
+    assert_eq!(validate_workflow(&built, Source::Registered).unwrap(), built);
+
+    let no_reason = chained(json!({ "decisions": [{ "at": "decisions-locked", "should": "shape-plan", "reason": "r",
+        "variants": { "bug": { "should": "validate-plan" } } }] }));
+    assert!(refusal(&no_reason).contains("variants.bug (at \"decisions-locked\") has a SHOULD route and needs a \"reason\""));
+    let expression = chained(json!({ "decisions": [{ "at": "decisions-locked", "should": "shape-plan", "reason": "r",
+        "variants": { "bug": { "when": "x" } } }] }));
+    assert!(refusal(&expression).contains("a guide holds no expressions"), "{}", refusal(&expression));
+    let unknown = chained(json!({ "variants": { "bug": { "title": "x" } } }));
+    assert!(refusal(&unknown).contains("variants.bug has unknown key \"title\""));
+}

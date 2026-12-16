@@ -43,6 +43,10 @@ const DISALLOWED_G2_FIELDS: [&str; 7] = [
 ];
 const VALID_OPERATION_DISPATCH: [&str; 1] = ["human-only"];
 const INPUT_ENTRY_KEYS: [&str; 3] = ["step", "sameSeat", "label"];
+/// Who runs a workflow that chains by declared artifacts: a head persona role, or units on the case engine.
+pub const RUNNER_KINDS: [&str; 2] = ["role", "case"];
+/// The only kind of new item an `output` may put out: items discovered while running, never chained into (DB7).
+const DISCOVERED_ITEMS: &str = "discoveredFrom";
 
 /// The closed root stage list a step's `phase` may name (Clarify belongs to intake and is never stored), read from the
 /// Work Item vocabulary contract as Node read it; the crate that owns it sits above Workflow and is not imported.
@@ -701,6 +705,7 @@ pub fn validate_workflow(raw: &Value, source: Source) -> R<Value> {
             format!("Workflow \"{id}\" guide: {}", error.message),
         )
     })?;
+    let chaining = normalize_chaining(raw, &id)?;
     let text_or = |key: &str, default: &str| match raw.get(key) {
         Some(Value::String(text)) => js::trim(text).to_string(),
         _ => default.to_string(),
@@ -717,7 +722,126 @@ pub fn validate_workflow(raw: &Value, source: Source) -> R<Value> {
     out.insert("aliases".into(), Value::Object(aliases));
     out.insert("statusSkills".into(), Value::Object(status_skills));
     out.insert("guide".into(), guide);
+    out.extend(chaining);
     Ok(Value::Object(out))
+}
+
+// ---- Chaining by declared artifacts ----
+// A workflow that is one hop of an item's chain declares what it takes in (`input`), what it puts out (`output`) and
+// who runs it (`runner`). The keys are optional and written only when present, so a workflow without them normalizes
+// to the same JSON and the same digest as before.
+
+/// `{ artifact, status }` with both non-empty, plus `stage` (a root stage) when `with_stage`.
+fn normalize_artifact(raw: &Value, label: &str, with_stage: bool) -> R<Value> {
+    let Some(map) = object(raw) else {
+        return fail(format!("{label} must be an object like {{ artifact, status }}"));
+    };
+    let allowed: &[&str] = if with_stage {
+        &["artifact", "status", "stage"]
+    } else {
+        &["artifact", "status"]
+    };
+    if let Some(key) = map.keys().find(|k| !allowed.contains(&k.as_str())) {
+        return fail(format!(
+            "{label} has unknown key \"{key}\" (allowed: {})",
+            allowed.join(", ")
+        ));
+    }
+    let mut out = Map::new();
+    for key in ["artifact", "status"] {
+        let Some(value) = text_of(map.get(key)) else {
+            return fail(format!("{label}.{key} must be a non-empty string"));
+        };
+        out.insert(key.into(), Value::String(value));
+    }
+    if with_stage {
+        let stages = root_stages();
+        let stage = map.get("stage").and_then(Value::as_str);
+        let Some(stage) = stage.filter(|s| stages.iter().any(|known| known == s)) else {
+            return fail(format!(
+                "{label}.stage must be the root stage the workflow enters, one of [{}]",
+                stages.join(", ")
+            ));
+        };
+        out.insert("stage".into(), Value::String(stage.into()));
+    }
+    Ok(Value::Object(out))
+}
+
+fn normalize_output(raw: &Value, label: &str) -> R<Value> {
+    let Some(list) = raw.as_array().filter(|l| !l.is_empty()) else {
+        return fail(format!(
+            "{label} must be a non-empty array of {{ artifact, status }} or {{ items: {DISCOVERED_ITEMS} }}"
+        ));
+    };
+    let mut out = Vec::new();
+    for (i, entry) in list.iter().enumerate() {
+        let at = format!("{label}[{i}]");
+        if let Some(items) = entry.get("items") {
+            if items.as_str() != Some(DISCOVERED_ITEMS) || entry.as_object().is_some_and(|m| m.len() != 1) {
+                return fail(format!(
+                    "{at} puts out new items only as {{ items: {DISCOVERED_ITEMS} }}"
+                ));
+            }
+            out.push(serde_json::json!({ "items": DISCOVERED_ITEMS }));
+        } else {
+            out.push(normalize_artifact(entry, &at, false)?);
+        }
+    }
+    Ok(Value::Array(out))
+}
+
+fn normalize_runner(raw: &Value, label: &str) -> R<Value> {
+    if !raw.is_object() {
+        return fail(format!("{label} must be an object like {{ kind, ref }}"));
+    }
+    reject_infra_fields(raw, label, &[], ": a runner names a role or the case engine, never infrastructure")?;
+    let kind = raw.get("kind").and_then(Value::as_str);
+    let Some(kind) = kind.filter(|k| RUNNER_KINDS.contains(k)) else {
+        return fail(format!(
+            "{label}.kind must be one of [{}]",
+            joined(&RUNNER_KINDS)
+        ));
+    };
+    let Some(reference) = text_of(raw.get("ref")) else {
+        return fail(format!(
+            "{label}.ref must be a non-empty string (the head role, or the capability a case runs)"
+        ));
+    };
+    let mut out = Map::new();
+    out.insert("kind".into(), Value::String(kind.into()));
+    out.insert("ref".into(), Value::String(reference));
+    if let Some(rounds) = raw.get("maxRounds") {
+        if !js::integer(rounds).is_some_and(|n| n >= 0.0) {
+            return fail(format!("{label}.maxRounds must be a non-negative integer"));
+        }
+        out.insert("maxRounds".into(), rounds.clone());
+    }
+    if let Some(key) = raw
+        .as_object()
+        .and_then(|m| m.keys().find(|k| !["kind", "ref", "maxRounds"].contains(&k.as_str())))
+    {
+        return fail(format!(
+            "{label} has unknown key \"{key}\" (allowed: kind, ref, maxRounds)"
+        ));
+    }
+    Ok(Value::Object(out))
+}
+
+/// The declared `input`, `output` and `runner` of a workflow, in that order, only those present.
+fn normalize_chaining(raw: &Value, workflow_id: &str) -> R<Vec<(String, Value)>> {
+    let label = |key: &str| format!("Workflow \"{workflow_id}\" {key}");
+    let mut out = Vec::new();
+    if let Some(input) = raw.get("input") {
+        out.push(("input".into(), normalize_artifact(input, &label("input"), true)?));
+    }
+    if let Some(output) = raw.get("output") {
+        out.push(("output".into(), normalize_output(output, &label("output"))?));
+    }
+    if let Some(runner) = raw.get("runner") {
+        out.push(("runner".into(), normalize_runner(runner, &label("runner"))?));
+    }
+    Ok(out)
 }
 
 // ---- Work step machine ----
