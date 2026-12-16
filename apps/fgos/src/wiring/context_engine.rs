@@ -47,7 +47,7 @@ use fgos_host_runtime::civil_time::format_system_time_utc;
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use serde_json::{json, Value};
 
-use owners::ModelOwners;
+use owners::DirectoryOwners;
 use values::LiveValues;
 
 use super::unit_run_host::machine::fgos_dir;
@@ -255,7 +255,7 @@ fn refusal_json(refusal: &Refusal) -> Value {
 /// A project opened for the rule store: the owners and live `when:` values read from it, its `.fgos`, and what the
 /// store is handed (the root and the embedding model).
 struct Project {
-    owners: ModelOwners,
+    owners: DirectoryOwners,
     live: LiveValues,
     fgos: PathBuf,
     home: StoreHome,
@@ -268,7 +268,7 @@ fn open_project(root: &Path) -> Result<Project, String> {
             root.display()
         )
     })?;
-    let owners = ModelOwners::read(&root)?;
+    let owners = DirectoryOwners::read(&root);
     let live = LiveValues::read(&root)?;
     let fgos = fgos_dir(&root);
     let home = StoreHome {

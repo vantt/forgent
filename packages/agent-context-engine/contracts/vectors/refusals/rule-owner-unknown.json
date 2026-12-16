@@ -17,7 +17,7 @@
   },
   "body": "Do the thing.",
   "source": "components/no-such-owner/instructions/example-rule.md",
-  "state": "no-such-owner is neither a component nor a domain of the authority model; the file sits under components/no-such-owner/instructions/",
+  "state": "no-such-owner is not core and names no components/ or domains/ directory of the project; the file sits under components/no-such-owner/instructions/",
   "expect": {
     "refusal": "rule-owner-unknown"
   }

@@ -58,7 +58,7 @@
       },
       "owner": {
         "type": "string",
-        "description": "A component or domain id of the component authority model (OwnerRegistry)."
+        "description": "core, or the name of a components/ or domains/ directory of the project (OwnerRegistry)."
       },
       "kind": {
         "enum": [
