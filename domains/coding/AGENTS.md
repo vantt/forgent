@@ -12,8 +12,9 @@ Run this in the phase or integration worktree before a branch is pushed and befo
 Every command is read from `.fgos/config.yaml` at the time you run it, never copied from here.
 When `runner.confinement.regenerateChain` is enabled, the confined worker runs `land.regenerate.run` itself as part of closing the worktree.
 
-1. Merge the target branch. On a conflict in a file listed in `land.regenerate.files`, take the target's copy and
-   regenerate; never hand-merge that file.
+1. Merge the target branch. On a conflict in a file that `land.regenerate.run` writes whole, take the target's copy
+   and regenerate. Merge by hand any conflict in hand-written content, including every source file the command only
+   formats, Rust included, and prose outside a generated block.
 2. `cargo fmt --all`.
 3. Run `land.regenerate.run`.
 4. Run each `land.gates` command whose `when` globs match the branch's changed paths.

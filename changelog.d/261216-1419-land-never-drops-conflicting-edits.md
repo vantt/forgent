@@ -1,0 +1,1 @@
+- Fixed: `fgos land` refuses `land-conflict-aborted` on a conflicted `land.regenerate.files` path unless regeneration runs from both sides and gives the same bytes.

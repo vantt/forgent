@@ -443,6 +443,21 @@ fn refuse(code: &str, detail: impl Into<String>) -> LandRefusal {
     }
 }
 
+fn refuse_unsettled_conflicts(paths: &[&str], command_err: Option<LandRefusal>) -> LandRefusal {
+    let head = format!(
+        "{}: merge the target into the branch, keep both sides' edits, regenerate, land again",
+        paths.join(", ")
+    );
+    match command_err {
+        Some(err) => LandRefusal {
+            code: "land-conflict-aborted".into(),
+            detail: format!("{head}\n{}", err.detail),
+            ..err
+        },
+        None => refuse("land-conflict-aborted", head),
+    }
+}
+
 /// The index builder's refusal as the land's: its prose as the detail, its `{item, rule}` pairs as the list.
 fn index_refusal(why: IndexError) -> LandRefusal {
     LandRefusal {
@@ -2935,10 +2950,15 @@ impl Lander<'_> {
             return Err(refuse("land-conflict-aborted", undeclared.join(", ")));
         }
         let mut base_files = Vec::new();
+        let mut conflicted_branch = Vec::new();
         for path in &conflicted {
             base_files.push(LandFile {
                 path: path.clone(),
                 bytes: self.blob_at(target.as_str(), path)?,
+            });
+            conflicted_branch.push(LandFile {
+                path: path.clone(),
+                bytes: self.blob_at(source.as_str(), path)?,
             });
         }
 
@@ -2970,6 +2990,7 @@ impl Lander<'_> {
                     command,
                     at,
                     base_files.clone(),
+                    &conflicted_branch,
                     Outside::Carried {
                         carried: &g.regenerated,
                         gated: g,
@@ -2986,8 +3007,13 @@ impl Lander<'_> {
                 )
             }
             _ if optimistic => {
-                let planned =
-                    self.plan_outside_slot(command, at, base_files.clone(), Outside::Gate(gated))?;
+                let planned = self.plan_outside_slot(
+                    command,
+                    at,
+                    base_files.clone(),
+                    &conflicted_branch,
+                    Outside::Gate(gated),
+                )?;
                 fresh = planned.gated;
                 (
                     planned.files,
@@ -2997,8 +3023,13 @@ impl Lander<'_> {
                 )
             }
             _ => {
-                let planned =
-                    self.plan_outside_slot(command, at, base_files.clone(), Outside::Files)?;
+                let planned = self.plan_outside_slot(
+                    command,
+                    at,
+                    base_files.clone(),
+                    &conflicted_branch,
+                    Outside::Files,
+                )?;
                 (
                     planned.files,
                     planned.checkpoint_paths,
@@ -3083,6 +3114,7 @@ impl Lander<'_> {
         command: &LandCommand,
         (source, target, dest): (&Oid, &Oid, &str),
         mut files: Vec<LandFile>,
+        conflicted_branch: &[LandFile],
         mode: Outside<'_>,
     ) -> Result<Planned, LandRefusal> {
         let p = self.ports;
@@ -3116,18 +3148,24 @@ impl Lander<'_> {
             // The settled widens belong to the slotted candidate; this ledger only lets the same bytes be gated.
             let mut ledger = WidenLedger::default();
             self.progress("door-files", None);
-            let (door_files, checkpoint_paths) = self.hold.outside_step("door-files", || {
-                let (door_files, checkpoint_paths) =
-                    self.candidate_door_files(command, &candidate, (source, target), &mut ledger)?;
-                let door_files = self.door_or_widen_files(
-                    command,
-                    &candidate,
-                    (source, target),
-                    (door_files, &files),
-                    &mut ledger,
-                )?;
-                Ok::<_, LandRefusal>((door_files, checkpoint_paths))
-            })?;
+            let (door_files, checkpoint_paths, index_settled) =
+                self.hold.outside_step("door-files", || {
+                    let (door_files, checkpoint_paths) = self.candidate_door_files(
+                        command,
+                        &candidate,
+                        (source, target),
+                        &mut ledger,
+                    )?;
+                    let index_settled = door_files.is_some();
+                    let door_files = self.door_or_widen_files(
+                        command,
+                        &candidate,
+                        (source, target),
+                        (door_files, &files),
+                        &mut ledger,
+                    )?;
+                    Ok::<_, LandRefusal>((door_files, checkpoint_paths, index_settled))
+                })?;
             let mut raw_door = Vec::with_capacity(door_files.len());
             for d in &door_files {
                 let bytes = match std::fs::read(candidate.worktree.join(&d.path)) {
@@ -3185,19 +3223,45 @@ impl Lander<'_> {
                     overlay(&mut files, door_files);
                 }
                 if let Some(regen) = &self.config.regenerate {
+                    // Exclude only the backlog index when the door's generator ran; other door-written
+                    // files (plans, rows) only have fields updated, so prose conflicts still compare.
+                    let remaining_conflicts: Vec<&LandFile> = conflicted_branch
+                        .iter()
+                        .filter(|c| !(index_settled && c.path == BACKLOG_INDEX))
+                        .collect();
+                    let conflict_names: Vec<&str> = remaining_conflicts
+                        .iter()
+                        .map(|c| c.path.as_str())
+                        .collect();
                     let candidate = current(&gate);
                     let regenerates = if regen.when.is_empty() {
                         true
                     } else {
                         let oid = oid_of(p.repo, &candidate.candidate)?;
-                        let changed = self.changed_paths(target, &oid)?;
-                        self.any_matches(&changed, &regen.when)?
+                        let mut paths = self.changed_paths(target, &oid)?;
+                        paths.extend(conflict_names.iter().map(|p| (*p).to_owned()));
+                        self.any_matches(&paths, &regen.when)?
                     };
-                    if regenerates {
-                        // The regeneration runs once per attempt; what it changed is written into the same candidate.
+                    if !regenerates {
+                        if !remaining_conflicts.is_empty() {
+                            return Err(refuse_unsettled_conflicts(&conflict_names, None));
+                        }
+                    } else {
+                        // Run once normally, or twice when conflicted listed paths remain so we never
+                        // drop branch edits unless both sides regenerate to the same bytes.
                         self.progress("regenerate", None);
                         let regenerated = self.hold.outside_step("regenerate", || {
-                            self.regenerate(&candidate, regen, &log_id)
+                            if remaining_conflicts.is_empty() {
+                                self.regenerate(&candidate, regen, &log_id)
+                            } else {
+                                self.regenerate_and_compare(
+                                    &candidate,
+                                    regen,
+                                    &log_id,
+                                    &remaining_conflicts,
+                                    &conflict_names,
+                                )
+                            }
                         })?;
                         if let Some(regenerated) = regenerated {
                             gate.apply_files(&regenerated)
@@ -3385,8 +3449,9 @@ impl Lander<'_> {
                 Err(refusal) => return Err(refusal),
             };
         }
-        // The attempt regenerated once, outside the slot, on this same target, or carried an earlier regeneration's
-        // files with reused gates: either way they are already in this merge result and never regenerate here.
+        // The attempt regenerated once (or twice when a conflict in a listed file remained), outside the slot, on this
+        // same target, or carried an earlier regeneration's files with reused gates: either way they are already in this
+        // merge result and never regenerate here.
         let regenerated_now = regenerated.to_vec();
         // Reused gates ran on a tree holding these files; a merge result without them was not gated.
         if whole && !already_in(&files, &regenerated_now) {
@@ -3606,6 +3671,13 @@ impl Lander<'_> {
     /// settled). A gate result is reused only if neither the trunk's move nor any differing path touches its
     /// `when`; any configured gate whose `when` matches either set (even one that did not apply before) makes
     /// reuse partial (`complete: false`) so `run_gates` decides whether it now runs.
+    ///
+    /// This also guards skipping regeneration (`Outside::Carried` and same-target whole reuse): reuse is
+    /// allowed only when `gated.source == *source` and either `gated.target == *target` (same trunk and
+    /// branch tips, so this attempt already compared conflicted listed paths) or `moved` matches neither
+    /// `regenerate.when` (empty `when` matches every move via `any_matches`) nor any `land.regenerate.files`
+    /// glob, so the earlier conflict comparison still holds. Otherwise `Ok(None)` forces regeneration and
+    /// re-comparison.
     fn reusable(
         &self,
         gated: Option<&Gated>,
@@ -3736,6 +3808,22 @@ impl Lander<'_> {
         Ok(())
     }
 
+    fn run_regenerate_command(
+        &self,
+        candidate: &LandCandidate,
+        regen: &Regenerate,
+        id: &str,
+    ) -> Result<(), LandRefusal> {
+        self.run_logged(
+            &candidate.worktree,
+            &regen.run,
+            &regen.run,
+            id,
+            "land-regenerate-failed",
+        )?;
+        Ok(())
+    }
+
     /// Run the regeneration command in the candidate worktree. `Some(files)` when a regenerated file
     /// differs from the candidate's committed bytes, and then holds only the files whose bytes differ; the
     /// worktree is restored to the committed bytes.
@@ -3745,13 +3833,93 @@ impl Lander<'_> {
         regen: &Regenerate,
         id: &str,
     ) -> Result<Option<Vec<LandFile>>, LandRefusal> {
-        self.run_logged(
-            &candidate.worktree,
-            &regen.run,
-            &regen.run,
-            id,
-            "land-regenerate-failed",
-        )?;
+        self.run_regenerate_command(candidate, regen, id)?;
+        self.collect_regenerated(candidate, regen)
+    }
+
+    /// Run regeneration twice — once from the candidate's target bytes and once from the branch's bytes —
+    /// when conflicted listed paths remain, ensuring both sides regenerate identically before settling.
+    fn regenerate_and_compare(
+        &self,
+        candidate: &LandCandidate,
+        regen: &Regenerate,
+        id: &str,
+        remaining: &[&LandFile],
+        conflict_names: &[&str],
+    ) -> Result<Option<Vec<LandFile>>, LandRefusal> {
+        let run_one = || {
+            self.run_regenerate_command(candidate, regen, id)
+                .map_err(|err| refuse_unsettled_conflicts(conflict_names, Some(err)))?;
+            self.collect_regenerated(candidate, regen)
+        };
+        let first = run_one()?;
+        for file in remaining {
+            Self::write_candidate_file(&candidate.worktree, &file.path, file.bytes.as_deref())?;
+        }
+        let second = run_one()?;
+
+        let diff = differing_paths(
+            first.as_deref().unwrap_or(&[]),
+            second.as_deref().unwrap_or(&[]),
+        );
+        if !diff.is_empty() {
+            let differing_conflicts: Vec<&str> = conflict_names
+                .iter()
+                .copied()
+                .filter(|p| diff.iter().any(|d| d == p))
+                .collect();
+            let named = if differing_conflicts.is_empty() {
+                conflict_names
+            } else {
+                &differing_conflicts
+            };
+            return Err(refuse_unsettled_conflicts(named, None));
+        }
+        Ok(first)
+    }
+
+    fn write_candidate_file(
+        worktree: &Path,
+        path: &str,
+        bytes: Option<&[u8]>,
+    ) -> Result<(), LandRefusal> {
+        Self::refuse_symlinked_components(worktree, path, false)?;
+        let full = worktree.join(path);
+        match std::fs::symlink_metadata(&full) {
+            Ok(m) if m.file_type().is_symlink() => {
+                return Err(refuse(
+                    "land-regenerate-failed",
+                    format!("{path}: symlinks cannot be regenerated"),
+                ));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(refuse("land-regenerate-failed", format!("{path}: {e}"))),
+        }
+        let written = match bytes {
+            Some(bytes) => {
+                if let Some(parent) = full.parent() {
+                    std::fs::create_dir_all(parent)
+                        .map_err(|e| refuse("land-regenerate-failed", format!("{path}: {e}")))?;
+                }
+                std::fs::write(&full, bytes)
+            }
+            None => std::fs::remove_file(&full).or_else(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    Ok(())
+                } else {
+                    Err(e)
+                }
+            }),
+        };
+        written.map_err(|e| refuse("land-regenerate-failed", format!("{path}: {e}")))
+    }
+
+    fn collect_regenerated(
+        &self,
+        candidate: &LandCandidate,
+        regen: &Regenerate,
+    ) -> Result<Option<Vec<LandFile>>, LandRefusal> {
         let mut regenerated = Vec::new();
         let mut differs = false;
 
@@ -3790,23 +3958,7 @@ impl Lander<'_> {
                         bytes: now,
                     });
                     // Leave the candidate as committed so a later publish sees a clean tree.
-                    let restored = match &committed {
-                        Some(bytes) => {
-                            if let Some(parent) = full.parent() {
-                                let _ = std::fs::create_dir_all(parent);
-                            }
-                            std::fs::write(&full, bytes)
-                        }
-                        None => std::fs::remove_file(&full).or_else(|e| {
-                            if e.kind() == std::io::ErrorKind::NotFound {
-                                Ok(())
-                            } else {
-                                Err(e)
-                            }
-                        }),
-                    };
-                    restored
-                        .map_err(|e| refuse("land-regenerate-failed", format!("{file}: {e}")))?;
+                    Self::write_candidate_file(&candidate.worktree, file, committed.as_deref())?;
                 }
             }
             return Ok(differs.then_some(regenerated));
@@ -3874,22 +4026,7 @@ impl Lander<'_> {
                     bytes: now,
                 });
                 // Leave the candidate as committed so a later publish sees a clean tree.
-                let restored = match &committed {
-                    Some(bytes) => {
-                        if let Some(parent) = full.parent() {
-                            let _ = std::fs::create_dir_all(parent);
-                        }
-                        std::fs::write(&full, bytes)
-                    }
-                    None => std::fs::remove_file(&full).or_else(|e| {
-                        if e.kind() == std::io::ErrorKind::NotFound {
-                            Ok(())
-                        } else {
-                            Err(e)
-                        }
-                    }),
-                };
-                restored.map_err(|e| refuse("land-regenerate-failed", format!("{file}: {e}")))?;
+                Self::write_candidate_file(&candidate.worktree, &file, committed.as_deref())?;
             }
         }
         Ok(differs.then_some(regenerated))
