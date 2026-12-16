@@ -48,9 +48,9 @@ function dispatchedVerbs() {
   const switchEnd = next.exec(source)?.index ?? -1;
   assert.ok(switchEnd > switchStart, 'no top-level function after runVerb() — drift guard bound moved.');
   const body = source.slice(switchStart, switchEnd);
-  const verbs = [...body.matchAll(/^\s{4}case '([a-z0-9-]+)':/gm)].map((m) => m[1]);
-  assert.ok(verbs.length > 0, 'no `case \'<verb>\':` lines found — drift guard regex needs updating.');
-  return verbs;
+  // Since harden 5m the payload dispatches no verb of its own (runVerb only refuses), so an empty list is the
+  // expected answer and the registry must then name no payload verb either.
+  return [...body.matchAll(/^\s{4}case '([a-z0-9-]+)':/gm)].map((m) => m[1]);
 }
 
 // Verbs main() handles before runVerb(): `hook` must keep the agent's raw
