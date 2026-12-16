@@ -188,8 +188,8 @@ const MULTI = COMMAND_REGISTRY.filter((entry) => entry.subcommands && entry.nati
 const NATIVE = COMMAND_REGISTRY.filter((entry) => entry.subcommands && entry.native === true);
 
 test('the drift scan covers the verbs that branch on a positional sub-verb', () => {
-  assert.deepEqual(MULTI.map((e) => e.name).sort(), ['doc', 'merge', 'workflow']);
-  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'events', 'friction', 'gate', 'gateway', 'git', 'identity', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'request', 'session', 'supervisor', 'watcher', 'worktree']);
+  assert.deepEqual(MULTI.map((e) => e.name).sort(), ['merge']);
+  assert.deepEqual(NATIVE.map((e) => e.name).sort(), ['agents', 'authority', 'backlog', 'config', 'convention', 'dispatch', 'doc', 'events', 'friction', 'gate', 'gateway', 'git', 'identity', 'knowledge', 'lock', 'mailbox', 'metrics', 'migrate', 'questions', 'request', 'search-space', 'session', 'supervisor', 'topic', 'watcher', 'workflow', 'worktree']);
 });
 
 // A verb that lists sub-verbs in `native` serves those in the Rust host: the Node handler holds no branch for them
@@ -263,7 +263,36 @@ test('the scanner sees what it claims to: known reads in known regions', () => {
 // `project_worktree_request` (apps/fgos/src/wiring/worktree.rs), which also names a flag through its two readers
 // `named_value(&call, "x", ..)` and `truthy(&call, "x")`.
 const RUST = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+// topic, knowledge, doc, workflow and search-space read their flags through local helpers (`request.arg(1, "x")`, `need("x", ..)`,
+// `field("x", ..)`, a name table) that no one pattern covers. That each sub-verb's schema equals the flags the argv
+// gate accepts is test/cli/unknown-flag-rejection.test.mjs's; here every schema flag must be named in the verb's
+// wiring (`named`), so a flag no handler reads any more is caught.
 const NATIVE_SOURCES = {
+  topic: {
+    subs: RUST('apps/fgos/src/wiring/knowledge.rs'),
+    constant: 'TOPIC_SUBCOMMANDS',
+    named: ['apps/fgos/src/wiring/knowledge.rs'],
+  },
+  knowledge: {
+    subs: RUST('apps/fgos/src/wiring/knowledge.rs'),
+    constant: 'KNOWLEDGE_SUBCOMMANDS',
+    named: ['apps/fgos/src/wiring/knowledge.rs', 'apps/fgos/src/wiring/knowledge_views.rs'],
+  },
+  doc: {
+    subs: RUST('apps/fgos/src/routing.rs'),
+    constant: 'DOC_SUBCOMMANDS',
+    named: ['apps/fgos/src/wiring/knowledge.rs', 'apps/fgos/src/wiring/doc_locate.rs'],
+  },
+  workflow: {
+    subs: RUST('apps/fgos/src/wiring/workflow.rs'),
+    constant: 'SUBCOMMANDS',
+    named: ['apps/fgos/src/wiring/workflow.rs'],
+  },
+  'search-space': {
+    subs: RUST('apps/fgos/src/wiring/search_space.rs'),
+    constant: 'SUBCOMMANDS',
+    named: ['apps/fgos/src/wiring/search_space.rs'],
+  },
   agents: {
     subs: RUST('apps/fgos/src/wiring/agents.rs'),
     shared: () => {
@@ -519,6 +548,20 @@ for (const entry of NATIVE) {
     const subs = rustSubcommands(source.subs, source.constant);
     assert.deepEqual(Object.keys(entry.subcommands).sort(), [...subs].sort(), `${entry.name}: registry sub-verbs != AVAILABLE_SUBCOMMANDS`);
     const problems = [];
+    if (source.named) {
+      const wiring = source.named.map((rel) => {
+        const src = RUST(rel);
+        const tests = src.indexOf('#[cfg(test)]');
+        return tests >= 0 ? src.slice(0, tests) : src;
+      }).join('\n');
+      for (const sub of subs) {
+        for (const name of schemaFlags(entry.subcommands[sub])) {
+          if (!GLOBAL.has(name) && !wiring.includes(`"${name}"`)) problems.push(`${entry.name} ${sub} declares --${name}, which its Rust wiring never names`);
+        }
+      }
+      assert.deepEqual(problems, []);
+      return;
+    }
     if (source.shared) {
       const declared = new Set(Object.values(entry.subcommands).flatMap(schemaFlags));
       // a positional parameter may also be accepted as a flag (questions show --id), as in the per-region rule below

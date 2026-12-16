@@ -122,7 +122,7 @@
       "rank": 80,
       "v3Path": "<fgosDir>/locks/land-target/<k>.lock",
       "owner": "supervision",
-      "note": "new lock, no v1 predecessor; one slot of the land's warm Cargo target pool, k in 0..1 (packages/supervision/rust/src/land.rs TARGET_POOL). A branch land attempt holds one from before it creates its gate candidate until its last gate ends and builds into <land target>/pool/<k>; ranked above the merge slot so the attempt that gates under the slot keeps it while holding the slot"
+      "note": "new lock, no v1 predecessor; one slot of the land's warm Cargo target pool, k in 0..1 (packages/supervision/rust/src/land.rs TARGET_POOL). A branch land attempt holds one from before it creates its gate candidate until its last gate ends and builds into <land target>/pool/<k>. On the slot-first attempt the pool lock is taken BEFORE the merge slot and the worktree-admin lock, each in its own lock scope; nothing takes it while holding the merge slot except the land target trim, which only tries and never waits (a held slot is kept whole)"
     },
     {
       "name": "watcher",

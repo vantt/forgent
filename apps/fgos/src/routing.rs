@@ -105,14 +105,14 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("topic", wiring::knowledge::TOPIC_SUBCOMMANDS),
     ("knowledge", wiring::knowledge::KNOWLEDGE_SUBCOMMANDS),
     ("workflow", wiring::workflow::SUBCOMMANDS),
+    ("search-space", wiring::search_space::SUBCOMMANDS),
     ("backlog", wiring::portfolio::BACKLOG_SUBCOMMANDS),
     ("request", wiring::head_relay::REQUEST_SUBCOMMANDS),
 ];
 
-/// The `doc` sub-commands the host serves: `locate` and `index` read the corpus (`doc_locate`), the rest write the
-/// knowledge registry (`knowledge`).
+/// The `doc` sub-commands the host serves: `locate` reads the corpus (`doc_locate`), the rest write the knowledge
+/// registry (`knowledge`). The index lifecycle is `fgos search-space`'s.
 const DOC_SUBCOMMANDS: &[&str] = &[
-    "index",
     "locate",
     "promote",
     "register",
@@ -1559,6 +1559,16 @@ mod tests {
             fault.message,
             "unknown flag \"--paht\" for \"fgos config show\". Valid flags: --path, --dir, --json. See \"fgos config show --help\"."
         );
+    }
+
+    // The Iron Law refusal of `land` tells the caller to re-run with this switch; the table must let it through.
+    #[test]
+    fn land_accepts_the_iron_law_acknowledgement_its_refusal_names() {
+        assert!(check_call(
+            route("land"),
+            &call("land", &["feature", "--acknowledge-iron-law"])
+        )
+        .is_ok());
     }
 
     #[test]

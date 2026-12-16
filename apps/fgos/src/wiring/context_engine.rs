@@ -8,8 +8,8 @@
 //!
 //! Ops:
 //!
-//! * `check [--paths <unit paths>]`: reads the three rule roots, indexes them in pkm and checks them, then asks pkm's
-//!   semantic search for the rule nearest to each unit (`rule-near-duplicate`, or `rule-search-unavailable` without
+//! * `check [--paths <unit paths>]`: reads the three rule roots, indexes them in the search space `rules` and checks
+//!   them, then asks that space for the rule nearest to each unit (`rule-near-duplicate`, or `rule-search-unavailable` without
 //!   the embedding model; never skipped). `--paths` names the units to search, repository paths separated by
 //!   newlines, as one value (the flag parser takes one value per flag; an empty value names none): the pre-commit
 //!   hook passes the staged units. Without it every unit is searched. Result `{ ok, refusals, advisories, rules }`,
@@ -26,7 +26,8 @@
 //!   the label and stores it beside the unit; result `{ ok, refusals, unit, stored, kept?, label? }`, exit 1 when
 //!   refused. The writer of the stored label is the `--as` channel (default `agent`), never a field of the body.
 //!
-//! The pkm index at `.fgos/runtime/context-engine/rules.db` is a view of the unit files and is rebuilt when stale.
+//! The index of the search space `rules` is a view of the unit files, kept by `fgos-semantic-search` under the
+//! project's `.fgos` and rebuilt when stale; this route names the project root and never an index path.
 
 mod label;
 mod owners;
@@ -40,7 +41,7 @@ use fgos_agent_context_engine::check::Advisory;
 use fgos_agent_context_engine::outside::Writer;
 use fgos_agent_context_engine::refusal::Refusal;
 use fgos_agent_context_engine::store::{
-    check_repository, compile_repository, EmbedderChoice, Nearest, SearchPaths, StorePaths, PROFILE,
+    check_repository, compile_repository, EmbedderChoice, Nearest, StoreHome,
 };
 use fgos_host_runtime::civil_time::format_system_time_utc;
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
@@ -68,8 +69,6 @@ pub const OPS: [&str; 3] = ["compile", "check", "label"];
 
 const COMPILED: &str = "instructions/effective";
 const COMPILED_FILE: &str = "rules.json";
-const INDEX: &str = "runtime/context-engine/rules.db";
-const SEARCH_INDEX: &str = "runtime/context-engine/search.db";
 
 /// Run the route with the args after `context-engine`; returns the exit code.
 pub fn main(args: &[String]) -> i32 {
@@ -253,33 +252,13 @@ fn refusal_json(refusal: &Refusal) -> Value {
     })
 }
 
-/// The pack file of the rule type: the project's own when it carries one, the active release's payload otherwise.
-fn profile_of(root: &Path) -> Result<PathBuf, String> {
-    let own = root.join(PROFILE);
-    if own.is_file() {
-        return Ok(own);
-    }
-    let payload = crate::active_payload_root().map_err(|cause| {
-        format!(
-            "the project has no {PROFILE} and the active release's payload cannot be resolved: {cause}"
-        )
-    })?;
-    let shipped = payload.join(PROFILE);
-    if shipped.is_file() {
-        Ok(shipped)
-    } else {
-        Err(format!(
-            "neither the project nor the active release carries {PROFILE}"
-        ))
-    }
-}
-
-/// A project opened for the rule store: its root, the owners and live `when:` values read from it, and the store paths.
+/// A project opened for the rule store: the owners and live `when:` values read from it, its `.fgos`, and what the
+/// store is handed (the root and the embedding model).
 struct Project {
     owners: ModelOwners,
     live: LiveValues,
     fgos: PathBuf,
-    paths: StorePaths,
+    home: StoreHome,
 }
 
 fn open_project(root: &Path) -> Result<Project, String> {
@@ -292,26 +271,16 @@ fn open_project(root: &Path) -> Result<Project, String> {
     let owners = ModelOwners::read(&root)?;
     let live = LiveValues::read(&root)?;
     let fgos = fgos_dir(&root);
-    let index = fgos.join(INDEX);
-    if let Some(dir) = index.parent() {
-        std::fs::create_dir_all(dir)
-            .map_err(|error| format!("{}: cannot be created: {error}", dir.display()))?;
-    }
-    let paths = StorePaths {
-        repo_root: root.clone(),
-        graph_db: index,
-        profile: profile_of(&root)?,
-        search: SearchPaths {
-            db: fgos.join(SEARCH_INDEX),
-            model_dir: fgos_distribution::store::machine_model_root(),
-            embedder: EmbedderChoice::Model,
-        },
+    let home = StoreHome {
+        project_root: root,
+        model_dir: fgos_distribution::store::machine_model_root(),
+        embedder: EmbedderChoice::Model,
     };
     Ok(Project {
         owners,
         live,
         fgos,
-        paths,
+        home,
     })
 }
 
@@ -322,13 +291,12 @@ fn judge(write: bool, root: &Path, as_of: &str, units: Option<&[String]>) -> Res
         owners,
         live,
         fgos,
-        paths,
-        ..
+        home,
     } = open_project(root)?;
     if !write {
         let scope = units.map_or(Nearest::All, Nearest::Units);
         return Ok(
-            match check_repository(&paths, as_of, &owners, &live, scope) {
+            match check_repository(&home, as_of, &owners, &live, scope) {
                 Ok(checked) => {
                     let mut result = report(&checked.refusals, checked.corpus.len(), None);
                     result["advisories"] = advisories_json(&checked.advisories);
@@ -338,7 +306,7 @@ fn judge(write: bool, root: &Path, as_of: &str, units: Option<&[String]>) -> Res
             },
         );
     }
-    match compile_repository(&paths, as_of, &owners, &live) {
+    match compile_repository(&home, as_of, &owners, &live) {
         Err(refusals) => Ok(report(&refusals, 0, None)),
         Ok(set) => {
             let dir = fgos.join(COMPILED);

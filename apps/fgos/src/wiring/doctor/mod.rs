@@ -6,7 +6,6 @@
 pub mod bridge;
 pub mod config;
 pub mod confinement;
-pub mod documentation;
 pub mod event_store;
 pub mod execution;
 pub mod git;
@@ -16,6 +15,7 @@ pub mod mailbox;
 pub mod observe;
 pub mod packaging;
 pub mod run_supervisor;
+pub mod semantic_search;
 pub mod session_host;
 pub mod supervision;
 pub mod terminal;
@@ -235,7 +235,6 @@ pub struct Rows {
 const GROUPS: &[&Rows] = &[
     &config::GROUP,
     &confinement::GROUP,
-    &documentation::GROUP,
     &git::GROUP,
     &event_store::GROUP,
     &execution::GROUP,
@@ -245,6 +244,7 @@ const GROUPS: &[&Rows] = &[
     &observe::GROUP,
     &packaging::GROUP,
     &run_supervisor::GROUP,
+    &semantic_search::GROUP,
     &session_host::GROUP,
     &supervision::GROUP,
     &terminal::GROUP,

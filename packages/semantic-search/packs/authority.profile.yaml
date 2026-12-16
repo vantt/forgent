@@ -1,0 +1,13 @@
+# The profile of search space `authority`: the corpus is the one file `components.yaml` of a project's component
+# authority model, read as YAML and typed `component`. Contracts and doors are not part of the corpus. The
+# threshold is not written here: the space declaration is its one source.
+profile: authority
+format: 1
+vault:
+  include: ["components.yaml"]
+  formats: [md, yaml]
+  packs: [authority]
+  pack_files: [authority.yaml]
+  writes: none
+  types:
+    - {path: "components.yaml", type: component}

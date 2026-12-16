@@ -1,0 +1,439 @@
+{
+ "contract": "rows-threshold-pairs.v1",
+ "labelled": "2026-12-15",
+ "note": "Row ids only. Tiers and evidence are explained in measure-rows-threshold.md beside this file.",
+ "pairs": [
+  {
+   "a": "p-lanlilkssr",
+   "b": "p-w5meuxhkgy",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-dcntoale6b",
+   "b": "p-gnx7adt4xt",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-uaodratg6d",
+   "b": "p-255ethjzzt",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-v5on3imj3d",
+   "b": "p-hrdctochba",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-7bpw76lws4",
+   "b": "p-qejablaj6w",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-44ykzsqy3b",
+   "b": "p-6rkfzc5n6i",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-aqrzttaszj",
+   "b": "p-xzc4voe4zh",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-wrmq4pnasu",
+   "b": "p-sozeraj6zq",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-or42hivv6m",
+   "b": "p-dkkodseo63",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-fb2xkcrnky",
+   "b": "p-dlnzf4fqru",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-rv6ulfgb2k",
+   "b": "p-eldzmhlkl5",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-fkx5mdmt42",
+   "b": "p-vnqtytfaes",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-bssnrehp7e",
+   "b": "p-7eb9e65b",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-msgissf743",
+   "b": "p-olifa4mlty",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-dtvtgigpcf",
+   "b": "p-mle4cta4rt",
+   "class": "duplicate",
+   "tier": "1-recorded"
+  },
+  {
+   "a": "p-5tprbf4be4",
+   "b": "p-cquhwovrin",
+   "class": "duplicate",
+   "tier": "1-same-title"
+  },
+  {
+   "a": "wf-nested-frame-refund",
+   "b": "p-dnmw63gtn6",
+   "class": "duplicate",
+   "tier": "1-same-title"
+  },
+  {
+   "a": "wf-physical-rename",
+   "b": "p-oyp6kke6dh",
+   "class": "duplicate",
+   "tier": "1-same-title"
+  },
+  {
+   "a": "wf-coding-cutover",
+   "b": "p-62wxgseejr",
+   "class": "duplicate",
+   "tier": "1-same-title"
+  },
+  {
+   "a": "wf-reopen-watch-measurements",
+   "b": "p-ajh6wqjubq",
+   "class": "duplicate",
+   "tier": "1-same-title"
+  },
+  {
+   "a": "p-sflqb47hog",
+   "b": "p-764oahrzmy",
+   "class": "duplicate",
+   "tier": "2-same-cause"
+  },
+  {
+   "a": "p-uih4diqreo",
+   "b": "p-kjljfqhh3h",
+   "class": "duplicate",
+   "tier": "2-same-cause"
+  },
+  {
+   "a": "p-ldgg5up76w",
+   "b": "p-3jtwwzchjl",
+   "class": "duplicate",
+   "tier": "2-same-cause"
+  },
+  {
+   "a": "p-xfydaawll4",
+   "b": "p-fgi5l7xhzn",
+   "class": "duplicate",
+   "tier": "2-same-cause"
+  },
+  {
+   "a": "p-23svpbx35t",
+   "b": "p-3tokhhkr3t",
+   "class": "duplicate",
+   "tier": "2-same-cause"
+  },
+  {
+   "a": "p-hp7nru5cwz",
+   "b": "p-dcntoale6b",
+   "class": "duplicate",
+   "tier": "2-same-cause"
+  },
+  {
+   "a": "p-tpqddlbsk6",
+   "b": "p-q2dn2cnzlq",
+   "class": "duplicate",
+   "tier": "2-same-cause"
+  },
+  {
+   "a": "p-lerdf5mjjp",
+   "b": "p-nl4upzcvyh",
+   "class": "duplicate",
+   "tier": "2-same-cause"
+  },
+  {
+   "a": "p-mtqil2rpyy",
+   "b": "p-b5jixi4mov",
+   "class": "duplicate",
+   "tier": "2-same-cause"
+  },
+  {
+   "a": "p-atqxw6gly4",
+   "b": "p-3jtwwzchjl",
+   "class": "duplicate",
+   "tier": "2-same-cause"
+  },
+  {
+   "a": "p-q3vwjxfg6o",
+   "b": "p-5l2evsjdew",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-vqwpkam4be",
+   "b": "p-wwegrs5c6e",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-mkhfs6wwbx",
+   "b": "p-g3btj3bpqc",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-ubm2sm2w6d",
+   "b": "p-5hfbb6fdwk",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-ubm2sm2w6d",
+   "b": "p-egzfva5zkx",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-5hfbb6fdwk",
+   "b": "p-egzfva5zkx",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-2a3mlt6ufk",
+   "b": "p-ob4tkazsbg",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-2a3mlt6ufk",
+   "b": "p-po4nkcyzfq",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-ob4tkazsbg",
+   "b": "p-po4nkcyzfq",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-eyasteoo6w",
+   "b": "p-24dxhwq7zr",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-j3hk6ybfvs",
+   "b": "p-255ethjzzt",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-j3hk6ybfvs",
+   "b": "p-uaodratg6d",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-4vd4wcbl5d",
+   "b": "p-t4tpvhqh7m",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-fkx5mdmt42",
+   "b": "p-764oahrzmy",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-fkx5mdmt42",
+   "b": "p-x6xff73pgh",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-5iq6tnsjdl",
+   "b": "p-lfsc4czpgh",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-5dp7ira76a",
+   "b": "p-lw2ozhscp5",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-3jtwwzchjl",
+   "b": "p-njgws5wsex",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-olifa4mlty",
+   "b": "p-pbebee63t6",
+   "class": "distinct",
+   "tier": "explicit"
+  },
+  {
+   "a": "p-o4uzgelsb5",
+   "b": "p-w7xxmhttze",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-o4uzgelsb5",
+   "b": "p-6aljlkph2p",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-o4uzgelsb5",
+   "b": "p-3sy6timboa",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-6aljlkph2p",
+   "b": "p-w7xxmhttze",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-6aljlkph2p",
+   "b": "p-3sy6timboa",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-w7xxmhttze",
+   "b": "p-3sy6timboa",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-asahmbn2zs",
+   "b": "p-2la4xozwby",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-asahmbn2zs",
+   "b": "p-radcgp44uv",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-radcgp44uv",
+   "b": "p-2la4xozwby",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-br2raf7juf",
+   "b": "p-flmo3lbars",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-5tpnkvzorq",
+   "b": "p-fzuhplcgan",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-siokth5z3p",
+   "b": "p-3xq25pxnbk",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-mlfz6seyx3",
+   "b": "p-3xq25pxnbk",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-etfeqaaz3c",
+   "b": "p-gzi4phphm5",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-zvc3iilh5w",
+   "b": "p-mvmu43qscr",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-hcwmgb6gkg",
+   "b": "p-mvmu43qscr",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-vjf66nirrr",
+   "b": "p-zvc3iilh5w",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-hwhkre752r",
+   "b": "p-hcwmgb6gkg",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-3ha3yzzsdl",
+   "b": "p-hwhkre752r",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-slkn4zybwm",
+   "b": "p-opi2umm5iy",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-3w52u3aw72",
+   "b": "p-j34i2oxhkr",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-lerdf5mjjp",
+   "b": "p-b4bf2p4iv7",
+   "class": "distinct",
+   "tier": "family"
+  },
+  {
+   "a": "p-nl4upzcvyh",
+   "b": "p-uqanurjt42",
+   "class": "distinct",
+   "tier": "family"
+  }
+ ]
+}

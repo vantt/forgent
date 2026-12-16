@@ -643,6 +643,15 @@
   path: packages/documentation/contracts/knowledge-vectors.v1.json
   evidence: []
   status: live
+- id: documentation/knowledge-reads-vectors.v1
+  canonical: documentation/knowledge-reads-vectors.v1
+  aliases: []
+  meaning: Recorded answers of the knowledge registry's read verbs (knowledge status, docs-index and decision-index) as a process, taken from the Node CLI before the verbs moved to the host; the host's knowledge verb tests replay them.
+  provider: document-identity
+  consumers: []
+  path: packages/documentation/contracts/knowledge-reads-vectors.v1.json
+  evidence: []
+  status: live
 - id: documentation/knowledge-resolver-vectors.v1
   canonical: documentation/knowledge-resolver-vectors.v1
   aliases: []
@@ -1934,4 +1943,18 @@
     - host-surface
   path: packages/human-gate/contracts/refusals.v1.json
   evidence: []
+  status: live
+- id: semantic-search-spaces
+  canonical: semantic-search-spaces
+  aliases:
+    - semantic-search/spaces.v1
+    - search space declaration file
+  meaning: "Declaration file of every search space, a code contract of the component and not a user config key: one entry per space with id, owner, question, door, corpus, threshold (with its measure source or provisional), worker and worker_idle. The index path is derived from the id, and the file is the one source of a threshold."
+  provider: semantic-search
+  consumers:
+    - document-identity
+    - agent-context-engine
+  path: packages/semantic-search/spaces.v1.json
+  evidence:
+    - packages/semantic-search/spaces.v1.json
   status: live

@@ -25,7 +25,7 @@ Superseded by: None recorded
 ## 1. Purpose And Scope
 
 Hợp đồng giao tiếp VÀO/RA hạng nhất cho bề mặt CLI của fgOS (`bin/fgos.mjs`)
-và bề mặt stdout của vòng tự hành (`bin/fgos-runner.mjs`), theo record
+và bề mặt stdout của vòng tự hành (`bin/fgos-runner.mjs`), theo record (removed in `6943966d04`)
 `0014` (`docs/decisions/0014-kien-truc-giao-tiep-nguoi-fgos.md` (deleted in 4722361ae)) (kiến trúc cửa, đã
 khoá) và [0011](../decisions/retired-decision-history.md#d-adr0011-version-tường-minh-cho-mọi-contract) (mọi
 contract mang version tường minh `<name>/v<N>`). Tài liệu này là bản chốt
@@ -186,7 +186,7 @@ lệ có lý do" dưới) có thể tự chứa output của trợ lý bắt đ�
 bảng `packages/host-runtime/contracts/exit-codes.v1.json` (đọc bởi `EXIT_CODES` ở `src/cli/exit-codes.mjs` và bởi Rust host `packages/host-runtime/rust/src/exit_codes.rs`; 2 precondition [bao gồm not-found / run-not-found / missing-run] · 3 conflict ·
 4 validation · 5 corrupt-log · 7 lock-timeout · 8 session-fail · 9 merge-fail · 4 not-found) cộng
 `OUTCOME_EXIT_CODES` (4 policy-refusal · 10 provider-limit · 11 execution-failure · 12 partial-writes ·
-13 blocked · 14 findings) cộng `src/runner/loop.mjs`'s `EXIT_BUSY` (6, riêng của
+13 blocked · 14 findings) cộng `src/runner/loop.mjs`'s `EXIT_BUSY` (6, riêng của (removed in `6943966d04`)
 runner) là bảng DUY NHẤT. 0 = ok / pass, 1 = bất ngờ (mọi thứ chưa phân loại).
 Consumer rẽ nhánh theo mã thoát phạm trù, không bao giờ theo thông điệp.
 

@@ -1,6 +1,6 @@
 //! The compiled effective rule set (`contracts/effective-rules.v1.json`): the rules in force in composition order,
 //! the version of the `when:` registry they were checked against, and a digest. A reader opens one JSON file, needs
-//! no pkm and no embedding model, recomputes the digest and refuses on a mismatch or an unsupported version.
+//! no search engine and no embedding model, recomputes the digest and refuses on a mismatch or an unsupported version.
 //! The digest is the sha256 hex of the canonical JSON (RFC 8785: sorted keys, no whitespace, UTF-8) of `rules`.
 
 use std::collections::BTreeMap;

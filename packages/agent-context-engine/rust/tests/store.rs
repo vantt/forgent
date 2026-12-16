@@ -1,24 +1,26 @@
 #![cfg(feature = "store")]
-//! The store: reading the three roots, the pkm index over them, the set in force, pkm's graph findings, and the
-//! check and compile of a whole repository.
+//! The store: reading the three roots, the index of the search space `rules` over them, the set in force, the graph
+//! findings of that index, the check and compile of a whole repository, and the near-duplicate search over the open
+//! backlog rows (search space `rows`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fgos_agent_context_engine::check::OwnerList;
+use fgos_agent_context_engine::check::{NearestHit, OwnerList, ADVISORY_MIN};
 use fgos_agent_context_engine::outside::{hold, set_label, HoldInput, Writer};
 use fgos_agent_context_engine::refusal::RefusalCode;
 use fgos_agent_context_engine::set::EffectiveSet;
 use fgos_agent_context_engine::store::{
-    check_repository, compile_repository, nearest_rows, read_corpus, row_thresholds,
-    EmbedderChoice, Nearest, RowFile, RowSearchPaths, RuleIndex, SearchPaths, StorePaths,
+    check_repository, compile_repository, nearest_rows, read_corpus, EmbedderChoice, Nearest,
+    RowFile, RowMatches, RuleIndex, StoreHome,
 };
 use fgos_agent_context_engine::when_keys::NoLiveValues;
 use tempfile::TempDir;
 
 struct Repo {
     dir: TempDir,
-    db_dir: TempDir,
+    /// An empty model folder: the real embedder finds no model there.
+    models: TempDir,
 }
 
 fn owners() -> OwnerList {
@@ -40,7 +42,7 @@ impl Repo {
     fn new() -> Repo {
         Repo {
             dir: TempDir::new().unwrap(),
-            db_dir: TempDir::new().unwrap(),
+            models: TempDir::new().unwrap(),
         }
     }
 
@@ -68,25 +70,24 @@ impl Repo {
         );
     }
 
-    fn paths(&self) -> StorePaths {
-        StorePaths {
-            repo_root: self.root().to_path_buf(),
-            graph_db: self.db_dir.path().join("rules.db"),
-            profile: Path::new(env!("CARGO_MANIFEST_DIR")).join("../pkm/profile.yaml"),
-            search: SearchPaths {
-                db: self.db_dir.path().join("search.db"),
-                model_dir: self.db_dir.path().join("models"),
-                embedder: EmbedderChoice::Model,
-            },
+    fn home(&self) -> StoreHome {
+        StoreHome {
+            project_root: self.root().to_path_buf(),
+            model_dir: self.models.path().to_path_buf(),
+            embedder: EmbedderChoice::Model,
         }
     }
 
+    /// Every file of the project outside its `.fgos`, where the index views are kept.
     fn tree(&self) -> Vec<(PathBuf, Vec<u8>)> {
         fn walk(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
             let mut entries: Vec<_> = fs::read_dir(dir).unwrap().filter_map(Result::ok).collect();
             entries.sort_by_key(|e| e.path());
             for e in entries {
                 let p = e.path();
+                if e.file_name() == ".fgos" {
+                    continue;
+                }
                 if p.is_dir() {
                     walk(&p, out);
                 } else {
@@ -234,14 +235,14 @@ fn only_lower_case_md_files_outside_dot_names_are_read() {
     assert_eq!(corpus.len(), 1);
 }
 
-// --- the pkm index
+// --- the index of the space `rules`
 
 fn open(repo: &Repo) -> RuleIndex {
-    RuleIndex::open(&repo.paths(), false).expect("the index opens")
+    RuleIndex::open(&repo.home(), false).expect("the index opens")
 }
 
 #[test]
-fn the_index_is_a_view_and_pkm_writes_no_note_into_the_repository() {
+fn the_index_is_a_view_under_the_projects_fgos_and_no_note_is_written_into_the_repository() {
     let repo = Repo::new();
     repo.core("core-rule", "");
     repo.domain("coding", "domain-rule", "");
@@ -251,7 +252,7 @@ fn the_index_is_a_view_and_pkm_writes_no_note_into_the_repository() {
     let in_force = index.in_force("2026-11-26", &corpus).unwrap();
     assert_eq!(in_force.ids.len(), 2);
     assert_eq!(repo.tree(), before);
-    assert!(repo.paths().graph_db.exists());
+    assert!(repo.root().join(".fgos/runtime").is_dir());
 }
 
 #[test]
@@ -323,7 +324,7 @@ fn the_index_is_rebuilt_when_a_unit_changes() {
 }
 
 #[test]
-fn pkm_findings_become_refusals_with_the_rule_id_of_the_node() {
+fn graph_findings_of_the_index_become_refusals_with_the_rule_id_of_the_node() {
     let repo = Repo::new();
     repo.core("dangling-rule", "depends_on: [\"[[no-such-rule]]\"]\n");
     repo.core("twin-rule", "");
@@ -342,7 +343,7 @@ fn pkm_findings_become_refusals_with_the_rule_id_of_the_node() {
 }
 
 #[test]
-fn a_clean_corpus_gives_pkm_no_finding_and_links_resolve_across_roots_by_file_stem() {
+fn a_clean_corpus_gives_the_index_no_finding_and_links_resolve_across_roots_by_file_stem() {
     let repo = Repo::new();
     repo.core("core-law", "");
     repo.domain(
@@ -366,7 +367,7 @@ fn a_clean_repository_checks_clean_and_compiles_to_a_set_a_reader_accepts() {
         "depends_on: [\"[[core-rule]]\"]\nwhen:\n  role: [producer]\n",
     );
     let checked = check_repository(
-        &repo.paths(),
+        &repo.home(),
         "2026-11-26",
         &owners(),
         &NoLiveValues,
@@ -375,7 +376,7 @@ fn a_clean_repository_checks_clean_and_compiles_to_a_set_a_reader_accepts() {
     .unwrap();
     assert_eq!(checked.refusals, []);
     assert_eq!(checked.in_force.len(), 2);
-    let set = compile_repository(&repo.paths(), "2026-11-26", &owners(), &NoLiveValues).unwrap();
+    let set = compile_repository(&repo.home(), "2026-11-26", &owners(), &NoLiveValues).unwrap();
     let ordered: Vec<&str> = set.rules.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ordered, ["core-rule", "domain-rule"]);
     assert_eq!(EffectiveSet::read(&set.to_bytes()).unwrap(), set);
@@ -414,7 +415,7 @@ fn held_outside_units_follow_the_fgos_rules_in_the_compiled_set_and_a_label_nami
     )
     .unwrap();
 
-    let set = compile_repository(&repo.paths(), "2026-11-26", &owners(), &NoLiveValues).unwrap();
+    let set = compile_repository(&repo.home(), "2026-11-26", &owners(), &NoLiveValues).unwrap();
     let ordered: Vec<&str> = set.rules.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ordered, ["core-rule", "outside:exampletool/exampletool"]);
     assert_eq!(EffectiveSet::read(&set.to_bytes()).unwrap(), set);
@@ -425,8 +426,7 @@ fn held_outside_units_follow_the_fgos_rules_in_the_compiled_set_and_a_label_nami
         &unit_text("core-rule", "core", "repo", "")
             .replace("lifecycle: live", "lifecycle: retracted"),
     );
-    let err =
-        compile_repository(&repo.paths(), "2026-11-26", &owners(), &NoLiveValues).unwrap_err();
+    let err = compile_repository(&repo.home(), "2026-11-26", &owners(), &NoLiveValues).unwrap_err();
     assert_eq!(codes(&err), [RefusalCode::OutsideLabelClashTargetUnknown]);
 }
 
@@ -436,7 +436,7 @@ fn a_repository_with_conflicting_rules_in_force_is_refused_and_compiles_nothing(
     repo.core("rule-a", "conflicts_with: [\"[[rule-b]]\"]\n");
     repo.core("rule-b", "");
     let refusals = check_repository(
-        &repo.paths(),
+        &repo.home(),
         "2026-11-26",
         &owners(),
         &NoLiveValues,
@@ -445,17 +445,16 @@ fn a_repository_with_conflicting_rules_in_force_is_refused_and_compiles_nothing(
     .unwrap()
     .refusals;
     assert_eq!(codes(&refusals), [RefusalCode::ConflictInForce]);
-    let err =
-        compile_repository(&repo.paths(), "2026-11-26", &owners(), &NoLiveValues).unwrap_err();
+    let err = compile_repository(&repo.home(), "2026-11-26", &owners(), &NoLiveValues).unwrap_err();
     assert_eq!(codes(&err), [RefusalCode::ConflictInForce]);
 }
 
 #[test]
-fn a_dangling_link_is_one_refusal_even_though_the_unit_check_and_pkm_both_see_it() {
+fn a_dangling_link_is_one_refusal_even_though_the_unit_check_and_the_index_both_see_it() {
     let repo = Repo::new();
     repo.core("dangling-rule", "depends_on: [\"[[no-such-rule]]\"]\n");
     let refusals = check_repository(
-        &repo.paths(),
+        &repo.home(),
         "2026-11-26",
         &owners(),
         &NoLiveValues,
@@ -471,7 +470,7 @@ fn an_unreadable_unit_stops_the_check_before_the_index() {
     let repo = Repo::new();
     repo.write("core/instructions/broken.md", "no frontmatter");
     let refusals = check_repository(
-        &repo.paths(),
+        &repo.home(),
         "2026-11-26",
         &owners(),
         &NoLiveValues,
@@ -479,7 +478,7 @@ fn an_unreadable_unit_stops_the_check_before_the_index() {
     )
     .unwrap_err();
     assert_eq!(codes(&refusals), [RefusalCode::UnitInvalid]);
-    assert!(!repo.paths().graph_db.exists());
+    assert!(!repo.root().join(".fgos").exists());
 }
 
 #[test]
@@ -496,10 +495,9 @@ fn a_replaced_rule_inside_its_window_stays_in_the_set_and_one_outside_it_leaves(
         )
         .replace("lifecycle: live", "lifecycle: replaced"),
     );
-    let inside = compile_repository(&repo.paths(), "2026-11-26", &owners(), &NoLiveValues).unwrap();
+    let inside = compile_repository(&repo.home(), "2026-11-26", &owners(), &NoLiveValues).unwrap();
     assert_eq!(inside.rules.len(), 2);
-    let outside =
-        compile_repository(&repo.paths(), "2028-01-01", &owners(), &NoLiveValues).unwrap();
+    let outside = compile_repository(&repo.home(), "2028-01-01", &owners(), &NoLiveValues).unwrap();
     assert_eq!(
         outside
             .rules
@@ -524,10 +522,11 @@ fn a_long_list_of_rules_in_force_is_never_cut() {
 
 // --- the nearest-rule search
 
-fn fake(repo: &Repo) -> StorePaths {
-    let mut paths = repo.paths();
-    paths.search.embedder = EmbedderChoice::Fake;
-    paths
+fn fake(repo: &Repo) -> StoreHome {
+    StoreHome {
+        embedder: EmbedderChoice::Fake,
+        ..repo.home()
+    }
 }
 
 fn unit_with_body(id: &str, body: &str, extra: &str) -> String {
@@ -535,7 +534,7 @@ fn unit_with_body(id: &str, body: &str, extra: &str) -> String {
 }
 
 const PIN: &str = "Never pin a provider, model, executor, or tier in a plan; dispatch resolves them when the unit runs.";
-/// The same sentence under another id: pkm's deterministic embedder scores it as a restatement.
+/// The same sentence under another id: the deterministic embedder scores it as a restatement.
 const PIN_RESTATED: &str = PIN;
 /// Two words changed: the deterministic embedder scores it between the advisory floor and the threshold.
 const PIN_CLOSE: &str = "Never pin a provider, model, executor, or tier in a plan; dispatch resolves them when each unit runs.";
@@ -638,7 +637,7 @@ fn a_path_that_is_not_a_unit_of_the_roots_is_refused() {
 fn without_the_embedding_model_the_search_is_refused_by_name_never_skipped() {
     let repo = pin_repo(UNRELATED, "");
     // The real embedder over an empty model folder: the model is missing.
-    let paths = repo.paths();
+    let paths = repo.home();
     let refusals = check_repository(
         &paths,
         "2026-11-26",
@@ -650,7 +649,7 @@ fn without_the_embedding_model_the_search_is_refused_by_name_never_skipped() {
     .refusals;
     assert_eq!(codes(&refusals), [RefusalCode::SearchUnavailable]);
     assert!(
-        refusals[0].message.contains("doc-locate-model-fetch"),
+        refusals[0].message.contains("semantic-search-model-fetch"),
         "{}",
         refusals[0].message
     );
@@ -664,15 +663,6 @@ fn without_the_embedding_model_the_search_is_refused_by_name_never_skipped() {
     )
     .unwrap();
     assert_eq!(skipped.refusals, []);
-}
-
-#[test]
-fn the_profile_declares_the_refusal_threshold() {
-    let profile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../pkm/profile.yaml");
-    assert_eq!(
-        fgos_agent_context_engine::store::refuse_threshold(&profile).unwrap(),
-        0.93
-    );
 }
 
 // --- the backlog-row near-duplicate search
@@ -698,13 +688,22 @@ fn row_repo(rows: &[(&str, &str, &str)]) -> (Repo, Vec<RowFile>) {
     (repo, open)
 }
 
-fn row_paths(repo: &Repo, embedder: EmbedderChoice) -> RowSearchPaths {
-    RowSearchPaths {
-        rule_profile: Path::new(env!("CARGO_MANIFEST_DIR")).join("../pkm/profile.yaml"),
-        dir: repo.db_dir.path().join("rows"),
-        model_dir: repo.db_dir.path().join("models"),
+fn row_home(repo: &Repo, embedder: EmbedderChoice) -> StoreHome {
+    StoreHome {
         embedder,
+        ..repo.home()
     }
+}
+
+/// The threshold a search space declares, read from the declaration file itself.
+fn declared_threshold(space: &str) -> f32 {
+    fgos_semantic_search::SpaceId::parse(space)
+        .unwrap()
+        .space()
+        .threshold
+        .as_ref()
+        .unwrap()
+        .value
 }
 
 #[test]
@@ -716,18 +715,19 @@ fn a_near_open_row_is_returned_first_and_a_closed_row_never() {
         ("P4", "dropped", PIN),
         ("P5", "proposed", PIN),
     ]);
-    let paths = row_paths(&repo, EmbedderChoice::Fake);
+    let paths = row_home(&repo, EmbedderChoice::Fake);
     let others: Vec<RowFile> = open.into_iter().filter(|r| r.id != "P5").collect();
     let candidate = row_text("P5", "proposed", PIN);
-    let hits = nearest_rows(&paths, "plans/backlog/P5.md", candidate.as_bytes(), &others).unwrap();
+    let near = nearest_rows(&paths, "plans/backlog/P5.md", candidate.as_bytes(), &others).unwrap();
     assert!(
         !repo.root().join("plans").exists(),
         "the search writes nothing into the project tree"
     );
-    let (refuse, advise) = row_thresholds(&paths.rule_profile).unwrap();
-    assert_eq!((refuse, advise), (0.93, 0.84));
+    assert_eq!((near.refuse_min, ADVISORY_MIN), (0.93, 0.84));
+    let hits = &near.hits;
     assert_eq!(hits[0].id, "P1");
-    assert!(hits[0].score >= refuse, "{}", hits[0].score);
+    assert!(hits[0].score >= near.refuse_min, "{}", hits[0].score);
+    assert_eq!(near.duplicate().map(|hit| hit.id.as_str()), Some("P1"));
     assert!(hits
         .iter()
         .all(|h| h.id != "P3" && h.id != "P4" && h.id != "P5"));
@@ -736,9 +736,11 @@ fn a_near_open_row_is_returned_first_and_a_closed_row_never() {
 #[test]
 fn a_row_given_only_as_text_is_found_and_a_row_dropped_from_the_list_is_not() {
     let (repo, open) = row_repo(&[("OPEN", "proposed", PIN_CLOSE), ("GONE", "proposed", PIN)]);
-    let paths = row_paths(&repo, EmbedderChoice::Fake);
+    let paths = row_home(&repo, EmbedderChoice::Fake);
     let candidate = row_text("CAND", "proposed", PIN);
-    let both = nearest_rows(&paths, "plans/backlog/CAND.md", candidate.as_bytes(), &open).unwrap();
+    let both = nearest_rows(&paths, "plans/backlog/CAND.md", candidate.as_bytes(), &open)
+        .unwrap()
+        .hits;
     assert!(both.iter().any(|h| h.id == "GONE"), "{both:?}");
     let only_open: Vec<RowFile> = open.into_iter().filter(|r| r.id == "OPEN").collect();
     let hits = nearest_rows(
@@ -747,17 +749,60 @@ fn a_row_given_only_as_text_is_found_and_a_row_dropped_from_the_list_is_not() {
         candidate.as_bytes(),
         &only_open,
     )
-    .unwrap();
+    .unwrap()
+    .hits;
     assert_eq!(hits.len(), 1, "{hits:?}");
     assert_eq!(hits[0].id, "OPEN");
-    let (_, advise) = row_thresholds(&paths.rule_profile).unwrap();
-    assert!(hits[0].score >= advise, "{}", hits[0].score);
+    assert!(hits[0].score >= ADVISORY_MIN, "{}", hits[0].score);
+}
+
+/// The owning proof that the row search judges with the threshold of the space `rows`, never with the one of the
+/// space `rules`. Both declarations carry 0.93 today and the declaration file is compiled in, so two different
+/// numbers cannot be run end to end without a switch in production code. The rule is therefore proven in two
+/// halves at the seam this crate owns: the real search hands back the threshold of the `rows` declaration, and the
+/// decision reads that field alone, shown with a real score that lies between a rows value and the rules value.
+#[test]
+fn rows_apply_their_own_threshold_not_the_rules_one() {
+    let (repo, open) = row_repo(&[("OPEN", "proposed", PIN_CLOSE)]);
+    let candidate = row_text("CAND", "proposed", PIN);
+    let near = nearest_rows(
+        &row_home(&repo, EmbedderChoice::Fake),
+        "plans/backlog/CAND.md",
+        candidate.as_bytes(),
+        &open,
+    )
+    .unwrap();
+    // The threshold handed back is the one of the rows declaration, and no rule profile exists in this project
+    // to borrow another from.
+    assert_eq!(near.refuse_min, declared_threshold("rows"));
+    assert!(!repo.root().join("packages").exists());
+
+    let rules_min = declared_threshold("rules");
+    let score = near.hits[0].score;
+    assert!((ADVISORY_MIN..rules_min).contains(&score), "{score}");
+    let judged_at = |refuse_min: f32| RowMatches {
+        hits: near.hits.clone(),
+        refuse_min,
+    };
+    // A rows threshold under the score refuses the row although the rules threshold would let it pass ...
+    let rows_lower = judged_at(ADVISORY_MIN);
+    assert_eq!(rows_lower.duplicate().map(|h| h.id.as_str()), Some("OPEN"));
+    assert_eq!(judged_at(rules_min).duplicate(), None);
+    // ... and a rows threshold above a score the rules threshold would refuse lets that row pass.
+    let restated = RowMatches {
+        hits: vec![NearestHit {
+            id: "OPEN".into(),
+            score: rules_min + 0.01,
+        }],
+        refuse_min: rules_min + 0.02,
+    };
+    assert_eq!(restated.duplicate(), None);
 }
 
 #[test]
 fn without_the_embedding_model_the_row_search_is_unavailable_with_its_reason() {
     let (repo, open) = row_repo(&[("P1", "proposed", PIN), ("P2", "proposed", PIN)]);
-    let paths = row_paths(&repo, EmbedderChoice::Model);
+    let paths = row_home(&repo, EmbedderChoice::Model);
     let candidate = row_text("P2", "proposed", PIN);
     let err = nearest_rows(
         &paths,
@@ -769,26 +814,29 @@ fn without_the_embedding_model_the_row_search_is_unavailable_with_its_reason() {
     assert!(err.0.contains("embedding model"), "{}", err.0);
 }
 
-/// No existing test covers a search view left by another vault path: pkm's worker refuses it on every start without
-/// reporting the search broken, so before this the row search waited out its whole timeout (`backlog add` answered
-/// verb-timeout).
+/// A verbatim copy of an open row is the plainest duplicate there is, and no other test hands the search the very
+/// bytes of an open row under a new path (on 2026-12-15 such a copy of a real row was recorded). Each call goes
+/// through the search's own wait: the first builds the index from nothing, the second finds it built for other
+/// files and must not answer before the new copy is indexed.
 #[test]
-fn a_row_search_view_recorded_for_another_vault_is_rebuilt_not_waited_on() {
-    let (repo, open) = row_repo(&[("P1", "proposed", PIN), ("P2", "proposed", PIN)]);
-    let paths = row_paths(&repo, EmbedderChoice::Fake);
-    std::fs::create_dir_all(&paths.dir).unwrap();
-    std::fs::write(
-        paths.dir.join("owner.json"),
-        br#"{"vault":"/elsewhere","root":{"dev":1,"ino":1},"created":"2026-12-09T03:20:02Z"}"#,
-    )
-    .unwrap();
-    let candidate = row_text("P2", "proposed", PIN);
-    let hits = nearest_rows(
-        &paths,
-        "plans/backlog/P2.md",
-        candidate.as_bytes(),
-        &open[..1],
-    )
-    .unwrap();
-    assert_eq!(hits.first().map(|h| h.id.as_str()), Some("P1"));
+fn a_verbatim_copy_of_an_open_row_is_refused_on_a_new_index_and_on_one_built_before() {
+    let (repo, open) = row_repo(&[
+        ("P1", "proposed", PIN),
+        ("P2", "proposed", UNRELATED),
+        (
+            "P3",
+            "proposed",
+            "Render the board log with local wall-clock stamps.",
+        ),
+    ]);
+    let home = row_home(&repo, EmbedderChoice::Fake);
+    for (copy_path, original) in [
+        ("plans/backlog/COPY-A.md", &open[0]),
+        ("plans/backlog/COPY-B.md", &open[2]),
+    ] {
+        let near = nearest_rows(&home, copy_path, &original.text, &open).unwrap();
+        let refused = near.duplicate().expect("a verbatim copy is a duplicate");
+        assert_eq!(refused.id, original.id, "{:?}", near.hits);
+        assert!(refused.score > 0.99, "{}", refused.score);
+    }
 }

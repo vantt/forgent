@@ -439,13 +439,6 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
-      "index": [
-        "dir",
-        "json",
-        "help",
-        "action",
-        "wait"
-      ],
       "locate": [
         "dir",
         "json",
@@ -515,9 +508,6 @@
       "promote",
       "supersede",
       "retire"
-    ],
-    "event_store_child": [
-      "index"
     ]
   },
   "docs-index": {
@@ -993,7 +983,8 @@
       "footprint",
       "target",
       "squash",
-      "catch-up"
+      "catch-up",
+      "acknowledge-iron-law"
     ],
     "store": "open",
     "mutates_store": true
@@ -1441,6 +1432,47 @@
       "worktree"
     ],
     "store": "none"
+  },
+  "search-space": {
+    "selector": "search-space",
+    "route_kind": "native",
+    "operation_id": "search-space.lifecycle",
+    "owner_path": "apps/fgos",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "reset": [
+        "dir",
+        "json",
+        "help",
+        "space"
+      ],
+      "run": [
+        "dir",
+        "json",
+        "help",
+        "space"
+      ],
+      "status": [
+        "dir",
+        "json",
+        "help",
+        "space",
+        "wait"
+      ],
+      "stop": [
+        "dir",
+        "json",
+        "help",
+        "space"
+      ]
+    },
+    "store": "require",
+    "event_store_child": [
+      "run"
+    ]
   },
   "session": {
     "selector": "session",

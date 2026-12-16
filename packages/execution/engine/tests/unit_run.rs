@@ -147,6 +147,21 @@ fn a_verify_run_proves_a_verdict_only_when_the_check_ran_to_an_end() {
 }
 
 #[test]
+fn a_verify_command_never_sees_the_parent_tickets_progress_path_and_keeps_the_rest_of_the_environment(
+) {
+    std::env::set_var("FGOS_HEAD_TICKET_PROGRESS", "/tmp/parent.progress");
+    std::env::set_var("FGOS_VERIFY_KEEPS_THIS", "kept");
+    let ran = run_verify(
+        "echo \"progress=[$FGOS_HEAD_TICKET_PROGRESS] other=[$FGOS_VERIFY_KEEPS_THIS]\"",
+        &std::env::temp_dir(),
+        Duration::from_secs(20),
+    );
+    std::env::remove_var("FGOS_HEAD_TICKET_PROGRESS");
+    std::env::remove_var("FGOS_VERIFY_KEEPS_THIS");
+    assert_eq!(ran.tail, "progress=[] other=[kept]");
+}
+
+#[test]
 fn the_tested_tree_digest_is_the_one_the_workflow_computes_for_the_same_subject() {
     use fgos_execution_engine::unit_run::verify::tested_tree_digest;
     let root = std::env::temp_dir().join(format!("fgos-tested-digest-{}", std::process::id()));

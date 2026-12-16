@@ -1,0 +1,42 @@
+[package]
+name = "fgos-semantic-search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Test targets are declared by hand below; `test/scripts/rust-test-targets.test.mjs` guards that no top-level
+# test file falls outside them.
+autotests = false
+description = "Semantic search: the declared search spaces and the only crate that links pkm and opens an index database."
+
+[features]
+# Default: the space catalogue and the plain types only. Nothing of pkm is linked.
+default = []
+# The index itself: sessions, workers, queries, the model check and fetch. Links pkm and its ONNX Runtime embedder.
+index = ["dep:pkm-core", "dep:pkm-lifecycle", "dep:pkm-embed", "dep:indexmap", "dep:sha2"]
+# pkm's deterministic embedder, so a test needs no 130 MB model; production always selects the real one.
+test-embedder = ["index", "pkm-core/test-embedder"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["preserve_order"] }
+sha2 = { workspace = true, optional = true }
+indexmap = { version = "2", optional = true }
+# pkm is linked as a library, here and nowhere else (test/architecture.test.mjs). `search` pulls its ONNX Runtime
+# embedder. On Linux x64 the build entry points name a static ONNX Runtime archive (scripts/ort-static.mjs), so the
+# binary stays under the glibc ceiling.
+pkm-core = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["search"], optional = true }
+pkm-lifecycle = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", features = ["search"], optional = true }
+# The embedding model's manifest (files, sizes, sha256), which the model check and the fetch read.
+pkm-embed = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", optional = true }
+
+[dev-dependencies]
+# The licence export the release copies are proven against; a dev-dependency, so the binary does not carry pkm-cli.
+pkm-cli = { git = "https://github.com/vantt/pkm", tag = "v0.9.0", default-features = false }
+tempfile = "3"
+sha2 = { workspace = true }
+
+# One integration-test binary per crate (tests/all.rs, loaded from the files next to it).
+[[test]]
+name = "all"
+path = "tests/all.rs"
+required-features = ["index", "test-embedder"]
