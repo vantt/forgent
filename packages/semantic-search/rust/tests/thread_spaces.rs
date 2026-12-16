@@ -39,6 +39,17 @@ fn three_rows() -> Vec<(String, Vec<u8>)> {
     vec![row("CAND", PIN), row("P1", PIN), row("P2", UNRELATED)]
 }
 
+/// Three rows whose near pair (`CAND` and `P1`) shares a body long enough to keep the id and title from pulling
+/// the deterministic embedder below the `rows` threshold.
+fn three_near_rows() -> Vec<(String, Vec<u8>)> {
+    let shared = format!("{PIN}\n\n{PIN}\n\n{PIN}");
+    vec![
+        row("CAND", &shared),
+        row("P1", &shared),
+        row("P2", UNRELATED),
+    ]
+}
+
 /// Every file under `dir`, relative, sorted; directories are not listed.
 fn files_under(dir: &Path) -> Vec<String> {
     fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
@@ -65,12 +76,12 @@ fn files_under(dir: &Path) -> Vec<String> {
 #[test]
 fn a_thread_space_reaches_ready_and_scores_a_note_against_the_declared_threshold() {
     let project = Project::new();
-    let session = ready_rows(&project, &three_rows());
+    let session = ready_rows(&project, &three_near_rows());
     assert_eq!(session.space().as_str(), ROWS);
     assert_eq!(session.worker_start(), &WorkerStart::InProcess);
     assert_eq!(session.status().state, IndexState::Ready);
     let threshold = session.threshold().unwrap().value;
-    assert_eq!(threshold, 0.93);
+    assert_eq!(threshold, 0.956);
 
     // Asked by note: cosines, the measure the threshold is declared in. The same sentence is at or above it, an
     // unrelated row far below.
@@ -156,7 +167,7 @@ fn the_profile_carries_the_declared_threshold_and_profile_and_packs_are_written_
         "the owner's text comes first"
     );
     assert!(
-        profile.ends_with("audit:\n  implicit: {min: 0.93}\n"),
+        profile.ends_with("audit:\n  implicit: {min: 0.956}\n"),
         "{profile}"
     );
     assert_eq!(
@@ -392,7 +403,8 @@ fn a_mirror_inside_a_git_repository_that_ignores_the_fgos_directory_still_return
     assert!(root.join(".git").is_dir());
     fs::write(root.join(".gitignore"), ".fgos/\n").unwrap();
 
-    let session = ready_rows(&project, &three_rows());
+    let session = ready_rows(&project, &three_near_rows());
+    let threshold = session.threshold().unwrap().value;
     let status = session.status();
     assert!(
         status.total > 0,
@@ -402,7 +414,7 @@ fn a_mirror_inside_a_git_repository_that_ignores_the_fgos_directory_still_return
         .query(Ask::Note("plans/backlog/CAND.md"), 50)
         .unwrap();
     let near = hits.iter().find(|h| h.path == "plans/backlog/P1.md");
-    assert!(near.is_some_and(|h| h.score >= 0.93), "{hits:?}");
+    assert!(near.is_some_and(|h| h.score >= threshold), "{hits:?}");
 }
 
 /// The index answers a note it does not hold with no hits, which reads as "nothing is the same" (the way a verbatim
@@ -430,7 +442,7 @@ fn a_question_about_a_note_the_index_does_not_hold_is_refused_not_answered_with_
 #[test]
 fn an_index_recorded_for_another_corpus_root_starts_over_instead_of_being_waited_on() {
     let project = Project::new();
-    let rows = three_rows();
+    let rows = three_near_rows();
     drop(ready_rows(&project, &rows));
     let owner = project
         .root()
@@ -441,12 +453,13 @@ fn an_index_recorded_for_another_corpus_root_starts_over_instead_of_being_waited
     fs::write(&owner, json.to_string()).unwrap();
 
     let session = ready_rows(&project, &rows);
+    let threshold = session.threshold().unwrap().value;
     let hits = session
         .query(Ask::Note("plans/backlog/CAND.md"), 50)
         .unwrap();
     assert!(
         hits.iter()
-            .any(|h| h.path == "plans/backlog/P1.md" && h.score >= 0.93),
+            .any(|h| h.path == "plans/backlog/P1.md" && h.score >= threshold),
         "{hits:?}"
     );
     let rebuilt = fs::read_to_string(&owner).unwrap();

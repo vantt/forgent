@@ -587,6 +587,11 @@ pub struct RowFile {
     pub text: Vec<u8>,
 }
 
+/// The lowest cosine score in the search space `rows` at which a non-refusing open row is offered as advice,
+/// measured in `plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md`.
+/// It belongs to the space `rows` alone (the rules floor [`check::ADVISORY_MIN`] is not comparable across spaces).
+pub const ROW_ADVISE_MIN: f32 = 0.91;
+
 /// What the row search found for one candidate row, with the threshold of the space that scored it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RowMatches {
@@ -599,12 +604,25 @@ pub struct RowMatches {
 
 impl RowMatches {
     /// The open row that refuses the candidate as a near duplicate: the best hit at or above [`Self::refuse_min`].
-    /// Below it a hit is only a candidate ([`check::ADVISORY_MIN`] is the advise floor) and never refuses.
+    /// Below it a hit down to [`ROW_ADVISE_MIN`] is only advice and never refuses.
     pub fn duplicate(&self) -> Option<&NearestHit> {
         self.hits
             .iter()
             .filter(|hit| hit.score >= self.refuse_min)
             .max_by(|a, b| a.score.total_cmp(&b.score))
+    }
+
+    /// The open rows worth checking before opening a new row: hits with [`ROW_ADVISE_MIN`] `<= score <`
+    /// [`Self::refuse_min`], best first, at most [`check::ADVISORY_TOP`].
+    pub fn advice(&self) -> Vec<&NearestHit> {
+        let mut band: Vec<&NearestHit> = self
+            .hits
+            .iter()
+            .filter(|hit| hit.score >= ROW_ADVISE_MIN && hit.score < self.refuse_min)
+            .collect();
+        band.sort_by(|a, b| b.score.total_cmp(&a.score));
+        band.truncate(check::ADVISORY_TOP);
+        band
     }
 }
 

@@ -46,8 +46,8 @@
         "scope": "profile"
       },
       "threshold": {
-        "value": 0.93,
-        "source": "provisional"
+        "value": 0.956,
+        "source": "plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md"
       },
       "worker": "thread",
       "worker_idle": 0

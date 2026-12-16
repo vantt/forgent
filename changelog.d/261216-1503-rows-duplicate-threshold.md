@@ -1,0 +1,1 @@
+- Changed: `fgos backlog add` now refuses near-duplicate rows only at the measured `rows` threshold of `0.956` (up from provisional `0.93`) and, when accepted, includes up to three `near-row:` warnings in `warnings` for open rows scoring from `0.91` up to `0.956` so callers can inspect related work.
