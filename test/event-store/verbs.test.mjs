@@ -6,9 +6,6 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { waitForSealChildrenOf } from '../helpers/process-tmp-root.mjs';
 import { fixture, append, installFetchMapping, hostEvents } from './phase07-fixture.mjs';
-import { eventStoreConfig, readEventStoreConfig } from '../../src/event-store/index.mjs';
-import { readStandardValue } from '../../src/config/facade.mjs';
-import { writeProjectConfig, writeRawProjectConfig } from '../helpers/config-fixture.mjs';
 
 test('status exposes real open counts, receipt, refs, deferred fields and linked/subdir discovery', t => {
   const f = fixture(t); append(f.store, [{}]);
@@ -72,26 +69,6 @@ test('JSONL export writes canonical reader order, cursors and refuses existing o
   const next = path.join(f.temp, 'delta'); hostEvents(f, ['export', '--out', next, '--since', JSON.stringify(result.cursor)]);
   assert.equal(fs.readFileSync(path.join(next, 'events.jsonl'), 'utf8'), '');
 });
-test('an unset eventStore key takes the bundled standard value', () => {
-  assert.deepEqual(eventStoreConfig({}), JSON.parse(JSON.stringify(readStandardValue('eventStore').value)));
-});
-test('config merges project over global and refuses a bad value by code', t => {
-  const f = fixture(t);
-  fs.writeFileSync(f.ctx.globalConfigPath, JSON.stringify({ eventStore: { seal: { intervalSec: 10 }, sync: { intervalSec: 20 }, remote: 'backup' } }));
-  writeProjectConfig(f.repo, { eventStore: { seal: { intervalSec: 30 }, remote: 'origin' } });
-  assert.deepEqual(readEventStoreConfig(f.repo, f.ctx.globalConfigPath), { seal: { intervalSec: 30, coalesceSec: 30 }, sync: { intervalSec: 20 }, remote: 'origin' });
-  writeRawProjectConfig(f.repo, '{ unrelated: half-written');
-  // A file that exists but does not parse never lends its defaults to a publish decision: the write path and the
-  // triggers get a config that does not push, the verbs and doctor get the error.
-  assert.equal(readEventStoreConfig(f.repo, f.ctx.globalConfigPath).sync.intervalSec, 0);
-  assert.throws(() => readEventStoreConfig(f.repo, f.ctx.globalConfigPath, { strict: true }), /event-store-config: config-parse/);
-  writeProjectConfig(f.repo, { unrelated: { broken: true }, eventStore: { sync: { intervalSec: -1 } } });
-  assert.throws(() => readEventStoreConfig(f.repo, f.ctx.globalConfigPath), /event-store-config/);
-  // The minimums and the shape rules of each key are the config crate's (`event_store_section.rs`); the adapter's
-  // refusal is proven above, with a value the crate refuses.
-  assert.throws(() => eventStoreConfig({ eventStore: { seal: { intervalSec: 0 } } }), /event-store-config: invalid seal\.intervalSec/);
-});
-
 test('status identifies deferred predecessors explicitly and exports no deferred event', t => {
   const f = fixture(t);
   const origin = 'a'.repeat(32);

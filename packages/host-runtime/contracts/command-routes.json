@@ -822,7 +822,7 @@
     "selector": "hook",
     "route_kind": "legacy-cli",
     "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "owner_path": "bin/fgos.mjs",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
     ],

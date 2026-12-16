@@ -31,7 +31,7 @@ test('explain-command-route explains native and legacy selectors and rejects unk
   assert.equal(hookInfo.selector, 'hook');
   assert.equal(hookInfo.route_kind, 'legacy-cli');
   assert.equal(hookInfo.legacy_payload, 'legacy-node');
-  assert.equal(hookInfo.owner_path, 'src/cli/command-registry.mjs');
+  assert.equal(hookInfo.owner_path, 'bin/fgos.mjs');
   assert.deepEqual(hookInfo.compatibility_tests, ['test/rust-host/command-routes.test.mjs']);
 
   assert.throws(

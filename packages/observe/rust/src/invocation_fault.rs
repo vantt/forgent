@@ -1,12 +1,9 @@
 //! The invocation-fault record: a malformed `fgos` call leaves one line in
 //! `.fgos/logs/invocation-faults.jsonl` naming the call site, never its values.
 //!
-//! This is the Rust writer of a record whose other writer is
-//! `src/observe/invocation-fault-log.mjs`. Neither can serve both processes: the
-//! Node side must record a fault when the host itself is unreachable, and the host
-//! must record its own without spawning Node. Both are held to one contract by
-//! `test/rust-host/fixtures/invocation-fault-vectors.json`, which both test suites
-//! read.
+//! This is the one writer of the record. Its contract is
+//! `test/rust-host/fixtures/invocation-fault-vectors.json`, which this module's
+//! tests read.
 //!
 //! Two properties hold on a path that has already failed:
 //! - [`record`] never panics and never reports an error to its caller; it answers

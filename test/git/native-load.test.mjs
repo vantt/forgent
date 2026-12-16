@@ -12,7 +12,6 @@ import { createHash } from 'node:crypto';
 import { loadNativeAddon } from '../../src/git/native.mjs';
 import { loadNativeAddon as loadThroughDoor, nativeHelperExe, canonicalJson, replaceDurably, installOnce } from '../../src/native/door.mjs';
 import { createGitPublication } from '../../src/git/index.mjs';
-import { openStore } from '../../src/event-store/index.mjs';
 import { inHotSection } from '../helpers/hot-section.mjs';
 const require = createRequire(import.meta.url);
 const built = ensureGitAddon();
@@ -158,10 +157,11 @@ test('real append and read run in a hot section without a child process; Git ref
   fs.mkdirSync(path.join(common, 'fgos/events/locks'), { recursive: true, mode: 0o700 });
   const contract = path.join(temp, 'contract.json');
   fs.writeFileSync(contract, JSON.stringify({ v: 1, types: [{ type: 'example.created', domain: 'example', schemaVersion: 1, scope: 'project', sealOnWrite: false }] }));
-  const resolved = addon.resolveEventStore(repo, temp, repo);
-  const store = openStore(resolved, resolved.machineId, [contract], options);
+  const resolved = addon.resolveEventStore(repo, temp, repo, false);
+  // The raw store handle: this process holds no lock outside the section, so admission is asked at depth 0.
+  const store = addon.openStore(resolved, resolved.machineId, [contract], 'origin');
   try {
-    store.admitWrites([]);
+    store.admitWrites([], 0);
     inHotSection(() => {
       assert.throws(() => execFileSync(process.execPath, ['-e', '']), { code: 'exec-under-hot-lock' });
       assert.throws(() => createGitPublication({}, options), { code: 'exec-under-hot-lock' });

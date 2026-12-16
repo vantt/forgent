@@ -11,6 +11,9 @@ import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixtu
 import { capabilityServedBy, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 
+// The error categories' exit codes: one table the host embeds (packages/host-runtime/rust/src/exit_codes.rs).
+const EXIT_CODES = JSON.parse(fs.readFileSync(new URL('../../packages/host-runtime/contracts/exit-codes.v1.json', import.meta.url), 'utf8')).categories;
+
 seedFileLocalBwrapRegistry();
 
 const BIN_FGOS = path.resolve('bin/fgos.mjs');

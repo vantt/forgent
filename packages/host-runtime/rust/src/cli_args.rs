@@ -1,10 +1,10 @@
-//! The CLI argument parser, the Rust twin of `src/cli/parse-args.mjs`.
+//! The CLI argument parser, the one reader of an `fgos` call.
 //!
-//! Both read a call the same way: `--name value` takes the next token unless it starts with `--`, a bare
+//! It reads a call this way: `--name value` takes the next token unless it starts with `--`, a bare
 //! `--name` is `true`, everything else is positional in order. There is no `--name=value` form and no short
-//! flag; `-h` is a positional here, as in Node. A repeated flag keeps its last use, except the repeatable
-//! flags, which collect every use. The rows of `test/rust-host/fixtures/parse-args-vectors.json` are the shared
-//! contract; Node reads the same file in `test/cli/parse-args-vectors.test.mjs`.
+//! flag; `-h` is a positional here. A repeated flag keeps its last use, except the repeatable
+//! flags, which collect every use. The rows of `test/rust-host/fixtures/parse-args-vectors.json` are the
+//! contract, read by this module's tests.
 
 use std::ffi::OsString;
 
@@ -27,7 +27,7 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-/// Flags given more than once collect every use into a list (`REPEATABLE_FLAGS` in `parse-args.mjs`).
+/// Flags given more than once collect every use into a list.
 pub const REPEATABLE_FLAGS: [&str; 2] = ["context-ref", "param"];
 
 /// One use of a flag: bare, or with a value.

@@ -99,5 +99,5 @@
     "Result (a fact about well-formed input): cycles, dangling references, layers, deferrals, the critical path, groups.",
     "When a cycle exists, `layers`, `deferrals` and `criticalPath` are null: they are not defined on a graph that cannot be ordered. The cycles are the answer."
   ],
-  "differsFromWorkVerb": "The package `graph` is a library of facts about a graph. The Work verb `fgos graph` (src/cli/command-registry.mjs:1103, packages/host-runtime/contracts/command-routes.json:622) reads Work state and prints its metrics. Neither calls the other; the Work adapter of the door plan maps Work items to this input."
+  "differsFromWorkVerb": "The package `graph` is a library of facts about a graph. The Work verb `fgos graph` (packages/host-runtime/contracts/command-manifest.json, command-routes.json) reads Work state and prints its metrics. Neither calls the other; the Work adapter of the door plan maps Work items to this input."
 }

@@ -78,9 +78,9 @@ A caller picks one profile per parse. Both are enforced by this component on the
 | Bidi controls (U+202A–U+202E, U+2066–U+2069, U+200E, U+200F, U+061C) and zero-width characters (U+200B–U+200D, U+2060, U+FEFF inside text) | refused in keys and values, so a diff cannot hide what a command value runs | refused in keys |
 | Integers outside ±(2^53 − 1), `.nan`, `.inf`, `-.inf`, `-0` | refused; Rust and Node would read different values, and `NaN` passes range checks | allowed, converted as today |
 | Timestamps | strings | strings (today's contract) |
-| Limits | size, depth and node count bounds named in the contract file | same, plus alias expansion bounded at 100 aliases and the expanded-node bound of `test/util/yaml.test.mjs` |
+| Limits | size, depth and node count bounds named in the contract file | same, plus alias expansion bounded at 100 aliases and the expanded-node bound of `test/scripts/yaml.test.mjs` |
 
-The `tool` profile reproduces today's js-yaml door contract exactly as `test/util/yaml.test.mjs` pins it; that test's cases move into the golden fixtures and become the owning proof in Rust (section 9). JSON text is valid input to both profiles, so a JSON config file parses as `strict-config` before any file is converted.
+The `tool` profile reproduces today's js-yaml door contract exactly as `test/scripts/yaml.test.mjs` pins it; that test's cases move into the golden fixtures and become the owning proof in Rust (section 9). JSON text is valid input to both profiles, so a JSON config file parses as `strict-config` before any file is converted.
 
 A refusal names the rule, the file name the caller passed, and the line and column.
 
@@ -198,7 +198,7 @@ Node reaches the component through the one combined native addon, as it already 
 
 ## 12. Migration
 
-1. Crate, contract file and golden fixtures, including every case of `test/util/yaml.test.mjs`.
+1. Crate, contract file and golden fixtures, including every case of `test/scripts/yaml.test.mjs`.
 2. Rust consumers of `serde_yaml` move to the crate; the advisory ignore is removed.
 3. Addon namespace and the `src/config/yaml.mjs` re-point; js-yaml and its hash test deleted; RUL101 (every YAML parse goes through one vendored js-yaml; superseded by the native door) supersession recorded (RUL108 (every YAML parse goes through the native door)); the Node test becomes one wiring proof. Done 2026-10-23.
 4. Architecture test: no import of a YAML library anywhere in `src`, `bin`, `scripts`, `test` or `core`, the door included. Done 2026-10-23.

@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
-import { parseYaml } from '../src/config/yaml.mjs';
+import { parseYaml } from '../scripts/lib/yaml.mjs';
 import { invokeHost } from '../src/native/host-bin.mjs';
 import { lexSource } from '../scripts/lib/js-source-lexer.mjs';
 import { lexRust, rustTestRanges } from '../scripts/lib/rust-source.mjs';
@@ -1060,51 +1060,17 @@ test('native description handover has exactly one Git loader importer', () => {
   }
 });
 
-test('Event Store keeps consumer boundaries and one native export importer', () => {
+// The Event Store has no Node facade: product code under src and bin never opens the store through the addon; the host
+// owns it in Rust (packages/event-store/rust). Repo scripts and tests reach the addon's store handle directly.
+test('no Node product code calls the addon Event Store exports', () => {
   const violations = [];
   for (const file of onDisk) {
     const source = fs.readFileSync(path.join(root, file), 'utf8');
-    const imports = extractImports(source);
-    if (file.startsWith('src/event-store/')) {
-      for (const specifier of imports) {
-        const target = path.relative(root, path.resolve(root, path.dirname(file), specifier));
-        if (target.startsWith('src/state/') || target.startsWith('src/runner/')) violations.push(`${file} -> ${target}`);
-      }
-    }
-    if (file !== 'src/event-store/native.mjs' && /\b(?:new\s+[^;\n]*\.EventStore\b|\w+\.(?:resolveEventStore|openStore|eventStoreFacts)\s*\()/.test(lexSource(source).code)) {
-      violations.push(`${file}: imports native Event Store exports outside native.mjs`);
+    if (/\b(?:new\s+[^;\n]*\.EventStore\b|\w+\.(?:resolveEventStore|openStore|eventStoreFacts)\s*\()/.test(lexSource(source).code)) {
+      violations.push(`${file}: calls native Event Store exports`);
     }
   }
   assert.deepEqual(violations, []);
-});
-
-// A lower layer defines its own conventions and never knows the shell: these folders import nothing from `src/cli`.
-// The one named exception reads the CLI version for a doctor row and goes when that row reads the version at its owner.
-const CLI_IMPORT_EXCEPTIONS = [];
-const NO_CLI_IMPORT_DIRS = ['src/event-store/', 'src/workflow/', 'src/observe/', 'src/verbs/', 'src/setup/'];
-
-export function cliImportsOf(file, source) {
-  return extractImports(source)
-    .map((specifier) => path.relative(root, path.resolve(root, path.dirname(file), specifier)).split(path.sep).join('/'))
-    .filter((target) => target === 'src/cli' || target.startsWith('src/cli/'));
-}
-
-test('event-store, workflow, observe, verbs and setup import nothing from src/cli', () => {
-  const violations = [];
-  for (const file of onDisk.filter((f) => NO_CLI_IMPORT_DIRS.some((dir) => f.startsWith(dir)) && !CLI_IMPORT_EXCEPTIONS.includes(f))) {
-    for (const target of cliImportsOf(file, fs.readFileSync(path.join(root, file), 'utf8'))) violations.push(`${file} -> ${target}`);
-  }
-  assert.deepEqual(violations, []);
-  for (const file of CLI_IMPORT_EXCEPTIONS) {
-    assert.ok(cliImportsOf(file, fs.readFileSync(path.join(root, file), 'utf8')).length > 0, `${file} no longer imports src/cli: drop it from the exceptions`);
-  }
-});
-
-test('the src/cli import guard catches a static, a dynamic and a multi-line import and ignores other folders', () => {
-  assert.deepEqual(cliImportsOf('src/observe/x.mjs', "import { a } from '../cli/version.mjs';"), ['src/cli/version.mjs']);
-  assert.deepEqual(cliImportsOf('src/observe/x.mjs', "const m = await import('../cli/detached-child.mjs');"), ['src/cli/detached-child.mjs']);
-  assert.deepEqual(cliImportsOf('src/verbs/a/x.mjs', "import {\n  a,\n} from '../../cli/approve-fault-log.mjs';"), ['src/cli/approve-fault-log.mjs']);
-  assert.deepEqual(cliImportsOf('src/observe/x.mjs', "import { a } from '../util/x.mjs'; // ../cli/y.mjs"), []);
 });
 
 test('pattern vocabulary rename is complete with no live retired aliases or deleted modules', () => {
@@ -1174,43 +1140,15 @@ test('retired pattern literals appear in no Node source (the legacy decoder is R
 });
 
 
-// The shell entry loads little at start. Its static imports are the four leaves below plus the arm imports named in
-// ARM_STATIC_IMPORTS, a list that only shrinks: each layer phase that moves an arm's logic down into its owning layer
-// deletes that arm's lines here, and a new static import in bin/fgos.mjs fails this test until it is named. Anything a
-// verb needs only when it runs (dispatch depth, the Land release, the decision citation scan, the dispatch error type)
-// is loaded with `await import()` inside its use, so the hook and the help paths do not pay for it.
-const ENTRY_LEAF_IMPORTS = [
-  '../src/cli/command-registry.mjs',
-  '../src/cli/exit-codes.mjs',
-  '../src/cli/parse-args.mjs',
-  '../src/cli/verb-exit.mjs',
-  '../src/native/dispatch-depth.mjs',
-  '../src/state/envelope.mjs',
-  '../src/util/store-error.mjs',
-];
-const ARM_STATIC_IMPORTS = [
-  '../src/convention/fgos-file-registry.mjs',
-  '../src/event-store/maintenance.mjs',
-  '../src/observe/invocation-fault-log.mjs',
-  '../src/runner/paths.mjs',
-  '../src/runner/worktree.mjs',
-];
-
+// The shell entry runs no verb: it reads the host-runtime contracts and hands a help call to the host, which it loads
+// with `await import()` only on that path. A static import of a product module in bin/fgos.mjs fails this test.
 function staticImportSpecifiers(file) {
   const code = lexSource(fs.readFileSync(path.join(root, file), 'utf8')).code;
   return [...code.matchAll(/^import\s[^;]*?from\s*(['"])([^'"]+)\1/gms)].map((m) => m[2]);
 }
 
-test('the shell entry statically imports only its leaves and the named arm imports', () => {
-  const actual = staticImportSpecifiers('bin/fgos.mjs').filter((specifier) => !specifier.startsWith('node:')).sort();
-  assert.deepEqual(actual, [...ENTRY_LEAF_IMPORTS, ...ARM_STATIC_IMPORTS].sort());
-});
-
-test('the shell entry loads dispatch depth, the Land release and the decision citation scan only when a verb needs them', () => {
-  const eager = staticImportSpecifiers('bin/fgos.mjs').filter((s) => /dispatch\/transport|check-decision-citation-drift/.test(s));
-  assert.deepEqual(eager, []);
-  const source = fs.readFileSync(path.join(root, 'bin/fgos.mjs'), 'utf8');
-  assert.doesNotMatch(source, /^import\s[^;]*\breleaseRecordedLand\b[^;]*from/ms);
+test('the shell entry statically imports only Node builtins', () => {
+  assert.deepEqual(staticImportSpecifiers('bin/fgos.mjs').filter((specifier) => !specifier.startsWith('node:')), []);
 });
 
 // ─── One door per job: doors ──────────────────────────────────────────────────────────────

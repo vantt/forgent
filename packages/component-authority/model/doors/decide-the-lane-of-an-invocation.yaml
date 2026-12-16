@@ -6,9 +6,9 @@ patterns:
 allowed:
   - path: apps/fgos/src/routing.rs
     count: 2
-  - path: src/cli/command-registry.mjs
+  - path: bin/fgos.mjs
     count: 1
-    reason: the legacy payload reads the field so it refuses a first positional the host serves; it retires with the payload
+    reason: the legacy payload entry reads the hook route's field to name the hook kinds the host serves; it retires with the payload
 debt: []
-retiredBy: "S7: the legacy payload's reader retires with the payload; the route table is hand-edited data"
+retiredBy: "S7: the legacy payload entry retires with the payload; the route table is hand-edited data"
 reason: which first positionals a legacy selector serves natively is read from the route table in one pure module (routing.rs), never re-listed

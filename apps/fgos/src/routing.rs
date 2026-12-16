@@ -460,8 +460,7 @@ fn sub_verb_refusal(verb: &str, available: &[&str], sub: Option<&str>) -> String
     }
 }
 
-/// The flags every verb accepts, which the Node CLI's unknown-flag text never lists among a verb's own
-/// (`GLOBAL_FLAGS` in `src/cli/flag-check.mjs`).
+/// The flags every verb accepts, which the unknown-flag text never lists among a verb's own.
 const GLOBAL_FLAGS: [&str; 3] = ["dir", "json", "help"];
 
 /// The first flag before a bare `--` that the route does not list. The name is the whole
@@ -482,7 +481,7 @@ fn unknown_flag(route: &CommandRouteDescriptor, call: &Call) -> Option<String> {
         .map(|key| node_unknown_flag_text(route, sub, key, accepted))
 }
 
-/// The refusal text of the Node CLI (`unknownFlagMessage`, `src/cli/flag-check.mjs`), byte for byte: the verb and
+/// The unknown-flag refusal text, kept byte for byte from the retired Node CLI's: the verb and
 /// its sub-command, a hint to write `--k <value>` when the token carries an `=`, the flags of the sub-command
 /// beyond the global ones (or none), and the help call for that sub-command.
 fn node_unknown_flag_text(

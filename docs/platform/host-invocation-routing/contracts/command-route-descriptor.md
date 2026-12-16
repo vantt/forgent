@@ -34,7 +34,7 @@ Minimum fields:
 | Field | Rule |
 | --- | --- |
 | `selector` | Canonical command/subcommand selector. |
-| `route_kind` | Exactly one of `legacy-cli` or `native`. Derived from the registry `native` field in `src/cli/command-registry.mjs` (`true` is `native`; anything else, including a list of sub-verbs, is `legacy-cli`); an annotation cannot set it. |
+| `route_kind` | Exactly one of `legacy-cli` or `native`. Hand-edited in `command-routes.json`: `native` for a verb the host serves whole, `legacy-cli` for a verb whose first positionals the host serves only in part (`native_subcommands`). |
 | `operation_id` | Required only for native semantic routing. |
 | `legacy_payload` | Required only for `legacy-cli`; names `legacy-node`. |
 | `owner_path` | Canonical implementation boundary to edit. |
@@ -48,7 +48,7 @@ Minimum fields:
 
 ## 2. Rules
 
-- `command-routes.json` and `command-manifest.json` are the one hand-edited source, owned by `host-runtime`: a change that adds, removes or re-lanes a verb edits both. `src/cli/command-registry.mjs` only loads them for the legacy payload. No generator writes either file.
+- `command-routes.json` and `command-manifest.json` are the one hand-edited source, owned by `host-runtime`: a change that adds, removes or re-lanes a verb edits both. The legacy payload entry `bin/fgos.mjs` only reads them, to name the verbs in its refusals. No generator writes either file.
 - Help is not a route. `fgos --help`, `-h` and `<verb> --help` are answered by the host from `command-manifest.json` before the table is read.
 - The shape lists of `store`, `mutates_store` and `event_store_child` are matched by the host and by the Node shell over the shared rows of `test/rust-host/fixtures/store-declaration-vectors.json`.
 - A descriptor may not name both routes as active.

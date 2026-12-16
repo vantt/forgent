@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { wrapEnvelope } from "../../src/state/envelope.mjs";
-import { COMMAND_REGISTRY } from "../../src/cli/command-registry.mjs";
+import { commandManifest } from "../helpers/command-manifest.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ENVELOPE_DIR = path.join(__dirname, "vectors/envelope");
@@ -57,7 +57,7 @@ export function generateEnvelopeVectors() {
   const versionData = {
     packageVersion: "0.1.0",
     gitCommit: "0123456",
-    verbs: COMMAND_REGISTRY.map((e) => e.name).sort(),
+    verbs: commandManifest().commands.map((e) => e.name).sort(),
   };
 
   const versionCompact = JSON.stringify(versionData);

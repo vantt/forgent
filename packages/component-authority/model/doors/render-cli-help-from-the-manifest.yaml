@@ -6,9 +6,9 @@ patterns:
 allowed:
   - path: apps/fgos/src/help.rs
     count: 3
-  - path: src/cli/command-registry.mjs
+  - path: bin/fgos.mjs
     count: 1
-    reason: the legacy payload loads its verb list from the same file; it retires with the payload
+    reason: the legacy payload entry names the verbs of the surface from the same file in its unknown-verb refusal; it retires with the payload
 debt: []
-retiredBy: "S7: the legacy payload's loader retires with the payload; the host keeps the door"
+retiredBy: "S7: the legacy payload entry retires with the payload; the host keeps the door"
 reason: the host renders every help form from the one hand-edited manifest, which host-runtime owns; only the legacy payload also reads it, for its verb list

@@ -11,9 +11,6 @@ allowed:
   - path: src/git/inspect.mjs
     count: 1
     reason: "S7: a Node verb that names the runner config error class"
-  - path: src/cli/verb-exit.mjs
-    count: 1
-    reason: "S7: the Node verb exit table reads the outcome exit codes"
   - path: src/runner/agent-definitions.mjs
     count: 1
     reason: "S7: the Node agent definition reader names the runner config error class"

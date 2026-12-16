@@ -7,15 +7,15 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
-import { loadNativeAddon } from '../../src/git/native.mjs';
-import { eventStoreFacts, openStore, prepareStore } from '../../src/event-store/index.mjs';
+import { loadNativeAddon } from '../../scripts/lib/native-door.mjs';
+import { storeOf } from './phase07-fixture.mjs';
 
 // Owning proof of spec section 8 topologies (section 23.2 item 12), driven
-// through the facade. Layout grammar, linked-worktree common-dir equality on
+// through the combined addon's store handle. Layout grammar, linked-worktree common-dir equality on
 // one filesystem and Layout::from_common_dir(None) are owned by the crate
 // (registry_identity_layout.rs); trust of worker gitfiles, separate-git-dir
 // refusal at the Git port and the floor record by Git (inspect.rs, driver.rs).
-// Non-git refusal is owned by facade.test.mjs (prepareStore) and
+// Non-git refusal is owned by the crate (registry_identity_layout.rs) and
 // test/setup/event-store-checks.test.mjs (event-store-open-root).
 const built = ensureGitAddon();
 const loaderOptions = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
@@ -38,23 +38,23 @@ function world(t) {
     return dir;
   };
   const open = (cwd, trustedMain) => {
-    const resolved = addon.resolveEventStore(cwd, stateRoot, trustedMain);
+    const resolved = addon.resolveEventStore(cwd, stateRoot, trustedMain, false);
     fs.mkdirSync(path.join(resolved.commonDir, 'fgos/events/locks'), { recursive: true, mode: 0o700 });
     // Git's publication WAL requires the activation fence that setup installs in the trusted main.
     const fence = path.join(trustedMain, '.fgos/locks/activation.lock');
     fs.mkdirSync(fence, { recursive: true });
     fs.writeFileSync(path.join(fence, 'TOMBSTONE'), JSON.stringify({ lock: 'activation', by: 'fgos git', at: 'fixture' }));
-    return openStore(resolved, resolved.machineId, [contract], loaderOptions);
+    return storeOf(addon.openStore(resolved, resolved.machineId, [contract], 'origin'));
   };
-  const facts = (cwd, trustedMain) => eventStoreFacts(cwd, { stateRoot, trustedMain, loaderOptions });
+  const facts = (cwd, trustedMain) => addon.eventStoreFacts(cwd, stateRoot, trustedMain, 'origin', false);
   return { temp, stateRoot, git, repo, open, facts };
 }
 
-// Append, seal and read back through the facade: the full store path on this topology.
+// Append, seal and read back through the store handle: the full store path on this topology.
 function roundTrip(store, n) {
-  const appended = store.append('project', [event(n)], {}, 'topology', []);
-  assert.equal(store.seal('project', []).segments, 1);
-  assert.ok(store.read({ streams: ['project'] }, []).events.some(e => e.h === appended.events[0].h));
+  const appended = store.append('project', [event(n)], {}, 'topology');
+  assert.equal(store.seal('project').segments, 1);
+  assert.ok(store.read().events.some(e => e.h === appended.events[0].h));
   return appended.ack;
 }
 
@@ -73,7 +73,7 @@ function otherFilesystem(t, base) {
 }
 
 function refuses(w, cwd, trustedMain, cause) {
-  for (const invoke of [() => w.facts(cwd, trustedMain), () => prepareStore(cwd, { stateRoot: w.stateRoot, trustedMain, loaderOptions })]) {
+  for (const invoke of [() => w.facts(cwd, trustedMain), () => addon.resolveEventStore(cwd, w.stateRoot, trustedMain, false)]) {
     assert.throws(invoke, error => JSON.parse(error.message).cause === cause);
   }
 }
@@ -101,7 +101,7 @@ test('linked worktree on another filesystem shares the main clone store and orig
   const fromLinked = roundTrip(w.open(linked, main), 2);
   assert.equal(fromLinked.origin, fromMain.origin);
   assert.equal(fromLinked.lastSeq, fromMain.lastSeq + 1);
-  assert.equal(w.open(main, main).read({ streams: ['project'] }, []).events.length, 2);
+  assert.equal(w.open(main, main).read().events.length, 2);
 });
 
 test('bare repository with a worktree resolves the bare common directory when the bare is trusted', linux, t => {
@@ -128,7 +128,7 @@ test('submodule with its own git directory has its own store, separate from the 
   const own = roundTrip(w.open(sub, sub), 1);
   const outer = roundTrip(w.open(superproject, superproject), 1);
   assert.notEqual(own.origin, outer.origin);
-  assert.equal(w.open(superproject, superproject).read({ streams: ['project'] }, []).events.length, 1);
+  assert.equal(w.open(superproject, superproject).read().events.length, 1);
 });
 
 test('gitfile layouts (--separate-git-dir, absorbed submodule) are refused before any store exists', linux, t => {
@@ -159,11 +159,11 @@ test('the Git floor is read from Git: the installed git passes, a git below the 
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor last; do :; done\nif [ "$last" = "--version" ]; then echo "git version 2.30.0"; exit 0; fi\nexec ${JSON.stringify(real)} "$@"\n`, { mode: 0o755 });
   const oldState = path.join(w.temp, 'old-state'); fs.mkdirSync(oldState, { mode: 0o700 });
   const probe = `
-    const { prepareStore } = await import(${JSON.stringify(pathToFileURL(path.join(root, 'src/event-store/index.mjs')).href)});
+    const { loadNativeAddon } = await import(${JSON.stringify(pathToFileURL(path.join(root, 'scripts/lib/native-door.mjs')).href)});
     process.env.FGOS_STATE_ROOT = ${JSON.stringify(oldState)};
-    const options = { stateRoot: ${JSON.stringify(oldState)}, trustedMain: ${JSON.stringify(plain)}, loaderOptions: ${JSON.stringify(loaderOptions)} };
+    const addon = loadNativeAddon(${JSON.stringify(loaderOptions)});
     let refused;
-    try { prepareStore(${JSON.stringify(plain)}, options); } catch (error) { refused = error.message; }
+    try { addon.resolveEventStore(${JSON.stringify(plain)}, ${JSON.stringify(oldState)}, ${JSON.stringify(plain)}, false); } catch (error) { refused = error.message; }
     console.log(JSON.stringify({ refused }));`;
   const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', probe], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` } }));
   assert.match(out.refused, /git-floor-unsupported/);

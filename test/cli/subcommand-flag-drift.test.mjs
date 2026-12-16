@@ -1,5 +1,5 @@
 // Every flag a sub-verb's handler really reads must be declared in that
-// sub-verb's schema (COMMAND_REGISTRY `subcommands.<sub>.parameters`), and
+// sub-verb's schema (the verb manifest's `subcommands.<sub>.parameters`), and
 // every flag a sub-verb's schema declares must really be read by it -- an
 // agent that only has `fgos <verb> <sub> --help --json` must neither miss a
 // flag nor be offered one that is silently ignored.
@@ -36,10 +36,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COMMAND_REGISTRY } from '../../src/cli/command-registry.mjs';
+import { commandManifest } from '../helpers/command-manifest.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
+// Each manifest command with what its route serves natively: `true` for the whole verb, else the sub-verbs it lists.
+const ROUTES = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'packages/host-runtime/contracts/command-routes.json'), 'utf8'));
+const COMMAND_REGISTRY = commandManifest().commands.map((command) => {
+  const route = ROUTES[command.name];
+  return { ...command, native: route.route_kind === 'native' ? true : route.native_subcommands };
+});
 const BIN = fs.readFileSync(path.join(REPO_ROOT, 'bin/fgos.mjs'), 'utf8');
 
 const GLOBAL = new Set(['dir', 'json', 'help']);

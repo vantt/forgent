@@ -211,7 +211,7 @@ A row is created through one verb, by any agent (a head under its persona, any o
 
 - **The row of the permission table.** Creating a row is one `allow` row of the base `head` persona in `packages/session-host/contracts/head-permissions.v1.json`, default policy `forward`, inherited by every persona, so no persona needs a row of its own and a confined head reaches the verb like any other forwarded one. The forwarder accepts only `--input -` from a head (any other value is refused by name), because the client inside the head's own cage reads the file the head names and sends the bytes; the host never opens a path a head names, and nothing of the input reaches a shell or an argv.
 
-Executable authority: `apps/fgos/src/wiring/portfolio.rs` (`add_backlog_row`, the caps, the refusals and the answer), `src/cli/command-registry.mjs` (the verb), `packages/session-host/rust/src/forwarder.rs` (`--input -` only, from a confined head).
+Executable authority: `apps/fgos/src/wiring/portfolio.rs` (`add_backlog_row`, the caps, the refusals and the answer), `packages/host-runtime/contracts/command-manifest.json` (the verb), `packages/session-host/rust/src/forwarder.rs` (`--input -` only, from a confined head).
 
 ## 5. Flows
 

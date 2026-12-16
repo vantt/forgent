@@ -1,4 +1,4 @@
-job: parse CLI arguments (twin)
+job: parse CLI arguments
 kind: door
 severity: low
 patterns:
@@ -7,8 +7,6 @@ patterns:
   - (?:starts_with|strip_prefix)\(\"--\"\)
   - \"--dir\" \| \"--worktree\"
 allowed:
-  - path: src/cli/parse-args.mjs
-    count: 1
   - path: packages/host-runtime/rust/src/cli_args.rs
     count: 5
   - path: apps/fgos/src/routing.rs
@@ -32,5 +30,5 @@ allowed:
   - path: packages/git/rust/src/delete_guard.rs
     count: 1
     reason: the delete guard reads the long options of an `rm` inside a shell command it judges (`--recursive`, `--`); it parses no call of this program
-retiredBy: "S7: the Node twin retires with the last Node verb"
-reason: "one parser per language while both CLIs run, proven equal by test/rust-host/fixtures/parse-args-vectors.json. Other readers of `--flag` tokens are debt: each predates the parser and reads its own grammar"
+retiredBy: "the one .mjs reader left is the test planner's own (scripts/test-affected.mjs); it goes when the test planner reads its call through the host"
+reason: "one parser, fgos_host_runtime::cli_args, proven against test/rust-host/fixtures/parse-args-vectors.json. Other readers of `--flag` tokens are debt: each predates the parser and reads its own grammar"

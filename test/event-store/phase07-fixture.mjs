@@ -5,8 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
-import { loadNativeAddon } from '../../src/git/native.mjs';
-import { openStore } from '../../src/event-store/index.mjs';
+import { loadNativeAddon } from '../../scripts/lib/native-door.mjs';
 const built = ensureGitAddon();
 export const loaderOptions = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
 export const addon = loadNativeAddon(loaderOptions);
@@ -31,9 +30,36 @@ export function fixture(t, { remote = false, machine = true } = {}) {
   // The config door reads the global file as `config.json` of this directory, so the path keeps that name.
   fs.mkdirSync(path.join(temp, 'global'));
   const ctx = { cwd: repo, stateRoot, loaderOptions, globalConfigPath: path.join(temp, 'global', 'config.json') };
-  const store = machine ? openStore(addon.resolveEventStore(repo, stateRoot, repo), 'phase-seven', [contracts], loaderOptions) : null;
+  const store = machine ? storeOf(addon.openStore(addon.resolveEventStore(repo, stateRoot, repo, false), 'phase-seven', [contracts], 'origin')) : null;
   return { temp, repo, git, stateRoot, locks, store, ctx };
 }
+/** Runs `fn` and sets on a native refusal the code its message names (`code: detail`, or a JSON body's `code`). */
+export function coded(fn) {
+  try { return fn(); } catch (error) {
+    let code = error.message.match(/^([a-z][a-z-]*)(?::|$)/)?.[1];
+    if (!code) { try { code = JSON.parse(error.message).code; } catch { /* A plain native error. */ } }
+    if (code) error.code = code;
+    throw error;
+  }
+}
+
+/**
+ * The combined addon's store handle as these tests drive it. The test process holds no lock, so every call that takes
+ * a hot-lock depth passes 0, and `ranks` defaults to none held.
+ */
+export function storeOf(native) {
+  return {
+    native,
+    get ownOrigin() { return native.ownOrigin; },
+    admitWrites: (ranks = []) => coded(() => native.admitWrites(ranks, 0)),
+    append: (stream, events, cursor = {}, writer = 'fixture', ranks = []) => coded(() => native.append(stream, events, cursor, writer, ranks)),
+    readInGate: (origin, stream, seq) => coded(() => native.readInGate(origin, stream, seq)),
+    read: (streams = ['project'], ranks = []) => coded(() => native.read({ streams, cursor: null, folded: '[]', project: true }, ranks, 0).result),
+    seal: (stream, ranks = []) => coded(() => native.seal(stream, ranks, 0, false, undefined)),
+    status: (ranks = []) => coded(() => native.status('origin', ranks, 0)),
+  };
+}
+
 export function append(store, events) {
   return store.append('project', events.map(e => ({ eventType: e.type ?? 'work.add', schemaVersion: 1, payload: e.payload ?? { id: 'one', title: 'one' }, ts: e.ts ?? new Date().toISOString() })), {}, 'fixture', []);
 }

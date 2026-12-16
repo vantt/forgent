@@ -6,12 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
-import { loadNativeAddon } from '../../src/git/native.mjs';
-import { prepareStore, openStore } from '../../src/event-store/index.mjs';
+import { loadNativeAddon } from '../../scripts/lib/native-door.mjs';
 import { inHotSection } from '../helpers/hot-section.mjs';
 import { writeGlobalConfig } from '../helpers/config-fixture.mjs';
-import { pinLegacyHistory } from '../helpers/legacy-fence-fixture.mjs';
-import { createLockScope } from '../../src/holder-lock/lock-scope.mjs';
+import { coded, storeOf } from './phase07-fixture.mjs';
+
+// The combined addon's Event Store handle at its N-API boundary: what only the addon decides (write admission, the
+// secrets it masks from the project's files, the identity an opened store binds). What the crate decides is owned by
+// packages/event-store/rust/tests; the topologies by topologies.test.mjs.
 
 const built = ensureGitAddon();
 const loaderOptions = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
@@ -30,29 +32,13 @@ function fixture(t, beforeOpen = () => {}) {
   const contracts = path.join(temp, 'contract.json');
   fs.writeFileSync(contracts, JSON.stringify({ v: 1, types: [{ type: 'example.created', domain: 'example', schemaVersion: 1, scope: 'project', sealOnWrite: false }] }));
   beforeOpen({ temp, repo });
-  const resolved = addon.resolveEventStore(repo, stateRoot, repo);
-  const store = openStore(resolved, resolved.machineId, [contracts], loaderOptions);
+  const resolved = addon.resolveEventStore(repo, stateRoot, repo, false);
+  const store = storeOf(addon.openStore(resolved, resolved.machineId, [contracts], 'origin'));
   return { temp, repo, git, store, stateRoot, resolved, contracts };
 }
 const event = { eventType: 'example.created', schemaVersion: 1, payload: { n: 1 }, ts: '2026-10-19T00:00:00.000Z' };
 
-test('real facade append, full read, seal, and published read retain the same envelope', { skip: process.platform !== 'linux' }, t => {
-  const { store } = fixture(t);
-  const result = store.append('project', [event], {}, 'fixture', []);
-  assert.equal(result.ack.lastSeq, 1);
-  const query = { streams: ['project'] };
-  const before = store.read(query, []);
-  assert.equal(before.events[0].h, result.events[0].h);
-  const scope = createLockScope('main-checkout'); scope.track({ name: 'main-checkout', rank: 50 });
-  assert.equal(store.seal('project', scope).segments, 1);
-  const after = store.read(query, []);
-  assert.equal(after.events[0].h, result.events[0].h);
-  assert.equal(store.status([]).v, 1);
-  assert.equal(store.sealIfDue('project', 60, []).segments, 0);
-  assert.equal(store.sealAll(['project'], [50])[0].segments, 0);
-});
-
-test('a secret the project declares, with its value only in the project secrets file, is masked in the stored and returned event through the real facade', { skip: process.platform !== 'linux' }, t => {
+test('a secret the project declares, with its value only in the project secrets file, is masked in the stored and returned event through the addon', { skip: process.platform !== 'linux' }, t => {
   const fake = 'fake-credential-for-facade-0001';
   const home = process.env.HOME;
   t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
@@ -62,54 +48,12 @@ test('a secret the project declares, with its value only in the project secrets 
     process.env.HOME = path.join(temp, 'home');
   });
   assert.equal(process.env.FACADE_PROBE_KEY, undefined, 'the value was never exported');
-  const result = store.append('project', [{ ...event, payload: { n: 1, text: `failed with ${fake}` } }], {}, 'fixture', []);
-  const read = store.read({ streams: ['project'] }, []);
+  const result = store.append('project', [{ ...event, payload: { n: 1, text: `failed with ${fake}` } }]);
+  const read = store.read();
   assert.ok(!JSON.stringify(result.events).includes(fake), 'returned event carries a declared secret');
   assert.ok(!JSON.stringify(read.events).includes(fake), 'stored event carries a declared secret');
   assert.equal(read.events[0].payload.text, 'failed with [redacted]');
   assert.equal(read.events[0].h, result.events[0].h);
-});
-
-test('seal-like operations require held ranks and reject ranks 58 and 80 before native work', { skip: process.platform !== 'linux' }, t => {
-  const { store } = fixture(t);
-  for (const invoke of [r => store.seal('project', r), r => store.sealAll(['project'], r), r => store.sealIfDue('project', 60, r), r => store.read({ streams: ['project'] }, r), r => store.status(r)]) {
-    assert.throws(() => invoke(undefined), { code: 'event-store-held-ranks-required' });
-    for (const rank of [58, 70, 80]) assert.throws(() => invoke([rank]), { code: 'lock-order-violation' });
-  }
-  const scope = createLockScope('reconcile'); scope.track({ name: 'reconcile', rank: 80 });
-  assert.throws(() => store.seal('project', scope), { code: 'lock-order-violation' });
-});
-
-test('prefetched store survives a hot transaction while every Git route refuses by name', { skip: process.platform !== 'linux' }, t => {
-  const { store } = fixture(t);
-  store.admitWrites([]);
-  inHotSection(() => {
-    const result = store.append('project', [event], {}, 'fixture', [60]);
-    assert.equal(store.readInGate(result.ack.origin, 'project', 0).events.length, 1);
-    for (const invoke of [() => store.seal('project', []), () => store.sealIfDue('project', 60, []), () => store.sealAll(['project'], []), () => store.read({ streams: ['project'] }, []), () => store.status([])]) {
-      assert.throws(invoke, { code: 'event-store-seal-under-state' });
-    }
-  });
-});
-
-test('preparation caches resolution, honors Git machine config, and rejects non-repositories', { skip: process.platform !== 'linux' }, t => {
-  const { repo, stateRoot, temp } = fixture(t);
-  const options = { stateRoot, trustedMain: repo, loaderOptions };
-  const first = prepareStore(repo, options);
-  assert.equal(first.machineId, 'facade-machine');
-  assert.equal(first.commonDir, path.join(repo, '.git'));
-  assert.equal(prepareStore(repo, options), first);
-  assert.throws(() => prepareStore(temp, { ...options, trustedMain: temp }), { code: 'event-store-no-repository' });
-});
-
-test('empty stores read before the first append and linked worktrees share the prepared common directory', { skip: process.platform !== 'linux' }, t => {
-  const { repo, store, git, temp, stateRoot } = fixture(t);
-  assert.deepEqual(store.read({ streams: ['project'] }, []).events, []);
-  git('-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-qm', 'fixture');
-  const linked = path.join(temp, 'linked');
-  git('worktree', 'add', '--detach', '-q', linked);
-  const prepared = prepareStore(linked, { stateRoot, trustedMain: repo, loaderOptions });
-  assert.equal(prepared.commonDir, path.join(repo, '.git'));
 });
 
 test('machine fallback and Git environment scrubbing use the real config-read port', { skip: process.platform !== 'linux' }, t => {
@@ -120,7 +64,7 @@ test('machine fallback and Git environment scrubbing use the real config-read po
   const previous = Object.fromEntries(Object.keys(hostile).map(key => [key, process.env[key]]));
   Object.assign(process.env, hostile);
   try {
-    const resolved = addon.resolveEventStore(repo, stateRoot, repo);
+    const resolved = addon.resolveEventStore(repo, stateRoot, repo, false);
     assert.equal(resolved.machineId, 'fallback-machine');
     assert.equal(resolved.commonDir, path.join(repo, '.git'));
   } finally {
@@ -133,29 +77,12 @@ test('machine fallback and Git environment scrubbing use the real config-read po
 test('native prepared authority binds append identity and has no raw constructor', { skip: process.platform !== 'linux' }, t => {
   const { resolved, contracts } = fixture(t);
   assert.throws(() => new addon.EventStore('/tmp', []));
-  assert.throws(() => openStore(resolved, 'other-machine', [contracts], loaderOptions), { code: 'event-store-machine-id' });
-  assert.throws(() => openStore(resolved, resolved.machineId, [contracts], loaderOptions, '../bad'), /invalid-fetch-mapping-remote/);
+  assert.throws(() => coded(() => addon.openStore(resolved, 'other-machine', [contracts], 'origin')), { code: 'event-store-machine-id' });
+  assert.throws(() => addon.openStore(resolved, resolved.machineId, [contracts], '../bad'), /invalid-fetch-mapping-remote/);
   const native = addon.openStore(resolved, resolved.machineId, [contracts]);
-  const facade = openStore(resolved, resolved.machineId, [contracts], loaderOptions);
-  assert.throws(() => facade.append('project', '/x/fgos-event-store-foo', {}, 'fixture', []), error => {
-    assert.equal(error.code, 'GenericFailure');
-    return true;
-  });
   assert.throws(() => native.append('project', [event], {}, 'fixture', 'other-machine', []));
   const result = native.append('project', [event], {}, 'fixture', []);
   assert.equal(result.ack.lastSeq, 1);
-});
-
-test('preparation requires trusted main and validates each loader descriptor before cache reuse', { skip: process.platform !== 'linux' }, t => {
-  const { repo, stateRoot } = fixture(t);
-  assert.throws(() => prepareStore(repo, { stateRoot, loaderOptions }), { code: 'event-store-trusted-main-required' });
-  const first = prepareStore(repo, { stateRoot, trustedMain: repo, loaderOptions });
-  const other = prepareStore(repo, { stateRoot, trustedMain: repo, loaderOptions: { ...loaderOptions, hostBin: null } });
-  assert.notEqual(first, other);
-  assert.throws(() => prepareStore(repo, { stateRoot, trustedMain: repo, loaderOptions: { descriptor: { manifest: {}, releaseRoot: root } } }), { code: 'git-addon-unavailable' });
-  const nested = path.join(repo, 'nested'); fs.mkdirSync(nested);
-  // Git resolves a subdirectory of the trusted main checkout to that same repository.
-  assert.ok(prepareStore(nested, { stateRoot, trustedMain: repo, loaderOptions }));
 });
 
 test('hot-section release is one-shot and nested sections preserve the process guard', async () => {
@@ -183,7 +110,7 @@ test('write admission is asked of Git outside the gate and never by a read; a ga
   const { store } = fixture(t);
   const inGate = () => inHotSection(() => store.append('project', [event], {}, 'fixture', [60]));
   // A read never settles admission, so the gate (rank 60) still has to be told first.
-  store.read({ streams: ['project'] }, []);
+  store.read();
   assert.throws(inGate, { code: 'event-store-admission-required' });
   assert.equal(store.ownOrigin, null, 'a refused write left no trace');
   store.admitWrites([]);
@@ -192,7 +119,7 @@ test('write admission is asked of Git outside the gate and never by a read; a ga
   assert.throws(() => store.admitWrites([60]), { code: 'event-store-seal-under-state' });
   // Outside the gate the first write settles admission itself.
   const fresh = fixture(t);
-  assert.equal(fresh.store.append('project', [event], {}, 'fixture', []).events.length, 1);
+  assert.equal(fresh.store.append('project', [event]).events.length, 1);
 });
 
 // No other test makes the first admission fail and then lets the failure clear.
@@ -202,33 +129,7 @@ test('a write refused by a transient Git failure is admitted once the failure cl
   const original = fs.statSync(refs).mode & 0o7777;
   fs.chmodSync(refs, 0o000);
   try {
-    assert.throws(() => store.append('project', [event], {}, 'fixture', []), 'unreadable refs refuse the first write');
+    assert.throws(() => store.append('project', [event]), 'unreadable refs refuse the first write');
   } finally { fs.chmodSync(refs, original); }
-  assert.equal(store.append('project', [event], {}, 'fixture', []).events.length, 1, 'the refusal outlived the failure that caused it');
-});
-
-test('a repeat read is not sent the legacy history it already holds, and each read still gets its own events', { skip: process.platform !== 'linux' }, t => {
-  const { store, repo } = fixture(t);
-  const line = (seq) => JSON.stringify({ ts: '2026-01-01T00:00:00.000Z', seq, type: 'work.add', payload: { id: `item-${seq}`, title: 'legacy' }, v: 4 }) + '\n';
-  fs.writeFileSync(path.join(repo, '.fgos/events.jsonl'), line(1) + line(2));
-  pinLegacyHistory(repo);
-  const sent = [];
-  const original = addon.EventStore.prototype.read;
-  addon.EventStore.prototype.read = function spiedRead(...args) {
-    const response = original.apply(this, args);
-    sent.push({ records: response.result.legacy.length, unchanged: response.result.legacyUnchanged });
-    return response;
-  };
-  t.after(() => { addon.EventStore.prototype.read = original; });
-
-  const first = store.read({ streams: ['project'] }, []);
-  const second = store.read({ streams: ['project'], cursor: first.cursor, folded: first.sequence }, []);
-  assert.deepEqual(sent, [{ records: 2, unchanged: false }, { records: 0, unchanged: true }]);
-  assert.deepEqual(second.legacy, first.legacy, 'the caller sees the same legacy history');
-  assert.notEqual(second.legacy[0].event, first.legacy[0].event, 'and gets events of its own');
-  second.legacy[0].event.payload.title = 'changed by a caller';
-  second.legacy[0].provenance.line = 99;
-  const third = store.read({ streams: ['project'], cursor: second.cursor, folded: second.sequence }, []);
-  assert.equal(third.legacy[0].event.payload.title, 'legacy', 'a caller that edits its copy never alters a later read');
-  assert.equal(third.legacy[0].provenance.line, 1);
+  assert.equal(store.append('project', [event]).events.length, 1, 'the refusal outlived the failure that caused it');
 });

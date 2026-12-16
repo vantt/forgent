@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { loadNativeAddon } from '../../src/git/native.mjs';
-import { openStore } from '../../src/event-store/index.mjs';
+import { loadNativeAddon } from '../../scripts/lib/native-door.mjs';
+import { storeOf } from './phase07-fixture.mjs';
 import { inHotSection } from '../helpers/hot-section.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -19,10 +19,10 @@ try {
   const manifest = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
   const loaderOptions = { descriptor: { manifest, releaseRoot: root } };
   const native = loadNativeAddon(loaderOptions);
-  const resolved = native.resolveEventStore(repo, state, repo);
+  const resolved = native.resolveEventStore(repo, state, repo, false);
   const contract = path.join(temp, 'contract.json');
   fs.writeFileSync(contract, JSON.stringify({ v: 1, types: [{ type: 'example.created', domain: 'example', schemaVersion: 1, scope: 'project', sealOnWrite: false }] }));
-  const store = openStore(resolved, resolved.machineId, [contract], loaderOptions);
+  const store = storeOf(native.openStore(resolved, resolved.machineId, [contract], 'origin'));
   const event = { eventType: 'example.created', schemaVersion: 1, payload: {}, ts: '2026-10-19T00:00:00.000Z' };
   const recovering = process.argv.includes('--recover');
   if (recovering) {

@@ -1,4 +1,4 @@
-// Drift guards for the human/agent-readable prose in COMMAND_REGISTRY
+// Drift guards for the human/agent-readable prose in the verb manifest
 // (tsk-2so). The manifest's `description` strings are a real user surface --
 // `fgos --help` prints them, and an agent reading `fgos --help --json` picks
 // a verb from them -- so a description that names a stage or a function the
@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COMMAND_REGISTRY } from '../../src/cli/command-registry.mjs';
+import { commandManifest } from '../helpers/command-manifest.mjs';
 import { DEFAULT_DOMAIN, domainCatalog, readCompiledDomain } from '../../src/convention/domain-dirs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -23,7 +23,7 @@ const SRC_DIR = path.resolve(__dirname, '../../src');
  * the verb's own description plus each parameter's, and the same for each sub-verb. */
 function describedStrings() {
   const out = [];
-  for (const entry of COMMAND_REGISTRY) {
+  for (const entry of commandManifest().commands) {
     out.push({ where: `${entry.name}.description`, text: entry.description });
     for (const [param, schema] of Object.entries(entry.parameters?.properties ?? {})) {
       if (typeof schema?.description === 'string') {
@@ -97,24 +97,4 @@ test('no registry description names a step the default domain has retired', () =
     }
   }
   assert.deepEqual(offenders, [], `registry prose names retired step(s):\n${offenders.join('\n')}`);
-});
-
-// The registry is loaded from the two host-runtime files; no other test reads the join itself.
-test('each registry entry is its manifest command with its route\'s store declarations under the registry names', () => {
-  const contract = (name) => JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../packages/host-runtime/contracts', name), 'utf8'));
-  const manifest = contract('command-manifest.json');
-  const routes = contract('command-routes.json');
-  assert.deepEqual(COMMAND_REGISTRY.map((e) => e.name), manifest.commands.map((c) => c.name));
-  for (const [i, entry] of COMMAND_REGISTRY.entries()) {
-    const route = routes[entry.name];
-    const { store, native, mutatesStore, eventStoreChild, retiredFlags, ...command } = entry;
-    assert.deepEqual(command, manifest.commands[i], entry.name);
-    assert.equal(store, route.store, entry.name);
-    assert.deepEqual(native, route.route_kind === 'native' ? true : route.native_subcommands, entry.name);
-    assert.deepEqual(
-      [mutatesStore, eventStoreChild, retiredFlags],
-      [route.mutates_store, route.event_store_child, route.retired_flags],
-      entry.name,
-    );
-  }
 });

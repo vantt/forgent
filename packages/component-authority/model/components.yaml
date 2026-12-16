@@ -81,28 +81,9 @@
   orchestration-ring: surface
   paths:
     - bin/
-    - src/cli/
     - apps/fgos/
     - apps/fgctl/
-  exceptions:
-    - path: src/cli/command-registry.mjs
-      hexagon: kernel
-      reason: "the single source of truth for the CLI's machine-readable verb manifest; plain data that every CLI layer reads"
-    - path: src/cli/exit-codes.mjs
-      hexagon: kernel
-      stack: T0-native
-      orchestration-ring: none
-      reason: "table of exit-code constants; it plays no orchestration role, so it sits at none and every ring may read it"
-    - path: src/cli/flag-check.mjs
-      hexagon: kernel
-      reason: "rejects a flag the command registry does not declare for the verb being run; pure data in, message out"
-    - path: src/cli/parse-args.mjs
-      hexagon: kernel
-      stack: T0-native
-      reason: "the CLI's argv parser; it has no dependency, so it sits at the native tier with the kernel"
-    - path: src/cli/verb-exit.mjs
-      hexagon: use-case
-      reason: "the exit code a verb's own result asks for, read from Execution's outcome table"
+  exceptions: []
   owns:
     - CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints
     - "auth, envelopes, visibility"
@@ -192,14 +173,10 @@
   stack: T3-event
   orchestration-ring: none
   paths:
-    - src/event-store/
     - packages/event-store/rust/
     - packages/event-store/
     - docs/platform/event-store/
-  exceptions:
-    - path: src/event-store/seal-coalescing.mjs
-      hexagon: kernel
-      reason: pure rule over seal requests with no import and no I/O, inside the infra-ranked event-store component; old Node owned by p-rdl2guk75f
+  exceptions: []
   owns:
     - "event sealing, refs/fgos/* publication"
     - event streams and causal ordering
@@ -307,7 +284,6 @@
   stack: T3-event
   orchestration-ring: none
   paths:
-    - src/observe/
     - packages/observe/rust/
     - packages/observe/
     - docs/platform/observe/
@@ -614,10 +590,7 @@
   paths:
     - src/native/
     - packages/process/rust/
-  exceptions:
-    - path: src/native/dispatch-depth.mjs
-      hexagon: kernel
-      reason: "reads how deep in a chain of dispatches this process runs without loading anything, so bin/fgos.mjs can ask it on every verb; pure, no I/O"
+  exceptions: []
   owns:
     - process liveness judgement
     - process signalling and process domain facts
@@ -640,7 +613,6 @@
   stack: T0-native
   orchestration-ring: none
   paths:
-    - src/util/normalize-path.mjs
     - src/util/store-error.mjs
     - src/util/unique-tmp-tag.mjs
   owns:
