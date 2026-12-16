@@ -271,8 +271,8 @@ All spaces share one embedding model. It is the only thing they share.
 - The first question after an upgrade that moves or reformats an index pays one rebuild (about 20 minutes for
   `doc-locate` on the fgOS corpus). A worker started by the previous release exits by itself after its idle time.
 - A `provisional` threshold is a carried-over number, not a measured one. On `rows`, no score separates duplicates
-  from distinct rows cleanly (two distinct rows scored 0.963 and 0.964 on later text), so the `0.956` threshold
-  refuses near copies only and the door advises on rows from `0.91` up to it.
+  from distinct rows cleanly (two pairs of distinct rows scored 0.963 and 0.964 on later text), so the `0.956`
+  threshold refuses near copies only and the door advises on rows from `0.91` up to it.
 - No score of space `authority` separates a right component from a wrong one: on the measured set the best row of a
   wrong answer scored as high as the best row of a right one. Its threshold is therefore a cut on the length of the
   list (section 3), and it stays `provisional`.
@@ -301,7 +301,7 @@ never zero.
 | First-query time, `rows` | about 4 to 5 s; 3.8 s for a later process on a built index | 2026-12-15, 60 real backlog rows plus the candidate, debug build | `plans/261210-1810-semantic-search-space/reports/integration.md` |
 | Index size on disk, per space | `doc-locate` 99 MB; `authority` 2.6 MB plus 0.5 MB graph index | 2026-12-15, the corpora named in the rows above and the 52-component model | `plans/261210-1810-semantic-search-space/reports/integration.md`, `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
 | Per-worktree index: does each linked worktree build its own index of a space? | Yes. The index lives under the checkout the call stands in; only the model folder is shared | 2026-12-15 | `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
-| `rows` threshold measured on the real backlog (replaces `provisional`) | 0.956 (refuses 8/20 tier 1 duplicates, 0/42 distinct pairs); advice floor 0.91, top 3 (names 9–10 of the 12 let through) | 2026-12-16, 72 labelled pairs across 459 open/filed rows | `plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md` |
+| `rows` threshold measured on the real backlog (replaces `provisional`) | 0.956 (refuses 8/20 tier 1 duplicates, 0/42 distinct pairs); advice floor 0.91, top 3 (names 9–10 of the 12 let through) | 2026-12-16, 72 labelled pairs covering 110 rows, searched in a corpus of 459 rows | `plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md` |
 | Size of the `fgos` unit test binary before and after the semantic-search plan | 516.3 MB before, 530.2 MB after (+13.9 MB, +2.7%) | 2026-12-16, commits `45d3f907a6` (before) and `9746bceb2c` (the plan's land), default test profile, x86_64 Linux, the same machine | `plans/261216-1433-fast-p-nsvu76fsx7/reports/lead-261216-1443-rules-first-query-and-binary-size.md` |
 
 ## 13. Lịch sử quyết định

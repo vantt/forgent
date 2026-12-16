@@ -694,6 +694,48 @@ fn a_row_with_advised_near_rows_is_created_and_answers_their_warnings_in_order()
 }
 
 #[test]
+fn the_real_search_reaches_advice_for_an_open_row_in_the_advice_band() {
+    let mut scene = Scene::new("real-search-advice");
+    scene.env.near = portfolio::model_search(RowSearch {
+        model_dir: scene.project.parent().unwrap().join("models"),
+        embedder: EmbedderChoice::Fake,
+    });
+    let shared = "Never pin a provider, model, executor, or tier in a plan; dispatch resolves them when the unit runs.";
+    let mut first_row = row("Open a row without mail");
+    first_row["why"] = json!(shared);
+    first_row["notes"] = json!("First draft from the shaper session.");
+    let first = scene.add(&first_row, "shaper").unwrap();
+    let (first_id, first_path) = (
+        first["id"].as_str().unwrap().to_owned(),
+        first["path"].as_str().unwrap().to_owned(),
+    );
+
+    let mut second_row = row("Open a row without mail");
+    second_row["why"] = json!(shared);
+    second_row["doneWhen"] =
+        json!("A head opens its own row with one verb and the row lands cleanly.");
+    second_row["notes"] = json!("First draft from the shaper session.");
+    let second = scene.add(&second_row, "lead").unwrap();
+    assert_eq!(second["pending"], json!(true), "{second}");
+    let warnings = second["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{second}");
+    let warning = warnings[0].as_str().unwrap();
+    assert!(warning.starts_with("near-row: "), "{warning}");
+    assert!(warning.contains(&first_id), "{warning}");
+    assert!(warning.contains(&first_path), "{warning}");
+    let score: f32 = warning
+        .split(" scores ")
+        .nth(1)
+        .and_then(|rest| rest.split(':').next())
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((0.91..0.956).contains(&score), "{warning}");
+    assert_eq!(scene.events().len(), 2);
+    assert_eq!(scene.pending().len(), 2);
+}
+
+#[test]
 fn a_search_that_cannot_run_keeps_the_row_and_says_the_check_was_skipped() {
     // The embedding model folder is empty: the search is unavailable, and the row is still created.
     let scene = Scene::new("search-unavailable");
