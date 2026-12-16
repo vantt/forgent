@@ -30,6 +30,11 @@ import { execFileSync } from 'node:child_process';
 const INSTALLATION = path.join('.fgos', 'installation');
 const DIGEST_RE = /^sha256:([0-9a-f]{64})$/;
 
+/** The installation directory of the project at `root`: where its activation record and shim live. */
+export function installationDir(root) {
+  return path.join(root, INSTALLATION);
+}
+
 function isExecutableFile(file) {
   try {
     if (!fs.statSync(file).isFile()) return false;
