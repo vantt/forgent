@@ -1,8 +1,8 @@
 //! The grown `fgos backlog` door: `add`, `set`, `link`, `show`, `query`, `import` and `claim` over the work-item
 //! record. The pure rules live in `fgos-work-item`; this file wires its ports (the Event Store stream, Identity,
 //! the clock, the domain registry, the claim ref) and keeps the per-machine view at `.fgos/cache/work-items.json`.
-//! A write appends events and renders nothing: frontmatter and `plans/backlog.md` are rendered into the next land
-//! that touches the portfolio, and a new row's file waits in the pending-file store until then.
+//! A write appends events and renders nothing: frontmatter and `plans/backlog.md` reach the trunk with the next
+//! `fgos backlog checkpoint` (`backlog_checkpoint.rs`), and a new row's file waits in the pending-file store until then.
 //!
 //! This file compiles standalone (test binaries include it by path), so it names only external crates.
 

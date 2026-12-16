@@ -682,21 +682,22 @@ fn render(
         }
         .map_err(|why| refusal("checkpoint-unwritable", why))?;
     }
-    let mut commit: Vec<String> = committing
-        .iter()
-        .chain(judgement.by_file.iter())
-        .filter(|path| !is_skipped(path))
-        .cloned()
-        .collect();
+    let mut commit: Vec<String> = Vec::new();
+    for path in committing.iter().chain(judgement.by_file.iter()) {
+        if !is_skipped(path) && !commit.contains(path) {
+            commit.push(path.clone());
+        }
+    }
     for path in door.paths() {
         if !commit.contains(&path) {
             commit.push(path);
         }
     }
-    // 4. The index: the store renders it once it holds every row; until then the generator writes it.
+    // 4. The index: the store renders it once it holds every row; until then the generator writes it, over a hand
+    // edit of the index too.
     if !files.iter().any(|f| f.path == BACKLOG_INDEX)
         && root.join(BACKLOG_ROOT).is_dir()
-        && commit.iter().any(|path| path != BACKLOG_INDEX)
+        && !commit.is_empty()
     {
         let concrete: Vec<String> = commit
             .iter()
@@ -741,7 +742,6 @@ fn render(
         .collect();
     closed.sort();
     closed.dedup();
-    let mut widened = widened;
     widened.sort();
     Ok(Rendered {
         commit,

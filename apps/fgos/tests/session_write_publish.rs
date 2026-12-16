@@ -194,7 +194,7 @@ impl Scene {
                 std::thread::sleep(Duration::from_millis(10));
             }
         });
-        let scene = Scene {
+        Scene {
             root,
             project,
             remote,
@@ -202,8 +202,7 @@ impl Scene {
             socket,
             stop,
             pump: Some(pump),
-        };
-        scene
+        }
     }
 
     /// One `session write` request over the socket.
@@ -604,70 +603,6 @@ fn run_in_child(test_name: &str, body: impl FnOnce()) {
         "child test {test_name} failed:\n{}\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-fn run_reparented_in_child(test_name: &str, body: impl FnOnce()) {
-    const CHILD: &str = "FGOS_TEST_CHILD_PROCESS";
-    if std::env::var_os(CHILD).as_deref() == Some(std::ffi::OsStr::new(test_name)) {
-        let until = std::time::Instant::now() + Duration::from_secs(10);
-        while fgos_identity::resolve::agent_in_ancestry(
-            fgos_identity::os_process_tree().as_ref(),
-            Some(std::process::id()),
-        )
-        .is_some()
-        {
-            assert!(
-                std::time::Instant::now() < until,
-                "reparented child test {test_name} still has an agent ancestor after 10 seconds"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        body();
-        return;
-    }
-    let dir = std::env::temp_dir().join(format!("fgos-swp-reparent-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let out = dir.join("stdout");
-    let err = dir.join("stderr");
-    let rc = dir.join("rc");
-    let script = r#"( "$@" > "$OUT" 2> "$ERR"; echo $? > "$RC" ) </dev/null >/dev/null 2>&1 &"#;
-    let status = Command::new("sh")
-        .arg("-c")
-        .arg(script)
-        .arg("sh")
-        .arg(std::env::current_exe().unwrap())
-        .args(["--exact", test_name, "--nocapture"])
-        .env(CHILD, test_name)
-        .env_remove("FGOS_HEAD_PERSONA")
-        .env_remove("FGOS_SESSION_ID")
-        .env_remove("CLAUDE_CODE_SESSION_ID")
-        .env_remove("CODEX_THREAD_ID")
-        .env_remove("PI_SESSION_ID")
-        .env_remove("FGOS_STATE_ROOT")
-        .env_remove("FGOS_STATE_HOME")
-        .env("OUT", &out)
-        .env("ERR", &err)
-        .env("RC", &rc)
-        .status()
-        .unwrap();
-    assert!(status.success(), "reparent launcher failed: {status}");
-    let until = std::time::Instant::now() + Duration::from_secs(60);
-    while !rc.exists() {
-        assert!(
-            std::time::Instant::now() < until,
-            "reparented child test {test_name} did not finish"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let code: i32 = fs::read_to_string(&rc).unwrap().trim().parse().unwrap();
-    let stdout = fs::read_to_string(&out).unwrap_or_default();
-    let stderr = fs::read_to_string(&err).unwrap_or_default();
-    let _ = fs::remove_dir_all(&dir);
-    assert_eq!(
-        code, 0,
-        "reparented child test {test_name} failed (exit {code}):\n{stdout}\n{stderr}"
     );
 }
 
