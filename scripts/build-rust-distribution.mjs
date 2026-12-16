@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { releaseBinaryPath } from '../src/setup/release-binary-path.mjs';
 import { manifestTargetForHost } from '../src/setup/release-targets.mjs';
 import { refuseSymlink } from '../src/util/refuse-symlink.mjs';
-import { computeArtifactDigest, gitCapabilitiesForHost, hashFile, nativeAddonComponent, nativeAddonLibraryName } from './lib/release-artifact.mjs';
+import { computeArtifactDigest, gitCapabilitiesForHost, hashFile, nativeAddonComponent, nativeAddonLibraryName, normalizeNativeAddon } from './lib/release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -314,6 +314,7 @@ function stageReleaseTree({
   fs.mkdirSync(path.dirname(stagedAddon), { recursive: true });
   fs.copyFileSync(addonLibrary, stagedAddon);
   fs.chmodSync(stagedAddon, 0o644);
+  normalizeNativeAddon(stagedAddon);
   const nativeAddon = nativeAddonComponent(stagedAddon, ADDON_RELATIVE, resolvedRepo);
   // That addon reads the checkout's file list (no `git` child of our own) and writes the census.
   const sourceFiles = readCheckoutWithAddon(resolvedRepo, resolvedOut, releaseBin);

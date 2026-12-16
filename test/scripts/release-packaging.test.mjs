@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { assetName, checksumLines, releaseAssetNames, writeChecksums } from '../../scripts/package-release-assets.mjs';
 import { NATIVE_ADDON_BUILD_ARGS } from '../../scripts/build-rust-distribution.mjs';
+import { hashFile, normalizeNativeAddon } from '../../scripts/lib/release-artifact.mjs';
 import { RELEASE_TARGETS } from '../../src/setup/release-targets.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -366,4 +367,35 @@ test('the shipped addon is built with the same workspace selection as the indepe
   assert.ok(!NATIVE_ADDON_BUILD_ARGS.some((arg) => arg === '-p' || arg === '--package'));
   const assets = read('.github', 'workflows', 'release-assets.yml');
   assert.match(assets, /- run: cargo build --locked --release --workspace\n\s+- name: Record independent digest/);
+});
+
+test('the Linux addon digest does not depend on the runner image: build-host provenance is stripped and a mismatch keeps both files', () => {
+  const assets = read('.github', 'workflows', 'release-assets.yml');
+  // The independent rebuild digests the same normalized bytes the staged addon carries.
+  assert.match(assets, /normalizeNativeAddon\(file\); fs\.writeFileSync\('addon-digest\.txt'/);
+  assert.doesNotMatch(assets, /Upload (windows-msvc )?(staged|independent) addon file\n\s+if:/, 'both files are kept for every target');
+  assert.match(assets, /path: addon-mismatch-\$\{\{ matrix\.target \}\}\//);
+});
+
+test('normalizing an ELF library drops the compiler strings that differ between runner images', { skip: process.platform !== 'linux' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'addon-normalize-'));
+  try {
+    const libraryWith = (name, gccVersion) => {
+      const file = path.join(dir, name);
+      fs.copyFileSync('/bin/sh', file);
+      spawnSync('objcopy', ['--remove-section=.comment', file]);
+      const note = path.join(dir, `${name}.note`);
+      fs.writeFileSync(note, `GCC: (Ubuntu ${gccVersion}) 11.4.0\0`);
+      assert.equal(spawnSync('objcopy', ['--add-section', `.comment=${note}`, file]).status, 0);
+      return file;
+    };
+    const a = libraryWith('a.so', '11.4.0-1ubuntu1~22.04.2');
+    const b = libraryWith('b.so', '11.4.0-1ubuntu1~22.04.3');
+    assert.notEqual(hashFile(a), hashFile(b));
+    normalizeNativeAddon(a);
+    normalizeNativeAddon(b);
+    assert.equal(hashFile(a), hashFile(b));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
