@@ -1564,6 +1564,44 @@ fn one_malformed_plan_is_named_and_does_not_hide_the_other_plans() {
     assert_eq!(unreadable[0]["code"], "plan-status-unknown");
 }
 
+// The wiring proof of the plan-file guard on `fgos land` (its rules are owned by tests/plan_guard.rs and the port by
+// wiring/head_relay.rs): the claim lines left the land-time checkpoint, so a branch landed outside a head frame is
+// judged here or nowhere.
+#[test]
+fn a_branch_land_that_writes_a_plan_claim_line_is_refused_before_the_trunk_moves() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_branch_land_that_writes_a_plan_claim_line_is_refused_before_the_trunk_moves: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("land-claim", WATCHER_CONFIG);
+    let project = scene.project();
+    let origin = || {
+        git(
+            &scene.root.join("remote.git"),
+            &["rev-parse", "refs/heads/main"],
+        )
+    };
+    let before = origin();
+    let plan = project.join("plans/261216-0000-claimed/plan.md");
+    fs::create_dir_all(plan.parent().unwrap()).unwrap();
+    git(&project, &["checkout", "-q", "-b", "claims"]);
+    fs::write(
+        &plan,
+        "---\ntitle: claimed\nstatus: ready\nlead: lead:S9\n---\n\n# Claimed\n",
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "plans/261216-0000-claimed/plan.md"]);
+    git(
+        &project,
+        &["commit", "-qm", "claim a plan the record never claimed"],
+    );
+    git(&project, &["checkout", "-q", "main"]);
+    let out = scene.run(&["land", "claims", "--json"]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("claim-not-held"), "{}", text(&out));
+    assert_eq!(origin(), before, "the trunk did not move");
+}
+
 #[test]
 fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
     if fgos_identity::confined_by_os() == Some(true) {

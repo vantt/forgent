@@ -1,5 +1,5 @@
 //! The plan-file guard's rules, as byte cases of `plan_file_change`: the owning proofs of the rules that moved out
-//! of the land door (footprint, host, marker). The head land frame's port that hands it the bytes is proven where
+//! of the land door (footprint, host, marker) and the branch claim rule that left the land-time checkpoint. The head land frame's port that hands it the bytes is proven where
 //! the port lives.
 use fgos_supervision::plan_guard::{
     frontmatter_entries, is_plan_file, plan_file_change, string_key_in, PlanFileRefusal, PlanRules,
@@ -11,6 +11,7 @@ const LEAD: PlanRules = PlanRules {
     footprint: true,
     host: true,
     marker: true,
+    claim: false,
 };
 
 /// What every paths land of a head is held to: host and marker, no footprint.
@@ -18,6 +19,7 @@ const HEAD: PlanRules = PlanRules {
     footprint: false,
     host: true,
     marker: true,
+    claim: false,
 };
 
 fn plan_text(footprint: &[&str]) -> String {
@@ -166,6 +168,61 @@ fn dropping_the_plan_v1_marker_refuses_and_a_legacy_plan_without_it_passes() {
     let legacy_before = without_marker.replace("status: running", "status: pending");
     let legacy_after = without_marker.replace("status: running", "status: done");
     judge(Some(&legacy_before), Some(&legacy_after), LEAD).unwrap();
+}
+
+// The claim lines left the land-time checkpoint (its import refused a claim fact off the claim path); no other proof
+// judges a branch's claim lines.
+#[test]
+fn a_branch_that_writes_a_plan_claim_line_refuses_and_other_plan_edits_pass() {
+    let claim = PlanRules {
+        marker: true,
+        claim: true,
+        ..PlanRules::default()
+    };
+    let trunk = plan_text(&["src/**"]);
+    for (key, value) in [
+        ("lead", "lead:S9"),
+        ("planner", "head:planner-x"),
+        ("host", "machine-b"),
+        ("base", "abc"),
+    ] {
+        let edited = trunk.replace("priority: P2", &format!("priority: P2\n{key}: {value}"));
+        let refusal = judge(Some(&trunk), Some(&edited), claim).unwrap_err();
+        assert_eq!(refusal.code, "claim-not-held", "{key}: {refusal}");
+        assert!(refusal.detail.contains(&format!("`{key}`")), "{refusal}");
+        // A plan file the branch adds carries no claim line either; removing one is a change too.
+        assert_eq!(
+            judge(None, Some(&edited), claim).unwrap_err().code,
+            "claim-not-held"
+        );
+        assert_eq!(
+            judge(Some(&edited), Some(&trunk), claim).unwrap_err().code,
+            "claim-not-held"
+        );
+        // Without the rule (a paths land renders the record's claim lines), the same edit passes.
+        judge(
+            Some(&trunk),
+            Some(&edited),
+            PlanRules {
+                claim: false,
+                ..claim
+            },
+        )
+        .unwrap();
+    }
+    // A status or phase edit that keeps the claim lines lands, and so does a new plan without them or a deletion.
+    let held = trunk.replace(
+        "priority: P2",
+        "priority: P2\nlead: lead:S1\nhost: machine-a",
+    );
+    judge(
+        Some(&held),
+        Some(&held.replace("| pending |", "| done |")),
+        claim,
+    )
+    .unwrap();
+    judge(None, Some(&trunk), claim).unwrap();
+    judge(Some(&held), None, claim).unwrap();
 }
 
 #[test]
