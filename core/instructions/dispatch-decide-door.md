@@ -20,7 +20,7 @@ when:
 
 # Dispatch Decide Door
 
-For routing checks, `fgos dispatch decide` computes the execution mechanism and executor via `bind()` (`src/runner/execution/bind.mjs`).
+For routing checks, `fgos dispatch decide` computes the execution mechanism and executor via `bind()` (`packages/execution/rust/src/bind.rs`).
 
 **Before dispatching any task out of the current turn — a work item, a registered executor, an ad-hoc task, or your own direct Agent/Task-tool call — run `fgos dispatch decide` first. Never decide the mechanism yourself.** A `PreToolUse` hook enforces this on Agent/Task-tool calls: it delegates to `bind()` and refuses the call when the answer comes back as anything other than `in-process`.
 

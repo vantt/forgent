@@ -7,8 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createLockScope, probe } from '../../src/holder-lock/index.mjs';
-import { withMainCheckout } from '../../src/runner/repo-locks.mjs';
+import { acquire, createLockScope, probe } from '../../src/holder-lock/index.mjs';
 import { createCheckout, createClaimWorktree, createWorktree, removeWorktree } from '../../src/runner/worktree.mjs';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { HOOK_TEST_SKIP } from '../helpers/main-checkout-hook-repo.mjs';
@@ -45,6 +44,17 @@ function addingChild(root, base, tag, count, children) {
   let stderr = '';
   child.stderr.on('data', (chunk) => { stderr += chunk; });
   return new Promise((resolve) => child.once('exit', (code) => resolve({ code, stderr })));
+}
+
+/** `fn()` runs while `scope` holds the main checkout mutex (rank 50) of `fgosDir`; the mutex is released after. */
+async function holdingMain(scope, fgosDir, fn, { waitMs } = {}) {
+  const taken = await acquire(scope, 'main-checkout', { fgosDir }, { waitMs });
+  assert.equal(taken.result, 'acquired', 'the main checkout mutex is free');
+  try {
+    return await fn();
+  } finally {
+    taken.handle.release();
+  }
 }
 
 // 8 real processes race for the worktree-admin lock 20 times each (160 contained adds, about 35 s).
@@ -85,7 +95,7 @@ test('a process holding main does not block createCheckout, and worktree-admin d
 
   const adminHolder = await holdLockInChild('worktree-admin', { fgosDir });
   try {
-    const entered = await withMainCheckout(createLockScope('main-while-admin'), 'test', () => 'in', { fgosDir, waitMs: 2000 });
+    const entered = await holdingMain(createLockScope('main-while-admin'), fgosDir, () => 'in', { waitMs: 2000 });
     assert.equal(entered, 'in');
   } finally {
     adminHolder.child.kill('SIGKILL');
@@ -96,11 +106,11 @@ test('a process holding main does not block createCheckout, and worktree-admin d
 test('createCheckout while the scope holds main is a lock-order-violation, nothing is created', { skip }, async () => {
   const { root, fgosDir } = tempRepo();
   const scope = createLockScope('holds-main');
-  await withMainCheckout(scope, 'claim', async () => {
+  await holdingMain(scope, fgosDir, async () => {
     const target = path.join(root, 'wt-under-main');
     assert.throws(() => createCheckout(root, { path: target, branch: 'fgw/y', scope }), (err) => err.code === 'lock-order-violation');
     assert.equal(fs.existsSync(target), false);
-  }, { fgosDir });
+  });
   assert.equal(probe('worktree-admin', { fgosDir }).result, 'free');
 });
 

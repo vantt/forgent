@@ -55,7 +55,7 @@ explicitly changes it.
 
 ## Lookup
 
-`operationsForStep(wf, stepId, { defaultRole = 'implementer' })` reads one step (`src/workflow/steps.mjs:70-85`):
+`operationsForStep(wf, stepId, { defaultRole = 'implementer' })` reads one step (`src/workflow/steps.mjs:70-85` (deleted after e7cb13c089)):
 
 - an unknown step returns the shared empty array;
 - an explicit nonempty operations array is returned unchanged;

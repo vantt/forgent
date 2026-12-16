@@ -761,7 +761,6 @@ test('Work-shaped input guard catches each way a Work item can come in, and igno
   // No live guarded file pins a Work-shaped literal any more; each hit stays a violation.
   assert.equal(checkWorkShapedInputs('src/runner/dispatch/assignment-layout.mjs', "const s = { type: 'work' };").length, 1);
   assert.equal(checkWorkShapedInputs('src/runner/dispatch/assignment-layout.mjs', "const s = { type: 'work' }; const t = o['work'];").length, 2);
-  assert.equal(checkWorkShapedInputs('src/runner/execution/bind.mjs', "const s = { type: 'work' };").length, 1);
 });
 
 test('A4 dynamic-load guard: no computed import()/require(), createRequire or eval in the guarded files beyond the named allowlist', () => {
@@ -1146,10 +1145,8 @@ test('pattern vocabulary rename is complete with no live retired aliases or dele
   // behaviour removed: history-outcome.mjs patternName refusal (module deleted)
 });
 
-test('retired pattern literals appear only in permitted refusal and decoder paths', () => {
-  const allowed = new Set([
-    'src/runner/execution/legacy-seat-read.mjs',
-  ]);
+test('retired pattern literals appear in no Node source (the legacy decoder is Rust: fgos_execution seat_resolver/legacy.rs)', () => {
+  const allowed = new Set();
 
   const targetPattern = /\b(?:research-fan-out-gated|unknown-checker-seat)\b/;
   const dirs = ['src', 'bin', 'scripts'];
@@ -1753,17 +1750,6 @@ test('door check: a seat composition or a second call of the ranking function ou
   assert.deepEqual(doorHits(row, 'src/runner/seeded.mjs', '// function resolvePersona() {}\n'), []);
 });
 
-test('door check: a new importer of the Node bind facade fails, and a dynamic import counts', () => {
-  const row = execRow('the Node bind facade has only its named callers');
-  const callers = row.allowed.map((e) => e.path);
-  assert.ok(!callers.includes('src/runner/dispatch/plan.mjs'));
-  for (const e of row.allowed) assert.match(e.reason, /^(S6b|S7|doctor row)/, `${e.path} names its owner step`);
-  for (const text of ["import { bind } from '../runner/execution/bind.mjs';\n", "const m = await import('../runner/execution/bind.mjs');\n", "import { bind } from './bind.mjs';\n"]) {
-    assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
-  }
-  assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "import { x } from '../other/bind-helper.mjs';\n"), []);
-});
-
 test('door check: a Node or Rust twin of an executor derivation fails outside its owner, passes as declared debt, and passes in the crate', () => {
   const row = execRow('derive executor facts');
   assert.match(row.retiredBy, /T7/);
@@ -1857,14 +1843,13 @@ test('door check: a Node import past the Execution seam into the old Execution d
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }
   assert.equal(doorHits(row, 'src/runner/seeded.mjs', "import { x } from './dispatch/run-timeout.mjs';\n").length, 1, 'a sibling of the closure under src/runner');
-  assert.deepEqual(doorHits(row, 'src/workflow/definition.mjs', "import { isVerdict } from '../runner/execution/outcome.mjs';\n"), [], 'a named caller passes');
   assert.equal(doorHits(row, 'src/runner/dispatch/seeded.mjs', "import { x } from '../../run-supervisor/cancel-registry.mjs';\n").length, 1, 'no allowance is left for the closure itself');
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "import { x } from '../native/execution-door.mjs';\n"), [], 'the seam itself');
 });
 
 test('door check: a new importer of the Execution seam or a second spawn of its host route fails; each named caller passes', () => {
   const row = execRow("Execution's Node seam");
-  for (const e of row.allowed) assert.match(e.reason, /^(S6b|S7|plan 261122-0118|doctor row|the seam itself|the Node bind facade)/, `${e.path} names its owner step`);
+  for (const e of row.allowed) assert.match(e.reason, /^(S6b|S7|plan 261122-0118|doctor row|the seam itself)/, `${e.path} names its owner step`);
   for (const text of ["import { runUnitInHost } from '../native/execution-door.mjs';\n", "const door = await import('../../native/execution-door.mjs');\n", "spawn(bin, ['internal', 'execution', op]);\n"]) {
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }

@@ -57,7 +57,7 @@ domain doctrine; there is no additional shipped Stage Protocol layer.
 
 Compatibility term for a Workflow step operation. Current normalized operations
 carry `id`, `taskSpec`, optional `role`, `skills`, `policy` and dispatch metadata
-(`src/workflow/definition.mjs:81-109`). TaskSpec projections are derived from
+(`src/workflow/definition.mjs:81-109` (deleted after e7cb13c089)). TaskSpec projections are derived from
 operations; `step.taskSpec` is not the current primary-operation field.
 
 ### TaskSpec
@@ -105,7 +105,7 @@ is rejected (`src/runner/dispatch/config.mjs:1007-1017,1223-1235`). (retired; la
 Capability and executor-id are the conceptual target identities described in
 [Dispatch Control Plane](../architecture/dispatch-control-plane.md).
 `purpose` and `--for` are its compatibility terminology. Execution Core Unit
-requests instead bind through `src/runner/execution/bind.mjs`; catalog details
+requests instead bind through `src/runner/execution/bind.mjs` (deleted after e7cb13c089); catalog details
 must not be inferred to be identical across those two entry paths.
 
 ### DispatchPlan

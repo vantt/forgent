@@ -1,0 +1,215 @@
+{
+  "id": "case-fixture",
+  "title": "case-fixture",
+  "description": "",
+  "steps": [
+    {
+      "id": "lifecycle",
+      "title": "lifecycle",
+      "dependsOn": [],
+      "operations": [],
+      "gate": null,
+      "units": []
+    }
+  ],
+  "transitions": [],
+  "aliases": {},
+  "statusSkills": {},
+  "guide": {
+    "id": "case-fixture",
+    "kind": "guide",
+    "purpose": "exercise the case model",
+    "roles": [],
+    "milestones": [
+      {
+        "id": "request-received",
+        "subject": null,
+        "evidence": null,
+        "acceptedBy": null
+      },
+      {
+        "id": "plan-ready",
+        "subject": null,
+        "evidence": null,
+        "acceptedBy": null
+      },
+      {
+        "id": "findings-report",
+        "subject": "what a scout found",
+        "evidence": null,
+        "acceptedBy": null
+      },
+      {
+        "id": "child-built",
+        "subject": "the tested paths of a child",
+        "evidence": null,
+        "acceptedBy": null
+      },
+      {
+        "id": "integrated",
+        "subject": "the integrated tree",
+        "evidence": null,
+        "acceptedBy": null
+      },
+      {
+        "id": "approved",
+        "subject": "the integrated tree as approved",
+        "evidence": null,
+        "acceptedBy": null
+      }
+    ],
+    "activities": [
+      {
+        "id": "plan",
+        "entry": [
+          "request-received"
+        ],
+        "produces": [
+          "plan-ready"
+        ],
+        "effects": "none"
+      },
+      {
+        "id": "scout",
+        "entry": [
+          "request-received"
+        ],
+        "produces": [
+          "findings-report"
+        ],
+        "effects": "none"
+      },
+      {
+        "id": "explore",
+        "entry": [
+          "request-received"
+        ],
+        "produces": [],
+        "effects": "none"
+      },
+      {
+        "id": "build-a",
+        "entry": [
+          "plan-ready"
+        ],
+        "produces": [
+          "child-built"
+        ],
+        "effects": "writes"
+      },
+      {
+        "id": "build-b",
+        "entry": [
+          "plan-ready"
+        ],
+        "produces": [
+          "child-built"
+        ],
+        "effects": "writes"
+      },
+      {
+        "id": "late-rogue",
+        "entry": [
+          "plan-ready"
+        ],
+        "produces": [],
+        "effects": "none"
+      },
+      {
+        "id": "rogue-write",
+        "entry": [
+          "request-received"
+        ],
+        "produces": [],
+        "effects": "writes"
+      },
+      {
+        "id": "integrate",
+        "entry": [
+          "child-built"
+        ],
+        "produces": [
+          "integrated"
+        ],
+        "effects": "writes"
+      },
+      {
+        "id": "approve-gate",
+        "entry": [
+          "integrated"
+        ],
+        "produces": [
+          "approved"
+        ],
+        "effects": "none"
+      },
+      {
+        "id": "publish",
+        "entry": [
+          "approved"
+        ],
+        "produces": [],
+        "effects": "writes"
+      }
+    ],
+    "decisions": [
+      {
+        "at": "request-received",
+        "should": [
+          "plan"
+        ],
+        "reason": "plan before building",
+        "mayInstead": [
+          "scout"
+        ],
+        "listedRoutesOnly": false
+      },
+      {
+        "at": "plan-ready",
+        "should": [
+          "build-a",
+          "build-b"
+        ],
+        "reason": "children build in parallel",
+        "mayInstead": [],
+        "listedRoutesOnly": true
+      }
+    ],
+    "must": [
+      {
+        "id": "child-receipt",
+        "guard": "verify-receipt",
+        "subject": "child-built",
+        "reason": "a worker claim of passing tests is not a receipt"
+      },
+      {
+        "id": "integration-receipt",
+        "guard": "verify-receipt",
+        "subject": "integrated",
+        "reason": "tests on a child prove nothing about the integrated tree"
+      },
+      {
+        "id": "consent-before-publish",
+        "guard": "human-consent",
+        "subject": "approved",
+        "reason": "approving tree A is not approving tree B"
+      },
+      {
+        "id": "no-overlap",
+        "guard": "write-scope-isolation",
+        "reason": "two writers never share a path"
+      }
+    ],
+    "unenforced": [],
+    "frameDefaults": {
+      "dispatches": 8,
+      "mutatingDispatches": 4,
+      "fallbackPerSeat": 2,
+      "deviationsBeforeAsk": 2,
+      "rigorFloor": "standard"
+    },
+    "closure": [
+      "integrated"
+    ]
+  }
+}

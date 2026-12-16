@@ -1,0 +1,9 @@
+job: no Node file reads runner.capabilities
+kind: door
+severity: low
+patterns:
+  - (?<!\b(?:contract|payload|fanOutPayload|manifestWithoutDigest|manifest|report|entry|provider|self|a)\??)\.capabilities\b\s*(?:\?\?|\|\||&&|\?\.|\[|\)|;|,|===|!==)
+  - \[\s*[\'"]capabilities[\'"]\s*\]
+  - \{[^{}]*\bcapabilities\b[^{}]*\}\s*=(?!=)(?!\s*report\b)
+allowed: []
+reason: the Node port that read the capabilities section per field was retired with its last caller (harden 5n); the owner is the fgos-execution crate (executor model, bind and decide read the section through the host's config door), which these JS-shaped patterns do not match, and the seat-binding crate is the authority over binding fields

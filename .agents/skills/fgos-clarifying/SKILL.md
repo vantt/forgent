@@ -77,9 +77,7 @@ itself is genuinely unclear, not when a detail is merely unspecified.
   CONTEXT.md).** `domain` is a required field on the verdict (never
   omitted, even on an unclear intent; it is `null` when unsure). Read the registered domain vocabulary
   mechanically — every `domains/` directory — today: `coding`, `council`,
-  `marketing` — plus the test-only fixtures `synthetic`, `triage`,
-  `fixture-marketing`, each with its `registry.yaml` in the fgOS payload —
-  never a hardcoded list of your own.
+  `marketing` — in the fgOS payload, never a hardcoded list of your own.
   Judge which one the submitted text fits from its own content directly
   (a live session judgment, same discipline as the intent verdict itself).
   When nothing about the text points to a registered domain, never assume

@@ -47,3 +47,47 @@ test('build-domain-registry --check exits green exactly when the shared check fi
   const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'build-domain-registry.mjs'), '--check'], { cwd: root, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
 });
+
+// The cases below were the doctor row's own file (test/state/domain-registry-compiled.test.mjs, retired in harden 5n
+// with the Node domain registry): the row and `--check` share checkCompiledDomains, so the shared check owns them.
+function makeDomainProject(t) {
+  const { project, domainsDir, write } = makeProject(t);
+  write('domains/demo/registry.yaml', 'defaultWorkflow: main\n');
+  write('domains/demo/workflows/main.yaml', 'id: demo/main\nsteps:\n  - id: first\n    phase: execute\n');
+  const compile = () => write('domains/demo/compiled.json', `${JSON.stringify(compileDomain(path.join(domainsDir, 'demo')), null, 2)}\n`);
+  return { project, write, compile };
+}
+
+test('the shared check passes a domain whose compiled.json matches its YAML', (t) => {
+  const { project, compile } = makeDomainProject(t);
+  compile();
+  assert.deepEqual(checkCompiledDomains(project), { checked: 1, problems: [] });
+});
+
+test('the shared check names a compiled.json that is stale against its YAML', (t) => {
+  const { project, write, compile } = makeDomainProject(t);
+  compile();
+  write('domains/demo/workflows/main.yaml', 'id: demo/main\nsteps:\n  - id: first\n    phase: execute\n  - id: second\n    phase: verify\n');
+  assert.match(checkCompiledDomains(project).problems.join('; '), /domains\/demo\/compiled\.json is stale — run npm run build:domains/);
+});
+
+test('the shared check names a domain workflow that cannot be parsed, with line and column', (t) => {
+  const { project, write, compile } = makeDomainProject(t);
+  compile();
+  write('domains/demo/workflows/main.yaml', 'id: demo/main\nsteps:\n  - id: first\n   phase: [\n');
+  assert.match(checkCompiledDomains(project).problems.join('; '), /domains\/demo\/workflows\/main\.yaml: cannot be parsed: .* \(line \d+, column \d+\)/);
+});
+
+test('the shared check names a compiled.json written before the contract was versioned', (t) => {
+  const { project, write } = makeDomainProject(t);
+  write('domains/demo/compiled.json', '{"registry":{"defaultWorkflow":"main"},"workflows":{}}\n');
+  assert.match(checkCompiledDomains(project).problems.join('; '), /domains\/demo\/compiled\.json has no domain-compiled version 1 contract — run npm run build:domains/);
+});
+
+test('the shared check names a missing or unreadable compiled.json', (t) => {
+  const { project, write, compile } = makeDomainProject(t);
+  assert.match(checkCompiledDomains(project).problems.join('; '), /domains\/demo\/compiled\.json is missing/);
+  compile();
+  write('domains/demo/compiled.json', '{not json');
+  assert.match(checkCompiledDomains(project).problems.join('; '), /domains\/demo\/compiled\.json is unreadable/);
+});

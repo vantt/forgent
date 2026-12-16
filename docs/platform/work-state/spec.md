@@ -337,7 +337,7 @@ Một item KHÔNG mang `stage`. Nó mang `workflowStep` — id một bước tro
 của domain nó. Mọi thứ về bước (danh sách bước, `phase` của mỗi bước, skill và
 operation mỗi bước cho phép, `transitions` hợp lệ, `aliases` tên cũ, `statusSkills`)
 nằm trong định nghĩa Workflow (`domains/<domain>/workflows/*.yaml`,
-`src/workflow/definition.mjs`), đọc qua `src/state/domain-registry.mjs`. Dispatch
+`src/workflow/definition.mjs` (deleted after e7cb13c089)), đọc qua `src/state/domain-registry.mjs`. Dispatch
 không tra bước nào cả: tầng Work tra operation/skill/executor của bước rồi TRUYỀN
 vào (xem spec Runner).
 
