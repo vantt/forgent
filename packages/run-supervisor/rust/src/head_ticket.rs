@@ -798,6 +798,28 @@ mod tests {
         );
     }
 
+    // Ported from main's head-request.test.mjs (7a5bada41b): the wake line a settled ticket mails its head. No other
+    // test pins its wording; the refused-wake path is owned by apps/fgos/tests/head_relay.rs.
+    #[test]
+    fn the_wake_line_names_the_ticket_verb_and_state_and_a_failure_adds_its_code() {
+        let done = json!({"id": "r1", "verb": "run", "state": "done"});
+        assert_eq!(
+            wake_line(&done),
+            "ticket r1 (run) done; read it with fgos request result r1"
+        );
+        let failed =
+            json!({"id": "r2", "verb": "run", "state": "failed", "code": "writes-need-worktree"});
+        assert_eq!(
+            wake_line(&failed),
+            "ticket r2 (run) failed: writes-need-worktree; read it with fgos request result r2"
+        );
+        let bare = json!({"id": "r3", "verb": "land", "state": "failed"});
+        assert_eq!(
+            wake_line(&bare),
+            "ticket r3 (land) failed; read it with fgos request result r3"
+        );
+    }
+
     #[test]
     fn a_failed_run_names_its_outcome_and_reason_and_a_land_keeps_its_answer() {
         let ticket = json!({"id": "t1", "verb": "run", "state": "running", "argv": ["run", "x"]});
