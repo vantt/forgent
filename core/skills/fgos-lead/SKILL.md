@@ -120,7 +120,8 @@ A plan whose frontmatter says `lane: fast` was rendered from one backlog row by 
 phase, footprint the plan directory only. Read the row (`fgos backlog show <id>`) and the generated phase file, then:
 
 1. Widen once: `fgos supervisor widen <dir> --phase 1 --path <p> [--path <p> ...] --criterion 1`, naming every path
-   the change needs, and read its ticket.
+   the change needs, and read its ticket. A wrong widen still waiting is taken back with
+   `fgos supervisor widen <dir> --phase 1 --path <p> --withdraw`.
 2. One unit in one phase worktree, one `code-reviewer` review, at most one fix unit for blocking findings.
 3. The closing gate is the domain doctrine's pre-land verification without its closing gate step, then
    `fgos land <branch>`; a fast plan runs no `fgos release check`. After the
@@ -155,6 +156,8 @@ and keep the worktree. The row then goes the full path; nothing is lost.
 | `land-recovery-required` | raise it for the supervisor, which holds `fgos git recover` |
 | `lock-busy` | the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 110` (a busy `session write`, and a land waiting for the merge slot at its start, wait up to the 15-minute ceiling `BUSY_CEILING_MS`); never an owner question |
 | `lock-unavailable` | the lock cannot be taken at all, not contention: raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "lock-unavailable <lock>: <reason and cause>"`; never an owner question |
+| `widen-breaks-plan` | the widen would give a phase a blocking resource finding, usually one path in two phases of the same wave: widen the phase that owns the path, or order the two phases, then widen again; never retry the same widen |
+| `pending-widen-not-found` | a `--withdraw` named a path that is not pending in that phase; read the pending paths with `fgos supervisor footprint <dir> --json` and name only those |
 | `fast-lane-not-small` | a fast plan's widen went past the fast-lane limit (the rule is named after the code): escalate as Fast lane says, never retry a narrower widen to slip under it |
 | `footprint-change-refused` | remove the hand edit of the footprint and use `fgos supervisor widen` as above; a change beyond approved acceptance criteria goes to the owner in the five-part form |
 

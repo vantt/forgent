@@ -3674,13 +3674,7 @@ fn a_forwarded_verb_that_fails_with_several_lines_answers_its_error_line() {
 #[test]
 fn a_forwarded_refusal_longer_than_the_bound_is_cut_to_1024_characters_without_dots() {
     let body = r#"cat > /dev/null; echo 'fgos: commit refused: plan contract:' >&2; i=0; while [ $i -lt 60 ]; do echo "ERROR plan.md: footprint overlap line $i padding padding padding" >&2; i=$((i+1)); done; exit 1"#;
-    let served = serve(
-        "long-refusal",
-        body,
-        Ok(true),
-        &[],
-        Duration::from_secs(5),
-    );
+    let served = serve("long-refusal", body, Ok(true), &[], Duration::from_secs(5));
     let reply = ask_argv(&served.socket, &["session", "read", "s1"]);
     assert_eq!(reply["result"], "refused", "{reply}");
     let message = reply["message"].as_str().unwrap();

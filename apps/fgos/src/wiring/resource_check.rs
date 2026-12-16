@@ -39,9 +39,6 @@ pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
     health: None,
 };
 
-/// The policy source echoed when `--policy` is not given (the ruleset lives in `portfolio_verdict`).
-const DEFAULT_POLICY_SOURCE: &str = portfolio_verdict::PLAN_POLICY_SOURCE;
-
 /// Longest value printed from an input file, in bytes: the entry limit of the contract.
 const MAX_PRINTED_BYTES: usize = fgos_resource_referee::MAX_ENTRY_BYTES;
 
@@ -979,7 +976,10 @@ mod tests {
                 "{code} missing from {found:?}"
             );
         }
-        assert_eq!(data["policy"]["source"], DEFAULT_POLICY_SOURCE);
+        assert_eq!(
+            data["policy"]["source"],
+            portfolio_verdict::PLAN_POLICY_SOURCE
+        );
         assert!(data["caveats"].as_array().unwrap().len() == 2);
     }
 

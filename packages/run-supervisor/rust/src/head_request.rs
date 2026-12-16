@@ -1404,13 +1404,7 @@ const REPLY_DETAIL_CHARS: usize = 1024;
 fn reply_detail(text: &str) -> String {
     text.chars()
         .take(REPLY_DETAIL_CHARS)
-        .map(|c| {
-            if c.is_control() && c != '\n' {
-                ' '
-            } else {
-                c
-            }
-        })
+        .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
         .collect()
 }
 

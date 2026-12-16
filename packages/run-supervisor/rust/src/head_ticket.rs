@@ -231,12 +231,7 @@ pub fn refusal_of(stderr: &str, line: Option<&Value>) -> (Option<String>, Option
         })
     };
     let code = field("code")
-        .or_else(|| {
-            refusal
-                .as_ref()
-                .and_then(|r| r.code())
-                .map(str::to_string)
-        })
+        .or_else(|| refusal.as_ref().and_then(|r| r.code()).map(str::to_string))
         .filter(|c| is_code(c));
     let message = field("message")
         .or_else(|| refusal.as_ref().map(|r| r.message().to_string()))
