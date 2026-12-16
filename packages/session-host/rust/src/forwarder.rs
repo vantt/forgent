@@ -484,6 +484,94 @@ pub fn plan(
     }
 }
 
+/// A refusal the host printed on stderr: the whole block from its last `fgos: ` line to the end (or to the
+/// "invocation fault recorded" note), so the hook's `ERROR` lines that follow the first line are kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StderrRefusal {
+    /// The block without the leading `fgos: `, trimmed, with its line breaks.
+    pub text: String,
+    /// `(code, message)` from a trailing ` [<code>]`; the message does not repeat the code.
+    pub bracketed: Option<(String, String)>,
+    /// `(code, message)` from a leading `<code>: `, only when there is no trailing ` [<code>]`.
+    pub prefixed: Option<(String, String)>,
+}
+
+impl StderrRefusal {
+    /// The refusal's code: the bracketed one, else the prefixed one.
+    pub fn code(&self) -> Option<&str> {
+        self.bracketed
+            .as_ref()
+            .or(self.prefixed.as_ref())
+            .map(|(code, _)| code.as_str())
+    }
+
+    /// The refusal's message: without the code when one was named, else the whole block.
+    pub fn message(&self) -> &str {
+        self.bracketed
+            .as_ref()
+            .or(self.prefixed.as_ref())
+            .map_or(self.text.as_str(), |(_, message)| message.as_str())
+    }
+}
+
+/// The code of a line that ends with ` [<code>]`.
+fn trailing_code(line: &str) -> Option<&str> {
+    let line = line.trim_end();
+    let open = line.rfind(" [")?;
+    let code = line[open + 2..].strip_suffix(']')?;
+    is_verb_word(code).then_some(code)
+}
+
+const FAULT_NOTE: &str = "fgos: invocation fault recorded";
+
+/// The one reader of a host refusal printed on stderr: the last line starting with `fgos: ` (not the fault note)
+/// and every line after it up to the note. `None` when the host printed no such line.
+pub fn read_refusal(stderr: &str) -> Option<StderrRefusal> {
+    let lines: Vec<&str> = stderr.lines().collect();
+    let start = lines
+        .iter()
+        .rposition(|l| l.starts_with("fgos: ") && !l.starts_with(FAULT_NOTE))?;
+    let end = lines[start..]
+        .iter()
+        .position(|l| l.starts_with(FAULT_NOTE))
+        .map_or(lines.len(), |at| start + at);
+    // Text printed after the bracketed line (a cleanup note) is not part of the refusal: end at the last line
+    // that ends with ` [<code>]` when there is one.
+    let end = lines[start..end]
+        .iter()
+        .rposition(|l| trailing_code(l).is_some())
+        .map_or(end, |at| start + at + 1);
+    let block = lines[start..end].join("\n");
+    let text = block["fgos: ".len()..].trim().to_owned();
+    let bracketed = text.rfind(" [").and_then(|open| {
+        let code = text[open + 2..].strip_suffix(']')?;
+        is_verb_word(code).then(|| {
+            let head = &text[..open];
+            // A several-line block that opens with the same `<code>: ` does not repeat the code in its message.
+            let message = if head.contains('\n') {
+                head.strip_prefix(code)
+                    .and_then(|rest| rest.strip_prefix(": "))
+                    .unwrap_or(head)
+            } else {
+                head
+            };
+            (code.to_owned(), message.to_owned())
+        })
+    });
+    let prefixed = if bracketed.is_none() {
+        text.split_once(": ")
+            .filter(|(code, _)| is_verb_word(code))
+            .map(|(code, message)| (code.to_owned(), message.to_owned()))
+    } else {
+        None
+    };
+    Some(StderrRefusal {
+        text,
+        bracketed,
+        prefixed,
+    })
+}
+
 /// The host's answer to a forwarded argv: its JSON `data` (the whole document when it has none), or its own refusal
 /// as `(code, message)`. A host verb's `--json` answer is one pretty-printed document; a route prints one line.
 pub fn read_answer(
@@ -536,16 +624,9 @@ pub fn read_answer(
             }
         };
     }
-    let printed = stderr
-        .lines()
-        .rev()
-        .find(|l| l.starts_with("fgos: ") && !l.starts_with("fgos: invocation fault recorded"))
-        .map(|l| l[6..].trim().to_owned());
-    let bracketed = printed.as_deref().and_then(|p| {
-        let open = p.rfind(" [")?;
-        let code = p[open + 2..].strip_suffix(']')?;
-        is_verb_word(code).then(|| (code.to_owned(), p[..open].to_owned()))
-    });
+    let refusal = read_refusal(stderr);
+    let printed = refusal.as_ref().map(|r| r.text.clone());
+    let bracketed = refusal.and_then(|r| r.bracketed);
     let data = document.as_ref().map(|doc| doc.get("data").unwrap_or(doc));
     let doc_code = document
         .as_ref()
