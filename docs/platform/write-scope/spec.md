@@ -214,7 +214,7 @@ error. The referee takes `truncated` as a fact and emits the blocking `facts-tru
 Git (`packages/git/rust/src/land.rs:286`, `scoped_commit.rs`), the Node addon
 (`packages/execution/node-addon/src/git/write_scope.rs`) and the land door
 (`packages/land/rust/src/land.rs`, the overlap checks of a branch's footprint and of the base-overlap refusal; it sat in
-`packages/supervision/rust/src/land.rs` until plan `261215-1220-land-trunk-transaction-only`). It has had no spec of its own and no row in
+`packages/supervision/rust/src/land.rs` until plan `261215-1220-land-trunk-transaction-only`). It has had no spec of its own and no row in (The legacy supervision land files were removed in `ed522e57c1`.)
 `component-boundary.md`. The git spec already asked for a leaf: RUL84 (one write-scope matcher) says the lowest shared write-scope
 leaf owns grammar, matcher and expansion, "may initially be a leaf module of the Git package but imports no
 operations or consumer" (`docs/platform/git/spec.md`, section 6). This plan keeps that rule and takes the
