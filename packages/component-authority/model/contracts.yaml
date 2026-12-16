@@ -34,10 +34,10 @@
   consumers:
     - host-surface
   evidence:
-    - src/runner/dispatch/
+    - packages/execution/engine/src/assignment_runner/
     - src/runner/worktree.mjs
   status: live
-  path: src/runner/dispatch/
+  path: packages/execution/engine/src/assignment_runner/
   reason: architecture-map maturity was partial; schema allows live|designed|planned only so status is live.
 - id: CTR004
   canonical: CTR004
@@ -110,7 +110,6 @@
   evidence:
     - packages/execution/contracts/executor-model.v1.json
     - docs/platform/runner/contracts/executor-model.md
-    - src/runner/dispatch/
     - packages/execution/contracts/accounts/**
     - packages/execution/contracts/admission-peer/**
     - packages/execution/contracts/assignment-runner/**
@@ -178,8 +177,8 @@
   path: docs/platform/agent-coordination/contracts/workflow-stage-operation.md
   evidence:
     - docs/platform/agent-coordination/contracts/workflow-stage-operation.md
-    - src/workflow/definition.mjs
-    - src/workflow/steps.mjs
+    - packages/workflow/rust/src/definition/validate.rs
+    - packages/workflow/rust/src/definition/steps.rs
     - packages/execution/engine/src/unit_run/run.rs
   status: live
 - id: CTR013
@@ -1778,7 +1777,7 @@
     - coding-domain
     - domain-components
   evidence:
-    - src/state/domain-registry.mjs
+    - apps/fgos/src/wiring/backlog_door.rs
   status: planned
   reason: "proposal §7 Work Driver -> Domain Registry edge; workflow (T6) reads domains through the T0 door src/convention/domain-dirs.mjs and the Workflow catalog (packages/workflow/rust/src/definition/), not this registry, so no consumer sits below the provider's tier; no dedicated live contract file yet"
 - id: group-thinking/protocol-public-request

@@ -56,7 +56,7 @@ Workflow
 ```
 
 Current Workflow definitions normalize operations directly
-(`src/workflow/definition.mjs:81-109`). No separately shipped Stage Protocol,
+(`src/workflow/definition.mjs:81-109` (deleted after e7cb13c089)). No separately shipped Stage Protocol,
 CoordinationProtocol or FlowDefinition engine sits between steps and operations.
 
 ## Responsibility Split
@@ -104,7 +104,7 @@ No layer may absorb all responsibilities:
 
 `taskSpecForStep` selects the primary normalized `step.operations` entry (or the
 first); `skillForStep` reads `step.skill` separately and falls back to a declared
-status skill (`src/workflow/steps.mjs:52-64`). Neither projects both values from
+status skill (`src/workflow/steps.mjs:52-64` (deleted after e7cb13c089)). Neither projects both values from
 an operation. Compatibility remains a projection, not permission to weaken the
 mandatory declared-operation, transition or evidence constraints. The existing
 `operationsForStep`/`isLegalStepMove` projections preserve declared legality

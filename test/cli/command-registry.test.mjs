@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COMMAND_REGISTRY } from '../../src/cli/command-registry.mjs';
-import { DEFAULT_DOMAIN, DOMAINS, discoverableSteps, domainSteps } from '../../src/state/domain-registry.mjs';
+import { DEFAULT_DOMAIN, domainCatalog, readCompiledDomain } from '../../src/convention/domain-dirs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SRC_DIR = path.resolve(__dirname, '../../src');
@@ -80,8 +80,13 @@ test('no registry description names a judge* function that no longer exists in s
 // alias such as `decompose` is not listed: it is also the name of a plan verdict, which
 // descriptions legitimately use.) The test fails if `clarify` ever comes back as a live step.
 test('no registry description names a step the default domain has retired', () => {
-  const domain = DOMAINS[DEFAULT_DOMAIN];
-  assert.equal(domainSteps(domain).includes('clarify'), false, 'clarify must stay retired for this guard to mean anything');
+  // The steps of the default domain's default workflow that an item can be at (the ones that play a phase), read from
+  // the compiled file the work-item door reads.
+  const { compiledPath } = domainCatalog().domains.find((d) => d.name === DEFAULT_DOMAIN);
+  const { registry, workflows } = readCompiledDomain(compiledPath);
+  const steps = workflows[registry.defaultWorkflow].steps.filter((step) => step.phase).map((step) => step.id);
+  assert.ok(steps.length > 0, `domain "${DEFAULT_DOMAIN}" has no walkable step -- this guard needs updating`);
+  assert.equal(steps.includes('clarify'), false, 'clarify must stay retired for this guard to mean anything');
   const retired = new Set(['clarify']);
   assert.ok(retired.size > 0, `domain "${DEFAULT_DOMAIN}" has no retired step names -- this guard needs updating`);
   const offenders = [];

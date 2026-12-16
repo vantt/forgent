@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { COMMAND_REGISTRY, MANIFEST_SCHEMA_VERSION, declared } from '../../src/cli/command-registry.mjs';
 import { parseArgs } from '../../src/cli/parse-args.mjs';
-import { OUTCOME_EXIT_CODES } from '../../src/runner/execution/outcome.mjs';
 import { commandManifest, manifestEntry } from '../helpers/command-manifest.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -213,6 +212,8 @@ test('run and workflow entries say which door one task and planned work take, wi
 });
 
 test('run lists the exit code of every execution outcome and names the flags it reads', () => {
+  // The exit code table as Execution records it (packages/execution/rust/tests/core_loops.rs replays it).
+  const OUTCOME_EXIT_CODES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../packages/execution/contracts/core-loops/outcome.v1.json'), 'utf8')).tables.exitCodes;
   const runEntry = manifestEntry('run');
   const codes = runEntry.guide.exitCodes.map((line) => Number(line.split(' ')[0]));
   for (const [outcome, code] of Object.entries(OUTCOME_EXIT_CODES)) {

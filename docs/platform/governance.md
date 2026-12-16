@@ -558,14 +558,13 @@ strings do not get renamed in historical decisions. The generated
 | config<br>configuration-system<br>effective-config | `docs/platform/config/spec.md` | `docs/platform/config/spec.md` |
 | containment-port<br>process-domain-port<br>attempt-containment-port | `docs/platform/process/spec.md` | `docs/platform/process/spec.md` |
 | convention<br>path-convention<br>artifact-convention | `docs/platform/convention/spec.md` | `docs/platform/convention/spec.md` |
-| dispatch-transport<br>Dispatch Transport & Confinement | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
 | document-identity<br>document-identity-axes<br>locate-before-write-search<br>doc locate<br>locate port<br>locate crate<br>learning-docs-registry<br>enduser-docs-authoring<br>decision-kind:enduser-docs-authoring<br>enduser-docs-author<br>enduser-docs-index<br>decision-kind:enduser-docs-index<br>enduser-docs-tag-index<br>Knowledge, Learning, And Documentation Registry<br>Learning, Knowledge, And Documentation Registry<br>agent memory system | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | documentation<br>platform-documentation-tree<br>maintained-docs-corpus | `docs/platform/documentation/spec.md` | `docs/platform/documentation/spec.md` |
 | domain-components<br>Domain Components And Extension Layer | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | domain-registry-loader<br>Domain Registry And Definition Loader | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | durable-file<br>atomic file write<br>durable-atomic-file<br>atomic-write-door | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | event-store<br>event-store-core<br>git-event-streams | `docs/platform/event-store/spec.md` | `docs/platform/event-store/spec.md` |
-| execution-core<br>execution-engine-unit<br>unit-run-posture<br>fgos-run-door<br>Dispatch And Execution Engine<br>agent execution engine | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
+| execution-core<br>execution-engine-unit<br>unit-run-posture<br>fgos-run-door<br>Dispatch And Execution Engine<br>agent execution engine<br>dispatch-transport<br>Dispatch Transport & Confinement | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
 | executor-model<br>executor-registry-model<br>executor-derived-facts<br>agent tool registry | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/executor-model.md` |
 | fgos-gateway<br>fgos Gateway<br>herdr-web-dashboard<br>ui-spec | `docs/platform/herdr-web-dashboard/spec.md` | `docs/platform/herdr-web-dashboard/spec.md` |
 | git<br>git-foundation<br>typed-git-operations | `docs/platform/git/spec.md` | `docs/platform/git/spec.md` |

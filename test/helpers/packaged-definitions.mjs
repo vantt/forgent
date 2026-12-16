@@ -9,12 +9,19 @@ import { fileURLToPath } from 'node:url';
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
 import { effectiveSection } from '../../src/setup/registrations.mjs';
 import { ownedSkillNames } from '../../scripts/lib/skill-wrappers.mjs';
-import { domainCatalog } from '../../src/convention/domain-dirs.mjs';
+import { domainCatalog, readCompiledDomain } from '../../src/convention/domain-dirs.mjs';
 import { INSTALL_ROOT, readAgentDefinition, scanAgentTiers } from '../../src/runner/agent-definitions.mjs';
 import { RIGOR_VALUES } from '../../src/runner/rigor.mjs';
 import { resolveTaskSpecPath } from '../../src/runner/paths.mjs';
-import { DOMAINS } from '../../src/state/domain-registry.mjs';
-import { stepById } from '../../src/workflow/steps.mjs';
+
+// The domains this install ships, as the work-item door reads them: each domains/<d>/compiled.json, its registry with
+// its workflows (the YAML as written; the Rust definition loader's normalisation adds nothing these checks read).
+const DOMAINS = Object.fromEntries(domainCatalog({ payloadRoot: INSTALL_ROOT }).domains
+  .filter(({ compiledPath }) => fs.existsSync(compiledPath))
+  .map(({ name, compiledPath }) => {
+    const { registry = {}, workflows = {} } = readCompiledDomain(compiledPath);
+    return [name, { ...registry, workflows }];
+  }));
 
 ensureScriptAddon();
 
@@ -392,7 +399,7 @@ export function findWorkflowStageOperationProblems(cwd = process.cwd(), domains 
           problems.push(`${domainName}.${wfName}.${stage}: has ${primaryCount} operations marked primary: true (at most one allowed)`);
         }
 
-        const stageSkill = stepById(wf, stage)?.skill;
+        const stageSkill = (wf.steps ?? []).find((step) => step.id === stage)?.skill;
         if (primaryOp) {
           if (stageSkill && Array.isArray(primaryOp.skills) && primaryOp.skills.length > 0 && !primaryOp.skills.includes(stageSkill)) {
             problems.push(`${domainName}.${wfName}.${stage}: primary operation skills [${primaryOp.skills.join(', ')}] does not include step skill "${stageSkill}"`);

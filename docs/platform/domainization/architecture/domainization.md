@@ -331,7 +331,7 @@ section 3.1; this section holds only what is about domain data and doctrine.
   a kernel leaf) returns the sorted names of the domain directories under a `domains/`
   folder; an absent folder is an empty list. Setup, runner, workflow and the build
   scripts call it. One hand-written walk remains, `loadDomainsFromDisk` in
-  `src/state/domain-registry.mjs`, owned by Work and filed as backlog item
+  `src/state/domain-registry.mjs` (deleted after e7cb13c089), owned by Work and filed as backlog item
   `p-bxahsop7em`. Filters that belong to one caller (a dot name, a `skills/` subdirectory)
   stay with that caller.
 - **`compiled.json` equals its compile.** `checkCompiledDomains`

@@ -159,7 +159,7 @@ The ordering and cycle code in the repository today, and what this plan does wit
 | `findDepCycle`, `findUnifiedCycle`, `buildUnifiedEdges` | `src/state/dep-graph.mjs` (deleted in c59e306753) | The edge builder stays Work's; the cycle search is not replaced in these plans |
 | Unit dependency cycle | `packages/execution/rust/src/plan_lint.rs` (`cycles`) | Moved with plan-lint into the Execution crate |
 | Kahn ordering | `packages/agent-context-engine/rust/src/compose.rs` (rule composer, Kahn order) | Not a target of the graph component; recorded follow-up |
-| `dependencyOrder` | `src/workflow/steps.mjs:12` | Not a target; recorded follow-up |
+| `dependencyOrder` | `src/workflow/steps.mjs:12` (deleted after e7cb13c089) | Not a target; recorded follow-up |
 | Event ordering | `packages/event-store/rust/src/order.rs` | Not a target; event store stability comes first |
 
 **Intended differences from `src/state/graph-metrics.mjs` (deleted in c59e306753)** (each is listed by name in the phase-4 port of

@@ -382,7 +382,6 @@
   stack: T5-execution
   orchestration-ring: dispatcher
   paths:
-    - src/seat-binding/
     - packages/seat-binding/rust/
     - packages/seat-binding/
   exceptions: []
@@ -465,22 +464,9 @@
   stack: T6-workflow
   orchestration-ring: driver
   paths:
-    - src/workflow/
     - packages/workflow/
     - docs/platform/workflow/
-  exceptions:
-    - path: src/workflow/definition.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: Workflow definition contract and schema validator, pure validation that imports no state or runner code and is read by the domain registry; it plays no orchestration role, so it sits at none and every ring may read it
-    - path: src/workflow/guide-schema.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: the one guide model of a Workflow definition, pure functions of plain data that import nothing and are read by the workflow definition; it plays no orchestration role, so it sits at none and every ring may read it
-    - path: src/workflow/steps.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: workflow step table; it plays no orchestration role, so it sits at none and every ring may read it
+  exceptions: []
   owns:
     - workflow guide and case ledger
     - admission port implementation
@@ -689,61 +675,28 @@
     - fgos-run-door
     - Dispatch And Execution Engine
     - agent execution engine
+    - dispatch-transport
+    - điều phối
+    - "Dispatch Transport & Confinement"
   meaning: "Single authority for how a Unit runs (mechanism, posture, gates) through run door. In agent-harness terms it is the execution engine around the agent CLI: the one door to run an agent unit, drive its attempt and settle its result."
   summary: "Drives single-unit execution runs, seat rounds, admission settlement, and posture enforcement through the run door."
   hexagon: infra
   stack: T5-execution
   orchestration-ring: dispatcher
   paths:
-    - src/runner/execution/
     - packages/execution/engine/
     - packages/execution/rust/
     - packages/execution/
   exceptions:
-    - path: src/runner/execution/legacy-seat-read.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: "reader of the legacy seat record used by the outcome vocabulary; it plays no orchestration role, so it sits at none and every ring may read it"
     - path: packages/execution/node-addon/src/lib.rs
       hexagon: entry
       reason: "napi-rs module root that exposes the native crates to Node callers; it is the boundary file where Node calls enter native code, so it is an entry point"
-    - path: src/runner/execution/outcome.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: "outcome vocabulary read by the workflow definition; it plays no orchestration role, so it sits at none and every ring may read it"
   owns:
     - unit run execution loop
     - run admission and settlement
     - posture enforcement
     - Run creation
     - in-process Run mechanism
-  mustNotOwn:
-    - seat ranking
-    - work lifecycle
-    - git merge
-    - Semantic operation choice
-    - evidence confidence
-    - coding merge/approval
-  spec: docs/platform/runner/spec.md
-  status: live
-- id: dispatch-transport
-  canonical: dispatch-transport
-  aliases:
-    - điều phối
-    - "Dispatch Transport & Confinement"
-  meaning: "Supervised attempt dispatch, execution planning, isolation request, and executor adapters."
-  summary: "Builds dispatch plans, requests agent confinement, and launches supervised executor attempts."
-  hexagon: infra
-  stack: T5-execution
-  orchestration-ring: dispatcher
-  paths:
-    - src/runner/dispatch/
-  exceptions:
-    - path: src/runner/dispatch/run-timeout.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: "run timeout constants read by the workflow definition; they play no orchestration role, so they sit at none and every ring may read them"
-  owns:
     - dispatch planning and launch
     - executor adapter invocation
     - confinement request assembly
@@ -751,9 +704,9 @@
     - governance/egress
     - "launch, timeout, cancellation, retry attempt metadata"
   mustNotOwn:
-    - work lifecycle
-    - unit run settlement
     - seat ranking
+    - work lifecycle
+    - git merge
     - Semantic operation choice
     - evidence confidence
     - coding merge/approval
@@ -786,27 +739,16 @@
       hexagon: kernel
       stack: T0-native
       orchestration-ring: none
-      reason: canonical demand-side rigor scale constants imported by kernel modules (capability-config.mjs); rigor scale constants; they play no orchestration role, so they sit at none and every ring may read them
-    - path: src/runner/capability-config.mjs
-      hexagon: kernel
-      stack: T0-native
-      orchestration-ring: none
-      reason: reads capability configuration; it plays no orchestration role, so it sits at none and every ring may call it
+      reason: canonical demand-side rigor scale constants; they play no orchestration role, so they sit at none and every ring may read them
     - path: src/runner/agent-definitions.mjs
       stack: T5-execution
       orchestration-ring: none
       reason: reads agent definitions for dispatch; it stands at the execution tier (stack T5-execution) and plays no orchestration role, so ring none
-    - path: src/runner/github-adapter.mjs
-      hexagon: infra
-      reason: external adapter invoking GitHub CLI and API operations for PR merges
     - path: src/runner/worktree.mjs
       hexagon: infra
       stack: T2-workspace
       orchestration-ring: none
       reason: git worktree and branch adapter for isolated runner claims and merges
-    - path: src/runner/repo-locks.mjs
-      stack: T2-workspace
-      reason: the one door to the runner's repo locks, the main checkout mutex; it takes real locks on the repository, so it stands at the workspace tier
     - path: src/runner/main-checkout-activity.mjs
       hexagon: infra
       reason: the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there (file work); it does this work itself, so it is an adapter
@@ -1350,7 +1292,6 @@
   stack: T7-domain
   orchestration-ring: none
   paths:
-    - src/state/domain-registry.mjs
     - scripts/build-domain-registry.mjs
     - src/state/domain-compile.mjs
   exceptions: []

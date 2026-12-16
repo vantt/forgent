@@ -128,7 +128,7 @@ fgos workflow start group-cognition --request "<question>" --seats "<lens one>|@
   pinned `personas` with tier, source file and digest) and the expanded `workflow`.
 
 The Workflow Runner parses the YAML definition, resolves unit capability bindings
-via `src/runner/execution/bind.mjs`, and executes steps sequentially or in parallel
+via `bind()` (`packages/execution/rust/src/bind.rs`), and executes steps sequentially or in parallel
 according to declared DAG dependencies (`dependsOn`).
 
 ## 3. Check Status and Handle Gates
@@ -166,7 +166,7 @@ or name the same catalog pattern, else the door refuses `selector-conflict`.
 
 ## Invariants and Safety
 
-- **Single Authority:** the Workflow proposer (`packages/workflow/rust/src/proposer.rs`) is the sequencer; `src/runner/execution/bind.mjs` is the binding authority; `packages/execution/engine/src/unit_run/` is the unit execution door (`fgos run`).
+- **Single Authority:** the Workflow proposer (`packages/workflow/rust/src/proposer.rs`) is the sequencer; `bind()` (`packages/execution/rust/src/bind.rs`) is the binding authority; `packages/execution/engine/src/unit_run/` is the unit execution door (`fgos run`).
 - **Inputs & Visibility:** Step inputs and pane isolation enforce visibility boundaries (e.g. blind proposals in `delphi` round 1, silent generation in `nominal-group`).
 - **No Protocol IDs:** Patterns and routes identify workflows and patterns strictly by their canonical names (`delphi`, `nominal-group`, `group-cognition`, `rfc`, etc.).
 ## The gate, and why it holds

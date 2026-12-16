@@ -1,5 +1,7 @@
-// test/runner/execution/unit-run-result-fixtures.test.mjs -- the golden Unit run results agree with the outcome
-// module that writes their facts, and a real run of an outcome hands up the same facts as its golden file.
+// test/runner/execution/unit-run-result-fixtures.test.mjs -- the golden Unit run results cover every outcome a
+// reader can meet and carry every field Execution writes. That their derived facts (evaluations, infrastructure, the
+// scope rule) are the ones the outcome rules give is proved in Rust, over the same files, by
+// packages/execution/rust/tests/core_loops.rs (`the_golden_unit_results_carry_the_facts_the_outcome_rules_derive`).
 
 import '../../helpers/process-tmp-root.mjs';
 import test from 'node:test';
@@ -8,9 +10,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import {
-  VALID_OUTCOMES, NOT_STARTED_OUTCOME, UNDETERMINED_OUTCOME, evaluationsOf, infrastructure, isInfrastructure, outcomeAfterScopeRule,
-} from '../../../src/runner/execution/outcome.mjs';
+// The outcome vocabulary as Execution records it (packages/execution/rust/tests/core_loops.rs replays the same tables).
+const OUTCOME_TABLES = JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../../packages/execution/contracts/core-loops/outcome.v1.json', import.meta.url)), 'utf8')).tables;
+const { validOutcomes: VALID_OUTCOMES, notStarted: NOT_STARTED_OUTCOME, undetermined: UNDETERMINED_OUTCOME } = OUTCOME_TABLES;
 
 const DIR = fileURLToPath(new URL('../../../packages/run-result/contracts/fixtures/', import.meta.url));
 const fixtures = fs.readdirSync(DIR).filter((name) => /^unit-result\..+\.v1\.json$/.test(name)).sort()
@@ -58,17 +60,6 @@ test('every golden file carries every field Execution writes, with its shape', (
       if (result.runResult) assertOutputShape(result.output, `${name} ${result.seat}`);
       else assert.equal(result.output, undefined, `${name} ${result.seat}: a verify round has no seat output`);
     }
-  }
-});
-
-test('the facts of every golden file are the ones the outcome module derives from its results', () => {
-  for (const { name, data } of fixtures) {
-    assert.deepEqual(data.evaluations, evaluationsOf(data.results), `${name}: evaluations`);
-    assert.equal(data.infrastructure, infrastructure(data), `${name}: infrastructure`);
-    for (const result of data.results) assert.equal(result.infrastructure, isInfrastructure(result.outcome), `${name} ${result.seat}: attempt infrastructure`);
-    assert.equal(outcomeAfterScopeRule(data.outcome, data.outOfScope), data.outcome, `${name}: the outcome is already final`);
-    assert.equal(data.started.value, data.outcome !== NOT_STARTED_OUTCOME, `${name}: only a run that never started says so`);
-    assert.equal(data.outOfScope.length > 0 && data.infrastructure, false, `${name}: a path outside the scope is never infrastructure`);
   }
 });
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // build-domain-registry.mjs — compile each domain's YAML into domains/<domain>/compiled.json.
 //
-// src/state/domain-registry.mjs loads the compiled file at import time, so one YAML typo cannot
-// take down every verb. The YAML stays the source of truth: `--check`, the doctor check
+// The work-item door (apps/fgos/src/wiring/backlog_door.rs, CompiledRegistry) reads the compiled file, so one YAML typo cannot
+// take down a verb. The YAML stays the source of truth: `--check`, the doctor check
 // `domain-registry-compiled` and the test all judge drift with checkCompiledDomains
 // (src/state/domain-compile.mjs). This script only writes what that module compiles.
 
