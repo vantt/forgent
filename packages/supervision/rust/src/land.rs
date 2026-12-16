@@ -1014,31 +1014,23 @@ fn free_retained_candidates(ports: &LandPorts<'_>, clock: &SlotClock) -> Option<
             }
         }
     }
-    let gates = clock.step("free-gate-candidates", || {
-        ports
-            .git
-            .free_dead_gate_candidates(ports.repo, ports.writer)
-    });
-    match gates {
-        Err(e) => parts.push(format!(
-            "freeing earlier gate candidates failed: {}",
-            e.cause
-        )),
-        Ok(done) => {
-            if !done.freed.is_empty() {
-                parts.push(format!("freed gate candidates {}", done.freed.join(", ")));
-            }
-            if !done.kept.is_empty() {
-                let kept: Vec<String> = done
-                    .kept
-                    .iter()
-                    .map(|(name, cause)| format!("{name}: {cause}"))
-                    .collect();
-                parts.push(format!("kept gate candidates {}", kept.join("; ")));
-            }
-        }
-    }
     (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// Temporary (LTTO phase 7, until phase 8 deletes this module): `fgos-git` retired the gate candidate, so the legacy
+/// branch-land path refuses before it would build one. Only the paths land and the checkpoint still run here.
+struct RetiredGate {
+    worktree: PathBuf,
+    source: String,
+    target: String,
+    candidate: String,
+    tree: String,
+}
+
+impl RetiredGate {
+    fn apply_files(&mut self, _files: &[LandFile]) -> Result<(), OperationError> {
+        Ok(())
+    }
 }
 
 /// The lock registry row of one slot of the land's warm Cargo target pool.
@@ -3035,12 +3027,14 @@ impl Lander<'_> {
         self.progress("candidate", None);
         let mut gate = self.hold.outside_step("candidate", || {
             let request = branch_request(command, source, target, dest, files.clone());
-            p.git
-                .gate_candidate(p.repo, &request, p.writer, &self.id())
-                .map_err(at("prepare"))
+            let _ = (&request, p.writer, self.id());
+            Err::<RetiredGate, _>(refuse(
+                "land-gate-retired",
+                "the legacy land's gate candidate is retired; fgos land runs through fgos-land",
+            ))
         })?;
         // The candidate as the rest of the door reads it: a path, the commits and the tree.
-        let current = |g: &fgos_git::GateCandidate<'_>| LandCandidate {
+        let current = |g: &RetiredGate| LandCandidate {
             worktree: g.worktree.clone(),
             source: g.source.clone(),
             target: g.target.clone(),
