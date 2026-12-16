@@ -452,7 +452,8 @@ fn index_refusal(why: IndexError) -> LandRefusal {
     }
 }
 
-/// A Git refusal passes through with its own code; the diagnostic and bounded stderr go to the detail.
+/// A Git refusal passes through with its own code; the diagnostic, the command and run time of a child that ran out
+/// of time, and bounded stderr go to the detail.
 /// The Land request of a branch land: the same for the unslotted gate candidate and the slotted one.
 fn branch_request(
     command: &LandCommand,
@@ -488,6 +489,17 @@ fn from_git(e: OperationError) -> LandRefusal {
     if let Some(serde_json::Value::Object(map)) = e.detail.as_deref() {
         if let Some(d) = map.get("diagnostic").and_then(|d| d.as_str()) {
             detail = format!("{detail}: {d}");
+        }
+        // A Git child that ran out of time: which command, and how long it ran, so the answer needs no log.
+        if let (Some(command), Some(ran)) = (
+            map.get("command")
+                .and_then(|c| c.as_str())
+                .filter(|c| !c.is_empty()),
+            map.get("steps")
+                .and_then(|s| s.get("run_ms"))
+                .and_then(|ms| ms.as_u64()),
+        ) {
+            detail = format!("{detail}: git {command} ran {ran} ms");
         }
     }
     if !e.stderr.is_empty() {
@@ -5906,5 +5918,37 @@ impl Lander<'_> {
                 refuse("land-remote-outcome-unknown", "the push outcome is unknown"),
             )),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A land refused `git-timeout` used to answer the bare code, so nobody could tell which Git read ran out of
+    // time; no other test reads the detail a Git refusal becomes.
+    #[test]
+    fn a_git_timeout_refusal_names_the_command_that_ran_and_how_long_it_ran() {
+        let timed_out = OperationError {
+            code: fgos_git::ResultCode::Refused,
+            cause: "git-timeout".into(),
+            retryable: false,
+            operation_id: None,
+            receipt: None,
+            exit_code: None,
+            signal: None,
+            stderr: Vec::new(),
+            detail: Some(Box::new(serde_json::json!({
+                "path": "contained",
+                "command": "status --porcelain --no-renames",
+                "steps": {"step": "run", "prepare_ms": 64, "spawn_ms": 1, "run_ms": 33169},
+            }))),
+        };
+        let refusal = at("fast-forward main")(timed_out);
+        assert_eq!(refusal.code, "git-timeout");
+        assert_eq!(
+            refusal.detail,
+            "fast-forward main: git-timeout: git status --porcelain --no-renames ran 33169 ms"
+        );
     }
 }

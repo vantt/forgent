@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "d6de684bb67623b8724c5568b8df7b10cd45adccb60e68e14bc634602624c25b",
+  "payloadDigest": "f8404d9e18e805bd2c562c6ff72d43881c420ebdef732bb77ef0fe9bfdac5ace",
   "files": {
     ".githooks/pre-commit": "cf75c533d00cbf6e443e4cb56376d7c98fc57683d2cdcdb671fd88bb8e0e5283",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -28,7 +28,7 @@
     "apps/fgos/src/invocation_doors.rs": "1658eb657cae586fb1932e2557aeb916a09bb5592565ff4495eb2517f4b1c30f",
     "apps/fgos/src/legacy_exec.rs": "e7ed21d01a4524ba8ab4d1fc15b1f8842e0c55709d18241bc6eabe98276433b3",
     "apps/fgos/src/main.rs": "8bb65c98d4a6d69ba70691d88586d59f272a0c2682a61461e93f84a11cdf3a09",
-    "apps/fgos/src/routing.rs": "2ccd318fd2516d3a70963ac1541581036f4793ac07e4500f442923fdb0a3b51a",
+    "apps/fgos/src/routing.rs": "2f198661b6a1e2c07dc3047ede76caf8766e141a6136c377612e78c6c465480c",
     "apps/fgos/src/wiring/agents.rs": "d40cd43facea6c5d1e5a7b3363b8e69567f3ad7aa33b628eb269c935a88f06e4",
     "apps/fgos/src/wiring/attempt_step.rs": "5dade9079e7e99ca3f9bc2cf18d226583f96be2bf6cc590398ac93fded4b141f",
     "apps/fgos/src/wiring/authority.rs": "366d86f87ed7bd6b7a19b86c6e075cbba3ec100bc6d3b2025d8000ebd6c6dd3a",
@@ -170,7 +170,7 @@
     "apps/fgos/tests/backlog_add.rs": "384a1ccc008809e9bd3a694fd6e15fa5e99ae3a1394ccabff535a9f479a00698",
     "apps/fgos/tests/backlog_door.rs": "175f157ec0ad4e1818677745b90c38757bc4c02fb4a4924fa462bb9126e47ec7",
     "apps/fgos/tests/backlog_door_schema.rs": "46cdf7092064df3b412d6e305a2328b54af66b209efbd51b897f875c1f535944",
-    "apps/fgos/tests/cli_tests.rs": "01423ff10104beee98a47123b136fe8d3d364af7d53f58a7307ae615aabbf6d2",
+    "apps/fgos/tests/cli_tests.rs": "2d1f4182d8e1f7b127bd1d8b6fe4843a1216f84e65557dadccf7d4cfdf8a7ec0",
     "apps/fgos/tests/context_engine.rs": "bf12651ccb5d6c7c03d01de0d6db5420d9686878c68cb5dec2121c3b9742f3eb",
     "apps/fgos/tests/decision_question_hook.rs": "bce3c4b598abecae2b2b5e13adac2601dc007c4d46762e1b831a714bf2fe16ad",
     "apps/fgos/tests/delete_guard_hook.rs": "a15324839d91f4541e9338fa37b212c6e0be41e3e57a4e2463a0fc37ea9b6d21",
@@ -182,7 +182,7 @@
     "apps/fgos/tests/human_gate_verb.rs": "da5092e53a0f494f3aed9517e67e787b6ccc8b46eae1ca4d64960b685c2bc10b",
     "apps/fgos/tests/internal_lock_routes.rs": "4269ee9d3c255285c3492f6ad6ccbbaa4822a873f3bf7fe2184d67066de4aedd",
     "apps/fgos/tests/knowledge_verbs.rs": "011bafeebd9383c016c88e2c67013409f7ae7ff720cf91b8d8d1ab9a11c36a89",
-    "apps/fgos/tests/mailbox_routes.rs": "58e7b707d8fe4d89ed81055b84d23a122dc86e9dae60e5af8b2c6ca085795e5e",
+    "apps/fgos/tests/mailbox_routes.rs": "fc8b0059d68a0a155a86c05aace69c817cfc7e1ac60d13c8dfaac2c06c2dd97d",
     "apps/fgos/tests/mailbox_sync_child.rs": "047e70662085d6f91fa786c9000eb494711f610d37cd63a24f29dc884116763d",
     "apps/fgos/tests/migrate_portfolio.rs": "7532b88b3d641680b3d888a0094a6b13c54c59a352f7beaa40c25faa8df9196a",
     "apps/fgos/tests/outside_text.rs": "819f0cd6c5039b189dbbd991132d4d8dedba92e3032f35164aa8e9f8422103c7",
@@ -204,7 +204,7 @@
     "apps/fgos/tests/windows_predecessor_stress.rs": "1b5268d306deffe0946748a441a1b107427469d310348d6866efd9237b95ada8",
     "apps/fgos/tests/windows_semantics_probe.rs": "ecb59690bbf1259baa1defb6417c24005138526bb565f216f9db3c2ad784d240",
     "apps/fgos/tests/windows_support/mod.rs": "051d6424420d37021b214c1232d5421b1e6a452ab7dff4c8bbeada74da76d52e",
-    "apps/fgos/tests/workflow_verbs.rs": "d96287e431c85ed39f18cef82c1e66034b6a7badda644c19d9b123c662522556",
+    "apps/fgos/tests/workflow_verbs.rs": "000cf9cc99c688359b47e3fb0665674064c1a7e96ace5adf3518f3dd7c9c88fc",
     "bin/fgos.mjs": "1b675f7cf46aa6017ce58db505410ca429c4ea21dbc8f1726981c81d65547dd7",
     "core/skills/_shared/capability-catalog.md": "2efc2799306f3ea8db6077d7c3ae13564b98306bf13b7bd64e02ae231492f14a",
     "core/skills/_shared/capability-matching.md": "4963a7b8be73b02f8eeb87946f343509d36f46ea09a9abfe0b48419be5a495b3",
@@ -857,7 +857,7 @@
     "packages/execution/rust/tests/record_facts.rs": "c0387ce12263856a7581c264649f93101f5f37e64da6711dcf83759ed2a91c35",
     "packages/execution/rust/tests/run_result.rs": "2b31cf2c00471e316d70d0766dca43269da5958434413364937a81f0b4256f72",
     "packages/git/rust/src/delete_guard.rs": "c0c167260b503525c2b60c89c316aa2b1f542d11bda0cb3b588a04d8a8935de3",
-    "packages/git/rust/src/driver.rs": "79e85738236eda1c8d48b946302ab953dd3fbc189821313e632040183b81d6f7",
+    "packages/git/rust/src/driver.rs": "01f403ae0e43a34c343c5cf20471749991e378a60e7d82c7f3c3dd30bd432047",
     "packages/git/rust/src/driver/config_memo.rs": "4f596625d68bd8d55b4dd7c2952538a62f4899748856770bc9624d5014f8b2de",
     "packages/git/rust/src/incidents.rs": "b1a066bdf65f71adc2c5c44bf791be38cab52a738cb773b444f034e43b84df34",
     "packages/git/rust/src/inspect.rs": "524b8f570a76bf9654de8ccc4b8e509aaf134f00b96257176d27c8453c6eaa29",
@@ -1395,7 +1395,7 @@
     "packages/supervision/rust/src/discussion_source.rs": "6e0593e924f46877d552f0c59734cd8162cdfb42d4475c1d1a0dd4f8d75a801a",
     "packages/supervision/rust/src/fast_lane.rs": "a15c7f2d8b45337be9254002517b3e77adb939a98bb2b8b041ec9f4a4cc8f0a3",
     "packages/supervision/rust/src/keeper.rs": "65e0dbd5a17cb4977f6d6096a352bbe22073f61915295c74c82ccc576a7943bb",
-    "packages/supervision/rust/src/land.rs": "c25b35e5e153f7d9d45edf3b0d8836b75a027e0915dbea8ba89ec9cef61eb806",
+    "packages/supervision/rust/src/land.rs": "f8c0068cf5573023fc2bf650282ac7687cf865fd612a009ead9e0828273c9f8f",
     "packages/supervision/rust/src/lib.rs": "be4dccd7649e2937361827871a936aaf7648e346c81c30cb2d27d9e677180f8b",
     "packages/supervision/rust/src/notify.rs": "2a8ce19013396e3a31c915a903c4762889cc3f902137279e6378c3deb84e8edd",
     "packages/supervision/rust/src/pending.rs": "f85a636e1f8fe06a30af6bf2ef19b8fe452e934481cb41a925fade0cbf5ebe9a",
@@ -2807,35 +2807,35 @@
     },
     {
       "path": "apps/fgos/tests/mailbox_routes.rs",
-      "line": 951,
+      "line": 953,
       "spawn": "Command::new",
       "binary": "? name of cli_like",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/mailbox_routes.rs",
-      "line": 1046,
+      "line": 1048,
       "spawn": "Command::new",
       "binary": "? name of cli_like",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/mailbox_routes.rs",
-      "line": 1246,
+      "line": 1248,
       "spawn": "Command::new",
       "binary": "? name of cli_like",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/mailbox_routes.rs",
-      "line": 3133,
+      "line": 3135,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/mailbox_routes.rs",
-      "line": 3267,
+      "line": 3269,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -2982,28 +2982,28 @@
     },
     {
       "path": "apps/fgos/tests/workflow_verbs.rs",
-      "line": 112,
+      "line": 113,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/workflow_verbs.rs",
-      "line": 260,
+      "line": 265,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/workflow_verbs.rs",
-      "line": 528,
+      "line": 533,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/workflow_verbs.rs",
-      "line": 1950,
+      "line": 1955,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3444,35 +3444,35 @@
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 1622,
+      "line": 1638,
       "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "? path.to_str() .map(|text| plain_drive_path(text).unwrap_or(text).to_owned()) .ok",
       "class": "git-driver"
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 3554,
+      "line": 3587,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 3609,
+      "line": 3642,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 3859,
+      "line": 3892,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 4177,
+      "line": 4210,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -4603,7 +4603,7 @@
     },
     {
       "path": "packages/supervision/rust/src/land.rs",
-      "line": 537,
+      "line": 549,
       "spawn": "Command::new",
       "binary": "sh",
       "siteId": "run:25d220a7a72b3cc9770dc5e7a2a501f69e4f9f1c25c3287117e6517b573abee4",
