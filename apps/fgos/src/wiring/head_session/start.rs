@@ -713,7 +713,7 @@ impl HostStart<'_> {
                 let made = link
                     .parent()
                     .map_or(Ok(()), std::fs::create_dir_all)
-                    .and_then(|()| std::os::unix::fs::symlink(&target, &link));
+                    .and_then(|()| make_link(&target, &link));
                 made.map_err(|e| {
                     HeadRefusal::new("shaper-worktree-failed", format!("{}: {e}", link.display()))
                 })
@@ -724,6 +724,30 @@ impl HostStart<'_> {
             )),
         }
     }
+}
+
+/// A symbolic link at `link` to `target`; links are made only on unix.
+#[cfg(unix)]
+fn make_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+/// Refused where a link needs a privilege a plain account lacks.
+#[cfg(not(unix))]
+fn make_link(_target: &Path, _link: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+}
+
+/// The OS string of a path git printed as raw bytes.
+#[cfg(unix)]
+fn os_string_of(bytes: Vec<u8>) -> std::ffi::OsString {
+    std::os::unix::ffi::OsStringExt::from_vec(bytes)
+}
+
+/// The OS string of a path git printed as raw bytes; a path off Windows' UTF-8 view is read lossily.
+#[cfg(not(unix))]
+fn os_string_of(bytes: Vec<u8>) -> std::ffi::OsString {
+    String::from_utf8_lossy(&bytes).into_owned().into()
 }
 
 impl StartPorts for HostStart<'_> {
@@ -818,7 +842,6 @@ impl StartPorts for HostStart<'_> {
             .map_err(|r| format!("{}: {}", r.reason, r.detail))
     }
     fn ensure_worktree(&self, path: &Path, branch: &str) -> Result<(), HeadRefusal> {
-        use std::os::unix::ffi::OsStringExt;
         let failed = |why: String| HeadRefusal::new("shaper-worktree-failed", why);
         let (driver, repo) = fgos_git::GitDriver::open_at(self.root)
             .ok()
@@ -832,7 +855,7 @@ impl StartPorts for HostStart<'_> {
                 .list_worktrees(&repo, cursor, 4096)
                 .map_err(|e| failed(format!("the worktrees cannot be listed: {e:?}")))?;
             for row in page.entries.into_iter().filter(|r| !r.bare) {
-                if canonical(&PathBuf::from(std::ffi::OsString::from_vec(row.path))) == want {
+                if canonical(&PathBuf::from(os_string_of(row.path))) == want {
                     let have = row
                         .branch
                         .as_ref()

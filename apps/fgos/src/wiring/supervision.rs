@@ -5546,6 +5546,12 @@ pub fn is_confined() -> bool {
         == fgos_config::snapshot::SessionClass::Confined
 }
 
+/// No process is a confined worker where the head request socket does not exist.
+#[cfg(not(unix))]
+pub fn is_confined() -> bool {
+    false
+}
+
 #[cfg(unix)]
 /// The most stdin a confined `metrics record` reads; the request frame carries a few records only.
 const MAX_RECORD_INPUT_BYTES: u64 = 256 * 1024;
