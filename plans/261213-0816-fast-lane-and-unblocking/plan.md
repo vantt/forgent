@@ -87,7 +87,7 @@ footprint:
   - docs/platform/workflow/spec.md
   - docs/platform/architecture-map.md
 lead: head:lead-forgent-261213-0816-fast-l-09347
-host: fg-server-sqs7es
+host: fg-server2-jdp2bv
 ---
 
 # Fast lane and unblocking

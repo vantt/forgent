@@ -40,7 +40,7 @@ footprint:
   - docs/platform/runner/subcomponents/h-6979005beaf7/spec.md
   - changelog.d/261213-0816-land-and-run-fail-early-visible.md
 lead: head:lead-forgent-261213-0816-land-a-24bb6
-host: fg-server-sqs7es
+host: fg-server2-jdp2bv
 ---
 
 # Land and run fail early, cheaply and visibly; a head is woken when its ticket settles
