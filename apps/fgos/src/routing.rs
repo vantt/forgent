@@ -776,7 +776,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         "session save" => &["message"],
         "release run" => &["rollback", "keep-checkout"],
         "release check" => &["worktree", "keep-checkout", "no-reuse"],
-        "supervisor widen" => &["phase", "path", "criterion"],
+        "supervisor widen" => &["phase", "path", "criterion", "withdraw"],
         _ => &[],
     }
 }
