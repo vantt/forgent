@@ -2,10 +2,10 @@
 contract: plan-v1
 title: "The rows near-duplicate threshold separates real duplicates from related rows"
 lane: fast
-status: running
+status: withdrawn
 priority: P2
 blockedBy: []
-base: f7b897c3b25500b69591205397be20a3d6945975
+base: 566074cf59e61c521251e3805bf812a988aa07a7
 host: fg-server2-jdp2bv
 lead: head:lead-forgent-261216-1435-fast-p-c50fb
 source:
