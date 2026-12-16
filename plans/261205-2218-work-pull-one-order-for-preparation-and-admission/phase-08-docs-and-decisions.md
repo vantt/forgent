@@ -1,11 +1,11 @@
 # Phase 8: Docs, supervisor skill and decision history
 
-Hold (written as a hold, not a park: a parked phase blocks admission, backlog p-qo6dsjzbfu): do not start until `261205-1429-workflow-chaining-by-declared-artifacts` is `done`. Documents phases 2-7, which wait on sets A and B.
+Re-plan 2026-12-17: no hold (sets A and B are done). Documents phases 4-6, and the re-plan's decided points.
 
-Status: parked. Capability: code:implement. Decisions: all of D14-D21 as built; L5 question 6.
+Status: ready. Capability: code:implement. Decisions: all of D14-D21 as built; L5 question 6.
 
 ## Inputs
-- Phases 2-7 on main. `docs/platform/supervision/spec.md` (Shared Entities "Plan" l.73, flow "Wake to admission" l.131, the "Lịch sử quyết định" section); `docs/platform/resource-referee/spec.md`; `core/skills/fgos-supervisor/SKILL.md`; `docs/platform/governance.md#decision-scope-to-holder-table`.
+- Phases 4-6 in this branch. `docs/platform/supervision/spec.md` (Shared Entities "Plan" l.73, flow "Wake to admission" l.131, the "Lịch sử quyết định" section); `docs/platform/resource-referee/spec.md`; `core/skills/fgos-supervisor/SKILL.md`; `docs/platform/governance.md#decision-scope-to-holder-table`.
 
 ## Footprint
 `docs/platform/supervision/spec.md`, `docs/platform/resource-referee/spec.md`, `docs/decisions/index.md`, `core/skills/fgos-supervisor/**`, and its rendered copies `.agents/skills/fgos-supervisor/**`, `plugins/fgOS/skills/fgos-supervisor/**`, `.claude/skills/fgos-supervisor/**`.
