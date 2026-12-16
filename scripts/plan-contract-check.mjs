@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // plan-contract-check.mjs -- the mechanical check of the plan contract
 // (core/skills/_shared/plan-contract.md). It reads plan frontmatter only through the
-// YAML door (src/config/yaml.mjs) and never edits a plan. Footprint overlap, order and cycles are judged by one
+// YAML door (scripts/lib/yaml.mjs) and never edits a plan. Footprint overlap, order and cycles are judged by one
 // door, the host's `fgos resource-check` (a plan's phases with `--plan`, every plan with `--portfolio`): a
 // blocking finding is an error, an overlap between active plans stays a warning. No host, no judgement: the
 // check fails by name and never falls back to a rule of its own.

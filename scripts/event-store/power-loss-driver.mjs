@@ -6,8 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sandboxGit } from '../lib/sandbox-git.mjs';
-import { loadNativeAddon } from '../../src/git/native.mjs';
-import { openStore } from '../../src/event-store/index.mjs';
+import { loadNativeAddon } from '../lib/native-door.mjs';
 import { gitAddonDirectory } from '../lib/git-addon-stage.mjs';
 
 const checkout = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -20,10 +19,18 @@ function loader() {
   if (!fs.existsSync(manifestPath)) throw Error(`missing ${manifestPath}; build it first as yourself: node scripts/git-addon.mjs`);
   return { descriptor: { manifest: JSON.parse(fs.readFileSync(manifestPath, 'utf8')), releaseRoot: checkout } };
 }
+// The combined addon's store handle, opened directly: this script holds no lock, so every call passes no held ranks
+// and a hot-lock depth of 0.
 function store(dir) {
-  const options = loader();
-  const resolved = loadNativeAddon(options).resolveEventStore(repoOf(dir), stateOf(dir), repoOf(dir));
-  return openStore(resolved, resolved.machineId, [contractOf(dir)], options);
+  const addon = loadNativeAddon(loader());
+  const resolved = addon.resolveEventStore(repoOf(dir), stateOf(dir), repoOf(dir), false);
+  const native = addon.openStore(resolved, resolved.machineId, [contractOf(dir)], 'origin');
+  return {
+    append: (stream, events) => native.append(stream, events, {}, 'power-loss', []),
+    seal: (stream) => native.seal(stream, [], 0, false, undefined),
+    read: (stream) => native.read({ streams: [stream], cursor: null, folded: '[]', project: true }, [], 0).result,
+    status: () => native.status('origin', [], 0),
+  };
 }
 const event = n => ({ eventType: 'powerloss.appended', schemaVersion: 1, payload: { n }, ts: new Date().toISOString() });
 
@@ -51,28 +58,28 @@ export function write(dir, ackFile, sealEvery) {
   const fd = fs.openSync(ackFile, 'a');
   for (let n = 1; ; n++) {
     const batch = Array.from({ length: 1 + (n % 3) }, (_, i) => event(`${n}.${i}`));
-    const result = s.append('project', batch, {}, 'power-loss', []);
+    const result = s.append('project', batch);
     for (const e of result.events) fs.writeSync(fd, `${JSON.stringify({ origin: e.origin, seq: e.seq, h: e.h })}\n`);
     fs.fsyncSync(fd);
-    if (sealEvery > 0 && n % sealEvery === 0) s.seal('project', []);
+    if (sealEvery > 0 && n % sealEvery === 0) s.seal('project');
   }
 }
 
 export function verify(dir, ackFile) {
   const acked = fs.readFileSync(ackFile, 'utf8').split('\n').slice(0, -1).filter(Boolean).map(line => JSON.parse(line));
   const s = store(dir);
-  const before = s.read({ streams: ['project'] }, []).events;
+  const before = s.read('project').events;
   const present = new Map(before.map(e => [e.h, e]));
   const lost = acked.filter(a => !present.has(a.h));
   const duplicates = before.length - present.size;
   const seqs = before.filter(e => e.origin === acked[0]?.origin).map(e => e.seq);
   const gaps = seqs.filter((seq, i) => seq !== i + 1).length;
   // The next append must recover the high-water mark and never reuse a sequence.
-  const next = s.append('project', [event('after-remount')], {}, 'power-loss', []).ack.lastSeq;
+  const next = s.append('project', [event('after-remount')]).ack.lastSeq;
   const maxSeq = Math.max(0, ...seqs);
-  const seal = s.seal('project', []);
-  const after = s.read({ streams: ['project'] }, []).events;
-  const integrityErrors = s.status([]).integrityErrors;
+  const seal = s.seal('project');
+  const after = s.read('project').events;
+  const integrityErrors = s.status().integrityErrors;
   const verdict = acked.length === 0 ? 'NO-EVIDENCE' : lost.length === 0 && duplicates === 0 && gaps === 0 && next === maxSeq + 1
     && after.length === before.length + 1 && integrityErrors.length === 0 ? 'PASS' : 'FAIL';
   return { verdict, acked: acked.length, present: before.length, unackedSurvivors: before.length - (acked.length - lost.length), lost: lost.slice(0, 20), lostCount: lost.length, duplicates, gaps, maxSeq, nextSeq: next, sealedSegments: seal.segments, integrityErrors };
