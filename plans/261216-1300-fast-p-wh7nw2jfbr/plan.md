@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "A release candidate publishes its Linux assets even when the Windows or macOS legs fail"
 lane: fast
-status: running
+status: withdrawn
 priority: P1
 blockedBy: []
 base: c5125a3c944489695ed333987189b804a48b874d
