@@ -136,7 +136,47 @@
     },
     "workerContract": ".agents/skills/_shared/coding-worker-contract.md",
     "defaultWorkflow": "discover",
-    "workflowFor": {}
+    "workflowFor": {
+      "*": {
+        "item:init": {
+          "should": "coding/discover",
+          "reason": "one machine pass judges whether the request is clear"
+        },
+        "discussion:open": {
+          "should": "coding/shape",
+          "reason": "the owner settles what the machine pass could not"
+        },
+        "discussion:settled": {
+          "should": "coding/plan",
+          "reason": "locked decisions are planned before anything is built"
+        },
+        "plan:ready": {
+          "should": "coding/deliver",
+          "reason": "a ready plan runs under its lead once admitted"
+        },
+        "plan:done": {
+          "should": "coding/retro",
+          "reason": "a lesson nobody writes down is met again",
+          "mayInstead": [
+            "coding/cleanup",
+            "none"
+          ]
+        },
+        "learning:recorded": {
+          "should": "coding/cleanup",
+          "reason": "the delivered worktrees and branches go once the lesson is kept",
+          "mayInstead": [
+            "none"
+          ]
+        }
+      },
+      "bug": {
+        "discussion:settled": {
+          "should": "coding/plan",
+          "reason": "a bug is planned with its cause shown before the edit"
+        }
+      }
+    }
   },
   "workflows": {
     "cleanup": {

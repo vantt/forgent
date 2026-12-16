@@ -1370,3 +1370,120 @@ fn a_decision_and_the_purpose_carry_a_variant_per_work_type_read_like_the_row_it
     let unknown = chained(json!({ "variants": { "bug": { "title": "x" } } }));
     assert!(refusal(&unknown).contains("variants.bug has unknown key \"title\""));
 }
+
+// ---- the route table of an item's chain (workflowFor) -------------------------------------------------------------
+
+#[test]
+fn the_shipped_coding_route_table_loads_and_a_bug_row_wins_over_the_any_row() {
+    use fgos_workflow::definition::{route_for, route_table};
+    let root = repo_root();
+    let table =
+        route_table(&root.join("domains/coding"), &shipped()).expect("the coding table loads");
+    let next = |work_type: &str, artifact: &str, status: &str| {
+        route_for(&table, work_type, artifact, status).map(|row| row["should"].clone())
+    };
+    assert_eq!(
+        next("feature", "item", "init"),
+        Some(json!(["coding/discover"]))
+    );
+    assert_eq!(
+        next("feature", "discussion", "open"),
+        Some(json!(["coding/shape"]))
+    );
+    assert_eq!(
+        next("task", "discussion", "settled"),
+        Some(json!(["coding/plan"]))
+    );
+    assert_eq!(
+        next("feature", "plan", "ready"),
+        Some(json!(["coding/deliver"]))
+    );
+    assert_eq!(
+        next("feature", "plan", "running"),
+        None,
+        "no row is judgement, never a guess"
+    );
+    let done = route_for(&table, "feature", "plan", "done").unwrap();
+    assert_eq!(done["mayInstead"], json!(["coding/cleanup", "none"]));
+    let bug = route_for(&table, "bug", "discussion", "settled").unwrap();
+    assert!(
+        bug["reason"].as_str().unwrap().contains("cause shown"),
+        "{bug}"
+    );
+    assert!(
+        !route_for(&table, "feature", "discussion", "settled").unwrap()["reason"]
+            .as_str()
+            .unwrap()
+            .contains("cause shown")
+    );
+}
+
+#[test]
+fn a_route_row_without_a_reason_or_to_an_undeclared_workflow_is_refused_when_the_table_loads() {
+    use fgos_workflow::definition::route_table;
+    let tmp = tempfile::tempdir().unwrap();
+    let domain = tmp.path().join("domains/demo");
+    fs::create_dir_all(domain.join("workflows")).unwrap();
+    fs::write(
+        domain.join("workflows/one.yaml"),
+        "id: demo/one\nsteps:\n  - id: s\n",
+    )
+    .unwrap();
+    let catalog = workflow_catalog(Some(tmp.path()), tmp.path(), None).unwrap();
+    let load = |rows: &str| {
+        fs::write(
+            domain.join("registry.yaml"),
+            format!("domain: demo\n{rows}"),
+        )
+        .unwrap();
+        route_table(&domain, &catalog)
+    };
+    assert_eq!(load("").unwrap(), json!({}), "no table is an empty table");
+    let ok = load("workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/one, reason: r, mayInstead: [none] }\n").unwrap();
+    assert_eq!(ok["*"]["plan:ready"]["listedRoutesOnly"], json!(false));
+    let no_reason =
+        load("workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/one }\n").unwrap_err();
+    assert!(
+        no_reason
+            .message
+            .contains("has a SHOULD route and needs a \"reason\""),
+        "{}",
+        no_reason.message
+    );
+    let undeclared =
+        load("workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/two, reason: r }\n")
+            .unwrap_err();
+    assert!(
+        undeclared
+            .message
+            .contains("routes to \"demo/two\", which is not a workflow of domain \"demo\""),
+        "{}",
+        undeclared.message
+    );
+    let other_domain =
+        load("workflowFor:\n  bug:\n    \"plan:ready\": { should: coding/plan, reason: r }\n")
+            .unwrap_err();
+    assert!(
+        other_domain.message.contains("routes to \"coding/plan\""),
+        "{}",
+        other_domain.message
+    );
+    let bad_key =
+        load("workflowFor:\n  \"*\":\n    plan: { should: demo/one, reason: r }\n").unwrap_err();
+    assert!(
+        bad_key
+            .message
+            .contains("must be keyed \"<artifact>:<status>\""),
+        "{}",
+        bad_key.message
+    );
+    let expression = load(
+        "workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/one, reason: r, when: x }\n",
+    )
+    .unwrap_err();
+    assert!(
+        expression.message.contains("unknown key \"when\""),
+        "{}",
+        expression.message
+    );
+}
