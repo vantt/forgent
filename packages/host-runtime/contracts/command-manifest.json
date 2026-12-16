@@ -1033,7 +1033,8 @@
       ],
       "touchesState": false,
       "externalEffect": true,
-      "paginated": false
+      "paginated": false,
+      "deprecated": null
     },
     {
       "name": "init",

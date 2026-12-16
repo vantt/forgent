@@ -169,7 +169,7 @@ pub fn install_pack_loader(loader: PackLoader) {
 }
 
 /// Whether one prefix equals, extends or is extended by another: a pack row may never stand over a compiled row.
-fn overlaps(a: &[String], b: &[String]) -> bool {
+fn prefixes_meet(a: &[String], b: &[String]) -> bool {
     let shorter = a.len().min(b.len());
     a[..shorter] == b[..shorter]
 }
@@ -207,7 +207,7 @@ fn pack_rules(raw: &serde_json::Map<String, Value>) -> BTreeMap<String, Vec<Rule
                     }
                     if let Some(core) = compiled
                         .iter()
-                        .find(|core| overlaps(&core.prefix, &rule.prefix))
+                        .find(|core| prefixes_meet(&core.prefix, &rule.prefix))
                     {
                         return Err(format!(
                             "row '{}' stands over the compiled row '{}'",

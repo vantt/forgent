@@ -37,6 +37,7 @@ test('addon test builder respects Cargo target/home and defaults to the normal o
     // Source fingerprints use the actual source tree; symlinks are only test inputs.
     fs.symlinkSync(path.join(root, 'packages'), path.join(repo, 'packages'), 'dir');
     fs.symlinkSync(path.join(root, 'apps'), path.join(repo, 'apps'), 'dir');
+    fs.symlinkSync(path.join(root, 'domains'), path.join(repo, 'domains'), 'dir');
     const builder = path.join(temp, 'cargo');
     fs.writeFileSync(builder, `#!${process.execPath}
 const fs = require('node:fs'), path = require('node:path');
@@ -86,6 +87,7 @@ fs.copyFileSync(process.env.HOST_TEST_BYTES,path.join(output,'fgos'));
       for (const file of ['Cargo.toml', 'Cargo.lock']) fs.copyFileSync(path.join(repo, file), path.join(sibling, file));
       fs.symlinkSync(path.join(root, 'packages'), path.join(sibling, 'packages'), 'dir');
       fs.symlinkSync(path.join(root, 'apps'), path.join(sibling, 'apps'), 'dir');
+      fs.symlinkSync(path.join(root, 'domains'), path.join(sibling, 'domains'), 'dir');
       fs.symlinkSync(path.join(repo, '.fgos'), path.join(sibling, '.fgos'), 'dir');
       const siblingResult = buildAddon({ ...env }, sibling);
       assert.notEqual(fs.realpathSync(siblingResult.manifest), fs.realpathSync(result.manifest), 'shared .fgos keeps distinct checkout manifests');
@@ -129,6 +131,7 @@ test('a script reuses a fresh staged addon without cargo and names a stale one i
     fs.copyFileSync(path.join(root, 'Cargo.lock'), path.join(repo, 'Cargo.lock'));
     fs.symlinkSync(path.join(root, 'packages'), path.join(repo, 'packages'), 'dir');
     fs.symlinkSync(path.join(root, 'apps'), path.join(repo, 'apps'), 'dir');
+    fs.symlinkSync(path.join(root, 'domains'), path.join(repo, 'domains'), 'dir');
     fs.symlinkSync(path.join(root, 'scripts'), path.join(repo, 'scripts'), 'dir');
     fs.symlinkSync(path.join(root, 'src'), path.join(repo, 'src'), 'dir');
 

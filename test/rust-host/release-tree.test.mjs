@@ -175,6 +175,7 @@ test('a failed build removes what it staged and a non-empty output directory is 
     // The builder asks this host for the source payload (`fgos internal source-payload`), so it is the suite's real host.
     fs.copyFileSync(releaseBinaryPath(releaseOutputDir(), 'fgos'), releaseBinaryPath(path.join(output, 'release'), 'fgos'));
     fs.writeFileSync(releaseBinaryPath(path.join(output, 'release'), 'fgctl'), 'fixture fgctl');
+    fs.writeFileSync(releaseBinaryPath(path.join(output, 'release'), 'fgos-coding'), 'fixture pack');
     const env = { ...process.env, CARGO_TARGET_DIR: output };
     const build = (outDir) => buildRustDistribution({ repoRoot: repo, outDir, env });
 
@@ -289,4 +290,26 @@ test('R3: Staged release tree runs P02 harness from outside checkout with cleane
   } finally {
     fs.rmSync(outsideWorkDir, { recursive: true, force: true });
   }
+});
+
+// The pack lane end to end: the staged host finds the pack binary its own manifest names (`entries.packs`) and runs
+// `fgos coding authority` against this checkout's model. Why no other test proves it: apps/fgos/tests/pack_route.rs
+// runs a stub pack, and the pack's own tests run its binary without the host.
+test('the staged release runs the coding pack it ships: coding authority model and check --diff answer from the model', () => {
+  const stagedBinary = path.join(staged.dir, 'bin', 'fgos');
+  const manifest = JSON.parse(fs.readFileSync(path.join(staged.dir, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.entries.packs?.coding, `bin/${path.basename(releaseBinaryPath(staged.dir, 'fgos-coding'))}`);
+  const env = { ...process.env };
+  for (const key of ACTIVE_RELEASE_KEYS) delete env[key];
+  const run = (args) => spawnSync(stagedBinary, args, { cwd: REPO_ROOT, encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
+
+  const model = run(['coding', 'authority', 'model', '--json']);
+  assert.equal(model.status, 0, model.stderr);
+  assert.ok(JSON.parse(model.stdout).data.components.some((c) => c.id === 'component-authority'), model.stdout.slice(0, 200));
+
+  const check = run(['coding', 'authority', 'check', '--diff', 'HEAD', '--json']);
+  assert.equal(check.status, 0, check.stderr);
+  const answer = JSON.parse(check.stdout).data;
+  assert.equal(answer.authority, 'active');
+  assert.equal(answer.mode, 'diff');
 });

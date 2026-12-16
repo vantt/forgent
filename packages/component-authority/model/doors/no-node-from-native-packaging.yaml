@@ -14,6 +14,9 @@ allowed:
   - path: packages/distribution/rust/src/agent_hooks.rs
     count: 2
     reason: the hook rows' shim probe runs the project's own shim (never Node) with the `hook` route's kinds and benign input, through the process door
+  - path: apps/fgos/src/pack_exec.rs
+    count: 1
+    reason: the pack lane reads the verified release payload (the pack's manifest and binary path) through the payload locator; it runs the pack binary, never Node
   - path: packages/session-host/rust/src/release.rs
     count: 1
     reason: the release check's environment fingerprint reads the version of the Node the checks run under (the project's checks include Node tests), so a green run recorded under another Node is never reused; it runs no Node code
