@@ -764,7 +764,7 @@ impl Portfolio for Fake {
                 created: "2026-11-26".into(),
                 blocked_by: vec![],
                 footprint: vec!["src/a".into()],
-                source: vec![],
+                source: vec!["p-a".into()],
                 lead: None,
                 host: None,
                 lane: None,
@@ -777,6 +777,18 @@ impl Portfolio for Fake {
 impl Admission for Fake {
     fn machine(&self) -> Result<String, String> {
         Ok("m1".to_owned())
+    }
+    fn work(&self, _: &[Plan]) -> Result<fgos_supervision::pull_order::Work, String> {
+        // `plan-a` names the committed item `p-a` (ceiling `execute`).
+        let item = serde_json::from_value(serde_json::json!({
+            "id": "p-a", "title": "a", "domain": "coding", "work_type": "feature", "priority": "P1",
+            "area": "work", "status": "todo", "status_category": "todo", "created": "2026-11-26",
+            "ceiling": "execute", "links": {},
+        }))
+        .unwrap();
+        let mut work = fgos_supervision::pull_order::Work::default();
+        work.view.items.insert("p-a".to_owned(), item);
+        Ok(work)
     }
     fn capacity(&self) -> Result<Capacity, String> {
         Ok(Capacity {

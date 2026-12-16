@@ -18,6 +18,9 @@ use fgos_work_item::model::view::View;
 use fgos_work_item::model::vocabulary::vocabulary;
 use fgos_work_item::query::{goals, top_unblock, what_if};
 
+use crate::discussion_source::discussion_dir;
+use crate::portfolio::Plan;
+
 /// The root stage admission pulls for: a plan runs only under an item whose ceiling reaches it.
 pub const EXECUTE: &str = "execute";
 /// The root stage preparation pulls for.
@@ -300,4 +303,107 @@ pub fn pull_order(view: &View, facts: &PullFacts, stage: &str) -> Pull {
         place(&mut pull, &mut taken, &item.id, Why::TieBreak);
     }
     pull
+}
+
+/// What admission and preparation read of the work-item record, once per wake.
+#[derive(Debug, Clone, Default)]
+pub struct Work {
+    pub view: View,
+    /// The `source` entries of each discussion directory a plan names, read by the host from its `DISCUSSION.md`.
+    pub discussions: BTreeMap<String, Vec<String>>,
+    /// A full UTC timestamp.
+    pub now: String,
+}
+
+/// The open items a plan answers (D17): the items its `source` names directly or through a discussion it names;
+/// when none of those is open, the open items whose own `source` names the plan. Goal items are containers, never
+/// answers.
+pub fn plan_items<'a>(plan: &Plan, work: &'a Work) -> Vec<&'a Item> {
+    let open = |id: &str| {
+        work.view
+            .items
+            .get(id)
+            .filter(|i| is_open(i) && i.work_type != "goal")
+    };
+    let mut found: Vec<&Item> = Vec::new();
+    let push = |item: &'a Item, found: &mut Vec<&'a Item>| {
+        if !found.iter().any(|f| f.id == item.id) {
+            found.push(item);
+        }
+    };
+    for entry in &plan.source {
+        if let Some(item) = open(entry) {
+            push(item, &mut found);
+        } else if let Some(ids) = discussion_dir(entry).and_then(|d| work.discussions.get(d)) {
+            for item in ids.iter().filter_map(|id| open(id)) {
+                push(item, &mut found);
+            }
+        }
+    }
+    if found.is_empty() {
+        let names = [
+            plan.dir.clone(),
+            format!("plan:{}", plan.dir),
+            format!("plans/{}", plan.dir),
+            format!("plans/{}/plan.md", plan.dir),
+        ];
+        for item in work.view.items.values() {
+            if item.links.source.iter().any(|s| names.contains(s)) {
+                if let Some(item) = open(&item.id) {
+                    push(item, &mut found);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Why admission holds a normal ready plan on its commitment (D14, D17): `held-no-ceiling` when no open item answers
+/// it or none carries a ceiling, `held-ceiling:<stage>` when the ceiling stops before `execute`. A `lane: fast` plan
+/// is the owner's own call through the fast-lane door and is never held here.
+pub fn commitment_hold(plan: &Plan, work: &Work) -> Option<String> {
+    if plan.is_fast() {
+        return None;
+    }
+    let items = plan_items(plan, work);
+    if items.iter().any(|i| reaches(i, EXECUTE)) {
+        return None;
+    }
+    Some(match items.iter().find_map(|i| i.ceiling.as_deref()) {
+        Some(ceiling) => format!("held-ceiling:{ceiling}"),
+        None => "held-no-ceiling".to_owned(),
+    })
+}
+
+/// The item a plan stands for in the order: of the items it answers, the earliest pulled.
+pub fn plan_item(plan: &Plan, work: &Work, pull: &Pull) -> Option<String> {
+    plan_items(plan, work)
+        .into_iter()
+        .filter_map(|i| pull.position(&i.id).map(|at| (at, i.id.clone())))
+        .min()
+        .map(|(_, id)| id)
+}
+
+/// The items `ready` and running plans answer: what they wait on is a flow-blocker.
+pub fn flow_targets(plans: &[Plan], work: &Work) -> Vec<String> {
+    let mut targets: Vec<String> = plans
+        .iter()
+        .filter(|p| p.status == "ready" || p.status == "running")
+        .flat_map(|p| plan_items(p, work).into_iter().map(|i| i.id.clone()))
+        .collect();
+    targets.sort();
+    targets.dedup();
+    targets
+}
+
+/// Admission order (D20): `lane: fast` plans first (their own reserve), then each plan at its item's place in the
+/// pull, then `created`, then directory. A plan no pulled item answers comes last.
+pub fn admission_order(plans: &mut [Plan], work: &Work, pull: &Pull) {
+    let key = |p: &Plan| {
+        let at = plan_item(p, work, pull)
+            .and_then(|i| pull.position(&i))
+            .unwrap_or(usize::MAX);
+        (!p.is_fast(), at, p.created.clone(), p.dir.clone())
+    };
+    plans.sort_by_cached_key(key);
 }

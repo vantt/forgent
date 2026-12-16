@@ -1,0 +1,115 @@
+{
+  "comment": "Cutover of plan 261205-2218 phase 5 (criterion 10, D17), computed 2026-12-17 on the live record. Run by the landing session BEFORE phase 5 lands: for each `mint` entry, `fgos backlog add --input <its input>` then `fgos backlog link <new id> --source plans/<plan>/plan.md` and `fgos backlog set <new id> --ceiling execute`; for each `setCeiling` entry, `fgos backlog set <item> --ceiling execute`. Reverse: close the minted items with `fgos backlog set <id> --status wontfix`; a ceiling execute keeps today's behaviour.",
+  "mint": [
+    {
+      "plan": "261106-1216-doctor-readiness-only",
+      "input": {
+        "title": "Deliver plan 261106-1216-doctor-readiness-only",
+        "why": "Admission now reads the owner's commitment from the item a plan answers (ds-ipvis4jkpc D14, D17); plan 261106-1216-doctor-readiness-only answered no open item at the cutover, so this item keeps it admittable as it was.",
+        "doneWhen": "Plan 261106-1216-doctor-readiness-only is done or withdrawn.",
+        "notes": "Minted by the cutover of plan 261205-2218-work-pull-one-order-for-preparation-and-admission (phase 5). Lower the ceiling to stop the plan before execute.",
+        "area": "supervision",
+        "priority": "P2"
+      }
+    },
+    {
+      "plan": "261215-1236-coding-pack-and-authority",
+      "input": {
+        "title": "Deliver plan 261215-1236-coding-pack-and-authority",
+        "why": "Admission now reads the owner's commitment from the item a plan answers (ds-ipvis4jkpc D14, D17); plan 261215-1236-coding-pack-and-authority answered no open item at the cutover, so this item keeps it admittable as it was.",
+        "doneWhen": "Plan 261215-1236-coding-pack-and-authority is done or withdrawn.",
+        "notes": "Minted by the cutover of plan 261205-2218-work-pull-one-order-for-preparation-and-admission (phase 5). Lower the ceiling to stop the plan before execute.",
+        "area": "supervision",
+        "priority": "P2"
+      }
+    },
+    {
+      "plan": "261215-1327-coding-pack-test-and-verify",
+      "input": {
+        "title": "Deliver plan 261215-1327-coding-pack-test-and-verify",
+        "why": "Admission now reads the owner's commitment from the item a plan answers (ds-ipvis4jkpc D14, D17); plan 261215-1327-coding-pack-test-and-verify answered no open item at the cutover, so this item keeps it admittable as it was.",
+        "doneWhen": "Plan 261215-1327-coding-pack-test-and-verify is done or withdrawn.",
+        "notes": "Minted by the cutover of plan 261205-2218-work-pull-one-order-for-preparation-and-admission (phase 5). Lower the ceiling to stop the plan before execute.",
+        "area": "supervision",
+        "priority": "P2"
+      }
+    },
+    {
+      "plan": "261117-0831-mail-frame-reword-remeasure",
+      "input": {
+        "title": "Deliver plan 261117-0831-mail-frame-reword-remeasure",
+        "why": "Admission now reads the owner's commitment from the item a plan answers (ds-ipvis4jkpc D14, D17); plan 261117-0831-mail-frame-reword-remeasure answered no open item at the cutover, so this item keeps it admittable as it was.",
+        "doneWhen": "Plan 261117-0831-mail-frame-reword-remeasure is done or withdrawn.",
+        "notes": "Minted by the cutover of plan 261205-2218-work-pull-one-order-for-preparation-and-admission (phase 5). Lower the ceiling to stop the plan before execute.",
+        "area": "supervision",
+        "priority": "P2"
+      }
+    },
+    {
+      "plan": "261122-2110-coach-agent-and-observe-views",
+      "input": {
+        "title": "Deliver plan 261122-2110-coach-agent-and-observe-views",
+        "why": "Admission now reads the owner's commitment from the item a plan answers (ds-ipvis4jkpc D14, D17); plan 261122-2110-coach-agent-and-observe-views answered no open item at the cutover, so this item keeps it admittable as it was.",
+        "doneWhen": "Plan 261122-2110-coach-agent-and-observe-views is done or withdrawn.",
+        "notes": "Minted by the cutover of plan 261205-2218-work-pull-one-order-for-preparation-and-admission (phase 5). Lower the ceiling to stop the plan before execute.",
+        "area": "supervision",
+        "priority": "P2"
+      }
+    },
+    {
+      "plan": "261118-1117-external-ui-integration-multica",
+      "input": {
+        "title": "Deliver plan 261118-1117-external-ui-integration-multica",
+        "why": "Admission now reads the owner's commitment from the item a plan answers (ds-ipvis4jkpc D14, D17); plan 261118-1117-external-ui-integration-multica answered no open item at the cutover, so this item keeps it admittable as it was.",
+        "doneWhen": "Plan 261118-1117-external-ui-integration-multica is done or withdrawn.",
+        "notes": "Minted by the cutover of plan 261205-2218-work-pull-one-order-for-preparation-and-admission (phase 5). Lower the ceiling to stop the plan before execute.",
+        "area": "supervision",
+        "priority": "P2"
+      }
+    },
+    {
+      "plan": "261030-1029-harden-gate-door-two-levels",
+      "input": {
+        "title": "Deliver plan 261030-1029-harden-gate-door-two-levels",
+        "why": "Admission now reads the owner's commitment from the item a plan answers (ds-ipvis4jkpc D14, D17); plan 261030-1029-harden-gate-door-two-levels answered no open item at the cutover, so this item keeps it admittable as it was.",
+        "doneWhen": "Plan 261030-1029-harden-gate-door-two-levels is done or withdrawn.",
+        "notes": "Minted by the cutover of plan 261205-2218-work-pull-one-order-for-preparation-and-admission (phase 5). Lower the ceiling to stop the plan before execute.",
+        "area": "supervision",
+        "priority": "P2"
+      }
+    },
+    {
+      "plan": "261021-1656-convention-second-wave",
+      "input": {
+        "title": "Deliver plan 261021-1656-convention-second-wave",
+        "why": "Admission now reads the owner's commitment from the item a plan answers (ds-ipvis4jkpc D14, D17); plan 261021-1656-convention-second-wave answered no open item at the cutover, so this item keeps it admittable as it was.",
+        "doneWhen": "Plan 261021-1656-convention-second-wave is done or withdrawn.",
+        "notes": "Minted by the cutover of plan 261205-2218-work-pull-one-order-for-preparation-and-admission (phase 5). Lower the ceiling to stop the plan before execute.",
+        "area": "supervision",
+        "priority": "P2"
+      }
+    }
+  ],
+  "setCeiling": [
+    {
+      "plan": "261125-1125-orchestration-skeleton-players",
+      "item": "p-f367pplkhu"
+    },
+    {
+      "plan": "261205-2218-work-pull-one-order-for-preparation-and-admission",
+      "item": "p-xz3rns7o52"
+    },
+    {
+      "plan": "261216-2346-work-item-leftovers-after-harden",
+      "item": "p-3ulx4375vx"
+    },
+    {
+      "plan": "261127-1003-h2-step2-core-write-door",
+      "item": "p-ixrbglli5o"
+    },
+    {
+      "plan": "261201-2353-verification-eval-engine",
+      "item": "p-wrohrsasnp"
+    }
+  ]
+}

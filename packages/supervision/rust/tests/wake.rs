@@ -1,4 +1,5 @@
 //! The wake door and the supervisor verbs over fake ports, one behaviour per test.
+use fgos_supervision::pull_order::Work;
 use fgos_supervision::{
     keeper::{self, Action, Caps, Decision, History, Input, Need, Players, Raise, Snapshot},
     portfolio::RefusedItem,
@@ -11,6 +12,7 @@ use fgos_supervision::{
         StuckOutcome, Telemetry, Trigger, WakeLog, WakeOutcome, WakeSpan, WakeState,
     },
 };
+use fgos_work_item::model::item::Item;
 use std::cell::{Cell, RefCell};
 
 const HANDLE: &str = "forgent";
@@ -58,7 +60,30 @@ struct Fake {
     state: Cell<WakeState>,
     now: Cell<i64>,
     spans: RefCell<Vec<WakeSpan>>,
+    /// The work-item record: each plan is answered by an item `it-<dir>` (its plan's priority and `created`) with
+    /// ceiling `execute`, unless `ceilings` names another (`None`: no ceiling); `items` are added over them.
+    ceilings: Vec<(String, Option<String>)>,
+    items: Vec<Item>,
+    work_error: Option<String>,
 }
+
+/// A work item as the record folds it.
+fn item(
+    id: &str,
+    priority: &str,
+    created: &str,
+    ceiling: Option<&str>,
+    source: &[&str],
+    depends: &[&str],
+) -> Item {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "title": id, "domain": "coding", "work_type": "feature", "priority": priority, "area": "work",
+        "status": "todo", "status_category": "todo", "created": created, "ceiling": ceiling,
+        "links": { "source": source, "dependsOn": depends },
+    }))
+    .unwrap()
+}
+
 impl Fake {
     fn new() -> Self {
         Fake {
@@ -161,6 +186,36 @@ impl Identity for Fake {
 impl Admission for Fake {
     fn machine(&self) -> Result<String, String> {
         Ok(M.to_owned())
+    }
+    fn work(&self, plans: &[Plan]) -> Result<Work, String> {
+        if let Some(code) = &self.work_error {
+            return Err(code.clone());
+        }
+        let mut work = Work {
+            now: "2026-12-17T00:00:00Z".into(),
+            ..Work::default()
+        };
+        for p in plans {
+            let ceiling = self
+                .ceilings
+                .iter()
+                .find(|(dir, _)| *dir == p.dir)
+                .map_or(Some("execute".to_owned()), |(_, c)| c.clone());
+            let source = format!("plans/{}/plan.md", p.dir);
+            let it = item(
+                &format!("it-{}", p.dir),
+                &p.priority,
+                &p.created,
+                ceiling.as_deref(),
+                &[&source],
+                &[],
+            );
+            work.view.items.insert(it.id.clone(), it);
+        }
+        for it in &self.items {
+            work.view.items.insert(it.id.clone(), it.clone());
+        }
+        Ok(work)
     }
     fn capacity(&self) -> Result<Capacity, String> {
         let reads = self.capacity_reads.get();
@@ -439,6 +494,11 @@ fn running(dir: &str, lead: Option<&str>) -> Plan {
     read_plan(dir, &text).unwrap()
 }
 
+/// The record answering every plan with a committed item (ceiling `execute`).
+fn committed(plans: &[Plan]) -> Work {
+    Fake::new().work(plans).unwrap()
+}
+
 fn holders(role: &str) -> Holder {
     match role {
         "lead:S1" => Holder::Live {
@@ -459,7 +519,18 @@ fn a_running_plan_reads_its_named_leads_liveness_in_this_project() {
         hosted(running("gamma", Some("lead:OTHER")), Some(M)),
         plan("delta", "ready"),
     ];
-    let view = supervisor::plans(&plans, &[], &[], &[], HANDLE, "p1", &holders, 4, M);
+    let view = supervisor::plans(
+        &plans,
+        &[],
+        &[],
+        &[],
+        HANDLE,
+        "p1",
+        &holders,
+        4,
+        M,
+        &committed(&plans),
+    );
     assert_eq!((view.leads_live, view.max_leads), (3, 4));
     let live: Vec<_> = view.rows.iter().map(|r| r.lead_live).collect();
     assert_eq!(live, [Some(true), Some(false), Some(false), None]);
@@ -485,7 +556,18 @@ fn two_running_plans_with_live_leads_count_two_and_the_view_has_no_waiting_count
         two_phase_running("alpha", "lead:A", "todo"),
         two_phase_running("beta", "lead:B", "todo"),
     ];
-    let view = supervisor::plans(&plans, &[], &[], &[], HANDLE, "p1", &live_here, 1, M);
+    let view = supervisor::plans(
+        &plans,
+        &[],
+        &[],
+        &[],
+        HANDLE,
+        "p1",
+        &live_here,
+        1,
+        M,
+        &committed(&plans),
+    );
     assert_eq!(view.leads_live, 2);
     assert!(view.to_json().get("leadsWaiting").is_none());
 }
@@ -518,7 +600,18 @@ fn a_live_lead_of_a_done_or_absent_plan_counts_once_never_twice() {
 fn the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does() {
     let plans = vec![running("alpha", Some("lead:A"))];
     let roles = vec!["lead:A".to_owned(), "head:lead-gone".to_owned()];
-    let view = supervisor::plans(&plans, &[], &[], &roles, HANDLE, "p1", &live_here, 4, M);
+    let view = supervisor::plans(
+        &plans,
+        &[],
+        &[],
+        &roles,
+        HANDLE,
+        "p1",
+        &live_here,
+        4,
+        M,
+        &committed(&plans),
+    );
     let load = supervisor::lead_load(&plans, &roles, HANDLE, "p1", &live_here, M);
     assert_eq!(view.leads_live, 2);
     assert_eq!(view.leads_live, load);
@@ -527,7 +620,18 @@ fn the_view_counts_a_live_lead_of_a_done_plan_exactly_as_admission_does() {
 #[test]
 fn a_running_plan_naming_no_lead_is_held_and_never_a_restart_candidate() {
     let plans = vec![running("alpha", None)];
-    let view = supervisor::plans(&plans, &[], &[], &[], HANDLE, "p1", &holders, 4, M);
+    let view = supervisor::plans(
+        &plans,
+        &[],
+        &[],
+        &[],
+        HANDLE,
+        "p1",
+        &holders,
+        4,
+        M,
+        &committed(&plans),
+    );
     assert_eq!(view.rows[0].lead_live, None);
     assert!(view.rows[0].lead_unnamed && !view.rows[0].admissible);
     let json = view.to_json();
@@ -548,7 +652,18 @@ fn running_plans_split_by_host_into_watched_elsewhere_and_unnamed() {
         hosted(running("alive", Some("lead:S1")), None),
         hosted(running("dead", Some("lead:GONE")), None),
     ];
-    let view = supervisor::plans(&plans, &[], &[], &[], HANDLE, "p1", &holders, 4, M);
+    let view = supervisor::plans(
+        &plans,
+        &[],
+        &[],
+        &[],
+        HANDLE,
+        "p1",
+        &holders,
+        4,
+        M,
+        &committed(&plans),
+    );
     // The plan on another machine holds no slot even though its role reads live here.
     assert_eq!(view.leads_live, 3);
     let rows = &view.rows;
@@ -984,18 +1099,6 @@ fn with_max_leads_and_the_fast_lane_reserve_both_full_a_ready_fast_plan_is_held(
 }
 
 #[test]
-fn a_ready_fast_plan_is_ordered_before_a_normal_plan_of_the_same_priority_only() {
-    let mut plans = vec![
-        plan("alpha", "ready"),
-        fast(plan("zeta", "ready")),
-        with_priority("urgent", "P0"),
-    ];
-    fgos_supervision::portfolio::order(&mut plans, None);
-    let dirs: Vec<&str> = plans.iter().map(|p| p.dir.as_str()).collect();
-    assert_eq!(dirs, ["urgent", "zeta", "alpha"]);
-}
-
-#[test]
 fn a_supervisor_between_turns_is_stopped_and_replaced_by_the_next_wake() {
     let f = live_with(Activity::Idle).with_event("plan-done");
     assert_eq!(f.wake(), WakeOutcome::Started);
@@ -1157,20 +1260,124 @@ fn an_urgent_plan_with_no_free_lane_waits_by_name_and_the_freed_lane_takes_it() 
     assert!(g.stopped.borrow().is_empty());
 }
 
+// D4/D20 change the order this test owned: P1-P3 leave the ranking, so plans whose items carry no P0, flow-blocker or
+// goal are admitted oldest item first, then by name.
 #[test]
-fn a_non_urgent_plan_keeps_the_ordinary_priority_then_name_order() {
+fn plans_with_no_p0_flow_blocker_or_goal_are_admitted_by_age_then_name_whatever_their_p1_to_p3() {
     let mut f = admission_fixture(3, 3);
     f.plans = vec![
         with_priority("gamma", "P2"),
         with_priority("beta", "P1"),
         with_priority("alpha", "P2"),
     ];
+    f.plans[0].created = "2026-10-01".into();
     f.live_roles.borrow_mut().push("head:lead-working".into());
     f.activity.set(Some(Activity::Busy));
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
     let order: Vec<String> = decisions(&f).into_iter().map(|(s, _)| s).collect();
-    assert_eq!(order, vec!["plan:beta", "plan:alpha", "plan:gamma"]);
+    assert_eq!(order, vec!["plan:gamma", "plan:alpha", "plan:beta"]);
     assert!(f.stopped.borrow().is_empty());
+}
+
+// Criterion 1 (D14): the owner's commitment is the item's ceiling; no new proof covered it.
+#[test]
+fn a_ready_plan_whose_item_has_no_ceiling_or_stops_before_execute_is_never_admitted_and_one_at_execute_is(
+) {
+    let mut f = admission_fixture(4, 4);
+    f.plans = vec![
+        plan("none", "ready"),
+        plan("planned", "ready"),
+        plan("orphan", "ready"),
+        plan("go", "ready"),
+    ];
+    f.ceilings = vec![
+        ("none".into(), None),
+        ("planned".into(), Some("plan".into())),
+    ];
+    // `orphan` is answered by no open item: its only item is done.
+    f.items = vec![{
+        let mut done = item(
+            "it-orphan",
+            "P2",
+            "2026-11-01",
+            Some("execute"),
+            &["plans/orphan/plan.md"],
+            &[],
+        );
+        done.status = "done".into();
+        done
+    }];
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    let mut got = decisions(&f);
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            ("plan:go".into(), "admitted".into()),
+            ("plan:none".into(), "held-no-ceiling".into()),
+            ("plan:orphan".into(), "held-no-ceiling".into()),
+            ("plan:planned".into(), "held-ceiling:plan".into()),
+        ]
+    );
+    // The read view agrees with the wake.
+    let view = supervisor::plans(
+        &f.plans,
+        &[],
+        &[],
+        &[],
+        HANDLE,
+        "p1",
+        &|_| Holder::NotLive,
+        4,
+        M,
+        &f.work(&f.plans).unwrap(),
+    );
+    let open: Vec<&str> = view
+        .rows
+        .iter()
+        .filter(|r| r.admissible)
+        .map(|r| r.dir.as_str())
+        .collect();
+    assert_eq!(open, vec!["go"]);
+}
+
+// Criterion 11 at admission (D19, D20): a ready plan whose item a running plan's item waits on goes first.
+#[test]
+fn a_ready_plan_whose_item_blocks_running_work_is_admitted_before_an_older_plan() {
+    let mut f = admission_fixture(4, 1);
+    f.plans = vec![
+        plan("older", "ready"),
+        plan("fixer", "ready"),
+        running("working", Some("head:lead-working")),
+    ];
+    f.plans[1].created = "2026-12-01".into();
+    f.live_roles.borrow_mut().push("head:lead-working".into());
+    f.activity.set(Some(Activity::Busy));
+    f.items = vec![item(
+        "it-working",
+        "P2",
+        "2026-11-01",
+        Some("execute"),
+        &["plans/working/plan.md"],
+        &["it-fixer"],
+    )];
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert_eq!(
+        decisions(&f),
+        vec![
+            ("plan:fixer".into(), "admitted".into()),
+            ("plan:older".into(), "held-no-lane".into()),
+        ]
+    );
+}
+
+// The work-item record is read through a door: an unreadable one never reads as "no commitment".
+#[test]
+fn an_unreadable_work_item_record_admits_nothing_and_leaves_judgement() {
+    let mut f = admission_fixture(4, 4);
+    f.work_error = Some("work-item-unreadable:event-store-unavailable".into());
+    assert_eq!(f.wake(), WakeOutcome::Started);
+    assert!(f.admitted.borrow().is_empty());
 }
 
 #[test]
@@ -1394,6 +1601,7 @@ fn a_ready_plan_overlapping_a_running_plan_is_admitted_and_the_overlap_is_report
         &|_| Holder::NotLive,
         3,
         M,
+        &committed(&f.plans),
     );
     let row = view.rows.iter().find(|r| r.dir == "alpha").unwrap();
     assert_eq!(

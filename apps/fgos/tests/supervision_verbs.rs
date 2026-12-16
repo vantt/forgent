@@ -831,6 +831,22 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
 /// Puts `PLAN` in this clone's record as `ready`. A plan's status is a fact of the record: whatever its `plan.md` says,
 /// admission reads the record, so a fixture that wants an admissible plan writes it there.
 fn seed_ready_plan(scene: &Scene) {
+    // The owner's commitment (D14, D17): a row whose ceiling reaches `execute` names the plan.
+    let item = add_backlog_row(scene, "Committed work");
+    // The domain registry `add` needs rides the seed's commit, so the checkout stays clean.
+    git(
+        &scene.project(),
+        &["add", "-f", "domains/coding/compiled.json"],
+    );
+    git(&scene.project(), &["commit", "-q", "-m", "coding domain"]);
+    scene.data(&["backlog", "set", &item, "--ceiling", "execute"]);
+    scene.data(&[
+        "backlog",
+        "link",
+        &item,
+        "--source",
+        &format!("plans/{PLAN}/plan.md"),
+    ]);
     scene.data(&[
         "backlog",
         "set",

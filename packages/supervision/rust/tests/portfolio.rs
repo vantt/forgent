@@ -6,9 +6,8 @@ use std::collections::BTreeMap;
 
 use fgos_supervision::portfolio::{
     admission_hold, admission_verdict, body_has_heading, claim_planner_on_record, collisions,
-    head_name, name_tag, order, plan_on_record, plan_overlaps, planner_claim, read_plan,
-    supervisor_name, widened_text, ArtifactFacts, ArtifactRecord, Plan, PlannerClaim,
-    DISCUSSION_INPUT, ROW_INPUT,
+    head_name, name_tag, plan_on_record, plan_overlaps, planner_claim, read_plan, supervisor_name,
+    widened_text, ArtifactFacts, ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT,
 };
 
 /// A fake work-item record: artifact facts and row statuses in memory, claims taken and refused by script.
@@ -53,10 +52,25 @@ fn discussion_record(status: &str) -> Record {
     record
 }
 
+/// The work-item record answering every plan with an item whose ceiling reaches `execute`.
+fn committed(plans: &[Plan]) -> fgos_supervision::pull_order::Work {
+    let mut work = fgos_supervision::pull_order::Work::default();
+    for p in plans {
+        let item: fgos_work_item::model::item::Item = serde_json::from_value(serde_json::json!({
+            "id": format!("it-{}", p.dir), "title": "t", "domain": "coding", "work_type": "feature",
+            "priority": "P2", "area": "work", "status": "todo", "status_category": "todo", "created": p.created,
+            "ceiling": "execute", "links": { "source": [format!("plans/{}/plan.md", p.dir)] },
+        }))
+        .unwrap();
+        work.view.items.insert(item.id.clone(), item);
+    }
+    work
+}
+
 /// The plans a supervisor may start under one portfolio verdict, no unreadable directories.
 fn open<'a>(plans: &'a [Plan], done: &[String]) -> Vec<&'a Plan> {
     let verdict = admission_verdict(plans, &[]);
-    fgos_supervision::portfolio::admissible(plans, done, "m1", &verdict)
+    fgos_supervision::portfolio::admissible(plans, done, "m1", &verdict, &committed(plans))
 }
 
 /// A ready plan's overlaps with running plans under one portfolio verdict.
@@ -340,52 +354,6 @@ fn only_refused_ready_plans_need_admission_judgement() {
 }
 
 #[test]
-fn order_sorts_by_priority_then_created_then_dir() {
-    let mut plans = vec![
-        plan("b", "ready", "P2", "2026-11-02", &[], &[]),
-        plan("c", "ready", "P1", "2026-11-09", &[], &[]),
-        plan("a", "ready", "P2", "2026-11-02", &[], &[]),
-        plan("d", "ready", "P2", "2026-11-01", &[], &[]),
-    ];
-    order(&mut plans, None);
-    let dirs: Vec<&str> = plans.iter().map(|p| p.dir.as_str()).collect();
-    assert_eq!(dirs, ["c", "d", "a", "b"]);
-}
-
-#[test]
-fn plans_from_the_origin_month_floor_on_come_first_whatever_their_priority() {
-    let mut plans = vec![
-        plan("261020-old", "ready", "P2", "2026-10-20", &[], &[]),
-        plan("261102-nov", "ready", "P2", "2026-11-02", &[], &[]),
-        plan("261204-dec", "ready", "P2", "2026-12-04", &[], &[]),
-        plan("261001-top", "ready", "P1", "2026-10-01", &[], &[]),
-        plan("nodir", "ready", "P2", "2026-11-30", &[], &[]),
-    ];
-    order(&mut plans, Some("2611"));
-    let dirs: Vec<&str> = plans.iter().map(|p| p.dir.as_str()).collect();
-    assert_eq!(
-        dirs,
-        ["261102-nov", "nodir", "261204-dec", "261001-top", "261020-old"],
-        "plans from the floor month on precede October whatever their priority; priority orders within each group"
-    );
-    let mut one_priority = vec![
-        plan("261020-old", "ready", "P2", "2026-10-20", &[], &[]),
-        plan("261102-nov", "ready", "P2", "2026-11-02", &[], &[]),
-    ];
-    order(&mut one_priority, Some("2611"));
-    assert_eq!(one_priority[0].dir, "261102-nov");
-    let mut mixed = vec![
-        plan("261001-oct", "ready", "P1", "2026-10-01", &[], &[]),
-        plan("261102-nov", "ready", "P2", "2026-11-02", &[], &[]),
-    ];
-    order(&mut mixed, Some("2611"));
-    assert_eq!(
-        mixed[0].dir, "261102-nov",
-        "an October P1 never precedes a November P2"
-    );
-}
-
-#[test]
 fn a_plan_blocked_by_a_plan_that_is_not_done_is_not_admissible() {
     let plans = vec![
         plan("dep", "draft", "P1", "2026-11-01", &[], &["src/d/"]),
@@ -423,6 +391,7 @@ fn a_plan_whose_footprint_overlaps_a_running_plan_is_admissible_and_its_row_list
         &|_| Holder::NotLive,
         2,
         "m1",
+        &committed(&plans),
     );
     let json = view.to_json();
     assert_eq!(json["plans"][1]["admissible"], true);
@@ -1096,6 +1065,7 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
 ) {
     use fgos_supervision::{supervisor, wake::Holder};
     let view = |plan: Plan| {
+        let work = committed(std::slice::from_ref(&plan));
         supervisor::plans(
             &[plan],
             &[],
@@ -1106,6 +1076,7 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
             &|_| Holder::NotLive,
             2,
             "m1",
+            &work,
         )
     };
     let all = view(parked_plan("parked"));
@@ -1128,6 +1099,7 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
         },
         2,
         "m1",
+        &committed(&[parked_plan("parked")]),
     );
     assert_eq!(live.rows[0].lead_live, Some(true));
     assert!(live.rows[0].parked.is_some());

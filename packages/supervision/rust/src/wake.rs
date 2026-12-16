@@ -5,8 +5,10 @@ use crate::{
     keeper::{self, Action, Decision, Raise},
     portfolio::RefusedItem,
     portfolio::{
-        admission_hold, admission_verdict, collisions, head_name, order, supervisor_name, Plan,
-        Verdict,
+        admission_hold, admission_verdict, collisions, head_name, supervisor_name, Plan, Verdict,
+    },
+    pull_order::{
+        admission_order, commitment_hold, flow_targets, pull_order, PullFacts, Work, EXECUTE,
     },
     queue::{Queue, QueueError, RaisedEvent},
     supervisor::{fast_lead_load, lead_load, lead_slot_free},
@@ -155,10 +157,9 @@ pub trait Admission {
     /// plan or failed publication refuses. The wake starts no lead: the keeper's plans source
     /// starts the lead of a plan this made `running`.
     fn admit(&self, plan: &Plan, role: &str) -> Result<(), AdmitRefusal>;
-    /// The `yymm` floor of the admission order, from the supervisor config; `None` applies no floor.
-    fn origin_floor(&self) -> Result<Option<String>, String> {
-        Ok(None)
-    }
+    /// The work-item record as admission and the pull read it, with the discussion sources of the discussions
+    /// `plans` name. Unreadable refuses: an unread record never means "no commitment".
+    fn work(&self, plans: &[Plan]) -> Result<Work, String>;
     /// Why this machine has no room for another lead now: the measured free memory or disk against its floor,
     /// naming both; `None` when both floors are met or a fact is unknown.
     fn capacity_hold(&self) -> Option<String> {
@@ -577,8 +578,8 @@ fn admit_ready(
     let Some(project) = ports.project.project() else {
         return false;
     };
-    let floor = match ports.admission.origin_floor() {
-        Ok(floor) => floor,
+    let work = match ports.admission.work(&plans) {
+        Ok(work) => work,
         Err(code) => {
             ports.telemetry.emit(&WakeSpan {
                 name: "fgos.supervisor.wake",
@@ -590,7 +591,18 @@ fn admit_ready(
             return true;
         }
     };
-    order(&mut plans, floor.as_deref());
+    let incidents = incident_items(ports.queue, &work);
+    let targets = flow_targets(&plans, &work);
+    let pull = pull_order(
+        &work.view,
+        &PullFacts {
+            now: &work.now,
+            flow_targets: &targets,
+            incidents: &incidents,
+        },
+        EXECUTE,
+    );
+    admission_order(&mut plans, &work, &pull);
     let mut reserved_lanes = 0;
     for i in 0..plans.len() {
         if plans[i].status != "ready" {
@@ -622,21 +634,25 @@ fn admit_ready(
         };
         let mut outcome = "nothing-admissible";
         let mut publication_failed = false;
-        let hold = ready_plan_hold(
-            ports.identity,
-            ports.admission,
-            &project,
-            &plans,
-            i,
-            done,
-            &verdict,
-            &AdmissionFacts {
-                capacity,
-                machine: &machine,
-                roles: &roles,
-                reserved_lanes,
-            },
-        );
+        let hold = commitment_hold(&plans[i], &work)
+            .map(|reason| (reason, false))
+            .or_else(|| {
+                ready_plan_hold(
+                    ports.identity,
+                    ports.admission,
+                    &project,
+                    &plans,
+                    i,
+                    done,
+                    &verdict,
+                    &AdmissionFacts {
+                        capacity,
+                        machine: &machine,
+                        roles: &roles,
+                        reserved_lanes,
+                    },
+                )
+            });
         let reason = if let Some((reason, needs_judgement)) = hold {
             judgement |= needs_judgement;
             reason
@@ -685,6 +701,28 @@ fn admit_ready(
         }
     }
     judgement
+}
+
+/// The event kinds the pull raises itself; they name items but are no incident.
+pub const PULL_KINDS: [&str; 2] = ["pull-jump", "owner-notice"];
+
+/// The items open incidents on the queue name: an unhandled event (not one the pull raised) whose subject is an item
+/// id, alone or as `work:<id>[#<gate>]`. An unreadable queue names none: incidents only move items up the order.
+fn incident_items(queue: &dyn Drain, work: &Work) -> Vec<String> {
+    let mut items: Vec<String> = queue
+        .unhandled()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| !PULL_KINDS.contains(&e.kind.as_str()))
+        .filter_map(|e| {
+            let subject = e.subject.strip_prefix("work:").unwrap_or(&e.subject);
+            let id = subject.split('#').next().unwrap_or_default();
+            work.view.items.contains_key(id).then(|| id.to_owned())
+        })
+        .collect();
+    items.sort();
+    items.dedup();
+    items
 }
 
 /// The machine facts one admission decision reads, fresh before each plan, and the lanes this wake already reserved.

@@ -739,19 +739,22 @@ fn config_count(root: &Path, key: &str) -> Result<usize, String> {
         .ok_or_else(|| format!("config-invalid:{key}"))
 }
 
-/// The admission order's `yymm` floor; its default lives only in the config standard.
-fn origin_floor(root: &Path) -> Result<Option<String>, String> {
-    let key = "supervisor.originFloor";
-    effective_value(root, key)
-        .map_err(|_| format!("config-unreadable:{key}"))?
-        .and_then(|v| match v {
-            Value::String(s) => Some(s),
-            Value::Number(n) => n.as_u64().map(|n| n.to_string()),
-            _ => None,
-        })
-        .filter(|s| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit()))
-        .map(Some)
-        .ok_or_else(|| format!("config-invalid:{key}"))
+/// The work-item record as admission and the pull read it, with the `source` entries of every discussion `plans`
+/// name. An unreadable record refuses (`work-item-unreadable:<code>`): it never reads as "no commitment".
+fn work_facts(root: &Path, plans: &[Plan]) -> Result<fgos_supervision::pull_order::Work, String> {
+    let view = super::backlog_host::view(root, "supervision-pull")
+        .map_err(|r| format!("work-item-unreadable:{}", r.code))?;
+    let discussions = plans
+        .iter()
+        .flat_map(|p| p.source.iter())
+        .filter_map(|s| fgos_supervision::discussion_source::discussion_dir(s))
+        .map(|dir| (dir.to_owned(), discussion_sources(root, dir)))
+        .collect();
+    Ok(fgos_supervision::pull_order::Work {
+        view,
+        discussions,
+        now: iso_of(now_secs()),
+    })
 }
 
 fn config_strings(root: &Path, key: &str) -> Vec<String> {
@@ -918,8 +921,6 @@ impl HostPortfolio {
                 })),
             }
         }
-        let floor = origin_floor(&self.root)?;
-        portfolio::order(&mut plans, floor.as_deref());
         Ok((plans, refused))
     }
 
@@ -1118,8 +1119,8 @@ impl wake::Admission for HostAdmission {
         })
     }
 
-    fn origin_floor(&self) -> Result<Option<String>, String> {
-        origin_floor(&self.root)
+    fn work(&self, plans: &[Plan]) -> Result<fgos_supervision::pull_order::Work, String> {
+        work_facts(&self.root, plans)
     }
 
     fn capacity_hold(&self) -> Option<String> {
@@ -6133,6 +6134,7 @@ pub fn answer(
                 .iter()
                 .filter_map(|u| u["dir"].as_str().map(str::to_owned))
                 .collect();
+            let work = work_facts(root, &plans).map_err(|e| refused("work-item-unreadable", e))?;
             let view = supervisor::plans(
                 &plans,
                 &unreadable_dirs,
@@ -6150,6 +6152,7 @@ pub fn answer(
                 },
                 max_leads,
                 &machine,
+                &work,
             );
             let unreadable_count = unreadable.len();
             let unreadable = shown_unreadable(unreadable);
