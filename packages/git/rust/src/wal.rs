@@ -3998,6 +3998,9 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
+    fn set_mtime(path: &Path, at: std::time::SystemTime) {
+        fgos_process::test_support::set_modified(path, at);
+    }
     fn intent<F: FileSystem>(wal: &Wal<F>) -> Intent {
         Intent {
             kind: OperationKind::PublicationCas,
@@ -4550,10 +4553,7 @@ mod tests {
         for name in [own_temp, stray] {
             let path = snapshots.path().join(name);
             fs::write(&path, b"partial").unwrap();
-            fs::File::open(&path)
-                .unwrap()
-                .set_times(fs::FileTimes::new().set_modified(old))
-                .unwrap();
+            set_mtime(&path, old);
         }
         wal.prune_restore_orphans(&snapshots).unwrap();
         assert!(!snapshots.path().join(own_temp).exists());
@@ -4968,10 +4968,7 @@ mod tests {
         attempted(&w, "pending");
         let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86_400);
         for id in ["old-a", "old-b"] {
-            fs::File::open(w.ledger.path().join(id))
-                .unwrap()
-                .set_modified(long_ago)
-                .unwrap();
+            set_mtime(&w.ledger.path().join(id), long_ago);
         }
         let before = w.scan(WAL_SCAN_BOUND).unwrap();
         let archived = w
@@ -5039,10 +5036,7 @@ mod tests {
         }
         let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86_400);
         for id in ["leftover", "reused"] {
-            fs::File::open(w.ledger.path().join(id))
-                .unwrap()
-                .set_modified(long_ago)
-                .unwrap();
+            set_mtime(&w.ledger.path().join(id), long_ago);
         }
         // A compaction that crashed after installing the entry: a directory holding record 1 but no record 0.
         success(&w, &attempted(&w, "donor"));
@@ -5087,10 +5081,7 @@ mod tests {
         let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
         compacted_chain(&w, "half");
         let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86_400);
-        fs::File::open(w.ledger.path().join("half"))
-            .unwrap()
-            .set_modified(long_ago)
-            .unwrap();
+        set_mtime(&w.ledger.path().join("half"), long_ago);
         let archive = w.archive_root().join(LEDGER_ARCHIVE_ENTRIES);
         fs::create_dir_all(&archive).unwrap();
         // The crash between the link and the unlink: the entry is in both places.

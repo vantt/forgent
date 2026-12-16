@@ -26,7 +26,10 @@ permissions:
   contents: read
 
 env:
-  MSVC_TOOLSET_VERSION: '14.52.37025'
+  # The side-by-side 14.44 toolset: the newest one (14.52) is serviced in place under the same directory name, so two
+  # jobs on different runner images linked with different link.exe builds (37029 and 37032) and the addons differed
+  # in their Rich header and PE header only.
+  MSVC_TOOLSET_VERSION: '14.44.35207'
   WINDOWS_SDK_VERSION: '10.0.26100.0'
 
 jobs:

@@ -1606,7 +1606,8 @@ mod tests {
         let started = Instant::now();
         let error = acquire_gateway_lock(&fgos, 300).unwrap_err().to_string();
         assert!(started.elapsed() >= Duration::from_millis(300));
-        let path = std::path::absolute(lock_path(&fgos)).unwrap();
+        // The refusal names the path as the lock is asked for, not its normalized spelling.
+        let path = lock_path(&fgos);
         let expected = format!(
             "timed out acquiring gateway.lock at \"{}\" after 300ms",
             path.display()

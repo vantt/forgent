@@ -36,7 +36,7 @@ impl Project {
             SERIAL.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        let dir = std::fs::canonicalize(&dir).unwrap();
+        let dir = fgos_process::path::plain_path(&std::fs::canonicalize(&dir).unwrap());
         let vectors = vectors();
         let mtime =
             fgos_host_runtime::civil_time::parse_rfc3339_millis(vectors["mtime"].as_str().unwrap())
@@ -70,8 +70,10 @@ impl Project {
             let line = recorded
                 .get(&key)
                 .unwrap_or_else(|| panic!("no recorded probe answer for {key}"));
-            let root = self.0.to_string_lossy();
-            serde_json::from_str(&line.to_string().replace("<ROOT>", &root)).unwrap()
+            // The line is JSON text, so the root goes in as a JSON string body (a Windows root has backslashes).
+            let root = serde_json::to_string(&self.0.to_string_lossy()).unwrap();
+            let root = &root[1..root.len() - 1];
+            serde_json::from_str(&line.to_string().replace("<ROOT>", root)).unwrap()
         }
     }
 
@@ -80,7 +82,19 @@ impl Project {
         let text = value.to_string();
         let root = serde_json::to_string(&self.0.to_string_lossy()).unwrap();
         let root = &root[1..root.len() - 1];
-        serde_json::from_str(&text.replace(root, "<ROOT>")).unwrap()
+        let mut value: Value = serde_json::from_str(&text.replace(root, "<ROOT>")).unwrap();
+        slash_rooted_paths(&mut value);
+        value
+    }
+}
+
+/// The recorded vectors spell every path below the root with `/`; a Windows run joins them with `\`.
+fn slash_rooted_paths(value: &mut Value) {
+    match value {
+        Value::String(text) if text.starts_with("<ROOT>") => *text = text.replace('\\', "/"),
+        Value::Array(items) => items.iter_mut().for_each(slash_rooted_paths),
+        Value::Object(map) => map.values_mut().for_each(slash_rooted_paths),
+        _ => {}
     }
 }
 
@@ -873,7 +887,7 @@ fn a_harness_probe_that_does_not_record_body() {
         SERIAL.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    let root = std::fs::canonicalize(&dir).unwrap();
+    let root = fgos_process::path::plain_path(&std::fs::canonicalize(&dir).unwrap());
     let cfg = json!({
         "executors": { "codex": { "provider": "openai", "invocations": [
             { "id": "codex-acct", "via": "cli", "command": "codex" }
