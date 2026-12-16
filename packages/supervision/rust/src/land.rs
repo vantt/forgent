@@ -1,3 +1,9 @@
+//! LEGACY land door, kept compiled only until LTTO phase 7 moves `apps/fgos` onto the `fgos-land` crate
+//! (`packages/land/rust`) and phase 6 re-homes the work-item checkpoint (index render, cited-item close, plan-close
+//! row resolution, pending widens) into `apps/fgos/src/wiring/backlog_checkpoint.rs`. New callers use `fgos_land`.
+//! Phase 7 deletes this file and `tests/land.rs`; their gate, regenerate and plan-guard behaviour is retired or owned
+//! elsewhere (`fgos_land::land`, `crate::plan_guard`).
+//!
 //! The landing use case behind `fgos land`: fetch, prepare a Land candidate under the target's
 //! merge slot, gate, push the candidate, then publish (fast-forward local main).
 //!
@@ -13,6 +19,9 @@
 #![allow(clippy::result_large_err)]
 use crate::pending::{PendingFile, PendingPlan, PendingWiden};
 use crate::portfolio::text_with_pending;
+// Re-homed in the portfolio; re-exported here only while this legacy door still names them.
+use crate::plan_guard::{frontmatter_entries, is_plan_file, string_key_in};
+pub use crate::portfolio::{BacklogRef, IndexError, RefusedItem};
 use fgos_git::{
     wal, Checkout, CommitRequest, DiffScope, DiffSides, GitDriver, HeadFact, Ignored, Inspect,
     InspectCursor, LandCandidate, LandEvidence, LandFile, LandRequest, ObjectType, Oid,
@@ -395,32 +404,6 @@ pub struct LandRefusal {
     pub row_invalid: bool,
 }
 
-/// One backlog item a refusal names and the rule it broke.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RefusedItem {
-    pub item: String,
-    pub rule: String,
-}
-
-/// Why the backlog index could not be generated: the prose, whether a committed row itself is invalid
-/// (a bad field or a duplicate id, as opposed to an unreadable portfolio), and the structured `{item, rule}` pairs.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IndexError {
-    pub detail: String,
-    pub row_invalid: bool,
-    pub items: Vec<RefusedItem>,
-}
-
-impl From<String> for IndexError {
-    fn from(detail: String) -> Self {
-        Self {
-            detail,
-            row_invalid: false,
-            items: Vec::new(),
-        }
-    }
-}
-
 impl LandRefusal {
     /// The primary detail first, then the cleanup note when one exists.
     pub fn detail_with_note(&self) -> String {
@@ -701,19 +684,6 @@ pub type ConsentFn<'a> = dyn Fn(&TrunkChange) -> Result<(), ConsentRefusal> + 'a
 /// Passed the worktree path and the landed target ref (e.g. `refs/heads/main`).
 /// Returns `Ok(())` if removed, or `Err(code)` with the refusal code if kept.
 pub type WorktreeRemovalFn<'a> = dyn Fn(&Path, &str) -> Result<(), String> + 'a;
-
-/// What a plan `source` entry is, as the one owner of backlog id shapes classifies it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BacklogRef {
-    /// A freshly minted id (`p-<10 base32>`).
-    Minted,
-    /// A pre-minting id shape that rows still carry; it names an item file when one exists.
-    Legacy,
-    /// Starts like a backlog id (`p-`) but is neither minted nor legacy.
-    Invalid,
-    /// Not a backlog reference (a discussion path or any other source).
-    NotBacklog,
-}
 
 /// What the composition root supplies to a land that feeds the backlog index: the id classifier and the
 /// index generator, both owned by the portfolio code so the door copies neither. The door regenerates the
@@ -1189,41 +1159,6 @@ fn is_fence(line: &str) -> bool {
     line.trim_end() == "---"
 }
 
-/// The top-level entries of the frontmatter block of the markdown file `file` with these bytes.
-fn frontmatter_entries(
-    file: &str,
-    bytes: &[u8],
-) -> Result<Vec<(String, fgos_yaml_doc::Value)>, String> {
-    let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
-    let text = text.strip_prefix('\u{FEFF}').unwrap_or(text);
-    let mut lines = text.lines();
-    if !lines.next().is_some_and(is_fence) {
-        return Err("no frontmatter block".into());
-    }
-    let mut front = Vec::new();
-    let mut closed = false;
-    for line in lines {
-        if is_fence(line) {
-            closed = true;
-            break;
-        }
-        front.push(line);
-    }
-    if !closed {
-        return Err("the frontmatter block is not closed".into());
-    }
-    let doc = fgos_yaml_doc::parse(
-        front.join("\n").as_bytes(),
-        fgos_yaml_doc::Profile::Tool,
-        file,
-    )
-    .map_err(|e| format!("{e:?}"))?;
-    let fgos_yaml_doc::Value::Map(entries) = doc.value() else {
-        return Err("the frontmatter is not a mapping".into());
-    };
-    Ok(entries.clone())
-}
-
 /// A frontmatter list of strings; an absent or null key is empty.
 fn string_list(
     entries: &[(String, fgos_yaml_doc::Value)],
@@ -1245,24 +1180,6 @@ fn string_list(
 /// The frontmatter `status` of a markdown file; `None` when it has none or cannot be read.
 fn status_in(file: &str, bytes: &[u8]) -> Option<String> {
     string_key_in(file, bytes, "status")
-}
-
-/// Whether `path` is `plans/<name>/plan.md`.
-fn is_plan_file(path: &str) -> bool {
-    let mut parts = path.split('/');
-    matches!(
-        (parts.next(), parts.next(), parts.next(), parts.next()),
-        (Some("plans"), Some(name), Some("plan.md"), None) if !name.is_empty()
-    )
-}
-
-/// The string value of the top-level frontmatter `key` of `file` with these bytes.
-fn string_key_in(file: &str, bytes: &[u8], key: &str) -> Option<String> {
-    let entries = frontmatter_entries(file, bytes).ok()?;
-    match entries.into_iter().find(|(k, _)| k == key)?.1 {
-        fgos_yaml_doc::Value::Str(s) => Some(s),
-        _ => None,
-    }
 }
 
 /// The sorted `footprint` in the frontmatter of the plan file `file` with these bytes; an absent file has none.

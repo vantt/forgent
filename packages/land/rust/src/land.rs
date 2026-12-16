@@ -1,0 +1,2199 @@
+//! The land door behind `fgos land`: commit an accepted change to the trunk safely, in seconds, whatever its size.
+//!
+//! A branch land syncs the target, checks the branch merges cleanly onto it, refuses when a commit that entered the
+//! target since the branch's base changed a path the branch changed to different bytes (`land-base-overlap`), and
+//! then, under the target's merge slot, pushes the merge result and publishes it (fast-forwards local main). A paths
+//! land commits exactly the named paths of the main checkout under the same slot and pushes them.
+//!
+//! All Git goes through the `fgos-git` ports. The door runs no command, reads no plan, backlog, discussion or
+//! rendered file, and writes no work-item record: verification (tests, fmt, regenerate, plan contract) happens
+//! before land, in the branch's own worktree. It never invents a lock, a writer identity or an operation id.
+// LandRefusal is the public by-value error every land caller and test matches on, and refusals are rare, so boxing it buys nothing.
+#![allow(clippy::result_large_err)]
+use fgos_git::{
+    wal, Checkout, CommitRequest, DiffScope, DiffSides, GitDriver, HeadFact, Ignored, Inspect,
+    InspectCursor, LandEvidence, LandRequest, MergeSlot, ObjectType, Oid, OperationError,
+    ReadObject, RefMapping, RefName, RefValue, Remote, RemoteGrant, RepoHandle, ResultCode,
+    Submodules, TrunkFact, TrunkSource, Untracked,
+};
+use fgos_holder_lock::BorrowedHandle;
+use sha2::{Digest, Sha256};
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// Times the remote may move under a branch land's push (or a paths land's) after the first attempt before
+/// `land-retries-exhausted`.
+const MAX_RETRIES: u32 = 3;
+/// How long a branch land keeps retrying after lost races, from its first attempt; `MAX_RETRIES` and
+/// `MAX_REREADS` keep their meaning inside it.
+const RETRY_BUDGET: Duration = Duration::from_secs(15 * 60);
+/// Reads of a target that another land moved before this one held the merge slot; such a race spends no retry.
+const MAX_REREADS: u32 = 16;
+/// Bytes of a failing Git call's output kept in a refusal.
+const TAIL_BYTES: usize = 4096;
+/// Largest object (commit, tree or file) read while landing.
+const OBJECT_LIMIT: usize = 32 * 1024 * 1024;
+/// The most target commits a `land-base-overlap` refusal names.
+const OVERLAP_COMMITS: usize = 20;
+/// The most target commits read to find the ones a `land-base-overlap` refusal names.
+const OVERLAP_SCAN: usize = 500;
+
+/// One land request. Exactly one of `branch` and `paths` is set.
+#[derive(Debug, Clone, Default)]
+pub struct LandCommand {
+    pub branch: Option<String>,
+    pub paths: Option<Vec<String>>,
+    /// The caller's plan footprint, given for a lead's branch land: every path the branch changes since its merge
+    /// base must match it, or the land refuses `land-outside-footprint` (a tracked `.fgos/` file only when listed
+    /// literally). A `derived` path passes. A paths land does not read it.
+    pub footprint: Option<Vec<String>>,
+    /// Globs of the generated files the caller regenerates before land (the host fills them from
+    /// `verify.regenerate.files`). A derived path never counts as a base overlap and passes the footprint; a textual
+    /// conflict in one still refuses `land-conflict-aborted`, naming the repair.
+    pub derived: Vec<String>,
+    /// Target branch name; absent resolves the project trunk.
+    pub target: Option<String>,
+    pub message: String,
+    pub squash: bool,
+    /// The caller's word that a failing test preceded a change the Iron Law covers. The land carries it to the
+    /// consent port, which judges it.
+    pub acknowledge_iron_law: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptWorktree {
+    pub path: String,
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LandOutcome {
+    pub main_sha: String,
+    pub landed_paths: Vec<String>,
+    /// The races this land lost before it landed: the remote or the target moved first.
+    pub retries: u32,
+    pub worktrees_removed: Vec<String>,
+    pub worktrees_kept: Vec<KeptWorktree>,
+    pub worktree_list_error: Option<String>,
+    /// Set when the land delivered but its push record stayed open; names the record and the
+    /// recovery verb. The land itself is not failed.
+    pub push_record_warning: Option<String>,
+    /// Set when the land published but the main checkout did not end equal to the landed commit; names
+    /// the repair verb. The land itself is not failed.
+    pub checkout_warning: Option<String>,
+    /// What the closing free of earlier lands' finished candidates did, when it freed or kept any or could
+    /// not run. Never a refusal.
+    pub retained_note: Option<String>,
+    /// Set when the landed branch was fully merged and the door deleted it: the branch and the tip it
+    /// had, so it can be recreated from that tip.
+    pub branch_deleted: Option<String>,
+    /// Set when the landed branch was left in place and why (commits not on the target, or the delete
+    /// was refused). Never a refusal.
+    pub branch_kept: Option<String>,
+    /// Milliseconds the target's merge slot was held by the attempt that delivered: from each `prepare_land`
+    /// that returned to the matching release, summed, so a re-prepare's gap (slot released) is not counted.
+    /// A paths land holds the slot from its take to its end.
+    pub slot_held_ms: u64,
+    /// Milliseconds spent waiting for the target's merge slot, summed over the attempts: from asking for it to
+    /// holding it (a branch land's ask includes the prepare's own setup before the slot is taken).
+    pub slot_wait_ms: u64,
+    /// Milliseconds from the merge slot's release to the end of the land call: the closing work of a delivered
+    /// land (candidate and worktree removal, branch deletion, freeing earlier candidates).
+    pub tail_ms: u64,
+    /// Where `tail_ms` went, in the order the steps ran; the steps are disjoint, so they sum to at most `tail_ms`.
+    pub tail_steps: Vec<TailStep>,
+    /// Where the time went before the merge slot was held, in run order (`sync`, `slot-wait`); the steps are
+    /// disjoint, so they sum to at most the land's duration.
+    pub outside_steps: Vec<TailStep>,
+    /// Entries the land journal scan of the closing step read.
+    pub journal_entries: u64,
+    /// The machine's 1-minute load average at the slot's release, in hundredths.
+    pub load_1m_centi: Option<u64>,
+}
+
+/// One timed step of a land.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TailStep {
+    pub name: String,
+    pub ms: u64,
+}
+
+fn open_push_warning(push_id: &str, cause: &str) -> String {
+    format!(
+        "the land is delivered, but its push record {push_id} stayed open ({cause}); \
+         run `fgos git recover` to settle it"
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{code}: {detail}")]
+pub struct LandRefusal {
+    pub code: String,
+    pub detail: String,
+    /// Trouble releasing the door's own scratch after this refusal. Secondary: `code` and `detail`
+    /// always name the primary refusal.
+    pub cleanup_note: Option<String>,
+    /// Git's own Busy class: the refusal came from a held lock or a live writer's pending operation, and the same
+    /// request may succeed later.
+    pub retryable: bool,
+}
+
+impl LandRefusal {
+    /// The primary detail first, then the cleanup note when one exists.
+    pub fn detail_with_note(&self) -> String {
+        match &self.cleanup_note {
+            Some(note) => format!("{}\ncleanup note: {note}", self.detail),
+            None => self.detail.clone(),
+        }
+    }
+}
+
+fn refuse(code: &str, detail: impl Into<String>) -> LandRefusal {
+    LandRefusal {
+        code: code.into(),
+        detail: detail.into(),
+        cleanup_note: None,
+        retryable: false,
+    }
+}
+
+/// The Land request of a branch land. It declares no files: a conflict refuses, so the merge result is the merge.
+fn branch_request(command: &LandCommand, source: &Oid, target: &Oid, dest: &str) -> LandRequest {
+    LandRequest {
+        source: source.as_str().into(),
+        target: target.as_str().into(),
+        destination: dest.into(),
+        message: command.message.clone(),
+        squash: command.squash,
+        // Git's dirty scope for a branch land is its commit diff alone; the caller's footprint
+        // judges what the branch carries (`land-outside-footprint`).
+        footprint: None,
+        subtree: None,
+        // Part of the journaled intent record; land declares none.
+        files: Vec::new(),
+    }
+}
+
+/// A Git refusal passes through with its own code, the step that met it prefixed to the detail.
+fn at(step: &'static str) -> impl Fn(OperationError) -> LandRefusal {
+    move |e| {
+        let mut r = from_git(e);
+        r.detail = format!("{step}: {}", r.detail);
+        r
+    }
+}
+
+/// A Git refusal passes through with its own code; the diagnostic and bounded stderr go to the detail.
+fn from_git(e: OperationError) -> LandRefusal {
+    let mut detail = e.cause.clone();
+    if let Some(serde_json::Value::Object(map)) = e.detail.as_deref() {
+        if let Some(d) = map.get("diagnostic").and_then(|d| d.as_str()) {
+            detail = format!("{detail}: {d}");
+        }
+    }
+    if !e.stderr.is_empty() {
+        detail = format!("{detail}: {}", tail(&e.stderr));
+    }
+    if e.cause == "land-recovery-required" || e.cause == "land-abandoned-writer-mismatch" {
+        detail = format!("{detail}; run `fgos git recover`");
+    }
+    LandRefusal {
+        code: e.cause,
+        detail,
+        cleanup_note: None,
+        retryable: e.retryable,
+    }
+}
+
+fn tail(bytes: &[u8]) -> String {
+    let start = bytes.len().saturating_sub(TAIL_BYTES);
+    String::from_utf8_lossy(&bytes[start..]).trim().to_string()
+}
+
+/// The progress callback of a land: `(phase, attempt)`.
+pub type LandProgress<'a> = dyn Fn(&str, u32) + 'a;
+
+/// Optional observers of one land, passed beside the ports: a progress callback and a clock. Both default to
+/// nothing, so a caller that wants neither calls `land`.
+#[derive(Clone, Copy, Default)]
+pub struct LandHooks<'a> {
+    /// Called as `(phase, attempt)` at each step the land reaches, so a caller can show where a land is.
+    pub progress: Option<&'a LandProgress<'a>>,
+    /// The land's clock for its retry budget; `None` reads the system clock.
+    pub now: Option<&'a dyn Fn() -> Instant>,
+}
+
+/// What `land_with` answers: the land's result and the steps it timed outside the merge slot, which a refusal
+/// carries as well as an outcome.
+pub struct LandRun {
+    pub result: Result<LandOutcome, LandRefusal>,
+    pub outside_steps: Vec<TailStep>,
+}
+
+/// Everything the use case calls out to, supplied by the composition root. None of it runs a command.
+pub struct LandPorts<'a> {
+    pub git: &'a GitDriver,
+    /// The main checkout handle.
+    pub repo: &'a RepoHandle,
+    pub remote: &'a RemoteGrant,
+    /// Writer identity, resolved by the caller.
+    pub writer: &'a str,
+    /// A fresh operation id on every call.
+    pub operation_id: &'a dyn Fn() -> String,
+    /// The caller's positive proof that a writer session is gone and nothing live holds it. A land's
+    /// catch-up settles a pending Land chain of a writer proven dead and goes on.
+    pub writer_is_dead: &'a dyn Fn(&str) -> bool,
+    /// Bound on waiting for the main checkout during publish, which happens while the merge slot is
+    /// already held: a land that has taken something waits no longer than this.
+    pub wait_ms: u64,
+    /// Bound on waiting for the target's merge slot where it is the first lock the land takes and
+    /// nothing else is held: the slot a prepare, a paths land or a catch-up takes.
+    pub slot_wait_ms: u64,
+    /// With the port, after a successful branch land, the land door removes the worktree that has the
+    /// landed branch checked out through this function, passing the worktree path and the landed target ref.
+    pub worktree_removal: Option<&'a WorktreeRemovalFn<'a>>,
+    /// The machine's 1-minute load average, read when a delivered land releases its slot. `None` reads none.
+    pub load_1m: Option<&'a dyn Fn() -> Option<f64>>,
+    /// The machine's capacity hold (free disk or memory under its floor), asked at the start of every branch attempt
+    /// before it builds a candidate: `Some(why)` refuses the land `capacity-held` with `why`. `None` asks nothing.
+    pub capacity: Option<&'a dyn Fn() -> Option<String>>,
+    /// The consent of a branch land onto the trunk, asked on the branch's real diff at the start of every attempt
+    /// before it builds a candidate: `Err` refuses the land with the port's own code and nothing is merged. A land
+    /// onto any other branch, and a paths land, are not asked. `None` asks nothing.
+    pub consent: Option<&'a ConsentFn<'a>>,
+}
+
+/// What a branch land brings onto the trunk: the facts of its own diff, from its merge base with the trunk to its
+/// tip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrunkChange {
+    /// The landing branch, without `refs/heads/`.
+    pub branch: String,
+    /// The paths the diff adds or changes.
+    pub writes: Vec<String>,
+    /// The paths the diff deletes.
+    pub deletes: Vec<String>,
+    /// How many lines the diff adds or removes.
+    pub changed_lines: u64,
+    /// `git patch-id --stable` of the diff, `empty` for a diff with no content. A clean rebase keeps it; any
+    /// change to the content changes it.
+    pub digest: String,
+    /// `LandCommand.acknowledge_iron_law`, as the caller gave it.
+    pub acknowledge_iron_law: bool,
+}
+
+/// Why the consent port refused a land: its own stable code and what the caller reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConsentRefusal {
+    pub code: String,
+    pub detail: String,
+}
+
+/// What the composition root supplies to ask for the consent of a land onto the trunk.
+pub type ConsentFn<'a> = dyn Fn(&TrunkChange) -> Result<(), ConsentRefusal> + 'a;
+
+/// What the composition root supplies to remove a worktree whose branch just landed.
+/// Passed the worktree path and the landed target ref (e.g. `refs/heads/main`).
+/// Returns `Ok(())` if removed, or `Err(code)` with the refusal code if kept.
+pub type WorktreeRemovalFn<'a> = dyn Fn(&Path, &str) -> Result<(), String> + 'a;
+
+/// The target's merge slot, held by a caller across its own work and a paths land: taken by
+/// [`with_target_slot`], lent to [`land_paths_held`] and [`sync_held`], freed when the closure returns.
+pub struct HeldSlot {
+    target: String,
+    slot: MergeSlot,
+    taken: Instant,
+    waited: Duration,
+}
+
+impl HeldSlot {
+    /// The branch the slot serialises: the one the main checkout has checked out.
+    pub fn target(&self) -> &str {
+        &self.target
+    }
+
+    /// The slot's handle, for the caller's own Git calls under it.
+    pub fn lend(&self) -> Result<Vec<BorrowedHandle<'_>>, LandRefusal> {
+        self.slot.lend().map_err(from_git)
+    }
+}
+
+/// The one land entry.
+pub fn land(command: &LandCommand, ports: &LandPorts<'_>) -> Result<LandOutcome, LandRefusal> {
+    land_with(command, ports, LandHooks::default()).result
+}
+
+/// `land` with its observers (progress at each step, an injected clock), answering the steps timed outside the
+/// merge slot beside the result.
+pub fn land_with(command: &LandCommand, ports: &LandPorts<'_>, hooks: LandHooks<'_>) -> LandRun {
+    let early = |refusal: LandRefusal| LandRun {
+        result: Err(refusal),
+        outside_steps: Vec::new(),
+    };
+    let derived = match fgos_write_scope::canonicalize_all(&command.derived) {
+        Ok(derived) => derived,
+        Err(e) => return early(refuse("land-request-invalid", format!("derived: {e}"))),
+    };
+    let lander = Lander {
+        derived,
+        hooks,
+        ..Lander::new(ports)
+    };
+    let result = match (&command.branch, &command.paths) {
+        (Some(branch), None) => lander.land_branch(command, branch),
+        (None, Some(paths)) => lander.land_paths(command, paths),
+        _ => {
+            return early(refuse(
+                "land-request-invalid",
+                "give exactly one of a branch or a set of paths",
+            ))
+        }
+    };
+    // The closing step runs after every settled land, delivered or refused: what it frees belongs to
+    // earlier lands, so this land's own outcome never depends on it.
+    let note = free_retained_candidates(ports, &lander.hold);
+    let outside_steps = lander.hold.outside.take();
+    let result = result.map(|mut outcome| {
+        outcome.retained_note = note;
+        outcome.tail_ms = lander.hold.since_release_millis();
+        outcome.tail_steps = lander.hold.steps.take();
+        outcome.outside_steps = outside_steps.clone();
+        outcome.journal_entries = lander.hold.journal_entries.get();
+        outcome.load_1m_centi = lander.hold.load_centi.get();
+        outcome
+    });
+    LandRun {
+        result,
+        outside_steps,
+    }
+}
+
+/// Take the merge slot of `target` (absent: the trunk), which the main checkout must have checked out, waiting up to
+/// `wait_ms`, and run `work` while it is held. The slot is freed when `work` returns. A paths land given the held
+/// slot (`land_paths_held`) commits and pushes under it without taking it again, so a client can sync, write its own
+/// files and land them as one serialised step.
+pub fn with_target_slot<R>(
+    ports: &LandPorts<'_>,
+    target: Option<&str>,
+    wait_ms: u64,
+    work: impl FnOnce(&HeldSlot) -> R,
+) -> Result<R, LandRefusal> {
+    let held = Lander::new(ports).take_slot(target, wait_ms)?;
+    Ok(work(&held))
+}
+
+/// A paths land under a slot the caller already holds: sync the target, commit exactly `command.paths` and push.
+/// The slot stays held when this returns; a `command.target` other than the held slot's is `land-request-invalid`.
+pub fn land_paths_held(
+    command: &LandCommand,
+    ports: &LandPorts<'_>,
+    held: &HeldSlot,
+) -> Result<LandOutcome, LandRefusal> {
+    let Some(paths) = command.paths.as_ref().filter(|_| command.branch.is_none()) else {
+        return Err(refuse(
+            "land-request-invalid",
+            "a land under a held slot takes a set of paths, never a branch",
+        ));
+    };
+    Lander::new(ports).paths_held(command, paths, held)
+}
+
+/// The first step of a paths land on its own, under a slot the caller holds: fetch the target and fast-forward
+/// the main checkout to the remote tip. Nothing is committed or pushed. A local branch with commits the remote
+/// lacks is `land-target-ahead`.
+pub fn sync_held(ports: &LandPorts<'_>, held: &HeldSlot) -> Result<(), LandRefusal> {
+    Lander::new(ports).sync_target(held.target(), &|| held.lend())
+}
+
+/// [`sync_held`] under the target's merge slot, taken for it (on `command.target`, or the trunk).
+pub fn catch_up(command: &LandCommand, ports: &LandPorts<'_>) -> Result<(), LandRefusal> {
+    with_target_slot(
+        ports,
+        command.target.as_deref(),
+        ports.slot_wait_ms,
+        |held| sync_held(ports, held),
+    )?
+}
+
+/// Delete `branch` through the Git door when its tip is on `target_branch`; otherwise report why it was
+/// kept in `outcome.branch_kept`. The land door calls this after every delivered branch land.
+pub fn delete_merged_branch(
+    ports: &LandPorts<'_>,
+    branch: &str,
+    target_branch: &str,
+    outcome: &mut LandOutcome,
+) {
+    Lander::new(ports).delete_merged_branch(branch, target_branch, outcome);
+}
+
+/// Frees the finished candidates earlier lands left (this writer's, or a writer proven dead), best-effort. A
+/// listing that fails, a lock that is held or a chain kept comes back as the note, never as a refusal.
+fn free_retained_candidates(ports: &LandPorts<'_>, clock: &SlotClock) -> Option<String> {
+    let dead = |writer: &str| (ports.writer_is_dead)(writer);
+    let mut parts = Vec::new();
+    let started = Instant::now();
+    let freed = ports
+        .git
+        .free_retained_land_chains(ports.repo, ports.writer, &dead);
+    let chains_ms = millis_since(started);
+    match freed {
+        Err(cause) => {
+            clock.push_step("free-retained-chains", chains_ms);
+            parts.push(format!("freeing earlier candidates failed: {cause}"));
+        }
+        Ok(done) => {
+            // The journal scan is part of the call just timed: report it apart and the chains by the rest.
+            clock.push_step("journal-scan", done.scan.ms);
+            clock.push_step(
+                "free-retained-chains",
+                chains_ms.saturating_sub(done.scan.ms),
+            );
+            clock.journal_entries.set(done.scan.entries);
+            if !done.freed.is_empty() {
+                parts.push(format!("freed {}", done.freed.join(", ")));
+            }
+            if !done.kept.is_empty() {
+                let kept: Vec<String> = done
+                    .kept
+                    .iter()
+                    .map(|(id, cause)| format!("{id}: {cause}"))
+                    .collect();
+                parts.push(format!("kept {}", kept.join("; ")));
+            }
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// Remove any worktree that had the landed branch checked out, or record why it was kept.
+/// A failure to list worktrees records `worktree_list_error` in `outcome`, never failing the land.
+pub fn clean_landed_worktree(
+    ports: &LandPorts<'_>,
+    branch: &str,
+    target_branch: &str,
+    outcome: &mut LandOutcome,
+) {
+    let Some(remove) = ports.worktree_removal else {
+        return;
+    };
+    let full_branch_ref = format!(
+        "refs/heads/{}",
+        branch.strip_prefix("refs/heads/").unwrap_or(branch)
+    );
+    let target_ref = format!(
+        "refs/heads/{}",
+        target_branch
+            .strip_prefix("refs/heads/")
+            .unwrap_or(target_branch)
+    );
+    let mut worktrees = Vec::new();
+    let mut cursor = None;
+    loop {
+        match ports.git.list_worktrees(ports.repo, cursor, 4096) {
+            Ok(page) => {
+                worktrees.extend(page.entries);
+                if page.complete {
+                    break;
+                }
+                cursor = page.next_cursor;
+            }
+            Err(err) => {
+                outcome.worktree_list_error = Some(err.cause);
+                break;
+            }
+        }
+    }
+    for wt in worktrees {
+        if wt.branch.as_ref().map(|b| b.as_str()) == Some(full_branch_ref.as_str()) {
+            let wt_path_str = lossy(&wt.path);
+            let wt_path = Path::new(&wt_path_str);
+            match remove(wt_path, &target_ref) {
+                Ok(()) => {
+                    outcome.worktrees_removed.push(wt_path_str);
+                }
+                Err(code) => {
+                    outcome.worktrees_kept.push(KeptWorktree {
+                        path: wt_path_str,
+                        code,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// What one branch attempt ended in.
+// Landed(LandOutcome) is the large variant; an Attempt is built once per land attempt, so boxing buys nothing.
+#[allow(clippy::large_enum_variant)]
+enum Attempt {
+    Landed(LandOutcome),
+    /// The remote moved first: the push was rejected and nothing was published.
+    RemoteMoved,
+    /// Another writer moved the target before this attempt held the merge slot, so nothing was pushed.
+    TargetMoved,
+}
+
+struct Lander<'a> {
+    ports: &'a LandPorts<'a>,
+    /// `LandCommand.derived`, canonical.
+    derived: Vec<String>,
+    /// How long the current branch attempt has held the merge slot.
+    hold: SlotClock,
+    hooks: LandHooks<'a>,
+}
+
+/// Time the merge slot is held: `start` at the instant the prepare took the slot (so the candidate built
+/// under it counts), `stop` when that session is dropped. Segments add up, so a re-prepare's gap is not counted.
+#[derive(Default)]
+struct SlotClock {
+    total: Cell<Duration>,
+    since: Cell<Option<Instant>>,
+    /// Time spent asking for the slot, over every attempt; a reset keeps it.
+    waited: Cell<Duration>,
+    /// When the slot was last released.
+    released: Cell<Option<Instant>>,
+    /// The machine's load average at that release, in hundredths.
+    load_centi: Cell<Option<u64>>,
+    /// The timed steps that ran after the release.
+    steps: RefCell<Vec<TailStep>>,
+    /// The timed steps that ran before the slot was held, over every attempt.
+    outside: RefCell<Vec<TailStep>>,
+    /// The attempt number (from 1) the land is on, for its progress calls.
+    attempt: Cell<u32>,
+    journal_entries: Cell<u64>,
+}
+
+fn millis_since(started: Instant) -> u64 {
+    u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+impl SlotClock {
+    fn reset(&self) {
+        self.total.set(Duration::ZERO);
+        self.since.set(None);
+    }
+
+    fn add(&self, held: Duration) {
+        self.total.set(self.total.get() + held);
+    }
+
+    fn start(&self, taken: Instant) {
+        if self.since.get().is_none() {
+            self.since.set(Some(taken));
+        }
+    }
+
+    fn stop(&self) {
+        if let Some(since) = self.since.take() {
+            self.total.set(self.total.get() + since.elapsed());
+        }
+        self.released.set(Some(Instant::now()));
+    }
+
+    fn push_step(&self, name: &str, ms: u64) {
+        self.steps.borrow_mut().push(TailStep {
+            name: name.to_owned(),
+            ms,
+        });
+    }
+
+    /// Runs `work` and records how long it took as the step `name`.
+    fn step<T>(&self, name: &str, work: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let done = work();
+        self.push_step(name, millis_since(started));
+        done
+    }
+
+    /// Runs `work` and records how long it took as the step `name` outside the merge slot.
+    fn outside_step<T>(&self, name: &str, work: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let done = work();
+        self.outside.borrow_mut().push(TailStep {
+            name: name.to_owned(),
+            ms: millis_since(started),
+        });
+        done
+    }
+
+    fn wait(&self, asked: Instant, taken: Instant) {
+        self.waited
+            .set(self.waited.get() + taken.saturating_duration_since(asked));
+    }
+
+    fn millis(&self) -> u64 {
+        millis(self.total.get())
+    }
+
+    fn wait_millis(&self) -> u64 {
+        millis(self.waited.get())
+    }
+
+    /// Milliseconds since the slot's last release; 0 when it was never taken.
+    fn since_release_millis(&self) -> u64 {
+        self.released.get().map_or(0, millis_since)
+    }
+}
+
+fn oid_of(repo: &RepoHandle, text: &str) -> Result<Oid, LandRefusal> {
+    Oid::parse(text, repo.object_format())
+        .map_err(|e| refuse("land-request-invalid", e.to_string()))
+}
+
+fn ref_name(text: &str) -> Result<RefName, LandRefusal> {
+    RefName::parse(text).map_err(|e| refuse("land-request-invalid", format!("{text}: {e}")))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn lossy(path: &[u8]) -> String {
+    String::from_utf8_lossy(path).into_owned()
+}
+
+type Held<'h> = Result<Vec<BorrowedHandle<'h>>, LandRefusal>;
+
+/// What one read of the remote target ref says about a push whose outcome is unknown.
+enum Delivery {
+    Delivered,
+    NotDelivered,
+    Undecided,
+}
+
+/// A refusal from a push that may have reached the remote: the Git door's code for a transfer with
+/// no answer, or the door's own for an unknown receipt.
+fn is_unknown_outcome(refusal: &LandRefusal) -> bool {
+    matches!(
+        refusal.code.as_str(),
+        "land-remote-outcome-unknown" | "remote-outcome-unknown"
+    )
+}
+
+/// A refusal for a push or publish whose result is not settled: it names `fgos git recover`.
+fn name_recovery(mut refusal: LandRefusal) -> LandRefusal {
+    if !refusal.detail.contains("fgos git recover") {
+        refusal.detail = format!(
+            "{}; the push or publish may have happened: run `fgos git recover`",
+            refusal.detail
+        );
+    }
+    refusal
+}
+
+/// The first parent and the subject line of a raw commit object.
+fn commit_parent_and_subject(bytes: &[u8]) -> (Option<String>, String) {
+    let text = String::from_utf8_lossy(bytes);
+    let (head, body) = text.split_once("\n\n").unwrap_or((&text, ""));
+    let parent = head
+        .lines()
+        .find_map(|l| l.strip_prefix("parent "))
+        .map(str::to_owned);
+    (parent, body.lines().next().unwrap_or("").trim().to_owned())
+}
+
+impl<'a> Lander<'a> {
+    fn new(ports: &'a LandPorts<'a>) -> Self {
+        Lander {
+            ports,
+            derived: Vec::new(),
+            hold: SlotClock::default(),
+            hooks: LandHooks::default(),
+        }
+    }
+}
+
+impl Lander<'_> {
+    fn id(&self) -> String {
+        (self.ports.operation_id)()
+    }
+
+    /// The machine's load at the instant the slot was released, for reading a slow tail against how busy it was.
+    fn note_release_load(&self) {
+        if let Some(load) = self.ports.load_1m {
+            self.hold
+                .load_centi
+                .set(load().map(|l| (l * 100.0).round() as u64));
+        }
+    }
+
+    fn resolve(&self, name: &str) -> Result<Option<Oid>, LandRefusal> {
+        match self
+            .ports
+            .git
+            .resolve_ref(self.ports.repo, &ref_name(name)?)
+            .map_err(from_git)?
+        {
+            RefValue::Direct(oid) => Ok(Some(oid)),
+            _ => Ok(None),
+        }
+    }
+
+    /// The local branch name to land into: `target`, else the trunk.
+    fn target_branch(&self, target: Option<&str>) -> Result<String, LandRefusal> {
+        if let Some(name) = target {
+            return Ok(name.strip_prefix("refs/heads/").unwrap_or(name).to_string());
+        }
+        self.trunk_branch()
+    }
+
+    /// The project trunk's branch name, or `land-target-unknown`.
+    fn trunk_branch(&self) -> Result<String, LandRefusal> {
+        let trunk = self
+            .ports
+            .git
+            .resolve_trunk(self.ports.repo, None)
+            .map_err(from_git)?;
+        // The main checkout's attached branch can be a side branch: landing into it is the hazard
+        // an unknown trunk guards against, so only an explicit or remote-default trunk counts.
+        let name = match trunk {
+            TrunkFact::Known { trunk, source } if source != TrunkSource::AttachedHead => trunk,
+            _ => {
+                return Err(refuse(
+                    "land-target-unknown",
+                    "the project trunk is not known (no remote HEAD); pass a target, or record the remote's default branch once with `git remote set-head origin -a`",
+                ))
+            }
+        };
+        let remote_prefix = format!("refs/remotes/{}/", self.ports.remote.name);
+        name.as_str()
+            .strip_prefix("refs/heads/")
+            .or_else(|| name.as_str().strip_prefix(&remote_prefix))
+            .map(str::to_string)
+            .ok_or_else(|| {
+                refuse(
+                    "land-target-unknown",
+                    format!("trunk {} is not a branch", name.as_str()),
+                )
+            })
+    }
+
+    /// Fetch the target and fast-forward local main to the remote tip. Local main never holds an
+    /// unpushed commit: a local tip with commits the remote lacks is `land-target-ahead`. `held`
+    /// lends a lock the caller already holds (a paths land's merge slot) to every Git door called here.
+    /// A catch-up that settles a dead writer's pending Land chain always does so under the merge
+    /// slot: the one lent through `held`, or, when none is lent, the one the settle takes itself
+    /// (without waiting). A busy slot returns the original refusal, never a settle.
+    fn sync_target<'h>(
+        &self,
+        branch: &str,
+        held: &dyn Fn() -> Held<'h>,
+    ) -> Result<(), LandRefusal> {
+        let p = self.ports;
+        let tracking = format!("refs/remotes/{}/{}", p.remote.name, branch);
+        let dest = format!("refs/heads/{branch}");
+        let mapping = RefMapping {
+            source: ref_name(&dest)?,
+            destination: ref_name(&tracking)?,
+        };
+        let mut pushed_orphan = false;
+        loop {
+            let receipt = p
+                .git
+                .fetch_refs(
+                    p.repo,
+                    held()?,
+                    p.remote,
+                    std::slice::from_ref(&mapping),
+                    p.writer,
+                    &self.id(),
+                )
+                .map_err(at("fetch"))?;
+            match receipt.remote {
+                Remote::Acknowledged => {}
+                Remote::Unknown => {
+                    return Err(refuse(
+                        "land-remote-outcome-unknown",
+                        "the fetch outcome is unknown",
+                    ))
+                }
+                _ => {
+                    return Err(refuse(
+                        "land-remote-diverged",
+                        format!("the remote refused to move {tracking}"),
+                    ))
+                }
+            }
+            let remote_tip = self.resolve(&tracking)?.ok_or_else(|| {
+                refuse(
+                    "land-remote-diverged",
+                    format!("{tracking} is absent after fetch"),
+                )
+            })?;
+            let local_tip = self
+                .resolve(&dest)?
+                .ok_or_else(|| refuse("land-target-unknown", format!("local {dest} is absent")))?;
+            if remote_tip == local_tip {
+                return Ok(());
+            }
+            if p.git
+                .ancestry(p.repo, &local_tip, &remote_tip)
+                .map_err(from_git)?
+            {
+                p.git
+                    .catch_up_main_checkout_settling(
+                        p.repo,
+                        held()?,
+                        &ref_name(&dest)?,
+                        &local_tip,
+                        &ref_name(&tracking)?,
+                        p.writer,
+                        &self.id(),
+                        &wal::OsFileSystem,
+                        &|writer| (p.writer_is_dead)(writer),
+                    )
+                    .map_err(at("fast-forward main"))?;
+                return Ok(());
+            }
+            if p.git
+                .ancestry(p.repo, &remote_tip, &local_tip)
+                .map_err(from_git)?
+                && !pushed_orphan
+            {
+                let ahead = p
+                    .git
+                    .commits_between(p.repo, &remote_tip, &local_tip)
+                    .map_err(from_git)?;
+                let ours = p
+                    .git
+                    .main_checkout_scoped_commits(p.repo, &ahead)
+                    .map_err(from_git)?;
+                let foreign: Vec<&Oid> = ahead.iter().filter(|c| !ours.contains(c)).collect();
+                let holds_slot = held()
+                    .map(|h| {
+                        h.iter()
+                            .any(|handle| handle.as_ref().name() == "merge-slot")
+                    })
+                    .unwrap_or(false);
+                if foreign.is_empty() && holds_slot {
+                    if !self.push_local(branch, held()?)? {
+                        return Err(refuse(
+                            "land-remote-diverged",
+                            format!("the remote refused to move {tracking}"),
+                        ));
+                    }
+                    pushed_orphan = true;
+                    continue;
+                }
+                let unpushed: Vec<&str> = if !foreign.is_empty() {
+                    foreign.iter().map(|c| c.as_str()).collect()
+                } else {
+                    ahead.iter().map(|c| c.as_str()).collect()
+                };
+                return Err(refuse(
+                    "land-target-ahead",
+                    format!(
+                        "local {dest} at {} has commits the remote tip {} lacks ({}); push or reset them first",
+                        local_tip.as_str(),
+                        remote_tip.as_str(),
+                        unpushed.join(", ")
+                    ),
+                ));
+            }
+            return Err(refuse(
+                "land-target-ahead",
+                format!(
+                    "local {dest} at {} has commits the remote tip {} lacks; push or reset them first",
+                    local_tip.as_str(),
+                    remote_tip.as_str()
+                ),
+            ));
+        }
+    }
+
+    fn changed_paths(&self, before: &Oid, after: &Oid) -> Result<Vec<String>, LandRefusal> {
+        Ok(self
+            .changed_entries(before, after)?
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect())
+    }
+
+    /// Every path that differs between two commits, with whether the change deletes it. Renames are off, so a
+    /// rename is a delete and an add.
+    fn changed_entries(
+        &self,
+        before: &Oid,
+        after: &Oid,
+    ) -> Result<Vec<(String, bool)>, LandRefusal> {
+        let p = self.ports;
+        let mut paths = Vec::new();
+        let mut cursor: Option<InspectCursor> = None;
+        loop {
+            let page = p
+                .git
+                .diff(
+                    p.repo,
+                    DiffSides::Objects(before, after),
+                    &DiffScope::default(),
+                    cursor,
+                    4096,
+                )
+                .map_err(from_git)?;
+            paths.extend(
+                page.entries
+                    .iter()
+                    .map(|e| (lossy(&e.path), e.change == b'D')),
+            );
+            if page.complete {
+                return Ok(paths);
+            }
+            cursor = page.next_cursor;
+        }
+    }
+
+    fn object(&self, id: &Oid) -> Result<Option<(ObjectType, Vec<u8>)>, LandRefusal> {
+        let mut read = self
+            .ports
+            .git
+            .read_objects(self.ports.repo, std::slice::from_ref(id), OBJECT_LIMIT)
+            .map_err(from_git)?;
+        Ok(match read.pop() {
+            Some(ReadObject::Present { kind, bytes }) => Some((kind, bytes)),
+            _ => None,
+        })
+    }
+
+    /// The bytes of `path` in `commit`, or `None` when the commit has no such file.
+    fn blob_at(&self, commit: &str, path: &str) -> Result<Option<Vec<u8>>, LandRefusal> {
+        let repo = self.ports.repo;
+        let hash_len = match repo.object_format() {
+            fgos_git::ObjectFormat::Sha1 => 20,
+            fgos_git::ObjectFormat::Sha256 => 32,
+        };
+        let bad = |what: &str| {
+            refuse(
+                "land-object-unreadable",
+                format!("{path} at {commit}: {what}"),
+            )
+        };
+        let Some((_, commit_bytes)) = self.object(&oid_of(repo, commit)?)? else {
+            return Err(bad("commit missing"));
+        };
+        let tree_hex = commit_bytes
+            .split(|b| *b == b'\n')
+            .next()
+            .and_then(|l| l.strip_prefix(b"tree "))
+            .and_then(|h| std::str::from_utf8(h).ok())
+            .ok_or_else(|| bad("commit has no tree"))?
+            .to_string();
+        let mut current = oid_of(repo, &tree_hex)?;
+        let parts: Vec<&str> = path.split('/').collect();
+        for (i, part) in parts.iter().enumerate() {
+            let Some((_, tree)) = self.object(&current)? else {
+                return Ok(None);
+            };
+            let mut rest = tree.as_slice();
+            let mut found: Option<(Vec<u8>, Oid)> = None;
+            while !rest.is_empty() {
+                let space = rest
+                    .iter()
+                    .position(|b| *b == b' ')
+                    .ok_or_else(|| bad("bad tree"))?;
+                let nul = rest
+                    .iter()
+                    .position(|b| *b == 0)
+                    .ok_or_else(|| bad("bad tree"))?;
+                if nul < space || rest.len() < nul + 1 + hash_len {
+                    return Err(bad("bad tree"));
+                }
+                let name = &rest[space + 1..nul];
+                let id = hex(&rest[nul + 1..nul + 1 + hash_len]);
+                if name == part.as_bytes() {
+                    found = Some((rest[..space].to_vec(), oid_of(repo, &id)?));
+                    break;
+                }
+                rest = &rest[nul + 1 + hash_len..];
+            }
+            let Some((mode, id)) = found else {
+                return Ok(None);
+            };
+            if i + 1 == parts.len() {
+                if mode == b"40000" {
+                    return Ok(None);
+                }
+                return Ok(self.object(&id)?.map(|(_, bytes)| bytes));
+            }
+            current = id;
+        }
+        Ok(None)
+    }
+
+    /// Whether `path` matches `globs`, a literal `.fgos/` entry matching its store path: the commit door selects
+    /// the named store files with this rule, so what it will commit must leave the baseline's dirt.
+    fn matches_any_including_store(
+        &self,
+        path: &str,
+        globs: &[String],
+    ) -> Result<bool, LandRefusal> {
+        let scope = fgos_write_scope::canonicalize_all(globs)
+            .map_err(|e| refuse("land-request-invalid", e.to_string()))?;
+        fgos_write_scope::matches_including_store(path.as_bytes(), &scope)
+            .map_err(|e| refuse("land-request-invalid", e.to_string()))
+    }
+
+    /// Whether `path` is one of the command's generated files.
+    fn is_derived(&self, path: &str) -> Result<bool, LandRefusal> {
+        fgos_write_scope::matches_including_store(path.as_bytes(), &self.derived)
+            .map_err(|e| refuse("land-request-invalid", e.to_string()))
+    }
+
+    /// Every path the branch changed since `base` matches the caller's footprint (a tracked `.fgos/` file only
+    /// when listed literally), or is a derived file the caller regenerated.
+    fn require_in_footprint(
+        &self,
+        base: &Oid,
+        source: &Oid,
+        footprint: &[String],
+    ) -> Result<(), LandRefusal> {
+        let mut outside = Vec::new();
+        for path in self.changed_paths(base, source)? {
+            if !self.matches_any_including_store(&path, footprint)? && !self.is_derived(&path)? {
+                outside.push(path);
+            }
+        }
+        if outside.is_empty() {
+            Ok(())
+        } else {
+            Err(refuse("land-outside-footprint", outside.join(", ")))
+        }
+    }
+
+    /// Refuses `land-base-overlap` when commits that entered the target since the branch's base changed a path the
+    /// branch also changed (or one beneath or above it), and the target tip holds other bytes there than the branch
+    /// tip. A path both sides brought to the same bytes (a squash-landed parent, a stacked branch) and a derived
+    /// path do not count. The refusal names the paths and up to `OVERLAP_COMMITS` target commits that touched them.
+    fn require_no_base_overlap(
+        &self,
+        (base, source, target): (&Oid, &Oid, &Oid),
+        target_branch: &str,
+    ) -> Result<(), LandRefusal> {
+        if base == target {
+            return Ok(());
+        }
+        let moved = self.changed_paths(base, target)?;
+        if moved.is_empty() {
+            return Ok(());
+        }
+        let mut counted = Vec::new();
+        for path in self.changed_paths(base, source)? {
+            if !moved.iter().any(|m| fgos_write_scope::overlaps(m, &path)) {
+                continue;
+            }
+            if self.is_derived(&path)? {
+                continue;
+            }
+            if self.blob_at(target.as_str(), &path)? == self.blob_at(source.as_str(), &path)? {
+                continue;
+            }
+            counted.push(path);
+        }
+        if counted.is_empty() {
+            return Ok(());
+        }
+        let commits = self.commits_touching(base, target, &counted)?;
+        Err(refuse(
+            "land-base-overlap",
+            format!(
+                "commits that entered {target_branch} since the branch's base {} changed paths the branch changed, \
+                 to other bytes: {}; target commits that touched them: {}; rebase onto {target_branch}, re-verify, \
+                 land again",
+                base.as_str(),
+                counted.join(", "),
+                if commits.is_empty() {
+                    "none found in the scanned range".to_owned()
+                } else {
+                    commits.join("; ")
+                }
+            ),
+        ))
+    }
+
+    /// Up to `OVERLAP_COMMITS` commits between `base` and `target`, newest first, whose change from their first
+    /// parent touches one of `paths`, each as `<sha> <subject>`. At most `OVERLAP_SCAN` commits are read.
+    fn commits_touching(
+        &self,
+        base: &Oid,
+        target: &Oid,
+        paths: &[String],
+    ) -> Result<Vec<String>, LandRefusal> {
+        let p = self.ports;
+        let mut named = Vec::new();
+        let commits = p
+            .git
+            .commits_between(p.repo, base, target)
+            .map_err(from_git)?;
+        for commit in commits.iter().take(OVERLAP_SCAN) {
+            let Some((_, bytes)) = self.object(commit)? else {
+                continue;
+            };
+            let (parent, subject) = commit_parent_and_subject(&bytes);
+            let Some(parent) = parent else { continue };
+            let parent = oid_of(p.repo, &parent)?;
+            let touched = self.changed_paths(&parent, commit)?;
+            if touched
+                .iter()
+                .any(|t| paths.iter().any(|path| fgos_write_scope::overlaps(t, path)))
+            {
+                named.push(format!("{} {subject}", commit.as_str()));
+                if named.len() == OVERLAP_COMMITS {
+                    break;
+                }
+            }
+        }
+        Ok(named)
+    }
+
+    /// The checks that refuse a branch attempt before it builds a candidate: a dirty main-checkout path the branch
+    /// writes (the rule the prepare applies, read-only here) and the machine's capacity hold.
+    fn refuse_early(&self, base: &Oid, source: &Oid, dest: &str) -> Result<(), LandRefusal> {
+        let p = self.ports;
+        if self.main_checks_out(dest)? {
+            let paths = self.changed_paths(base, source)?;
+            if let Some(path) = p
+                .git
+                .main_checkout_overlap(p.repo, &paths, None, None)
+                .map_err(from_git)?
+            {
+                return Err(refuse(
+                    "main-checkout-dirty-overlap",
+                    format!("dirty path {path} is written by the land"),
+                ));
+            }
+        }
+        if let Some(hold) = p.capacity.and_then(|capacity| capacity()) {
+            return Err(refuse("capacity-held", hold));
+        }
+        Ok(())
+    }
+
+    /// Asks the consent port about a branch land onto the trunk, on the branch's own diff from `base`. A target that
+    /// cannot be told from the trunk is asked as the trunk.
+    fn trunk_consent(
+        &self,
+        command: &LandCommand,
+        (branch, target_branch): (&str, &str),
+        base: &Oid,
+        source: &Oid,
+    ) -> Result<(), LandRefusal> {
+        let Some(consent) = self.ports.consent else {
+            return Ok(());
+        };
+        let onto_trunk = command.target.is_none()
+            || self
+                .trunk_branch()
+                .map_or(true, |trunk| trunk == target_branch);
+        if !onto_trunk {
+            return Ok(());
+        }
+        let (deletes, writes): (Vec<_>, Vec<_>) = self
+            .changed_entries(base, source)?
+            .into_iter()
+            .partition(|(_, deleted)| *deleted);
+        let patch = self
+            .ports
+            .git
+            .patch_id(self.ports.repo, base, source)
+            .map_err(from_git)?;
+        let paths =
+            |entries: Vec<(String, bool)>| entries.into_iter().map(|(path, _)| path).collect();
+        let change = TrunkChange {
+            branch: branch
+                .strip_prefix("refs/heads/")
+                .unwrap_or(branch)
+                .to_owned(),
+            writes: paths(writes),
+            deletes: paths(deletes),
+            changed_lines: patch.changed_lines,
+            digest: patch.patch_id.unwrap_or_else(|| "empty".to_owned()),
+            acknowledge_iron_law: command.acknowledge_iron_law,
+        };
+        consent(&change).map_err(|refusal| refuse(&refusal.code, refusal.detail))
+    }
+
+    /// Whether the main checkout (the first worktree Git lists) has `dest` checked out, so a land onto `dest` writes
+    /// the main checkout's files.
+    fn main_checks_out(&self, dest: &str) -> Result<bool, LandRefusal> {
+        let p = self.ports;
+        let page = p.git.list_worktrees(p.repo, None, 1).map_err(from_git)?;
+        Ok(page
+            .entries
+            .first()
+            .is_some_and(|main| main.branch.as_ref().map(|b| b.as_str()) == Some(dest)))
+    }
+
+    /// Tell the caller's progress callback which step the land reached.
+    fn progress(&self, phase: &str) {
+        if let Some(progress) = self.hooks.progress {
+            progress(phase, self.hold.attempt.get());
+        }
+    }
+
+    /// The land's clock: the injected one, else the system's.
+    fn now(&self) -> Instant {
+        self.hooks.now.map_or_else(Instant::now, |now| now())
+    }
+
+    fn land_branch(&self, command: &LandCommand, branch: &str) -> Result<LandOutcome, LandRefusal> {
+        let target = self.target_branch(command.target.as_deref())?;
+        let mut retries = 0;
+        let mut rereads = 0;
+        let first = self.now();
+        let mut attempt_ms: Vec<u64> = Vec::new();
+        loop {
+            let began = self.now();
+            self.hold
+                .attempt
+                .set(u32::try_from(attempt_ms.len() + 1).unwrap_or(u32::MAX));
+            let attempt = self.branch_attempt(command, branch, &target, retries + rereads)?;
+            let ended = self.now();
+            attempt_ms.push(millis(ended.saturating_duration_since(began)));
+            // A land that keeps losing races stops at the first retry decision past its budget.
+            if !matches!(attempt, Attempt::Landed(_))
+                && ended.saturating_duration_since(first) > RETRY_BUDGET
+            {
+                return Err(refuse(
+                    "land-retries-exhausted",
+                    format!(
+                        "the land lost the race on {} attempts over its retry budget of {} minutes \
+                         (attempt milliseconds: {})",
+                        attempt_ms.len(),
+                        RETRY_BUDGET.as_secs() / 60,
+                        attempt_ms
+                            .iter()
+                            .map(u64::to_string)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                ));
+            }
+            match attempt {
+                Attempt::Landed(mut outcome) => {
+                    self.hold.step("remove-worktree", || {
+                        clean_landed_worktree(self.ports, branch, &target, &mut outcome)
+                    });
+                    self.hold.step("delete-branch", || {
+                        self.delete_merged_branch(branch, &target, &mut outcome)
+                    });
+                    return Ok(outcome);
+                }
+                // Another writer moving the target before this attempt held the slot costs nothing: the land reads
+                // the target again without spending a retry, a bounded number of times.
+                Attempt::TargetMoved => {
+                    rereads += 1;
+                    if rereads > MAX_REREADS {
+                        return Err(refuse(
+                            "land-retries-exhausted",
+                            format!(
+                                "the target moved under {rereads} attempts to take the merge slot"
+                            ),
+                        ));
+                    }
+                }
+                Attempt::RemoteMoved if retries >= MAX_RETRIES => {
+                    return Err(refuse(
+                        "land-retries-exhausted",
+                        format!("the remote moved on every one of {} attempts", retries + 1),
+                    ))
+                }
+                Attempt::RemoteMoved => retries += 1,
+            }
+        }
+    }
+
+    /// After a branch land, delete the landed branch through the Git door when its tip is on the target;
+    /// report it instead when it carries commits the target lacks or the door refuses. The deleted tip
+    /// is recorded in `outcome.branch_deleted`. Never fails the land, which is already delivered.
+    fn delete_merged_branch(&self, branch: &str, target_branch: &str, outcome: &mut LandOutcome) {
+        let short = branch.strip_prefix("refs/heads/").unwrap_or(branch);
+        if short == target_branch {
+            return;
+        }
+        let decided = (|| -> Result<Option<(RefName, Oid)>, LandRefusal> {
+            let name = ref_name(&format!("refs/heads/{short}"))?;
+            let Some(tip) = self.resolve(name.as_str())? else {
+                return Ok(None);
+            };
+            let Some(target) = self.resolve(&format!("refs/heads/{target_branch}"))? else {
+                return Ok(None);
+            };
+            // Merged means the branch tip is the merge base of the two: every commit is on the target.
+            if self.merge_base(&target, &tip)? == tip {
+                Ok(Some((name, tip)))
+            } else {
+                Err(refuse(
+                    "land-branch-unmerged",
+                    "it is not an ancestor of the target (a squash land keeps its branch)",
+                ))
+            }
+        })();
+        let (name, tip) = match decided {
+            Ok(Some(found)) => found,
+            Ok(None) => return,
+            Err(refusal) => {
+                outcome.branch_kept = Some(format!("{short} kept: {}", refusal.detail));
+                return;
+            }
+        };
+        let id = self.id();
+        match self.ports.git.delete_ref(
+            self.ports.repo,
+            vec![],
+            &name,
+            &tip,
+            self.ports.writer,
+            &id,
+        ) {
+            Ok(_) => outcome.branch_deleted = Some(format!("{short} at {}", tip.as_str())),
+            Err(e) => outcome.branch_kept = Some(format!("{short} kept: {}", from_git(e).detail)),
+        }
+    }
+
+    /// Take the merge slot and build the candidate under it.
+    fn prepare(
+        &self,
+        command: &LandCommand,
+        source: &Oid,
+        target: &Oid,
+        dest: &str,
+    ) -> Result<(fgos_git::LandSession, String), LandRefusal> {
+        let id = self.id();
+        let request = branch_request(command, source, target, dest);
+        self.progress("slot-wait");
+        let asked = Instant::now();
+        let session = self
+            .ports
+            .git
+            .prepare_land(
+                self.ports.repo,
+                vec![],
+                &request,
+                self.ports.writer,
+                &id,
+                &wal::OsFileSystem,
+                self.ports.slot_wait_ms,
+            )
+            .map_err(|e| {
+                // A prepare that took the slot and then lost the race held it, if briefly: count that hold.
+                if let Some(ms) = e
+                    .detail
+                    .as_deref()
+                    .and_then(|d| d.get("slotHeldMs"))
+                    .and_then(|m| m.as_u64())
+                {
+                    self.hold.add(Duration::from_millis(ms));
+                }
+                at("prepare")(e)
+            })?;
+        let taken = session.slot_taken().unwrap_or_else(Instant::now);
+        self.hold.wait(asked, taken);
+        self.hold.outside.borrow_mut().push(TailStep {
+            name: "slot-wait".to_owned(),
+            ms: millis(taken.saturating_duration_since(asked)),
+        });
+        self.hold.start(taken);
+        self.progress("slot-held");
+        Ok((session, id))
+    }
+
+    /// Release the candidate worktree of a land that published. The land is delivered whatever this
+    /// returns: a cleanup that is deferred (a lock held, a checkout still reconciling) stays for
+    /// `fgos git recover`, which frees finished chains, so it never fails the land.
+    fn release_delivered(&self, session: fgos_git::LandSession, id: &str) {
+        drop(session);
+        self.hold.stop();
+        self.note_release_load();
+        let _ = self.hold.step("release-candidate", || {
+            self.ports.git.acknowledge_land(
+                self.ports.repo,
+                self.ports.writer,
+                id,
+                "supervision-land-delivered",
+                &wal::OsFileSystem,
+            )
+        });
+    }
+
+    /// Drop a session that published nothing, settle its chain and release its candidate worktree
+    /// and pins, so an abandoned attempt leaves no pending operation and keeps no target ref busy.
+    fn abandon(&self, session: fgos_git::LandSession, id: &str) -> Result<(), LandRefusal> {
+        drop(session);
+        self.hold.stop();
+        let (git, repo, writer) = (self.ports.git, self.ports.repo, self.ports.writer);
+        let wait = fgos_holder_lock::BUSY_CEILING_MS;
+        git.recover_land_within(repo, vec![], writer, id, wait)
+            .map_err(at("settle abandoned attempt"))?;
+        let deferred = git
+            .acknowledge_land_within(
+                repo,
+                writer,
+                id,
+                "supervision-land-abandoned",
+                &wal::OsFileSystem,
+                wait,
+            )
+            .map_err(at("release abandoned attempt"))?;
+        if deferred.is_empty() {
+            Ok(())
+        } else {
+            Err(refuse(
+                "land-recovery-required",
+                format!(
+                    "abandoned attempt {id} kept its candidate: {}; run `fgos git recover`",
+                    deferred.join("; ")
+                ),
+            ))
+        }
+    }
+
+    /// One branch attempt: sync, resolve, footprint, early refusals, consent, clean merge, base overlap, then under
+    /// the merge slot prepare, push and publish. `races` is the count of races lost before it.
+    fn branch_attempt(
+        &self,
+        command: &LandCommand,
+        branch: &str,
+        target_branch: &str,
+        races: u32,
+    ) -> Result<Attempt, LandRefusal> {
+        let p = self.ports;
+        self.hold.reset();
+        let dest = format!("refs/heads/{target_branch}");
+        // No merge slot is held yet, so none is lent: a dead writer's chain this catch-up settles
+        // runs under the slot the settle takes itself, and a busy slot keeps the original refusal.
+        self.progress("sync");
+        self.hold
+            .outside_step("sync", || self.sync_target(target_branch, &|| Ok(vec![])))?;
+        let source = self
+            .resolve(&format!(
+                "refs/heads/{}",
+                branch.strip_prefix("refs/heads/").unwrap_or(branch)
+            ))?
+            .ok_or_else(|| {
+                refuse(
+                    "land-branch-unknown",
+                    format!("{branch} is not a local branch"),
+                )
+            })?;
+        let target = self
+            .resolve(&dest)?
+            .ok_or_else(|| refuse("land-target-unknown", format!("{dest} is absent")))?;
+        let base = self.merge_base(&target, &source)?;
+        // The footprint judges what the branch itself carries (merge base to source).
+        if let Some(footprint) = &command.footprint {
+            self.require_in_footprint(&base, &source, footprint)?;
+        }
+        self.refuse_early(&base, &source, &dest)?;
+        self.trunk_consent(command, (branch, target_branch), &base, &source)?;
+        let merged = p
+            .git
+            .merge_tree(p.repo, &target, &source)
+            .map_err(from_git)?;
+        if !merged.conflicted_paths.is_empty() {
+            let conflicted: Vec<String> =
+                merged.conflicted_paths.iter().map(|b| lossy(b)).collect();
+            let mut derived = Vec::new();
+            for path in &conflicted {
+                if self.is_derived(path)? {
+                    derived.push(path.as_str());
+                }
+            }
+            let mut detail = conflicted.join(", ");
+            if !derived.is_empty() {
+                detail = format!(
+                    "{detail}; {} generated: take the target's copy, regenerate, commit, land again",
+                    derived.join(", ")
+                );
+            }
+            return Err(refuse("land-conflict-aborted", detail));
+        }
+        // On the tip this attempt read; a tip that moves before the slot is taken refuses the prepare
+        // (`land-target-changed`) and the next attempt checks again.
+        self.require_no_base_overlap((&base, &source, &target), target_branch)?;
+        let prepared = match self.prepare(command, &source, &target, &dest) {
+            Ok(prepared) => prepared,
+            // Another land took the slot first and moved the target: start over from a fresh fetch.
+            Err(refusal) if refusal.code == "land-target-changed" => {
+                return Ok(Attempt::TargetMoved)
+            }
+            Err(refusal) => return Err(refusal),
+        };
+        let mut live = Some(prepared);
+        let attempt = self.drive((&target, &dest, target_branch), &mut live, races);
+        if let Some((session, id)) = live.take() {
+            // Nothing may stay pending after a refusal or a lost race: the door settles its own
+            // operation. A crash never reaches here, and `fgos git recover` owns that case.
+            if let Err(e) = self.abandon(session, &id) {
+                return match attempt {
+                    Err(mut refusal) => {
+                        refusal.cleanup_note = Some(format!("settling it failed: {}", e.detail));
+                        Err(refusal)
+                    }
+                    Ok(_) => Err(e),
+                };
+            }
+        }
+        attempt
+    }
+
+    /// Leave the session unsettled: the remote or main may already have moved, so only
+    /// `fgos git recover` may decide what happened.
+    fn unsettled(
+        &self,
+        live: &mut Option<(fgos_git::LandSession, String)>,
+        mut refusal: LandRefusal,
+    ) -> LandRefusal {
+        live.take();
+        self.hold.stop();
+        // After a push or publish was tried the answer is recovery, never busy: a retry would only
+        // meet the pending operation again.
+        refusal.retryable = false;
+        name_recovery(refusal)
+    }
+
+    /// Everything after prepare: push, publish. `live` holds the session until it publishes; whatever is still in
+    /// it when this returns is settled by the caller.
+    fn drive(
+        &self,
+        (target, dest, target_branch): (&Oid, &str, &str),
+        live: &mut Option<(fgos_git::LandSession, String)>,
+        races: u32,
+    ) -> Result<Attempt, LandRefusal> {
+        let p = self.ports;
+        let no_candidate = || {
+            refuse(
+                "land-recovery-required",
+                "no candidate; run `fgos git recover`",
+            )
+        };
+        let (session, session_id) = live.as_ref().ok_or_else(no_candidate)?;
+        let candidate = session.candidate().ok_or_else(no_candidate)?.clone();
+        let candidate_oid = oid_of(p.repo, &candidate.candidate)?;
+        let changed = self.changed_paths(target, &candidate_oid)?;
+        let mut push_record_warning: Option<String> = None;
+        self.progress("pushing");
+        // Once the push was attempted, only a clean rejection proves nothing was published; any
+        // other outcome leaves the session unsettled for `fgos git recover`.
+        match self.push_candidate(session, target_branch) {
+            Ok(true) => {}
+            Ok(false) => return Ok(Attempt::RemoteMoved),
+            Err(refusal) if is_unknown_outcome(&refusal) => {
+                // The push may or may not have landed: one read of the remote target ref decides.
+                // Never a second push; a read that cannot decide keeps the recovery refusal.
+                let push_id = format!("{session_id}-push");
+                match self.read_delivery(vec![], target_branch, &candidate_oid, target) {
+                    // The remote already holds the candidate: a push record that will not close
+                    // (a concurrent recover holds its lock) must not stop the local publish.
+                    Delivery::Delivered => {
+                        push_record_warning = self
+                            .close_push(&push_id, vec![])
+                            .err()
+                            .map(|e| open_push_warning(&push_id, &e.detail));
+                    }
+                    Delivery::NotDelivered => {
+                        self.close_push(&push_id, vec![])?;
+                        let (session, id) = live.take().ok_or_else(no_candidate)?;
+                        self.abandon(session, &id)?;
+                        return Err(LandRefusal {
+                            retryable: true,
+                            ..refusal
+                        });
+                    }
+                    Delivery::Undecided => return Err(self.unsettled(live, refusal)),
+                }
+            }
+            Err(refusal) => return Err(self.unsettled(live, refusal)),
+        }
+        // The evidence is the candidate alone: land verifies nothing, so no gate run is part of it.
+        let digest = Sha256::digest(candidate.candidate.as_bytes());
+        let evidence = LandEvidence {
+            source: candidate.source.clone(),
+            target: candidate.target.clone(),
+            candidate: candidate.candidate.clone(),
+            tree_digest: candidate.tree_digest.clone(),
+            evidence_digest: hex(&digest),
+        };
+        let (session, _) = live.as_mut().ok_or_else(no_candidate)?;
+        let published =
+            p.git
+                .publish_land(p.repo, session, &evidence, &wal::OsFileSystem, p.wait_ms);
+        let receipt = match published {
+            Ok(receipt) => receipt,
+            Err(e) => return Err(self.unsettled(live, at("publish")(e))),
+        };
+        let checkout_warning = match receipt.checkout {
+            Checkout::RecoveryRequired => Some(format!(
+                "the land is delivered, but the main checkout did not end equal to {}: its index and \
+                 files may still hold the landed paths staged or stale ({}); run `fgos git recover` to repair it",
+                candidate.candidate,
+                changed.join(", ")
+            )),
+            // A pending receipt says only that unrelated dirt or a store collision held the checkout
+            // back: the real state decides whether a landed path was left behind.
+            Checkout::Pending => match self.stale_landed_paths(&changed) {
+                Ok(stale) => (!stale.is_empty()).then(|| {
+                    format!(
+                        "the land is delivered, but the main checkout still holds landed paths staged or stale \
+                         against {}: {}; run `fgos git recover` to repair it",
+                        candidate.candidate,
+                        stale.join(", ")
+                    )
+                }),
+                // The land is already delivered: a failed read never turns it into an error.
+                Err(e) => Some(format!(
+                    "the land is delivered, but the checkout state of the landed paths could not be read ({}: {}); \
+                     run `fgos git recover` to repair the checkout if they are stale",
+                    e.code, e.detail
+                )),
+            },
+            Checkout::Reconciled | Checkout::NotApplicable => None,
+        };
+        let main = self.resolve(dest)?.ok_or_else(|| {
+            refuse(
+                "land-target-unknown",
+                format!("{dest} is absent after publish"),
+            )
+        })?;
+        let mut outcome = outcome(main.as_str(), changed, races);
+        outcome.push_record_warning = push_record_warning;
+        outcome.checkout_warning = checkout_warning;
+        outcome.slot_wait_ms = self.hold.wait_millis();
+        if let Some((session, id)) = live.take() {
+            self.release_delivered(session, &id);
+        }
+        self.progress("tail");
+        outcome.slot_held_ms = self.hold.millis();
+        Ok(Attempt::Landed(outcome))
+    }
+
+    /// The landed paths whose index entry or working-tree file differs from the landed HEAD, read from the
+    /// main checkout's real state. Unrelated dirty paths are not named.
+    fn stale_landed_paths(&self, landed: &[String]) -> Result<Vec<String>, LandRefusal> {
+        let p = self.ports;
+        let landed: BTreeSet<&str> = landed.iter().map(String::as_str).collect();
+        let mut stale = BTreeSet::new();
+        let mut cursor = None;
+        loop {
+            let page = p
+                .git
+                .status(
+                    p.repo,
+                    Untracked::None,
+                    Submodules::Configured,
+                    Ignored::Excluded,
+                    cursor,
+                    4096,
+                )
+                .map_err(from_git)?;
+            for entry in page.entries {
+                let path = lossy(&entry.path);
+                if landed.contains(path.as_str()) {
+                    stale.insert(path);
+                }
+            }
+            if page.complete {
+                break;
+            }
+            cursor = page.next_cursor;
+        }
+        Ok(stale.into_iter().collect())
+    }
+
+    fn merge_base(&self, target: &Oid, source: &Oid) -> Result<Oid, LandRefusal> {
+        let facts = self
+            .ports
+            .git
+            .compare_commits(self.ports.repo, target, source)
+            .map_err(from_git)?;
+        let base = facts
+            .get("mergeBase")
+            .and_then(|b| b.as_str())
+            .ok_or_else(|| {
+                refuse(
+                    "land-branch-unknown",
+                    "the branch shares no history with the target",
+                )
+            })?;
+        oid_of(self.ports.repo, base)
+    }
+
+    /// Read the remote target ref once, after a push whose outcome is unknown. The remote holds the
+    /// candidate when its tip is the candidate or descends from it, checked by object id; it does not
+    /// when the tip is the base the push started from, or a commit this repository knows that does
+    /// not contain the candidate. Anything else (the read failed, the ref is absent, the tip is
+    /// unknown here) is undecided, and the caller keeps the recovery refusal.
+    fn read_delivery(
+        &self,
+        held: Vec<BorrowedHandle<'_>>,
+        target_branch: &str,
+        candidate: &Oid,
+        base: &Oid,
+    ) -> Delivery {
+        let p = self.ports;
+        let Ok(name) = ref_name(&format!("refs/heads/{target_branch}")) else {
+            return Delivery::Undecided;
+        };
+        let Ok(advertised) =
+            p.git
+                .inspect_remote(p.repo, held, p.remote, std::slice::from_ref(&name))
+        else {
+            return Delivery::Undecided;
+        };
+        let Some(tip) = advertised.iter().find(|r| r.name == name).map(|r| &r.oid) else {
+            return Delivery::Undecided;
+        };
+        if tip == candidate {
+            return Delivery::Delivered;
+        }
+        if tip == base {
+            return Delivery::NotDelivered;
+        }
+        let merge_base = p
+            .git
+            .compare_commits(p.repo, candidate, tip)
+            .ok()
+            .and_then(|facts| facts.get("mergeBase")?.as_str().map(str::to_owned));
+        match merge_base {
+            Some(base) if base == candidate.as_str() => Delivery::Delivered,
+            Some(_) => Delivery::NotDelivered,
+            None => Delivery::Undecided,
+        }
+    }
+
+    /// Close the transfer record of a push whose answer was lost, once the remote read has settled
+    /// what it did. The Git door records the unknown outcome from local state only; it sends nothing.
+    fn close_push(&self, push_id: &str, held: Vec<BorrowedHandle<'_>>) -> Result<(), LandRefusal> {
+        let p = self.ports;
+        p.git
+            .recover_transfer(p.repo, held, p.writer, push_id)
+            .map(|_| ())
+            .map_err(at("settle push record"))
+    }
+
+    /// Push the session's candidate to the remote target branch from inside the live session;
+    /// `false` when the remote moved.
+    fn push_candidate(
+        &self,
+        session: &fgos_git::LandSession,
+        target_branch: &str,
+    ) -> Result<bool, LandRefusal> {
+        let p = self.ports;
+        let receipt = p
+            .git
+            .push_land_candidate(
+                p.repo,
+                session,
+                p.remote,
+                &ref_name(&format!("refs/heads/{target_branch}"))?,
+                p.writer,
+                &wal::OsFileSystem,
+            )
+            .map_err(at("push"))?;
+        match receipt.remote {
+            Remote::Acknowledged => Ok(true),
+            Remote::Rejected => Ok(false),
+            _ => Err(refuse(
+                "land-remote-outcome-unknown",
+                "the push outcome is unknown",
+            )),
+        }
+    }
+
+    /// Take the merge slot of `target` (absent: the trunk), which the main checkout must have checked out.
+    fn take_slot(&self, target: Option<&str>, wait_ms: u64) -> Result<HeldSlot, LandRefusal> {
+        let p = self.ports;
+        let target = self.checked_out_target(target)?;
+        let asked = Instant::now();
+        let slot = p
+            .git
+            .acquire_merge_slot(p.repo, &ref_name(&format!("refs/heads/{target}"))?, wait_ms)
+            .map_err(at("merge slot"))?;
+        let taken = Instant::now();
+        Ok(HeldSlot {
+            target,
+            slot,
+            taken,
+            waited: taken.saturating_duration_since(asked),
+        })
+    }
+
+    /// A paths land on its own: the target's merge slot, the one a branch Land holds, serialises it with every Land
+    /// of the same target from the sync through the push.
+    fn land_paths(
+        &self,
+        command: &LandCommand,
+        paths: &[String],
+    ) -> Result<LandOutcome, LandRefusal> {
+        let held = self.take_slot(command.target.as_deref(), self.ports.slot_wait_ms)?;
+        self.paths_held(command, paths, &held)
+    }
+
+    /// A paths land under `held`: sync, commit exactly `paths`, push; a lost race undoes the commit and starts over.
+    fn paths_held(
+        &self,
+        command: &LandCommand,
+        paths: &[String],
+        held: &HeldSlot,
+    ) -> Result<LandOutcome, LandRefusal> {
+        if paths.is_empty() {
+            return Err(refuse("land-paths-empty", "no paths named"));
+        }
+        let target = held.target();
+        if let Some(named) = &command.target {
+            if named.strip_prefix("refs/heads/").unwrap_or(named) != target {
+                return Err(refuse(
+                    "land-request-invalid",
+                    format!("the land names target {named}, but the held merge slot is {target}'s"),
+                ));
+            }
+        }
+        let dest = format!("refs/heads/{target}");
+        self.hold.waited.set(held.waited);
+        let mut retries = 0;
+        loop {
+            let lend = || held.lend();
+            match self.paths_attempt(command, paths, (target, &dest), &lend, retries)? {
+                Some(mut outcome) => {
+                    outcome.slot_held_ms = millis_since(held.taken);
+                    outcome.slot_wait_ms = self.hold.wait_millis();
+                    self.hold.stop();
+                    self.note_release_load();
+                    return Ok(outcome);
+                }
+                None if retries >= MAX_RETRIES => {
+                    return Err(refuse(
+                        "land-retries-exhausted",
+                        format!(
+                            "the remote moved on every one of {} attempts; local {target} is unchanged \
+                             and the named paths hold their bytes again",
+                            retries + 1
+                        ),
+                    ))
+                }
+                None => retries += 1,
+            }
+        }
+    }
+
+    /// One try of a paths land. `None`: the remote moved after the commit, the commit was undone and
+    /// the caller starts over from a fresh sync. Whenever this returns without a landed commit, local
+    /// target is where it was and the named paths hold the bytes they held on entry.
+    fn paths_attempt<'h>(
+        &self,
+        command: &LandCommand,
+        paths: &[String],
+        (target, dest): (&str, &str),
+        held: &dyn Fn() -> Held<'h>,
+        retries: u32,
+    ) -> Result<Option<LandOutcome>, LandRefusal> {
+        self.sync_target(target, held)?;
+        let tip = self
+            .resolve(dest)?
+            .ok_or_else(|| refuse("land-target-unknown", format!("{dest} is absent")))?;
+        self.paths_commit(command, paths, target, held, retries, &tip)
+    }
+
+    /// The commit and push of a paths land: exactly `writes` is committed.
+    fn paths_commit<'h>(
+        &self,
+        command: &LandCommand,
+        writes: &[String],
+        target: &str,
+        held: &dyn Fn() -> Held<'h>,
+        retries: u32,
+        tip: &Oid,
+    ) -> Result<Option<LandOutcome>, LandRefusal> {
+        let p = self.ports;
+        let mut baseline = p
+            .git
+            .preflight_commit(p.repo, held()?, None)
+            .map_err(from_git)?;
+        // The named paths are already modified: they are what this land commits, not pre-existing dirt.
+        let mut others = Vec::new();
+        for entry in std::mem::take(&mut baseline.dirty) {
+            if !self.matches_any_including_store(&entry.0, writes)? {
+                others.push(entry);
+            }
+        }
+        baseline.dirty = others;
+        let commit_id = self.id();
+        let result = match p.git.scoped_commit(
+            p.repo,
+            held()?,
+            &baseline,
+            &CommitRequest {
+                writes: writes.to_vec(),
+                message: command.message.clone(),
+            },
+            p.writer,
+            &commit_id,
+            &wal::OsFileSystem,
+        ) {
+            Ok(result) => result,
+            Err(e) if e.cause == "containment-unproven" => {
+                return Err(self.settle_unproven_commit(target, &commit_id, tip, held, e));
+            }
+            Err(e) => return Err(from_git(e)),
+        };
+        let Some(commit) = result.oid else {
+            return Err(refuse(
+                "land-paths-empty",
+                "the named paths have no changes to land",
+            ));
+        };
+        let unpublished = |refusal: LandRefusal| -> LandRefusal {
+            match self.undo_commit(target, &commit, tip, held) {
+                Ok(()) => refusal,
+                Err(e) => LandRefusal {
+                    detail: format!(
+                        "{}; undoing local commit {} failed: {}",
+                        refusal.detail,
+                        commit.as_str(),
+                        e.detail
+                    ),
+                    ..refusal
+                },
+            }
+        };
+        // A hook changed the commit's tree, files or parents: it is not what was named; push nothing.
+        if result.status != ResultCode::Committed {
+            return Err(unpublished(refuse(
+                "land-commit-contract-violation",
+                format!(
+                    "local commit {} ended {:?}, not a clean commit of the named paths; nothing pushed, \
+                     the commit was undone",
+                    commit.as_str(),
+                    result.status
+                ),
+            )));
+        }
+        // With the slot held no Land of this machine can move the remote; a rejection is another
+        // machine or an outside push. Nothing was published, so the commit is undone and the caller
+        // retries from a fresh sync.
+        // A push that failed without an answer may have reached the remote: one read of the remote
+        // settles it as delivered or undone; only an unreadable remote leaves the commit for
+        // `fgos git recover`.
+        // A push the door refused before sending anything left the remote untouched: undo it too.
+        let push_id = self.id();
+        let mut push_record_warning: Option<String> = None;
+        let pushed = match self.push_local_door(target, held()?, &push_id) {
+            Ok(pushed) => pushed,
+            Err((code, refusal)) if code != ResultCode::RemoteOutcomeUnknown => {
+                return Err(unpublished(refusal));
+            }
+            Err((_, refusal)) => match self.read_delivery(held()?, target, &commit, tip) {
+                // The remote holds the commit: the land is delivered whatever the push answered.
+                Delivery::Delivered => {
+                    push_record_warning = match held() {
+                        Ok(held) => self
+                            .close_push(&push_id, held)
+                            .err()
+                            .map(|e| open_push_warning(&push_id, &e.detail)),
+                        Err(e) => Some(open_push_warning(&push_id, &e.detail)),
+                    };
+                    true
+                }
+                Delivery::NotDelivered => {
+                    self.close_push(&push_id, held()?)?;
+                    return Err(unpublished(LandRefusal {
+                        retryable: true,
+                        ..refusal
+                    }));
+                }
+                Delivery::Undecided => return Err(name_recovery(refusal)),
+            },
+        };
+        if !pushed {
+            let refusal = refuse(
+                "land-paths-push-rejected",
+                format!(
+                    "local commit {} was not pushed: the remote {target} moved",
+                    commit.as_str()
+                ),
+            );
+            return match self.undo_commit(target, &commit, tip, held) {
+                Ok(()) => Ok(None),
+                Err(e) => Err(LandRefusal {
+                    detail: format!("{}; undoing it failed: {}", refusal.detail, e.detail),
+                    ..refusal
+                }),
+            };
+        }
+        let mut outcome = outcome(commit.as_str(), result.files, retries);
+        outcome.push_record_warning = push_record_warning;
+        Ok(Some(outcome))
+    }
+
+    /// Undo this land's own unpublished commit through the Git door: the branch and index return
+    /// to `tip` and every worktree byte stays, so the checkout is as it was before the land.
+    fn undo_commit<'h>(
+        &self,
+        branch: &str,
+        commit: &Oid,
+        tip: &Oid,
+        held: &dyn Fn() -> Held<'h>,
+    ) -> Result<(), LandRefusal> {
+        let p = self.ports;
+        let branch = ref_name(&format!("refs/heads/{branch}"))?;
+        p.git
+            .undo_unpublished_commit(p.repo, held()?, &branch, commit, tip, p.writer, &self.id())
+            .map_err(at("undo local commit"))
+    }
+
+    /// The commit call failed `containment-unproven`: its effect may already be in the branch. Settle
+    /// its chain through the recovery door in this land. A commit it finds is undone (nothing was
+    /// pushed, so main is not left ahead of the remote); only a settle or undo that itself fails
+    /// leaves the commit, and the refusal then names `fgos git recover`.
+    fn settle_unproven_commit<'h>(
+        &self,
+        branch: &str,
+        commit_id: &str,
+        tip: &Oid,
+        held: &dyn Fn() -> Held<'h>,
+        unproven: OperationError,
+    ) -> LandRefusal {
+        let p = self.ports;
+        let mut refusal = from_git(unproven);
+        refusal.retryable = true;
+        let settled = held().and_then(|held| {
+            p.git
+                .reconcile_operation(p.repo, held, p.writer, commit_id, None)
+                .map_err(at("settle local commit"))
+        });
+        let commit = match &settled {
+            Ok(outcome) if outcome["kind"] == "commit" => outcome["observed"]
+                .as_str()
+                .and_then(|sha| Oid::parse(sha, p.repo.object_format()).ok()),
+            _ => None,
+        };
+        match (settled, commit) {
+            // The settle says a commit was made but names no usable sha: the commit is kept.
+            (Ok(outcome), None) if outcome["kind"] == "commit" => {
+                refusal = name_recovery(LandRefusal {
+                    detail: format!(
+                        "{}; the settled local commit names no readable sha",
+                        refusal.detail
+                    ),
+                    ..refusal
+                });
+            }
+            (Ok(_), None) => {
+                refusal.detail = format!("{}; no local commit was made", refusal.detail);
+            }
+            (Ok(_), Some(commit)) => match self.undo_commit(branch, &commit, tip, held) {
+                Ok(()) => {
+                    refusal.detail = format!(
+                        "{}; local commit {} was not pushed and was undone",
+                        refusal.detail,
+                        commit.as_str()
+                    );
+                }
+                Err(e) => {
+                    refusal = name_recovery(LandRefusal {
+                        detail: format!(
+                            "{}; undoing local commit {} failed: {}",
+                            refusal.detail,
+                            commit.as_str(),
+                            e.detail
+                        ),
+                        ..refusal
+                    });
+                }
+            },
+            (Err(e), _) => {
+                refusal = name_recovery(LandRefusal {
+                    detail: format!("{}; {}", refusal.detail, e.detail),
+                    ..refusal
+                });
+            }
+        }
+        refusal
+    }
+
+    /// The target of a paths land: the branch the main checkout has checked out, since that is the
+    /// branch it commits.
+    fn checked_out_target(&self, target: Option<&str>) -> Result<String, LandRefusal> {
+        let p = self.ports;
+        let target = self.target_branch(target)?;
+        let dest = format!("refs/heads/{target}");
+        match p.git.resolve_head(p.repo).map_err(from_git)? {
+            HeadFact::Attached { target: head, .. } if head.as_str() == dest => Ok(target),
+            other => Err(refuse(
+                "land-target-not-checked-out",
+                format!("the main checkout is on {other:?}, not {dest}"),
+            )),
+        }
+    }
+
+    /// Push the local target branch itself; `false` when the remote rejected it as non-fast-forward.
+    fn push_local(&self, branch: &str, held: Vec<BorrowedHandle<'_>>) -> Result<bool, LandRefusal> {
+        self.push_local_door(branch, held, &self.id())
+            .map_err(|(_, refusal)| refusal)
+    }
+
+    /// `push_local`, with the Git door's code kept on a refusal so a caller can tell a push refused
+    /// before anything was sent from one whose outcome is unknown. The push runs under `id`, so a
+    /// caller that settles an unknown outcome can close that same transfer.
+    fn push_local_door(
+        &self,
+        branch: &str,
+        held: Vec<BorrowedHandle<'_>>,
+        id: &str,
+    ) -> Result<bool, (ResultCode, LandRefusal)> {
+        let p = self.ports;
+        let name = ref_name(&format!("refs/heads/{branch}"))
+            // Nothing was sent yet, so this is a pre-send refusal: the caller undoes the commit.
+            .map_err(|r| (ResultCode::Refused, r))?;
+        let receipt = p
+            .git
+            .push_refs(
+                p.repo,
+                held,
+                p.remote,
+                &[RefMapping {
+                    source: name.clone(),
+                    destination: name,
+                }],
+                p.writer,
+                id,
+            )
+            .map_err(|e| (e.code, from_git(e)))?;
+        match receipt.remote {
+            Remote::Acknowledged => Ok(true),
+            Remote::Rejected => Ok(false),
+            _ => Err((
+                ResultCode::RemoteOutcomeUnknown,
+                refuse("land-remote-outcome-unknown", "the push outcome is unknown"),
+            )),
+        }
+    }
+}
+
+/// A delivered land's outcome before its closing steps fill the rest.
+fn outcome(main_sha: &str, landed_paths: Vec<String>, retries: u32) -> LandOutcome {
+    LandOutcome {
+        main_sha: main_sha.into(),
+        landed_paths,
+        retries,
+        worktrees_removed: Vec::new(),
+        worktrees_kept: Vec::new(),
+        worktree_list_error: None,
+        push_record_warning: None,
+        checkout_warning: None,
+        retained_note: None,
+        branch_deleted: None,
+        branch_kept: None,
+        slot_held_ms: 0,
+        slot_wait_ms: 0,
+        tail_ms: 0,
+        tail_steps: Vec::new(),
+        outside_steps: Vec::new(),
+        journal_entries: 0,
+        load_1m_centi: None,
+    }
+}
