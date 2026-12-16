@@ -4,9 +4,10 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { createGitWorktree } from '../../src/git/worktree.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 export function fixture(backend = 'files', trackedState = false) {
   const built = ensureGitAddon();
-  const loader = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
+  const loader = { descriptor: { manifest: readStagedManifest(built.manifest), releaseRoot: root } };
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-worktree-'));
   const repoPath = path.join(temp, 'repo'); fs.mkdirSync(repoPath);
   const git = (...args) => execFileSync('git', ['-C', repoPath, ...args], { encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();

@@ -25,6 +25,7 @@ import readline from 'node:readline';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sandboxGit } from '../lib/sandbox-git.mjs';
+import { readStagedManifest } from '../lib/dev-host-manifest.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const CHECKOUT = path.resolve(path.dirname(SELF), '../..');
@@ -127,7 +128,7 @@ async function descriptorFor(root) {
   const { ensureGitAddon } = await import('../git-addon.mjs');
   const built = ensureGitAddon();
   const file = path.join(root, 'addon-descriptor.json');
-  fs.writeFileSync(file, JSON.stringify({ manifest: JSON.parse(fs.readFileSync(built.manifest, 'utf8')), releaseRoot: CHECKOUT }));
+  fs.writeFileSync(file, JSON.stringify({ manifest: readStagedManifest(built.manifest), releaseRoot: CHECKOUT }));
   return file;
 }
 /** Tasks (threads) of this real uid: RLIMIT_NPROC counts them all. */

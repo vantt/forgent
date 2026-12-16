@@ -5,7 +5,7 @@
  * Needs `cargo build --release --workspace` to have run on this host. Writes into
  * --out (default dist/), for the one target this host builds:
  *
- *   fgos-<version>-<target>.tar.gz    the release tree (bin/, libexec/, manifest.json)
+ *   fgos-<version>-<target>.tar.gz    the release tree (bin/, share/fgos/, manifest.json)
  *   fgctl-<version>-<target>.tar.gz   the fgctl binary alone
  *   install.sh, install.ps1           the installers, copied unchanged
  *   SHA256SUMS                        a sha256sum-style line per file above (archives and installers)

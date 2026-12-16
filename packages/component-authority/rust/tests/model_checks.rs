@@ -299,7 +299,7 @@ fn layers_declare_the_four_layerings_and_coverage_the_model_uses() {
 
     assert_eq!(
         layers.coverage.roots,
-        ["src/", "bin/", "packages/", "apps/", "domains/"]
+        ["src/", "packages/", "apps/", "domains/"]
     );
     assert!(!layers.coverage.ignore.is_empty());
 }

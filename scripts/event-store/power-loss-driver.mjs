@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { sandboxGit } from '../lib/sandbox-git.mjs';
 import { loadNativeAddon } from '../lib/native-door.mjs';
 import { gitAddonDirectory } from '../lib/git-addon-stage.mjs';
+import { readStagedManifest } from '../lib/dev-host-manifest.mjs';
 
 const checkout = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const manifestPath = path.join(gitAddonDirectory(checkout), 'manifest.json');
@@ -17,7 +18,7 @@ const stateOf = dir => path.join(dir, 'state');
 
 function loader() {
   if (!fs.existsSync(manifestPath)) throw Error(`missing ${manifestPath}; build it first as yourself: node scripts/git-addon.mjs`);
-  return { descriptor: { manifest: JSON.parse(fs.readFileSync(manifestPath, 'utf8')), releaseRoot: checkout } };
+  return { descriptor: { manifest: readStagedManifest(manifestPath), releaseRoot: checkout } };
 }
 // The combined addon's store handle, opened directly: this script holds no lock, so every call passes no held ranks
 // and a hot-lock depth of 0.

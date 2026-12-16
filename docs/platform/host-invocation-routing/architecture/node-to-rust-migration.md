@@ -92,7 +92,7 @@ for disposition by preserved claim.
 
 #### 1. Migration Question
 
-The current harness is mostly Node and `bin/fgos.mjs` still combines entry,
+The current harness is mostly Node and `bin/fgos.mjs` (deleted after 352bc104c0) still combines entry,
 dispatch, use-case orchestration, and policy. The system cannot move to Rust in
 one rebuild.
 
@@ -109,7 +109,7 @@ authority, install behavior, and rollback until each replacement is proven.
 It must also preserve a visible repair path: an unmigrated selector remains
 owned by the Node payload — identity `legacy-node`, the npm package as
 `package.json` `files` defines it, unmoved in the source tree and staged whole
-under the release manifest's `components.legacyNode.root` — so `bin/fgos.mjs`
+under the release manifest's `components.legacyNode.root` — so `bin/fgos.mjs` (deleted after 352bc104c0)
 is a file inside that payload, no longer a public name. The generated command-route
 descriptor tells a contributor whether a selector is `legacy-cli` or `native`,
 its owner path, and its required compatibility tests. A selector cannot be
@@ -229,7 +229,7 @@ The migration order is:
    §11–§13); confirm the supported target matrix;
 2. name the Node payload `legacy-node` in the release manifest
    (`components.legacyNode.root`/`entry`) without moving or renaming any file;
-   add the ownership header to `bin/fgos.mjs` and the root `AGENTS.md` note;
+   add the ownership header to `bin/fgos.mjs` (deleted after 352bc104c0) and the root `AGENTS.md` note;
 3. freeze executable Node compatibility evidence and the checked command-route
    descriptor, including the owner and test suite for every selector;
 4. land the Rust invocation kernel with immutable static bindings and the
@@ -258,7 +258,7 @@ an external temp project from a staged release, followed by the active
 runtime's `fgos init` → `doctor --fix` → `doctor`, with the previous release
 remaining a named rollback channel through `fgctl`. For every legacy selector,
 `explain-command-route` identifies the canonical Node owner and required
-parity suite; no contributor must infer ownership from a stale `bin/fgos.mjs`
+parity suite; no contributor must infer ownership from a stale `bin/fgos.mjs` (deleted after 352bc104c0)
 reference. The activated Rust host, legacy payload, and Node runner always
 come from one versioned release artifact; no release mixes them across
 versions.

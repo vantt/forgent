@@ -55,7 +55,6 @@ scripts/lib/test-git-config-guard.mjs
 scripts/lib/test-shards.mjs
 scripts/lib/yaml.mjs # reason: the repo-tooling YAML door of D-R10 (HARDEN 5o), moved from src/config/yaml.mjs; the src copy goes with bin/fgos.mjs in 5p
 scripts/list-doc-anchors.mjs
-scripts/measure-p08-performance.mjs
 scripts/merge-test-shards.mjs
 scripts/ort-static.mjs
 scripts/package-release-assets.mjs

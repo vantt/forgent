@@ -8,14 +8,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cliEntryFor, spawnFgos } from '../../helpers/cli-entry.mjs';
+import { spawnFgos } from '../../helpers/cli-entry.mjs';
 import { initFixtureRepo, activateGitFixture } from '../../helpers/git-fixture.mjs';
 import { projectConfigPath, writeProjectConfig } from '../../helpers/config-fixture.mjs';
 
 // The CLI under test, resolved by absolute path so it works regardless of the spawned process's cwd (which every
 // test points at a fresh mkdtemp dir, never the repo's own `.fgos/`).
 const __dirname = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
 
 // One fixed, test-only session id on every spawned child's own env (never on process.env), so every call of one
 // test resolves the same writer whatever shell runs the suite. A caller's own extraEnv.FGOS_SESSION_ID still wins.
@@ -64,7 +63,7 @@ function tmpCwdFromTemplate() {
 
 function run(cwd, args, extraEnv = {}) {
   const env = { ...process.env, FGOS_SESSION_ID: DEFAULT_CLI_SESSION_ID, ...extraEnv };
-  return spawnFgos(FGOS, args, { cwd, encoding: 'utf8', env });
+  return spawnFgos(args, { cwd, encoding: 'utf8', env });
 }
 
 // Every verb's success path prints one fgos.v1 envelope {contract, generated_at, data_hash, data}. This asserts the
@@ -138,9 +137,7 @@ function coexistPath(cwd) {
 }
 
 export {
-  FGOS,
   assert,
-  cliEntryFor,
   coexistPath,
   commitFile,
   docsIndexManifestPath,

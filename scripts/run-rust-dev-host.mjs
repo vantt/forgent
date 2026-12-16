@@ -4,7 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { nativeAddonLibraryName } from './lib/release-artifact.mjs';
-import { devHostEnv, devHostManifest } from './lib/dev-host-manifest.mjs';
+import { DEV_ADDON_FILE, devHostEnv, writeDevHostRelease } from './lib/dev-host-manifest.mjs';
 import { gitAddonDirectory } from './lib/git-addon-stage.mjs';
 import { ensureOrtStatic } from './ort-static.mjs';
 import { processesInside, scan } from './lib/native-door.mjs';
@@ -42,9 +42,7 @@ export const STALE_RUN_DIR_MS = 10 * 60 * 1000;
 
 /**
  * Remove one invocation's staged host, unless a process still runs from it: a detached run supervisor
- * (or its gate) started by the host keeps executing it, and its attempt steps run it again by path. A
- * detached `node bin/fgos.mjs` child (the event-store seal and publish children) runs nothing from it
- * yet, but its FGOS_HOST_BIN names the staged host it will call.
+ * (or its gate) started by the host keeps executing it, and its attempt steps run it again by path.
  * Where the door cannot scan (`unsupported`: Windows, macOS) nothing proves the directory unused, so it is kept;
  * `pruneRunDirs` removes it once it is stale.
  * A view the scan could not read (`unreadable`) is not treated as a holder: it belongs to another user (permission
@@ -116,13 +114,13 @@ export function stageLauncherDoor(targetDir = path.resolve(checkoutRoot, process
   const fgosBin = stage(process.platform === 'win32' ? 'fgos.exe' : 'fgos', path.join(targetDir, 'debug', process.platform === 'win32' ? 'fgos.exe' : 'fgos'), 0o755);
   const addonFile = stage('fgos.node', path.join(targetDir, 'debug', nativeAddonLibraryName()), 0o644);
   const manifestPath = path.join(dir, 'manifest.json');
-  const manifestBytes = `${JSON.stringify(devHostManifest({ checkoutRoot, fgosBin, addonFile }), null, 2)}\n`;
-  if (!fs.existsSync(manifestPath) || fs.readFileSync(manifestPath, 'utf8') !== manifestBytes) {
-    atomicWrite(manifestPath, (temporary) => {
-      fs.writeFileSync(temporary, manifestBytes);
+  writeDevHostRelease(manifestPath, { checkoutRoot, fgosBin, addonFile }, (file, text) => {
+    if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text) return;
+    atomicWrite(file, (temporary) => {
+      fs.writeFileSync(temporary, text);
       fs.chmodSync(temporary, 0o644);
     });
-  }
+  });
   Object.assign(process.env, devHostEnv({}, { fgosBin, checkoutRoot, manifestPath }));
 }
 
@@ -140,7 +138,6 @@ function main() {
   const selectedBinary = path.join(targetDir, 'debug', binaryName);
   const runtimeBaseRelative = '.fgos/runtime/dev-host';
   assertLocalPath(runtimeBaseRelative);
-  assertLocalPath('bin/fgos.mjs');
   const runtimeBase = path.join(checkoutRoot, runtimeBaseRelative);
   fs.mkdirSync(runtimeBase, { recursive: true });
   stageLauncherDoor(targetDir);
@@ -163,13 +160,13 @@ function main() {
       fs.copyFileSync(path.join(targetDir, 'debug', nativeAddonLibraryName()), temporary);
       fs.chmodSync(temporary, 0o644);
     });
-    const manifest = devHostManifest({ checkoutRoot, fgosBin, addonFile });
     const manifestPath = path.join(runtimeDir, 'manifest.json');
     assertLocalPath(`${runtimeBaseRelative}/${path.basename(runtimeDir)}/manifest.json`);
-    atomicWrite(manifestPath, (temporary) => {
-      fs.writeFileSync(temporary, `${JSON.stringify(manifest, null, 2)}\n`);
+    assertLocalPath(`${runtimeBaseRelative}/${path.basename(runtimeDir)}/${DEV_ADDON_FILE}`);
+    writeDevHostRelease(manifestPath, { checkoutRoot, fgosBin, addonFile }, (file, text) => atomicWrite(file, (temporary) => {
+      fs.writeFileSync(temporary, text);
       fs.chmodSync(temporary, 0o644);
-    });
+    }));
 
     child = spawnSync(fgosBin, process.argv.slice(2), {
       cwd: process.env.INIT_CWD ?? process.cwd(),

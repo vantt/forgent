@@ -51,9 +51,9 @@ Collapsing those roles makes it hard to reason about upgrades, rollback, state c
 
 | Responsibility | Evidence |
 | --- | --- |
-| Project workflow commands | `bin/fgos.mjs`, `apps/fgos/src/main.rs` |
-| Legacy Node compatibility behavior | `libexec/legacy-node` release payload, `bin/fgos.mjs` |
-| Doctor/fix checks and legacy setup compatibility under active runtime | `src/setup/**`, `bin/fgos.mjs` |
+| Project workflow commands | `bin/fgos.mjs` (deleted after 352bc104c0), `apps/fgos/src/main.rs` |
+| Legacy Node compatibility behavior | `libexec/legacy-node` release payload, `bin/fgos.mjs` (deleted after 352bc104c0) |
+| Doctor/fix checks and legacy setup compatibility under active runtime | `src/setup/**`, `bin/fgos.mjs` (deleted after 352bc104c0) |
 | Projection materialization after activation | Portable instruction projection is implemented in `scripts/lib/instruction-projections.mjs`; skill and wider host projection ledger coverage remain partial. |
 
 ## 5. Boundary Rules

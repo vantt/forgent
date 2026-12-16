@@ -9,6 +9,8 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { resolveActiveHostBin } from './host-bin.mjs';
+// A dev host's manifest is a version 2 release, which carries no addon: its addon is described beside it.
+import { readDevAddon, withDevAddon } from './dev-host-manifest.mjs';
 
 /** The payload this module belongs to (the checkout or release tree that holds scripts/). */
 const OWN_PAYLOAD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -16,6 +18,9 @@ const OWN_PAYLOAD_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url
 function realpathOrNull(p) {
   try { return fs.realpathSync(p); } catch { return null; }
 }
+
+/** The payload root a release manifest names: a version 2 content payload, or a version 1 release's Node package. */
+const payloadRoot = (manifest) => manifest.components?.payload?.root ?? manifest.components?.legacyNode?.root;
 
 /** Manifest locator shared by native components. A dev pointer is tied to this payload. */
 function releasePayloadManifest(hostBin, manifestPath = process.env.FGOS_ACTIVE_MANIFEST_PATH) {
@@ -26,8 +31,8 @@ function releasePayloadManifest(hostBin, manifestPath = process.env.FGOS_ACTIVE_
       const entry = manifest.entries?.fgos;
       if (typeof entry === 'string' && !path.isAbsolute(entry) && !entry.split(/[\\/]/).includes('..')
           && realpathOrNull(path.join(OWN_PAYLOAD_ROOT, entry)) === host
-          && manifest.components?.legacyNode?.root === '.') {
-        return { manifest, releaseRoot: OWN_PAYLOAD_ROOT };
+          && payloadRoot(manifest) === '.') {
+        return { manifest: withDevAddon(manifest, readDevAddon(manifestPath)), releaseRoot: OWN_PAYLOAD_ROOT };
       }
     } catch {}
   }
@@ -36,9 +41,9 @@ function releasePayloadManifest(hostBin, manifestPath = process.env.FGOS_ACTIVE_
   for (const [releaseRoot, file] of [[up(3), path.join(up(3), 'manifest.json')], [up(3), path.join(up(3), 'target/dev-manifest.json')], [up(2), path.join(up(2), 'manifest.json')]]) {
     try {
       const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const root = manifest.components?.legacyNode?.root;
+      const root = payloadRoot(manifest);
       if (typeof root !== 'string' || path.isAbsolute(root) || root.split(/[\\/]/).includes('..')) continue;
-      return { manifest, releaseRoot };
+      return { manifest: withDevAddon(manifest, readDevAddon(file)), releaseRoot };
     } catch {}
   }
   return null;
@@ -61,7 +66,7 @@ export const nativeError = (error) => nativeFields(error) ?? { cause: error.mess
 function ownRelease(bin) {
   const found = releasePayloadManifest(bin);
   try {
-    const payload = found?.manifest.components?.legacyNode?.root;
+    const payload = found && payloadRoot(found.manifest);
     return typeof payload === 'string' && !path.isAbsolute(payload) && !payload.split(/[\\/]/).includes('..')
       && fs.realpathSync(path.join(found.releaseRoot, payload)) === fs.realpathSync(OWN_PAYLOAD_ROOT) ? found : null;
   } catch { return null; }

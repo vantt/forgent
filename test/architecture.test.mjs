@@ -1140,17 +1140,6 @@ test('retired pattern literals appear in no Node source (the legacy decoder is R
 });
 
 
-// The shell entry runs no verb: it reads the host-runtime contracts and hands a help call to the host, which it loads
-// with `await import()` only on that path. A static import of a product module in bin/fgos.mjs fails this test.
-function staticImportSpecifiers(file) {
-  const code = lexSource(fs.readFileSync(path.join(root, file), 'utf8')).code;
-  return [...code.matchAll(/^import\s[^;]*?from\s*(['"])([^'"]+)\1/gms)].map((m) => m[2]);
-}
-
-test('the shell entry statically imports only Node builtins', () => {
-  assert.deepEqual(staticImportSpecifiers('bin/fgos.mjs').filter((specifier) => !specifier.startsWith('node:')), []);
-});
-
 // ─── One door per job: doors ──────────────────────────────────────────────────────────────
 // Each row names a job, the regex patterns that mark code doing it, and the files that own it. A hit
 // anywhere else fails; `names` (canonical plus aliases, whole identifiers) and `primitives` (regexes) match on code

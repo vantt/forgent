@@ -24,7 +24,7 @@ Superseded by: None recorded
 
 ## 1. Purpose And Scope
 
-Hợp đồng giao tiếp VÀO/RA hạng nhất cho bề mặt CLI của fgOS (`bin/fgos.mjs`)
+Hợp đồng giao tiếp VÀO/RA hạng nhất cho bề mặt CLI của fgOS (Rust host `fgos`, `apps/fgos/`)
 và bề mặt stdout của vòng tự hành (`bin/fgos-runner.mjs`), theo record (removed in `6943966d04`)
 `0014` (`docs/decisions/0014-kien-truc-giao-tiep-nguoi-fgos.md` (deleted in 4722361ae)) (kiến trúc cửa, đã
 khoá) và [0011](../decisions/retired-decision-history.md#d-adr0011-version-tường-minh-cho-mọi-contract) (mọi
@@ -42,7 +42,7 @@ bằng cách đọc mã.
 
 ### Single Write Door
 
-Mọi thao tác ghi đi qua đúng **một cửa**: gọi verb của `bin/fgos.mjs`
+Mọi thao tác ghi đi qua đúng **một cửa**: gọi verb của `fgos`
 (CTR001/CTR002). Không có đường ghi thứ hai vào `.fgos/`.
 
 ### Writer Identity
@@ -289,10 +289,12 @@ parameters, examples}}` — `parameters` của từng sub-verb chỉ chứa cờ
 sub-verb đó thật sự đọc, cùng dạng `{type, properties, required,
 positional?}`. `parameters` cấp verb của các verb này chỉ còn `sub` (enum
 đúng bằng các khoá của `subcommands`, sinh ra từ đó — một nguồn). Schema
-từng sub-verb khớp cờ handler thật đọc, hai chiều (test
-`test/cli/subcommand-flag-drift.test.mjs`, quét tĩnh mã nguồn; với verb
-Rust host thì đối chiếu `AVAILABLE_SUBCOMMANDS` và cờ trong mã Rust của
-sub-verb đó).
+từng sub-verb khớp cờ handler thật đọc: host từ chối mọi cờ không khai
+(`test/cli/unknown-flag-rejection.test.mjs`), và danh sách cờ của mỗi route
+bằng đúng `parameters` của manifest (`apps/fgos/src/routing.rs`,
+`every_native_flag_list_is_the_manifest_parameters_with_the_global_and_retired_flags`).
+Bản quét tĩnh mã Node `test/cli/subcommand-flag-drift.test.mjs` (deleted after 352bc104c0)
+nghỉ cùng `bin/fgos.mjs` (deleted after 352bc104c0).
 
 `fgos --help --json` trả `{schema_version, commands: […]}` — CLI công bố
 toàn bộ mặt verb để một listener/giao diện **sinh** khung lệnh từ manifest

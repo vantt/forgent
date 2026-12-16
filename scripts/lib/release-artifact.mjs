@@ -73,3 +73,17 @@ export function computeArtifactDigest(manifestWithoutDigest) {
   const serialized = canonicalJson(manifestWithoutDigest);
   return 'sha256:' + crypto.createHash('sha256').update(serialized).digest('hex');
 }
+
+/**
+ * The content payload digest (contract section 10): the canonical JSON of the `{ path, digest, mode }` of every
+ * files[] row under `root`, in the rows' canonical path order (a root of `.` covers every row). The Rust verifier recomputes it
+ * (`verify::content_payload_digest`), so the two agree on every release this builds.
+ */
+export function contentPayloadDigest(fileEntries, root) {
+  // A root of `.` covers every row, as the verifier's does.
+  const prefix = root === '.' ? '' : `${root}/`;
+  const rows = fileEntries
+    .filter((file) => file.path.startsWith(prefix))
+    .map(({ path: rel, digest, mode }) => ({ path: rel, digest, mode }));
+  return 'sha256:' + crypto.createHash('sha256').update(canonicalJson(rows)).digest('hex');
+}

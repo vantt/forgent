@@ -73,7 +73,7 @@ Do not use this area to decide how a runtime is installed, activated, upgraded, 
 
 | Layer | Status | Meaning |
 | --- | --- | --- |
-| Existing Node CLI payload | `legacy-current` | `bin/fgos.mjs` and the current Node package still carry existing CLI behavior. The file remains unmoved and is the legacy payload during Rust host migration. |
+| Existing Node CLI payload | `legacy-current` | `bin/fgos.mjs` (deleted after 352bc104c0) and the current Node package still carry existing CLI behavior. The file remains unmoved and is the legacy payload during Rust host migration. |
 | Native invocation kernel | `current partial` | `OperationRequest` to `ProviderOutcome`, `InvocationService`, pure router, registry snapshot, and two-stage authority have implementation proof in the Rust host-runtime slice. Future provider mechanisms and replacement policy still need their own proof. |
 | R1 Rust CLI host | `implemented preview` | `apps/fgos` exists as a Rust CLI host, embeds the command route matrix, routes `version` natively to `distribution.build.show`, and sends unmigrated selectors through the `legacy-cli` lane. Packaging-Distribution preview proof shows external/default installed `fgos` enters the Rust host; stable/default graduation remains a release-owner decision, and legacy fallback uses the settled 30-day preview window. |
 | R2 external process preview | `implemented preview` | Static manifest discovery, framed component protocol, bounded supervision, and fail-closed external process provider path are proven with the `fixture.echo.echo` conformance fixture. Production WASM, marketplace/signatures, and persisted provider cache/lock remain future work. |

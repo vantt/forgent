@@ -482,7 +482,6 @@ riskPaths:
       # @fgos:why [plan 261030-1029 phase 7] the Iron Law module list MODULE_RULES of the retired src/evolve/iron-law.mjs, moved verbatim (its src/evolve/ and src/intake/risk-keywords.mjs rows went with those files)
       patterns:
         - src/runner/**
-        - bin/fgos.mjs
         - src/state/store.mjs
         - src/state/status-fsm.mjs
         - src/intake/classify.mjs

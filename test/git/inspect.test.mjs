@@ -12,7 +12,7 @@ import { nativeDoor } from '../../src/native/door.mjs';
 import { gitPortOptions } from '../../src/git/inspect.mjs';
 import { inHotSection } from '../helpers/hot-section.mjs';
 const built = ensureGitAddon();
-const loader = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
+const loader = { descriptor: { manifest: readStagedManifest(built.manifest), releaseRoot: root } };
 const bytes = p => [...Buffer.from(p)];
 
 test('Inspect marshals real byte paths, explicit absence, reads, pages and snapshots', () => {
@@ -104,6 +104,7 @@ test('a Git port writer is text when the session identity is a process id', () =
 import { gitPortOptions, gitWriter } from './src/git/inspect.mjs';
 import { createGitSync } from './src/git/index.mjs';
 import { resolveWriterIdentity } from './src/identity/session-identity.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 const repo = ${JSON.stringify(repoPath)};
 const identity = resolveWriterIdentity();
 const options = gitPortOptions(repo, { mutation: true });

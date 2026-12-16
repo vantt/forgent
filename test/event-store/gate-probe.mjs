@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { loadNativeAddon } from '../../scripts/lib/native-door.mjs';
 import { storeOf } from './phase07-fixture.mjs';
 import { inHotSection } from '../helpers/hot-section.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-es-gate-'));
@@ -16,7 +17,7 @@ try {
   execFileSync('git', ['-C', repo, 'config', 'fgos.machineId', 'gate-machine']);
   const state = path.join(temp, 'state'); fs.mkdirSync(state, { mode: 0o700 });
   fs.mkdirSync(path.join(repo, '.git/fgos/events/locks'), { recursive: true, mode: 0o700 });
-  const manifest = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+  const manifest = readStagedManifest(process.argv[2]);
   const loaderOptions = { descriptor: { manifest, releaseRoot: root } };
   const native = loadNativeAddon(loaderOptions);
   const resolved = native.resolveEventStore(repo, state, repo, false);

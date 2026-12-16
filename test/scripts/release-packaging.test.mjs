@@ -67,13 +67,13 @@ test('the release assembly keeps one SHA256SUMS entry per file when every target
   assert.ok(release.includes('grep -q "  $installer\\$" dist/SHA256SUMS'), 'both installers must have an entry before publishing');
 });
 
-// The release run calls the assets workflow twice (its own assets and the suite's reproducibility proof); both used
+// The release run calls the assets workflow twice (its own assets and the suite's assets check); both used
 // to upload the same artifact names, and publish shipped the suite's assets-check build under the tag.
 test('a release publishes only assets named for its tag, and the suite assets carry a prefix of their own', { skip: process.platform === 'win32' }, () => {
   const release = read('.github', 'workflows', 'release.yml');
   assert.match(release, /pattern: release-assets-\*/);
   const ci = read('.github', 'workflows', 'ci.yml');
-  assert.match(ci, /addon-reproducibility:\n(?:.*\n)*?\s+uses: \.\/\.github\/workflows\/release-assets\.yml\n(?:\s+#.*\n)*\s+with:\n\s+artifact-prefix: suite\n/);
+  assert.match(ci, /assets-check:\n(?:.*\n)*?\s+uses: \.\/\.github\/workflows\/release-assets\.yml\n(?:\s+#.*\n)*\s+with:\n\s+artifact-prefix: suite\n/);
   const assets = read('.github', 'workflows', 'release-assets.yml');
   assert.match(assets, /name: \$\{\{ inputs\.artifact-prefix \}\}-assets-\$\{\{ matrix\.target \}\}/);
   assert.match(assets, /artifact-prefix:\n(?:.*\n)*?\s+default: release\n/);
@@ -256,11 +256,11 @@ const LINUX_JOBS = [
   'assets / assets (x86_64-unknown-linux-gnu)',
   'suite / test shard (1/5)',
   'suite / test (ubuntu-latest)',
-  'suite / addon reproducibility / assets (x86_64-unknown-linux-gnu)',
+  'suite / assets check / assets (x86_64-unknown-linux-gnu)',
 ];
 const WINDOWS_JOBS = [
   'assets / assets (x86_64-pc-windows-msvc)',
-  'suite / addon reproducibility / assets (x86_64-pc-windows-msvc)',
+  'suite / assets check / assets (x86_64-pc-windows-msvc)',
   'suite / cross-os (windows-latest)',
 ];
 const MACOS_JOBS = ['suite / cross-os (macos-latest)'];

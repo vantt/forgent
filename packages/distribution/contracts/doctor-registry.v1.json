@@ -434,7 +434,7 @@
     },
     {
       "id": "active-release-matches-checkout",
-      "description": "activated legacy Node payload matches this source checkout working tree (not Rust freshness)",
+      "description": "activated content payload matches this source checkout working tree (not Rust freshness)",
       "owner": "rust:packaging",
       "scope": "release"
     },

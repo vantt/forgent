@@ -16,7 +16,6 @@ const EXIT_CODES = JSON.parse(fs.readFileSync(new URL('../../packages/host-runti
 
 seedFileLocalBwrapRegistry();
 
-const BIN_FGOS = path.resolve('bin/fgos.mjs');
 
 function setupTestRepo() {
   const repoDir = makeFixtureDir('fgos-exit-repo-');
@@ -92,7 +91,7 @@ test('fgos run exits with code 0 on pass while emitting valid json envelope', ()
       writes: [],
     }));
 
-    const res = spawnFgos(BIN_FGOS, ['run', '--unit', unitFile, '--dir', repoDir], {
+    const res = spawnFgos(['run', '--unit', unitFile, '--dir', repoDir], {
       cwd: repoDir,
       encoding: 'utf8',
       env: { ...process.env, XDG_STATE_HOME: stateDir },
@@ -119,7 +118,7 @@ test('fgos run exits with code 4 on policy-refusal while emitting valid json env
       writes: [],
     }));
 
-    const res = spawnFgos(BIN_FGOS, ['run', '--unit', unitFile, '--dir', repoDir], {
+    const res = spawnFgos(['run', '--unit', unitFile, '--dir', repoDir], {
       cwd: repoDir,
       encoding: 'utf8',
       env: { ...process.env, XDG_STATE_HOME: stateDir },
@@ -173,7 +172,7 @@ test('fgos run exits with code 11 on execution-failure via real CLI', () => {
       writes: [],
     }));
 
-    const res = spawnFgos(BIN_FGOS, ['run', '--unit', unitFile, '--dir', repoDir], {
+    const res = spawnFgos(['run', '--unit', unitFile, '--dir', repoDir], {
       cwd: repoDir,
       encoding: 'utf8',
       env: { ...process.env, XDG_STATE_HOME: stateDir },
@@ -197,7 +196,7 @@ test('fgos workflow start detached exits 0 on successful process spawn', () => {
       { id: 'u-detach', objective: 'Detached unit', capability: 'unserved-capability-pool' },
     ]));
 
-    const res = spawnFgos(BIN_FGOS, ['workflow', 'start', '--units', unitsFile, '--dir', repoDir], {
+    const res = spawnFgos(['workflow', 'start', '--units', unitsFile, '--dir', repoDir], {
       cwd: repoDir,
       encoding: 'utf8',
       env: { ...process.env, XDG_STATE_HOME: stateDir },
@@ -211,7 +210,7 @@ test('fgos workflow start detached exits 0 on successful process spawn', () => {
     // Wait until the detached child finishes advancing before cleanup
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline) {
-      const statusRes = spawnFgos(BIN_FGOS, ['workflow', 'status', envelope.data.workflowRunId, '--dir', repoDir], {
+      const statusRes = spawnFgos(['workflow', 'status', envelope.data.workflowRunId, '--dir', repoDir], {
         cwd: repoDir,
         encoding: 'utf8',
         env: { ...process.env, XDG_STATE_HOME: stateDir },
@@ -236,7 +235,7 @@ test('fgos workflow start --foreground exits with non-zero matching the workflow
       { id: 'u-fail', objective: 'Test fail', capability: 'unserved-capability-pool' },
     ]));
 
-    const res = spawnFgos(BIN_FGOS, ['workflow', 'start', '--units', unitsFile, '--foreground', '--dir', repoDir], {
+    const res = spawnFgos(['workflow', 'start', '--units', unitsFile, '--foreground', '--dir', repoDir], {
       cwd: repoDir,
       encoding: 'utf8',
       env: { ...process.env, XDG_STATE_HOME: stateDir },
@@ -261,7 +260,7 @@ test('fgos workflow status on a failed run always exits 0', () => {
       { id: 'u-fail-read', objective: 'Test fail read', capability: 'unserved-capability-pool' },
     ]));
 
-    const resRun = spawnFgos(BIN_FGOS, ['workflow', 'start', '--units', unitsFile, '--foreground', '--dir', repoDir], {
+    const resRun = spawnFgos(['workflow', 'start', '--units', unitsFile, '--foreground', '--dir', repoDir], {
       cwd: repoDir,
       encoding: 'utf8',
       env: { ...process.env, XDG_STATE_HOME: stateDir },
@@ -270,7 +269,7 @@ test('fgos workflow status on a failed run always exits 0', () => {
     const runData = JSON.parse(resRun.stdout).data;
     assert.equal(runData.status, 'failed');
 
-    const resStatus = spawnFgos(BIN_FGOS, ['workflow', 'status', runData.workflowRunId, '--dir', repoDir], {
+    const resStatus = spawnFgos(['workflow', 'status', runData.workflowRunId, '--dir', repoDir], {
       cwd: repoDir,
       encoding: 'utf8',
       env: { ...process.env, XDG_STATE_HOME: stateDir },

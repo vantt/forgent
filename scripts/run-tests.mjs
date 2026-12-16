@@ -32,6 +32,7 @@ import { parseShard, partitionFiles, repoRelative, shardLoads } from './lib/test
 import { uniqueTmpTag } from './lib/fs-safe.mjs';
 import { invokeHost } from './lib/host-bin.mjs';
 import { judge, loadNativeAddon, nativeDoor, processesInside, scan, selfRecord, stopProcessesInside } from './lib/native-door.mjs';
+import { readStagedManifest } from './lib/dev-host-manifest.mjs';
 
 export { REPO_ROOT };
 export const DEFAULT_TEST_ROOT = path.join(REPO_ROOT, 'test');
@@ -382,7 +383,7 @@ function loadRunnerDoor(childEnv) {
   if (runnerDoorLoaded) return;
   const manifestPath = childEnv.FGOS_ACTIVE_MANIFEST_PATH;
   // Without a staged manifest (staging failed for this caller's environment) the process's own door is the only one there is.
-  if (manifestPath) loadNativeAddon({ descriptor: { manifest: JSON.parse(fs.readFileSync(manifestPath, 'utf8')), releaseRoot: REPO_ROOT } });
+  if (manifestPath) loadNativeAddon({ descriptor: { manifest: readStagedManifest(manifestPath), releaseRoot: REPO_ROOT } });
   else nativeDoor();
   runnerDoorLoaded = true;
 }

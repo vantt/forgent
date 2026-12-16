@@ -170,7 +170,7 @@ Doctor/fix paths may repair environment readiness only; an incident is repaired 
 | --- | --- |
 | One registry lists every row and fix with its owner, and the host has exactly one adapter per entry | `packages/distribution/contracts/doctor-registry.v1.json`, `apps/fgos/src/wiring/doctor/mod.rs` (exact-set test) and `test/setup/doctor-registry.test.mjs` |
 | The engine derives status, `ok`, `next`, fix sequencing and `--strict` | `packages/distribution/rust/src/doctor.rs` unit tests |
-| Doctor default path is read-only and starts no lifecycle child | `apps/fgos/tests/cli_tests.rs`, `test/setup/doctor-fresh-run.test.mjs` |
+| Doctor default path is read-only and starts no lifecycle child | `apps/fgos/tests/cli_tests.rs` |
 | Doctor fix runs registered fixes in registry order, then judges the rows | `packages/distribution/rust/src/doctor.rs` unit tests |
 | Doctor starts no Node child, with or without Node on PATH | `apps/fgos/tests/cli_tests.rs` (`doctor_starts_no_node_child`, `doctor_without_node_judges_every_row_in_the_host_and_names_no_node`) |
 | Project config overrides global config | `src/config/global-config.mjs` (deleted in 38361f01d), `test/config/global-config.test.mjs` (deleted in 38361f01d) |

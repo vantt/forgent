@@ -8,8 +8,9 @@ import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { createGitRefs, createGitInspect } from '../../src/git/index.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 const built = ensureGitAddon();
-const loader = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
+const loader = { descriptor: { manifest: readStagedManifest(built.manifest), releaseRoot: root } };
 for (const backend of ['files', 'reftable']) test(`Refs exact-old CAS and registered checkout exclusion (${backend})`, { skip: process.platform === 'win32' }, () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-refs-'));
   const repoPath = path.join(temp, 'repo'); fs.mkdirSync(repoPath);

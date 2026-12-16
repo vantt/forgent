@@ -252,7 +252,7 @@ test('the activation reader answers the record, null for no file, and throws for
   assert.equal(hostBinFromActivation(root), null, 'the host lookup treats an unreadable record as no activation');
 });
 
-// Two Node copies of the formula until bin/fgos.mjs goes (HARDEN 5p): the payload's and repository tooling's.
+// Two Node copies of the formula until src/native goes (HARDEN 5p): the payload's and repository tooling's.
 test('stateRootFromEnv (payload and repository-tooling copies) agrees with every shared state-root vector the Rust door is checked against', () => {
   const vectors = JSON.parse(fs.readFileSync(new URL('../../packages/holder-lock/contracts/state-root.vectors.v1.json', import.meta.url), 'utf8')).vectors;
   const forThisPlatform = vectors.filter((v) => !v.platforms || v.platforms.includes(process.platform === 'win32' ? 'windows' : 'posix'));

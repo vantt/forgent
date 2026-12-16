@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { fgosProcess } from '../helpers/cli-entry.mjs';
-import { FGOS, commitFile, envelopeData, gitHead, initGitCwdFast, run } from './helpers/fgos-cli-harness.mjs';
+import { commitFile, envelopeData, gitHead, initGitCwdFast, run } from './helpers/fgos-cli-harness.mjs';
 
 function lockStatus(cwd) {
   const result = run(cwd, ['lock-status']);
@@ -19,7 +19,7 @@ function lockStatus(cwd) {
 
 function runAsync(cwd, args) {
   return new Promise((resolve) => {
-    const entry = fgosProcess(FGOS, args, { ...process.env, FGOS_SESSION_ID: 'fgos-lock-fence-test' });
+    const entry = fgosProcess(args, { ...process.env, FGOS_SESSION_ID: 'fgos-lock-fence-test' });
     const child = spawn(entry.command, entry.args, { cwd, env: entry.env, stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';

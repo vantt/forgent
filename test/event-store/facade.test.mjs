@@ -10,13 +10,14 @@ import { loadNativeAddon } from '../../scripts/lib/native-door.mjs';
 import { inHotSection } from '../helpers/hot-section.mjs';
 import { writeGlobalConfig } from '../helpers/config-fixture.mjs';
 import { coded, storeOf } from './phase07-fixture.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 
 // The combined addon's Event Store handle at its N-API boundary: what only the addon decides (write admission, the
 // secrets it masks from the project's files, the identity an opened store binds). What the crate decides is owned by
 // packages/event-store/rust/tests; the topologies by topologies.test.mjs.
 
 const built = ensureGitAddon();
-const loaderOptions = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
+const loaderOptions = { descriptor: { manifest: readStagedManifest(built.manifest), releaseRoot: root } };
 const addon = loadNativeAddon(loaderOptions);
 function fixture(t, beforeOpen = () => {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-es-facade-'));

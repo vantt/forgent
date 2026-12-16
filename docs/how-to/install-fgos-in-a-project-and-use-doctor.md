@@ -30,11 +30,12 @@ runtime and is never a hidden upgrade. See
 
 A third context exists for contributors only: sourcing
 `scripts/fgos-shell-integration.sh` from a checkout of the fgOS repo. A project
-owner does not need it. Resolution order, when several are present, is
-workspace installation, dev checkout, project-local install, global install.
+owner does not need it. Resolution order, when both are present, is
+the workspace installation, then the `fgos` installed on PATH (installs go
+through fgctl).
 
 For changes to fgOS itself, use `npm run fgos:dev -- <verb> [args]` in the
-source checkout to run the Rust host with its working-tree Node payload.
+source checkout to run the Rust host built from its working tree.
 The runtime keeps the invoking directory through npm's `INIT_CWD`; Cargo
 builds from the script's checkout and respects relative or absolute
 `CARGO_TARGET_DIR`. The fresh native executable and dev manifest are
@@ -48,7 +49,7 @@ To update it, follow the [build, stage and upgrade procedure](measure-a-real-cas
 then run doctor through `.fgos/installation/bin/fgos`. From a linked worktree,
 `fgctl init`/`upgrade` selects the main checkout through `git-common-dir`;
 do not use that route to change another session's activation.
-`active-release-matches-checkout` compares only the Node payload
+`active-release-matches-checkout` compares only the content payload
 against doctor's source directory, not HEAD or Rust binary freshness.
 
 Separately from both layers, the config has two levels: a project file
@@ -225,7 +226,7 @@ list the failing file or key in their message; the message always names the exac
 | `rust-host-binary-present` | The active release's `bin/fgos` exists and is executable | `no active fgos rust host release or dev checkout found` | you | `fgctl repair` |
 | `rust-host-target-supported` | The OS and CPU are an approved Rust host target | names the unsupported platform | you | Use `x86_64-unknown-linux-gnu` or `x86_64-pc-windows-msvc`; no other target is shipped |
 | `payload-present` | The active release's payload root (`share/fgos` in a release that ships no Node) is a directory inside the release | `no active fgos rust host release or dev checkout found` | you | `fgctl repair` |
-| `active-release-matches-checkout` | Activated Node payload matches doctor's source working tree; staged dependencies excluded | changed/missing/extra counts, up to five paths, digest and activation time | you | Use `npm run fgos:dev -- <verb>` for working-tree code, or rebuild/stage/upgrade to update plain `fgos`; no automatic fix. Skips outside source checkouts, absent activation, same-checkout dev manifests and linked worktrees whose activation belongs to main. Does not certify Rust host freshness |
+| `active-release-matches-checkout` | Activated content payload matches doctor's source working tree; staged dependencies excluded | changed/missing/extra counts, up to five paths, digest and activation time | you | Use `npm run fgos:dev -- <verb>` for working-tree code, or rebuild/stage/upgrade to update plain `fgos`; no automatic fix. Skips outside source checkouts, absent activation, same-checkout dev manifests and linked worktrees whose activation belongs to main. Does not certify Rust host freshness |
 | `activation-matches-pin` | The active release is the one the committed `.fgos/distribution.json` pin names | a `warning:` (it never fails) `active <digest12> != pin <digest12> (override: <reason> or none)` | you | `fgctl init` to follow the pin, or `fgctl upgrade --from <build>` when you are ahead on purpose (it leaves the committed pin alone and records the local-build override in the activation); skips without a pin or an activation. `fgctl status` and `fgctl verify` print the same line |
 | `claude-plugin-marketplace` | The fgOS Claude Code plugin marketplace is registered and the plugin enabled | a `warning:` (it never fails) `fgOS Claude Code plugin not installed/enabled ... run fgos wire-agents` | wire-agents | `fgos wire-agents --yes` (needs the `claude` CLI on `PATH`) |
 
@@ -421,7 +422,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `rust-host-binary-present` | the active release's entries.fgos binary exists and is executable | none registered |
 | `rust-host-target-supported` | current OS and architecture is an approved target for the fgos rust host (x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc) | none registered |
 | `payload-present` | the active release's one payload root (components.payload.root, or a version 1 release's components.legacyNode.root) is a directory inside the release | none registered |
-| `active-release-matches-checkout` | activated legacy Node payload matches this source checkout working tree (not Rust freshness) | none registered |
+| `active-release-matches-checkout` | activated content payload matches this source checkout working tree (not Rust freshness) | none registered |
 | `activation-matches-pin` | the active release is the one the committed .fgos/distribution.json pin names (warns when it differs) | none registered |
 | `shell-rc-source-lines-live` | no shell rc file sources an fgOS integration script that no longer exists (warns; deleting the line is yours) | none registered |
 | `outside-instruction-text` | read-only pointer: instruction text other tools wrote into a file an agent CLI reads whole is held by the context engine; N outside units not held means run fgos init (a warning, never a failure) | none registered |
@@ -571,7 +572,7 @@ session, and a doctor warning reports this risk. fgOS still runs in that setup.
 Run `fgos workflow start ...` (and `workflow status`, `answer`, `resume`) from
 the project's root, using the project's own installed `fgos`
 (`.fgos/installation/bin/fgos`, or the `fgos` launcher on your `PATH`, which
-runs the release the project's activation names from the machine release store). Do not run another checkout's `bin/fgos.mjs` from a different directory with
+runs the release the project's activation names from the machine release store). Do not run another project's `fgos` from a different directory with
 `--dir /path/to/project`. `--dir` only selects which `.fgos/` store is read and
 written; it does not make the project's own configuration, hooks and paths the
 ones in force, so a run started that way can silently mix two trees.

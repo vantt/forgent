@@ -10,7 +10,6 @@
   path: packages/host-runtime/contracts/exit-codes.v1.json
   evidence:
     - packages/host-runtime/contracts/exit-codes.v1.json
-    - bin/fgos.mjs
     - src/cli/
   status: live
   reason: host-surface owns the CLI fgos.v1 envelope and exit taxonomy; schema file lives under packages/host-runtime/contracts/ which no component paths[] entry covers.

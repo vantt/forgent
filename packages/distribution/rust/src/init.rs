@@ -380,36 +380,6 @@ pub fn resolve_node_path() -> String {
         .map_or_else(|| "node".to_string(), |p| p.to_string_lossy().to_string())
 }
 
-/// Judges the text `node --version` printed against a release's `requires.node` (`>=<major>`): the trimmed
-/// version when it meets it. Only the host's doctor bridge reads it, and it goes with that bridge.
-pub fn node_version_satisfies(printed: &str, req: &str) -> Result<String, String> {
-    let version_str = printed.trim().to_string();
-    let version_core = version_str.strip_prefix('v').unwrap_or(&version_str);
-    let parts: Vec<&str> = version_core.split('.').collect();
-    let major: u32 = parts
-        .first()
-        .and_then(|s| s.parse().ok())
-        .ok_or_else(|| format!("failed to parse node major version from {}", version_str))?;
-
-    let trimmed_req = req.trim();
-    if let Some(rest) = trimmed_req.strip_prefix(">=") {
-        let req_ver = rest.trim();
-        let req_major: u32 = req_ver
-            .split('.')
-            .next()
-            .and_then(|s| s.parse().ok())
-            .ok_or_else(|| format!("failed to parse required node major version from {}", req))?;
-        if major < req_major {
-            return Err(format!(
-                "runtime-dependency-missing: node version {} does not satisfy requirement {}",
-                version_str, req
-            ));
-        }
-    }
-
-    Ok(version_str)
-}
-
 /// The release-relative path the workspace shim execs after activation
 /// (`SHIM_FGOS_BODY`: `exec "$release_path/bin/fgos"`). Preflight pins the
 /// manifest's declared `entries.fgos` to this exact path so the identity the

@@ -13,13 +13,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { releaseBinaryPath } from './lib/release-binary-path.mjs';
 import { manifestTargetForHost } from './lib/release-targets.mjs';
 import { refuseSymlink } from './lib/fs-safe.mjs';
-import { canonicalJson, computeArtifactDigest, gitCapabilitiesForHost, hashFile } from './lib/release-artifact.mjs';
+import { computeArtifactDigest, contentPayloadDigest, gitCapabilitiesForHost, hashFile } from './lib/release-artifact.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -283,19 +282,6 @@ function stageReleaseTree({
     fileCount: fileEntries.length,
     manifestPath,
   };
-}
-
-/**
- * The content payload digest (contract section 10): the canonical JSON of the `{ path, digest, mode }` of every
- * files[] row under `root`, in the rows' canonical path order. The Rust verifier recomputes it
- * (`verify::content_payload_digest`), so the two agree on every release this builds.
- */
-export function contentPayloadDigest(fileEntries, root) {
-  const prefix = `${root}/`;
-  const rows = fileEntries
-    .filter((file) => file.path.startsWith(prefix))
-    .map(({ path: rel, digest, mode }) => ({ path: rel, digest, mode }));
-  return 'sha256:' + crypto.createHash('sha256').update(canonicalJson(rows)).digest('hex');
 }
 
 // CLI entry point

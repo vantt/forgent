@@ -48,7 +48,7 @@ hardcoded source path, or a package-manager bin entry.
 
 ## 3. Compatibility Rule
 
-The checkout's `bin/fgos.mjs` and `src/` are not part of any release. The doctor's rows bridge, the last caller of
+The checkout's `bin/fgos.mjs` (deleted after 352bc104c0) and `src/` are not part of any release. The doctor's rows bridge, the last caller of
 the Node launcher in `legacy_exec.rs`, goes with them; the launcher goes with the bridge.
 
 ## 4. Implementation Alignment

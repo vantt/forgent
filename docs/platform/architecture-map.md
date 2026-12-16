@@ -548,7 +548,7 @@ contract (§7).
 
 Tinh chỉnh v0.2: **tag control không đặt trên cửa.** Entry "0 business logic" thì
 không quyết gì — control thuộc use-case/domain đứng sau verb (frontier quyết ready,
-loop quyết dispatch), không thuộc `bin/fgos.mjs`.
+loop quyết dispatch), không thuộc `bin/fgos.mjs` (deleted after 352bc104c0).
 
 ##### Mô hình tag giải tan các câu hỏi ranh giới cũ
 

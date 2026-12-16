@@ -62,7 +62,7 @@ and which checkout is allowed to become dirty?
 Observed code:
 
 - `src/runner/paths.mjs` has `resolveRepoRoot(cwd, { strict: true })`, which
-  returns `cwd` as-is. `bin/fgos.mjs` uses this for cwd-strict CLI behavior.
+  returns `cwd` as-is. `bin/fgos.mjs` (deleted after 352bc104c0) uses this for cwd-strict CLI behavior.
 - `resolveRepoRoot(cwd)` shells out to `git rev-parse --show-toplevel`, meaning
   the current checkout/worktree.
 - `resolveMainCheckoutRoot(cwd)` shells out through `--git-common-dir`, meaning

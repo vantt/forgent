@@ -14,7 +14,7 @@
 // with the sandbox root, and the spy re-checks that the spawn's working directory and every `-C` or
 // `--git-dir` lies inside that root before it lets the spawn pass.
 //
-// Children inherit the spy through NODE_OPTIONS, so a CLI a test runs (`node bin/fgos.mjs ...`) is
+// Children inherit the spy through NODE_OPTIONS, so a Node script a test runs is
 // watched too; a test that hands its child an env without NODE_OPTIONS opts that child out.
 //
 // Being the one preload every test file process runs, it also records that file's CPU at exit for the

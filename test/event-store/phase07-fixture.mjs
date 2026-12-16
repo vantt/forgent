@@ -6,8 +6,9 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { loadNativeAddon } from '../../scripts/lib/native-door.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 const built = ensureGitAddon();
-export const loaderOptions = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
+export const loaderOptions = { descriptor: { manifest: readStagedManifest(built.manifest), releaseRoot: root } };
 export const addon = loadNativeAddon(loaderOptions);
 export function fixture(t, { remote = false, machine = true } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-es-p07-'));

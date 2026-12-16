@@ -14,7 +14,7 @@ import { spawn } from 'node:child_process';
 import { fgosProcess } from '../helpers/cli-entry.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { probe } from '../../src/holder-lock/index.mjs';
-import { BIN_FGOS, bwrapUsable, createProject, readJson, startRun, waitUntil } from './support/direct-harness.mjs';
+import { bwrapUsable, createProject, readJson, startRun, waitUntil } from './support/direct-harness.mjs';
 import { createTerminalProject, noHost, sleep } from './support/terminal-harness.mjs';
 import { bindingPids, stepProcess, supervisorProcess } from './helpers/envelope-fixture.mjs';
 import { freezeChildOf, killOnFile, signalPids, waitGone } from './helpers/kill-on-file.mjs';
@@ -35,7 +35,7 @@ const startsOf = (dir) => { try { return fs.readFileSync(here(dir, 'worker-outpu
 const directProject = (agent = { runMs: 1500 }) => ({ project: createProject({ agent }) });
 
 function startResume(project, unitRunId) {
-  const call = fgosProcess(BIN_FGOS, ['run', '--resume', unitRunId, '--dir', project.repoDir], project.env);
+  const call = fgosProcess(['run', '--resume', unitRunId, '--dir', project.repoDir], project.env);
   const child = spawn(call.command, call.args, { cwd: project.repoDir, env: call.env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
@@ -153,7 +153,7 @@ function startTerminalRun(project, id) {
 }
 
 function startTerminalResume(project, unitRunId) {
-  const call = fgosProcess(BIN_FGOS, ['run', '--resume', unitRunId, '--dir', project.repoDir], { ...project.env(), HERDR_ENV: '1' });
+  const call = fgosProcess(['run', '--resume', unitRunId, '--dir', project.repoDir], { ...project.env(), HERDR_ENV: '1' });
   const child = spawn(call.command, call.args, { cwd: project.repoDir, env: call.env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';

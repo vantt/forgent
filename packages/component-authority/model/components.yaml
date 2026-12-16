@@ -80,7 +80,6 @@
   stack: T9-surface
   orchestration-ring: surface
   paths:
-    - bin/
     - apps/fgos/
     - apps/fgctl/
   exceptions: []

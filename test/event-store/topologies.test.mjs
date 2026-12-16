@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { loadNativeAddon } from '../../scripts/lib/native-door.mjs';
 import { storeOf } from './phase07-fixture.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 
 // Owning proof of spec section 8 topologies (section 23.2 item 12), driven
 // through the combined addon's store handle. Layout grammar, linked-worktree common-dir equality on
@@ -18,7 +19,7 @@ import { storeOf } from './phase07-fixture.mjs';
 // Non-git refusal is owned by the crate (registry_identity_layout.rs) and
 // test/setup/event-store-checks.test.mjs (event-store-open-root).
 const built = ensureGitAddon();
-const loaderOptions = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
+const loaderOptions = { descriptor: { manifest: readStagedManifest(built.manifest), releaseRoot: root } };
 const addon = loadNativeAddon(loaderOptions);
 const floor = JSON.parse(fs.readFileSync(path.join(root, 'packages/git/contracts/git-floor.v1.json'), 'utf8'));
 const linux = { skip: process.platform !== 'linux' };

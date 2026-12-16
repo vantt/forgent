@@ -155,7 +155,7 @@ Source carriage: verbatim restoration of `docs/architect/host-invocation-routing
 
 **Checked status:** Superseded by decision (the installed-default compatibility decision, 2026-10-14): the installed-default npm `bin.fgos` removal trigger has the 2026-09-15 coordinator 30-day window as successor (`docs/platform/packaging-distribution/code-panel-rollout-plan.md:72`; compatibility-window row above, originally line 35). The Rust host is the installed default from preview; the deprecated Node fallback is supported for 30 calendar days after preview publication, earliest removal 2026-10-18. Removing or redirecting `bin.fgos` after the window remains owed to Packaging-distribution (release-owner decision). The original clause below is retained verbatim as dated design. The runner mapping and source-entry ownership header stay; nothing is removed now.
 
-**Code evidence:** `package.json:9-12`; `bin/fgos.mjs:1-10`.
+**Code evidence:** `package.json:9-12`; `bin/fgos.mjs:1-10` (deleted after 352bc104c0).
 
 ````md
 `package.json` `bin.fgos` is removed (or pointed at the workspace shim) when the Rust host becomes the installed default; `bin.fgos-runner` stays until the runner migrates. A header in `bin/fgos.mjs` and the root `AGENTS.md` state the ownership rule for editors already at that path.

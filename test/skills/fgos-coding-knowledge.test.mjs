@@ -28,12 +28,11 @@ function setupGitRepoWithStore() {
 // `fgos knowledge status` reads show the writer opened nothing new.
 test('fgos-coding-knowledge grows an existing unit with an evidence line and attests it, without opening a topic or slot', async () => {
   const { tmpDir } = setupGitRepoWithStore();
-  const fgosBin = path.resolve('bin/fgos.mjs');
 
   // The existing unit that already carries the claim.
   const docPath = 'docs/worktree-reclaim/guide.md';
   const fgos = (...args) => {
-    const out = spawnFgos(fgosBin, [...args, '--json'], { cwd: tmpDir, encoding: 'utf8' });
+    const out = spawnFgos([...args, '--json'], { cwd: tmpDir, encoding: 'utf8' });
     assert.equal(out.status, 0, `fgos ${args.join(' ')}: ${out.stderr}`);
     return JSON.parse(out.stdout).data;
   };

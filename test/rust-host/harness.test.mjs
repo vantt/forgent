@@ -26,18 +26,18 @@ import {
   generateCoverageFloorCases,
   runParitySuite,
 } from "./harness.mjs";
-import { cliEntryFor, run as cliRun } from "../cli/helpers/fgos-cli-harness.mjs";
+import { run as cliRun } from "../cli/helpers/fgos-cli-harness.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.join(__dirname, "fixtures");
 
 test("R1: Entry specification parsing and environment resolution", () => {
   // node:<path>
-  const nodeEntry = parseEntry("node:bin/fgos.mjs", REPO_ROOT);
+  const nodeEntry = parseEntry("node:scripts/run-rust-dev-host.mjs", REPO_ROOT);
   assert.equal(nodeEntry.type, "node");
   assert.equal(nodeEntry.executable, process.execPath);
-  assert.equal(nodeEntry.target, path.join(REPO_ROOT, "bin/fgos.mjs"));
-  assert.equal(nodeEntry.spec, "node:bin/fgos.mjs");
+  assert.equal(nodeEntry.target, path.join(REPO_ROOT, "scripts/run-rust-dev-host.mjs"));
+  assert.equal(nodeEntry.spec, "node:scripts/run-rust-dev-host.mjs");
 
   // bin:<path>
   const binEntry = parseEntry("bin:target/debug/fgos", REPO_ROOT);
@@ -52,12 +52,12 @@ test("R1: Entry specification parsing and environment resolution", () => {
 
   // resolveEntries default fallback and explicit override
   const resolved = resolveEntries({
-    entryA: "node:bin/fgos.mjs",
-    entryB: "node:bin/fgos.mjs",
+    entryA: "node:scripts/run-rust-dev-host.mjs",
+    entryB: "node:scripts/run-rust-dev-host.mjs",
     repoRoot: REPO_ROOT,
   });
-  assert.equal(resolved.entryA.spec, "node:bin/fgos.mjs");
-  assert.equal(resolved.entryB.spec, "node:bin/fgos.mjs");
+  assert.equal(resolved.entryA.spec, "node:scripts/run-rust-dev-host.mjs");
+  assert.equal(resolved.entryB.spec, "node:scripts/run-rust-dev-host.mjs");
 });
 
 test("a release entry runs its own host with its own release variables and never leaks them into the other entry", { skip: process.platform === "win32" }, async () => {
@@ -270,7 +270,7 @@ test("R4: Wall-clock timing report written to scratch JSON path (never committed
       modes: ["exact-bytes"],
       passed: true,
       resultA: {
-        entrySpec: "node:bin/fgos.mjs",
+        entrySpec: "node:scripts/run-rust-dev-host.mjs",
         exitCode: 0,
         wallClock: {
           startTime: "2026-09-10T12:00:00.000Z",
@@ -279,7 +279,7 @@ test("R4: Wall-clock timing report written to scratch JSON path (never committed
         },
       },
       resultB: {
-        entrySpec: "node:bin/fgos.mjs",
+        entrySpec: "node:scripts/run-rust-dev-host.mjs",
         exitCode: 0,
         wallClock: {
           startTime: "2026-09-10T12:00:00.000Z",
@@ -354,7 +354,7 @@ test("R5: jsonIgnorePaths drops only the named paths from both sides and still f
   assert.equal(otherField.passed, false, "a difference outside the ignored paths must still fail");
 });
 
-test("R5: Node-against-Node passes all coverage-floor cases", async () => {
+test("R5: host-against-host passes all coverage-floor cases", async () => {
   const { entryA, entryB } = resolveEntries();
   // Both entries are the same source tree, and `version` asks git for HEAD on each invocation, so
   // a commit made while the suite runs lands between the two. `data_hash` is a digest of `data`,
@@ -375,7 +375,7 @@ test("R5: Node-against-Node passes all coverage-floor cases", async () => {
   assert.equal(
     suiteResult.failedCount,
     0,
-    `Node-against-Node had ${suiteResult.failedCount} failures: ${JSON.stringify(suiteResult.failedResults)}`
+    `host-against-host had ${suiteResult.failedCount} failures: ${JSON.stringify(suiteResult.failedResults)}`
   );
   assert.equal(suiteResult.total, cases.length);
   assert.equal(suiteResult.passed, true);
@@ -562,20 +562,6 @@ test("a parity table loads by name from its directory and an unknown or path-sha
     fs.rmSync(dir, { recursive: true, force: true });
   }
   assert.equal(path.basename(PARITY_CASES_DIR), "parity-cases", "the default table directory");
-});
-
-test("a CLI test call goes to the host for a help token or any routed verb, hook included, and to Node otherwise", () => {
-  const routes = JSON.parse(fs.readFileSync(ROUTES_PATH, "utf8"));
-  const native = Object.keys(routes).find((selector) => routes[selector].operation_id);
-  assert.ok(native && routes.hook, "the route file has a native verb and hook");
-
-  assert.equal(cliEntryFor(["--help"]), "host");
-  assert.equal(cliEntryFor(["-h", "no-such-verb", "--json"]), "host");
-  assert.equal(cliEntryFor([native, "legacy-probe"]), "host");
-  assert.equal(cliEntryFor(["hook", "legacy-probe"]), "host");
-  assert.equal(cliEntryFor(["--json", "hook"]), "host");
-  assert.equal(cliEntryFor(["no-such-verb"]), "node");
-  assert.equal(cliEntryFor([]), "node");
 });
 
 test("a host-bound CLI test call without FGOS_HOST_BIN throws and says to use run-tests", () => {

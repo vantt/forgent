@@ -7,7 +7,8 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { listPayloadSourceFiles } from '../../scripts/build-rust-distribution.mjs';
-import { hashFile, computeArtifactDigest, nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
+import { hashFile, computeArtifactDigest, contentPayloadDigest, nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
+import { readDevAddon } from '../../scripts/lib/dev-host-manifest.mjs';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
@@ -71,7 +72,7 @@ function fixture() {
   fs.copyFileSync(path.join(repoRoot, 'Cargo.lock'), path.join(checkout, 'Cargo.lock'));
   // The payload carries no Node code: the dev door (scripts/run-rust-dev-host.mjs) and what it imports come from the
   // checkout's own trees.
-  for (const tree of ['scripts', 'src', 'bin']) {
+  for (const tree of ['scripts', 'src']) {
     if (fs.existsSync(path.join(repoRoot, tree))) fs.cpSync(path.join(repoRoot, tree), path.join(checkout, tree), { recursive: true });
   }
   const session = process.env.CLAUDE_CODE_SESSION_ID;
@@ -143,7 +144,7 @@ for (const layout of ['default', 'shared-default', 'relative', 'absolute']) {
   });
 }
 
-for (const relative of ['.fgos', '.fgos/runtime', '.fgos/runtime/dev-host', 'bin/fgos.mjs']) {
+for (const relative of ['.fgos', '.fgos/runtime', '.fgos/runtime/dev-host']) {
   test(`dev door refuses symlink segment ${relative} without modifying its target`, { skip: process.platform === 'win32' }, () => {
     const f = fixture();
     try {
@@ -219,9 +220,13 @@ test('concurrent dev consumers with distinct Cargo targets keep independent veri
     for (const runDir of runDirs) {
       const directory = path.join(runtime, runDir);
       const manifest = JSON.parse(fs.readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
-      const stagedAddon = path.resolve(f.checkout, manifest.components.nativeAddon.path);
+      assert.equal(manifest.schemaVersion, 2);
+      assert.equal(manifest.components.payload.root, '.');
+      assert.equal(manifest.components.payload.digest, contentPayloadDigest(manifest.files, '.'));
+      const addon = readDevAddon(path.join(directory, 'manifest.json'));
+      const stagedAddon = path.resolve(f.checkout, addon.path);
       assert.equal(hashFile(stagedAddon), hashFile(f.env.DEV_TEST_NATIVE_ADDON));
-      assert.equal(manifest.components.nativeAddon.napiVersion, 8);
+      assert.equal(addon.napiVersion, 8);
       const entry = manifest.entries.fgos;
       assert.equal(path.resolve(f.checkout, entry), path.join(directory, binaryName));
       assert.equal(hashFile(path.join(directory, binaryName)), hashFile(nativeBinary));

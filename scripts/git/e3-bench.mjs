@@ -417,7 +417,7 @@ function compileArtifacts() {
  */
 async function stageAddon(root, addonFile, hostFile = process.env.FGOS_HOST_BIN) {
   if (!hostFile) throw new Error('e3-bench: staging the addon needs the built fgos host (--host or FGOS_HOST_BIN)');
-  const { devHostManifest } = await import('../lib/dev-host-manifest.mjs');
+  const { withDevAddon, writeDevHostRelease } = await import('../lib/dev-host-manifest.mjs');
   const staging = privateDir(path.join(CHECKOUT, '.fgos/runtime/e3-bench', `addon-${process.pid}-${crypto.randomUUID()}`));
   process.on('exit', () => fs.rmSync(staging, { recursive: true, force: true }));
   const file = path.join(staging, 'fgos.node');
@@ -426,9 +426,9 @@ async function stageAddon(root, addonFile, hostFile = process.env.FGOS_HOST_BIN)
   const host = path.join(staging, 'fgos');
   fs.copyFileSync(hostFile, host);
   fs.chmodSync(host, 0o755);
-  const manifest = devHostManifest({ checkoutRoot: CHECKOUT, fgosBin: host, addonFile: file });
   const manifestFile = path.join(staging, 'manifest.json');
-  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  const staged = writeDevHostRelease(manifestFile, { checkoutRoot: CHECKOUT, fgosBin: host, addonFile: file });
+  const manifest = withDevAddon(staged.manifest, staged.addon);
   process.env.FGOS_HOST_BIN = host;
   process.env.FGOS_ACTIVE_RELEASE_PATH = CHECKOUT;
   process.env.FGOS_ACTIVE_MANIFEST_PATH = manifestFile;

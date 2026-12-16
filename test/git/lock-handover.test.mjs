@@ -8,7 +8,8 @@ import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { loadNativeAddon, withNativeLocks } from '../../src/git/native.mjs';
 import { acquireSync, createLockScope, LockHandle } from '../../src/holder-lock/index.mjs';
-const built=ensureGitAddon();const loader={descriptor:{manifest:JSON.parse(fs.readFileSync(built.manifest)),releaseRoot:root}};
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
+const built=ensureGitAddon();const loader={descriptor:{manifest:readStagedManifest(built.manifest),releaseRoot:root}};
 const native=loadNativeAddon(loader);
 test('one-shot capability refuses raw, foreign, forged and released handles; pins borrows through the call', {skip:process.platform==='win32'},()=>{
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'fgos-handover-')); const fgosDir=path.join(temp,'.fgos');

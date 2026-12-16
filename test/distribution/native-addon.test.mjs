@@ -7,7 +7,7 @@ import path from 'node:path';
 import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {ensureHostBin, ensureGitAddon as buildAddon, gitAddonDirectory, gitAddonSourceDigest, GIT_ADDON_SOURCE_DIGEST_FILE, GIT_ADDON_KEEP_MS} from '../../scripts/lib/git-addon-stage.mjs';
 import {archiveDirectory, ARCHIVE_SHA256} from '../../scripts/ort-static.mjs';
-import {devHostManifest} from '../../scripts/lib/dev-host-manifest.mjs';
+import {DEV_ADDON_FILE, readDevAddon, writeDevHostRelease} from '../../scripts/lib/dev-host-manifest.mjs';
 import {ensureGitAddon, root} from '../helpers/git-addon.mjs';
 import { nativeAddonLibraryName, gitCapabilitiesForHost } from '../../scripts/lib/release-artifact.mjs';
 const built = ensureGitAddon();
@@ -24,8 +24,7 @@ function seedVerifiedOrtCache(env) {
 }
 
 test('test addon descriptor uses the release capability producer', () => {
-  const manifest = JSON.parse(fs.readFileSync(built.manifest));
-  assert.deepEqual(manifest.components.nativeAddon.capabilities, gitCapabilitiesForHost());
+  assert.deepEqual(readDevAddon(built.manifest).capabilities, gitCapabilitiesForHost());
 });
 
 test('addon test builder respects Cargo target/home and defaults to the normal output directory', {skip: process.platform === 'win32'}, () => {
@@ -38,7 +37,6 @@ test('addon test builder respects Cargo target/home and defaults to the normal o
     // Source fingerprints use the actual source tree; symlinks are only test inputs.
     fs.symlinkSync(path.join(root, 'packages'), path.join(repo, 'packages'), 'dir');
     fs.symlinkSync(path.join(root, 'apps'), path.join(repo, 'apps'), 'dir');
-    fs.symlinkSync(path.join(root, 'bin'), path.join(repo, 'bin'), 'dir');
     const builder = path.join(temp, 'cargo');
     fs.writeFileSync(builder, `#!${process.execPath}
 const fs = require('node:fs'), path = require('node:path');
@@ -88,7 +86,6 @@ fs.copyFileSync(process.env.HOST_TEST_BYTES,path.join(output,'fgos'));
       for (const file of ['Cargo.toml', 'Cargo.lock']) fs.copyFileSync(path.join(repo, file), path.join(sibling, file));
       fs.symlinkSync(path.join(root, 'packages'), path.join(sibling, 'packages'), 'dir');
       fs.symlinkSync(path.join(root, 'apps'), path.join(sibling, 'apps'), 'dir');
-      fs.symlinkSync(path.join(root, 'bin'), path.join(sibling, 'bin'), 'dir');
       fs.symlinkSync(path.join(repo, '.fgos'), path.join(sibling, '.fgos'), 'dir');
       const siblingResult = buildAddon({ ...env }, sibling);
       assert.notEqual(fs.realpathSync(siblingResult.manifest), fs.realpathSync(result.manifest), 'shared .fgos keeps distinct checkout manifests');
@@ -132,7 +129,6 @@ test('a script reuses a fresh staged addon without cargo and names a stale one i
     fs.copyFileSync(path.join(root, 'Cargo.lock'), path.join(repo, 'Cargo.lock'));
     fs.symlinkSync(path.join(root, 'packages'), path.join(repo, 'packages'), 'dir');
     fs.symlinkSync(path.join(root, 'apps'), path.join(repo, 'apps'), 'dir');
-    fs.symlinkSync(path.join(root, 'bin'), path.join(repo, 'bin'), 'dir');
     fs.symlinkSync(path.join(root, 'scripts'), path.join(repo, 'scripts'), 'dir');
     fs.symlinkSync(path.join(root, 'src'), path.join(repo, 'src'), 'dir');
 
@@ -157,8 +153,7 @@ process.exit(101);
     fs.copyFileSync(built.hostBin, hostBin);
     fs.chmodSync(hostBin, 0o755);
     const manifest = path.join(addonDir, 'manifest.json');
-    const manifestContent = `${JSON.stringify(devHostManifest({checkoutRoot: repo, fgosBin: hostBin, addonFile: addon}), null, 2)}\n`;
-    fs.writeFileSync(manifest, manifestContent);
+    writeDevHostRelease(manifest, {checkoutRoot: repo, fgosBin: hostBin, addonFile: addon});
     const digestFile = path.join(addonDir, GIT_ADDON_SOURCE_DIGEST_FILE);
     fs.writeFileSync(digestFile, gitAddonSourceDigest(repo));
 
@@ -218,7 +213,7 @@ if (process.argv[1] === 'fresh' || process.argv[1] === 'inherited') {
     const foreign = path.join(temp, 'foreign-release');
     fs.mkdirSync(path.join(foreign, 'payload'), {recursive: true});
     const foreignManifest = path.join(foreign, 'manifest.json');
-    fs.writeFileSync(foreignManifest, JSON.stringify({components: {legacyNode: {root: 'payload'}}}));
+    fs.writeFileSync(foreignManifest, JSON.stringify({schemaVersion: 2, components: {payload: {root: 'payload'}}}));
     const foreignOut = JSON.parse(runProbe('inherited', {PROBE_HOST_BIN: path.join(foreign, 'fgos'), PROBE_RELEASE_PATH: foreign, PROBE_MANIFEST_PATH: foreignManifest}));
     assert.equal(foreignOut.FGOS_HOST_BIN, hostBin);
     assert.equal(foreignOut.FGOS_ACTIVE_RELEASE_PATH, repo);
@@ -277,7 +272,6 @@ function stubCheckout(temp, {cargoBody}) {
   fs.writeFileSync(path.join(repo, 'Cargo.toml'), '[workspace]\nmembers = [\n    "apps/fgos",\n]\n');
   fs.copyFileSync(path.join(root, 'Cargo.lock'), path.join(repo, 'Cargo.lock'));
   fs.writeFileSync(path.join(repo, 'apps/fgos/src/main.rs'), 'fn main() {}\n');
-  fs.symlinkSync(path.join(root, 'bin'), path.join(repo, 'bin'), 'dir');
   fs.symlinkSync(path.join(root, 'src'), path.join(repo, 'src'), 'dir');
   fs.symlinkSync(path.join(root, 'scripts'), path.join(repo, 'scripts'), 'dir');
   fs.writeFileSync(path.join(temp, 'cargo'), `#!${process.execPath}\n${cargoBody}\n`, {mode: 0o755});
@@ -353,7 +347,7 @@ test('a published digest directory is never rewritten: a second stage of the sam
     const {repo, env} = stubCheckout(temp, {cargoBody: copyingCargo});
     const first = buildAddon({...env}, repo);
     const publishedDir = path.dirname(first.addon);
-    const files = ['fgos.node', 'manifest.json', GIT_ADDON_SOURCE_DIGEST_FILE, path.basename(first.hostBin)];
+    const files = ['fgos.node', 'manifest.json', DEV_ADDON_FILE, GIT_ADDON_SOURCE_DIGEST_FILE, path.basename(first.hostBin)];
     const identity = () => files.map(name => {
       const st = fs.statSync(path.join(publishedDir, name), {bigint: true});
       return `${name}:${st.ino}:${st.mtimeNs}`;

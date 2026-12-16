@@ -17,7 +17,7 @@ on:
       artifact-prefix:
         description: >-
           Prefix of every artifact this workflow uploads. A run that calls this workflow twice (the
-          release: its own assets and the suite's reproducibility proof) gives each call its own
+          release: its own assets and the suite's assets check) gives each call its own
           prefix, so publish can never download the other call's assets.
         type: string
         default: release

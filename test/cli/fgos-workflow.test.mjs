@@ -10,7 +10,6 @@ import { writeTrivialWorkflow } from '../helpers/trivial-workflow.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
 
 test('workflow start repeats context-ref into one persisted field and refuses malformed values', (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-context-cli-'));
@@ -21,7 +20,7 @@ test('workflow start repeats context-ref into one persisted field and refuses ma
   fs.writeFileSync(path.join(tmp, 'core', 'workflows', 'context.json'), JSON.stringify({
     id: 'context', steps: [{ id: 'entry', gate: { kind: 'human', question: 'Start?' } }],
   }));
-  const invoke = (refs) => spawnFgos(FGOS, ['workflow', 'start', 'context', '--foreground', '--dir', tmp, ...refs], { cwd: tmp, encoding: 'utf8' });
+  const invoke = (refs) => spawnFgos(['workflow', 'start', 'context', '--foreground', '--dir', tmp, ...refs], { cwd: tmp, encoding: 'utf8' });
   const result = invoke(['--context-ref', 'owner.txt', '--context-ref', 'unit-run:unit-1/producer']);
   assert.equal(result.status, 0, result.stderr);
   const state = JSON.parse(result.stdout).data;
@@ -42,7 +41,7 @@ test('workflow start --units refuses a second definition source, --seats and a b
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'fixture'], { cwd: tmp, stdio: 'ignore' });
   const units = path.join(tmp, 'units.json');
   fs.writeFileSync(units, JSON.stringify([{ id: 'u', objective: 'Read', capability: 'docs:write' }]));
-  const invoke = (args) => spawnFgos(FGOS, ['workflow', 'start', ...args, '--foreground', '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+  const invoke = (args) => spawnFgos(['workflow', 'start', ...args, '--foreground', '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
 
   const cases = [
     [['delphi', '--units', units], /exactly one of <workflowId> or --units <file>/],
@@ -65,7 +64,7 @@ test('workflow status carries the case block, a finished Playbook case has close
   execFileSync('git', ['init', '-b', 'main'], { cwd: tmp, stdio: 'ignore' });
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'fixture'], { cwd: tmp, stdio: 'ignore' });
   const workflowId = writeTrivialWorkflow(tmp);
-  const invoke = (...args) => spawnFgos(FGOS, ['workflow', ...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+  const invoke = (...args) => spawnFgos(['workflow', ...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
 
   const started = invoke('start', workflowId, '--foreground');
   assert.equal(started.status, 0, started.stderr);
@@ -100,7 +99,7 @@ test('workflow resume refuses --timeout, --account and other --seats, and a fini
   execFileSync('git', ['init', '-b', 'main'], { cwd: tmp, stdio: 'ignore' });
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'fixture'], { cwd: tmp, stdio: 'ignore' });
   const workflowId = writeTrivialWorkflow(tmp);
-  const invoke = (...args) => spawnFgos(FGOS, ['workflow', ...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+  const invoke = (...args) => spawnFgos(['workflow', ...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
   const started = invoke('start', workflowId, '--foreground');
   assert.equal(started.status, 0, started.stderr);
   const id = JSON.parse(started.stdout).data.workflowRunId;
@@ -130,7 +129,7 @@ test('workflow prune is a dry run until --apply, refuses a malformed age, and a 
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'fixture'], { cwd: tmp, stdio: 'ignore' });
   const workflowId = writeTrivialWorkflow(tmp);
   // boundary: the verb door and its flag parsing (--older-than, --apply) are only observable through the real CLI.
-  const invoke = (...args) => spawnFgos(FGOS, ['workflow', ...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+  const invoke = (...args) => spawnFgos(['workflow', ...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
   const started = invoke('start', workflowId, '--foreground');
   assert.equal(started.status, 0, started.stderr);
   const id = JSON.parse(started.stdout).data.workflowRunId;

@@ -1,5 +1,5 @@
 //! The doctor rows over the active release: is the host binary there, is the platform one a release is published
-//! for, is the Node payload there, does the Node payload of the active release match this source checkout, and
+//! for, is the payload there, does the payload of the active release match this source checkout, and
 //! does the activation match the committed pin. Each row reports and writes nothing.
 //!
 //! Every input is passed in (an environment lookup, the process directory, the OS and architecture), so a row
@@ -481,7 +481,7 @@ fn canonical_posix(path: &str) -> bool {
             .any(|s| s == ".." || s == "." || s.is_empty())
 }
 
-/// Row `active-release-matches-checkout`: the Node payload of the active release against the working tree of
+/// Row `active-release-matches-checkout`: the payload of the active release against the working tree of
 /// the fgOS source checkout at `dir`. Skips everywhere that is not such a checkout with an activation of its own.
 pub fn check_active_release_matches_checkout(dir: &Path, env: &ReleaseEnv) -> RowResult {
     match drift(dir, env) {
@@ -489,7 +489,7 @@ pub fn check_active_release_matches_checkout(dir: &Path, env: &ReleaseEnv) -> Ro
         Err(error) => judged(
             false,
             format!(
-                "active-release-matches-checkout could not safely compare Node payload: {error}. {GUIDANCE}"
+                "active-release-matches-checkout could not safely compare the payload: {error}. {GUIDANCE}"
             ),
         ),
     }
@@ -718,7 +718,7 @@ fn drift(dir: &Path, env: &ReleaseEnv) -> Result<RowResult, String> {
     Ok(judged(
         passed,
         format!(
-            "Node payload versus working tree: changed={changed}, missing in release={missing}, extra in release={extra}; artifactDigest={artifact}, activatedAt={activated_at}{tail}. Rust host/source freshness is not checked.{}",
+            "Payload versus working tree: changed={changed}, missing in release={missing}, extra in release={extra}; artifactDigest={artifact}, activatedAt={activated_at}{tail}. Rust host/source freshness is not checked.{}",
             if passed { String::new() } else { format!(" {GUIDANCE}") }
         ),
     ))
@@ -1166,7 +1166,7 @@ mod tests {
         let row = f.run();
         assert!(row.passed, "{}", message(&row));
         counts(&row, 0, 0, 0);
-        assert!(message(&row).contains("Node payload"));
+        assert!(message(&row).contains("Payload versus working tree"));
         assert!(message(&row).contains(&format!("artifactDigest=sha256:{}", "a".repeat(64))));
         assert!(message(&row).contains(&format!("activatedAt={ACTIVATED_AT}")));
         assert_eq!(
@@ -1458,7 +1458,7 @@ mod tests {
         assert!(!row.passed, "{name}: {}", message(&row));
         assert!(
             message(&row)
-                .contains("active-release-matches-checkout could not safely compare Node payload"),
+                .contains("active-release-matches-checkout could not safely compare the payload"),
             "{name}: {}",
             message(&row)
         );

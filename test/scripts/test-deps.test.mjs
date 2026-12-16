@@ -336,7 +336,8 @@ test('a test process whose env names the run\'s staged manifest for this checkou
     fs.mkdirSync(path.join(dir, 'staged'));
     fs.writeFileSync(path.join(dir, 'staged', 'fgos'), '');
     const manifest = path.join(dir, 'staged', 'manifest.json');
-    fs.writeFileSync(manifest, JSON.stringify({ entries: { fgos: 'staged/fgos' }, components: { legacyNode: { root: '.' }, nativeAddon: { path: 'staged/fgos.node' } } }));
+    fs.writeFileSync(manifest, JSON.stringify({ schemaVersion: 2, entries: { fgos: 'staged/fgos' }, components: { payload: { root: '.' } } }));
+    fs.writeFileSync(path.join(dir, 'staged', 'native-addon.json'), JSON.stringify({ path: 'staged/fgos.node' }));
     const env = { FGOS_ACTIVE_MANIFEST_PATH: manifest, FGOS_ACTIVE_RELEASE_PATH: dir };
     assert.deepEqual(reuseGitAddon(env, dir), { manifest, hostBin: path.join(dir, 'staged', 'fgos'), addon: path.join(dir, 'staged', 'fgos.node') });
     assert.throws(() => reuseGitAddon({}, dir), /ENOENT/, 'without the inherited manifest the sources are fingerprinted');

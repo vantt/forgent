@@ -10,8 +10,9 @@ import { once } from 'node:events';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
 import { createGitScopedCommit, createGitSync } from '../../src/git/index.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 const built = ensureGitAddon();
-const loader = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
+const loader = { descriptor: { manifest: readStagedManifest(built.manifest), releaseRoot: root } };
 const pause = () => new Promise(resolve => setTimeout(resolve, 10));
 async function until(check, label) {
   const deadline = Date.now() + 15000;

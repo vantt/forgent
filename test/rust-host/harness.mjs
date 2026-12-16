@@ -16,11 +16,11 @@
  * it cannot see, for either entry kind: a child started by absolute path, or by any other name.
  * A `node:` entry gets no in-process preload, because a preload is inherited by grandchild Node
  * processes and would show a `node:` entry a deeper tree than a `bin:` entry can show. `node` is
- * shimmed so a host entry that forwards to the legacy payload shows up in its evidence. Add a name to
+ * shimmed so a host entry that starts a Node child shows it in its evidence. Add a name to
  * PATH_SHIM_COMMANDS before trusting a comparison of a verb that spawns it.
  *
  * Parity against a base release. After a verb is ported the tree's own Node refuses it, so a port is compared with
- * the release the step started from, never with this tree's `bin/fgos.mjs`. A `release:<description.json>` entry
+ * the release the step started from. A `release:<description.json>` entry
  * runs that release's host with that release's own environment (`FGOS_HOST_BIN`, `FGOS_ACTIVE_RELEASE_PATH`,
  * `FGOS_ACTIVE_MANIFEST_PATH`), so entry A can be the base build and entry B `bin:$FGOS_HOST_BIN`. Recipe:
  *   1. a linked worktree at the step's base commit;
@@ -39,14 +39,13 @@ import crypto from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { activateGitFixture } from "../helpers/git-fixture.mjs";
-import { cliEntryFor } from "../helpers/cli-entry.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, "../..");
 export const PARITY_CASES_DIR = path.join(__dirname, "parity-cases");
 export const ROUTES_PATH = path.join(REPO_ROOT, "packages/host-runtime/contracts/command-routes.json");
 
-/** Commands whose spawns the PATH shim records. `node` is the legacy payload a host entry forwards to. */
+/** Commands whose spawns the PATH shim records. `node` is shimmed so a host that starts a Node child shows it. */
 const PATH_SHIM_COMMANDS = ["git", "npm", "node"];
 
 /**
@@ -211,7 +210,7 @@ export async function loadParityTable(name, dir = PARITY_CASES_DIR) {
  * Resolves entry A and entry B from options or environment variables.
  */
 export function resolveEntries(options = {}) {
-  const envA = options.entryA ?? process.env.FGOS_HARNESS_ENTRY_A ?? process.env.FGOS_HARNESS_ENTRY ?? "node:bin/fgos.mjs";
+  const envA = options.entryA ?? process.env.FGOS_HARNESS_ENTRY_A ?? process.env.FGOS_HARNESS_ENTRY ?? (process.env.FGOS_HOST_BIN ? `bin:${process.env.FGOS_HOST_BIN}` : undefined);
   const envB = options.entryB ?? process.env.FGOS_HARNESS_ENTRY_B ?? process.env.FGOS_HARNESS_ENTRY ?? envA;
   const repoRoot = options.repoRoot ?? REPO_ROOT;
   return {
@@ -300,11 +299,7 @@ export function isIsoTimestamp(val) {
  * Runs a single test case on a single entry and captures all observable effects.
  */
 export async function runCaseOnEntry(givenEntry, testCase, options = {}) {
-  // A `node:` entry runs only what the payload still serves; a host verb goes to the staged host
-  // (FGOS_HOST_BIN), the way an installed `fgos` routes it, so both entries answer every case.
-  const entry = givenEntry.type === "node" && cliEntryFor(testCase.args ?? []) === "host" && process.env.FGOS_HOST_BIN
-    ? parseEntry(`bin:${process.env.FGOS_HOST_BIN}`)
-    : givenEntry;
+  const entry = givenEntry;
   const repoRoot = options.repoRoot ?? REPO_ROOT;
   const timeoutMs = testCase.timeoutMs ?? 15000;
   const scratchBase = path.join(os.tmpdir(), "fgos-parity-" + crypto.randomBytes(6).toString("hex"));

@@ -7,7 +7,6 @@ import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 import {
-  FGOS,
   NO_CLAUDE_ENV,
   assert,
   execFileSync,

@@ -26,6 +26,7 @@ import readline from 'node:readline';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { sandboxGit } from '../lib/sandbox-git.mjs';
+import { readStagedManifest } from '../lib/dev-host-manifest.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 const CHECKOUT = path.resolve(path.dirname(SELF), '../..');
@@ -482,7 +483,7 @@ async function stageDescriptor(root, args = {}) {
   const file = path.join(root, 'addon-descriptor.json');
   if (args.addon) {
     if (!args.host) throw new Error('--addon needs --host');
-    const { devHostManifest } = await import('../lib/dev-host-manifest.mjs');
+    const { withDevAddon, writeDevHostRelease } = await import('../lib/dev-host-manifest.mjs');
     // A release manifest names its files relative to the release root, so stage inside the checkout.
     const staging = path.join(CHECKOUT, '.fgos/runtime/tmp', `e1-addon-${process.pid}`);
     fs.mkdirSync(staging, { recursive: true, mode: 0o700 });
@@ -490,9 +491,9 @@ async function stageDescriptor(root, args = {}) {
     const addon = path.join(staging, 'fgos.node'), host = path.join(staging, 'fgos');
     fs.copyFileSync(args.addon, addon); fs.chmodSync(addon, 0o644);
     fs.copyFileSync(args.host, host); fs.chmodSync(host, 0o755);
-    const manifest = devHostManifest({ checkoutRoot: CHECKOUT, fgosBin: host, addonFile: addon });
     const manifestFile = path.join(staging, 'manifest.json');
-    fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+    const staged = writeDevHostRelease(manifestFile, { checkoutRoot: CHECKOUT, fgosBin: host, addonFile: addon });
+    const manifest = withDevAddon(staged.manifest, staged.addon);
     const env = { FGOS_HOST_BIN: host, FGOS_ACTIVE_RELEASE_PATH: CHECKOUT, FGOS_ACTIVE_MANIFEST_PATH: manifestFile };
     Object.assign(process.env, env);
     fs.writeFileSync(file, JSON.stringify({ manifest, releaseRoot: CHECKOUT, env }));
@@ -501,7 +502,7 @@ async function stageDescriptor(root, args = {}) {
   const { ensureGitAddon } = await import('../git-addon.mjs');
   const built = ensureGitAddon();
   const env = Object.fromEntries(['FGOS_HOST_BIN', 'FGOS_ACTIVE_RELEASE_PATH', 'FGOS_ACTIVE_MANIFEST_PATH'].map(k => [k, process.env[k]]));
-  fs.writeFileSync(file, JSON.stringify({ manifest: JSON.parse(fs.readFileSync(built.manifest, 'utf8')), releaseRoot: CHECKOUT, env }));
+  fs.writeFileSync(file, JSON.stringify({ manifest: readStagedManifest(built.manifest), releaseRoot: CHECKOUT, env }));
   return file;
 }
 

@@ -16,7 +16,6 @@ import { appendAll, conductorDefinition, emptyTreeDigest, eventsOf, openCase, se
 import { fgosProcess, spawnFgos } from '../helpers/cli-entry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
 
 function repo(t) {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-case-doors-')));
@@ -25,7 +24,7 @@ function repo(t) {
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-m', 'fixture'], { cwd: tmp, stdio: 'ignore' });
   return tmp;
 }
-const fgos = (tmp, ...args) => spawnFgos(FGOS, [...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+const fgos = (tmp, ...args) => spawnFgos([...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
 
 test('fgos run: the case flags go together, and an unknown or foreign case is refused by name before anything runs', (t) => {
   const tmp = repo(t);
@@ -149,7 +148,7 @@ test('fgos workflow gate: a killed gate\'s command keeps the worktree custody, s
   fs.writeFileSync(script, `import fs from 'node:fs'; fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`);
   declareGate(tmp, `"${process.execPath}" "${script}"`);
   // boundary: only the real CLI process can be killed mid-gate.
-  const entry = fgosProcess(FGOS, [...gateArgs(id), '--dir', tmp]);
+  const entry = fgosProcess([...gateArgs(id), '--dir', tmp]);
   const gate = spawn(entry.command, entry.args, { cwd: tmp, env: entry.env, stdio: 'ignore' });
   const exited = new Promise((resolve) => gate.once('exit', resolve));
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };

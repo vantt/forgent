@@ -19,7 +19,6 @@ import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture
 seedFileLocalBwrapRegistry();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FGOS = path.resolve(here, '../../bin/fgos.mjs');
 const REPO = path.resolve(here, '../..');
 
 const WORKER_BODY = `
@@ -47,7 +46,7 @@ function setup() {
 }
 
 // boundary: the generated lines are only proven usable by the host's own argument parser, start and admission, which no use-case test reaches.
-const fgos = (tmp, args) => spawnFgos(FGOS, [...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+const fgos = (tmp, args) => spawnFgos([...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
 
 test('the proposal writes nothing, and the lines it generates are accepted by the real parser, the real start and the case', (t) => {
   const tmp = setup();

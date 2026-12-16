@@ -7,8 +7,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { createGitRemote } from '../../src/git/index.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 const built=ensureGitAddon();
-const loader={descriptor:{manifest:JSON.parse(fs.readFileSync(built.manifest)),releaseRoot:root}};
+const loader={descriptor:{manifest:readStagedManifest(built.manifest),releaseRoot:root}};
 test('Remote explicit transfers use a real bare remote and preserve push configuration', {skip:process.platform==='win32'},()=>{
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'fgos-remote-')); const repoPath=path.join(temp,'repo');fs.mkdirSync(repoPath);
  const git=(...args)=>execFileSync('git',['-C',repoPath,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();

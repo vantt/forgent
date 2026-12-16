@@ -1,6 +1,5 @@
 // The error-category exit codes live in one versioned JSON table (packages/host-runtime/contracts/exit-codes.v1.json). The Rust
-// host embeds it (packages/host-runtime/rust/src/exit_codes.rs, whose own test reads every category back); the payload entry
-// bin/fgos.mjs reads its validation code from the same file. This file owns the table's shape and the rule that the host
+// host embeds it (packages/host-runtime/rust/src/exit_codes.rs, whose own test reads every category back). This file owns the table's shape and the rule that the host
 // names no literal error exit status of its own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

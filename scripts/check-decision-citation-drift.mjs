@@ -319,7 +319,7 @@ export function runCli(argv, cwd, log = console.log) {
 }
 
 if (isMainModule(import.meta.url)) {
-  // Staged here, never at module scope: bin/fgos.mjs imports this file and must not build Rust on every start.
+  // Staged here, never at module scope: a module that imports this file must not build Rust on import.
   ensureAddonForScript();
   process.exitCode = runCli(process.argv.slice(2), process.cwd());
 }

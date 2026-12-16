@@ -213,7 +213,7 @@ may recover a dead controller; spawn ownership is not controller PID identity.
 Move the complete writer boundary only after parity, quiescence and rollback
 compatibility proof; never dual-run writers for shadow testing.
 
-`bin/fgos.mjs` remains the legacy payload entry. No file relocation or new host
+`bin/fgos.mjs` (deleted after 352bc104c0) remains the legacy payload entry. No file relocation or new host
 composition root. Setup/doctor must register filesystem publication checks,
 adapter reconcile/control capabilities, workspace-preservation support and any
 new config defaults. Project-over-global precedence remains unchanged.

@@ -31,9 +31,6 @@ allowed:
   - path: packages/distribution/rust/src/launcher.sh
     count: 2
     reason: "the launcher body the launcher module writes beside fgctl: it reads the nearest activation record from the shell"
-  - path: bin/fgos.mjs
-    count: 1
-    reason: an error message tells the user the shim path to run; it never builds or reads the path
   - path: scripts/check-hook-registrations-guarded.mjs
     count: 1
     reason: the check looks for the shim text inside hook commands, which is the string the hooks carry

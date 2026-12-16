@@ -109,15 +109,16 @@ names, `fgctl status` and `fgos doctor` say so (`active <d12> != pin <d12>`), an
 unreadable pin makes `fgctl init` refuse; restore it from version control or run
 `fgctl upgrade`.
 
-The npm install (`npm install -g github:vantt/forgent`) is retired: it ships no
-native host, so `fgos init` there refuses and points to `fgctl init`.
+There is no npm install channel: installs go through fgctl.
 
 ### Dev shell helpers
 
 Working from a checkout of this repo (main checkout or a linked git
-worktree) without a global install? Source `scripts/fgos-shell-integration.sh`
-from your own shell rc file to get an `fgos` function that
-resolves the right `bin/fgos.mjs` automatically from any cwd inside the repo:
+worktree)? Source `scripts/fgos-shell-integration.sh` from your own shell rc
+file to get an `fgos` function that runs the project's activated release, else
+the `fgos` installed on PATH, and passes the repository root as `--dir` from
+any cwd inside the repo. To run the checkout's own working-tree code, use
+`npm run fgos:dev -- <verb>`:
 
 ```bash
 source /path/to/forgent/scripts/fgos-shell-integration.sh

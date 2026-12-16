@@ -45,7 +45,7 @@ Minimum fields:
 
 ## 2. Rules
 
-- `command-routes.json` and `command-manifest.json` are the one hand-edited source, owned by `host-runtime`: a change that adds, removes or re-lanes a verb edits both. The legacy payload entry `bin/fgos.mjs` only reads them, to name the verbs in its refusals. No generator writes either file.
+- `command-routes.json` and `command-manifest.json` are the one hand-edited source, owned by `host-runtime`: a change that adds, removes or re-lanes a verb edits both. The legacy payload entry `bin/fgos.mjs` (deleted after 352bc104c0) only reads them, to name the verbs in its refusals. No generator writes either file.
 - Help is not a route. `fgos --help`, `-h` and `<verb> --help` are answered by the host from `command-manifest.json` before the table is read.
 - The shape lists of `store`, `mutates_store` and `event_store_child` are matched by the host and by the Node shell over the shared rows of `test/rust-host/fixtures/store-declaration-vectors.json`.
 - A descriptor may not name both routes as active.

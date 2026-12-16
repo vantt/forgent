@@ -35,11 +35,10 @@ function businessProject(prefix) {
   });
 }
 
-const FGOS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/fgos.mjs');
 
 /** `fgos workflow <args> --foreground --dir <dir>` through the host: `{ status, data, stderr }`. */
 function workflow(dir, args) {
-  const result = spawnFgos(FGOS, ['workflow', ...args, '--foreground', '--json', '--dir', dir], { cwd: dir, encoding: 'utf8' });
+  const result = spawnFgos(['workflow', ...args, '--foreground', '--json', '--dir', dir], { cwd: dir, encoding: 'utf8' });
   let data = null;
   try {
     data = JSON.parse(result.stdout).data;

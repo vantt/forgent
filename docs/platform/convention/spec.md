@@ -361,8 +361,8 @@ The list of files admitted at the repository root left `.githooks/pre-commit` (`
   Convention through the thin Node client.
 - No current JavaScript source generates report names from a duplicated
   template. `scripts/measure-verify-cost.mjs` (deleted in c59e306753) writes a fixed historical name;
-  `scripts/measure-p08-performance.mjs` targets an archived plan path and is a
-  separate dead-write cleanup. None moves in this change.
+  `scripts/measure-p08-performance.mjs` (deleted after 352bc104c0, with the Node entry it
+  timed) targeted an archived plan path. None moves in this change.
 - External `ak plan create` and ak/ck hooks remain external callers. Checking
   accepts the forms they currently emit.
 - Stateful id allocation and `branchNameFor` remain deferred candidates.

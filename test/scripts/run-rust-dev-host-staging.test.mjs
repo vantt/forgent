@@ -26,8 +26,8 @@ function stagedRun(base, name) {
 
 const exited = (child) => new Promise((resolve) => (child.exitCode !== null || child.signalCode !== null ? resolve() : child.once('exit', resolve)));
 
-// Two holders: a run supervisor executing the staged host, and a detached `node bin/fgos.mjs` child (the
-// event-store publish child) that runs from elsewhere but names the staged host in FGOS_HOST_BIN.
+// Two holders: a run supervisor executing the staged host, and a detached child that runs from elsewhere but
+// names the staged host in FGOS_HOST_BIN.
 test('a staged host a detached process runs from or names as its host is kept, and pruned once that process has ended', { skip: linuxOnly }, async (t) => {
   for (const [name, holder] of [
     ['runs from it', ({ host }) => spawn(host, ['300'], { detached: true, stdio: 'ignore' })],

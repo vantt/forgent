@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { OWN_PAYLOAD_ROOT, releasePayloadManifest } from './payload-root.mjs';
+import { OWN_PAYLOAD_ROOT, payloadRoot, releasePayloadManifest } from './payload-root.mjs';
 import { resolveActiveHostBin } from './host-bin-path.mjs';
 const require = createRequire(import.meta.url);
 const verified = new Map(); // file -> identity key verified in this process
@@ -23,7 +23,7 @@ export const nativeError = (error) => nativeFields(error) ?? { cause: error.mess
 function ownRelease(bin) {
   const found = releasePayloadManifest(bin);
   try {
-    const payload = found?.manifest.components?.legacyNode?.root;
+    const payload = payloadRoot(found?.manifest);
     return typeof payload === 'string' && !path.isAbsolute(payload) && !payload.split(/[\\/]/).includes('..')
       && fs.realpathSync(path.join(found.releaseRoot, payload)) === fs.realpathSync(OWN_PAYLOAD_ROOT) ? found : null;
   } catch { return null; }

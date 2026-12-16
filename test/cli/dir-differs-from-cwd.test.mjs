@@ -8,7 +8,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const BIN_FGOS = path.resolve('bin/fgos.mjs');
 import { FIXTURE_ROOT, makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { writeTrivialWorkflow } from '../helpers/trivial-workflow.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
@@ -34,7 +33,7 @@ function fgos(args, cwd) {
   const env = { ...process.env };
   delete env.CLAUDE_CODE_SESSION_ID;
   delete env.FGOS_WORKFLOW_ADVANCE_DETACHED;
-  return spawnFgos(BIN_FGOS, args, { cwd, encoding: 'utf8', env });
+  return spawnFgos(args, { cwd, encoding: 'utf8', env });
 }
 
 /** The dir-differs warning line a `workflow resume` run from `cwd` prints before it acts, or null. */
@@ -43,7 +42,7 @@ function warningOf({ dir, cwd, worktree, env = {} }) {
   const base = { ...process.env, ...env };
   delete base.CLAUDE_CODE_SESSION_ID;
   if (!env.FGOS_WORKFLOW_ADVANCE_DETACHED) delete base.FGOS_WORKFLOW_ADVANCE_DETACHED;
-  const result = spawnFgos(BIN_FGOS, args, { cwd, encoding: 'utf8', env: base });
+  const result = spawnFgos(args, { cwd, encoding: 'utf8', env: base });
   return result.stderr.split('\n').find((line) => line.includes('dir-differs-from-cwd')) ?? null;
 }
 

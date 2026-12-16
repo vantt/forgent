@@ -30,8 +30,8 @@ This table prevents target architecture, current legacy behavior, and future pla
 
 | Design claim | Implementation status | Evidence | Gap / next action |
 | --- | --- | --- | --- |
-| Existing Node CLI payload remains current compatibility behavior. | `legacy-current` | [../../../../bin/fgos.mjs](../../../../bin/fgos.mjs), [../../../../package.json](../../../../package.json) | Keep until Node removal gates pass. |
-| `bin/fgos.mjs` is not relocated or renamed in source. | `legacy-current` | [../../../../bin/fgos.mjs](../../../../bin/fgos.mjs) | No action in docs migration. |
+| Existing Node CLI payload remains current compatibility behavior. | `legacy-current` | `bin/fgos.mjs` (deleted after 352bc104c0), [../../../../package.json](../../../../package.json) | Keep until Node removal gates pass. |
+| `bin/fgos.mjs` is not relocated or renamed in source. | `legacy-current` | `bin/fgos.mjs` (deleted after 352bc104c0) | No action in docs migration. |
 | Host invocation docs moved under platform area. | `current` | [../README.md](../README.md) | Old docs carry legacy/status notes for this migration pass. |
 | No component-boundary change. | `current` | [../../component-boundary.md](../../component-boundary.md) | This migration does not change ownership or authority. |
 | CLI and remote peer host model. | `current partial` | [../../../../packages/host-runtime/rust/tests/two_projectors.rs](../../../../packages/host-runtime/rust/tests/two_projectors.rs), [r3-remote-peer-proof.md](r3-remote-peer-proof.md) | CLI and remote both share `InvocationService` for selected operations. R3 proves `GET /v1/runtime`; all other gateway routes remain legacy `VerbGateway`, and chat remains future. |

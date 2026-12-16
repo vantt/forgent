@@ -8,7 +8,8 @@ import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { createGitSync, createGitScopedCommit } from '../../src/git/index.mjs';
 import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
-const built=ensureGitAddon();const loader={descriptor:{manifest:JSON.parse(fs.readFileSync(built.manifest)),releaseRoot:root}};
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
+const built=ensureGitAddon();const loader={descriptor:{manifest:readStagedManifest(built.manifest),releaseRoot:root}};
 function fixture(conflict=false) {
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'fgos-sync-'));const repo=path.join(temp,'repo');fs.mkdirSync(repo);
  const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
