@@ -78,7 +78,7 @@ pub fn fgos_dir(main_root: &Path) -> PathBuf {
 }
 
 /// `detectHerdrPresent` (retired Node module `src/runner/execution/run.mjs`; last at `85760c6f2`): herdr as the process environment shows it, the
-/// machine fact the seat-binding route reads.
+/// machine fact the seat-binding door reads.
 pub fn herdr_present() -> bool {
     HostMachine::new(None, None).herdr_present()
 }

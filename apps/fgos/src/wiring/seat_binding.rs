@@ -1,67 +1,34 @@
-//! `fgos internal seat-binding <op> --protocol 2`: the Node payload's one door to every Execution decision
-//! it must not copy (the bind, its explanation, the dispatch plan, the pre-admission facts, the seat config
-//! digest and the tier ladder).
+//! The host's in-process door to the seat decisions the doctor and `workflow start` ask by name (one seat's binding
+//! and its explanation, the dry bind of a unit), and the machine every seat decision of the host runs on.
 //!
-//! The request is one JSON document on stdin: `{ v: 2, runner, ... }`, the `runner` section being the run's
-//! snapshot (the route reads no config of its own). The answer is one JSON line on stdout:
-//! `{ v: 2, protocol: 2, hostVersion, op, result, ... }` with `result`:
+//! [`serve_on`] takes the op and one JSON request `{ runner, ... }`, the `runner` section being the caller's
+//! snapshot (nothing here reads config of its own), and answers `{ op, result, ... }` with `result`:
 //!
-//! - `ok`: the decision, under the key of its op (`binding`, `explanation`, `plan`, `preflight`, `digest`,
-//!   `ladder`); `bind` answers `refused` instead when the binding is `{ refused }` (a refusal is a decision);
+//! - `ok`: the decision, under the key of its op (`binding`, `explanation`, `dryBind`); `bind` answers `refused`
+//!   instead when the binding is `{ refused }` (a refusal is a decision);
 //! - `failed`: the derivation refused the request as a model error (an override naming a tier no seat could
 //!   take, a runner that does not check), under `failure: { name, code, message }`;
 //! - `error`: anything that is not a decision, with a `code` and a `message`.
 //!
-//! The protocol is checked before the op, so a client of another protocol gets the named mismatch whatever it
-//! asked. Per-op request fields:
+//! Per-op request fields:
 //!
 //! - `bind`, `explain`: `ask`, `walk`, `session`, `accountState`, `now`;
-//! - `plan`: `for`, `needsSoul`, `hasLiveTaskAccess`, `repoRoot`, `session`, `now` (the binding selectors only);
-//!   the answer carries the purpose's `binding` when a seat was bound for it;
-//! - `preflight`: `session`, `pin: { pool, id }`, `accountState`, `now`;
-//! - `digest`, `ladder`: the runner alone (`ladder` needs none).
+//! - `dry-bind`: `unit`, `session`, `overrides`, `raiseAuthorized`, `workflowId`, `collaboration` or `shipped`,
+//!   `now`.
 //!
 //! `session` is `{ headless, hasNativeAgent, postureAtLaunch, pathEnv }`; `pathEnv` replaces the PATH the
 //! machine looks programs up on. Every file the machine reads is opened no-follow beneath its root and read
 //! under a byte cap.
 
 use std::cell::OnceCell;
-use std::ffi::OsString;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use fgos_execution::bind::{
-    bind, preflight, seat_config_digest, AccountPin, BindRequest, BindSession,
-};
-use fgos_execution::decide::{decide_over, CrateBinder, DecideFailure, DecideRequest};
+use fgos_execution::bind::{bind, BindRequest, BindSession};
 use fgos_execution::executor_model::ModelError;
 use fgos_execution::explain::explain_seat;
 use fgos_execution::ports::{Backend, Machine};
 use fgos_execution::tools::{Head, ToolProbe};
-use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
-use fgos_seat_binding::ladder;
 use serde_json::{json, Value};
-
-/// The protocol this route speaks.
-pub const PROTOCOL: u64 = 2;
-pub const EXIT_USAGE: i32 = 2;
-pub const EXIT_VERSION_MISMATCH: i32 = 3;
-/// The request on stdin is not valid JSON or does not match the contract.
-pub const EXIT_INVALID_REQUEST: i32 = 65;
-
-/// Version of the host component that answers; recorded by callers next to the decision it produced.
-pub const HOST_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-const OPS: [&str; 7] = [
-    "bind",
-    "explain",
-    "plan",
-    "preflight",
-    "digest",
-    "ladder",
-    "dry-bind",
-];
-const OPS_TEXT: &str = "bind, explain, plan, preflight, digest, ladder or dry-bind";
 
 /// The most bytes of any file the machine reads (the registry, a tool index's `meta.json`).
 const READ_CAP: usize = 1024 * 1024;
@@ -70,117 +37,14 @@ const REGISTRY_ENV: &str = "FGOS_CONFINEMENT_BACKEND_REGISTRY_PATH";
 const REGISTRY_FILE: &str = "confinement-backends.json";
 const REGISTRY_CONTRACT: &str = "confinement-backend-registry.v1";
 
-/// Run the route with the args after `seat-binding`, reading the request from stdin; returns the exit code.
-pub fn main(args: &[String]) -> i32 {
-    let mut stdin = String::new();
-    // A missing or unreadable stdin is an empty request, refused below.
-    let _ = std::io::stdin().read_to_string(&mut stdin);
-    let (code, line) = run(args, &stdin);
-    println!("{line}");
-    code
-}
-
-/// The route without a process around it: the exit code and the one answer line.
-pub fn run(args: &[String], stdin: &str) -> (i32, Value) {
-    let parsed = match parse_args(&args.iter().map(OsString::from).collect::<Vec<_>>()) {
-        Ok(parsed) => parsed,
-        Err(err) => return error("", "usage", &err.to_string(), EXIT_USAGE),
-    };
-    let op = parsed.positional.first().map(String::as_str);
-    if let Some(extra) = parsed.positional.get(1) {
-        return error(
-            op.unwrap_or(""),
-            "usage",
-            &format!("unknown argument {extra}"),
-            EXIT_USAGE,
-        );
-    }
-    if let Some((name, _)) = parsed.flags.iter().find(|(name, _)| name != "protocol") {
-        return error(
-            op.unwrap_or(""),
-            "usage",
-            &format!("unknown argument --{name}"),
-            EXIT_USAGE,
-        );
-    }
-    let protocol = match parsed.flag("protocol") {
-        None => None,
-        Some(FlagValue::One(FlagScalar::Str(value))) => Some(value.as_str()),
-        Some(_) => {
-            return error(
-                op.unwrap_or(""),
-                "usage",
-                "--protocol needs a value",
-                EXIT_USAGE,
-            )
-        }
-    };
-    let op_name = op.unwrap_or("");
-    if protocol != Some(PROTOCOL.to_string().as_str()) {
-        return error(
-            op_name,
-            "host-version-mismatch",
-            &format!("needs --protocol {PROTOCOL}"),
-            EXIT_VERSION_MISMATCH,
-        );
-    }
-    let Some(op) = op else {
-        return error(
-            "",
-            "usage",
-            &format!("needs an operation: {OPS_TEXT}"),
-            EXIT_USAGE,
-        );
-    };
-    if !OPS.contains(&op) {
-        return error(
-            op,
-            "usage",
-            &format!("unknown operation {op}; expected {OPS_TEXT}"),
-            EXIT_USAGE,
-        );
-    }
-    let request: Value = match serde_json::from_str(stdin) {
-        Ok(value) => value,
-        Err(err) => {
-            return invalid(op, &format!("stdin is not JSON: {err}"));
-        }
-    };
-    if request.get("v").and_then(Value::as_u64) != Some(PROTOCOL) {
-        return error(
-            op,
-            "host-version-mismatch",
-            &format!("the request must carry v: {PROTOCOL}"),
-            EXIT_VERSION_MISMATCH,
-        );
-    }
-    serve(op, &request)
-}
-
-fn serve(op: &str, request: &Value) -> (i32, Value) {
-    let session = session_of(request);
-    let machine = HostMachine::new(session.path_env.as_deref(), session.herdr_present);
-    serve_on(op, request, &machine)
-}
-
-/// One checked request answered on `machine`, the answer line the route prints: what an in-process caller (the
-/// doctor's Workflow rows) asks without starting the route.
-pub(crate) fn serve_on(op: &str, request: &Value, machine: &HostMachine) -> (i32, Value) {
-    if op == "ladder" {
-        return (0, answer(op, "ok", json!({ "ladder": ladder() })));
-    }
+/// One request answered on `machine`: `bind` (one seat), `explain` (its binding and why) or `dry-bind` (every seat
+/// of a unit).
+pub(crate) fn serve_on(op: &str, request: &Value, machine: &HostMachine) -> Value {
     let Some(runner) = request.get("runner").filter(|runner| runner.is_object()) else {
         return invalid(op, &format!("{op} needs a runner section"));
     };
-    if op == "digest" {
-        return (
-            0,
-            answer(op, "ok", json!({ "digest": seat_config_digest(runner) })),
-        );
-    }
     let session = session_of(request);
     let now = now_of(request);
-    let account_state = request.get("accountState").filter(|state| !state.is_null());
     match op {
         "bind" | "explain" => {
             let Some(ask) = request.get("ask").filter(|ask| ask.is_object()) else {
@@ -192,7 +56,7 @@ pub(crate) fn serve_on(op: &str, request: &Value, machine: &HostMachine) -> (i32
                 runner,
                 session: session.bind,
                 walk: request.get("walk").unwrap_or(&empty_walk),
-                account_state,
+                account_state: request.get("accountState").filter(|state| !state.is_null()),
             };
             if op == "bind" {
                 return match bind(&bind_request, machine, now) {
@@ -202,101 +66,30 @@ pub(crate) fn serve_on(op: &str, request: &Value, machine: &HostMachine) -> (i32
                         } else {
                             "ok"
                         };
-                        (0, answer(op, result, json!({ "binding": binding })))
+                        answer(op, result, json!({ "binding": binding }))
                     }
                     Err(failure) => failed(op, &failure),
                 };
             }
             match explain_seat(&bind_request, machine, now) {
-                Ok(explained) => (
-                    0,
-                    answer(
-                        op,
-                        "ok",
-                        json!({ "explanation": {
-                            "binding": explained.binding,
-                            "output": explained.output,
-                            "launchView": explained.launch_view,
-                            "walk": explained.walk,
-                        } }),
-                    ),
+                Ok(explained) => answer(
+                    op,
+                    "ok",
+                    json!({ "explanation": {
+                        "binding": explained.binding,
+                        "output": explained.output,
+                        "launchView": explained.launch_view,
+                        "walk": explained.walk,
+                    } }),
                 ),
                 Err(failure) => failed(op, &failure),
             }
         }
         "dry-bind" => dry_bind(op, request, runner, &session, machine, now),
-        "plan" => {
-            let text = |key: &str| {
-                request
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .filter(|text| !text.is_empty())
-                    .map(str::to_string)
-            };
-            let flag = |key: &str| request.get(key) == Some(&Value::Bool(true));
-            let decide = DecideRequest {
-                purpose: text("for"),
-                needs_soul: flag("needsSoul"),
-                has_live_task_access: flag("hasLiveTaskAccess"),
-                ..DecideRequest::default()
-            };
-            let probe = HostProbe::new(machine, text("repoRoot").map(PathBuf::from));
-            let binder = CrateBinder {
-                machine,
-                now,
-                account_state,
-            };
-            match decide_over(runner, &decide, &probe, &binder) {
-                Ok(plan) => {
-                    // The seat bound for a purpose rides along, so a caller reading its policy binds no second time.
-                    let mut body = plan.to_json();
-                    if let (Some(body), Some(binding)) = (body.as_object_mut(), &plan.binding) {
-                        body.insert("binding".into(), binding.clone());
-                    }
-                    (0, answer(op, "ok", json!({ "plan": body })))
-                }
-                Err(failure) => match failure {
-                    DecideFailure::Refused(model) => failed(op, &model),
-                    DecideFailure::SeatRefused { code, message } => (
-                        0,
-                        answer(
-                            op,
-                            "failed",
-                            json!({ "failure": { "name": "SeatRefused", "code": code, "message": message } }),
-                        ),
-                    ),
-                    DecideFailure::ConfigDoor { code, message } => (
-                        0,
-                        answer(
-                            op,
-                            "failed",
-                            json!({ "failure": { "name": "ConfigDoor", "code": code, "message": message } }),
-                        ),
-                    ),
-                },
-            }
-        }
-        _ => {
-            let pin = request
-                .get("pin")
-                .filter(|pin| pin.is_object())
-                .map(|pin| AccountPin {
-                    pool: pin["pool"].as_str().unwrap_or_default().to_string(),
-                    id: pin["id"].as_str().unwrap_or_default().to_string(),
-                });
-            let facts = preflight(
-                runner,
-                &session.bind,
-                pin.as_ref(),
-                account_state,
-                machine,
-                now,
-            );
-            match serde_json::to_value(&facts) {
-                Ok(facts) => (0, answer(op, "ok", json!({ "preflight": facts }))),
-                Err(err) => invalid(op, &format!("the answer cannot be encoded: {err}")),
-            }
-        }
+        _ => invalid(
+            op,
+            &format!("unknown operation {op}; expected bind, explain or dry-bind"),
+        ),
     }
 }
 
@@ -311,7 +104,7 @@ fn dry_bind(
     session: &Session,
     machine: &HostMachine,
     now: u64,
-) -> (i32, Value) {
+) -> Value {
     let Some(unit) = request.get("unit").filter(|unit| unit.is_object()) else {
         return invalid(op, "dry-bind needs a unit");
     };
@@ -358,13 +151,10 @@ fn dry_bind(
                             (e.code, e.message)
                         }
                     };
-                    return (
-                        0,
-                        answer(
-                            op,
-                            "failed",
-                            json!({ "failure": { "name": "CollaborationError", "code": code, "message": message } }),
-                        ),
+                    return answer(
+                        op,
+                        "failed",
+                        json!({ "failure": { "name": "CollaborationError", "code": code, "message": message } }),
                     );
                 }
             }
@@ -388,14 +178,11 @@ fn dry_bind(
     match fgos_execution_engine::planning::bind_facade::simulate_unit_bindings(
         unit, runner, effective, &options, machine, now,
     ) {
-        Ok(simulated) => (0, answer(op, "ok", json!({ "dryBind": simulated }))),
-        Err(e) => (
-            0,
-            answer(
-                op,
-                "failed",
-                json!({ "failure": { "name": e.name, "code": e.code, "message": e.message } }),
-            ),
+        Ok(simulated) => answer(op, "ok", json!({ "dryBind": simulated })),
+        Err(e) => answer(
+            op,
+            "failed",
+            json!({ "failure": { "name": e.name, "code": e.code, "message": e.message } }),
         ),
     }
 }
@@ -441,39 +228,27 @@ fn now_of(request: &Value) -> u64 {
 // ---- the answer -------------------------------------------------------------------------------------------
 
 fn answer(op: &str, result: &str, body: Value) -> Value {
-    let mut line = json!({
-        "v": PROTOCOL,
-        "protocol": PROTOCOL,
-        "hostVersion": HOST_VERSION,
-        "op": op,
-        "result": result,
-    });
+    let mut line = json!({ "op": op, "result": result });
     if let (Some(line), Value::Object(body)) = (line.as_object_mut(), body) {
         line.extend(body);
     }
     line
 }
 
-fn error(op: &str, code: &str, message: &str, exit: i32) -> (i32, Value) {
-    (
-        exit,
-        answer(op, "error", json!({ "code": code, "message": message })),
-    )
+fn error(op: &str, code: &str, message: &str) -> Value {
+    answer(op, "error", json!({ "code": code, "message": message }))
 }
 
-fn invalid(op: &str, message: &str) -> (i32, Value) {
-    error(op, "invalid-request", message, EXIT_INVALID_REQUEST)
+fn invalid(op: &str, message: &str) -> Value {
+    error(op, "invalid-request", message)
 }
 
 /// A derivation refused as a model error: a decision of the model, not a fault of the route.
-fn failed(op: &str, failure: &ModelError) -> (i32, Value) {
-    (
-        0,
-        answer(
-            op,
-            "failed",
-            json!({ "failure": { "name": failure.name, "code": failure.code, "message": failure.message } }),
-        ),
+fn failed(op: &str, failure: &ModelError) -> Value {
+    answer(
+        op,
+        "failed",
+        json!({ "failure": { "name": failure.name, "code": failure.code, "message": failure.message } }),
     )
 }
 
@@ -720,108 +495,28 @@ impl ToolProbe for HostProbe<'_> {
 mod tests {
     use super::*;
 
-    fn args(list: &[&str]) -> Vec<String> {
-        list.iter().map(|a| a.to_string()).collect()
-    }
-
-    #[test]
-    fn the_protocol_is_checked_before_the_operation() {
-        // A client of protocol 1 asking a valid op, an unknown op, or no op at all gets the same named mismatch.
-        for list in [
-            &["bind", "--protocol", "1"][..],
-            &["nope", "--protocol", "1"][..],
-            &["--protocol", "1"][..],
-            &["bind"][..],
-            &["ladder", "--protocol", "3"][..],
-        ] {
-            let (code, line) = run(&args(list), r#"{"v":1}"#);
-            assert_eq!(code, EXIT_VERSION_MISMATCH, "{list:?}");
-            assert_eq!(line["result"], "error");
-            assert_eq!(line["code"], "host-version-mismatch");
-        }
-    }
-
-    #[test]
-    fn usage_faults_exit_two_once_the_protocol_is_right() {
-        for list in [
-            &["--protocol", "2"][..],
-            &["nope", "--protocol", "2"][..],
-            &["bind", "--protocol"][..],
-            &["bind", "--protocol", "2", "--x", "1"][..],
-            &["bind", "extra", "--protocol", "2"][..],
-        ] {
-            let (code, line) = run(&args(list), "{}");
-            assert_eq!(code, EXIT_USAGE, "{list:?}");
-            assert_eq!(line["result"], "error");
-        }
+    /// One request answered on the machine its session describes.
+    fn ask(op: &str, request: &str) -> Value {
+        let request: Value = serde_json::from_str(request).unwrap();
+        let session = session_of(&request);
+        let machine = HostMachine::new(session.path_env.as_deref(), session.herdr_present);
+        serve_on(op, &request, &machine)
     }
 
     #[test]
     fn a_request_that_is_not_the_contract_is_invalid_not_a_decision() {
-        for (op, stdin) in [
-            ("bind", ""),
-            ("bind", "not json"),
-            ("bind", r#"{"v":2}"#),
-            ("bind", r#"{"v":2,"runner":{}}"#),
-            ("explain", r#"{"v":2,"runner":[],"ask":{}}"#),
-            ("plan", r#"{"v":2}"#),
-            ("digest", r#"{"v":2}"#),
+        for (op, request) in [
+            ("explain", r#"{}"#),
+            ("explain", r#"{"runner":{}}"#),
+            ("explain", r#"{"runner":[],"ask":{}}"#),
+            ("dry-bind", r#"{"runner":{}}"#),
+            ("bind", r#"{"runner":{}}"#),
+            ("ladder", r#"{"runner":{}}"#),
         ] {
-            let (code, line) = run(&args(&[op, "--protocol", "2"]), stdin);
-            assert_eq!(code, EXIT_INVALID_REQUEST, "{op} {stdin}");
-            assert_eq!(line["code"], "invalid-request");
+            let line = ask(op, request);
+            assert_eq!(line["result"], "error", "{op} {request}");
+            assert_eq!(line["code"], "invalid-request", "{op} {request}");
         }
-        let (code, line) = run(&args(&["ladder", "--protocol", "2"]), r#"{"v":1}"#);
-        assert_eq!(
-            (code, line["code"].as_str()),
-            (EXIT_VERSION_MISMATCH, Some("host-version-mismatch"))
-        );
-    }
-
-    #[test]
-    fn ladder_answers_with_the_tier_vocabulary_and_the_host_version() {
-        let (code, line) = run(&args(&["ladder", "--protocol", "2"]), r#"{"v":2}"#);
-        assert_eq!(code, 0);
-        assert_eq!(line["result"], "ok");
-        assert_eq!(line["protocol"], 2);
-        assert_eq!(line["hostVersion"], HOST_VERSION);
-        assert_eq!(line["ladder"]["vocabulary"].as_array().unwrap().len(), 6);
-    }
-
-    #[test]
-    fn digest_is_the_seat_config_digest_of_the_runner() {
-        let (code, line) = run(
-            &args(&["digest", "--protocol", "2"]),
-            r#"{"v":2,"runner":{}}"#,
-        );
-        assert_eq!(code, 0);
-        assert_eq!(
-            line["digest"],
-            "sha256:405336c7ec05446658dd47649864dc7c4cf220d98732218da30efdbbad744d1c"
-        );
-    }
-
-    #[test]
-    fn preflight_names_the_agent_clis_looked_for_when_none_is_on_the_given_path() {
-        let runner = json!({ "executors": { "claude": {
-            "kind": "agent", "providerModel": "claude",
-            "invocations": [{ "id": "claude-cli", "via": "cli", "adapter": "cli-spawn", "command": "claude" }]
-        } } });
-        let request = json!({
-            "v": 2, "runner": runner,
-            "session": { "headless": true, "pathEnv": "/nonexistent-directory" },
-            "now": 1_800_000_000_000_u64,
-        });
-        let (code, line) = run(
-            &args(&["preflight", "--protocol", "2"]),
-            &request.to_string(),
-        );
-        assert_eq!(code, 0);
-        assert_eq!(line["result"], "ok");
-        assert_eq!(
-            line["preflight"]["agentCliMissing"]["reason"],
-            "agent-cli-missing"
-        );
     }
 
     #[test]
@@ -873,31 +568,6 @@ mod tests {
     }
 
     #[test]
-    fn the_plan_answer_carries_the_binding_of_a_purpose_with_a_prefer_pool() {
-        let request = json!({
-            "v": 2,
-            "runner": {
-                "executors": { "vec-agent": { "kind": "agent", "providerModel": "claude", "agentType": "vec-agent-type" } },
-                "modelPolicies": { "claude": { "standard": "sonnet" } },
-                "capabilities": { "vec-row": { "prefer": "vec-agent", "tier": "standard" }, "vec-plain": {} }
-            },
-            "for": "vec-row",
-            "hasLiveTaskAccess": true,
-            "now": 1_800_000_000_000_u64,
-        });
-        let (code, line) = run(&args(&["plan", "--protocol", "2"]), &request.to_string());
-        assert_eq!(code, 0, "{line}");
-        assert_eq!(line["plan"]["executorId"], "vec-agent");
-        assert_eq!(line["plan"]["binding"]["executor"], "vec-agent");
-        // A purpose no seat was bound for carries none.
-        let mut plain = request.clone();
-        plain["for"] = json!("vec-plain");
-        let (code, line) = run(&args(&["plan", "--protocol", "2"]), &plain.to_string());
-        assert_eq!(code, 0, "{line}");
-        assert!(line["plan"].get("binding").is_none());
-    }
-
-    #[test]
     fn a_dry_bind_takes_a_collaboration_given_or_resolves_a_project_declared_pattern_from_the_unit()
     {
         let mut runner = json!({
@@ -925,16 +595,11 @@ mod tests {
         )
         .expect("the project pattern resolves")
         .to_json();
-        let base =
-            json!({ "v": 2, "unit": unit, "runner": runner, "session": { "headless": true } });
+        let base = json!({ "unit": unit, "runner": runner, "session": { "headless": true } });
         let mut given = base.clone();
         given["collaboration"] = collaboration;
         for request in [given, base] {
-            let (code, line) = run(
-                &args(&["dry-bind", "--protocol", "2"]),
-                &request.to_string(),
-            );
-            assert_eq!(code, 0, "{line}");
+            let line = ask("dry-bind", &request.to_string());
             assert_eq!(line["dryBind"]["outcome"], "pass", "{line}");
             let seats = line["dryBind"]["seats"].as_array().unwrap();
             assert_eq!(seats.len(), 1, "{line}");

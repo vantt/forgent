@@ -307,12 +307,11 @@ impl Inputs<'_> {
     fn route(
         &self,
         op: &str,
-        mut request: Value,
+        request: Value,
         herdr_present: bool,
         key: &str,
     ) -> Result<Value, RouteFailure> {
-        request["v"] = json!(crate::wiring::seat_binding::PROTOCOL);
-        let (_, line) = serve_on(op, &request, &self.machine(herdr_present));
+        let line = serve_on(op, &request, &self.machine(herdr_present));
         match line.get("result").and_then(Value::as_str) {
             Some("failed") => Err(RouteFailure(
                 line.pointer("/failure/message")

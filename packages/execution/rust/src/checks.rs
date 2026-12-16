@@ -7,8 +7,7 @@
 //! `executor-family-unique`, `executor-skills-installed`, `tier-fallback`, `model-policy-pools`,
 //! `llm-accounts-shape`, `llm-accounts-default-login-home`, `agent-type-names-unique`,
 //! `executor-profile-warnings`, `session-keep-declared`, `provider-capacity-state`, `confined-pane-accounts`,
-//! `operation-prompt-templates-valid`. Every row of the execution doctor group is judged here except
-//! `seat-binding-route`, which asks the host's own route and so is judged where that route lives. What a row
+//! `operation-prompt-templates-valid`. Every row of the execution doctor group is judged here. What a row
 //! reads from the machine or from an engine reader (a file, the login homes, the agent tiers, the policy-shaped
 //! flags of an argv, the prompt template discovery) arrives as a port or as the reader's result.
 //! Every message is the sentence the Node judge printed before it was deleted; the vectors of `packages/execution/contracts/checks.v1.json`

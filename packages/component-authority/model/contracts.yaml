@@ -35,7 +35,6 @@
     - host-surface
   evidence:
     - packages/execution/engine/src/assignment_runner/
-    - src/runner/worktree.mjs
   status: live
   path: packages/execution/engine/src/assignment_runner/
   reason: architecture-map maturity was partial; schema allows live|designed|planned only so status is live.
@@ -50,7 +49,6 @@
     - runner
   evidence:
     - docs/platform/work-state/spec.md
-    - src/state/
   status: live
   path: docs/platform/work-state/spec.md
 - id: CTR005

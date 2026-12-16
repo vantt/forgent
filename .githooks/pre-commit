@@ -265,7 +265,7 @@ function hookRunsAtHome(repoRoot, actualToplevel) {
 // STAGED-FGOS-DELETION (tsk-56u): refuses any commit that stages a
 // deletion under `.fgos/` -- the git-tracked runner state a linked
 // worktree never carries in its own working tree (ADR0020:
-// `src/runner/worktree.mjs`'s `createWorktree` always `fs.rmSync`'s the
+// a worktree created for a claim drops the
 // checked-out `.fgos/` right after `git worktree add`, without ever
 // `git rm`-ing it from the index -- the working tree loses the files but
 // the index still has them). A bare `git add -A` inside that worktree
@@ -408,8 +408,7 @@ function addedEventPathRefusal(cwd) {
 // carry the OLD content of every other tracked file along with it,
 // reverting them (this happened for real: commit 2cb6519e).
 //
-// Read-only, never mutates -- matches src/runner/worktree.mjs's own
-// `lastSyncedCommit`/`resyncClaimWorktree` pattern (reflog, not `rev-parse
+// Read-only, never mutates -- reads the reflog (not `rev-parse
 // HEAD`, which lies once an external `git branch -f` has moved the branch
 // ref out from under a symbolic HEAD). Runs UNCONDITIONALLY, same as
 // `stagedFgosDeletions` below where it exists -- scoped to `fgw/*`

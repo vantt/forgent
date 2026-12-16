@@ -494,7 +494,7 @@ external dependency node, not a new P-package — P-numbering stays P0–P9.
 - `package.json` current binaries and package files.
 - `src/cli/command-registry.mjs` selector inventory.
 - `bin/fgos.mjs` global parsing, presentation, and error mapping.
-- `src/cli/version.mjs` and `src/state/envelope.mjs` behavior.
+- `src/cli/version.mjs` and `src/state/envelope.mjs` (deleted after b9912669cd) behavior.
 - Every direct `bin/fgos.mjs` caller, classified as public CLI use, test-only
   fixture, or an obsolete direct-entry dependency that must be removed.
 - Herdr `VerbGateway` call sites in `ports.rs` and `gateway.rs`.

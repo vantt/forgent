@@ -8,10 +8,8 @@ patterns:
   - \^---(?:\\r\?)?(?:\\n|\\s|\$)
   - \b(?:cut_frontmatter|cut_frontmatter_body|frontmatter_source)\b
 allowed:
-  - path: src/config/yaml.mjs
-    count: 1
   - path: scripts/lib/yaml.mjs
-    reason: readFrontmatter, the script-local copy for repository tooling, which loads no src module (harden-next-round 5o); its src twin retires with the Node payload (5p); it then stays as the repo-tooling YAML door (D-R10)
+    reason: readFrontmatter, the repository tooling's YAML door (D-R10); it loads no payload module
   - path: core/skills/distill/scripts/distill.mjs
     count: 6
     reason: standalone shipped skill script; runs in user projects without the fgOS addon
@@ -34,5 +32,5 @@ allowed:
     count: 2
     reason: rule-unit reader of the context engine, a separate file format with its own CRLF and trailing-space rules
 debt: []
-retiredBy: "S7: the Node reader src/config/yaml.mjs retires with the Node payload; the Rust skill-file reader stays"
-reason: "only src/config/yaml.mjs readFrontmatter cuts and parses a frontmatter block in Node, and `skill_stamp::cut_frontmatter` cuts a skill file's block in Rust (its callers are the stamp test, uninstall's version rule, the outside-text check and the knowledge read verbs, which cut a doc's block with it); this row covers skill files and those callers only: other Rust frontmatter cutters (apps/fgos/src/wiring/portfolio.rs split_frontmatter, packages/supervision/rust/src/portfolio.rs) are not matched by its patterns. A second skill-file cutter or parser names one of the retired helpers or carries a fence regex (`^---` followed by an optional CR and a newline, whitespace or end of line). Per-line match on code and string text: a cut written another way (split on a fence) is not seen"
+retiredBy: "lasting: scripts/lib/yaml.mjs is the repository tooling's reader and the shipped skill scripts run without the addon; the Rust skill-file reader stays"
+reason: "only scripts/lib/yaml.mjs readFrontmatter cuts and parses a frontmatter block in the repository's Node tooling, and `skill_stamp::cut_frontmatter` cuts a skill file's block in Rust (its callers are the stamp test, uninstall's version rule, the outside-text check and the knowledge read verbs, which cut a doc's block with it); this row covers skill files and those callers only: other Rust frontmatter cutters (apps/fgos/src/wiring/portfolio.rs split_frontmatter, packages/supervision/rust/src/portfolio.rs) are not matched by its patterns. A second skill-file cutter or parser names one of the retired helpers or carries a fence regex (`^---` followed by an optional CR and a newline, whitespace or end of line). Per-line match on code and string text: a cut written another way (split on a fence) is not seen"
