@@ -61,7 +61,7 @@ pub fn write(lineage: &Path, record: &Value) -> Result<(), PlacementError> {
         .map_err(|error| failed(&lineage.join(PLACEMENT_FILE), error))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use serde_json::json;

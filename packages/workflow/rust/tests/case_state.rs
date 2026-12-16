@@ -396,6 +396,7 @@ fn writes_through_read_only(dir: &Path) -> bool {
 }
 
 /// case-close.test.mjs: "a Unit run that cannot be removed leaves the ledger to name what is still there".
+#[cfg(unix)]
 #[test]
 fn a_run_that_cannot_be_removed_stays_delete_failed_and_its_ledger_stays_to_name_it() {
     use std::os::unix::fs::PermissionsExt;
@@ -987,6 +988,7 @@ fn two_cases() -> tempfile::TempDir {
 
 /// case-bindings.test.mjs: "two cases bind one worktree reached by two spellings of its path: the second is refused as
 /// already bound".
+#[cfg(unix)]
 #[test]
 fn a_worktree_bound_by_one_spelling_refuses_another_case_by_any_other_spelling() {
     let tmp = two_cases();
@@ -1027,6 +1029,7 @@ fn a_worktree_bound_by_one_spelling_refuses_another_case_by_any_other_spelling()
 
 /// case-bindings.test.mjs: "a binding is one file: concurrent creators leave exactly one winner, and a never-bound
 /// worktree is unbound without opening a ledger".
+#[cfg(unix)]
 #[test]
 fn concurrent_creators_leave_one_pending_record_and_the_losers_read_binding_unsettled() {
     use std::os::unix::fs::PermissionsExt;

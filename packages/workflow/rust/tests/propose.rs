@@ -304,6 +304,7 @@ fn writing(id: &str, writes: &[&str]) -> Value {
     json!({ "id": id, "writes": writes, "rigor": "standard", "capability": "code:implement", "followUp": null, "askOwnerFirst": false, "unresolvedScopes": [] })
 }
 
+#[cfg(unix)]
 #[test]
 fn on_disk_links_are_not_followed_tests_are_found_next_to_the_code_and_by_relative_import_and_crates_by_manifest(
 ) {
