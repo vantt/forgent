@@ -3978,22 +3978,8 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
-    /// Backdates a file or directory. Windows refuses a time change through a read-only handle and refuses to
-    /// open a directory without backup semantics, so the handle asks for attribute-write access there.
     fn set_mtime(path: &Path, at: std::time::SystemTime) {
-        let mut open = fs::OpenOptions::new();
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            open.access_mode(windows_sys::Win32::Storage::FileSystem::FILE_WRITE_ATTRIBUTES)
-                .custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS);
-        }
-        #[cfg(not(windows))]
-        open.read(true);
-        open.open(path)
-            .unwrap()
-            .set_times(fs::FileTimes::new().set_modified(at))
-            .unwrap();
+        fgos_process::test_support::set_modified(path, at);
     }
     fn intent<F: FileSystem>(wal: &Wal<F>) -> Intent {
         Intent {

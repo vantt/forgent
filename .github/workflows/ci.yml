@@ -459,7 +459,8 @@ jobs:
         with:
           pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
       - name: cargo test
-        run: cargo test --locked --workspace
+        # Every test target runs: a failing one must not hide the red of those after it.
+        run: cargo test --locked --workspace --no-fail-fast
 
       - name: Build Rust release binaries for npm tests
         run: cargo build --locked --release --workspace

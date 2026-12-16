@@ -13,3 +13,7 @@
 install.sh text eol=lf
 *.sh text eol=lf
 scripts/install.ps1 text eol=lf
+
+# Generated manifests, recorded vectors and corpus runs under a package's contracts are compared byte for byte (and
+# hashed) by the host's tests, so a Windows checkout must not turn their line endings into CRLF.
+packages/*/contracts/** -text

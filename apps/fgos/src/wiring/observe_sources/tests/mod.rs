@@ -512,8 +512,8 @@ fn head_records_facts(facts: FakeOwners, extra: &str, closed: Option<&str>) -> V
     std::fs::write(
         lineage.join("placement.json"),
         format!(
-            r#"{{"role":"head:planner-x","gen":2,"placement":{{"host":"terminal","key":"cmd_1_abc"}},"runDir":"{}","persona":"planner","startedAt":"2026-11-18T06:58:44.815Z"{extra}}}"#,
-            run_dir.display()
+            r#"{{"role":"head:planner-x","gen":2,"placement":{{"host":"terminal","key":"cmd_1_abc"}},"runDir":{},"persona":"planner","startedAt":"2026-11-18T06:58:44.815Z"{extra}}}"#,
+            serde_json::to_string(&run_dir.to_string_lossy()).unwrap()
         ),
     )
     .unwrap();

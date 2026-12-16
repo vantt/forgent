@@ -860,8 +860,7 @@ mod prepare_confinement_op_tests {
     fn the_prepare_op_returns_the_drivers_argv_over_the_resolved_resources_and_starts_nothing() {
         let dir = std::env::temp_dir().join(format!("fgos-prepare-op-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let ws = std::fs::canonicalize(&dir)
-            .unwrap()
+        let ws = fgos_process::path::plain_path(&std::fs::canonicalize(&dir).unwrap())
             .to_string_lossy()
             .into_owned();
         let asked = json!({

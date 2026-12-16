@@ -962,6 +962,12 @@ mod tests {
     use std::fs;
     use std::sync::atomic::{AtomicU32, Ordering};
 
+    /// A path as the body of a JSON or TOML basic string: a Windows path has backslashes to escape.
+    fn quoted(path: &Path) -> String {
+        let text = serde_json::to_string(&path.to_string_lossy()).unwrap();
+        text[1..text.len() - 1].to_string()
+    }
+
     fn temp(name: &str) -> PathBuf {
         static COUNTER: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
@@ -1236,7 +1242,7 @@ mod tests {
         let gone = root.join("pruned-release/fgos");
         let envelope = format!(
             r#"{{"v":3,"attemptId":"att-gone","hostBin":"{}"}}"#,
-            gone.display()
+            quoted(&gone)
         );
         open_attempt(&root, "gone", &envelope);
         let check = run_attempts_stuck(&root);
@@ -1261,6 +1267,10 @@ mod tests {
 
     // ---- run-supervisor-config ----
 
+    #[cfg_attr(
+        windows,
+        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
+    )]
     #[test]
     fn project_overrides_global_overrides_standard_and_a_refused_value_or_a_wait_shorter_than_the_grace_fails(
     ) {
@@ -1302,6 +1312,10 @@ mod tests {
         assert!(short.message.starts_with("dispatch.cancelWaitMs = 2000 (project) is shorter than dispatch.gateKillGraceMs = 5000 (project)"), "{}", short.message);
     }
 
+    #[cfg_attr(
+        windows,
+        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
+    )]
     #[test]
     fn the_standard_dispatch_values_pass_and_name_their_source() {
         let root = temp("config");
@@ -1431,7 +1445,7 @@ mod tests {
 
         let body = format!(
             "[projects.\"{}\"]\ntrust_level = \"untrusted\"\n",
-            absolute(&root).display()
+            quoted(&absolute(&root))
         );
         fs::write(&config, &body).unwrap();
         let untrusted = agent_cli_project_trusted(&root, Ok(runner.clone()), &dir, &machine);
@@ -1446,7 +1460,7 @@ mod tests {
 
         let trusted_body = format!(
             "[projects.\"{}\"]\ntrust_level = \"trusted\"\n# secret = 1\n",
-            absolute(&root).display()
+            quoted(&absolute(&root))
         );
         fs::write(&config, &trusted_body).unwrap();
         let ok = agent_cli_project_trusted(&root, Ok(runner), &dir, &machine);
@@ -1468,7 +1482,7 @@ mod tests {
             &trusted,
             format!(
                 "[projects.\"{}\"]\ntrust_level = \"trusted\"\n",
-                absolute(&root).display()
+                quoted(&absolute(&root))
             ),
         )
         .unwrap();
@@ -1515,7 +1529,7 @@ mod tests {
             &settings,
             format!(
                 r#"{{"trustedWorkspaces":["{}"]}}"#,
-                absolute(&root).display()
+                quoted(&absolute(&root))
             ),
         )
         .unwrap();

@@ -796,7 +796,7 @@ mod tests {
         )));
         let _ = std::fs::remove_dir_all(&temp.0);
         std::fs::create_dir_all(&temp.0).unwrap();
-        let root = std::fs::canonicalize(&temp.0).unwrap();
+        let root = fgos_process::path::plain_path(&std::fs::canonicalize(&temp.0).unwrap());
         let remote = root.join("remote.git");
         let main = root.join("main");
         let git = |dir: &Path, args: &[&str]| {
