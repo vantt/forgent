@@ -598,12 +598,16 @@ fn a_pane_that_cannot_be_read_is_blind_time_that_runs_to_the_deadline_never_idle
 /// A working pane agent stopped at its soft deadline while its screen shows `screen`; the receipt it leaves.
 fn receipt_of_a_deadline_stop(name: &str, screen: &str) -> Value {
     let herdr = FakeHerdr::new(name);
+    // The soft deadline is an absolute instant counted from the envelope, so it also spends the supervisor's and
+    // the gate's start. The screen is therefore in place before anything starts and shows from the moment the
+    // brief is typed on, and the margin covers a slow start on a loaded machine: the stop never depends on how
+    // far the run got by a fixed time.
+    fs::write(herdr.dir.join("screen.after-brief.txt"), screen).unwrap();
     let mut run = terminal_run_with(&format!("t{name}"), &herdr, "sleep 600", 500, |opts| {
-        opts.soft_ms = Some(6_000)
+        opts.soft_ms = Some(12_000)
     });
     let supervisor = run.start_with_env(&herdr.env());
     brief_taken(&herdr, &run);
-    fs::write(herdr.dir.join("screen.txt"), screen).unwrap();
     let (code, line) = finish(supervisor, LIMIT);
     // SAFETY: SIGKILL to the agent the gate reported; a pid that is gone is harmless.
     unsafe { libc::kill(agent_pid(&run), libc::SIGKILL) };
