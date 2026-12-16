@@ -183,6 +183,10 @@ whole chain and owns `Cargo.lock`.
   ticket: rules owned by `packages/supervision/rust/tests/plan_guard.rs`, frame vectors in
   `packages/run-supervisor/contracts/head-request-refusals.v1.json` (walked by `tests/head_relay.rs`), port wiring by
   one case in `apps/fgos/tests/head_relay.rs`.
+- [core] AC11: the doctrine describes one plan branch per plan: sequential phases share its worktree, parallel phases
+  merge back into it and lose their worktree, and the plan lands at a land point (default: last wave), never phase by
+  phase; core texts (`fgos-lead`, `plan-contract.md`) name no rebase/regenerate/test command, which stay in
+  `domains/coding/`. Proof: phase 5 item 3c and the three `git grep` lines of its Verify block (text only, no code).
 - [debt-ok] AC9: evidence-hash check at land (verified tree == landed tree) is deferred; follow-up row named in Q4.
 
 ## Open questions (defaulted; the plan runs on the defaults, nothing waits on them)
@@ -228,6 +232,13 @@ whole chain and owns `Cargo.lock`.
   test ports into `packages/land/rust/tests/land.rs`. If 5f is not on main, nothing here changes and 5f retargets to
   `packages/land/rust` after this plan. **Settled 2026-12-15: owner chose the default (A)**; consent stays in land behind
   the port, not in the head frame.
+- **Q9 Plan branch and land points (owner, 2026-12-16; phase 5 item 3c, AC11).** A plan integrates on one plan branch
+  and lands at land points instead of each phase landing alone. Open sub-question: land only at the end of the last
+  wave, or also at the end of any wave whose combined tree is coherent? Default: last wave only; a lead may choose an
+  earlier wave end and states why in its report. Not settled by the owner yet. Cost of the default being wrong:
+  one larger land and a longer-lived branch (more `land-base-overlap` risk); reverse path: a one-line doctrine edit.
+  Evidence still missing (not measured): time per phase spent in land, and any plan saved by an already-landed phase
+  after a lead died (the plan branch is pushed after each phase for that case).
 
 ## Validation Log
 
