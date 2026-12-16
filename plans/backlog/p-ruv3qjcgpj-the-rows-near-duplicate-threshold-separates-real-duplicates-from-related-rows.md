@@ -21,3 +21,7 @@ spaces.v1.json carries a measured value and its source for the space rows instea
 # Notes
 
 Evidence: plans/261210-1810-semantic-search-space/reports/measure-rows-threshold.md and rows-pairs.json.
+
+Decided 2026-12-16 (owner approved the row; the secretary chose): refuse at about 0.956 and give advice below it (0 of 42 distinct pairs refused). Record the measure on the same 72 labelled pairs. Scoring a narrower text is not chosen.
+
+Planner input, 2026-12-16: the fast lane refused this row because the advice below the threshold changes the guarded contract `packages/work-item/contracts/backlog-door.v1.json` and the change is ten files, so it needs a full plan. Scoping, file list and what is already measured: plans/261216-1435-fast-p-ruv3qjcgpj/reports/lead-261216-1441-fast-lane-escalated-rows-threshold.md. No worktree and no code exist. The plan must choose the advice floor knowingly: at 0.84 about 68% of unrelated pairs would also get advice.
