@@ -637,7 +637,7 @@ test('the real entrypoint still fires when invoked through a symlink pointing at
 
 test('buildTestEnv passes on only the OS, toolchain and suite variables of the shell that started the run', () => {
   const env = buildTestEnv({
-    PATH: '/usr/bin', HOME: '/home/u', LC_ALL: 'C', CARGO_TARGET_DIR: '/t', RUSTUP_HOME: '/r', FGOS_TEST_KEEP_TMP: '1', SystemRoot: 'C:\\Windows',
+    PATH: '/usr/bin', HOME: '/home/u', LC_ALL: 'C', CARGO_TARGET_DIR: '/t', RUSTUP_HOME: '/r', ORT_LIB_LOCATION: '/ort', FGOS_TEST_KEEP_TMP: '1', SystemRoot: 'C:\\Windows',
     // An enclosing node --test, the host's pinned state root, a herdr pane and an agent CLI's session.
     NODE_TEST_CONTEXT: 'child-v8', FGOS_STATE_ROOT: '/real/state/fgos', FGOS_STATE_HOME: '/real/state',
     HERDR_ENV: '1', HERDR_SOCKET_PATH: '/run/herdr.sock', FGOS_HERDR_BIN: '/usr/bin/herdr', CLAUDE_CODE_SESSION_ID: 's1', CODEX_THREAD_ID: 't1',
@@ -645,7 +645,7 @@ test('buildTestEnv passes on only the OS, toolchain and suite variables of the s
     GIT_DIR: '/real/.git', GIT_WORK_TREE: '/real', GIT_INDEX_FILE: '/real/.git/index',
   });
   for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) assert.equal(key in env, false, key);
-  for (const key of ['PATH', 'HOME', 'LC_ALL', 'CARGO_TARGET_DIR', 'RUSTUP_HOME', 'FGOS_TEST_KEEP_TMP', 'SystemRoot']) assert.ok(key in env, key);
+  for (const key of ['PATH', 'HOME', 'LC_ALL', 'CARGO_TARGET_DIR', 'RUSTUP_HOME', 'ORT_LIB_LOCATION', 'FGOS_TEST_KEEP_TMP', 'SystemRoot']) assert.ok(key in env, key);
   for (const key of ['NODE_TEST_CONTEXT', 'FGOS_STATE_ROOT', 'FGOS_STATE_HOME', 'HERDR_ENV', 'HERDR_SOCKET_PATH', 'FGOS_HERDR_BIN', 'CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID']) assert.equal(key in env, false, key);
 });
 
