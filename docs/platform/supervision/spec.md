@@ -304,10 +304,10 @@ Dated 2026-11-18, from [the plan](../../../plans/261118-1045-project-supervisor/
 - PS-1: new area Supervision and one crate `fgos-supervision`; a new area gets a spec before code (L5 q2) and one crate keeps one door per job.
 - PS-2: `fgos land` composes the existing Git ports and adds no `land` lock, because the Land port's rank-20 merge slot already serialises.
 - PS-3: land merges and does not rebase, because Git has no rebase port and adding one is a new mechanism (RUL104 ("better, not bigger")).
-- PS-4: generated-file conflicts are found by a read-only merge-tree, regenerated in the candidate, then prepared again with a fresh operation id at the same pinned target.
-- PS-5: gates and regeneration are project config (`land.gates`, `land.regenerate`), never fgOS repo constants (mission #1).
+- PS-4: generated-file conflicts are found by a read-only merge-tree, regenerated in the candidate, then prepared again with a fresh operation id at the same pinned target. Superseded 2026-12-16: the land door runs no command and regenerates nothing ([land/spec.md](../land/spec.md)); verification is the branch's own, by the domain doctrine.
+- PS-5: gates and regeneration are project config (`land.gates`, `land.regenerate`), never fgOS repo constants (mission #1). Superseded 2026-12-16: the land door runs no command and regenerates nothing ([land/spec.md](../land/spec.md)); verification is the branch's own, by the domain doctrine.
 - PS-6: `fgos land --paths` commits exact main-checkout edits of a confined head, the one way a portfolio edit reaches `main`.
-- PS-7: the pre-commit census refusal applies only to main-checkout or trunk-checked-out commits; `fgos land` regenerates and gates the census.
+- PS-7: the pre-commit census refusal applies only to main-checkout or trunk-checked-out commits; `fgos land` regenerates and gates the census. Superseded 2026-12-16: the land door runs no command and regenerates nothing ([land/spec.md](../land/spec.md)); verification is the branch's own, by the domain doctrine.
 - PS-8: one supervisor per project is the Identity role `head:supervisor-<project handle>`, not a lock; the watcher takes repo lock `watcher`.
 - PS-9: delivery to a live supervisor is the queue; `supervisor done` refuses while events are unhandled; `supervisor-stuck` after `watcher.stuckWakeLimit` ticks; an idle stuck supervisor is stopped so the next tick wakes a fresh one, busy or unknown is notify only (2026-11-19: a head ended its turn without `supervisor done`, stranding its queue; the skill now ends every wake with `done`).
 - PS-10: long request verbs answer at once with a ticket read by `request result`.
@@ -320,7 +320,7 @@ Dated 2026-11-18, from [the plan](../../../plans/261118-1045-project-supervisor/
 - PS-16: verb names follow the session-verb plan (`session start|stop|rotate`), not `head ...`.
 - PS-17: the lead's grant holds request verb `worktree create`, since `fgos run --writes` needs a linked worktree.
 - PS-18: the lane ceiling reaches the seat-start gate as an envelope field written only for a top-level seat; an adopted worker domain takes a lane.
-- PS-19: gates run branch code unconfined as the owner; the boundary is review (section 7).
+- PS-19: gates run branch code unconfined as the owner; the boundary is review (section 7). Superseded 2026-12-16: the land door runs no command and regenerates nothing ([land/spec.md](../land/spec.md)); verification is the branch's own, by the domain doctrine.
 - PS-20: a confined caller reaches every new socket verb through one host rule (section 4).
 - PS-21: detection survives late commits, other machines and lost state (section 6).
 - 2026-11-29 — Amends the unknown-push rule (discussion ds-ikrebviq4h): the land door reads the remote target ref once after a push whose answer was lost and settles delivered or rolled back by object id; an unreadable remote stays for `fgos git recover`. Why: every unknown outcome used to need a person, though the remote answers it in one read.
