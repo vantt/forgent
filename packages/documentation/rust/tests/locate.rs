@@ -1,17 +1,20 @@
-//! The locate use case over real pkm: the fixture corpus is indexed by pkm's own worker (in a thread here; a
-//! detached process in production) with pkm's deterministic test embedder, so no model is needed.
+//! The locate use case over the real `doc-locate` search space: the fixture corpus is indexed by the space's own
+//! worker (in a thread here; a detached process in production) with the deterministic test embedder, so no model is
+//! needed.
 
 use std::path::{Path, PathBuf};
-use std::thread;
+use std::sync::Mutex;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use fgos_documentation::locate::locate;
-use fgos_documentation::pkm::{
-    search_options, worker_running, EmbedderChoice, LocatePaths, PkmLocator,
-};
-use fgos_documentation::port::{IndexKind, Query, WorkerLauncher};
-use fgos_documentation::profile;
+use fgos_documentation::port::{IndexKind, LocateError, Query};
 use fgos_documentation::scan::FsMentionScanner;
+use fgos_documentation::space::{space, EmbedderChoice, LocateHome, SpaceLocator, WorkerLauncher};
+use fgos_semantic_search::{
+    index_options, run_worker, stop, worker_running, IndexHome, IndexOptions, SearchError,
+    SearchScope, WorkerKind, WorkerRequest,
+};
 
 const READY_WAIT: Duration = Duration::from_secs(120);
 
@@ -19,24 +22,78 @@ fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/vault")
 }
 
-fn paths(state: &Path) -> LocatePaths {
-    LocatePaths {
-        docs_root: fixture(),
-        graph_db: state.join("graph.db"),
-        search_db: state.join("search/search.db"),
-        model_dir: state.join("models"),
-        profile: state.join("profile.yaml"),
+/// A project in a temporary directory whose corpus is `docs_root`; the model folder stays empty.
+struct Project {
+    state: tempfile::TempDir,
+    docs_root: PathBuf,
+}
+
+impl Project {
+    fn over(docs_root: PathBuf) -> Project {
+        Project {
+            state: tempfile::tempdir().unwrap(),
+            docs_root,
+        }
+    }
+
+    fn root(&self) -> PathBuf {
+        self.state.path().join("project")
+    }
+
+    fn model_dir(&self) -> PathBuf {
+        self.state.path().join("models")
+    }
+
+    fn open(&self, launcher: Option<&dyn WorkerLauncher>) -> Result<SpaceLocator, LocateError> {
+        SpaceLocator::open(&LocateHome {
+            project_root: &self.root(),
+            docs_root: &self.docs_root,
+            model_dir: &self.model_dir(),
+            embedder: EmbedderChoice::Fake,
+            launcher,
+        })
+    }
+
+    fn scanner(&self) -> FsMentionScanner {
+        FsMentionScanner::new(&self.docs_root)
     }
 }
 
-/// A launcher that reports what pkm's lock says and refuses to start anything: the test runs the worker itself.
-struct NoStart<'a>(&'a LocatePaths);
+/// Runs the index worker in a thread of the test, as the host's launcher runs it in a detached process.
+struct ThreadWorker {
+    model_dir: PathBuf,
+    workers: Mutex<Vec<JoinHandle<Result<u8, SearchError>>>>,
+}
 
-impl WorkerLauncher for NoStart<'_> {
-    fn running(&self) -> bool {
-        worker_running(self.0)
+impl WorkerLauncher for ThreadWorker {
+    fn start(&self, request: &WorkerRequest<'_>) -> std::io::Result<()> {
+        let (space, root, models) = (
+            request.space.clone(),
+            request.project_root.to_path_buf(),
+            self.model_dir.clone(),
+        );
+        self.workers
+            .lock()
+            .unwrap()
+            .push(std::thread::spawn(move || {
+                run_worker(
+                    &space,
+                    &IndexHome {
+                        project_root: &root,
+                        model_dir: &models,
+                        embedder: EmbedderChoice::Fake,
+                    },
+                )
+            }));
+        Ok(())
     }
-    fn start(&self) -> std::io::Result<()> {
+}
+
+/// A launcher that refuses, as a host without a process door does.
+struct NoStart;
+
+impl WorkerLauncher for NoStart {
+    fn start(&self, _request: &WorkerRequest<'_>) -> std::io::Result<()> {
         Err(std::io::Error::other("the test starts no process"))
     }
 }
@@ -50,33 +107,34 @@ fn query(text: &str, area: &[&str]) -> Query {
     }
 }
 
-fn scanner(p: &LocatePaths) -> FsMentionScanner {
-    FsMentionScanner::new(&p.docs_root)
+/// Owned here because the recall of `fgos doc locate` was measured with exactly these options before its index moved
+/// into the search space; the space's own tests prove that a declaration reaches the index, not which values the
+/// documentation door needs.
+#[test]
+fn the_doc_locate_space_runs_its_index_with_the_options_locate_was_measured_with() {
+    assert_eq!(
+        index_options(&space()),
+        IndexOptions {
+            worker: WorkerKind::External,
+            worker_idle_s: 600,
+            scope: SearchScope::Tree,
+            check_before_each_question: false,
+            threshold: None,
+        }
+    );
 }
 
 #[test]
 fn a_ready_index_answers_with_repository_paths_axes_and_the_region_flag() {
-    let state = tempfile::tempdir().unwrap();
-    let p = paths(state.path());
-    profile::write_if_changed(&p.docs_root, &p.profile).unwrap();
-    let mut opts = search_options(&p, EmbedderChoice::Fake);
-    opts.worker_idle = Duration::from_secs(60);
-    let worker = {
-        let (root, opts) = (p.docs_root.clone(), opts.clone());
-        thread::spawn(move || pkm_core::search::run_worker(&root, &opts, None))
+    let p = Project::over(fixture());
+    let launcher = ThreadWorker {
+        model_dir: p.model_dir(),
+        workers: Mutex::new(Vec::new()),
     };
-    // A session opened before the worker holds its lock reads a missing index as broken, so wait for the lock first,
-    // as production does: the use case starts the worker before it asks the locator.
-    let deadline = std::time::Instant::now() + READY_WAIT;
-    while !worker_running(&p) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the worker never took its lock"
-        );
-        thread::sleep(Duration::from_millis(50));
-    }
-    let locator = PkmLocator::open(&p, EmbedderChoice::Fake);
-    let ready = locator.wait_ready(READY_WAIT);
+    // Opening the locator starts the worker through the launcher, as production does.
+    let locator = p.open(Some(&launcher)).unwrap();
+    assert!(worker_running(&space(), &p.root()));
+    let ready = locator.ensure_ready(READY_WAIT);
     assert_eq!(
         ready.kind,
         IndexKind::Ready,
@@ -85,9 +143,8 @@ fn a_ready_index_answers_with_repository_paths_axes_and_the_region_flag() {
     );
 
     let answer = locate(
-        || &locator,
-        &NoStart(&p),
-        &scanner(&p),
+        || Ok(&locator),
+        &p.scanner(),
         &query("the land door rebases and pushes branches to main", &[]),
     )
     .unwrap();
@@ -99,7 +156,7 @@ fn a_ready_index_answers_with_repository_paths_axes_and_the_region_flag() {
     assert_eq!(top.rank, 1);
     assert_eq!(
         top.title, "land-door",
-        "pkm titles a document by its file name"
+        "the index titles a document by its file name"
     );
     assert_eq!(top.section.last().map(String::as_str), Some("Decision"));
     assert_eq!(top.axes.get("area").map(String::as_str), Some("git"));
@@ -114,9 +171,8 @@ fn a_ready_index_answers_with_repository_paths_axes_and_the_region_flag() {
         .all(|c| c.path.starts_with("docs/")));
 
     let guessed = locate(
-        || &locator,
-        &NoStart(&p),
-        &scanner(&p),
+        || Ok(&locator),
+        &p.scanner(),
         &query("the runner dispatches each unit to an executor", &["git"]),
     )
     .unwrap();
@@ -144,9 +200,8 @@ fn a_ready_index_answers_with_repository_paths_axes_and_the_region_flag() {
         .is_some_and(|h| h.starts_with("docs/")));
 
     let two = locate(
-        || &locator,
-        &NoStart(&p),
-        &scanner(&p),
+        || Ok(&locator),
+        &p.scanner(),
         &Query {
             parts: vec!["worktree remove verb".into(), "land door".into()],
             ..Query::default()
@@ -171,7 +226,7 @@ fn a_ready_index_answers_with_repository_paths_axes_and_the_region_flag() {
             "docs/distillery/",
         ),
     ] {
-        let answer = locate(|| &locator, &NoStart(&p), &scanner(&p), &query(draft, &[])).unwrap();
+        let answer = locate(|| Ok(&locator), &p.scanner(), &query(draft, &[])).unwrap();
         assert!(
             answer.parts[0]
                 .candidates
@@ -182,7 +237,7 @@ fn a_ready_index_answers_with_repository_paths_axes_and_the_region_flag() {
         );
     }
 
-    // A gold set written in repository paths is measured on vault paths and reported back in repository paths.
+    // A gold set written in repository paths is measured on corpus paths and reported back in repository paths.
     let measured = locator
         .eval(
             "cases:\n  - id: land\n    text: \"the land door rebases and pushes branches to main\"\n    expect:\n      - {path: docs/platform/git/decisions/land-door.md, section: [\"Decision\"]}\n",
@@ -194,21 +249,21 @@ fn a_ready_index_answers_with_repository_paths_axes_and_the_region_flag() {
         "{measured}"
     );
 
-    let stop = pkm_core::search::stop_worker(&p.docs_root, &opts, Duration::from_secs(30));
-    assert!(stop.is_ok(), "{stop:?}");
-    assert_eq!(worker.join().unwrap(), 0);
+    drop(locator);
+    assert_eq!(stop(&space(), &p.root(), Duration::from_secs(30)), Ok(true));
+    let exits: Vec<_> = launcher.workers.lock().unwrap().drain(..).collect();
+    assert_eq!(exits.len(), 1, "one worker for the whole test");
+    for worker in exits {
+        assert_eq!(worker.join().unwrap(), Ok(0));
+    }
 }
 
 #[test]
 fn with_no_worker_and_no_index_the_answer_is_partial_and_empty() {
-    let state = tempfile::tempdir().unwrap();
-    let p = paths(state.path());
-    profile::write_if_changed(&p.docs_root, &p.profile).unwrap();
-    let locator = PkmLocator::open(&p, EmbedderChoice::Fake);
+    let p = Project::over(fixture());
     let answer = locate(
-        || &locator,
-        &NoStart(&p),
-        &scanner(&p),
+        || p.open(Some(&NoStart)),
+        &p.scanner(),
         &query("the runner dispatches each unit", &[]),
     )
     .unwrap();
@@ -224,7 +279,6 @@ fn with_no_worker_and_no_index_the_answer_is_partial_and_empty() {
 
 #[test]
 fn mentions_come_from_the_files_on_disk_even_with_no_index_and_skip_excluded_folders() {
-    let state = tempfile::tempdir().unwrap();
     let corpus = tempfile::tempdir().unwrap();
     let write = |name: &str, body: &str| {
         let file = corpus.path().join(name);
@@ -239,12 +293,8 @@ fn mentions_come_from_the_files_on_disk_even_with_no_index_and_skip_excluded_fol
         "platform/git/history/old.md",
         "# Old\n\nthe `fgos land` verb\n",
     );
-    let p = LocatePaths {
-        docs_root: corpus.path().to_path_buf(),
-        ..paths(state.path())
-    };
-    profile::write_if_changed(&p.docs_root, &p.profile).unwrap();
-    let locator = PkmLocator::open(&p, EmbedderChoice::Fake);
+    let p = Project::over(corpus.path().to_path_buf());
+    let locator = p.open(None).unwrap();
     // A file that lands after the locator opened is still found: the scan reads disk, not the index.
     write(
         "platform/runner/spec.md",
@@ -255,7 +305,7 @@ fn mentions_come_from_the_files_on_disk_even_with_no_index_and_skip_excluded_fol
         exact: vec!["a.b (c)".into()],
         ..Query::default()
     };
-    let answer = locate(|| &locator, &NoStart(&p), &scanner(&p), &ask).unwrap();
+    let answer = locate(|| Ok(&locator), &p.scanner(), &ask).unwrap();
     assert!(answer.partial);
     let part = &answer.parts[0];
     assert!(part.candidates.is_empty());

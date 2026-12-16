@@ -108,14 +108,14 @@ pub static NATIVE_SUBCOMMANDS: &[(&str, &[&str])] = &[
     ("topic", wiring::knowledge::TOPIC_SUBCOMMANDS),
     ("knowledge", wiring::knowledge::KNOWLEDGE_SUBCOMMANDS),
     ("workflow", wiring::workflow::SUBCOMMANDS),
+    ("search-space", wiring::search_space::SUBCOMMANDS),
     ("backlog", wiring::portfolio::BACKLOG_SUBCOMMANDS),
     ("request", wiring::head_relay::REQUEST_SUBCOMMANDS),
 ];
 
-/// The `doc` sub-commands the host serves: `locate` and `index` read the corpus (`doc_locate`), the rest write the
-/// knowledge registry (`knowledge`).
+/// The `doc` sub-commands the host serves: `locate` reads the corpus (`doc_locate`), the rest write the knowledge
+/// registry (`knowledge`). The index lifecycle is `fgos search-space`'s.
 const DOC_SUBCOMMANDS: &[&str] = &[
-    "index",
     "locate",
     "promote",
     "register",

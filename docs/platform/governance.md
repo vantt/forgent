@@ -559,7 +559,7 @@ strings do not get renamed in historical decisions. The generated
 | containment-port<br>process-domain-port<br>attempt-containment-port | `docs/platform/process/spec.md` | `docs/platform/process/spec.md` |
 | convention<br>path-convention<br>artifact-convention | `docs/platform/convention/spec.md` | `docs/platform/convention/spec.md` |
 | dispatch-transport<br>Dispatch Transport & Confinement | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
-| document-identity<br>document-identity-axes<br>locate-before-write-search<br>doc locate<br>doc index<br>docLocate<br>locate port<br>locate crate<br>pkm adapter | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| document-identity<br>document-identity-axes<br>locate-before-write-search<br>doc locate<br>locate port<br>locate crate | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | documentation<br>platform-documentation-tree<br>maintained-docs-corpus | `docs/platform/documentation/spec.md` | `docs/platform/documentation/spec.md` |
 | domain-components<br>Domain Components And Extension Layer | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | domain-registry-loader<br>Domain Registry And Definition Loader | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
@@ -591,6 +591,7 @@ strings do not get renamed in historical decisions. The generated
 | runner<br>decision-kind:runner<br>runner-orchestration-paths<br>execution-runner-top<br>work-driver | `docs/platform/runner/spec.md` | `docs/platform/runner/decisions/` |
 | seat-binding<br>agent-seat-ranking<br>seat-tier-ladder<br>agent model interface | `docs/platform/seat-binding/spec.md` | `docs/platform/seat-binding/spec.md` |
 | secrets<br>credentials-secrets-vault<br>secret-token-store | `docs/platform/secrets/spec.md` | `docs/platform/secrets/spec.md` |
+| semantic-search<br>search space<br>search-space<br>search spaces<br>pkm<br>pkm link<br>semantic index | `docs/platform/semantic-search/spec.md` | `docs/platform/semantic-search/spec.md` |
 | session-host<br>session-placement-host<br>session-front-start | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
 | session-rotation<br>session-rotation-mechanics<br>session-rotate-handoff | `docs/platform/session-host/spec.md` | `docs/platform/session-host/spec.md` |
 | supervision<br>project-supervision<br>plan-lane-pool<br>agent orchestration layer | `docs/platform/supervision/spec.md` | `docs/platform/supervision/spec.md` |

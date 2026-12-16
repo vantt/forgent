@@ -238,8 +238,28 @@ pub(crate) fn run_land(
     let mut command = command.clone();
     command.derived = derived_files(&main)?;
     let (state, _) = fgos_holder_lock::state_root();
-    // The trunk boundary: the Iron Law and the human gate door's merge consent, on the branch's own diff.
+    let (driver, repo, grant) = open_trunk(&state, &main)?;
+    // The trunk boundary: the plan files the branch changes keep their marker and claim lines (the plan-file guard,
+    // the same port a head's land frame asks), then the Iron Law and the human gate door's merge consent, on the
+    // branch's own diff.
     let consent = |change: &TrunkChange| {
+        if change
+            .writes
+            .iter()
+            .any(|path| fgos_supervision::plan_guard::is_plan_file(path))
+        {
+            super::head_relay::plan_file_change_at(
+                &driver,
+                &repo,
+                &fgos_run_supervisor::head_relay::PlanFileLand::Branch {
+                    branch: &change.branch,
+                },
+            )
+            .map_err(|refusal| ConsentRefusal {
+                code: refusal.code,
+                detail: refusal.message,
+            })?;
+        }
         let subject = super::human_gate::land_subject(
             &change.branch,
             &change.writes,
@@ -254,7 +274,6 @@ pub(crate) fn run_land(
             },
         )
     };
-    let (driver, repo, grant) = open_trunk(&state, &main)?;
     let writer = writer();
     let remove_worktree = |path: &Path, target: &str| -> Result<(), String> {
         super::worktree::remove_delivered(&main, &path.to_string_lossy(), target, true)

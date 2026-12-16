@@ -1,0 +1,25 @@
+---
+id: p-dra7cdpg2c
+title: "Live proof: a confined unit runs land.regenerate.run in its seat with no refusal and a clean tree"
+status: proposed
+priority: P2
+area: agent-confinement
+workType: task
+dependsOn:
+  - p-aho4qjp3fl
+discoveredFrom: p-yncm5wec4t
+created: 2026-12-16
+createdBy: lead:fgos-hxkd@fg-server2
+---
+
+# Why
+
+Criterion 13 of plans/261213-0816-fast-lane-and-unblocking is live-proof and owned by the supervisor. On 2026-12-16 a worker ran only the npm run build:skills part in its seat, and its tree was not clean afterwards because AGENTS.md lost a section.
+
+# Done when
+
+On the activated release, with runner.confinement.regenerateChain and planFootprintWrites on, one real unit runs the whole land.regenerate.run command in its seat with no refusal and git status is clean afterwards; the unit run id is recorded here.
+
+# Notes
+
+Owner: supervisor. Needs the row about the Outside tools section fixed first.

@@ -24,7 +24,7 @@ When no phase of the plan can run until the party answers, also park that phase 
 the same line directly under the phase file's H1, landed once with `fgos land --paths` (a checkpoint, not a note per
 step). `fgos supervisor plans` then reports the plan parked and no lead is restarted for it; the lifter sets the phase
 back to `ready` with `fgos backlog set plan:<dir>#phase-<id> --status ready`: you do, while you are live; with no live
-lead and the lifter an answered owner question or a `done` plan, the supervisor does. `parked` is a phase status only,
+lead and the lifter an answered or defaulted owner question or a `done` plan, the supervisor does. `parked` is a phase status only,
 never a plan status.
 Parking is an event, not a commit (Rule: writes-to-main, in AGENTS.md; set in .fgos/instructions/effective/rules.json). The event carries the reason; the owner's
 question is in the question store. Land the plan directory only when a phase becomes `done`, when the plan changes

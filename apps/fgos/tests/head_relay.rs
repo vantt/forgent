@@ -24,6 +24,11 @@ fn scratch(tag: &str) -> PathBuf {
 
 /// The attempt directory of a confined lead `head:lead-x` in `project`, with an envelope its supervisor sealed.
 fn attempt(root: &Path, project: &Path) -> PathBuf {
+    attempt_writing(root, project, &[])
+}
+
+/// [`attempt`] for a lead granted the paths `writes`.
+fn attempt_writing(root: &Path, project: &Path, writes: &[&str]) -> PathBuf {
     let run_dir = root.join("run");
     fs::create_dir_all(&run_dir).unwrap();
     let mut envelope = json!({
@@ -35,7 +40,7 @@ fn attempt(root: &Path, project: &Path) -> PathBuf {
             "role": "head:lead-x",
             "persona": "lead",
             "name": "x",
-            "writes": [],
+            "writes": writes,
             "requestSocketPath": root.join("s.sock"),
             "projectRoot": project,
         },
@@ -283,5 +288,56 @@ fn request_result_reads_the_tickets_of_the_head_role_and_takes_its_wait_as_a_sep
     let (code, _, err) = request_result(&project, &root, role, &["nope1", "--wait", "soon"]);
     assert_eq!(code, Some(4), "{err}");
     assert!(err.contains("seconds"), "{err}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+}
+
+// The frame vectors fake the plan-file port and the port's own test calls it directly; this is the one wiring proof
+// that the relay route hands a head's land to the real port before any ticket starts, and answers with the guard's
+// code.
+#[test]
+fn a_heads_paths_land_that_drops_a_plans_contract_marker_is_refused_by_the_plan_file_guard_before_any_ticket() {
+    let root = scratch("plan-guard");
+    let project = root.join("project");
+    let plan = "plans/261216-0000-own/plan.md";
+    fs::create_dir_all(project.join("plans/261216-0000-own")).unwrap();
+    git(&project, &["init", "-q", "-b", "main"]);
+    git(&project, &["config", "user.email", "t@example.com"]);
+    git(&project, &["config", "user.name", "t"]);
+    let text = |marker: &str| {
+        format!("---\n{marker}title: demo\nstatus: running\nfootprint:\n  - src/**\n---\n\n# Demo\n")
+    };
+    fs::write(project.join(plan), text("contract: plan-v1\n")).unwrap();
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-qm", "plan"]);
+    fs::write(project.join(plan), text("")).unwrap();
+    let run_dir = attempt_writing(&root, &project, &["plans"]);
+
+    let (out, line) = relay(
+        &run_dir,
+        &project,
+        &json!({"id": "r1", "verb": "land", "args": {"paths": [plan], "message": "drop the marker"}}),
+    );
+    assert_eq!(
+        (out.status.code(), line["code"].as_str()),
+        (Some(70), Some("plan-contract-marker-removed")),
+        "{line} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let tickets = fs::read_dir(ticket_folder(&project))
+        .map(|dir| dir.count())
+        .unwrap_or(0);
+    assert_eq!(tickets, 0, "a refused land starts no ticket");
     let _ = fs::remove_dir_all(&root);
 }

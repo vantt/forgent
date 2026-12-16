@@ -1,0 +1,30 @@
+--- a/.fgos/config.yaml	2026-12-16 09:26:04.188051214 +0700
++++ b/.fgos/config.yaml	2026-12-16 09:26:04.286304839 +0700
+@@ -375,6 +375,8 @@
+         - core/**
+         - domains/**
+         - .githooks/**
++        - plugins/**
++        - herdr-dashboard/**/*.rs
+         - Cargo.toml
+         - packages/**/Cargo.toml
+     # @fgos:why owner decision q-4xaqvkcthy (option A): the land door runs cargo test on the Rust crates the land changes, so a broken crate fails the land and not the later release check
+@@ -383,14 +385,16 @@
+         - apps/**/*.rs
+         - packages/**/*.rs
+         - test/**/*.rs
+-        # @fgos:why crate tests read core/ definitions and schemas, docs/ and plans/ trees, the workspace manifests and Cargo.lock at run time, so a move there must rerun this gate when only the gates whose paths changed rerun
++        # @fgos:why crate tests read core/ definitions and schemas, the docs/ tree, test fixtures, package.json, the workspace manifests and Cargo.lock at run time, so a move there must rerun this gate when only the gates whose paths changed rerun; plans/ stays out because a plans-only land runs no crate test either (no crate changed)
+         - core/**
+         - docs/**
+-        - plans/**
++        - test/**
++        - package.json
+         - Cargo.toml
+         - Cargo.lock
+         - packages/**/Cargo.toml
+         - apps/**/Cargo.toml
++        - herdr-dashboard/**/Cargo.toml
+   # @fgos:doc The command that regenerates derived files after a landing, with the files it rewrites; null runs none.
+   # @fgos:why [74bda49f-655f-46ea-b76a-7a230bb878a6] restore land.regenerate for code paths only (when globs, 0414ccf9b); heads have cargo on PATH (timer re-rendered)
+   regenerate:

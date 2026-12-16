@@ -13,6 +13,3 @@ mod knowledge_indexes;
 mod knowledge_lints;
 #[path = "locate.rs"]
 mod locate;
-
-#[path = "third_party.rs"]
-mod third_party;

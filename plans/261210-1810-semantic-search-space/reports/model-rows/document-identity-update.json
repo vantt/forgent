@@ -1,0 +1,23 @@
+{
+  "id": "document-identity",
+  "aliases": [
+    "danh tính tài liệu",
+    "document-identity-axes",
+    "locate-before-write-search",
+    "doc locate",
+    "locate port",
+    "locate crate"
+  ],
+  "summary": "Finds maintained documentation by hybrid search plus exact scan through fgos doc locate; its search door is semantic-search (space doc-locate).",
+  "owns": [
+    "document axis model, locate before write, and claim units",
+    "locate port (packages/documentation/rust); its search runs through semantic-search, space doc-locate",
+    "fgos doc locate sub-verb (wiring apps/fgos/src/wiring/doc_locate.rs)",
+    "Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json)"
+  ],
+  "mustNotOwn": [
+    "convention placement",
+    "doc checks",
+    "the search engine link, index databases, index lifecycle and the embedding model (semantic-search is the search door)"
+  ]
+}

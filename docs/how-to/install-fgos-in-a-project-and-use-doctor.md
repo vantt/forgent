@@ -338,7 +338,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-123 rows, in the order the doctor runs them.
+122 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -388,7 +388,6 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `stranded-timer-units` | managed timers: an fgOS-marked timer unit on this machine whose project directory or binary no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes exactly those units, reports only the removals that happened and names any failure, and never touches a unit without the fgOS marker | `fgos doctor --fix --only stranded-timer-units` |
 | `supervisor-events-unhandled` | project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails | none registered |
 | `supervision-pace` | project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself | none registered |
-| `land-gates-configured` | project supervision: when watcher.enabled is true, land.gates is not empty (every fgos land refuses land-gate-missing otherwise) | none registered |
 | `workflow-capabilities-configured` | no core/domain Workflow unit names a tool ability (a capability a kind: tool executor lists in for) whose tool is not present; any other capability is a label and passes | none registered |
 | `capability-serves-valid` | runner.capabilities' "serves" attribute sets are mutually distinct (I19); the schema states their shape | none registered |
 | `worker-slots-ceiling-usable` | workerSlots.ceiling is a positive integer, the number of worker seats per machine (a null or non-positive value leaves the seat pool without a usable size) | none registered |
@@ -463,8 +462,8 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `git-incidents` | read-only pointer: open Git incidents, read and recovered through fgos git status / fgos git recover | none registered |
 | `workflow-case-binding-sentinel` | the worktree binding directory carries the host sentinel that tells a reader it is not a masked view | `fgos doctor --fix --only workflow-case-binding-sentinel` |
 | `workflow-case-bindings` | read-only pointer: binding records that disagree with their case ledgers (a record its ledger does not show, an unsettled record, a closed case still held, a bound open case with no record), named and pointed at fgos workflow status <case>; the owning case's hold settles them (a warning, never a failure) | none registered |
-| `doc-locate-model` | documentation: the embedding model fgos doc locate uses is complete under the machine model folder, every file at its pinned size and sha256; missing or corrupt files warn (locate still answers from text alone) and fgos doctor --fix fetches them from docLocate.modelSource | `fgos doctor --fix --only doc-locate-model-fetch` |
-| `doc-locate-index` | documentation: the state of the fgos doc locate search index of this project; a pointer to fgos doc index status that warns when the index is not ready and never fails | none registered |
+| `semantic-search-model` | semantic-search: the embedding model every search space reads (fgos doc locate, the rules check, the backlog near-duplicate check) is complete under the machine model folder, every file at its pinned size and sha256; missing or corrupt files warn (a space still answers from text alone) and fgos doctor --fix fetches them from semanticSearch.modelSource | `fgos doctor --fix --only semantic-search-model-fetch` |
+| `semantic-search-index` | semantic-search: the state of the search index of every declared search space in this project; a pointer to fgos search-space status that warns with the number of spaces whose index exists and is not ready, and never fails | none registered |
 <!-- doctor-catalog:end -->
 
 ## 5. Before your first Workflow run

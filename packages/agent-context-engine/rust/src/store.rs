@@ -1,16 +1,17 @@
-//! The pkm adapter: reads the three rule roots as unit files, indexes them with pkm (the index is a view, rebuilt from
-//! the files whenever they change), asks pkm which rules are in force, and folds pkm's own graph findings into ACE
-//! refusals. pkm writes no note into the repository (the profile declares no proposals directory); the only file it writes is the index view at `graph_db`.
+//! The store adapter: reads the three rule roots as unit files, asks the search space `rules` which rules are in force
+//! and which rule is nearest to a unit, folds the graph findings of that space into ACE refusals, and asks the search
+//! space `rows` for the open backlog rows nearest to a new one. Both indexes are views kept by `fgos-semantic-search`
+//! under the project's own `.fgos`; this module holds no index path, and nothing is written among the unit files.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use pkm_core::search::{SearchOptions, SearchScope, StateKind, WorkerChoice};
-use pkm_core::service::{installed, Session, SessionConfig};
-use pkm_core::{index, validate};
-use serde_json::{json, Map, Value};
+use fgos_semantic_search::{
+    open, open_graph, Ask, Corpus, MirrorFile, Pack, SearchError, Session, SpaceId, SpaceInputs,
+    ROWS, RULES,
+};
 
 use crate::check::{self, Advisory, NearestHit, NearestRules, OwnerRegistry, SearchUnavailable};
 use crate::outside::{self, Candidate};
@@ -19,45 +20,72 @@ use crate::rule::RuleFile;
 use crate::set::EffectiveSet;
 use crate::when_keys::ValueSource;
 
-/// The rule profile whose `audit.implicit.min` is the one threshold the rule check and the backlog row search use.
-pub const PROFILE: &str = "packages/agent-context-engine/pkm/profile.yaml";
+pub use fgos_semantic_search::EmbedderChoice;
 
-/// How long the first index build may take before the store gives up.
-const BUILD_WAIT: Duration = Duration::from_secs(120);
+/// The profile of the space `rules`: the three rule roots and their type. A constant of this release; the refusal
+/// threshold is not in it (the space declaration is its one source).
+const RULE_PROFILE: &str = include_str!("../../pkm/profile.yaml");
 
-/// How long the nearest-rule search may take to be ready (first build embeds every rule once).
-const SEARCH_WAIT: Duration = Duration::from_secs(180);
+/// The pack file the rule profile names: the `rule` type, its roles and its edges.
+const RULE_PACKS: &[Pack<'static>] = &[Pack {
+    file_name: "ace.yaml",
+    text: include_str!("../../pkm/ace.yaml"),
+}];
+
+/// How long a caller waits for a space to answer by meaning (a first index embeds every note once). Both spaces
+/// index in a thread of the calling process, so the caller is the one that waits.
+const READY_BOUND: Duration = Duration::from_secs(180);
 
 /// Hits asked of the search per unit: enough that dropping the unit itself and rules not in force still leaves the
 /// candidates the check ranks.
-const NEAREST_LIMIT: u64 = 12;
+const NEAREST_LIMIT: usize = 12;
 
-pub use pkm_core::search::EmbedderChoice;
+/// A limit large enough that the search never cuts the list of open rows.
+const NO_LIMIT: usize = 1_000_000;
 
-/// A limit large enough that pkm never cuts a list of rules.
-const NO_LIMIT: i64 = 1_000_000;
-
-/// Every path the store reads or writes. `repo_root` is the vault; `graph_db` may sit inside it (the host keeps it under `.fgos`), and pkm writes nothing else there.
+/// What the store is handed: the project and the embedding model. The project root is the corpus of the rules (its
+/// three rule roots) and the place whose `.fgos` holds the index views.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StorePaths {
-    pub repo_root: PathBuf,
-    /// The pkm graph index, a view of the unit files (`.fgos/runtime/context-engine/rules.db`).
-    pub graph_db: PathBuf,
-    /// `packages/agent-context-engine/pkm/profile.yaml`; the pack file sits beside it.
-    pub profile: PathBuf,
-    pub search: SearchPaths,
-}
-
-/// Where the nearest-rule search keeps its index and finds its embedding model. Outside the vault's rule roots, like
-/// the graph index.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SearchPaths {
-    /// The pkm search index, a view of the unit files (`.fgos/runtime/context-engine/search.db`).
-    pub db: PathBuf,
+pub struct StoreHome {
+    pub project_root: PathBuf,
     /// The folder that holds `<model id>@<commit>/`, the one `fgos doc locate` uses.
     pub model_dir: PathBuf,
-    /// [`EmbedderChoice::Model`] in production; pkm's deterministic embedder in tests.
+    /// [`EmbedderChoice::Model`] in production; the deterministic embedder in tests.
     pub embedder: EmbedderChoice,
+}
+
+impl StoreHome {
+    fn inputs<'a>(
+        &'a self,
+        corpus: Corpus<'a>,
+        profile: &'a str,
+        packs: &'a [Pack<'a>],
+    ) -> SpaceInputs<'a> {
+        SpaceInputs {
+            project_root: &self.project_root,
+            corpus,
+            profile,
+            packs,
+            model_dir: &self.model_dir,
+            embedder: self.embedder,
+            launcher: None,
+        }
+    }
+}
+
+/// The id of a space this crate owns; the declaration file names both.
+fn space(id: &str) -> Result<SpaceId, StoreError> {
+    SpaceId::parse(id).map_err(|e| StoreError(e.to_string()))
+}
+
+/// The refusal threshold of the space a session asks: the number its declaration carries, and no other.
+fn refuse_min(session: &Session) -> Result<f32, StoreError> {
+    session.threshold().map(|t| t.value).ok_or_else(|| {
+        StoreError(format!(
+            "search space {} declares no threshold",
+            session.space()
+        ))
+    })
 }
 
 /// A failure of the machinery, as opposed to a refusal of a rule.
@@ -71,6 +99,16 @@ impl std::fmt::Display for StoreError {
 }
 
 impl std::error::Error for StoreError {}
+
+impl From<SearchError> for StoreError {
+    fn from(error: SearchError) -> StoreError {
+        StoreError(error.to_string())
+    }
+}
+
+fn unavailable(error: impl std::fmt::Display) -> SearchUnavailable {
+    SearchUnavailable(error.to_string())
+}
 
 fn unit_invalid(source: &str, message: impl Into<String>) -> Refusal {
     Refusal::new(RefusalCode::UnitInvalid, message).with_source(source)
@@ -227,215 +265,108 @@ pub fn read_corpus(
     }
 }
 
-/// What pkm answers for the rules in force on one day.
+/// What the index answers for the rules in force on one day.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InForce {
     /// Rule ids in force.
     pub ids: BTreeSet<String>,
-    /// Notes pkm counted: in force, ended, or excluded for a reason.
+    /// Notes the index counted: in force, ended, or excluded for a reason.
     pub accounted: usize,
 }
 
-/// A pkm session over the rule roots of one repository.
+/// The search space `rules` opened over the rule roots of one project.
 pub struct RuleIndex {
     session: Session,
-    db: PathBuf,
 }
 
 impl RuleIndex {
-    /// Opens the index and waits for its first build. Every later query rebuilds incrementally first, so the index
-    /// is never stale.
+    /// Opens the space. Every later question checks the index against the files first, so it is never stale.
     ///
-    /// `with_search` also opens pkm's search over the rules, indexed by a worker thread of this process, for
+    /// `with_search` also opens the search over the rules, indexed by a worker thread of this process, for
     /// [`RuleIndex::nearest`]; without it the index answers the graph questions only and no model is touched.
-    pub fn open(paths: &StorePaths, with_search: bool) -> Result<RuleIndex, StoreError> {
-        let mut cfg = SessionConfig::new(&paths.repo_root);
-        cfg.db = Some(paths.graph_db.clone());
-        cfg.profile = Some(paths.profile.clone());
-        cfg.refresh_every = Some(0.0);
+    pub fn open(home: &StoreHome, with_search: bool) -> Result<RuleIndex, StoreError> {
+        let inputs = home.inputs(Corpus::Tree(&home.project_root), RULE_PROFILE, RULE_PACKS);
+        let rules = space(RULES)?;
         let session = if with_search {
-            cfg.search = SearchOptions {
-                db: Some(paths.search.db.clone()),
-                model_dir: Some(paths.search.model_dir.clone()),
-                worker: WorkerChoice::Thread,
-                worker_idle: Duration::ZERO,
-                embedder: paths.search.embedder,
-                // Only the rule roots of the profile are embedded, not every Markdown file of the repository.
-                scope: SearchScope::Profile,
-                ..SearchOptions::default()
-            };
-            Session::open(cfg)
+            open(&rules, &inputs)
         } else {
-            Session::start(cfg, installed(), None)
-        };
-        if !session.wait_ready(Some(BUILD_WAIT)) {
-            return Err(StoreError("the pkm index did not finish building".into()));
-        }
-        Ok(RuleIndex {
-            session,
-            db: paths.graph_db.clone(),
-        })
+            open_graph(&rules, &inputs)
+        }?;
+        Ok(RuleIndex { session })
     }
 
-    /// The rules in force on `as_of` (`YYYY-MM-DD`), ids mapped from pkm's tree paths through `corpus`.
+    /// The cosine at or above which a nearest rule refuses a unit: the threshold the space `rules` declares.
+    pub fn refuse_min(&self) -> Result<f32, StoreError> {
+        refuse_min(&self.session)
+    }
+
+    /// The rules in force on `as_of` (`YYYY-MM-DD`), ids mapped from the index's tree paths through `corpus`.
     pub fn in_force(&self, as_of: &str, corpus: &[RuleFile]) -> Result<InForce, StoreError> {
-        let mut args = Map::new();
-        args.insert("type".into(), json!("rule"));
-        args.insert("as_of".into(), json!(as_of));
-        args.insert("limit".into(), json!(NO_LIMIT));
-        let reply = self.session.query("in_force", args).map_err(StoreError)?;
-        if let Some(error) = reply.get("error") {
-            return Err(StoreError(format!("pkm in_force failed: {error}")));
-        }
+        let found = self.session.in_force("rule", as_of)?;
         let by_path: BTreeMap<&str, &str> = corpus
             .iter()
             .map(|f| (f.source.as_str(), f.unit.id.as_str()))
             .collect();
-        let list = |key: &str| {
-            reply
-                .get(key)
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default()
-        };
         let mut ids = BTreeSet::new();
-        for item in list("items") {
-            let path = item.get("id").and_then(Value::as_str).unwrap_or_default();
-            let id = by_path.get(path).ok_or_else(|| {
+        for path in &found.paths {
+            let id = by_path.get(path.as_str()).ok_or_else(|| {
                 StoreError(format!(
-                    "pkm names a rule file the reader did not find: {path}"
+                    "the index names a rule file the reader did not find: {path}"
                 ))
             })?;
             ids.insert((*id).to_string());
         }
-        let excluded: usize = reply
-            .get("excluded")
-            .and_then(Value::as_object)
-            .map(|m| m.values().filter_map(Value::as_u64).sum::<u64>() as usize)
-            .unwrap_or(0);
         Ok(InForce {
             ids,
-            accounted: list("items").len() + list("ended").len() + excluded,
+            accounted: found.accounted(),
         })
     }
 
-    /// The documents nearest in meaning to the one at `source`, best first, with their cosine scores, as ids mapped
-    /// from pkm's tree paths through `corpus`, a list of `(id, tree path)` pairs (rule units, or backlog rows). The
-    /// unit is asked by its note, not by its text: a text query is rescored by the language pack (the best hit comes
-    /// back as 1.0 and the worst as 0.0), while a note query keeps the cosine the profile's threshold was measured in.
-    /// pkm cuts its hits to `limit` before `corpus` filters them, so a caller whose index holds documents outside
-    /// `corpus` passes a limit that covers the whole index. Needs the index opened with search; waits for the meaning
-    /// index to be ready.
+    /// The rules nearest in meaning to the unit at `source`, best first, with their cosine scores, as ids mapped
+    /// from the index's tree paths through `corpus`, a list of `(id, tree path)` pairs. The unit is asked by its
+    /// note, not by its text: a text query is rescored for ranking (the best hit comes back as 1.0 and the worst as
+    /// 0.0), while a note query keeps the cosine the space's threshold is declared in. Needs the index opened with
+    /// search; waits for the meaning index to be ready.
     pub fn nearest(
         &self,
         source: &str,
         corpus: &[(String, String)],
-        limit: u64,
+        limit: usize,
     ) -> Result<Vec<NearestHit>, SearchUnavailable> {
-        self.search_hits("path", source, corpus, limit)
+        nearest_hits(&self.session, Ask::Note(source), corpus, limit)
     }
 
     /// The rules nearest in meaning to free text, best first, as [`RuleIndex::nearest`] but asked by text: the hits
-    /// are ranked, and their scores are rescored by the language pack, so no threshold applies to them. For text that
-    /// is not a note of the index (an outside unit).
+    /// are ranked, and their scores are rescored for the ranking, so no threshold applies to them. For text that is
+    /// not a note of the index (an outside unit).
     pub fn nearest_to_text(
         &self,
         text: &str,
         corpus: &[(String, String)],
-        limit: u64,
+        limit: usize,
     ) -> Result<Vec<NearestHit>, SearchUnavailable> {
-        self.search_hits("query", text, corpus, limit)
+        nearest_hits(&self.session, Ask::Text(text), corpus, limit)
     }
 
-    fn search_hits(
-        &self,
-        key: &str,
-        value: &str,
-        corpus: &[(String, String)],
-        limit: u64,
-    ) -> Result<Vec<NearestHit>, SearchUnavailable> {
-        let unavailable = |why: String| SearchUnavailable(why);
-        let search = self
-            .session
-            .search()
-            .ok_or_else(|| unavailable("the search is not open".into()))?;
-        let end = std::time::Instant::now() + SEARCH_WAIT;
-        loop {
-            let state = search.state();
-            match state.state {
-                StateKind::Ready => break,
-                // pkm's own advice for a missing model names its own installer; the fix here is the doctor's.
-                StateKind::ModelMissing => {
-                    return Err(unavailable(
-                        "the embedding model is missing or incomplete".into(),
-                    ))
-                }
-                StateKind::Broken => {
-                    return Err(unavailable(format!("search is broken: {}", state.action)))
-                }
-                _ if std::time::Instant::now() >= end => {
-                    return Err(unavailable(format!(
-                        "search was still {} after {} s",
-                        state.name(),
-                        SEARCH_WAIT.as_secs()
-                    )))
-                }
-                _ => std::thread::sleep(Duration::from_millis(100)),
-            }
-        }
-        let mut args = Map::new();
-        args.insert(key.into(), json!(value));
-        args.insert("limit".into(), json!(limit));
-        let reply = self
-            .session
-            .query("search", args)
-            .map_err(|e| unavailable(format!("search failed: {e}")))?;
-        if let Some(error) = reply.get("error") {
-            return Err(unavailable(format!("search failed: {error}")));
-        }
-        let by_path: BTreeMap<&str, &str> = corpus
-            .iter()
-            .map(|(id, path)| (path.as_str(), id.as_str()))
-            .collect();
-        let items = reply
-            .get("items")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        Ok(items
-            .iter()
-            .filter_map(|item| {
-                let id = by_path.get(item.get("id")?.as_str()?)?;
-                let score = item.get("score")?.as_f64()? as f32;
-                Some(NearestHit {
-                    id: (*id).to_string(),
-                    score,
-                })
-            })
-            .collect())
-    }
-
-    /// pkm's own graph findings (rules R3, R9, R12, R15, R16 ...) as refusals, with node paths mapped to rule ids.
+    /// The graph findings of the index (rules R3, R9, R12, R15, R16 ...) as refusals, with note paths mapped to
+    /// rule ids.
     pub fn validate(&self, corpus: &[RuleFile]) -> Result<Vec<Refusal>, StoreError> {
-        let conn = index::connect(&self.db, true).map_err(|e| StoreError(e.to_string()))?;
-        let deviations =
-            validate::deviations(&conn, None, None).map_err(|e| StoreError(e.to_string()))?;
         let by_path: BTreeMap<&str, &str> = corpus
             .iter()
             .map(|f| (f.source.as_str(), f.unit.id.as_str()))
             .collect();
         let mut out = Vec::new();
-        for d in deviations {
-            let node = d.node.as_deref().unwrap_or_default();
-            let detail = d.detail.as_deref().unwrap_or_default();
-            let code = match d.rule.as_str() {
+        for finding in self.session.findings()? {
+            let node = finding.note.as_deref().unwrap_or_default();
+            let detail = finding.detail.as_deref().unwrap_or_default();
+            let code = match finding.rule.as_str() {
                 "R12" => RefusalCode::ReplacementIncomplete,
                 "R16" => RefusalCode::IdDuplicate,
                 "R3" if detail.starts_with("superseded_by") => RefusalCode::ReplacementIncomplete,
                 "R3" => RefusalCode::DependencyNotInForce,
                 _ => RefusalCode::UnitInvalid,
             };
-            let mut refusal = Refusal::new(code, format!("pkm {}: {detail}", d.rule));
+            let mut refusal = Refusal::new(code, format!("graph index {}: {detail}", finding.rule));
             if let Some(id) = by_path.get(node) {
                 refusal = refusal.with_ids([*id]);
             }
@@ -448,27 +379,38 @@ impl RuleIndex {
     }
 }
 
+/// Waits for `session` to answer by meaning, asks it, and maps the hits' paths to ids through `corpus`, a list of
+/// `(id, path)` pairs; a hit whose path `corpus` does not list is dropped. The index cuts its hits to `limit` before
+/// `corpus` filters them, so a caller whose index holds notes outside `corpus` passes a limit that covers them all.
+fn nearest_hits(
+    session: &Session,
+    ask: Ask<'_>,
+    corpus: &[(String, String)],
+    limit: usize,
+) -> Result<Vec<NearestHit>, SearchUnavailable> {
+    session.ensure_ready(READY_BOUND).map_err(unavailable)?;
+    let by_path: BTreeMap<&str, &str> = corpus
+        .iter()
+        .map(|(id, path)| (path.as_str(), id.as_str()))
+        .collect();
+    Ok(session
+        .query(ask, limit)
+        .map_err(unavailable)?
+        .into_iter()
+        .filter_map(|hit| {
+            Some(NearestHit {
+                id: (*by_path.get(hit.path.as_str())?).to_string(),
+                score: hit.score,
+            })
+        })
+        .collect())
+}
+
 fn store_refusal(error: StoreError) -> Vec<Refusal> {
     vec![Refusal::new(
         RefusalCode::UnitInvalid,
         format!("the rule store failed: {error}"),
     )]
-}
-
-/// The cosine at or above which a nearest rule refuses a unit: the pack profile's `audit.implicit.min`, the same
-/// number pkm's own `audit` flags paraphrase pairs by.
-pub fn refuse_threshold(profile: &Path) -> Result<f32, StoreError> {
-    let source = profile.to_string_lossy();
-    let bytes = fs::read(profile).map_err(|e| StoreError(format!("{source}: {e}")))?;
-    let doc = fgos_yaml_doc::parse(&bytes, fgos_yaml_doc::Profile::Tool, &source)
-        .map_err(|e| StoreError(format!("{source}: not valid YAML: rule {}", e.rule)))?;
-    let json = doc
-        .to_json()
-        .map_err(|e| StoreError(format!("{source}: cannot be read: rule {}", e.rule)))?;
-    json.pointer("/audit/implicit/min")
-        .and_then(Value::as_f64)
-        .map(|min| min as f32)
-        .ok_or_else(|| StoreError(format!("{source}: audit.implicit.min is not declared")))
 }
 
 /// Which units the nearest-rule search looks at.
@@ -494,23 +436,23 @@ pub struct Checked {
     pub advisories: Vec<Advisory>,
 }
 
-/// Everything the check finds on a repository: the unit files, pkm's graph findings, the accounting of the set in
+/// Everything the check finds on a repository: the unit files, the index's graph findings, the accounting of the set in
 /// force, the composition, and, for the units `nearest` names, the nearest-rule search.
 pub fn check_repository(
-    paths: &StorePaths,
+    home: &StoreHome,
     as_of: &str,
     owners: &dyn OwnerRegistry,
     live: &dyn ValueSource,
     nearest: Nearest,
 ) -> Result<Checked, Vec<Refusal>> {
-    let corpus = read_corpus(&paths.repo_root, owners)?;
+    let corpus = read_corpus(&home.project_root, owners)?;
     let with_search = nearest != Nearest::Skip;
-    let index = RuleIndex::open(paths, with_search).map_err(store_refusal)?;
+    let index = RuleIndex::open(home, with_search).map_err(store_refusal)?;
     let in_force = index.in_force(as_of, &corpus).map_err(store_refusal)?;
     let mut refusals = check::check(&corpus, &in_force.ids, owners, live);
     // The held outside units and their labels: the store verifies, every current label passes the door's checks.
-    refusals.extend(outside::check(&paths.repo_root, &in_force.ids, live));
-    // A pkm finding the unit check already made is not repeated.
+    refusals.extend(outside::check(&home.project_root, &in_force.ids, live));
+    // A finding of the index the unit check already made is not repeated.
     let known: BTreeSet<(RefusalCode, Vec<String>)> =
         refusals.iter().map(|r| (r.code, r.ids.clone())).collect();
     for finding in index.validate(&corpus).map_err(store_refusal)? {
@@ -518,12 +460,12 @@ pub fn check_repository(
             refusals.push(finding);
         }
     }
-    // pkm leaves a rule out of the set in force without a word when it has no valid_from; the counts must add up.
+    // The index leaves a rule out of the set in force without a word when it has no valid_from; the counts must add up.
     if in_force.accounted != corpus.len() {
         refusals.push(Refusal::new(
             RefusalCode::UnitInvalid,
             format!(
-                "pkm accounts for {} of {} rule files: a rule has dropped out of the set in force",
+                "the index accounts for {} of {} rule files: a rule has dropped out of the set in force",
                 in_force.accounted,
                 corpus.len()
             ),
@@ -548,7 +490,7 @@ pub fn check_repository(
             }
             _ => corpus.iter().collect(),
         };
-        let threshold = refuse_threshold(&paths.profile).map_err(store_refusal)?;
+        let threshold = index.refuse_min().map_err(store_refusal)?;
         let found = check::check_nearest(
             &changed,
             &corpus,
@@ -575,7 +517,7 @@ pub fn check_repository(
     })
 }
 
-/// The nearest-rule port over the pkm search of one index.
+/// The nearest-rule port over the search of one index.
 struct IndexedRules<'a> {
     index: &'a RuleIndex,
     corpus: Vec<(String, String)>,
@@ -590,17 +532,17 @@ impl NearestRules for IndexedRules<'_> {
 
 /// Checks the repository and, when it is clean, compiles the effective set.
 pub fn compile_repository(
-    paths: &StorePaths,
+    home: &StoreHome,
     as_of: &str,
     owners: &dyn OwnerRegistry,
     live: &dyn ValueSource,
 ) -> Result<EffectiveSet, Vec<Refusal>> {
-    let checked = check_repository(paths, as_of, owners, live, Nearest::Skip)?;
+    let checked = check_repository(home, as_of, owners, live, Nearest::Skip)?;
     if !checked.refusals.is_empty() {
         return Err(checked.refusals);
     }
     let set = check::compile(&checked.corpus, &checked.in_force, owners, live)?;
-    let held = outside::rules(&paths.repo_root).map_err(|refusal| vec![refusal])?;
+    let held = outside::rules(&home.project_root).map_err(|refusal| vec![refusal])?;
     if held.is_empty() {
         return Ok(set);
     }
@@ -610,22 +552,22 @@ pub fn compile_repository(
     Ok(EffectiveSet::new(rules))
 }
 
-/// Where the backlog-row search keeps its views. The rule index declares only the three rule roots, so it cannot see
-/// `plans/backlog/`; the rows get their own index through the same `open`, in a folder of their own.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RowSearchPaths {
-    /// The rule profile; its `audit.implicit.min` is the one threshold both searches use.
-    pub rule_profile: PathBuf,
-    /// A folder that is the rows' own: the generated profile and pack, the graph index and the search index.
-    pub dir: PathBuf,
-    pub model_dir: PathBuf,
-    pub embedder: EmbedderChoice,
-}
+/// The profile of the space `rows`: the backlog rows and their type. The refusal threshold is not in it (the space
+/// declaration is its one source).
+const ROW_PROFILE: &str = "profile: backlog-rows
+format: 1
+vault:
+  packs: [backlog]
+  pack_files: [backlog.yaml]
+  writes: proposals
+  include: [\"plans/backlog/**\"]
+  types:
+    - {path: \"plans/backlog/**\", type: row}
+";
 
-const ROW_PROFILE: &str = "profile.yaml";
-const ROW_PACK: &str = "backlog.yaml";
-
-const ROW_PACK_TEXT: &str = "backlog:
+const ROW_PACKS: &[Pack<'static>] = &[Pack {
+    file_name: "backlog.yaml",
+    text: "backlog:
   description: Backlog rows of the portfolio.
   node_types:
     row:
@@ -634,52 +576,8 @@ const ROW_PACK_TEXT: &str = "backlog:
         id: {type: text}
         title: {type: text}
         status: {type: text}
-";
-
-/// The refusal threshold and the advise floor of the near-duplicate search, from the values the rule check reads:
-/// the pack profile's `audit.implicit.min`, and [`check::ADVISORY_MIN`].
-pub fn row_thresholds(rule_profile: &Path) -> Result<(f32, f32), StoreError> {
-    Ok((refuse_threshold(rule_profile)?, check::ADVISORY_MIN))
-}
-
-/// Writes `text` to a temp file beside `path` and renames it over, so a reader never sees a half-written file.
-fn write_replacing(path: &Path, text: &str) -> std::io::Result<()> {
-    let mut temp = path.as_os_str().to_owned();
-    temp.push(format!(".{}.tmp", std::process::id()));
-    let temp = PathBuf::from(temp);
-    let written = fs::write(&temp, text).and_then(|()| fs::rename(&temp, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    written
-}
-
-fn write_row_profile(paths: &RowSearchPaths, refuse_min: f32) -> Result<PathBuf, StoreError> {
-    fs::create_dir_all(&paths.dir)
-        .map_err(|e| StoreError(format!("{}: cannot be created: {e}", paths.dir.display())))?;
-    let profile = format!(
-        "profile: backlog-rows
-format: 1
-vault:
-  packs: [backlog]
-  pack_files: [{ROW_PACK}]
-  writes: proposals
-  include: [\"plans/backlog/**\"]
-  types:
-    - {{path: \"plans/backlog/**\", type: row}}
-audit:
-  implicit: {{min: {refuse_min}}}
-"
-    );
-    for (name, text) in [(ROW_PACK, ROW_PACK_TEXT), (ROW_PROFILE, profile.as_str())] {
-        let path = paths.dir.join(name);
-        if fs::read_to_string(&path).ok().as_deref() != Some(text) {
-            write_replacing(&path, text)
-                .map_err(|e| StoreError(format!("{}: cannot be written: {e}", path.display())))?;
-        }
-    }
-    Ok(paths.dir.join(ROW_PROFILE))
-}
+",
+}];
 
 /// One open backlog row as the search reads it: its id, its repository path and the bytes of its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -689,133 +587,70 @@ pub struct RowFile {
     pub text: Vec<u8>,
 }
 
-/// Makes `tree` hold exactly `files` (repository-relative path, bytes) and nothing else under `plans/backlog/`,
-/// rewriting only the files whose bytes differ so the index refreshes only what moved.
-fn mirror_rows(tree: &Path, files: &[(&str, &[u8])]) -> Result<(), StoreError> {
-    let backlog = tree.join("plans").join("backlog");
-    fs::create_dir_all(&backlog)
-        .map_err(|e| StoreError(format!("{}: cannot be created: {e}", backlog.display())))?;
-    let mut keep = BTreeSet::new();
-    for (path, text) in files {
-        let rel = Path::new(path);
-        let name = rel
-            .file_name()
-            .filter(|_| rel.parent() == Some(Path::new("plans/backlog")));
-        let Some(name) = name else {
-            return Err(StoreError(format!("{path}: not a backlog row path")));
-        };
-        let full = backlog.join(name);
-        if fs::read(&full).ok().as_deref() != Some(*text) {
-            let mut temp = full.as_os_str().to_owned();
-            temp.push(format!(".{}.tmp", std::process::id()));
-            let temp = PathBuf::from(temp);
-            let written = fs::write(&temp, text).and_then(|()| fs::rename(&temp, &full));
-            if let Err(e) = written {
-                let _ = fs::remove_file(&temp);
-                return Err(StoreError(format!(
-                    "{}: cannot be written: {e}",
-                    full.display()
-                )));
-            }
-        }
-        keep.insert(name.to_owned());
-    }
-    for entry in fs::read_dir(&backlog)
-        .map_err(|e| StoreError(format!("{}: cannot be read: {e}", backlog.display())))?
-        .flatten()
-    {
-        if !keep.contains(&entry.file_name()) {
-            let _ = fs::remove_file(entry.path());
-        }
-    }
-    Ok(())
+/// What the row search found for one candidate row, with the threshold of the space that scored it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowMatches {
+    /// The open rows nearest in meaning to the candidate, best first, with their cosine scores.
+    pub hits: Vec<NearestHit>,
+    /// The cosine at or above which a hit is the same work: the threshold the space `rows` declares. Scores are
+    /// only comparable inside the space that measured them, so no other space's number is ever applied here.
+    pub refuse_min: f32,
 }
 
-/// Removes the search view `db` (with its WAL, shared memory and `owner.json`) when pkm recorded it for a vault other
-/// than `vault`. pkm keeps one search DB per vault and its worker refuses a foreign one on every start without ever
-/// reporting the search broken, so a view left by an earlier vault path (the row search searched the project root
-/// before it read its mirror tree) made every row search wait out its whole timeout. The view is rebuilt from the
-/// files.
-fn drop_foreign_search_db(db: &Path, vault: &Path) -> Result<(), StoreError> {
-    let owner = db.with_file_name("owner.json");
-    let recorded = fs::read_to_string(&owner)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .and_then(|v| v.get("vault").and_then(Value::as_str).map(PathBuf::from));
-    if recorded.is_none_or(|recorded| recorded == vault) {
-        return Ok(());
+impl RowMatches {
+    /// The open row that refuses the candidate as a near duplicate: the best hit at or above [`Self::refuse_min`].
+    /// Below it a hit is only a candidate ([`check::ADVISORY_MIN`] is the advise floor) and never refuses.
+    pub fn duplicate(&self) -> Option<&NearestHit> {
+        self.hits
+            .iter()
+            .filter(|hit| hit.score >= self.refuse_min)
+            .max_by(|a, b| a.score.total_cmp(&b.score))
     }
-    for suffix in ["", "-wal", "-shm"] {
-        let mut file = db.as_os_str().to_owned();
-        file.push(suffix);
-        match fs::remove_file(PathBuf::from(&file)) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(StoreError(format!(
-                    "{}: cannot be removed: {e}",
-                    Path::new(&file).display()
-                )))
-            }
-        }
-    }
-    fs::remove_file(&owner)
-        .map_err(|e| StoreError(format!("{}: cannot be removed: {e}", owner.display())))
 }
 
-/// The open backlog rows nearest in meaning to the candidate row, best first, with their cosine scores.
+/// The open backlog rows nearest in meaning to the candidate row, with the threshold that judges them.
 ///
 /// The candidate is its repository path and the bytes of its file; `open_rows` are the rows whose status is not `done`
-/// or `dropped`, pending ones included, each with its bytes. None of them has to exist in the project tree: the search
-/// reads a mirror of exactly these files kept under `paths.dir`, so the candidate is asked by its note (a text query is
-/// rescored and the thresholds would not mean the same) without being written where the project keeps its rows. A
-/// closed row and the candidate itself are never returned because they are not listed. A search that cannot run is
-/// [`SearchUnavailable`] with its reason.
+/// or `dropped`, pending ones included, each with its bytes. None of them has to exist in the project tree: they are
+/// handed to the space `rows` as its whole corpus (a mirror the space keeps under the project's `.fgos`), so the
+/// candidate is asked by its note (a text query is rescored and the threshold would not mean the same) without being
+/// written where the project keeps its rows. A closed row and the candidate itself are never returned because they
+/// are not listed. A search that cannot run is [`SearchUnavailable`] with its reason.
 pub fn nearest_rows(
-    paths: &RowSearchPaths,
+    home: &StoreHome,
     candidate_path: &str,
     candidate_text: &[u8],
     open_rows: &[RowFile],
-) -> Result<Vec<NearestHit>, SearchUnavailable> {
-    let unavailable = |e: StoreError| SearchUnavailable(e.to_string());
-    let refuse_min = refuse_threshold(&paths.rule_profile).map_err(unavailable)?;
-    let tree = paths.dir.join("tree");
-    let mut files: Vec<(&str, &[u8])> = vec![(candidate_path, candidate_text)];
-    files.extend(
-        open_rows
-            .iter()
-            .map(|r| (r.path.as_str(), r.text.as_slice())),
-    );
-    mirror_rows(&tree, &files).map_err(unavailable)?;
-    drop_foreign_search_db(&paths.dir.join("rows-search.db"), &tree).map_err(unavailable)?;
-    let store = StorePaths {
-        repo_root: tree,
-        graph_db: paths.dir.join("rows.db"),
-        profile: write_row_profile(paths, refuse_min).map_err(unavailable)?,
-        search: SearchPaths {
-            db: paths.dir.join("rows-search.db"),
-            model_dir: paths.model_dir.clone(),
-            embedder: paths.embedder,
-        },
-    };
-    let index = RuleIndex::open(&store, true).map_err(unavailable)?;
+) -> Result<RowMatches, SearchUnavailable> {
+    let mut files = vec![MirrorFile {
+        path: candidate_path,
+        bytes: candidate_text,
+    }];
+    files.extend(open_rows.iter().map(|row| MirrorFile {
+        path: &row.path,
+        bytes: &row.text,
+    }));
+    let inputs = home.inputs(Corpus::Mirror(&files), ROW_PROFILE, ROW_PACKS);
+    let session = open(&space(ROWS).map_err(unavailable)?, &inputs).map_err(unavailable)?;
+    let refuse_min = refuse_min(&session).map_err(unavailable)?;
     let corpus: Vec<(String, String)> = open_rows
         .iter()
         .map(|r| (r.id.clone(), r.path.clone()))
         .collect();
-    index.nearest(candidate_path, &corpus, NO_LIMIT as u64)
+    let hits = nearest_hits(&session, Ask::Note(candidate_path), &corpus, NO_LIMIT)?;
+    Ok(RowMatches { hits, refuse_min })
 }
 
 /// The in-force rules nearest in meaning to an outside unit's text, best first: the clash candidates of the label
 /// prompt. Opens the rule index with search; a search that cannot run is [`SearchUnavailable`] with its reason.
 pub fn label_candidates(
-    paths: &StorePaths,
+    home: &StoreHome,
     corpus: &[RuleFile],
     in_force: &BTreeSet<String>,
     text: &str,
     limit: usize,
 ) -> Result<Vec<Candidate>, SearchUnavailable> {
-    let index = RuleIndex::open(paths, true).map_err(|e| SearchUnavailable(e.to_string()))?;
+    let index = RuleIndex::open(home, true).map_err(unavailable)?;
     let ids: Vec<(String, String)> = corpus
         .iter()
         .map(|f| (f.unit.id.clone(), f.source.clone()))
