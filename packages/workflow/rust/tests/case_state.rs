@@ -1614,13 +1614,18 @@ fn an_advance_holder_killed_after_it_took_the_lock_does_not_block_the_next_advan
     );
     holder.kill().unwrap();
     holder.wait().unwrap();
+    // Windows releases a killed process's file locks a moment after the process is reaped.
     let started = Instant::now();
-    assert!(
-        try_acquire_advance(root, "wf-gate", None)
-            .unwrap()
-            .is_some(),
-        "no stale lock to clear"
-    );
+    let acquired = loop {
+        match try_acquire_advance(root, "wf-gate", None) {
+            Ok(held) => break held,
+            Err(_) if cfg!(windows) && started.elapsed() < Duration::from_secs(8) => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => panic!("{}", error.message),
+        }
+    };
+    assert!(acquired.is_some(), "no stale lock to clear");
     assert!(started.elapsed() < Duration::from_secs(10));
 }
 

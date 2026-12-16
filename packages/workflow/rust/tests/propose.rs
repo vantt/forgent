@@ -532,8 +532,10 @@ fn every_capability_and_pattern_the_coding_table_names_exists_in_the_standard_an
 fn a_domain_uses_its_own_slice_table_and_a_domain_that_keeps_none_is_refused_by_name() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let coding =
-        std::fs::read_to_string(repo_root().join("domains/coding/slice-kinds.yaml")).unwrap();
+    // A Windows checkout may carry CRLF line ends; the rule edit below matches LF text.
+    let coding = std::fs::read_to_string(repo_root().join("domains/coding/slice-kinds.yaml"))
+        .unwrap()
+        .replace("\r\n", "\n");
     put(
         root,
         "domains/ops/slice-kinds.yaml",

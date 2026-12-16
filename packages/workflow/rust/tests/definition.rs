@@ -166,7 +166,29 @@ fn with_placeholder(value: &Value, path: &Path, placeholder: &str) -> Value {
     let text = serde_json::to_string(value).expect("JSON");
     let shown = serde_json::to_string(&path.display().to_string()).expect("JSON");
     let shown = &shown[1..shown.len() - 1];
-    serde_json::from_str(&text.replace(shown, placeholder)).expect("JSON")
+    let replaced: Value = serde_json::from_str(&text.replace(shown, placeholder)).expect("JSON");
+    slashed_under(replaced, placeholder)
+}
+
+/// The vectors spell every path under a placeholder with `/`; a Windows path under it keeps its `\` until here.
+fn slashed_under(value: Value, placeholder: &str) -> Value {
+    match value {
+        Value::String(text) if cfg!(windows) && text.starts_with(placeholder) => {
+            Value::String(text.replace('\\', "/"))
+        }
+        Value::Array(items) => Value::Array(
+            items
+                .into_iter()
+                .map(|v| slashed_under(v, placeholder))
+                .collect(),
+        ),
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(k, v)| (k, slashed_under(v, placeholder)))
+                .collect(),
+        ),
+        other => other,
+    }
 }
 
 #[test]
