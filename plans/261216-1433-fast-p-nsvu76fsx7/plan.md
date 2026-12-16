@@ -12,6 +12,7 @@ source:
   - p-nsvu76fsx7
 footprint:
   - plans/261216-1433-fast-p-nsvu76fsx7/**
+  - docs/platform/semantic-search/spec.md
 created: 2026-12-16
 ---
 
@@ -41,7 +42,7 @@ Named debt of plan 261210-1810-semantic-search-space, criterion 13. First-query 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-nsvu76fsx7](phase-01-fast-lane.md) | - | `plans/261216-1433-fast-p-nsvu76fsx7/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-nsvu76fsx7](phase-01-fast-lane.md) | - | `plans/261216-1433-fast-p-nsvu76fsx7/**`, `docs/platform/semantic-search/spec.md` | 1 | ready |
 
 ## Unattended run
 
