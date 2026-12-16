@@ -918,6 +918,36 @@ mod tests {
             shown["status"],
             "ticket t1 running 2m15s: land slot-wait, 1 ahead"
         );
+        // Ported from main's head-request.test.mjs (367dc676cf): a gate names itself and its attempt, an unreadable
+        // sidecar shows no progress, and a run reads its unit run id from progress before the host printed one.
+        write(
+            &mine.join("t1.progress"),
+            &json!({"phase": "gate", "gate": "cargo test", "attempt": 2}),
+            false,
+        )
+        .unwrap();
+        let shown = view(&running("t1"), &mine, true, at, &|_| Value::Null);
+        assert_eq!(shown["progress"]["attempt"], 2);
+        assert!(shown["progress"].get("ahead").is_none(), "{shown}");
+        assert_eq!(
+            shown["status"],
+            "ticket t1 running 2m15s: land gate \"cargo test\" (attempt 2)"
+        );
+        std::fs::write(mine.join("t1.progress"), "{not json").unwrap();
+        let shown = view(&running("t1"), &mine, true, at, &|_| Value::Null);
+        assert!(shown.get("progress").is_none(), "{shown}");
+        assert_eq!(shown["status"], "ticket t1 running 2m15s");
+        let run = json!({"id": "r1", "verb": "run", "state": "running", "startedAt": "2026-12-14T10:00:00.000Z"});
+        write(&mine.join("r1.json"), &run, false).unwrap();
+        write(
+            &mine.join("r1.progress"),
+            &json!({"unitRunId": "unit-run-live-9"}),
+            false,
+        )
+        .unwrap();
+        let shown = view(&run, &mine, true, at, &|id| json!({ "asked": id }));
+        assert_eq!(shown["unitRunId"], "unit-run-live-9");
+        assert_eq!(shown["assignment"]["asked"], "unit-run-live-9");
         let _ = std::fs::remove_dir_all(&root);
     }
 }
