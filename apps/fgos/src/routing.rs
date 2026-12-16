@@ -1582,6 +1582,16 @@ mod tests {
         );
     }
 
+    // The Iron Law refusal of `land` tells the caller to re-run with this switch; the table must let it through.
+    #[test]
+    fn land_accepts_the_iron_law_acknowledgement_its_refusal_names() {
+        assert!(check_call(
+            route("land"),
+            &call("land", &["feature", "--acknowledge-iron-law"])
+        )
+        .is_ok());
+    }
+
     #[test]
     fn a_flag_with_an_equals_value_is_refused_whole_and_a_bare_separator_ends_the_flags() {
         let fault =
