@@ -183,12 +183,7 @@ fn filled_land_target() -> (Scratch, PathBuf) {
         let file = deps.join(name);
         std::fs::write(&file, [0u8; 100]).unwrap();
         let when = std::time::SystemTime::now() - std::time::Duration::from_secs(age * 1000);
-        std::fs::File::options()
-            .write(true)
-            .open(&file)
-            .unwrap()
-            .set_modified(when)
-            .unwrap();
+        fgos_process::test_support::set_modified(&file, when);
     }
     (root, land)
 }
@@ -392,18 +387,10 @@ fn age_tree(path: &Path, age: std::time::Duration) {
         if entry.file_type().unwrap().is_dir() {
             age_tree(&entry.path(), age);
         } else {
-            std::fs::File::options()
-                .write(true)
-                .open(entry.path())
-                .unwrap()
-                .set_modified(when)
-                .unwrap();
+            fgos_process::test_support::set_modified(&entry.path(), when);
         }
     }
-    std::fs::File::open(path)
-        .unwrap()
-        .set_modified(when)
-        .unwrap();
+    fgos_process::test_support::set_modified(path, when);
 }
 
 /// Owns the reap of head cargo directories (it replaces the test
@@ -487,12 +474,7 @@ fn add_pool_slot(land: &Path, k: u32, outputs: &[(&str, u64)]) -> PathBuf {
         let file = deps.join(name);
         std::fs::write(&file, [0u8; 100]).unwrap();
         let when = std::time::SystemTime::now() - std::time::Duration::from_secs(*age);
-        std::fs::File::options()
-            .write(true)
-            .open(&file)
-            .unwrap()
-            .set_modified(when)
-            .unwrap();
+        fgos_process::test_support::set_modified(&file, when);
     }
     slot
 }
