@@ -33,3 +33,6 @@ mod test_depmap_lock;
 
 #[path = "test_run.rs"]
 mod test_run;
+
+#[path = "verify.rs"]
+mod verify;
