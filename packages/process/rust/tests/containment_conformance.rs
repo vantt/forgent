@@ -159,7 +159,6 @@ fn tree_ends(driver: &dyn ContainmentDriver, props: &Props) {
     let mut spawned = driver
         .spawn_in(&mut domain, workload(Workload::Tree(&dir)))
         .unwrap();
-    assert_eq!(driver.is_empty(&mut domain), DomainState::NotEmpty);
 
     #[cfg(unix)]
     let (member, escape) = (
@@ -194,6 +193,9 @@ fn tree_ends(driver: &dyn ContainmentDriver, props: &Props) {
         })
         .collect();
 
+    // Judged only once the escapee has left the tree: a scan that met it still under its launching subshell would
+    // record it as a tree member, and the kill would then end it, which is the driver working, not the escape failing.
+    assert_eq!(driver.is_empty(&mut domain), DomainState::NotEmpty);
     assert_eq!(driver.kill_all(&mut domain, 0), KillOutcome::Ok);
     assert_eq!(driver.is_empty(&mut domain), DomainState::Empty);
 
