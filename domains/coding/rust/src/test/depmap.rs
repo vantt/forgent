@@ -455,7 +455,7 @@ mod tests {
 
     #[test]
     fn a_map_written_by_the_node_selector_reads_and_rewrites_to_an_equal_document() {
-        // Written by `buildDepMap` of scripts/lib/test-deps.mjs at 6ee377a190 from the records beside it, then
+        // Written by `buildDepMap` of the retired Node selector (scripts/lib/test-deps.mjs, deleted after 6ee377a190) at 6ee377a190 from the records beside it, then
         // `JSON.stringify(map)`: the stored form both sides write.
         let node: Value = serde_json::from_str(include_str!(
             "../../tests/fixtures/depmap/node-written-v1.json"

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync, spawn, spawnSync} from 'node:child_process';
-import {ensureHostBin, ensureGitAddon as buildAddon, gitAddonDirectory, gitAddonSourceDigest, GIT_ADDON_SOURCE_DIGEST_FILE, GIT_ADDON_KEEP_MS} from '../../scripts/lib/git-addon-stage.mjs';
+import {ensureHostBin, ensureGitAddon as buildAddon, reuseGitAddon, gitAddonDirectory, gitAddonSourceDigest, GIT_ADDON_SOURCE_DIGEST_FILE, GIT_ADDON_KEEP_MS} from '../../scripts/lib/git-addon-stage.mjs';
 import {archiveDirectory, ARCHIVE_SHA256} from '../../scripts/ort-static.mjs';
 import {DEV_ADDON_FILE, readDevAddon, writeDevHostRelease} from '../../scripts/lib/dev-host-manifest.mjs';
 import {ensureGitAddon, root} from '../helpers/git-addon.mjs';
@@ -376,4 +376,21 @@ test('a published digest directory is never rewritten: a second stage of the sam
     for (const result of results) assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(leftovers(), [], 'no private directory is left behind');
   } finally { fs.rmSync(temp, {recursive: true, force: true}); }
+});
+
+test('a test process whose env names the run\'s staged manifest for this checkout reuses it without fingerprinting the workspace, so its record never lists every crate', () => {
+  // No Cargo.toml here: fingerprinting the sources would throw, so a returned stage proves no walk ran.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-deps-inherited-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'staged'));
+    fs.writeFileSync(path.join(dir, 'staged', 'fgos'), '');
+    const manifest = path.join(dir, 'staged', 'manifest.json');
+    fs.writeFileSync(manifest, JSON.stringify({ schemaVersion: 2, entries: { fgos: 'staged/fgos' }, components: { payload: { root: '.' } } }));
+    fs.writeFileSync(path.join(dir, 'staged', 'native-addon.json'), JSON.stringify({ path: 'staged/fgos.node' }));
+    const env = { FGOS_ACTIVE_MANIFEST_PATH: manifest, FGOS_ACTIVE_RELEASE_PATH: dir };
+    assert.deepEqual(reuseGitAddon(env, dir), { manifest, hostBin: path.join(dir, 'staged', 'fgos'), addon: path.join(dir, 'staged', 'fgos.node') });
+    assert.throws(() => reuseGitAddon({}, dir), /ENOENT/, 'without the inherited manifest the sources are fingerprinted');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

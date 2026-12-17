@@ -7,7 +7,8 @@ use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
 use fgos_coding::test::plan::{audit, plan, render_text, PlanInput, PlanOutcome};
 use fgos_coding::test::run::{
     full_suite_queue, run, spawn_child, ChildSpec, Hold, RunArgs, RunPorts, DEP_RECORD_ENV,
-    FAILED_FILES_ENV, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
+    FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV,
+    RUN_METRICS_PATH,
 };
 use serde_json::Value;
 use std::cell::RefCell;
@@ -332,6 +333,41 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         lines[1]["rust"],
         serde_json::json!({"artifacts": 1, "tests": 1})
     );
+
+    // A selection of HEAVY_NODE_FILES files and HEAVY_CRATES crates is suite-sized: queued, the runner gets the
+    // selected files (not the whole suite) and the crates.
+    let files: Vec<String> = (0..HEAVY_NODE_FILES)
+        .map(|i| format!("test/t{i}.test.mjs"))
+        .collect();
+    let crates: Vec<String> = (0..HEAVY_CRATES).map(|i| format!("crate-{i}")).collect();
+    let mut many = light_plan(&files.iter().map(String::as_str).collect::<Vec<_>>());
+    many.crates = Some(Affected {
+        artifacts: crates.clone(),
+        tests: crates.clone(),
+    });
+    log.borrow_mut().clear();
+    specs.borrow_mut().clear();
+    assert_eq!(run(&many, &args(false, &[]), &settings(), &ports), Ok(0));
+    assert_eq!(*log.borrow(), ["queue", "runner", "cargo", "release"]);
+    let taken = specs.borrow().clone();
+    assert_eq!(
+        taken[0]
+            .args
+            .iter()
+            .filter(|a| a.ends_with(".test.mjs"))
+            .count(),
+        HEAVY_NODE_FILES
+    );
+    assert_eq!(env_of(&taken[0], QUEUE_HELD_ENV), Some("1"));
+
+    // A few files beside `cargo test --workspace` is the whole workspace on the Rust side: heavy.
+    let mut whole = light_plan(&["test/t1.test.mjs"]);
+    whole.crates = None;
+    log.borrow_mut().clear();
+    specs.borrow_mut().clear();
+    assert_eq!(run(&whole, &args(false, &[]), &settings(), &ports), Ok(0));
+    assert_eq!(*log.borrow(), ["queue", "runner", "cargo", "release"]);
+    assert_eq!(specs.borrow()[1].args, ["test", "--workspace"]);
     let _ = fs::remove_dir_all(&root);
 }
 

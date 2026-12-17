@@ -376,7 +376,7 @@ verify:
     - name: tests
       run: [fgos, coding, test, run, --base, "{base}"]
   # @fgos:doc How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.
-  # @fgos:why plan 261215-1327 (owner decision 2026-12-15): the coding pack's test selector reads this repository's runner, suite weights and built-artifact table from config instead of tables inside scripts/lib/test-deps.mjs; node.files is the default and is not written.
+  # @fgos:why plan 261215-1327 (owner decision 2026-12-15): the coding pack's test selector reads this repository's runner, suite weights and built-artifact table from config instead of tables inside the retired Node selector; node.files is the default and is not written.
   tests:
     # @fgos:doc The Node test files and the runner that runs them.
     node:
@@ -436,14 +436,15 @@ sessionRotation:
 # @fgos:doc The project's release recipe that `fgos release run` follows: checks, the rollout command, its probe and its rollback.
 release:
   # @fgos:doc Commands that must all exit 0 before the release applies, each a list of words run with no shell in a clean checkout of the trunk tip being released (made and removed by the release run), not from the project root, with `TMPDIR` inside that checkout and no inherited `FGOS_*` variable, so a recipe needs no `env TMPDIR=...` or `env -u FGOS_STATE_ROOT` wrapper. Default: [].
-  # @fgos:why [500b5710-ab7f-4765-8e80-eb1492bf1d7b] the release check runs the tests a change can affect (scripts/test-affected.mjs); the base is the commit the last release put in place (FGOS_RELEASE_BASE, set by the release run; main when none is on record); a missing map or an unresolvable base runs the whole suite and workspace as before; the Node check names no --test-concurrency: the run sizes it from the memory peak per slot its last full-slot run measured in its own scope, the gate.memoryPercent cap and the memory available at start (scripts/run-tests.mjs sizeConcurrency, plan 261213-0816-narrow-test-evidence phase 3), and with no record yet runs at Node's default inside the same capped scope
+  # @fgos:why [500b5710-ab7f-4765-8e80-eb1492bf1d7b] the release check runs the tests a change can affect (`fgos coding test run`, the coding pack's selector, plan 261215-1327); the base is the commit the last release put in place (FGOS_RELEASE_BASE, set by the release run; main when none is on record); a missing map or an unresolvable base runs the whole suite and workspace as before; the Node check names no --test-concurrency: the run sizes it from the memory peak per slot its last full-slot run measured in its own scope, the gate.memoryPercent cap and the memory available at start (scripts/run-tests.mjs sizeConcurrency, plan 261213-0816-narrow-test-evidence phase 3), and with no record yet runs at Node's default inside the same capped scope
   checks:
     - - env
       - -u
       - FGOS_STATE_ROOT
       - TMPDIR=/var/tmp/r
-      - node
-      - scripts/test-affected.mjs
+      - fgos
+      - coding
+      - test
       - run
       - --only
       - node
@@ -451,8 +452,9 @@ release:
       - -u
       - FGOS_STATE_ROOT
       - TMPDIR=/var/tmp/r
-      - node
-      - scripts/test-affected.mjs
+      - fgos
+      - coding
+      - test
       - run
       - --only
       - rust

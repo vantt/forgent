@@ -11,8 +11,7 @@ import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs, scopeMemoryFile 
 import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../scripts/lib/native-door.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
-import { HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV } from '../../scripts/lib/full-suite-queue.mjs';
-import { run as runAffected } from '../../scripts/test-affected.mjs';
+import { HEAVY_NODE_FILES, QUEUE_HELD_ENV } from '../../scripts/lib/full-suite-queue.mjs';
 import { writeRawProjectConfig } from '../helpers/config-fixture.mjs';
 
 // A fake `spawn` stands for a test process that loaded the `.fgos` write witness (its argv preloads it):
@@ -370,51 +369,6 @@ test('a heavy chosen run waits on the full-suite lock and a light one does not',
   assert.equal(run([light]), 0);
   assert.deepEqual(order, ['run'], 'a light chosen run takes no queue and stages nothing');
   assert.equal(QUEUE_HELD_ENV in childEnv, false, 'nothing claims a hold a light run never took');
-});
-
-test('a test-affected heavy run stages the lock driver, holds the queue across node and cargo, and its node child does not queue again', () => {
-  const runtime = tmpFixtureRoot();
-  const files = Array.from({ length: HEAVY_NODE_FILES }, (_, i) => `test/fixture-${i}.test.mjs`);
-  const light = files.slice(0, 5);
-  const crates = Array.from({ length: HEAVY_CRATES }, (_, i) => `crate-${i}`);
-  const planned = (overrides) => ({
-    base: 'main', full: false, allTests: files, paths: ['scripts/x.mjs'], refreshedEntries: 0,
-    selected: files, reasons: Object.fromEntries(files.map((file) => [file, 'reads scripts/x.mjs'])), unmapped: [], untouched: [],
-    run: files, deferred: [], crates: { artifacts: crates, tests: crates }, rustWhy: `${crates.length} crate(s) rebuilt, ${crates.length} with tests to run`,
-    ...overrides,
-  });
-  const order = [];
-  const nodeRuns = [];
-  const drive = (plan) => {
-    order.length = 0;
-    nodeRuns.length = 0;
-    return runAffected(
-      { base: 'main', only: null, deferOver: null, record: false, rest: [] },
-      {
-        planRun: () => plan,
-        stage: () => { order.push('stage'); },
-        queue: () => { order.push('queue'); return () => order.push('release'); },
-        spawnNode: (_exec, argv, opts) => { order.push('node'); nodeRuns.push({ argv, env: opts.env }); return { status: 0 }; },
-        spawnCargo: () => { order.push('cargo'); return { status: 0 }; },
-        runtime,
-        env: {},
-      },
-    );
-  };
-
-  assert.equal(drive(planned()), 0);
-  assert.deepEqual(order, ['stage', 'queue', 'node', 'cargo', 'release'], 'the lock driver is staged, one hold covers both children, and it is given back once at the end');
-  assert.equal(nodeRuns[0].argv.filter((arg) => arg.endsWith('.test.mjs')).length, HEAVY_NODE_FILES, 'the node child runs the planned files, not the whole suite');
-  assert.equal(nodeRuns[0].env[QUEUE_HELD_ENV], '1', 'the node child never queues behind the parent that already holds it');
-
-  assert.equal(drive(planned({ run: light, selected: light, allTests: light, crates: null })), 0);
-  assert.deepEqual(order, ['stage', 'queue', 'node', 'cargo', 'release'], 'a few files beside `cargo test --workspace` is the whole workspace on the Rust side, so the job is heavy');
-  assert.equal(nodeRuns[0].env[QUEUE_HELD_ENV], '1', 'the node child of a queued run never waits on its parent');
-
-  const twoCrates = { artifacts: crates.slice(0, 2), tests: crates.slice(0, 2) };
-  assert.equal(drive(planned({ run: light, selected: light, allTests: light, crates: twoCrates })), 0);
-  assert.deepEqual(order, ['node', 'cargo'], 'five files and two crates fit beside another run: no queue step and nothing staged');
-  assert.equal(QUEUE_HELD_ENV in nodeRuns[0].env, false, 'nothing claims a hold a light run never took');
 });
 
 test('runTests forwards extra runner args without letting them replace the full file list (R5)', () => {
@@ -1696,8 +1650,8 @@ test('the suite report module does not import the launcher back, or the launcher
   const launcher = path.join(REPO_ROOT, 'scripts', 'run-tests.mjs');
   const report = staticImportClosure(path.join(REPO_ROOT, 'scripts', 'test-proof-inventory.mjs'));
   assert.equal(report.has(launcher), false, 'test-proof-inventory.mjs reaches run-tests.mjs through static imports');
-  // The check sees a cycle when there is one: test-affected.mjs imports the launcher directly.
-  assert.equal(staticImportClosure(path.join(REPO_ROOT, 'scripts', 'test-affected.mjs')).has(launcher), true);
+  // The check sees a cycle when there is one: merge-test-shards.mjs imports the launcher directly.
+  assert.equal(staticImportClosure(path.join(REPO_ROOT, 'scripts', 'merge-test-shards.mjs')).has(launcher), true);
 });
 
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
@@ -1748,3 +1702,21 @@ for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
     assert.ok(fs.existsSync(neighbour), "another run's dir is untouched");
   });
 }
+
+test('a full run names the test files that failed through the reporter, and a passing file is not named', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'test-failed-files-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'bad.test.mjs'), "import test from 'node:test';\ntest('fails', () => { throw new Error('x'); });\n");
+    fs.writeFileSync(path.join(dir, 'good.test.mjs'), "import test from 'node:test';\ntest('passes', () => {});\n");
+    const log = path.join(dir, 'failed.txt');
+    const reporter = pathToFileURL(path.resolve('scripts/run-tests.mjs')).href;
+    const run = spawnSync(process.execPath, ['--test', `--test-reporter=${reporter}`, path.join(dir, 'bad.test.mjs'), path.join(dir, 'good.test.mjs')], {
+      cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH, FGOS_TEST_FAILED_FILES_TO: log },
+    });
+    assert.notEqual(run.status, 0);
+    const named = [...new Set(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean))];
+    assert.deepEqual(named, [path.join(dir, 'bad.test.mjs')]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

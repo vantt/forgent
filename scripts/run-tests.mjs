@@ -118,11 +118,11 @@ export const FGOS_WRITE_WITNESS_LOG_ENV = 'FGOS_TEST_FGOS_WRITE_WITNESS_LOG';
 export const FGOS_WRITE_WITNESS_DIR_ENV = 'FGOS_TEST_FGOS_WRITE_WITNESS_DIR';
 export const CASE_COUNT_LOG_ENV = 'FGOS_TEST_CASE_COUNT_LOG';
 // Set FGOS_TEST_DEP_RECORD_TO=<file> to have every test file's processes record the repository paths they touch
-// (scripts/lib/test-dep-recorder.mjs) into that JSONL; scripts/lib/test-deps.mjs builds the dependency map from it.
+// (scripts/lib/test-dep-recorder.mjs) into that JSONL; `fgos coding test` (the coding pack) builds the dependency map from it.
 export const DEP_RECORD_ENV = 'FGOS_TEST_DEP_RECORD_TO';
 export const TEST_DEP_RECORDER_PATH = path.join(REPO_ROOT, 'scripts', 'lib', 'test-dep-recorder.mjs');
 // Set FGOS_TEST_FAILED_FILES_TO=<file> to have the reporter append the absolute path of every test file with a failing
-// test (one line each, possibly repeated) to it: scripts/test-affected.mjs reads which files failed from this, not from text.
+// test (one line each, possibly repeated) to it: `fgos coding test` reads which files failed from this, not from text.
 export const FAILED_FILES_ENV = 'FGOS_TEST_FAILED_FILES_TO';
 const CASE_REPORTER_PATH = fileURLToPath(import.meta.url);
 

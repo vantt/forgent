@@ -429,7 +429,7 @@ pub const RELEASE_RUN_ENV: &str = "FGOS_RELEASE_RUN";
 /// Names the directory a stage command writes the checked tree to.
 pub const STAGE_DIR_ENV: &str = "FGOS_RELEASE_STAGE_DIR";
 /// Names the trunk commit the last release put in place, for the checks of a run that has one on record: a check
-/// that selects by change (`scripts/test-affected.mjs`) compares the tip against it, because the tip checked out is
+/// that selects by change (`fgos coding test run`) compares the tip against it, because the tip checked out is
 /// `main` itself and a comparison with `main` always reads as no change.
 pub const RELEASE_BASE_ENV: &str = "FGOS_RELEASE_BASE";
 /// Names the source `fgctl upgrade` applies.

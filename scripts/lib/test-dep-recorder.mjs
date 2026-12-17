@@ -2,7 +2,7 @@
 // record dependencies (FGOS_TEST_DEP_LOG set). It writes, for each test file, the repository paths that file's
 // processes actually touched: every module loaded, every path read, listed, statted or probed through Node's `fs`,
 // and every repository path handed to a child process (a script, a built binary). The record is the ground truth
-// scripts/lib/test-deps.mjs selects tests from: a test is affected by a change when the change touches a path in
+// `fgos coding test` (the coding pack's dependency map) selects tests from: a test is affected by a change when the change touches a path in
 // its record. A directory read or listing is recorded as the directory with a trailing slash, so a file created
 // inside it later still reaches the test that listed it.
 //
