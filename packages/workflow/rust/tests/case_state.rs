@@ -1607,11 +1607,14 @@ fn an_advance_holder_killed_after_it_took_the_lock_does_not_block_the_next_advan
     }
     let busy = acquire_advance(root, "wf-gate", None).unwrap_err();
     assert_eq!(busy.code, "case-advance-busy");
-    assert!(
-        busy.message.contains(&format!("process {}", holder.id())),
-        "{}",
-        busy.message
-    );
+    // Windows has no API that lists byte-range lock holders (the holder-lock driver says so), so the busy answer
+    // there cannot name the holder's pid and says "another process"; elsewhere it names the pid.
+    let named = if cfg!(windows) {
+        "another process".to_string()
+    } else {
+        format!("process {}", holder.id())
+    };
+    assert!(busy.message.contains(&named), "{}", busy.message);
     holder.kill().unwrap();
     holder.wait().unwrap();
     // Windows releases a killed process's file locks a moment after the process is reaped.
