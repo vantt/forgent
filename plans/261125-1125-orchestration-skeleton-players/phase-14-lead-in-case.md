@@ -1,37 +1,48 @@
 # Phase 14: Lead runs phases inside cases; one harness
 
 Decision: OS-D21 (2) and (4): each phase is mapped at execution into one or more guide cases through
-`fgos workflow propose` (domain table plus the lead's judgement), the owner approves the mapping and frame once, cases
-inherit the plan approval (`--inherit`); the lead is the case's judge and does not run phases outside a case.
+`fgos workflow propose`, the owner approves the mapping and frame once, cases inherit the plan approval
+(`--inherit`); the lead is the case's judge and does not run phases outside a case. Waits on part b of the plan's
+owner question (the lead's new workflow rows).
 
 ## Inputs
 
-- `core/skills/fgos-lead/SKILL.md` (today step 2 runs each phase with a bare `fgos run ... --writes`).
-- `packages/execution/rust/src/run_request/` (the rule "a writing run needs a worktree no case owns").
-- `fgos run --help` (`--case`, `--activity`, `--route`); `fgos workflow --help` (`propose`, `start --frame`,
-  `--inherit`).
-- `domains/coding/slice-kinds.yaml`; discussion §3 4p (the walk-through of a coding plan).
+- `packages/run-supervisor/rust/src/head_relay.rs`: `RELAY_VERBS`, `run` (a lead's run: keys `prompt`, `provider`,
+  `capability`, `writes`, `worktree` plus `RUN_PASSTHROUGH_KEYS`; `--writes` checked against the plan footprint;
+  `COORDINATORS` run through `coordinator_run_argv`).
+- `packages/run-supervisor/contracts/head-request.v1.json`, `head-request-refusals.v1.json`.
+- `packages/session-host/contracts/head-permissions.v1.json` (persona `lead`: `run`, `land`, `worktree create`, ...;
+  no `workflow` row).
+- `core/skills/fgos-lead/SKILL.md` step 2 (a bare `fgos run ... --writes ... --plan --phase`) and
+  `core/skills/fgos-cook/SKILL.md` (the conductor sequence: propose, start with the frame, one run per slice with
+  `--case --activity`, gate).
+- `fgos run --help` (`--case`, `--activity`, `--route`; "a writing run needs a worktree no case owns").
 
 ## Footprint
 
-`packages/execution/rust/src/run_request/`, `packages/execution/rust/tests/run_request_case.rs` (new),
-`core/skills/fgos-lead/SKILL.md`.
+`packages/run-supervisor/rust/src/head_relay.rs`, `packages/run-supervisor/rust/tests/head_relay.rs`,
+`packages/run-supervisor/contracts/head-request.v1.json`,
+`packages/run-supervisor/contracts/head-request-refusals.v1.json`,
+`packages/session-host/contracts/head-permissions.v1.json`, `core/skills/fgos-lead/SKILL.md`.
 
 ## Steps
 
-1. Run door: a writing run whose caller role is a lead (`head:lead-*`, from Identity) and has no `--case` is refused
-   with `lead-run-outside-case`, naming `fgos workflow propose` and `fgos run --case`. Read-only runs stay allowed.
-2. Lead skill: per wave, write the slice list for its phases, run `fgos workflow propose --plan <dir>`, ask the
-   approval question it returns (one per plan), `fgos workflow start --frame ... --inherit`, then run each activity
-   with `fgos run --case <id> --activity <a>`; on a deviation past the frame, stop and raise (no self-widening). Land
-   and phase-table updates stay as today. Do not run `npm run build:skills`; phase 15 regenerates.
+1. Relay `run` for persona `lead`: accept `case`, `activity` and `route` and pass them as `--case`, `--activity`,
+   `--route`. A request that writes and names no case is refused `lead-run-outside-case`, naming
+   `fgos workflow propose` and `--case`; a read-only run stays allowed. Coordinators are unchanged.
+2. Lead workflow verbs, as the owner answers part b: `workflow propose` and `workflow status` as `read: true` rows;
+   `workflow start` and `workflow gate` as relay verbs limited to the lead's own plan worktree.
+3. Lead skill step 2: per wave, write the slice list for its phases, `fgos workflow propose --slices <file> --plan
+   plans/<dir>/plan.md`, ask the approval question it returns (one per plan), run its `commands` (start with the
+   frame, `--inherit` when offered), then each slice with `fgos run ... --case <id> --activity <a>`; on a deviation
+   past the frame, stop and raise (no self-widening). Land and phase-table updates stay as today.
 
 ## Verify
 
-`cargo test -p fgos-execution --test run_request_case`. Pass: a lead's writing run without `--case` is refused with
-`lead-run-outside-case`; the same run with `--case` and `--activity` is admitted by the case rules; a non-lead writing
-run in its own worktree is unchanged.
+`cargo test -p fgos-run-supervisor --test head_relay`, plus `fgos coding test run --base <branch point>`. Pass: a
+lead's writing run without a case is refused `lead-run-outside-case`; the same request with `case` and `activity`
+reaches the run door with both flags; a lead's read-only run and a coordinator's writing run are unchanged.
 
 ## Rollback
 
-Revert the phase commit; the skill and the refusal change together.
+Revert the phase commit; the skill, the permission rows and the refusal change together.
