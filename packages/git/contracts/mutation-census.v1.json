@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "93aa9b21482a6107fc794b17ae94e710d8d75a802f817c9ac7d0125ee1484120",
+  "payloadDigest": "8771709349f730c405b2c1b03086a70bec623d9705f819aa53f703e74cbb72b4",
   "files": {
     ".githooks/pre-commit": "e36577cc2a0e74d494a0a8214f5a83b0a9596b19ff8afcbc35ac7102a5627920",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1595,7 +1595,7 @@
     "packages/workflow/rust/src/status.rs": "aa099e832ff22262c76c6e9abf8a690fc683f01b2225ab10d0f7a8f0da4489a7",
     "packages/workflow/rust/tests/admission.rs": "a01a9375ae3855abb2f437107bbd8f1f8db4cea6688ea4148cdb2d575ca2e664",
     "packages/workflow/rust/tests/case_state.rs": "e4d48c0e049fbc12c674128eaac0c645f595fba3d50dcb05356f176197606a02",
-    "packages/workflow/rust/tests/definition.rs": "938f26b8ab166f9759dad0481a949c7ededa07acba56e59ba63a66372b9df35d",
+    "packages/workflow/rust/tests/definition.rs": "c2ac7b5dcf9d99627e3b38f646b673517d0ba699c5ff393d8d739bc7590c718f",
     "packages/workflow/rust/tests/handoff.rs": "04c7ce0245104afe952d315b72abca63c372651623d6955150d8cfc2f051feaf",
     "packages/workflow/rust/tests/ledger_write.rs": "3a9000cdaeb3d1c9820fb2435a9f777488dd3571d01435744742d902c307305f",
     "packages/workflow/rust/tests/projection.rs": "63d9aeec0de26f8682aa167108c2d290a88d2f6749218523471da60f43f85a4d",

@@ -562,6 +562,12 @@
           "reason": "tests on a child's tree prove nothing about the integrated tree"
         },
         {
+          "id": "review-cites-diff-and-verify",
+          "guard": "verify-receipt",
+          "subject": "child-verified",
+          "reason": "a review verdict that cites no candidate diff and verify result is not a receipt (RUL-WF-43)"
+        },
+        {
           "id": "consent-before-merge",
           "guard": "human-consent",
           "subject": "approved",
@@ -579,12 +585,6 @@
           "id": "tasteful-architecture",
           "becomes": "the receipt verdict of review-item",
           "note": "design quality is judged by a reviewer verdict and not by a mechanical check"
-        },
-        {
-          "id": "review-cites-diff-and-verify",
-          "becomes": "the receipt verdict of review-item",
-          "note": "evidenceRefs name a candidate diff and a verify result",
-          "per task-specs/review-item.md": null
         }
       ],
       "frameDefaults": {
@@ -874,12 +874,12 @@
           }
         }
       ],
-      "unenforced": [
+      "must": [
         {
           "id": "validate-report-shape",
-          "becomes": "the receipt verdict of validate-plan",
-          "note": "reality gate and a feasibility matrix for every medium+ risk",
-          "per task-specs/validate-plan.md": null
+          "guard": "verify-receipt",
+          "subject": "plan-validated",
+          "reason": "a validate verdict without the reality gate and a feasibility row for every medium+ risk is not a receipt (RUL-WF-43)"
         }
       ],
       "closure": [

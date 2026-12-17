@@ -1110,10 +1110,10 @@ fn each_short_coding_workflow_declares_its_hop_and_carries_the_harvested_rows() 
     assert!(shipped_workflow("coding/deliver")["runner"]
         .get("maxRounds")
         .is_none());
-    // Harvest rows 21 and 22: the evidence shape of validate and review receipts, left to the verdict.
-    let unenforced = |id: &str| ids(&shipped_workflow(id)["guide"]["unenforced"]);
-    assert!(unenforced("coding/plan").contains(&"validate-report-shape".to_string()));
-    assert!(unenforced("coding/deliver").contains(&"review-cites-diff-and-verify".to_string()));
+    // Harvest rows 21 and 22: the evidence shape of validate and review receipts is a MUST on verify-receipt (RUL-WF-43).
+    let must = |id: &str| ids(&shipped_workflow(id)["guide"]["must"]);
+    assert!(must("coding/plan").contains(&"validate-report-shape".to_string()));
+    assert!(must("coding/deliver").contains(&"review-cites-diff-and-verify".to_string()));
     // The supervisor relay: a bug plans with validate first and reads a purpose that shows the cause.
     let plan = shipped_workflow("coding/plan");
     let bug = &plan["guide"]["decisions"][0]["variants"]["bug"];

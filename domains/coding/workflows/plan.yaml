@@ -62,6 +62,6 @@ decisions:
         should: validate-plan
         reason: the cause is shown first and a validated plan is the frame the fix runs under
         mayInstead: [scout-blast-radius, shape-plan]
-unenforced:
-  - { id: validate-report-shape, becomes: the receipt verdict of validate-plan, note: reality gate and a feasibility matrix for every medium+ risk, per task-specs/validate-plan.md }
+must:
+  - { id: validate-report-shape, guard: verify-receipt, subject: plan-validated, reason: a validate verdict without the reality gate and a feasibility row for every medium+ risk is not a receipt (RUL-WF-43) }
 closure: [plan-validated]
