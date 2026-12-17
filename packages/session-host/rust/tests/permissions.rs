@@ -631,6 +631,64 @@ fn the_supervisor_and_the_secretary_send_a_row_to_the_fast_lane_and_no_other_hea
     }
 }
 
+// No other test proves the coach grant: the persona is new (plan 261122-2110-coach-agent-and-observe-views,
+// criterion 2). It settles frictions, lands only its report by paths, reads like any head and never writes the backlog.
+#[test]
+fn the_coach_settles_frictions_lands_only_by_paths_and_never_writes_the_backlog() {
+    let can_i = |line: &str| {
+        let words: Vec<String> = argv(line);
+        fgos_session_host::forwarder::can_i(
+            "coach",
+            &serde_json::json!(words),
+            std::path::Path::new("/p"),
+        )
+        .0
+    };
+    let resolve = decide(
+        "coach",
+        &argv("friction resolve --class c --reason wontfix"),
+    )
+    .unwrap();
+    assert_eq!(resolve.decision, Decision::Allow);
+    assert_eq!(resolve.rule.unwrap().policy, Policy::Forward);
+    let land = decide(
+        "coach",
+        &argv("land --paths plans/reports/r.md --message m"),
+    )
+    .unwrap();
+    assert_eq!(land.decision, Decision::Allow);
+    assert_eq!(land.rule.unwrap().policy, Policy::Node);
+    assert_eq!(
+        can_i("land --paths plans/reports/r.md --message m"),
+        Decision::Allow
+    );
+    for flag in ["--branch b", "--squash", "--target main", "--footprint a"] {
+        assert_eq!(
+            can_i(&format!("land --paths r.md --message m {flag}")),
+            Decision::Deny,
+            "{flag}"
+        );
+    }
+    for line in [
+        "backlog add --input -",
+        "backlog set p-1 --status done",
+        "backlog link p-1 --discovered-from p-2",
+        "backlog import plans/backlog/p-1-a.md",
+        "backlog claim plan:261125-2137-x --holder coach",
+    ] {
+        assert_eq!(decision("coach", line), Decision::Deny, "{line}");
+    }
+    // One read inherited from the base head.
+    let show = decide("coach", &argv("backlog show p-1")).unwrap();
+    assert_eq!(show.decision, Decision::Allow);
+    assert!(show.rule.unwrap().read);
+    let cage = head_cage("coach", None).unwrap();
+    assert_eq!(
+        (cage.writes, cage.mailbox, cage.peers),
+        (vec!["plans/reports".to_string()], false, false)
+    );
+}
+
 #[test]
 fn a_lead_writes_exactly_its_plan_directory_and_without_one_it_is_refused_plan_not_found() {
     // The launch's cage: the table gives a lead no writes because the table reads no files; the plan directory the
@@ -669,7 +727,7 @@ fn a_lead_writes_exactly_its_plan_directory_and_without_one_it_is_refused_plan_n
 #[test]
 fn every_cage_entry_names_an_existing_directory_or_file_of_the_repository_once() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    for persona in ["secretary", "supervisor", "shaper", "planner"] {
+    for persona in ["secretary", "supervisor", "shaper", "planner", "coach"] {
         let writes = head_cage(persona, None).unwrap().writes;
         let unique: std::collections::BTreeSet<_> = writes.iter().collect();
         assert_eq!(unique.len(), writes.len(), "{persona} lists no path twice");

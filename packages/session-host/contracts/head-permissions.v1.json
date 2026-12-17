@@ -85,6 +85,21 @@
         { "prefix": "request result", "decision": "allow", "policy": "node" }
       ]
     },
+    "coach": {
+      "inherits": "head",
+      "writes": ["plans/reports"],
+      "mailbox": false,
+      "peers": false,
+      "rules": [
+        { "prefix": "friction resolve", "decision": "allow" },
+        { "prefix": "land", "decision": "allow", "policy": "node", "refuseFlags": ["--branch", "--squash", "--target", "--footprint"] },
+        { "prefix": "backlog add", "decision": "deny" },
+        { "prefix": "backlog set", "decision": "deny" },
+        { "prefix": "backlog link", "decision": "deny" },
+        { "prefix": "backlog import", "decision": "deny" },
+        { "prefix": "backlog claim", "decision": "deny" }
+      ]
+    },
     "supervisor": {
       "inherits": "head",
       "writes": ["plans", "plans/backlog/*"],

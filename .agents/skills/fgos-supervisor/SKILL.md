@@ -44,7 +44,7 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
 
 1. `fgos supervisor queue` lists the unhandled events (including `coordination-help` raised by any head on the help
    queue, `coordination-handoff`, `coordination-chore`, `head-gone`, `session-idle`, `plan-no-progress`, `plan-done`,
-   `lane-freed`, `lead-turn-ended`, `question-answered` and `question-defaulted`). For each event, do the action below, and only after the action
+   `lane-freed`, `lead-turn-ended`, `question-answered`, `question-defaulted` and `coach-due`). For each event, do the action below, and only after the action
    is done run `fgos supervisor handled <id>`. A crash mid-drain leaves the event unhandled, so the next wake redoes
    it; make every action safe to redo (check before you start a session).
 2. `fgos questions --json` drains the owner questions that went moot on their own: for each open question whose `ref`
@@ -246,6 +246,15 @@ finish the event without step 4:
 Event `question-defaulted`: a question reached its deadline and the watcher applied its stated default. Resume the
 asker exactly as for `question-answered` (the same four steps); the asker goes on with the default, and a later owner
 answer still reaches it the same way.
+
+## Coach due
+
+Event `coach-due`: the watcher found friction for the learning loop. Unless a `head:coach-` role is live, run
+`fgos session start coach --name <project handle>`; then `fgos supervisor handled <event id>`. Once the coach's report
+is on main, stop it with `fgos session stop coach --name <name> --reason "report landed"`. A `coordination-help` event
+whose reason starts `coach finding:` goes to the secretary's backlog route like any other help event: open its row
+with `fgos backlog add` naming the report, or mail the secretary when the row needs the owner's own wording (Reports,
+below). An owner question it needs takes the five-part form of `../_shared/owner-communication.md#decision-question`.
 
 ## Help queue (coordination-help)
 
