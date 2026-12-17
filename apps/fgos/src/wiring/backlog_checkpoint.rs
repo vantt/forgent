@@ -2162,11 +2162,23 @@ pub fn checkpoint_load(
         }
         // The last render: this machine's record, else the store's own render over the target tip file (never the raw
         // tip text itself, which would skip a hand edit already on the tip and let step 2 overwrite it).
-        let (last_text, since, tip_fields) = match ledger.renders.get(&target) {
+        let (last_text, since, tip_fields, claim_tip) = match ledger.renders.get(&target) {
             Some(last) => {
                 if blob_sha(&text) == last.sha {
                     continue;
                 }
+                // On an artifact the store holds no claim on, a claim field landed on the tip after this machine's
+                // last render (an ordinary commit that rewrote `base`, say) is the tip's, not this land's: read the
+                // tip's claim fields so the filter below drops it. A held claim stays checked against the tip.
+                let unclaimed = view
+                    .artifacts
+                    .get(&target)
+                    .is_none_or(|artifact| artifact.claim.is_none());
+                let claim_tip = match scope {
+                    Scope::Plan | Scope::Discussion if unclaimed => base_cached(&path)?
+                        .and_then(|tip_text| fields_of_text(scope, &tip_text).ok()),
+                    _ => None,
+                };
                 (
                     last.text.clone(),
                     events
@@ -2175,6 +2187,7 @@ pub fn checkpoint_load(
                         .map(|(_, e)| e.clone())
                         .collect::<Vec<Event>>(),
                     None,
+                    claim_tip,
                 )
             }
             None => {
@@ -2216,7 +2229,12 @@ pub fn checkpoint_load(
                     .skip(after_import)
                     .map(|(_, e)| e.clone())
                     .collect();
-                (store_render, since, Some(tip_fields))
+                (
+                    store_render,
+                    since,
+                    Some(tip_fields.clone()),
+                    Some(tip_fields),
+                )
             }
         };
         let changes = match diff(scope, &last_text, &text) {
@@ -2232,7 +2250,7 @@ pub fn checkpoint_load(
                 // A claim fact the landing file shares with the tip was not written by this land.
                 !(matches!(scope, Scope::Plan | Scope::Discussion)
                     && matches!(c.field.as_str(), "lead" | "planner" | "host" | "base")
-                    && tip_fields
+                    && claim_tip
                         .as_ref()
                         .is_some_and(|tip| tip.get(&c.field) == c.now.as_ref()))
             })

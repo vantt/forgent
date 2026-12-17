@@ -4059,6 +4059,45 @@ mod verb {
     }
 
     #[test]
+    fn a_base_landed_on_trunk_after_the_last_render_is_not_reverse_loaded_but_a_hand_edit_of_it_is_still_refused(
+    ) {
+        run_in_child(
+            "verb::a_base_landed_on_trunk_after_the_last_render_is_not_reverse_loaded_but_a_hand_edit_of_it_is_still_refused",
+            || {
+                let scene = scene_with_plan_the_record_knows_without_a_claim("unclaimed-plan-base-landed");
+                let lead = || CheckpointCaller {
+                    handle: "att-own".into(),
+                    roles: vec!["lead:P09".into()],
+                    machine: "m-test".into(),
+                    is_agent: true,
+                };
+                // A first checkpoint leaves this machine a render ledger entry for the plan.
+                scene.checkpoint_as(&scene.project, "att-own", lead()).unwrap();
+                let ledger = fs::read_to_string(scene.project.join(".fgos/cache/work-render.json")).unwrap();
+                assert!(ledger.contains("plan:demo"), "{ledger}");
+                // A planner rewrites `base` in an ordinary landed commit: the ledger entry is now older than the tip.
+                let landed = CLAIMED_TEXT.replace("base: abc123", "base: def456");
+                fs::write(scene.project.join(UNCLAIMED_PLAN), &landed).unwrap();
+                git(&scene.project, &["add", UNCLAIMED_PLAN]);
+                git(&scene.project, &["commit", "-qm", "planner rewrites base"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+                let out = scene.checkpoint_as(&scene.project, "att-own", lead()).unwrap();
+                assert!(out.answer.skipped.is_empty(), "{out:?}");
+                assert_eq!(
+                    git(&scene.project, &["show", &format!("{}:{UNCLAIMED_PLAN}", out.main_sha)]),
+                    landed.trim_end_matches('\n'),
+                    "the landed base stays on the target"
+                );
+                // A hand edit of `base` the tip does not carry is still an unclaimed claim write.
+                let edited = landed.replace("base: def456", "base: 999999");
+                fs::write(scene.project.join(UNCLAIMED_PLAN), &edited).unwrap();
+                let out = scene.checkpoint_as(&scene.project, "att-own", lead()).unwrap();
+                assert_skipped(&out, UNCLAIMED_PLAN, "claim-not-held");
+            },
+        );
+    }
+
+    #[test]
     fn a_write_refuses_when_the_question_store_is_unreadable() {
         run_in_child(
             "verb::a_write_refuses_when_the_question_store_is_unreadable",
