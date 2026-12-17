@@ -235,7 +235,11 @@ fn messages(notes: &[fgos_coding::plan::rules::Note]) -> Vec<String> {
 fn errors_with(stub: &Stub, text: &str) -> Vec<String> {
     let root = project();
     let dir = add(&root, "p", text);
-    messages(&Checker::new(stub, root.to_path_buf()).check_plan_dir(&dir, None).errors)
+    messages(
+        &Checker::new(stub, root.to_path_buf())
+            .check_plan_dir(&dir, None)
+            .errors,
+    )
 }
 
 fn errors_of(text: &str) -> Vec<String> {
