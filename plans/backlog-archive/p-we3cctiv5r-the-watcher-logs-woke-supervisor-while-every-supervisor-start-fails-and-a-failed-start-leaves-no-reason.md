@@ -1,10 +1,12 @@
 ---
 id: p-we3cctiv5r
 title: The watcher logs woke-supervisor while every supervisor start fails, and a failed start leaves no reason
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: supervision
 workType: task
+mergedInto: p-7km3tedgez
 created: 2026-12-17
 createdBy: supervisor:fgos-2x7r@fg-server2
 ---
