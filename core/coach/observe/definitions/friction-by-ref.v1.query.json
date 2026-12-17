@@ -1,0 +1,14 @@
+{
+  "name": "friction-by-ref.v1",
+  "requires": ["fgos.friction.unsettled"],
+  "query": {
+    "kind": ["fgos.friction.unsettled"],
+    "by": ["ref:plan", "fgos.friction.class"],
+    "agg": ["count", "max:ts"]
+  },
+  "row": {
+    "kind": "friction-by-ref",
+    "reason": "unsettled friction per plan and signature; a friction with no plan ref is counted under coverage.missing",
+    "nextCommand": "fgos friction rank --json"
+  }
+}

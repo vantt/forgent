@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "598266554a3f12f47a18794c51cec0001994811e8aec3c51cbbf7327876ab97f",
+  "payloadDigest": "76574634ee1852cfbf025896dd375e4f5145fc43a9ebcbe5e94309b3cac89343",
   "files": {
     ".githooks/pre-commit": "e36577cc2a0e74d494a0a8214f5a83b0a9596b19ff8afcbc35ac7102a5627920",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -235,6 +235,7 @@
     "core/skills/fgos-clarifying/SKILL.md": "cee96411a14cab6f86e26e838ab1439b2ef0e6ab480ab6631662402a3007b08f",
     "core/skills/fgos-coach/SKILL.md": "5478a3b18b750b52554b159f24c490a1cdaa0fd776a76c01f62645141248690e",
     "core/skills/fgos-coach/references/goal-compass.md": "15d20ac46a2bb8903277611b81cc2f6595872e7f9400a8482df232bf69eb802c",
+    "core/skills/fgos-coach/references/views.md": "955889267014414442ed5daa01317eb68ea6654a1da16539af89060d1e9f385f",
     "core/skills/fgos-cook/SKILL.md": "f31f4f55026db156afa58bd71b837229b98632e1a72956376c68ba1684b18e0a",
     "core/skills/fgos-cook/references/case-and-doors.md": "e68fcc5f0eeed36f71ae6615fac0ba8f539ab43b3470284ab30b1a9dffa35722",
     "core/skills/fgos-cook/references/propose.md": "d9451a526c45b7cb183ce94b6962b35139702b5e13f255c93fee9dbc6ff47f0e",
@@ -1212,8 +1213,9 @@
     "packages/observe/rust/src/sources/transcript_records.rs": "88fea76d5d1437bee28be2ccfe374513eaa05cb77b8dd2e44a10e35e1d16e4b0",
     "packages/observe/rust/src/store_lock.rs": "a09ed4da37f2490536d2ebdb8401b31e2999769ced01f8712d25eb9752045c61",
     "packages/observe/rust/src/time.rs": "24ee18cf30022073f78c34a24c1e3b90e72d71468943ff818a30ab26c818e47f",
-    "packages/observe/rust/tests/all.rs": "82ea43e1e3474427a9c9055c975deb48ce100c67c11f1f16c91a56e671b98ff4",
+    "packages/observe/rust/tests/all.rs": "34fde8d8807744eb2d296128b9557c409d5011d23980256770afe961a947e1ab",
     "packages/observe/rust/tests/boundary_test.rs": "1e8dca9c08d06dadf1e47e6b6c25b716e0fcb237cd946b80e4b5595af044ceb9",
+    "packages/observe/rust/tests/coach_views.rs": "2e08eed3aa36c121e4e9e78694caac7e83b9439f81ea4a93106e6745bc1fcb3c",
     "packages/observe/rust/tests/definition_record_roundtrip.rs": "361afe30757bf180759efed01da27d2807016bfb6cf21337df36d769dbd56847",
     "packages/observe/rust/tests/definition_test.rs": "ef124de27fcda6abeebf974f227061faaf2884709ab81a39b94fd730783908f7",
     "packages/observe/rust/tests/entropy_trend_test.rs": "84c257a164e506ccdb313aacd584982f512558c03ad3fea46eee560e36c298c6",

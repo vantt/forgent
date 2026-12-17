@@ -1,0 +1,24 @@
+{
+  "name": "coach-outcomes.v1",
+  "requires": ["fgos.question.asked", "fgos.question.answered", "fgos.friction.resolved"],
+  "window": "own",
+  "query": {
+    "kind": ["fgos.question.asked", "fgos.question.answered", "fgos.friction.resolved"],
+    "where": [
+      { "any": [
+        [{ "field": "fgos.question.asker.persona", "op": "eq", "value": "coach" }],
+        [
+          { "field": "fgos.friction.producer", "op": "eq", "value": "coach" },
+          { "field": "fgos.friction.reason", "op": "prefix", "value": "filed:" }
+        ]
+      ] }
+    ],
+    "by": ["subject.kind", "subject.id"],
+    "agg": ["count", "min:ts", "max:ts"]
+  },
+  "row": {
+    "kind": "coach-outcomes",
+    "reason": "per question the coach asked, its records (2 once answered, first asked and last answered); per subject the coach settled as filed, its resolves",
+    "nextCommand": "fgos questions --answered --json"
+  }
+}

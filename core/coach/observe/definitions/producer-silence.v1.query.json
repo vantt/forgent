@@ -1,0 +1,15 @@
+{
+  "name": "producer-silence.v1",
+  "requires": ["fgos.friction.recorded"],
+  "window": "own",
+  "query": {
+    "kind": ["fgos.friction.recorded"],
+    "by": ["fgos.friction.layer"],
+    "agg": ["count", "max:ts", "age:ts"]
+  },
+  "row": {
+    "kind": "producer-silence",
+    "reason": "the newest friction per layer, settled or not, and its age in seconds; a layer whose age outgrows its usual gap went silent",
+    "nextCommand": "fgos friction rank --json"
+  }
+}

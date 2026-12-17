@@ -1,0 +1,15 @@
+{
+  "name": "fix-effect.v1",
+  "requires": ["fgos.friction.recorded"],
+  "query": {
+    "kind": ["fgos.friction.recorded"],
+    "by": ["fgos.friction.class"],
+    "bucket": "week",
+    "agg": ["count"]
+  },
+  "row": {
+    "kind": "fix-effect",
+    "reason": "every friction recorded per signature and ISO week, settled or not; the weeks before and after a signature's filed resolve (coach-outcomes.v1) are its count before and after the fix",
+    "nextCommand": "fgos friction rank --json"
+  }
+}

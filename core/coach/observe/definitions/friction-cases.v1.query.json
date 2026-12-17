@@ -1,0 +1,14 @@
+{
+  "name": "friction-cases.v1",
+  "requires": ["fgos.friction.unsettled"],
+  "query": {
+    "kind": ["fgos.friction.unsettled"],
+    "by": ["fgos.friction.class", "fgos.friction.producer", "fgos.friction.disposition"],
+    "agg": ["count", "min:ts", "max:ts"]
+  },
+  "row": {
+    "kind": "friction-cases",
+    "reason": "unsettled friction per signature, producer and disposition; the records themselves, with subject, refs and detail, are read with fgos friction list and fgos friction show",
+    "nextCommand": "fgos friction list --json"
+  }
+}

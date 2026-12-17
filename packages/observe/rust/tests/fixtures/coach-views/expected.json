@@ -1,0 +1,280 @@
+{
+  "friction-hot.v1": {
+    "columns": [
+      "fgos.friction.class",
+      "fgos.friction.layer",
+      "bucket",
+      "count",
+      "max:ts",
+      "min:ts"
+    ],
+    "rows": [
+      {
+        "group": {
+          "fgos.friction.class": "lock-held",
+          "fgos.friction.layer": "git"
+        },
+        "bucket": "2026-11-09T00:00:00.000Z",
+        "count": 1,
+        "insufficient": false,
+        "aggs": {
+          "count": 1,
+          "max:ts": "2026-11-10T10:00:00.000Z",
+          "min:ts": "2026-11-10T10:00:00.000Z"
+        }
+      },
+      {
+        "group": {
+          "fgos.friction.class": "flaky-gate",
+          "fgos.friction.layer": "verification"
+        },
+        "bucket": "2026-11-16T00:00:00.000Z",
+        "count": 2,
+        "insufficient": false,
+        "aggs": {
+          "count": 2,
+          "max:ts": "2026-11-17T09:00:00.000Z",
+          "min:ts": "2026-11-16T08:00:00.000Z"
+        }
+      }
+    ]
+  },
+  "friction-cases.v1": {
+    "columns": [
+      "fgos.friction.class",
+      "fgos.friction.disposition",
+      "fgos.friction.producer",
+      "count",
+      "max:ts",
+      "min:ts"
+    ],
+    "rows": [
+      {
+        "group": {
+          "fgos.friction.class": "flaky-gate",
+          "fgos.friction.disposition": "advisory",
+          "fgos.friction.producer": "lead"
+        },
+        "count": 2,
+        "insufficient": false,
+        "aggs": {
+          "count": 2,
+          "max:ts": "2026-11-17T09:00:00.000Z",
+          "min:ts": "2026-11-16T08:00:00.000Z"
+        }
+      },
+      {
+        "group": {
+          "fgos.friction.class": "lock-held",
+          "fgos.friction.disposition": "blocked",
+          "fgos.friction.producer": "worker"
+        },
+        "count": 1,
+        "insufficient": false,
+        "aggs": {
+          "count": 1,
+          "max:ts": "2026-11-10T10:00:00.000Z",
+          "min:ts": "2026-11-10T10:00:00.000Z"
+        }
+      }
+    ]
+  },
+  "friction-by-ref.v1": {
+    "columns": [
+      "fgos.friction.class",
+      "ref:plan",
+      "count",
+      "max:ts"
+    ],
+    "rows": [
+      {
+        "group": {
+          "fgos.friction.class": "flaky-gate",
+          "ref:plan": "p1"
+        },
+        "count": 2,
+        "insufficient": false,
+        "aggs": {
+          "count": 2,
+          "max:ts": "2026-11-17T09:00:00.000Z"
+        }
+      }
+    ]
+  },
+  "fix-effect.v1": {
+    "columns": [
+      "fgos.friction.class",
+      "bucket",
+      "count"
+    ],
+    "rows": [
+      {
+        "group": {
+          "fgos.friction.class": "lock-held"
+        },
+        "bucket": "2026-11-02T00:00:00.000Z",
+        "count": 1,
+        "insufficient": false,
+        "aggs": {
+          "count": 1
+        }
+      },
+      {
+        "group": {
+          "fgos.friction.class": "lock-held"
+        },
+        "bucket": "2026-11-09T00:00:00.000Z",
+        "count": 1,
+        "insufficient": false,
+        "aggs": {
+          "count": 1
+        }
+      },
+      {
+        "group": {
+          "fgos.friction.class": "flaky-gate"
+        },
+        "bucket": "2026-11-16T00:00:00.000Z",
+        "count": 2,
+        "insufficient": false,
+        "aggs": {
+          "count": 2
+        }
+      }
+    ]
+  },
+  "friction-returned.v1": {
+    "columns": [
+      "fgos.friction.class",
+      "count",
+      "max:ts"
+    ],
+    "rows": [
+      {
+        "group": {
+          "fgos.friction.class": "lock-held"
+        },
+        "count": 1,
+        "insufficient": false,
+        "aggs": {
+          "count": 1,
+          "max:ts": "2026-11-03T10:00:00.000Z"
+        }
+      }
+    ]
+  },
+  "token-waste.v1": {
+    "columns": [
+      "fgos.outcome",
+      "ref:plan",
+      "subject.id",
+      "count",
+      "sum:fgos.usage.total_tokens",
+      "sum:gen_ai.usage.input_tokens",
+      "sum:gen_ai.usage.output_tokens"
+    ],
+    "rows": [
+      {
+        "group": {
+          "fgos.outcome": "fail",
+          "ref:plan": "p1",
+          "subject.id": "r1"
+        },
+        "count": 1,
+        "insufficient": false,
+        "aggs": {
+          "count": 1,
+          "sum:fgos.usage.total_tokens": 1000,
+          "sum:gen_ai.usage.input_tokens": 800,
+          "sum:gen_ai.usage.output_tokens": 200
+        }
+      },
+      {
+        "group": {
+          "fgos.outcome": "pass",
+          "ref:plan": "p1",
+          "subject.id": "r2"
+        },
+        "count": 1,
+        "insufficient": false,
+        "aggs": {
+          "count": 1,
+          "sum:fgos.usage.total_tokens": 500,
+          "sum:gen_ai.usage.input_tokens": 400,
+          "sum:gen_ai.usage.output_tokens": 100
+        }
+      }
+    ]
+  },
+  "producer-silence.v1": {
+    "columns": [
+      "fgos.friction.layer",
+      "age:ts",
+      "count",
+      "max:ts"
+    ],
+    "rows": [
+      {
+        "group": {
+          "fgos.friction.layer": "git"
+        },
+        "count": 2,
+        "insufficient": false,
+        "aggs": {
+          "age:ts": 698400,
+          "count": 2,
+          "max:ts": "2026-11-10T10:00:00.000Z"
+        }
+      },
+      {
+        "group": {
+          "fgos.friction.layer": "verification"
+        },
+        "count": 2,
+        "insufficient": false,
+        "aggs": {
+          "age:ts": 97200,
+          "count": 2,
+          "max:ts": "2026-11-17T09:00:00.000Z"
+        }
+      }
+    ]
+  },
+  "coach-outcomes.v1": {
+    "columns": [
+      "subject.id",
+      "subject.kind",
+      "count",
+      "max:ts",
+      "min:ts"
+    ],
+    "rows": [
+      {
+        "group": {
+          "subject.id": "q1",
+          "subject.kind": "question"
+        },
+        "count": 2,
+        "insufficient": false,
+        "aggs": {
+          "count": 2,
+          "max:ts": "2026-11-17T10:00:00.000Z",
+          "min:ts": "2026-11-17T08:00:00.000Z"
+        }
+      },
+      {
+        "group": {
+          "subject.id": "tsk-a",
+          "subject.kind": "work"
+        },
+        "count": 1,
+        "insufficient": false,
+        "aggs": {
+          "count": 1,
+          "max:ts": "2026-11-03T10:00:00.000Z",
+          "min:ts": "2026-11-03T10:00:00.000Z"
+        }
+      }
+    ]
+  }
+}

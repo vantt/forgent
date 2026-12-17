@@ -1,0 +1,15 @@
+{
+  "name": "friction-hot.v1",
+  "requires": ["fgos.friction.unsettled"],
+  "query": {
+    "kind": ["fgos.friction.unsettled"],
+    "by": ["fgos.friction.class", "fgos.friction.layer"],
+    "bucket": "week",
+    "agg": ["count", "min:ts", "max:ts"]
+  },
+  "row": {
+    "kind": "friction-hot",
+    "reason": "unsettled friction per signature and layer and ISO week: count, first and last seen; a signature's total is the sum of its weeks",
+    "nextCommand": "fgos friction rank --json"
+  }
+}

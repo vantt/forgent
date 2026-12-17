@@ -1,0 +1,14 @@
+{
+  "name": "friction-returned.v1",
+  "requires": ["fgos.friction.resolved"],
+  "query": {
+    "kind": ["fgos.friction.resolved"],
+    "by": ["fgos.friction.class"],
+    "agg": ["count", "max:ts"]
+  },
+  "row": {
+    "kind": "friction-returned",
+    "reason": "the last resolve per signature; a signature that friction-hot.v1 shows unsettled with a last seen after this instant came back",
+    "nextCommand": "fgos friction rank --json"
+  }
+}

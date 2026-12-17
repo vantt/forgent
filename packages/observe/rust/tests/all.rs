@@ -7,6 +7,9 @@
 #[path = "boundary_test.rs"]
 mod boundary_test;
 
+#[path = "coach_views.rs"]
+mod coach_views;
+
 #[path = "definition_record_roundtrip.rs"]
 mod definition_record_roundtrip;
 
