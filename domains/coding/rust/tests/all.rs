@@ -30,3 +30,6 @@ mod test_changes_git;
 
 #[path = "test_depmap_lock.rs"]
 mod test_depmap_lock;
+
+#[path = "test_run.rs"]
+mod test_run;

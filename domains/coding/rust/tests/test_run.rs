@@ -1,0 +1,549 @@
+//! `fgos coding test` plan, audit and run over real repositories, with the run's children and queue as fakes that
+//! record what they were asked (the ports a production run fills with real processes and the `full-suite` lock).
+
+use fgos_coding::settings::TestSettings;
+use fgos_coding::test::cargo::Affected;
+use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
+use fgos_coding::test::plan::{audit, plan, render_text, PlanInput, PlanOutcome};
+use fgos_coding::test::run::{
+    full_suite_queue, run, spawn_child, ChildSpec, Hold, RunArgs, RunPorts, DEP_RECORD_ENV,
+    FAILED_FILES_ENV, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
+};
+use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+static DIRS: AtomicUsize = AtomicUsize::new(0);
+
+fn temp(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "fgos-coding-run-{label}-{}-{}",
+        std::process::id(),
+        DIRS.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::canonicalize(dir).unwrap()
+}
+
+fn git(repo: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+fn write(root: &Path, file: &str, text: &str) {
+    let path = root.join(file);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn strings(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+/// A repository on `main` (a module, its importer, two tests), a branch `work` that changed the module, and the
+/// map of `main` under `.fgos/runtime` (ignored), or no map.
+fn project(with_map: bool) -> PathBuf {
+    let root = temp("project");
+    git(&root, &["init", "-q", "-b", "main"]);
+    write(&root, ".gitignore", ".fgos/runtime/\n");
+    write(&root, "scripts/lib/a.mjs", "export const a = 1;\n");
+    write(&root, "scripts/b.mjs", "import { a } from './lib/a.mjs';\n");
+    write(&root, "test/a.test.mjs", "import '../scripts/b.mjs';\n");
+    write(&root, "test/c.test.mjs", "\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    let sha = git(&root, &["rev-parse", "HEAD"]);
+    if with_map {
+        let stored = depmap::build(
+            &[
+                record(
+                    "test/a.test.mjs",
+                    &["scripts/b.mjs", "scripts/lib/a.mjs"],
+                ),
+                record("test/c.test.mjs", &["docs/"]),
+            ],
+            Some(sha),
+            "T0",
+            &BTreeMap::new(),
+        );
+        depmap::write_atomic(&root.join(DEP_MAP_PATH), &stored).unwrap();
+    }
+    git(&root, &["checkout", "-q", "-b", "work"]);
+    root
+}
+
+fn record(owner: &str, deps: &[&str]) -> depmap::Record {
+    depmap::Record {
+        owner: owner.into(),
+        deps: strings(deps),
+    }
+}
+
+fn no_graph(_: &Path) -> Result<Vec<fgos_coding::test::cargo::Crate>, String> {
+    Ok(Vec::new())
+}
+
+fn plan_of(root: &Path, base: &str) -> PlanOutcome {
+    let weights = BTreeMap::new();
+    plan(&PlanInput {
+        root,
+        base,
+        defer_over: 20.0,
+        all_tests: strings(&["test/a.test.mjs", "test/c.test.mjs"]),
+        weights: &weights,
+        map_path: root.join(DEP_MAP_PATH),
+        graph: &no_graph,
+    })
+}
+
+#[test]
+fn the_plan_runs_everything_with_a_reason_for_a_bad_base_a_missing_map_or_no_change() {
+    let root = project(true);
+    let bad = plan_of(&root, "no-such-ref");
+    assert!(bad.full);
+    assert_eq!(
+        bad.why.as_deref(),
+        Some("invalid or unresolvable base \"no-such-ref\"")
+    );
+    let none = plan_of(&root, "main");
+    assert_eq!(
+        none.why.as_deref(),
+        Some("no change against main: the trunk tip itself, so the whole suite")
+    );
+    assert_eq!(render_text(&none), format!("full run: {}\n", none.why.unwrap()));
+
+    write(&root, "scripts/lib/a.mjs", "export const a = 2;\n");
+    let selected = plan_of(&root, "main");
+    assert!(!selected.full, "{selected:?}");
+    assert_eq!(selected.selected, ["test/a.test.mjs"]);
+    assert_eq!(
+        selected.reasons["test/a.test.mjs"],
+        "reads scripts/lib/a.mjs, changed: scripts/lib/a.mjs"
+    );
+    assert_eq!(selected.paths, ["scripts/lib/a.mjs"]);
+    assert_eq!(selected.crates, Some(Affected::default()));
+    assert_eq!(selected.rust_why, "no Rust workspace");
+    let json = selected.to_json();
+    assert_eq!(json["untouched"], 1);
+    assert_eq!(json["crates"]["tests"], serde_json::json!([]));
+    assert!(render_text(&selected).starts_with(
+        "changed paths: 1; map built at "
+    ));
+
+    fs::remove_file(root.join(DEP_MAP_PATH)).unwrap();
+    let missing = plan_of(&root, "main");
+    let why = missing.why.unwrap();
+    assert!(why.starts_with("no readable dependency map at ") && why.ends_with(": ENOENT"), "{why}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_audit_judges_the_old_map_by_paths_since_its_commit_and_skips_with_a_reason() {
+    let root = project(true);
+    write(&root, "scripts/lib/a.mjs", "export const a = 2;\n");
+    git(&root, &["commit", "-q", "-am", "change"]);
+    let old = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
+    let mut new = old.clone();
+    new.tests
+        .insert("test/c.test.mjs".into(), strings(&["test/c.test.mjs", "scripts/lib/a.mjs"]));
+    let all = strings(&["test/a.test.mjs", "test/c.test.mjs"]);
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let failed = strings(&["test/c.test.mjs"]);
+
+    let line = audit(Some(&old), &new, &head, &failed, &all, &root, &no_graph);
+    assert_eq!(line["changedPaths"], 1, "{line}");
+    assert_eq!(line["selected"], 1);
+    assert_eq!(line["misses"], serde_json::json!(["test/c.test.mjs"]));
+    assert_eq!(
+        line["drift"],
+        serde_json::json!([{"test": "test/c.test.mjs", "via": "reads scripts/lib/a.mjs, changed: scripts/lib/a.mjs"}])
+    );
+    let none = audit(None, &new, &head, &failed, &all, &root, &no_graph);
+    assert_eq!(none["skipped"], "no previous map");
+    let mut nameless = old.clone();
+    nameless.sha = None;
+    let unnamed = audit(Some(&nameless), &new, &head, &failed, &all, &root, &no_graph);
+    assert_eq!(unnamed["skipped"], "the previous map names no commit");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// What the fake ports saw, in order.
+type Log = Rc<RefCell<Vec<String>>>;
+
+struct Release(Log);
+impl Drop for Release {
+    fn drop(&mut self) {
+        self.0.borrow_mut().push("release".into());
+    }
+}
+
+fn settings() -> TestSettings {
+    TestSettings {
+        node_run: Some(strings(&["runner", "--flag"])),
+        ..TestSettings::default()
+    }
+}
+
+fn full_plan(tests: usize) -> PlanOutcome {
+    let all: Vec<String> = (0..tests).map(|i| format!("test/t{i}.test.mjs")).collect();
+    PlanOutcome {
+        full: true,
+        why: Some("no change against main: the trunk tip itself, so the whole suite".into()),
+        all_tests: all,
+        paths: vec![],
+        map_sha: None,
+        refreshed_entries: 0,
+        selected: vec![],
+        reasons: BTreeMap::new(),
+        unmapped: vec![],
+        untouched: 0,
+        run: vec![],
+        deferred: vec![],
+        crates: None,
+        rust_why: String::new(),
+    }
+}
+
+fn light_plan(run: &[&str]) -> PlanOutcome {
+    let mut plan = full_plan(3);
+    plan.full = false;
+    plan.why = None;
+    plan.selected = strings(run);
+    plan.run = strings(run);
+    plan.reasons = run
+        .iter()
+        .map(|t| (t.to_string(), "the test file itself changed".to_owned()))
+        .collect();
+    plan.crates = Some(Affected {
+        artifacts: strings(&["one"]),
+        tests: strings(&["one"]),
+    });
+    plan
+}
+
+fn args(record: bool, rest: &[&str]) -> RunArgs {
+    RunArgs {
+        base: "main".into(),
+        only: None,
+        record,
+        rest: strings(rest),
+    }
+}
+
+fn env_of<'a>(spec: &'a ChildSpec, key: &str) -> Option<&'a str> {
+    spec.env
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
+}
+
+#[test]
+fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_node_child() {
+    let root = temp("heavy");
+    write(&root, "Cargo.toml", "");
+    let log: Log = Rc::new(RefCell::new(Vec::new()));
+    let specs: RefCell<Vec<ChildSpec>> = RefCell::new(Vec::new());
+    let spawn = |spec: &ChildSpec| {
+        log.borrow_mut().push(spec.program.clone());
+        specs.borrow_mut().push(spec.clone());
+        0
+    };
+    let queue = || -> Result<Hold, String> {
+        log.borrow_mut().push("queue".into());
+        Ok(Box::new(Release(log.clone())))
+    };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        root: root.clone(),
+        main: root.clone(),
+    };
+    assert_eq!(run(&full_plan(120), &args(false, &[]), &settings(), &ports), Ok(0));
+    assert_eq!(*log.borrow(), ["queue", "runner", "cargo", "release"]);
+    let taken = specs.borrow().clone();
+    assert_eq!(env_of(&taken[0], QUEUE_HELD_ENV), Some("1"));
+    assert_eq!(taken[0].args, ["--flag"], "a whole run gives the runner no files");
+    assert_eq!(taken[1].args, ["test", "--workspace"]);
+    assert!(taken.iter().all(|s| s.scrub), "every child is scrubbed");
+
+    log.borrow_mut().clear();
+    specs.borrow_mut().clear();
+    assert_eq!(
+        run(&light_plan(&["test/t1.test.mjs"]), &args(false, &["--x"]), &settings(), &ports),
+        Ok(0)
+    );
+    assert_eq!(*log.borrow(), ["runner", "cargo"]);
+    let taken = specs.borrow().clone();
+    assert_eq!(env_of(&taken[0], QUEUE_HELD_ENV), None);
+    assert_eq!(taken[0].args, ["--flag", "test/t1.test.mjs", "--x"]);
+    assert_eq!(taken[1].args, ["test", "-p", "one"]);
+    let lines: Vec<Value> = fs::read_to_string(root.join(RUN_METRICS_PATH))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["mode"], "full");
+    assert_eq!(lines[1]["counts"]["run"], 1);
+    assert_eq!(lines[1]["rust"], serde_json::json!({"artifacts": 1, "tests": 1}));
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky() {
+    let root = temp("rerun");
+    let calls: RefCell<Vec<ChildSpec>> = RefCell::new(Vec::new());
+    let spawn = |spec: &ChildSpec| {
+        calls.borrow_mut().push(spec.clone());
+        if calls.borrow().len() == 1 {
+            let log = env_of(spec, FAILED_FILES_ENV).unwrap();
+            fs::write(log, format!("{}\n", root.join("test/t1.test.mjs").display())).unwrap();
+            1
+        } else {
+            0
+        }
+    };
+    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        root: root.clone(),
+        main: root.clone(),
+    };
+    let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
+    assert_eq!(run(&plan, &args(false, &["--x"]), &settings(), &ports), Ok(0));
+    let calls = calls.borrow();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[1].args, ["--flag", "test/t1.test.mjs", "--x"]);
+    let line: Value =
+        serde_json::from_str(fs::read_to_string(root.join(RUN_METRICS_PATH)).unwrap().trim())
+            .unwrap();
+    assert_eq!(line["rerun"]["flaky"], serde_json::json!(["test/t1.test.mjs"]));
+    assert_eq!(line["nodeStatus"], 0);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_records_nothing() {
+    let root = temp("record");
+    let stored = depmap::build(
+        &[record("test/t1.test.mjs", &["old"]), record("test/t2.test.mjs", &["old"])],
+        Some("s".into()),
+        "T0",
+        &BTreeMap::new(),
+    );
+    depmap::write_atomic(&root.join(DEP_MAP_PATH), &stored).unwrap();
+    let recorded: RefCell<Vec<Option<String>>> = RefCell::new(Vec::new());
+    let spawn = |spec: &ChildSpec| {
+        let record_to = env_of(spec, DEP_RECORD_ENV).map(str::to_owned);
+        recorded.borrow_mut().push(record_to.clone());
+        if let Some(file) = record_to {
+            fs::write(
+                &file,
+                "{\"owner\":\"test/t1.test.mjs\",\"deps\":[\"new\"]}\n{\"owner\":\"test/t2.test.mjs\",\"deps\":[\"new\"]}\n",
+            )
+            .unwrap();
+            let log = env_of(spec, FAILED_FILES_ENV).unwrap();
+            fs::write(log, format!("{}\n", root.join("test/t2.test.mjs").display())).unwrap();
+            return 1;
+        }
+        1
+    };
+    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        root: root.clone(),
+        main: root.clone(),
+    };
+    let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
+    assert_eq!(run(&plan, &args(true, &[]), &settings(), &ports), Ok(1));
+    let map = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
+    assert_eq!(map.tests["test/t1.test.mjs"], ["new", "test/t1.test.mjs"]);
+    assert_eq!(map.tests["test/t2.test.mjs"], ["old", "test/t2.test.mjs"]);
+    assert_eq!(map.sha.as_deref(), Some("s"));
+
+    recorded.borrow_mut().clear();
+    let _ = run(&full_plan(3), &args(true, &["--x"]), &settings(), &ports);
+    assert_eq!(recorded.borrow()[0], None, "a full run with runner arguments records nothing");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_metrics_write_that_fails_only_warns() {
+    let root = temp("metrics");
+    fs::create_dir_all(root.join(RUN_METRICS_PATH)).unwrap();
+    let spawn = |_: &ChildSpec| 0;
+    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        root: root.clone(),
+        main: root.clone(),
+    };
+    assert_eq!(
+        run(&light_plan(&["test/t1.test.mjs"]), &args(false, &[]), &settings(), &ports),
+        Ok(0)
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_cargo_child_never_receives_a_foreign_host_and_keeps_a_pinned_state_root() {
+    let root = temp("scrub");
+    let code = spawn_child(&ChildSpec {
+        program: "sh".into(),
+        args: strings(&[
+            "-c",
+            "printf '%s|%s' \"${FGOS_HOST_BIN-unset}\" \"${FGOS_STATE_ROOT-unset}\" > seen",
+        ]),
+        env: vec![
+            ("FGOS_HOST_BIN".into(), "/release/bin/fgos".into()),
+            ("FGOS_STATE_ROOT".into(), "/pinned".into()),
+        ],
+        cwd: root.clone(),
+        scrub: true,
+    });
+    assert_eq!(code, 0);
+    assert_eq!(fs::read_to_string(root.join("seen")).unwrap(), "unset|/pinned");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn node_test_files_without_a_declared_runner_refuse_instead_of_a_green_empty_run() {
+    let root = temp("no-runner");
+    let spawned = RefCell::new(0);
+    let spawn = |_: &ChildSpec| {
+        *spawned.borrow_mut() += 1;
+        0
+    };
+    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        root: root.clone(),
+        main: root.clone(),
+    };
+    let refusal = run(
+        &light_plan(&["test/t1.test.mjs"]),
+        &args(false, &[]),
+        &TestSettings::default(),
+        &ports,
+    )
+    .unwrap_err();
+    assert_eq!(refusal.code, "node-runner-undeclared");
+    assert_eq!(*spawned.borrow(), 0);
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
+    let root = temp("no-artifacts");
+    write(&root, "Cargo.toml", "");
+    let spawn = |_: &ChildSpec| -> i32 { panic!("no child may start") };
+    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        root: root.clone(),
+        main: root.clone(),
+    };
+    let refusal = run(
+        &light_plan(&["test/t1.test.mjs"]),
+        &args(true, &[]),
+        &settings(),
+        &ports,
+    )
+    .unwrap_err();
+    assert_eq!(refusal.code, "artifacts-undeclared");
+    let _ = fs::remove_dir_all(&root);
+}
+
+const QUEUE_ROLE_ENV: &str = "FGOS_CODING_TEST_QUEUE_ROLE";
+
+/// Takes the production queue in a child of this test binary whose state root is `state`, with `env` added; the
+/// child writes `taken` once it holds it and keeps it a few seconds.
+fn queue_child(state: &Path, env: &[(&str, &str)]) -> std::process::Child {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "--exact",
+            "test_run::a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock",
+            "--nocapture",
+        ])
+        .env(QUEUE_ROLE_ENV, state)
+        .env("FGOS_STATE_ROOT", state)
+        .env_remove(QUEUE_HELD_ENV)
+        .env_remove(QUEUE_SWITCH_ENV)
+        .stderr(fs::File::create(state.join("stderr")).unwrap());
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    command.spawn().unwrap()
+}
+
+fn wait_for(path: &Path, seconds: u64) -> bool {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(seconds) {
+        if path.exists() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+#[test]
+fn a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock() {
+    if let Ok(state) = std::env::var(QUEUE_ROLE_ENV) {
+        let _hold = full_suite_queue().unwrap();
+        fs::write(Path::new(&state).join("taken"), "").unwrap();
+        std::thread::sleep(Duration::from_secs(20));
+        return;
+    }
+    let state = temp("queue");
+    // A first run holds the machine's queue.
+    let mut holder = queue_child(&state, &[]);
+    assert!(wait_for(&state.join("taken"), 30), "the first run never took the queue");
+    fs::remove_file(state.join("taken")).unwrap();
+    // A run marked as its parent's, or with the queue off, does not wait for it.
+    for env in [(QUEUE_HELD_ENV, "1"), (QUEUE_SWITCH_ENV, "off")] {
+        let mut nested = queue_child(&state, &[env]);
+        assert!(wait_for(&state.join("taken"), 10), "{env:?} waited on the held queue");
+        fs::remove_file(state.join("taken")).unwrap();
+        nested.kill().unwrap();
+        nested.wait().unwrap();
+    }
+    // An unmarked run waits and says who holds it.
+    let mut waiting = queue_child(&state, &[]);
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(!state.join("taken").exists(), "a second run took a held queue");
+    waiting.kill().unwrap();
+    waiting.wait().unwrap();
+    let said = fs::read_to_string(state.join("stderr")).unwrap();
+    assert!(said.contains("holds the machine-wide queue"), "{said}");
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+    let _ = fs::remove_dir_all(&state);
+}
