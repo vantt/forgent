@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.41] - 2026-12-17
+
+- Added: `fgos coding plan check` judges plans against the plan contract, the fast-lane rules included: named plan files or directories, the plans a branch changed (`--diff <base>`, which starts nothing when no plan file changed) or every plan (`--all`). Any project that runs fgOS can call it.
+- Changed: `fgos backlog set plan:<dir> --status ready` asks `fgos coding plan check` first and refuses a plan that breaks the contract with `plan-contract-failed`, naming its errors; a release without the coding pack checks nothing and says so (`planCheck: "not-shipped"`), as does `fgos supervisor widen` on a fast plan.
+- Changed: `fgos land` no longer names the coding key `verify.regenerate.files`; a domain pack's manifest names the key that lists its generated files (`generatedFiles`).
+- Changed: a domain pack declares which files are its plans in its `pack.yaml` (`planModel`: the file glob, the `contract:` id its plans carry and the verb that checks them; the coding pack declares `plans/*/plan.md`, `plan-v1` and `plan check`). The land's plan-file guard judges only the files a shipped pack's model covers, and `fgos backlog set plan:<dir> --status ready` and the fast-lane widen run the covering pack's check verb. Coding plans are guarded and checked as before; a file no model covers is not checked, and two packs whose plan globs meet refuse every land with `pack-manifest-invalid`.
+
 ## [v0.2.0-rc.40] - 2026-12-17
 
 - Fixed: `fgos backlog checkpoint` no longer skips a plan or discussion file with `land-reverse-load-refused` / `claim-not-held` when a commit already on main changed one of its claim fields (`lead`, `planner`, `host`, `base`) after this machine's last render and nobody holds a claim on it; a hand edit that differs from main is still refused.
