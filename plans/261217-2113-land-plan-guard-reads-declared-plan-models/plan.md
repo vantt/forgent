@@ -42,8 +42,8 @@ verbs checks their content. The land guard reads that declaration and no longer 
 or the name `plan-v1`. The coding pack is the first to declare a model, and its plans are guarded exactly as today. A
 file that no declared model covers is not checked at all.
 
-**This plan is held by an owner question** (see Owner questions). Its recommended answer is not to do this yet. It
-also waits for plan `261217-2108-plan-contract-one-coding-verb` (row p-swtkbr2abm), which creates the content check
+**The owner chose to wait for a second domain with plans** (see Owner questions), so this plan is withdrawn. Picked up
+again, it also needs plan `261217-2108-plan-contract-one-coding-verb` (row p-swtkbr2abm), which creates the content check
 verb that the declaration names.
 
 ## Facts this plan rests on
@@ -151,8 +151,10 @@ One phase and one land: the manifest key, the guard and the host wiring do not w
 ## Owner questions
 
 - q-dhuqnp3llv: Let each domain declare its own plan files to the land guard now, or wait for a second domain?
+  **Answered by the owner on 2026-12-17: wait for a second domain.** This plan is withdrawn and row p-kf4qq3kn5x stays
+  open with this plan as its design.
 
-If the answer is to wait, this plan is set `withdrawn` and the row stays open with this plan as its design. If the
+The rule the answer followed: if the answer is to wait, this plan is set `withdrawn` and the row stays open with this plan as its design. If the
 answer is to go ahead, the plan goes `ready` after its facts about the blocking plan are read again in the landed code.
 
 ## Risks and rollback
