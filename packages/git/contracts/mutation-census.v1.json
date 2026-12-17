@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "1e6524b0a6c88a6cebd738a55ecc1f37dccd66eb845ffd42e0a7ae78936c0029",
+  "payloadDigest": "4ec3d21d8d41baa426492698846a8ce815625f5228964df4f567adecd59725dc",
   "files": {
     ".githooks/pre-commit": "e36577cc2a0e74d494a0a8214f5a83b0a9596b19ff8afcbc35ac7102a5627920",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1185,7 +1185,7 @@
     "packages/observe/rust/src/metrics_cli/record.rs": "3e633ab2c10661bdd5f783ffbb459c6e313ba2c8646f9975e2230bae41ac193d",
     "packages/observe/rust/src/metrics_cli/runs.rs": "8f515ae2520404cd1a87de45d06c83eff8836c06ab2c262555fcdff78544e213",
     "packages/observe/rust/src/metrics_cli/snapshot.rs": "3ebab1ce49a91753a8913214802df27d1a7f43f0dbf653c1232a7f7683e9550f",
-    "packages/observe/rust/src/private_detail.rs": "eba0fabf3e3793ab55074f2bc36c4813a11d70f75a7bba121440abe04a634f4b",
+    "packages/observe/rust/src/private_detail.rs": "38ebaa09078f47daedc2a64c22bbf87837511443e478d0fb2818f69cbd983d47",
     "packages/observe/rust/src/provider.rs": "932a36e90488b4d134893b3fdccaf009b2306e50e5db82eff84e32e6a684cee3",
     "packages/observe/rust/src/query/aggregate.rs": "a0925719224818f73175104d2302bdb2891c828f9c664b1927a6c0656dfb2d22",
     "packages/observe/rust/src/query/error.rs": "0ca662c7c6aaf28c361900ba707feceec29ec7d46193a321abc2b13425e40dd3",
@@ -4106,7 +4106,7 @@
     },
     {
       "path": "packages/observe/rust/src/private_detail.rs",
-      "line": 207,
+      "line": 199,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"

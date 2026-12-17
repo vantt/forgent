@@ -6,8 +6,7 @@
 //! `.fgos/observe/private/.gitignore` holding `*`, so the store ignores itself in every project without touching the
 //! project's own `.gitignore`. Callers hand in text already redacted and capped (the friction door does both).
 
-use std::fs::OpenOptions;
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -19,19 +18,12 @@ use crate::time::now_iso;
 /// The store's directory name under `.fgos/observe/`.
 pub const PRIVATE_STORE: &str = "private";
 
-/// Writes `<dir>/.gitignore` holding `*` unless one is already there; a link in its place is refused.
+/// Writes `<dir>/.gitignore` holding `*` unless one is already there, through the Durable File door (which never opens
+/// or overwrites an existing name, a link included).
 fn ignore_itself(dir: &Path) -> io::Result<()> {
-    match shard::open_regular(
-        &dir.join(".gitignore"),
-        OpenOptions::new().write(true).create_new(true),
-    ) {
-        Ok(mut file) => {
-            file.write_all(b"*\n")?;
-            file.sync_all()
-        }
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-        Err(e) => Err(e),
-    }
+    fgos_durable_file::install_once(dir, ".gitignore", b"*\n")
+        .map(|_| ())
+        .map_err(|e| io::Error::other(e.to_string()))
 }
 
 /// Appends `text` under `record_id` to the current writer's shard of the store.

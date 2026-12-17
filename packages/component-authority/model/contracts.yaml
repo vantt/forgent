@@ -1958,3 +1958,13 @@
   evidence:
     - packages/semantic-search/spaces.v1.json
   status: live
+- id: observe/owner-signals.v1
+  canonical: observe/owner-signals.v1
+  aliases: []
+  meaning: Machine-readable contract file owner-signals.v1.json owned under packages/observe/contracts/, the owner-reaction signals the owner-reaction hook matches. Provider observe via package.
+  provider: observe
+  consumers:
+    - host-surface
+  path: packages/observe/contracts/owner-signals.v1.json
+  evidence: []
+  status: live
