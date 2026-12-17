@@ -9,6 +9,7 @@ use fgos_observe::friction::UnsettledSource;
 use fgos_observe::metrics_cli::RecordEnvironment;
 use fgos_observe::record::registry::EmbeddedDeclaration;
 use fgos_observe::sources::claude_transcripts::ClaudeTranscriptsSource;
+use fgos_observe::sources::transcript_citations::{TranscriptCitationSource, MAX_BYTES_KEY};
 use fgos_observe::RecordSource;
 use fgos_run_result::{RunProjectionSource, RunResultSource};
 use serde_json::Value;
@@ -34,6 +35,13 @@ impl RecordEnvironment for HostRecordEnvironment {
     fn record_sources(&self) -> Vec<Box<dyn RecordSource>> {
         let mut sources: Vec<Box<dyn RecordSource>> = vec![
             Box::new(ClaudeTranscriptsSource::new()),
+            Box::new(TranscriptCitationSource::new(
+                fgos_identity::cli_dirs::claude_config_dir(
+                    std::env::var_os("HOME").as_deref(),
+                    std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(),
+                ),
+                Box::new(scan_max_bytes),
+            )),
             Box::new(UnsettledSource::new()),
             Box::new(RunProjectionSource::new()),
             Box::new(RunResultSource::new()),
@@ -47,6 +55,16 @@ impl RecordEnvironment for HostRecordEnvironment {
             .map_err(|refusal| format!("{}: {}", refusal.reason, refusal.detail))?;
         value.as_ref().map(number).transpose()
     }
+}
+
+/// The transcript citation scan's byte cap for the project at `root`, from its effective config.
+fn scan_max_bytes(root: &Path) -> Result<u64, String> {
+    let value = fgos_config::provider::effective_value(root, MAX_BYTES_KEY)
+        .map_err(|refusal| format!("{}: {}", refusal.reason, refusal.detail))?;
+    value
+        .as_ref()
+        .and_then(Value::as_u64)
+        .ok_or_else(|| format!("expected a byte count, found {value:?}"))
 }
 
 fn number(value: &Value) -> Result<f64, String> {
@@ -107,6 +125,7 @@ mod tests {
                 "fgos-observe-snapshot",
                 "fgos-observe-eval",
                 "fgos-observe-transcripts",
+                "fgos-observe-transcript-citations",
                 "fgos-run-result",
                 "fgos-host-sources",
                 "fgos-questions",

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "rules": [
+    { "id": "cited-rule" },
+    { "id": "idle-rule" },
+    { "id": "late-rule" }
+  ]
+}

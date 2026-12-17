@@ -276,5 +276,39 @@
         }
       }
     ]
+  },
+  "rule-evidence.v1": {
+    "columns": [
+      "fgos.citation.needle",
+      "fgos.citation.needle_kind",
+      "max:ts",
+      "sum:fgos.citation.count"
+    ],
+    "rows": [
+      {
+        "group": {
+          "fgos.citation.needle": "stale-memory",
+          "fgos.citation.needle_kind": "memory"
+        },
+        "count": 1,
+        "insufficient": false,
+        "aggs": {
+          "max:ts": "2026-11-17T12:00:00.000Z",
+          "sum:fgos.citation.count": 0
+        }
+      },
+      {
+        "group": {
+          "fgos.citation.needle": "design-principles",
+          "fgos.citation.needle_kind": "rule"
+        },
+        "count": 2,
+        "insufficient": false,
+        "aggs": {
+          "max:ts": "2026-11-17T10:00:00.000Z",
+          "sum:fgos.citation.count": 3
+        }
+      }
+    ]
   }
 }

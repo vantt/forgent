@@ -2,4 +2,5 @@
 pub mod claude_transcripts;
 pub mod invocation_faults;
 pub mod repo;
+pub mod transcript_citations;
 pub mod transcript_records;

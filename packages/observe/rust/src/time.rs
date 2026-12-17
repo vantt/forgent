@@ -40,6 +40,11 @@ impl ParsedWindow {
         Ok(parsed)
     }
 
+    /// The parsed `since` and `until`, in epoch milliseconds.
+    pub fn bounds(&self) -> (Option<i64>, Option<i64>) {
+        (self.since, self.until)
+    }
+
     pub fn contains(&self, timestamp_millis: i64) -> bool {
         self.since.is_none_or(|since| timestamp_millis >= since)
             && self.until.is_none_or(|until| timestamp_millis <= until)

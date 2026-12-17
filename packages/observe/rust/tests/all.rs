@@ -45,3 +45,6 @@ mod store_door;
 
 #[path = "store_lock_multiprocess.rs"]
 mod store_lock_multiprocess;
+
+#[path = "transcript_citations.rs"]
+mod transcript_citations;

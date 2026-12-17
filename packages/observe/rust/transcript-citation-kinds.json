@@ -1,0 +1,25 @@
+{
+  "contract": "observe-kinds.v1",
+  "subjectKinds": ["rule", "memory"],
+  "attrs": {
+    "fgos.citation.needle": { "type": "string" },
+    "fgos.citation.needle_kind": { "type": "string", "values": ["rule", "memory"] },
+    "fgos.citation.transcript": { "type": "string" },
+    "fgos.citation.line": { "type": "int" }
+  },
+  "measures": {
+    "fgos.citation.count": { "unit": "count", "aggs": ["sum", "max"] }
+  },
+  "kinds": {
+    "fgos.transcript.citation": {
+      "subjects": ["rule", "memory"],
+      "attrs": [
+        "fgos.citation.needle",
+        "fgos.citation.needle_kind",
+        "fgos.citation.transcript",
+        "fgos.citation.line"
+      ],
+      "measures": ["fgos.citation.count"]
+    }
+  }
+}

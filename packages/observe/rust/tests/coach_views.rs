@@ -35,8 +35,12 @@ const REUSED: [&str; 14] = [
 ];
 
 /// The declarations of the kinds the views and the reused definitions read, from the files that own them.
-const OWNED_KINDS: [(&str, &str); 4] = [
+const OWNED_KINDS: [(&str, &str); 5] = [
     ("friction.json", "packages/observe/rust/friction-kinds.json"),
+    (
+        "citations.json",
+        "packages/observe/rust/transcript-citation-kinds.json",
+    ),
     (
         "questions.json",
         "packages/questions/rust/observe-kinds.json",

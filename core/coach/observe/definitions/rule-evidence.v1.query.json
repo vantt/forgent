@@ -1,0 +1,14 @@
+{
+  "name": "rule-evidence.v1",
+  "requires": ["fgos.transcript.citation"],
+  "query": {
+    "kind": ["fgos.transcript.citation"],
+    "by": ["fgos.citation.needle_kind", "fgos.citation.needle"],
+    "agg": ["sum:fgos.citation.count", "max:ts"]
+  },
+  "row": {
+    "kind": "rule-evidence",
+    "reason": "transcript lines citing each rule id and memory name over the window, and the last citation; a zero sum is a deletion candidate, and its max:ts is the window edge, not a citation",
+    "nextCommand": "fgos metrics query --kind fgos.observe.health"
+  }
+}

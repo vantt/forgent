@@ -18,8 +18,8 @@ answers `unmeasured` names its missing producer: report it, never guess the numb
 | U10 | A producer that went silent | `core/coach/observe/definitions/producer-silence.v1.query.json` | DoD |
 | U11 | Judge the coach itself | `core/coach/observe/definitions/coach-outcomes.v1.query.json` | Release con người |
 
-U12 (the instruction surface) is the `instruction-audit` skill, not a view. U13 and U14 (memory and rule curation) come
-with phase 5 of the coach plan.
+U12 (the instruction surface) is the `instruction-audit` skill, not a view. U13 and U14 (memory and rule curation) read
+`core/coach/observe/definitions/rule-evidence.v1.query.json` as `curation.md` says.
 
 ## How to read each view, and what the grammar cannot express
 

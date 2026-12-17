@@ -128,6 +128,36 @@ pub fn encode_project_dir(path: &Path) -> String {
     encoded
 }
 
+/// The transcript directories of the project at `root` under `claude_dir`: its own, each registered worktree's, and
+/// the `--claude-worktrees-` ones beside it. None when `claude_dir` holds no `projects` directory.
+pub(crate) fn project_transcript_dirs(
+    claude_dir: &Path,
+    root: &Path,
+) -> std::io::Result<Vec<PathBuf>> {
+    let projects_dir = claude_dir.join("projects");
+    if !projects_dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let worktree_prefix = format!("{}--claude-worktrees-", encode_project_dir(&root_canon));
+    let valid_enc_names: HashSet<String> = get_valid_cwds(&root_canon)
+        .iter()
+        .map(|cwd| encode_project_dir(cwd))
+        .collect();
+    let mut matching = Vec::new();
+    for entry in std::fs::read_dir(&projects_dir)?.flatten() {
+        let p = entry.path();
+        if !p.is_dir() {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        if valid_enc_names.contains(&name) || name.starts_with(&worktree_prefix) {
+            matching.push(p);
+        }
+    }
+    Ok(matching)
+}
+
 /// One deduplicated assistant message with its usage, as read from a transcript.
 pub(crate) struct Message {
     pub ts: String,
@@ -166,41 +196,10 @@ impl ClaudeTranscriptsSource {
             return Ok(Vec::new());
         };
 
-        let projects_dir = claude_dir.join("projects");
-        if !projects_dir.is_dir() {
-            return Ok(Vec::new());
-        }
-
         let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-        let enc = encode_project_dir(&root_canon);
-        let worktree_prefix = format!("{enc}--claude-worktrees-");
-
         let valid_cwds = get_valid_cwds(&root_canon);
-        let mut valid_enc_names: HashSet<String> = HashSet::new();
-        for cwd in &valid_cwds {
-            valid_enc_names.insert(encode_project_dir(cwd));
-        }
-
-        let entries = match std::fs::read_dir(&projects_dir) {
-            Ok(e) => e,
-            Err(err) => return Err(SourceError::Io("claude-transcripts", err)),
-        };
-
-        let mut matching_dirs = Vec::new();
-        for entry in entries {
-            let entry = match entry {
-                Ok(e) => e,
-                Err(_) => continue,
-            };
-            let p = entry.path();
-            if !p.is_dir() {
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_string();
-            if valid_enc_names.contains(&name) || name.starts_with(&worktree_prefix) {
-                matching_dirs.push(p);
-            }
-        }
+        let matching_dirs = project_transcript_dirs(&claude_dir, root)
+            .map_err(|err| SourceError::Io("claude-transcripts", err))?;
 
         let mut messages = Vec::new();
         let mut seen_message_ids: HashSet<String> = HashSet::new();
