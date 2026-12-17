@@ -67,6 +67,7 @@ struct Envelope {
     writes: Vec<String>,
     project_root: PathBuf,
     /// The attempt's own unit run id: the key a rotation successor answers under.
+    #[cfg_attr(not(unix), allow(dead_code))]
     unit_run_id: String,
 }
 
@@ -1123,6 +1124,7 @@ fn refused_line(r: &Refusal) -> i32 {
 }
 
 /// The session lineage verbs of a head, run by the use cases of `head_session` in the project of the envelope.
+#[cfg(unix)]
 impl fgos_run_supervisor::head_request::SessionPorts for HostPorts<'_> {
     fn check_names(&self, persona: &str, name: &str) -> Result<(), Refusal> {
         super::head_session::check_head_args(persona, name, None)
@@ -1262,11 +1264,14 @@ pub fn main(args: &[String]) -> i32 {
         id: &id,
     };
     let verb = request["verb"].as_str().unwrap_or_default();
+    #[cfg(unix)]
     let answer = if fgos_run_supervisor::head_request::SESSION_VERBS.contains(&verb) {
         fgos_run_supervisor::head_request::session(verb, &request["args"], &caller, &ports)
     } else {
         relay(verb, &request["args"], &caller, &ports)
     };
+    #[cfg(not(unix))]
+    let answer = relay(verb, &request["args"], &caller, &ports);
     match answer {
         Ok(data) => {
             emit(json!({ "result": "done", "data": data }));

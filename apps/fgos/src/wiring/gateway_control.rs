@@ -15,7 +15,6 @@
 //! Off Unix `start` is refused: the detached spawn exists only there. `stop` and `status` run everywhere.
 
 use crate::invocation_doors::{EventStoreLifecycle, Lifecycle};
-#[cfg(unix)]
 use fgos_config::detect::NoDetectors;
 use fgos_config::machine;
 use fgos_config::session::session_class;

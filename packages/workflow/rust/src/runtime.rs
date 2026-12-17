@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use fgos_execution::case_paths::gate_answer_file;
+use fgos_execution::custody::worktree_key;
 use fgos_execution::js;
 use fgos_execution::outcome::NOT_STARTED_OUTCOME;
 use serde_json::{json, Map, Value};
@@ -243,11 +244,16 @@ pub fn apply_settle(
         .and_then(Value::as_str)
         .filter(|w| !w.is_empty());
     if let (Some(worktree), true) = (worktree, earlier.is_empty()) {
+        // The binding records the resolved root of the worktree, the reservation the path it was asked with; the
+        // identity key is the same for every spelling of one worktree (on Windows the resolved form is `\\?\`-prefixed).
+        let wanted = worktree_key(Path::new(worktree));
         let held = known
             .iter()
             .rev()
             .find(|e| {
-                event_type(e) == "binding" && str_of(payload(e), "worktreeRoot") == Some(worktree)
+                event_type(e) == "binding"
+                    && (str_of(payload(e), "worktreeRoot") == Some(worktree)
+                        || (wanted.is_some() && str_of(payload(e), "key") == wanted.as_deref()))
             })
             .map(payload);
         if let Some(held) = held.filter(|h| str_of(h, "state") == Some("bound")) {

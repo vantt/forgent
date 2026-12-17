@@ -166,7 +166,41 @@ fn with_placeholder(value: &Value, path: &Path, placeholder: &str) -> Value {
     let text = serde_json::to_string(value).expect("JSON");
     let shown = serde_json::to_string(&path.display().to_string()).expect("JSON");
     let shown = &shown[1..shown.len() - 1];
-    serde_json::from_str(&text.replace(shown, placeholder)).expect("JSON")
+    let replaced: Value = serde_json::from_str(&text.replace(shown, placeholder)).expect("JSON");
+    slashed_under(replaced, placeholder)
+}
+
+/// The vectors spell every path under a placeholder with `/`; a Windows path under it keeps its `\` until here,
+/// whether the string is the path or a message that quotes it.
+fn slashed_under(value: Value, placeholder: &str) -> Value {
+    match value {
+        Value::String(text) if cfg!(windows) && text.contains(placeholder) => {
+            let mut out = String::new();
+            let mut rest = text.as_str();
+            while let Some(at) = rest.find(placeholder) {
+                let (before, from) = rest.split_at(at);
+                out.push_str(before);
+                // The path runs to the quote that closes it, or to the end of the string.
+                let end = from.find('"').unwrap_or(from.len());
+                out.push_str(&from[..end].replace('\\', "/"));
+                rest = &from[end..];
+            }
+            out.push_str(rest);
+            Value::String(out)
+        }
+        Value::Array(items) => Value::Array(
+            items
+                .into_iter()
+                .map(|v| slashed_under(v, placeholder))
+                .collect(),
+        ),
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(k, v)| (k, slashed_under(v, placeholder)))
+                .collect(),
+        ),
+        other => other,
+    }
 }
 
 #[test]
