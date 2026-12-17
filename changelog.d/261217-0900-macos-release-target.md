@@ -1,0 +1,1 @@
+- Added: a macOS (Apple silicon, `aarch64-apple-darwin`) release target: `install.sh` installs it and a release publishes its `fgos` and `fgctl` assets when the macOS asset job is green, without ever holding back the Linux or Windows assets.

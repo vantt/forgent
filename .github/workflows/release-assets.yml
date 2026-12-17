@@ -58,6 +58,11 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: windows-latest
             target: x86_64-pc-windows-msvc
+          # Apple silicon. The binaries are built against macOS 13.4 (MACOSX_DEPLOYMENT_TARGET, set by the
+          # pkm-build-env action) so they start on every macOS the runner image's SDK can target. release.yml
+          # publishes this asset only when this leg is green and never waits on it for the other targets.
+          - os: macos-latest
+            target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -155,6 +160,24 @@ jobs:
         run: scripts/ci-external-consumer.sh --assets dist
         env:
           GH_TOKEN: ${{ github.token }}
+
+      # The Event Store the activated host needs is Linux-only today, so the macOS proof stops short of
+      # `fgctl init`: it checks that the published bytes are the ones named in SHA256SUMS, that both archives
+      # extract, that the shipped binaries start on this machine, and that the release tree declares macOS.
+      - name: Release asset proof (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          (cd dist && shasum -a 256 -c SHA256SUMS)
+          proof="$(mktemp -d)"
+          tar -xzf dist/fgos-*-aarch64-apple-darwin.tar.gz -C "$proof"
+          mkdir "$proof/fgctl"
+          tar -xzf dist/fgctl-*-aarch64-apple-darwin.tar.gz -C "$proof/fgctl"
+          "$proof/fgctl/fgctl" --version
+          "$proof/bin/fgos" --version
+          file "$proof/bin/fgos" | grep -q arm64
+          node -e "const t=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).target; if (t.os!=='macos'||t.arch!=='arm64') { console.error('release tree declares '+JSON.stringify(t)); process.exit(1); }" "$proof/manifest.json"
+          rm -rf "$proof"
 
       - name: External consumer proof (Windows PowerShell 5.1)
         if: runner.os == 'Windows'

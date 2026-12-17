@@ -188,6 +188,7 @@ describe('install.sh e2e installer suite', { skip: process.platform === 'win32' 
         `Refusal message must name unsupported target '${unsupportedTarget}', got: ${combinedOutput}`
       );
       assert.match(combinedOutput, /x86_64-unknown-linux-gnu/, 'Refusal message must list supported targets');
+      assert.match(combinedOutput, /aarch64-apple-darwin/, 'Refusal message must list the macOS target');
       assert.match(combinedOutput, /cargo build --release/, 'Refusal message must point at the source build');
 
       const installedBin = path.join(tempInstallDir, 'fgctl');

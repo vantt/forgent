@@ -1,5 +1,5 @@
 #!/bin/sh
-# fgctl installer for Linux (x86_64).
+# fgctl installer for Linux (x86_64) and macOS (Apple silicon).
 #
 #   curl -fsSL https://github.com/vantt/forgent/releases/latest/download/install.sh | sh
 #   curl -fsSL https://github.com/vantt/forgent/releases/download/<tag>/install.sh | sh -s -- --version <tag>
@@ -9,7 +9,7 @@
 set -eu
 
 DEFAULT_REPO_URL="https://github.com/vantt/forgent"
-SUPPORTED_TARGETS="x86_64-unknown-linux-gnu"
+SUPPORTED_TARGETS="x86_64-unknown-linux-gnu aarch64-apple-darwin"
 # Per-download byte caps: the fgctl tarball is a few MiB and the whole fgOS
 # release about 17 MiB, so these leave generous headroom and still stop a
 # server that streams without end.
@@ -143,6 +143,9 @@ detect_target() {
       Linux-x86_64|Linux-amd64)
         TARGET="x86_64-unknown-linux-gnu"
         ;;
+      Darwin-arm64)
+        TARGET="aarch64-apple-darwin"
+        ;;
       MINGW*|MSYS*|CYGWIN*)
         die "this is a Windows shell. Use install.ps1 from PowerShell instead (see the README Install section)."
         ;;
@@ -152,7 +155,7 @@ detect_target() {
     esac
   fi
   case "$TARGET" in
-    x86_64-unknown-linux-gnu)
+    x86_64-unknown-linux-gnu|aarch64-apple-darwin)
       ;;
     *)
       say "Error: target '$TARGET' is not supported. Supported targets: $SUPPORTED_TARGETS"

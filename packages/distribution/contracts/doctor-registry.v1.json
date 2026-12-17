@@ -422,7 +422,7 @@
     },
     {
       "id": "rust-host-target-supported",
-      "description": "current OS and architecture is an approved target for the fgos rust host (x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc)",
+      "description": "current OS and architecture is an approved target for the fgos rust host (x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc, aarch64-apple-darwin)",
       "owner": "rust:packaging",
       "scope": "release"
     },

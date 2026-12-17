@@ -1,8 +1,8 @@
 // release-targets.mjs -- the one table of platforms a fgOS release is published
 // for. The release tree builder and the release packaging script read it; the
 // `rust-host-target-supported` doctor row reads the Rust `host_target` table
-// (packages/distribution/rust/src/fetch.rs). Adding a platform (a macOS row,
-// say) is one row here, one in that table, one in each installer, and one
+// (packages/distribution/rust/src/fetch.rs). Adding a platform
+// is one row here, one in that table, one in each installer, and one
 // release-workflow matrix entry -- not a hunt through scattered conditionals.
 //
 // PURE: data and lookups only. No fs, no child_process.
@@ -32,6 +32,13 @@ export const RELEASE_TARGETS = [
     exeSuffix: '.exe',
     manifestTarget: { os: 'windows', arch: 'x64' },
   },
+  {
+    triple: 'aarch64-apple-darwin',
+    platform: 'darwin',
+    arch: 'arm64',
+    exeSuffix: '',
+    manifestTarget: { os: 'macos', arch: 'arm64' },
+  },
 ];
 
 /** The release target for a host, or null when no release is published for it. */
@@ -46,7 +53,7 @@ export function releaseTargetByTriple(triple) {
 
 /**
  * The `target` a release tree built on this host declares. A host with no
- * published release (a developer's macOS machine) still builds a tree for tests
+ * published release (a developer's Intel Mac) still builds a tree for tests
  * and local use; it declares the Linux target, as every tree did before a second
  * target existed.
  */

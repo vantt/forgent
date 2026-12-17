@@ -19,7 +19,11 @@ pub const DEFAULT_RELEASE_REPO_URL: &str = "https://github.com/vantt/forgent";
 /// Targets a release asset is published for (mirrors `install.sh` and
 /// `install.ps1`). Adding a platform is one row here and one in
 /// [`host_target`], plus a matrix row in the release workflow.
-pub const SUPPORTED_TARGETS: &[&str] = &["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"];
+pub const SUPPORTED_TARGETS: &[&str] = &[
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+];
 
 /// The release target triple for a host OS/architecture pair (the values of
 /// `std::env::consts::OS` and `ARCH`), or `None` when no release is published
@@ -28,6 +32,7 @@ pub fn host_target(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("linux", "x86_64") => Some("x86_64-unknown-linux-gnu"),
         ("windows", "x86_64") => Some("x86_64-pc-windows-msvc"),
+        ("macos", "aarch64") => Some("aarch64-apple-darwin"),
         _ => None,
     }
 }
@@ -685,7 +690,11 @@ mod tests {
             detect_target(Some("x86_64-unknown-linux-gnu")).unwrap(),
             "x86_64-unknown-linux-gnu"
         );
-        let err = detect_target(Some("aarch64-apple-darwin")).unwrap_err();
+        assert_eq!(
+            detect_target(Some("aarch64-apple-darwin")).unwrap(),
+            "aarch64-apple-darwin"
+        );
+        let err = detect_target(Some("x86_64-apple-darwin")).unwrap_err();
         assert!(err.to_string().contains("not supported"), "{err}");
     }
 
@@ -699,8 +708,12 @@ mod tests {
             detect_target_for(None, "windows", "x86_64").unwrap(),
             "x86_64-pc-windows-msvc"
         );
+        assert_eq!(
+            detect_target_for(None, "macos", "aarch64").unwrap(),
+            "aarch64-apple-darwin"
+        );
         for (os, arch) in [
-            ("macos", "aarch64"),
+            ("macos", "x86_64"),
             ("linux", "aarch64"),
             ("windows", "aarch64"),
         ] {
@@ -715,9 +728,13 @@ mod tests {
         // Every supported target is selected by some host.
         for target in SUPPORTED_TARGETS {
             assert!(
-                [("linux", "x86_64"), ("windows", "x86_64")]
-                    .iter()
-                    .any(|(os, arch)| host_target(os, arch) == Some(*target)),
+                [
+                    ("linux", "x86_64"),
+                    ("windows", "x86_64"),
+                    ("macos", "aarch64")
+                ]
+                .iter()
+                .any(|(os, arch)| host_target(os, arch) == Some(*target)),
                 "{target} has no host that selects it"
             );
         }
@@ -826,7 +843,7 @@ mod tests {
 
     #[test]
     fn unsupported_target_points_at_the_source_build() {
-        let err = detect_target(Some("aarch64-apple-darwin")).unwrap_err();
+        let err = detect_target(Some("x86_64-apple-darwin")).unwrap_err();
         assert!(err.to_string().contains("cargo build --release"), "{err}");
     }
 

@@ -180,10 +180,11 @@ test('the release suite runs every shard and one aggregate check fails when any 
   assert.doesNotMatch(header, /release-gate/);
 });
 
-test('release assets workflow builds Linux on ubuntu-22.04 and Windows on windows-latest, never newer Linux', () => {
+test('release assets workflow builds Linux on ubuntu-22.04, Windows on windows-latest and macOS on macos-latest, never newer Linux', () => {
   const assets = read('.github', 'workflows', 'release-assets.yml');
   assert.match(assets, /os: ubuntu-22\.04\n\s+target: x86_64-unknown-linux-gnu/);
   assert.match(assets, /os: windows-latest\n\s+target: x86_64-pc-windows-msvc/);
+  assert.match(assets, /os: macos-latest\n\s+target: aarch64-apple-darwin/);
   assert.doesNotMatch(assets, /ubuntu-latest/);
   assert.match(assets, /scripts\/check-glibc-ceiling\.sh target\/release\/fgos target\/release\/fgctl/);
   assert.match(assets, /ci-external-consumer\.ps1/);
@@ -263,7 +264,12 @@ const WINDOWS_JOBS = [
   'suite / assets check / assets (x86_64-pc-windows-msvc)',
   'suite / cross-os (windows-latest)',
 ];
-const MACOS_JOBS = ['suite / cross-os (macos-latest)'];
+const MACOS_ASSET_JOBS = [
+  'assets / assets (aarch64-apple-darwin)',
+  'suite / assets check / assets (aarch64-apple-darwin)',
+];
+const MACOS_CROSS_OS_JOBS = ['suite / cross-os (macos-latest)'];
+const MACOS_JOBS = [...MACOS_ASSET_JOBS, ...MACOS_CROSS_OS_JOBS];
 
 function runGate(conclusions, tag = 'v0.2.0-rc.32') {
   const release = read('.github', 'workflows', 'release.yml');
@@ -300,6 +306,7 @@ test('publish gate: all green publishes every platform and names none as missing
   const result = runGate({});
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.output, /windows=ship/);
+  assert.match(result.output, /macos=ship/);
   assert.equal(result.notes.trim(), '');
 });
 
@@ -308,12 +315,30 @@ test('publish gate: a red Windows or macOS leg still publishes a release candida
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.output, /windows=drop/);
   assert.match(result.notes, /Windows \(x86_64-pc-windows-msvc\) is not published/);
-  assert.match(result.notes, /macOS is not published/);
+  assert.match(result.output, /macos=drop/);
+  assert.match(result.notes, /macOS \(aarch64-apple-darwin\) is not published/);
   // Windows is dropped, not demoted, when only the macOS leg fails: its assets stay.
   const macOnly = runGate(redJobs(MACOS_JOBS));
   assert.equal(macOnly.status, 0, macOnly.stderr);
   assert.match(macOnly.output, /windows=ship/);
   assert.doesNotMatch(macOnly.notes, /Windows/);
+});
+
+test('publish gate: only the macOS asset job decides whether macOS ships, and a missing one drops it', { skip: process.platform === 'win32' }, () => {
+  // The advisory cross-os leg being red or cancelled does not take the macOS asset away.
+  const crossOsRed = runGate(redJobs(MACOS_CROSS_OS_JOBS, 'cancelled'));
+  assert.equal(crossOsRed.status, 0, crossOsRed.stderr);
+  assert.match(crossOsRed.output, /macos=ship/);
+  assert.equal(crossOsRed.notes.trim(), '');
+  // A red or cancelled macOS asset job drops macOS on every tag and never refuses the Linux publish.
+  for (const tag of ['v0.2.0-rc.32', 'v0.2.0']) {
+    for (const conclusion of ['failure', 'cancelled', 'skipped']) {
+      const result = runGate(redJobs(MACOS_ASSET_JOBS.slice(0, 1), conclusion), tag);
+      assert.equal(result.status, 0, `${tag} ${conclusion}: ${result.stderr}`);
+      assert.match(result.output, /macos=drop/);
+      assert.match(result.notes, /macOS \(aarch64-apple-darwin\) is not published/);
+    }
+  }
 });
 
 test('publish gate: a red or skipped Linux deciding job refuses the release', { skip: process.platform === 'win32' }, () => {
@@ -330,8 +355,6 @@ test('publish gate: a tag without a pre-release suffix still needs every target 
   const windowsRed = runGate(redJobs(WINDOWS_JOBS.slice(0, 1)), 'v0.2.0');
   assert.notEqual(windowsRed.status, 0);
   assert.match(windowsRed.stderr, /every job green/);
-  const macRed = runGate(redJobs(MACOS_JOBS), 'v0.2.0');
-  assert.notEqual(macRed.status, 0);
   assert.equal(runGate({}, 'v0.2.0').status, 0);
 });
 
@@ -341,5 +364,6 @@ test('publish waits for the suite and assets but decides from the run jobs, drop
   assert.match(release, /permissions:\n\s+contents: write\n\s+actions: read\n/);
   assert.ok(release.indexOf('Read this run\'s jobs') < release.indexOf('Download per-target assets'), 'the gate runs first');
   assert.match(release, /rm -rf parts\/release-assets-x86_64-pc-windows-msvc/);
+  assert.match(release, /rm -rf parts\/release-assets-aarch64-apple-darwin/);
   assert.match(release, /--notes-file "\$NOTES_FILE" \\\n\s+--generate-notes/);
 });

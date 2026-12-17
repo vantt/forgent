@@ -82,7 +82,9 @@ jobs:
           # when it carries the macOS runner. Every other job except publish itself decides.
           # Only "success" counts: a skipped or unknown job refuses.
           is_windows='x86_64-pc-windows-msvc|windows-latest'
-          is_macos='macos-latest'
+          is_macos='macos-latest|aarch64-apple-darwin'
+          # The macOS asset leg alone decides whether macOS ships; the advisory cross-os leg does not.
+          is_macos_asset='aarch64-apple-darwin'
           jobs="$(awk -F '\t' '$1 != "publish"' "$JOBS_FILE")"
           if [ -z "$jobs" ]; then
             echo "Error: this run reported no jobs" >&2
@@ -106,9 +108,16 @@ jobs:
           done
 
           windows="$(printf '%s\n' "$jobs" | grep -E "$is_windows" || true)"
-          macos="$(printf '%s\n' "$jobs" | grep -E "$is_macos" || true)"
+          macos="$(printf '%s\n' "$jobs" | grep -E "$is_macos_asset" || true)"
           : > "$NOTES_FILE"
           windows_state=ship
+          macos_state=ship
+          # macOS never blocks another target's publish: it ships only when its asset job passed, on every tag.
+          if [ -z "$macos" ] || [ -n "$(not_green "$macos")" ]; then
+            macos_state=drop
+            echo "macOS (aarch64-apple-darwin) is not published in this release: its asset job did not pass." >> "$NOTES_FILE"
+            echo "" >> "$NOTES_FILE"
+          fi
           case "$GITHUB_REF_NAME" in
             *-*)
               if [ -z "$windows" ] || [ -n "$(not_green "$windows")" ]; then
@@ -116,13 +125,9 @@ jobs:
                 echo "Windows (x86_64-pc-windows-msvc) is not published in this release candidate: a Windows job did not pass." >> "$NOTES_FILE"
                 echo "" >> "$NOTES_FILE"
               fi
-              if [ -z "$macos" ] || [ -n "$(not_green "$macos")" ]; then
-                echo "macOS is not published in this release candidate: its job did not pass." >> "$NOTES_FILE"
-                echo "" >> "$NOTES_FILE"
-              fi
               ;;
             *)
-              bad="$(not_green "$jobs")"
+              bad="$(not_green "$(printf '%s\n' "$jobs" | grep -Ev "$is_macos" || true)")"
               if [ -n "$bad" ]; then
                 echo "Error: a release without a pre-release suffix needs every job green:" >&2
                 echo "$bad" >&2
@@ -131,6 +136,7 @@ jobs:
               ;;
           esac
           echo "windows=$windows_state" >> "$GITHUB_OUTPUT"
+          echo "macos=$macos_state" >> "$GITHUB_OUTPUT"
           cat "$NOTES_FILE"
 
       - name: Download per-target assets
@@ -142,11 +148,15 @@ jobs:
       - name: Assemble release assets
         env:
           WINDOWS_STATE: ${{ steps.gate.outputs.windows }}
+          MACOS_STATE: ${{ steps.gate.outputs.macos }}
         run: |
           set -eu
-          # A Windows part that did not pass in full never ships; the Linux parts are mandatory.
+          # A Windows or macOS part that did not pass in full never ships; the Linux parts are mandatory.
           if [ "$WINDOWS_STATE" != ship ]; then
             rm -rf parts/release-assets-x86_64-pc-windows-msvc
+          fi
+          if [ "$MACOS_STATE" != ship ]; then
+            rm -rf parts/release-assets-aarch64-apple-darwin
           fi
           mkdir -p dist
           cp parts/*/fgos-*.tar.gz parts/*/fgctl-*.tar.gz dist/
@@ -202,6 +212,9 @@ jobs:
           triples="x86_64-unknown-linux-gnu"
           if [ "$WINDOWS_STATE" = ship ]; then
             triples="$triples x86_64-pc-windows-msvc"
+          fi
+          if [ "$MACOS_STATE" = ship ]; then
+            triples="$triples aarch64-apple-darwin"
           fi
           for triple in $triples; do
             for kind in fgos fgctl; do

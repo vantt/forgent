@@ -1083,10 +1083,13 @@ mod tests {
         assert!(win.passed);
         assert!(message(&win).contains("x86_64-pc-windows-msvc"));
         let mac = check_rust_host_target_supported("macos", "aarch64");
-        assert!(!mac.passed);
+        assert!(mac.passed);
+        assert!(message(&mac).contains("aarch64-apple-darwin"));
+        let intel_mac = check_rust_host_target_supported("macos", "x86_64");
+        assert!(!intel_mac.passed);
         assert_eq!(
-            message(&mac),
-            "current platform (arm64-darwin) is not an approved rust host target (approved: x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc)"
+            message(&intel_mac),
+            "current platform (x64-darwin) is not an approved rust host target (approved: x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc, aarch64-apple-darwin)"
         );
     }
 
