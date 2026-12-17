@@ -443,6 +443,9 @@ jobs:
         run: npm test
         env:
           FORCE_COLOR: 1
+          # The full-suite queue serialises runs on one machine through the native lock, which macOS does not
+          # have; a runner is one job's own machine, so there is nothing to queue behind.
+          FGOS_FULL_SUITE_QUEUE: 'off'
 
   cross-os-windows:
     name: cross-os (windows-latest)
