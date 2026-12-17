@@ -1,6 +1,6 @@
 # Phase 12 — Doctrine, docs, model, changelog B (step B)
 
-> Re-plan 261217: NOT DONE on this branch (step B); see phase 11.
+> Re-plan 261217 (step B): done in c04c73dfdf. The settled fact and decision went to docs/platform/component-authority/spec.md (the coding-pack row's spec); `fgos doc locate` answered partial with no candidates. scripts/ stays unplaced (owner, debt p-cgsag7jzju).
 
 Prepared in wave 1 on its own branch (text only); rebased onto post-A main and landed with phase 11 in phase 13.
 One implementer. Every maintained-doc change goes through the documentation write door (`fgos doc locate`, then grow

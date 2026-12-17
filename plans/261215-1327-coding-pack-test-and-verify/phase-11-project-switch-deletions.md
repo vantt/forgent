@@ -1,6 +1,6 @@
 # Phase 11 — fgOS project switch and deletions (step B)
 
-> Re-plan 261217: NOT DONE on this branch (step B). Needs step A's release activated first; carried as named debt in the closing report.
+> Re-plan 261217 (step B, branch plan/coding-pack-verify-b from b280e374e1): done in e6bd6be676. The heavy-run Node proof is retired into the Rust heavy-run test rather than moved; the recorder proof asserts raw records.
 
 Prepared in wave 1 on its own branch (text only) as **two commits**: commit 1 = the `verify.tests` / `verify.checks`
 values (requirement 1, first two bullets), landed by phase 10 step 9 ("A2"); commit 2 = everything else, landed in

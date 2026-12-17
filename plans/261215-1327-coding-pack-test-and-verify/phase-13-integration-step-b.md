@@ -1,6 +1,6 @@
 # Phase 13 — Integration B: switch callers, prove, land
 
-> Re-plan 261217: NOT DONE on this branch (step B); see phase 11.
+> Re-plan 261217 (step B): regenerate folded into phase 12; doc-health fix in 48e98d0753; release check is the landing session's host step (main's recipe still names the deleted script until B lands). Evidence in the closing report, step B section.
 
 Wave 4. Depends on phase 10 (step A landed, its release activated, A2 landed), phases 11 and 12. Owner: the lead.
 

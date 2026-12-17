@@ -1,7 +1,7 @@
-# Closing report: coding pack test and verify (step A)
+# Closing report: coding pack test and verify (steps A and B)
 
 Branch `plan/coding-pack-verify-impl`, based on origin/main `6ee377a190`. The plan stays `status: draft`. This
-branch is step A plus the A2 config values. Step B (phases 11-13) is not done and is named debt below.
+branch is step A plus the A2 config values; it landed as `b280e374e1`. Step B (phases 11-13) is in the section at the end.
 
 ## Commits per phase
 
@@ -67,7 +67,7 @@ branch is step A plus the A2 config values. Step B (phases 11-13) is not done an
 
 ## Named debt
 
-- **Step B (phases 11-13) is not done.** It covers:
+- **(Step A view, now closed by step B below.) Step B (phases 11-13) was not done in step A.** It covers:
   - `release.checks` switched to `fgos coding test run --only node|rust`;
   - deleting `scripts/test-affected.mjs`, `scripts/lib/test-deps.mjs` and `test/scripts/test-deps.test.mjs`;
   - moving the three runner proofs;
@@ -111,3 +111,98 @@ lead must not touch.
   Edits went through scripts written with the Write tool.
 - **A leftover scratch clone, `/tmp/fgos-work/a2-check`.** It is the A2 tolerance check. The main-checkout delete
   guard refuses `rm -r` on it, so it was left in place (tmpfs, harmless).
+
+## Step B (phases 11-13), branch `plan/coding-pack-verify-b` from `b280e374e1`
+
+Step A landed as `b280e374e1`, and a release built from it is active. Step B ran in the same worktree.
+
+| Phase | Commit | What |
+|---|---|---|
+| 11 | `e6bd6be676` | `release.checks` run `fgos coding test run --only node\|rust`. Deleted: `scripts/test-affected.mjs`, `scripts/lib/test-deps.mjs` and `test/scripts/test-deps.test.mjs` (last at `b280e374e1`). Three runner proofs moved, the heavy-run proof retired into Rust, comments, baseline and the lock-registry note updated. |
+| 12 | `c04c73dfdf` | DoD, plan contract, coding doctrine, how-to, reading map, model rows, spec fact 17 and decision entry, changelog fragment; regenerated skills, AGENTS.md, rules.json and views. |
+| 13 | `48e98d0753` and the closing-report commit | Two history lines pin the retired selector's last commit (the doc-health dead-reference rule); closing report. |
+
+### Proofs moved or retired (one owning proof each)
+
+- **B20, the recorder.** Moved to `test/scripts/test-dep-recorder.test.mjs`. It asserts the raw JSONL records:
+  - recorded paths;
+  - no absolute paths;
+  - the child process recorded under the same owner;
+  - `rust:bin:fgos` present for a started, argument-passed or `bash -c` host;
+  - `rust:bin:fgos` absent for a probed host, a `node -e` text or `promisify(exec)`;
+  - the probed staged addon path recorded.
+
+  What a recorded path means for selection (artifact to package, run output) is owned by `fgos-coding`
+  `depmap::tests` (B1).
+- **B21, staged-manifest reuse.** Moved to `test/distribution/native-addon.test.mjs`, unchanged.
+- **B24, the failed-files reporter.** Moved to `test/scripts/run-tests.test.mjs`, unchanged.
+- **Heavy run (`a test-affected heavy run stages the lock driver ...`).** Retired. Its owner is `test_run.rs`
+  `a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_node_child`, now extended with the two
+  cases only the Node test had:
+  - a selection of 100 files and 6 crates queues and the runner gets the selected files;
+  - a few files beside the whole workspace queues.
+
+  Staging the lock driver is a removed behaviour.
+- **Every other `test-deps.test.mjs` case** is owned by the Rust test the phase-1 inventory names.
+- **The import-closure check of `run-tests.test.mjs`** now proves the cycle detector on `scripts/merge-test-shards.mjs`.
+
+### Sweep (AC5)
+
+`git grep -nE "test-affected\.mjs|lib/test-deps\.mjs|runAffected" -- . ':!plans' ':!CHANGELOG.md' ':!archive'`
+leaves only history and provenance:
+- `docs/platform/git/spec.md` and `docs/platform/run-supervisor/spec.md` (history, now commit-pinned);
+- the new decision entry in `docs/platform/component-authority/spec.md`;
+- the fixture provenance comment in `domains/coding/rust/src/test/depmap.rs`.
+
+### Evidence (step B)
+
+- Final `fgos coding verify --base origin/main` on `48e98d0753` (tree `dce324d2b2`): authority, fmt and citations passed. The tests check exited 101 on one cargo test, the known engine-handover load flake `assignment_runner::the_attempt_lock_is_lent_to_the_supervisor_and_the_controller_closes_its_copy_at_the_binding`, which passes 3/3 alone. Node in that run: 1083 passed, 0 failed. Evidence (failed) is at `.fgos/runtime/coding/verify/dce324d2b2103aad1884db84204c9494e41cb405/b280e374e1a6b90d6203c78f0f15d77639f00470-0432b4b35043.json` of the main checkout.
+
+- **First `fgos coding verify --base origin/main` on `c04c73dfdf`: failed.** Two kinds of red:
+  - Real: doc-health dead references in the two history lines, fixed in `48e98d0753`.
+  - Load or staging: dev-host addon digest mismatches across six files, and a supervisor process test. Rerun alone,
+    the seven Node files are 57/57 green and `external_process_tests` is 20/20 three times serially.
+- `cargo fmt --all -- --check`: green. `cargo clippy --locked --workspace --all-targets -- -D warnings`: green.
+- `cargo test --workspace --no-fail-fast`: 6321 passed, 0 failed, 16 ignored. `npm test`: 1577 tests, 1573 passed, 2 skipped, 2 failed on EDQUOT (`native-addon.test.mjs` cargo build, `dev-host.test.mjs` copyfile error -122); both files are 19/19 green rerun alone.
+- `npm run fgos:dev -- coding authority check --diff origin/main`: exit 0.
+- Moved proofs: `node scripts/run-tests.mjs test/scripts/test-dep-recorder.test.mjs test/scripts/run-tests.test.mjs test/distribution/native-addon.test.mjs`
+  gives 94/94.
+
+### Deviations (step B)
+
+- **`fgos release check --worktree` not run by this lead.** It is the landing session's closing gate. Main's recipe
+  still names `node scripts/test-affected.mjs` until B lands, so those two entries are the one expected red.
+  `fgos coding verify` above ran the replacement checks on this tree.
+- **The verify evidence is for tree `dce324d2b2`.** The closing-report commit after it changes only this file under
+  `plans/`.
+- **Settled facts went to the coding pack's spec without a `fgos doc locate` answer.** That spec is
+  `docs/platform/component-authority/spec.md`, as the model row names, and the fact is fact 17 plus a decision
+  entry. `fgos doc locate` answered `partial: true` with no candidates (index not ready).
+
+### Named debt (step B)
+
+- **Test-tooling component placement:** `scripts/run-tests.mjs` and `scripts/lib/test-*.mjs` stay unplaced by owner
+  decision (option A), row p-cgsag7jzju. `scripts/` is not a coverage root.
+- **Live proof [core][live-proof: landing session]:** after land and `fgos release run`, the two
+  `fgos coding test run` release checks pass. `fgos coding verify --base HEAD~1` on a clean checkout of main writes
+  evidence, once from a confined write seat as well. If the cage refuses the evidence write, open a follow-up row.
+- **Follow-ups from phase 13:**
+  - a land evidence check that reads the verify evidence;
+  - the trunk verifier p-ch3ylgdvwj reads the evidence.
+
+### Host steps for landing B (exact argv)
+
+1. `fgos release check --worktree /home/vantt/projects/forgent-worktrees/cpv`: expect red only on the two old
+   `node scripts/test-affected.mjs` entries of main's recipe.
+2. `fgos land plan/coding-pack-verify-b`
+3. `fgos release run`: its checks are now `fgos coding test run --only node|rust`.
+4. `fgos coding verify --base HEAD~1` on a clean checkout of main.
+
+### Frictions (step B)
+
+- **The main-checkout delete guard refused `rm -rf /tmp/fgos-work/a2-check` again in step B.** The clone is this
+  lead's own; it is left in place. A session allowed to remove it should run that exact command.
+- **`fgos doc locate --draft-file` answered `partial: true` with no candidates** because the index was not ready.
+  Passing the draft on stdin or as a positional argument answers "needs at least one non-empty draft part".
+- **The pre-commit documentation check once refused with `host-exec-error: host timed out`.** A plain retry
+  committed.
