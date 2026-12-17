@@ -8,6 +8,8 @@ branch: plan/coding-pack-impl
 tags: [refactor, infra, domain-pack]
 blockedBy: []   # re-plan 261217: harden-next-round, Plan 1 (261215-1220) and semantic-search-space are on main
 blocks: []
+source:
+  - p-pijhji3bbt
 created: 2026-12-15
 ---
 

@@ -8,6 +8,8 @@ branch: plan/coding-pack-verify-impl
 tags: [refactor, infra, domain-pack, testing]
 blockedBy: [261124-1026-harden-next-round, 261215-1220-land-trunk-transaction-only, 261215-1236-coding-pack-and-authority]   # order: harden → Plan 1 → Plan 2 → this plan (see "Rebased on harden-next-round")
 blocks: []
+source:
+  - p-cdntao532p
 created: 2026-12-15
 ---
 
