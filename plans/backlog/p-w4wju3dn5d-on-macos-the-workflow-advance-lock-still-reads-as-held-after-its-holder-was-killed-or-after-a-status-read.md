@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: workflow
 workType: task
+dependsOn:
+  - p-ciwn2xwl4i
 created: 2026-12-17
 createdBy: supervisor:fgos-ksvj@fg-server2
 ---
