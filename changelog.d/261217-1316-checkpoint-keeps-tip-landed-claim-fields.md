@@ -1,1 +1,0 @@
-- Fixed: `fgos backlog checkpoint` no longer skips a plan or discussion file with `land-reverse-load-refused` / `claim-not-held` when a commit already on main changed one of its claim fields (`lead`, `planner`, `host`, `base`) after this machine's last render and nobody holds a claim on it; a hand edit that differs from main is still refused.

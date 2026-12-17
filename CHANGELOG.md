@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.40] - 2026-12-17
+
+- Fixed: `fgos backlog checkpoint` no longer skips a plan or discussion file with `land-reverse-load-refused` / `claim-not-held` when a commit already on main changed one of its claim fields (`lead`, `planner`, `host`, `base`) after this machine's last render and nobody holds a claim on it; a hand edit that differs from main is still refused.
+- Changed: a release candidate publishes its Windows asset when the Windows build jobs pass, even when the Windows Node test leg is not green; the release notes then say so and that some doors may refuse on Windows until that is fixed.
+
 ## [v0.2.0-rc.38] - 2026-12-17
 
 - Added: `fgos coding <verb>` runs the coding domain pack, a binary (`fgos-coding`) the release ships beside `fgos` and names in `entries.packs`; `fgos --help coding` lists its verbs from `domains/coding/pack.yaml`, and the host refuses a verb, sub-verb or flag the pack does not declare, or a release that ships no pack (`pack-not-shipped`). The doctor row `rust-host-binary-present` also checks each pack binary.
