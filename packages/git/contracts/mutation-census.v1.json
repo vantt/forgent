@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "e5c18d69d688d131268713e1bb841f8ef0c0ffdb2c594fe75379aac6eae479a7",
+  "payloadDigest": "598266554a3f12f47a18794c51cec0001994811e8aec3c51cbbf7327876ab97f",
   "files": {
     ".githooks/pre-commit": "e36577cc2a0e74d494a0a8214f5a83b0a9596b19ff8afcbc35ac7102a5627920",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1163,10 +1163,10 @@
     "packages/observe/rust/src/definition/mod.rs": "523fafd2596773070ff36053fe33c5e3b807c7a06cdb4c01e78ceeb250fed027",
     "packages/observe/rust/src/eval_journal.rs": "e334050ff952d8af05f7800c22af249beb027db91537def1d61323d82264b9d1",
     "packages/observe/rust/src/flags.rs": "b64ca40450334b970171609030adb196bd6a11e7f1f65c452fe7872c4f5ae268",
-    "packages/observe/rust/src/friction.rs": "43891fa6a6069577592629e7effc01f9e2681f9a29cb46ead0831dd7b158741f",
-    "packages/observe/rust/src/friction_cli.rs": "a7a656d39a651b2306f08bf5d90331514f76cf8beab829d9c1aa3d23fb1ba640",
+    "packages/observe/rust/src/friction.rs": "5690212cb3bf9e8c2cfe9515a27fc490d314dc622d56a53f960684310ff084d1",
+    "packages/observe/rust/src/friction_cli.rs": "fa3499a74a4a28065c2fb791b77d8959788d86dad4829b1a6f98c8aa1ac7d3d7",
     "packages/observe/rust/src/invocation_fault.rs": "a6b7847dbe0d9d4d228ea45c0c34b5715519d5f381b6c710e3687daf51bb8434",
-    "packages/observe/rust/src/lib.rs": "ecbdb423dfe3130ce944e3cbfd729a58151136178a77ed215973a62eb86cc069",
+    "packages/observe/rust/src/lib.rs": "84846dfb716cdd805196b72968da7e2a76438728e0630c71e0062ddc28f056a4",
     "packages/observe/rust/src/metrics_cli/case.rs": "06f4b01dc159d2cf1bd5fdc4d790ed70543fa5e9c8a3b33328903ce1c83ae32e",
     "packages/observe/rust/src/metrics_cli/coverage.rs": "d87ae6bd01a42b2a1c6855a0e49053fc93e4785da1a35ce51dcc7c039fb1116b",
     "packages/observe/rust/src/metrics_cli/discussions.rs": "7a87a24f71faaf8605a520bb0fc4c408fbc80a7f7c257a9cc62d6ef0bebfd001",
@@ -1181,6 +1181,7 @@
     "packages/observe/rust/src/metrics_cli/record.rs": "3e633ab2c10661bdd5f783ffbb459c6e313ba2c8646f9975e2230bae41ac193d",
     "packages/observe/rust/src/metrics_cli/runs.rs": "8f515ae2520404cd1a87de45d06c83eff8836c06ab2c262555fcdff78544e213",
     "packages/observe/rust/src/metrics_cli/snapshot.rs": "3ebab1ce49a91753a8913214802df27d1a7f43f0dbf653c1232a7f7683e9550f",
+    "packages/observe/rust/src/private_detail.rs": "eba0fabf3e3793ab55074f2bc36c4813a11d70f75a7bba121440abe04a634f4b",
     "packages/observe/rust/src/provider.rs": "932a36e90488b4d134893b3fdccaf009b2306e50e5db82eff84e32e6a684cee3",
     "packages/observe/rust/src/query/aggregate.rs": "a0925719224818f73175104d2302bdb2891c828f9c664b1927a6c0656dfb2d22",
     "packages/observe/rust/src/query/error.rs": "0ca662c7c6aaf28c361900ba707feceec29ec7d46193a321abc2b13425e40dd3",
@@ -4094,6 +4095,13 @@
       "line": 350,
       "spawn": "Command::new",
       "binary": "sh",
+      "class": "rust-test"
+    },
+    {
+      "path": "packages/observe/rust/src/private_detail.rs",
+      "line": 207,
+      "spawn": "Command::new",
+      "binary": "git",
       "class": "rust-test"
     },
     {

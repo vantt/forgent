@@ -6,6 +6,7 @@
 //! resolve by signature, of its class); the settle rule is the same for both stores.
 
 use crate::contract::{RecordSource, SourceError, Window};
+use crate::private_detail;
 use crate::query::{bucket_start, run, Agg, AggValue, Bucket, Query, QueryContext};
 use crate::record::registry::{EmbeddedDeclaration, Registry};
 use crate::record::store::{new_record_id, RecordDoor, WriteOutcome, RECORDS_STORE};
@@ -38,6 +39,8 @@ const DISPOSITION_ATTR: &str = "fgos.friction.disposition";
 const PRODUCER_ATTR: &str = "fgos.friction.producer";
 const DOC_TYPE_ATTR: &str = "fgos.friction.doc_type";
 const REASON_ATTR: &str = "fgos.friction.reason";
+/// The id under which a record's detail sits in the private detail store; the record itself then holds no detail.
+const DETAIL_REF_ATTR: &str = "fgos.friction.detail_ref";
 const ATTEMPTS_MEASURE: &str = "fgos.friction.attempts";
 
 /// The friction declaration merged once into the same registry the record door validates against, so the accepted
@@ -412,7 +415,13 @@ fn old_form(record: &Record) -> Option<Value> {
             "attempts": record.measures.get(ATTEMPTS_MEASURE),
             "docType": text(DOC_TYPE_ATTR),
             "producer": text(PRODUCER_ATTR),
-        })),
+        }))
+        .map(|mut form| {
+            if let Some(reference) = attr(record, DETAIL_REF_ATTR) {
+                form["detailRef"] = json!(reference);
+            }
+            form
+        }),
         RESOLVED_KIND => Some(json!({
             "v": RECORD_VERSION,
             "type": "friction-resolved",
@@ -760,7 +769,39 @@ fn close_signature_warnings(root: &Path, class: &str) -> Vec<String> {
 /// refuses or cannot store is reported in the answer (`ok: false`), not as an error. A recorded signature close
 /// to an existing one is named in `warnings` and on stderr.
 pub fn record(root: &Path, input: FrictionInput) -> Result<Value, String> {
-    record_in_env(root, input, &std::env::vars().collect())
+    record_in_env(
+        root,
+        input,
+        &std::env::vars().collect(),
+        DetailPlace::Record,
+    )
+}
+
+/// Where a recorded friction's detail is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DetailPlace {
+    /// On the record, in the records store.
+    Record,
+    /// In the private detail store, which ignores itself in git; the record keeps only `fgos.friction.detail_ref`.
+    Private,
+}
+
+/// [`record`] with the detail kept off git (`fgos friction record --private-detail`): the redacted, capped detail
+/// goes to the private detail store under the record's id, and the record carries that id as
+/// `fgos.friction.detail_ref` and no detail. A friction with no detail is refused. When the private store cannot
+/// be written the friction is still recorded, without detail or reference, and the answer warns.
+pub fn record_private(root: &Path, input: FrictionInput) -> Result<Value, String> {
+    if input.detail.trim().is_empty() {
+        return Err(invalid_input(
+            "--private-detail needs a detail (--detail or --detail-stdin)",
+        ));
+    }
+    record_in_env(
+        root,
+        input,
+        &std::env::vars().collect(),
+        DetailPlace::Private,
+    )
 }
 
 /// [`record`] unless the store already holds a friction of the same class from the same producer that is at most
@@ -792,14 +833,12 @@ fn record_in_env(
     root: &Path,
     input: FrictionInput,
     env: &HashMap<String, String>,
+    place: DetailPlace,
 ) -> Result<Value, String> {
     validate_record_input(&input)?;
-    let warnings = close_signature_warnings(root, &input.error_class);
-    for warning in &warnings {
-        eprintln!("fgos: warning: friction {warning}");
-    }
+    let mut warnings = close_signature_warnings(root, &input.error_class);
 
-    let (detail, redaction) = stamped_detail(&input.detail, &declared_secrets(root, env));
+    let (mut detail, mut redaction) = stamped_detail(&input.detail, &declared_secrets(root, env));
     let mut attrs = BTreeMap::from([
         (LAYER_ATTR.to_owned(), text_attr(&input.layer)),
         (CLASS_ATTR.to_owned(), text_attr(&input.error_class)),
@@ -818,6 +857,22 @@ fn record_in_env(
     }
     let ts = now_iso();
     let id = new_record_id();
+    if place == DetailPlace::Private {
+        if let Some(text) = detail.take() {
+            redaction = None;
+            match private_detail::append(root, &id, &text) {
+                Ok(()) => {
+                    attrs.insert(DETAIL_REF_ATTR.to_owned(), text_attr(&id));
+                }
+                Err(e) => warnings.push(format!(
+                    "private detail not stored, recorded without detail: {e}"
+                )),
+            }
+        }
+    }
+    for warning in &warnings {
+        eprintln!("fgos: warning: friction {warning}");
+    }
     let outcome = friction_door(root).write(Record {
         v: RECORD_VERSION,
         id: id.clone(),
@@ -1237,6 +1292,20 @@ pub fn list(
     Ok(json!(matches))
 }
 
+/// A recorded friction as `show` prints it: a detail kept in the private store is read back when this checkout
+/// holds it, and otherwise only its `detailRef` is shown.
+fn shown(root: &Path, event: &Event) -> Value {
+    let mut value = event.value.clone();
+    let private = value
+        .get("detailRef")
+        .and_then(Value::as_str)
+        .and_then(|reference| private_detail::read(root, reference));
+    if let Some(text) = private {
+        value["detail"] = json!(text);
+    }
+    value
+}
+
 /// Shows friction history and current status for a single subject.
 pub fn show(root: &Path, subject_str: &str) -> Result<Value, String> {
     let subject = parse_subject("subject", subject_str)?;
@@ -1264,7 +1333,7 @@ pub fn show(root: &Path, subject_str: &str) -> Result<Value, String> {
         "unsettled": unsettled_count,
         "totalRecorded": recorded.len(),
         "totalResolved": resolves.len(),
-        "records": recorded.iter().map(|e| e.value.clone()).collect::<Vec<_>>()
+        "records": recorded.iter().map(|e| shown(root, e)).collect::<Vec<_>>()
     }))
 }
 
@@ -1554,7 +1623,10 @@ mod tests {
 
         let mut input = fresh_input("tsk-secret");
         input.detail = format!("call failed with {VALUE}");
-        assert_eq!(record_in_env(&tmp, input, &env).unwrap()["ok"], true);
+        assert_eq!(
+            record_in_env(&tmp, input, &env, DetailPlace::Record).unwrap()["ok"],
+            true
+        );
 
         let mut stored = String::new();
         every_file_text(&tmp.join(".fgos/observe"), &mut stored);

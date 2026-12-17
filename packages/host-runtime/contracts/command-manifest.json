@@ -681,6 +681,10 @@
               "detail-stdin": {
                 "type": "boolean",
                 "description": "Read the detail text from stdin instead of --detail."
+              },
+              "private-detail": {
+                "type": "boolean",
+                "description": "Keep the detail off git: it goes to the local private store .fgos/observe/private/ (which ignores itself), the record keeps only its id as fgos.friction.detail_ref. Needs a detail. fgos friction show prints the text where the store is readable."
               }
             },
             "required": [

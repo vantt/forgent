@@ -12,6 +12,7 @@ pub mod friction;
 pub mod friction_cli;
 pub mod invocation_fault;
 pub mod metrics_cli;
+pub mod private_detail;
 pub mod provider;
 pub mod query;
 pub mod record;

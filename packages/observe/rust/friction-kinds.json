@@ -15,7 +15,8 @@
     "fgos.friction.disposition": { "type": "string", "values": ["advisory", "blocked", "parked", "halted"] },
     "fgos.friction.producer": { "type": "string" },
     "fgos.friction.doc_type": { "type": "string", "values": ["tutorial", "how-to", "reference", "explanation"] },
-    "fgos.friction.reason": { "type": "string" }
+    "fgos.friction.reason": { "type": "string" },
+    "fgos.friction.detail_ref": { "type": "string" }
   },
   "measures": {
     "fgos.friction.attempts": { "unit": "attempt", "aggs": ["sum", "max", "p50", "p90"] }
@@ -29,7 +30,8 @@
         "fgos.friction.class",
         "fgos.friction.disposition",
         "fgos.friction.producer",
-        "fgos.friction.doc_type"
+        "fgos.friction.doc_type",
+        "fgos.friction.detail_ref"
       ],
       "measures": ["fgos.friction.attempts"]
     },
@@ -41,7 +43,8 @@
         "fgos.friction.class",
         "fgos.friction.disposition",
         "fgos.friction.producer",
-        "fgos.friction.doc_type"
+        "fgos.friction.doc_type",
+        "fgos.friction.detail_ref"
       ],
       "measures": ["fgos.friction.attempts"]
     },

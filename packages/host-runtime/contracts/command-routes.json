@@ -607,7 +607,8 @@
         "attempts",
         "doc-type",
         "detail",
-        "detail-stdin"
+        "detail-stdin",
+        "private-detail"
       ],
       "resolve": [
         "dir",

@@ -48,7 +48,7 @@ pub fn dispatch(req: &ObserveRequest) -> Result<serde_json::Value, String> {
                     "--doc-type",
                     "--detail",
                 ],
-                &["--detail-stdin"],
+                &["--detail-stdin", "--private-detail"],
                 false,
             )?;
             let subject = subject_of(&flags)?;
@@ -77,7 +77,11 @@ pub fn dispatch(req: &ObserveRequest) -> Result<serde_json::Value, String> {
                 attempts: flags.number::<u32>("--attempts").map_err(invalid_input)?,
                 doc_type: flags.value("--doc-type").map(str::to_string),
             };
-            friction::record(&req.root, input)
+            if flags.switch("--private-detail") {
+                friction::record_private(&req.root, input)
+            } else {
+                friction::record(&req.root, input)
+            }
         }
         "resolve" => {
             let flags = parse(&["--subject", "--class", "--reason", "--by"], &[], false)?;
