@@ -322,7 +322,7 @@ eventStore:
     # @fgos:doc Seconds between syncs with the remote; 0 turns the timer off. Minimum: 0. Default: 300.
     # @fgos:why [d1289d42-7a12-4c3e-a3bc-dc1d687aaf99] owner 2026-11-06: cross-machine mail should arrive in about a minute; an empty fetch measured 0.64 s
     intervalSec: 60
-# @fgos:doc How a change is verified before it lands: the command that regenerates derived files and the files it rewrites.
+# @fgos:doc How a change is verified before it lands: the command that regenerates derived files and the files it rewrites, the checks `fgos coding verify` runs, and how `fgos coding test` finds and runs the project's tests.
 verify:
   # @fgos:doc The command that regenerates derived files before a change lands, with the files it rewrites; null runs none.
   # @fgos:why [74bda49f-655f-46ea-b76a-7a230bb878a6] restore land.regenerate for code paths only (when globs, 0414ccf9b); heads have cargo on PATH (timer re-rendered)
@@ -364,6 +364,40 @@ verify:
       - components/*/instructions/**
       - fgos/agents/**
       - test/**/*.rs
+  # @fgos:doc The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. Default: [].
+  # @fgos:why plan 261215-1327 (coding pack test and verify, owner decision 2026-12-15): release.checks certifies the trunk tip before a release, verify.checks certifies a branch tree before land; the two lists overlap by design. Cheap checks first.
+  checks:
+    - name: authority
+      run: [fgos, coding, authority, check, --diff, "{base}"]
+    - name: fmt
+      run: [cargo, fmt, --all, --check]
+    - name: citations
+      run: [node, scripts/check-decision-citation-drift.mjs]
+    - name: tests
+      run: [fgos, coding, test, run, --base, "{base}"]
+  # @fgos:doc How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.
+  # @fgos:why plan 261215-1327 (owner decision 2026-12-15): the coding pack's test selector reads this repository's runner, suite weights and built-artifact table from config instead of tables inside scripts/lib/test-deps.mjs; node.files is the default and is not written.
+  tests:
+    # @fgos:doc The Node test files and the runner that runs them.
+    node:
+      # @fgos:doc The runner, a list of words run with no shell; it gets the chosen test files, then the arguments after `--`. It appends the absolute path of each failing test file to the file `FGOS_TEST_FAILED_FILES_TO` names, writes dependency records to `FGOS_TEST_DEP_RECORD_TO` when that is set, and does not queue when `FGOS_FULL_SUITE_QUEUE_HELD=1`. Null: no Node runner (test files without one are refused, never a green empty run).
+      run: [node, scripts/run-tests.mjs]
+      # @fgos:doc A project-relative JSON file whose `fileCpu` maps a test file to the CPU seconds it costs; a test selected only through a dependency and costing at least 20 seconds is left to the full run. Null: no weights, nothing deferred.
+      weights: test/suite-baseline.json
+    # @fgos:doc The Rust side of the project's tests.
+    rust:
+      # @fgos:doc Built artifact file name to the cargo package that builds it, for the dependency map: a test that starts, copies or loads the artifact depends on that package.
+      artifacts:
+        # @fgos:doc The cargo package that builds the artifact.
+        fgos: fgos
+        # @fgos:doc The cargo package that builds the artifact.
+        fgctl: fgctl
+        # @fgos:doc The cargo package that builds the artifact.
+        fgos-coding: fgos-coding
+        # @fgos:doc The cargo package that builds the artifact.
+        fgos.node: fgos-node-addon
+        # @fgos:doc The cargo package that builds the artifact.
+        libfgos_node_addon.so: fgos-node-addon
 # @fgos:doc The project watcher: a no-LLM timer tick that runs detection definitions and records each raised event once.
 watcher:
   # @fgos:doc Idle periods (each watcher.idleIntervalSec long) a session must have been silent before a session-idle row is raised, and the periods an idle head's unread mail and each nudge for it may wait before the next nudge and then an event; 0 raises a row for every session with recent activity and wakes no head. Minimum: 0. Maximum: 1000. Default: 4.
