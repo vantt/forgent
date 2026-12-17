@@ -1,0 +1,1 @@
+- Changed: a release candidate publishes its Windows asset when the Windows build jobs pass, even when the Windows Node test leg is not green; the release notes then say so and that some doors may refuse on Windows until that is fixed.

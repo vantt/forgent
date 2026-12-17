@@ -303,6 +303,23 @@ test('publish gate: all green publishes every platform and names none as missing
   assert.equal(result.notes.trim(), '');
 });
 
+test('publish gate: a red Windows suite leg alone still ships the Windows build and says its tests are not green', { skip: process.platform === 'win32' }, () => {
+  const suiteLeg = 'suite / cross-os (windows-latest)';
+  for (const conclusion of ['failure', 'cancelled', 'skipped']) {
+    const result = runGate(redJobs([suiteLeg], conclusion));
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.output, /windows=ship/);
+    assert.match(result.notes, /published although its test leg is not green/);
+    assert.match(result.notes, /Event Store, platform config, land lock helper/);
+  }
+  // A red Windows build job still drops it, whatever the suite leg says.
+  const buildRed = runGate(redJobs(['suite / assets check / assets (x86_64-pc-windows-msvc)']));
+  assert.match(buildRed.output, /windows=drop/);
+  assert.doesNotMatch(buildRed.notes, /published although/);
+  // The suite leg never decides Linux: it is outside the deciding set, as before.
+  assert.equal(runGate(redJobs([suiteLeg])).status, 0);
+});
+
 test('publish gate: a red Windows or macOS leg still publishes a release candidate from Linux, naming each missing platform', { skip: process.platform === 'win32' }, () => {
   const result = runGate({ ...redJobs(WINDOWS_JOBS.slice(0, 1)), ...redJobs(MACOS_JOBS), ...redJobs(WINDOWS_JOBS.slice(1, 2), 'skipped') });
   assert.equal(result.status, 0, result.stderr);
