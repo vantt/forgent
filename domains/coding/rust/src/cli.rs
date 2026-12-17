@@ -180,19 +180,27 @@ fn plan_check_verb(
     Ok(answer.exit)
 }
 
-/// The text of plan.md on stdin, at most 1 MiB.
-fn read_stdin_text() -> Result<String, String> {
+/// The longest stdin payload a pack verb reads (the host's own bound).
+pub const STDIN_MAX_BYTES: usize = 1024 * 1024;
+
+/// Standard input read to its end, refused `stdin-overflow` past [`STDIN_MAX_BYTES`]: the one stdin reader of the
+/// pack's verbs.
+pub fn read_stdin_bounded() -> Result<Vec<u8>, String> {
     use std::io::Read;
-    const MAX: u64 = 1024 * 1024;
-    let mut text = String::new();
+    let mut buf = Vec::new();
     std::io::stdin()
-        .take(MAX + 1)
-        .read_to_string(&mut text)
+        .take(STDIN_MAX_BYTES as u64 + 1)
+        .read_to_end(&mut buf)
         .map_err(|e| format!("stdin: {e}"))?;
-    if text.len() as u64 > MAX {
+    if buf.len() > STDIN_MAX_BYTES {
         return Err("stdin payload exceeds 1 MiB limit [stdin-overflow]".to_owned());
     }
-    Ok(text)
+    Ok(buf)
+}
+
+/// The text of plan.md on stdin.
+fn read_stdin_text() -> Result<String, String> {
+    String::from_utf8(read_stdin_bounded()?).map_err(|e| format!("stdin: {e}"))
 }
 
 fn print_answer(json: bool, data: &serde_json::Value, text: &str) -> Result<i32, Failure> {

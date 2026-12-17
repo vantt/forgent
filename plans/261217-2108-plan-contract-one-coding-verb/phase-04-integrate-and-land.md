@@ -24,7 +24,7 @@ As listed for phase 4 in the plan.
    no plan file. Record both. Above 10 s for the first, find and fix the slow read.
 5. Rebase on `origin/main`, run `verify.regenerate.run`, commit what it changed.
 6. Run `fgos coding verify --base origin/main`, then the closing gate, then land.
-7. Write `reports/closing-report.md`: the live-proof criterion as one follow-up owned by the secretary, and the
+7. Write the closing report (`reports/lead-261217-2259-closing-report.md`, named by `fgos convention path`): the live-proof criterion as one follow-up owned by the secretary, and the
    follow-up plan `261217-2109-plan-contract-node-check-retired` as what comes next.
 
 ## Verify

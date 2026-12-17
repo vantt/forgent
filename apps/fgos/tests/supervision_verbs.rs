@@ -2263,7 +2263,7 @@ fn a_widen_that_puts_one_path_in_two_unfinished_phases_of_one_wave_is_refused_an
 // The rule is the coding pack's (`domains/coding/rust/tests/plan_check.rs`); this proves the wiring: the widen door
 // hands the pack the widened plan.md and refuses with its first message.
 #[test]
-fn supervisor_widen_on_a_fast_plan_refuses_with_the_coding_packs_first_message_without_pending_or_plan_edit(
+fn supervisor_widen_on_a_fast_plan_refuses_with_the_coding_packs_first_message_without_pending_or_plan_edit_and_says_when_no_pack_checked_it(
 ) {
     let scene = Scene::new("widen-fast-not-small", WATCHER_CONFIG);
     release(&scene.root, true);
@@ -2377,6 +2377,14 @@ lead: lead:S6A\n\
     assert!(out.status.success(), "{}", text(&out));
     let ok: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(ok["data"]["added"], serde_json::json!(["Makefile"]), "{ok}");
+    assert!(ok["data"].get("planCheck").is_none(), "{ok}");
+
+    // A release that ships no coding pack checks nothing, and the answer says so.
+    release(&scene.root, false);
+    let out = widen("README.md");
+    assert!(out.status.success(), "{}", text(&out));
+    let unchecked: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(unchecked["data"]["planCheck"], "not-shipped", "{unchecked}");
 }
 
 /// A fake request socket: answers the first request with `reply` and returns the request it read.

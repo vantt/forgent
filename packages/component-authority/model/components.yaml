@@ -1294,9 +1294,10 @@
     - domains/coding/rust/src/authority/verb.rs
   exceptions: []
   owns:
-    - "the pack manifest domains/coding/pack.yaml: verbs, sub-verbs, flags and permission rows"
+    - "the pack manifest domains/coding/pack.yaml: verbs, sub-verbs, flags, permission rows and the config key of the generated files (generatedFiles)"
     - "the fgos-coding binary: argument checks against the manifest, project root, and the call into each verb"
     - "test selection, verification and evidence: `fgos coding test` (the dependency map, the change's reach, the runs) and `fgos coding verify` (the project's declared checks and the evidence keyed by tree)"
+    - "the plan contract check: `fgos coding plan check` and every rule of the plan contract, the fast-lane smallness rule included (domains/coding/rust/src/plan/)"
   mustNotOwn:
     - "routing a verb to a pack (owned by host-surface: apps/fgos/src/pack_exec.rs)"
     - "the component authority model and its rules (owned by component-authority)"

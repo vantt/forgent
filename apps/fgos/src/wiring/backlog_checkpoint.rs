@@ -568,13 +568,15 @@ struct Rendered {
 /// `plan.md`), and no unfinished phase may gain a blocking finding of the resource referee that `before` did not have
 /// (`widen-breaks-plan`). It lives here because the checkpoint is its lowest caller and cannot see the supervision
 /// wiring above it. The pack's fast-lane check makes no host call, so the checkpoint may ask it under the record's
-/// write lock; a pack that cannot answer refuses the widen, and a release that ships none checks nothing.
+/// write lock; a pack that cannot answer refuses the widen, and a release that ships none checks nothing. `Ok` is the
+/// pack's verdict on a fast plan (`NotShipped` when nothing checked it), `None` for any other plan.
 pub fn widen_refusal(
     main: &Path,
     before: &plans::Plan,
     after: &plans::Plan,
     after_text: &str,
-) -> Option<plans::WidenRefusal> {
+) -> Result<Option<super::backlog_host::PlanCheck>, plans::WidenRefusal> {
+    let mut checked = None;
     if after.is_fast() {
         let dir = main.join("plans").join(&after.dir);
         let args = [
@@ -586,18 +588,18 @@ pub fn widen_refusal(
         ];
         match super::backlog_host::plan_check(&args, Some(after_text.as_bytes()), main) {
             Ok(super::backlog_host::PlanCheck::Failed(errors)) => {
-                return Some(plans::WidenRefusal::FastLaneNotSmall(
+                return Err(plans::WidenRefusal::FastLaneNotSmall(
                     errors.into_iter().next().unwrap_or_default(),
                 ));
             }
-            Ok(_) => {}
-            Err(why) => return Some(plans::WidenRefusal::RereadFailed(why)),
+            Ok(verdict) => checked = Some(verdict),
+            Err(why) => return Err(plans::WidenRefusal::RereadFailed(why)),
         }
     }
     match fgos_supervision::portfolio_verdict::new_blocking_findings(before, after) {
-        Ok(found) if found.is_empty() => None,
-        Ok(found) => Some(plans::WidenRefusal::BreaksPlan(found.join("; "))),
-        Err(why) => Some(plans::WidenRefusal::BreaksPlan(format!(
+        Ok(found) if found.is_empty() => Ok(checked),
+        Ok(found) => Err(plans::WidenRefusal::BreaksPlan(found.join("; "))),
+        Err(why) => Err(plans::WidenRefusal::BreaksPlan(format!(
             "{}: {}",
             why.code, why.detail
         ))),
@@ -638,7 +640,7 @@ fn render(
                 read_plan(&plan.dir, &current),
                 read_plan(&plan.dir, &one.text),
             ) {
-                (Ok(before), Ok(after)) => widen_refusal(root, &before, &after, &one.text),
+                (Ok(before), Ok(after)) => widen_refusal(root, &before, &after, &one.text).err(),
                 _ => None,
             };
             if let Some(why) = broken {

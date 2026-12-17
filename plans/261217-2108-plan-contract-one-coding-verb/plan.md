@@ -12,10 +12,13 @@ footprint:
   - domains/coding/rust/src/lib.rs
   - domains/coding/rust/src/cli.rs
   - domains/coding/rust/src/host.rs
+  - domains/coding/rust/src/main.rs
   - domains/coding/rust/src/plan/**
   - domains/coding/rust/tests/all.rs
   - domains/coding/rust/tests/plan_check.rs
   - domains/coding/rust/tests/fixtures/plan/**
+  - apps/fgos/src/main.rs
+  - apps/fgos/src/help.rs
   - apps/fgos/src/pack_exec.rs
   - apps/fgos/src/wiring/knowledge_views.rs
   - apps/fgos/src/wiring/backlog_host.rs
@@ -26,6 +29,7 @@ footprint:
   - apps/fgos/tests/pack_release.rs
   - apps/fgos/tests/pack_route.rs
   - apps/fgos/tests/backlog_checkpoint.rs
+  - apps/fgos/tests/backlog_door_schema.rs
   - apps/fgos/tests/supervision_verbs.rs
   - packages/supervision/rust/src/portfolio.rs
   - packages/supervision/rust/tests/portfolio.rs
@@ -35,6 +39,7 @@ footprint:
   - packages/host-runtime/rust/tests/packs.rs
   - packages/component-authority/model/components.yaml
   - packages/git/contracts/mutation-census.v1.json
+  - scripts/lib/git-one-door-declarations.v1.json
   - docs/platform/supervision/spec.md
   - docs/platform/land/spec.md
   - docs/platform/README.md
@@ -122,9 +127,9 @@ by this one. The source row stays open (`keepOpen`) until it lands.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [The verb and its rules](phase-01-plan-check-verb.md) | - | `domains/coding/pack.yaml`, `domains/coding/rust/Cargo.toml`, `domains/coding/rust/src/lib.rs`, `domains/coding/rust/src/cli.rs`, `domains/coding/rust/src/host.rs`, `domains/coding/rust/src/plan/**`, `domains/coding/rust/tests/all.rs`, `domains/coding/rust/tests/plan_check.rs`, `domains/coding/rust/tests/fixtures/plan/**`, `plans/261217-2108-plan-contract-one-coding-verb/reports/plan-check-parity.mjs`, `Cargo.lock` | 1 | draft |
-| 2 | [Ready and widen ask the pack](phase-02-ready-and-widen-ask-the-pack.md) | - | `apps/fgos/src/pack_exec.rs`, `apps/fgos/src/wiring/knowledge_views.rs`, `apps/fgos/src/wiring/backlog_host.rs`, `apps/fgos/src/wiring/backlog_checkpoint.rs`, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/tests/all.rs`, `apps/fgos/tests/pack_release.rs`, `apps/fgos/tests/pack_route.rs`, `apps/fgos/tests/backlog_checkpoint.rs`, `apps/fgos/tests/supervision_verbs.rs`, `packages/supervision/rust/src/portfolio.rs`, `packages/supervision/rust/tests/portfolio.rs`, `packages/work-item/contracts/backlog-door.v1.json` | 1 | draft |
-| 3 | [The land door asks the pack manifest for the key](phase-03-land-key-from-the-pack.md) | 1, 2 | `domains/coding/pack.yaml`, `packages/host-runtime/contracts/domain-pack.v1.json`, `packages/host-runtime/rust/src/packs.rs`, `packages/host-runtime/rust/tests/packs.rs`, `apps/fgos/src/wiring/land.rs`, `apps/fgos/tests/pack_release.rs`, `apps/fgos/tests/pack_route.rs`, `docs/platform/land/spec.md` | 2 | draft |
-| 4 | [Integrate, document, land](phase-04-integrate-and-land.md) | 3 | `packages/component-authority/model/components.yaml`, `packages/git/contracts/mutation-census.v1.json`, `docs/platform/supervision/spec.md`, `docs/platform/README.md`, `docs/platform/component-boundary.md`, `docs/platform/architecture-map.md`, `docs/platform/governance.md`, `docs/platform/system-overview/spec.md`, `changelog.d/261217-2108-plan-check-verb.md`, `plans/261217-2108-plan-contract-one-coding-verb/reports/closing-report.md` | 3 | draft |
+| 2 | [Ready and widen ask the pack](phase-02-ready-and-widen-ask-the-pack.md) | - | `apps/fgos/src/main.rs`, `apps/fgos/src/pack_exec.rs`, `apps/fgos/src/wiring/knowledge_views.rs`, `apps/fgos/src/wiring/backlog_host.rs`, `apps/fgos/src/wiring/backlog_checkpoint.rs`, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/tests/all.rs`, `apps/fgos/tests/pack_release.rs`, `apps/fgos/tests/pack_route.rs`, `apps/fgos/tests/backlog_checkpoint.rs`, `apps/fgos/tests/backlog_door_schema.rs`, `apps/fgos/tests/supervision_verbs.rs`, `packages/supervision/rust/src/portfolio.rs`, `packages/supervision/rust/tests/portfolio.rs`, `packages/work-item/contracts/backlog-door.v1.json` | 1 | draft |
+| 3 | [The land door asks the pack manifest for the key](phase-03-land-key-from-the-pack.md) | 1, 2 | `domains/coding/pack.yaml`, `packages/host-runtime/contracts/domain-pack.v1.json`, `packages/host-runtime/rust/src/packs.rs`, `packages/host-runtime/rust/tests/packs.rs`, `apps/fgos/src/pack_exec.rs`, `apps/fgos/src/wiring/land.rs`, `apps/fgos/tests/pack_release.rs`, `apps/fgos/tests/pack_route.rs`, `docs/platform/land/spec.md` | 2 | draft |
+| 4 | [Integrate, document, land](phase-04-integrate-and-land.md) | 3 | `packages/component-authority/model/components.yaml`, `packages/git/contracts/mutation-census.v1.json`, `scripts/lib/git-one-door-declarations.v1.json`, `docs/platform/supervision/spec.md`, `docs/platform/README.md`, `docs/platform/component-boundary.md`, `docs/platform/architecture-map.md`, `docs/platform/governance.md`, `docs/platform/system-overview/spec.md`, `changelog.d/261217-2108-plan-check-verb.md`, `plans/261217-2108-plan-contract-one-coding-verb/reports/lead-261217-2259-closing-report.md`, `apps/fgos/src/help.rs`, `apps/fgos/src/wiring/backlog_checkpoint.rs`, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/tests/supervision_verbs.rs`, `domains/coding/rust/src/cli.rs`, `domains/coding/rust/src/main.rs` | 3 | draft |
 
 Phases 1 and 2 run in parallel worktrees (wave 1): their footprints are disjoint, and phase 2 tests against a stub pack
 whose answer the test sets, so it needs only the contract below, not phase 1's code. Phase 3 waits for both: it writes

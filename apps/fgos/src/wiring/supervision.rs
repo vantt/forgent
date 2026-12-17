@@ -5099,14 +5099,13 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
             .map_err(|why| refused(why.code(), why))?,
         &record,
     );
-    if let Some(why) = super::backlog_checkpoint::widen_refusal(
+    let checked = super::backlog_checkpoint::widen_refusal(
         &main,
         &standing_plan,
         &candidate_plan,
         candidate_text,
-    ) {
-        return Err(refused(why.code(), why));
-    }
+    )
+    .map_err(|why| refused(why.code(), why))?;
     // The widened candidate replaces its own entry, and the verdict is focused on it; its collision advice
     // against every other active plan is the overlap list.
     all_plans.retain(|p| p.dir != candidate_plan.dir);
@@ -5141,7 +5140,7 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
             .map_err(|e| refused("pending-widen-write-failed", e))?;
     }
 
-    Ok(json!({
+    let mut answer = json!({
         "plan": command.dir,
         "phase": command.phase,
         "criterion": command.criterion,
@@ -5151,7 +5150,12 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
         "pending": pending,
         "commit": Value::Null,
         "warnings": warnings,
-    }))
+    });
+    // A fast plan widened under a release that ships no coding pack was not checked, and the answer says so.
+    if checked == Some(super::backlog_host::PlanCheck::NotShipped) {
+        answer["planCheck"] = Value::from("not-shipped");
+    }
+    Ok(answer)
 }
 
 /// `supervisor widen --withdraw`: takes `command.paths` back out of the pending widens of the phase, under the

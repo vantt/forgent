@@ -14,11 +14,8 @@ use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::envelope::wrap_envelope;
 use fgos_host_runtime::exit_codes;
 use std::ffi::OsString;
-use std::io::{IsTerminal, Read, Write};
+use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
-
-/// The longest stdin payload read (the host's own bound).
-const STDIN_MAX_BYTES: usize = 1024 * 1024;
 
 fn main() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -92,13 +89,7 @@ fn read_stdin() -> Result<Option<Vec<u8>>, String> {
     if std::io::stdin().is_terminal() {
         return Ok(None);
     }
-    let mut buf = Vec::new();
-    let _ = std::io::stdin()
-        .take(STDIN_MAX_BYTES as u64 + 1)
-        .read_to_end(&mut buf);
-    if buf.len() > STDIN_MAX_BYTES {
-        return Err("error: stdin payload exceeds 1 MiB limit [stdin-overflow]".to_owned());
-    }
+    let buf = cli::read_stdin_bounded().map_err(|why| format!("error: {why}"))?;
     Ok((!buf.is_empty()).then_some(buf))
 }
 
