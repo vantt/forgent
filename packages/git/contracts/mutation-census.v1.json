@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "c4d1c4761936659ee0a3703f8527d572d1d22fb7441156f5ce1039b01d9fbaeb",
+  "payloadDigest": "247a5dafeeac4a36571022d04656aded33af4cc464074ab9762a30f2299305a6",
   "files": {
     ".githooks/pre-commit": "e36577cc2a0e74d494a0a8214f5a83b0a9596b19ff8afcbc35ac7102a5627920",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -24,7 +24,7 @@
     "apps/fgos/examples/mailbox-ident-cost.rs": "694f216767532946846ecc69dc584fbb8bf28a7183f741a037ba05c7b4793bc9",
     "apps/fgos/src/cli_presenter.rs": "6420cad5a66277523e218cc34fa6488680e493e8bb33fcb103fb5732306de10c",
     "apps/fgos/src/cli_projector.rs": "748a4329983f642a5a08151a20128b08b87dfee4238f62b23da8a3225d23f432",
-    "apps/fgos/src/help.rs": "6e989817bad0eb647065b675a179c6178f30dd4a1b34c14fff7b858e4bb4114f",
+    "apps/fgos/src/help.rs": "019cd8f15f60d54d932ce8c804547bfa83f90fc506a7c1ab1478b7696cd56c71",
     "apps/fgos/src/invocation_doors.rs": "aa4498b296313db35f2eeb958fdf21cf9eeae2b897191b1da7f548a1fae98a09",
     "apps/fgos/src/legacy_exec.rs": "ec9d06b438e56b4ebd5f7b18e88d4bc1a0eecd974df252c134bb99ba2e8c9659",
     "apps/fgos/src/main.rs": "d7427fb682262e8336c06fd2f896937dda7d24c25e342d47e0b6f9d443ed9ed9",
