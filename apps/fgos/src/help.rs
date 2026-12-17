@@ -1118,7 +1118,7 @@ mod tests {
             None,
             false
         ))
-        .contains("unknown coding verb \"nope\" (known: authority)"));
+        .contains("unknown coding verb \"nope\" (known: authority, test, verify)"));
         assert!(refusal(manifest_help(
             "coding",
             &manifest,
