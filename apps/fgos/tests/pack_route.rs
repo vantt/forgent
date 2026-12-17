@@ -340,5 +340,9 @@ fn a_pack_verb_without_sub_verbs_checks_its_own_parameters() {
         "{}",
         stderr(&output)
     );
-    assert_eq!(scene.stub("argv"), None, "the refused call never reached the pack");
+    assert_eq!(
+        scene.stub("argv"),
+        None,
+        "the refused call never reached the pack"
+    );
 }

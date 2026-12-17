@@ -5,7 +5,7 @@
 
 use fgos_coding::settings::VerifyCheck;
 use fgos_coding::test::run::spawn_child;
-use fgos_coding::verify::{verify, VerifyInput, VerifyPorts, Verified, EVIDENCE_DIR};
+use fgos_coding::verify::{verify, Verified, VerifyInput, VerifyPorts, EVIDENCE_DIR};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -116,7 +116,13 @@ fn evidence_for_another_base_or_policy_never_replaces_an_earlier_record_of_the_s
     let (repo, log) = repo();
     let first = run(&repo, "main", &[check("one", "true")], false).unwrap();
     let other_base = run(&repo, "HEAD", &[check("one", "true")], false).unwrap();
-    let other_policy = run(&repo, "main", &[check("one", &format!("true {}", log.display()))], false).unwrap();
+    let other_policy = run(
+        &repo,
+        "main",
+        &[check("one", &format!("true {}", log.display()))],
+        false,
+    )
+    .unwrap();
     assert_ne!(first.path, other_base.path);
     assert_ne!(first.path, other_policy.path);
     assert_eq!(first.path.parent(), other_base.path.parent());
@@ -144,10 +150,16 @@ fn a_dirty_or_untracked_tree_is_refused_before_any_check_runs() {
     let (repo, log) = repo();
     let checks = [check("one", &format!("echo one >> {}", log.display()))];
     fs::write(repo.join("untracked.txt"), "u\n").unwrap();
-    assert_eq!(run(&repo, "main", &checks, false), Err("verify-tree-dirty".into()));
+    assert_eq!(
+        run(&repo, "main", &checks, false),
+        Err("verify-tree-dirty".into())
+    );
     fs::remove_file(repo.join("untracked.txt")).unwrap();
     fs::write(repo.join("a.txt"), "changed\n").unwrap();
-    assert_eq!(run(&repo, "main", &checks, false), Err("verify-tree-dirty".into()));
+    assert_eq!(
+        run(&repo, "main", &checks, false),
+        Err("verify-tree-dirty".into())
+    );
     assert!(!log.exists());
 }
 
@@ -155,7 +167,10 @@ fn a_dirty_or_untracked_tree_is_refused_before_any_check_runs() {
 fn a_check_that_changes_the_tree_voids_the_evidence() {
     let (repo, _) = repo();
     let checks = [check("writes", "echo x > a.txt")];
-    assert_eq!(run(&repo, "main", &checks, false), Err("verify-tree-changed".into()));
+    assert_eq!(
+        run(&repo, "main", &checks, false),
+        Err("verify-tree-changed".into())
+    );
     assert!(!repo.join(EVIDENCE_DIR).exists());
 }
 
@@ -166,7 +181,10 @@ fn an_unresolvable_base_and_empty_checks_are_refused_by_code() {
         run(&repo, "no-such-ref", &[check("one", "true")], false),
         Err("verify-base-unresolvable".into())
     );
-    assert_eq!(run(&repo, "main", &[], false), Err("verify-checks-undeclared".into()));
+    assert_eq!(
+        run(&repo, "main", &[], false),
+        Err("verify-checks-undeclared".into())
+    );
 }
 
 #[test]
@@ -185,7 +203,10 @@ fn the_base_word_is_replaced_by_the_merge_base_sha() {
     let verified = run(&repo, "main", &checks, false).unwrap();
     let merge_base = git(&repo, &["rev-parse", "main"]);
     assert_eq!(fs::read_to_string(&log).unwrap().trim(), merge_base);
-    assert_eq!(verified.evidence["checks"][0]["argv"][4], merge_base.as_str());
+    assert_eq!(
+        verified.evidence["checks"][0]["argv"][4],
+        merge_base.as_str()
+    );
 }
 
 #[test]

@@ -45,7 +45,8 @@ fn text(bytes: &[u8]) -> String {
 }
 
 fn open(root: &Path) -> Result<Checkout, String> {
-    Checkout::open(root)?.ok_or_else(|| format!("{} is not inside a git repository", root.display()))
+    Checkout::open(root)?
+        .ok_or_else(|| format!("{} is not inside a git repository", root.display()))
 }
 
 /// Rows of diff entries, both halves of a rename kept.

@@ -104,7 +104,12 @@ fn fold(
             continue;
         }
         let set = by_test.entry(record.owner.clone()).or_default();
-        set.extend(record.deps.iter().filter_map(|d| normalize_dep(d, artifacts)));
+        set.extend(
+            record
+                .deps
+                .iter()
+                .filter_map(|d| normalize_dep(d, artifacts)),
+        );
         set.insert(record.owner.clone());
     }
     by_test
@@ -276,9 +281,7 @@ pub fn with_lock<T>(main: &Path, wait_ms: u64, f: impl FnOnce() -> T) -> Result<
             drop(handle);
             Ok(out)
         }
-        Acquire::Unavailable { detail, .. } => {
-            Err(format!("{MAP_LOCK} cannot be taken: {detail}"))
-        }
+        Acquire::Unavailable { detail, .. } => Err(format!("{MAP_LOCK} cannot be taken: {detail}")),
         _ => {
             let holder = match holders(&resource) {
                 Ok(HoldersList::List(list)) if !list.is_empty() => list

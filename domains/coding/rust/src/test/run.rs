@@ -184,7 +184,9 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
 /// queue is switched off (`FGOS_FULL_SUITE_QUEUE=off`); else the `full-suite` kernel lock under the state root,
 /// waited for in rounds of two seconds, saying who holds it while it waits.
 pub fn full_suite_queue() -> Result<Hold, String> {
-    use fgos_holder_lock::{acquire, holders, lock_path, Acquire, HoldersList, Mode, Resource, Wait};
+    use fgos_holder_lock::{
+        acquire, holders, lock_path, Acquire, HoldersList, Mode, Resource, Wait,
+    };
     if std::env::var(QUEUE_SWITCH_ENV).as_deref() == Ok("off")
         || std::env::var(QUEUE_HELD_ENV).as_deref() == Ok("1")
     {
@@ -320,7 +322,10 @@ fn append_line(path: &Path, entry: &Value) {
         file.write_all(format!("{entry}\n").as_bytes())
     };
     if let Err(error) = write() {
-        eprintln!("coding test: run metrics not written: {}: {error}", path.display());
+        eprintln!(
+            "coding test: run metrics not written: {}: {error}",
+            path.display()
+        );
     }
 }
 
@@ -436,8 +441,7 @@ fn run_body(
     shape: &JobShape,
     queued: bool,
 ) -> i32 {
-    let recording =
-        args.record && shape.runs_node && !(plan.full && !args.rest.is_empty());
+    let recording = args.record && shape.runs_node && !(plan.full && !args.rest.is_empty());
     if args.record && shape.runs_node && !recording {
         eprintln!("coding test: --record needs the whole file set: not recording a full run with extra runner arguments");
     }
@@ -516,15 +520,12 @@ fn run_body(
             status = code;
         }
     }
-    let rust = if plan.full || plan.crates.is_none() {
-        json!("all")
-    } else {
-        let crates = plan.crates.as_ref().unwrap();
-        if crates.tests.is_empty() {
-            json!("none")
-        } else {
+    let rust = match &plan.crates {
+        Some(crates) if !plan.full && crates.tests.is_empty() => json!("none"),
+        Some(crates) if !plan.full => {
             json!({"artifacts": crates.artifacts.len(), "tests": crates.tests.len()})
         }
+        _ => json!("all"),
     };
     let all = plan.all_tests.len();
     let mut line = json!({
@@ -612,7 +613,8 @@ pub fn refresh(
     if all_tests.is_empty() {
         return Err(Refusal {
             code: "no-tests",
-            detail: "no test file matches verify.tests.node.files: there is nothing to record".to_owned(),
+            detail: "no test file matches verify.tests.node.files: there is nothing to record"
+                .to_owned(),
         });
     }
     let hold = (ports.queue)().map_err(|detail| Refusal {
@@ -644,7 +646,9 @@ pub fn refresh(
             eprintln!("coding test refresh: the run recorded nothing, the map is unchanged");
             return if status == 0 { 1 } else { status };
         }
-        let sha = commit_and_tree(&ports.root, "HEAD").ok().map(|(sha, _)| sha);
+        let sha = commit_and_tree(&ports.root, "HEAD")
+            .ok()
+            .map(|(sha, _)| sha);
         let records = depmap::read_records(&record).unwrap_or_default();
         let stored = depmap::build(&records, sha.clone(), &now(), &settings.rust_artifacts);
         let map_path = ports.main.join(DEP_MAP_PATH);

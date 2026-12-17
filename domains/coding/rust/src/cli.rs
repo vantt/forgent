@@ -68,7 +68,8 @@ pub fn run_pack_verb(args: &[OsString], root: Result<std::path::PathBuf, String>
         );
         let json = call.switch("json").map_err(Failure::Usage)?;
         let root = root.map_err(Failure::Unexpected)?;
-        let main = crate::authority::model_dir::main_checkout(&root).map_err(Failure::Unexpected)?;
+        let main =
+            crate::authority::model_dir::main_checkout(&root).map_err(Failure::Unexpected)?;
         match (args[0].to_string_lossy().as_ref(), call.sub_word()) {
             ("verify", _) => verify_verb(&root, &main, &base, json),
             ("test", Some("report")) => {
@@ -151,7 +152,8 @@ fn test_verb(
     let caught = || fgos_process::interrupt::catch();
     if sub == "refresh" {
         let _caught = caught();
-        return run::refresh(&rest, &all_tests, &settings, &ports, &graph).map_err(Failure::Refused);
+        return run::refresh(&rest, &all_tests, &settings, &ports, &graph)
+            .map_err(Failure::Refused);
     }
     let defer_over = match call.value("defer-over").map_err(Failure::Usage)? {
         None => select::DEFER_OVER_SECONDS,
@@ -176,7 +178,9 @@ fn test_verb(
     }
     let only = call.value("only").map_err(Failure::Usage)?;
     if let Some(only) = only.as_deref().filter(|o| *o != "node" && *o != "rust") {
-        return Err(Failure::Usage(format!("--only takes node or rust, got \"{only}\"")));
+        return Err(Failure::Usage(format!(
+            "--only takes node or rust, got \"{only}\""
+        )));
     }
     let args = run::RunArgs {
         base,
@@ -198,7 +202,8 @@ fn verify_verb(
     let checks = crate::settings::verify_checks(root).map_err(settings_refusal)?;
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
     let tests_digest = crate::settings::tests_digest(&settings);
-    let now = || fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
+    let now =
+        || fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
     let _caught = fgos_process::interrupt::catch();
     let verified = verify(
         &VerifyInput {
@@ -216,7 +221,11 @@ fn verify_verb(
     )
     .map_err(Failure::Refused)?;
     print_answer(json, &verified.evidence, &render_text(&verified))?;
-    Ok(if verified.evidence["passed"] == true { 0 } else { 1 })
+    Ok(if verified.evidence["passed"] == true {
+        0
+    } else {
+        1
+    })
 }
 
 #[cfg(test)]
@@ -228,6 +237,9 @@ mod tests {
         assert_eq!(base_of(None, None), "main");
         assert_eq!(base_of(None, Some(String::new())), "main");
         assert_eq!(base_of(None, Some("origin/main".into())), "origin/main");
-        assert_eq!(base_of(Some("HEAD~1".into()), Some("origin/main".into())), "HEAD~1");
+        assert_eq!(
+            base_of(Some("HEAD~1".into()), Some("origin/main".into())),
+            "HEAD~1"
+        );
     }
 }

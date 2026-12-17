@@ -7,6 +7,6 @@ pub mod cargo;
 pub mod changes;
 pub mod depmap;
 pub mod node;
-pub mod select;
 pub mod plan;
 pub mod run;
+pub mod select;

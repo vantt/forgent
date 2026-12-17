@@ -213,9 +213,16 @@ mod tests {
         let root = project(
             "# @fgos:v1\nverify:\n  checks:\n    - name: fmt\n      run: [cargo, fmt, --check]\n  tests:\n    node:\n      run: [node, run.mjs]\n      weights: w.json\n    rust:\n      artifacts: {fgos: fgos}\n",
         );
-        std::fs::write(root.join("w.json"), r#"{"fileCpu": {"test/a.test.mjs": 30.5}}"#).unwrap();
+        std::fs::write(
+            root.join("w.json"),
+            r#"{"fileCpu": {"test/a.test.mjs": 30.5}}"#,
+        )
+        .unwrap();
         let settings = test_settings(&root).unwrap();
-        assert_eq!(settings.node_run, Some(vec!["node".to_owned(), "run.mjs".to_owned()]));
+        assert_eq!(
+            settings.node_run,
+            Some(vec!["node".to_owned(), "run.mjs".to_owned()])
+        );
         assert_eq!(settings.node_files, [DEFAULT_NODE_FILES]);
         assert_eq!(settings.rust_artifacts["fgos"], "fgos");
         assert_eq!(weights(&root, &settings).unwrap()["test/a.test.mjs"], 30.5);
@@ -226,7 +233,10 @@ mod tests {
                 run: vec!["cargo".into(), "fmt".into(), "--check".into()]
             }]
         );
-        assert_ne!(tests_digest(&settings), tests_digest(&TestSettings::default()));
+        assert_ne!(
+            tests_digest(&settings),
+            tests_digest(&TestSettings::default())
+        );
         assert_eq!(tests_digest(&settings), tests_digest(&settings.clone()));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -242,20 +252,28 @@ mod tests {
                 "# @fgos:v1\nverify:\n  tests:\n    node:\n      {key}: {value}\n"
             ));
             let error = test_settings(&root).unwrap_err();
-            assert!(error.starts_with(&format!("verify.tests.node.{key}")), "{error}");
+            assert!(
+                error.starts_with(&format!("verify.tests.node.{key}")),
+                "{error}"
+            );
             assert!(!error.contains("secret"), "{error}");
             let _ = std::fs::remove_dir_all(&root);
         }
         #[cfg(unix)]
         {
-            let root = project("# @fgos:v1\nverify:\n  tests:\n    node:\n      weights: link/w.json\n");
-            let outside = std::env::temp_dir().join(format!("fgos-coding-outside-{}", std::process::id()));
+            let root =
+                project("# @fgos:v1\nverify:\n  tests:\n    node:\n      weights: link/w.json\n");
+            let outside =
+                std::env::temp_dir().join(format!("fgos-coding-outside-{}", std::process::id()));
             std::fs::create_dir_all(&outside).unwrap();
             std::fs::write(outside.join("w.json"), r#"{"fileCpu": {"private": 1}}"#).unwrap();
             std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
             let settings = test_settings(&root).unwrap();
             let error = weights(&root, &settings).unwrap_err();
-            assert!(error.contains("symlink") && !error.contains("private"), "{error}");
+            assert!(
+                error.contains("symlink") && !error.contains("private"),
+                "{error}"
+            );
             let _ = std::fs::remove_dir_all(&root);
             let _ = std::fs::remove_dir_all(&outside);
         }

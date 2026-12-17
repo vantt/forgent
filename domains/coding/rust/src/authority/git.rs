@@ -224,13 +224,22 @@ impl Checkout {
     pub fn text_at(&self, commit: &Oid, path: &str) -> Result<Option<String>, String> {
         let reads = self
             .driver
-            .read_paths_at(&self.repo, commit, &[path.as_bytes().to_vec()], 32 * 1024 * 1024)
+            .read_paths_at(
+                &self.repo,
+                commit,
+                &[path.as_bytes().to_vec()],
+                32 * 1024 * 1024,
+            )
             .map_err(|e| e.cause)?;
         match reads.into_iter().next().map(|r| r.value) {
             Some(PathValue::Blob(bytes)) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
             Some(PathValue::Absent) => Ok(None),
-            Some(PathValue::NotABlob(kind)) => Err(format!("{path} at {}: {kind:?}", commit.as_str())),
-            Some(PathValue::Error(error)) => Err(format!("{path} at {}: {}", commit.as_str(), error.cause)),
+            Some(PathValue::NotABlob(kind)) => {
+                Err(format!("{path} at {}: {kind:?}", commit.as_str()))
+            }
+            Some(PathValue::Error(error)) => {
+                Err(format!("{path} at {}: {}", commit.as_str(), error.cause))
+            }
             None => Err(format!("{path} at {}: no answer", commit.as_str())),
         }
     }

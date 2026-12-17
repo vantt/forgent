@@ -86,7 +86,10 @@ fn test_plan_json_answers_the_node_shape_in_an_envelope() {
         envelope["data"]["why"],
         "no change against main: the trunk tip itself, so the whole suite"
     );
-    assert_eq!(envelope["data"]["allTests"], serde_json::json!(["test/a.test.mjs"]));
+    assert_eq!(
+        envelope["data"]["allTests"],
+        serde_json::json!(["test/a.test.mjs"])
+    );
 }
 
 #[test]
@@ -106,10 +109,17 @@ fn an_unknown_flag_is_a_usage_refusal_and_runner_args_pass_after_double_dash() {
     let root = project("[]");
     let refused = coding(&root, &["test", "run", "--nope"]);
     assert_eq!(refused.status.code(), Some(4), "{}", said(&refused));
-    assert!(said(&refused).contains("unknown flag \"--nope\""), "{}", said(&refused));
+    assert!(
+        said(&refused).contains("unknown flag \"--nope\""),
+        "{}",
+        said(&refused)
+    );
     let passed = coding(&root, &["test", "run", "--only", "node", "--", "--nope"]);
     assert!(passed.status.success(), "{}", said(&passed));
-    assert_eq!(fs::read_to_string(root.with_extension("args")).unwrap(), "--nope\n");
+    assert_eq!(
+        fs::read_to_string(root.with_extension("args")).unwrap(),
+        "--nope\n"
+    );
 }
 
 #[test]
@@ -125,5 +135,9 @@ fn verify_exits_one_on_a_failing_check_and_zero_on_a_passing_one() {
     let none = project("[]");
     let output = coding(&none, &["verify"]);
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
-    assert!(said(&output).contains("verify-checks-undeclared"), "{}", said(&output));
+    assert!(
+        said(&output).contains("verify-checks-undeclared"),
+        "{}",
+        said(&output)
+    );
 }

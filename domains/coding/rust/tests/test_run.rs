@@ -76,10 +76,7 @@ fn project(with_map: bool) -> PathBuf {
     if with_map {
         let stored = depmap::build(
             &[
-                record(
-                    "test/a.test.mjs",
-                    &["scripts/b.mjs", "scripts/lib/a.mjs"],
-                ),
+                record("test/a.test.mjs", &["scripts/b.mjs", "scripts/lib/a.mjs"]),
                 record("test/c.test.mjs", &["docs/"]),
             ],
             Some(sha),
@@ -130,7 +127,10 @@ fn the_plan_runs_everything_with_a_reason_for_a_bad_base_a_missing_map_or_no_cha
         none.why.as_deref(),
         Some("no change against main: the trunk tip itself, so the whole suite")
     );
-    assert_eq!(render_text(&none), format!("full run: {}\n", none.why.unwrap()));
+    assert_eq!(
+        render_text(&none),
+        format!("full run: {}\n", none.why.unwrap())
+    );
 
     write(&root, "scripts/lib/a.mjs", "export const a = 2;\n");
     let selected = plan_of(&root, "main");
@@ -146,14 +146,15 @@ fn the_plan_runs_everything_with_a_reason_for_a_bad_base_a_missing_map_or_no_cha
     let json = selected.to_json();
     assert_eq!(json["untouched"], 1);
     assert_eq!(json["crates"]["tests"], serde_json::json!([]));
-    assert!(render_text(&selected).starts_with(
-        "changed paths: 1; map built at "
-    ));
+    assert!(render_text(&selected).starts_with("changed paths: 1; map built at "));
 
     fs::remove_file(root.join(DEP_MAP_PATH)).unwrap();
     let missing = plan_of(&root, "main");
     let why = missing.why.unwrap();
-    assert!(why.starts_with("no readable dependency map at ") && why.ends_with(": ENOENT"), "{why}");
+    assert!(
+        why.starts_with("no readable dependency map at ") && why.ends_with(": ENOENT"),
+        "{why}"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -164,8 +165,10 @@ fn the_audit_judges_the_old_map_by_paths_since_its_commit_and_skips_with_a_reaso
     git(&root, &["commit", "-q", "-am", "change"]);
     let old = depmap::read(&root.join(DEP_MAP_PATH)).unwrap();
     let mut new = old.clone();
-    new.tests
-        .insert("test/c.test.mjs".into(), strings(&["test/c.test.mjs", "scripts/lib/a.mjs"]));
+    new.tests.insert(
+        "test/c.test.mjs".into(),
+        strings(&["test/c.test.mjs", "scripts/lib/a.mjs"]),
+    );
     let all = strings(&["test/a.test.mjs", "test/c.test.mjs"]);
     let head = git(&root, &["rev-parse", "HEAD"]);
     let failed = strings(&["test/c.test.mjs"]);
@@ -182,7 +185,15 @@ fn the_audit_judges_the_old_map_by_paths_since_its_commit_and_skips_with_a_reaso
     assert_eq!(none["skipped"], "no previous map");
     let mut nameless = old.clone();
     nameless.sha = None;
-    let unnamed = audit(Some(&nameless), &new, &head, &failed, &all, &root, &no_graph);
+    let unnamed = audit(
+        Some(&nameless),
+        &new,
+        &head,
+        &failed,
+        &all,
+        &root,
+        &no_graph,
+    );
     assert_eq!(unnamed["skipped"], "the previous map names no commit");
     let _ = fs::remove_dir_all(&root);
 }
@@ -278,18 +289,30 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         root: root.clone(),
         main: root.clone(),
     };
-    assert_eq!(run(&full_plan(120), &args(false, &[]), &settings(), &ports), Ok(0));
+    assert_eq!(
+        run(&full_plan(120), &args(false, &[]), &settings(), &ports),
+        Ok(0)
+    );
     assert_eq!(*log.borrow(), ["queue", "runner", "cargo", "release"]);
     let taken = specs.borrow().clone();
     assert_eq!(env_of(&taken[0], QUEUE_HELD_ENV), Some("1"));
-    assert_eq!(taken[0].args, ["--flag"], "a whole run gives the runner no files");
+    assert_eq!(
+        taken[0].args,
+        ["--flag"],
+        "a whole run gives the runner no files"
+    );
     assert_eq!(taken[1].args, ["test", "--workspace"]);
     assert!(taken.iter().all(|s| s.scrub), "every child is scrubbed");
 
     log.borrow_mut().clear();
     specs.borrow_mut().clear();
     assert_eq!(
-        run(&light_plan(&["test/t1.test.mjs"]), &args(false, &["--x"]), &settings(), &ports),
+        run(
+            &light_plan(&["test/t1.test.mjs"]),
+            &args(false, &["--x"]),
+            &settings(),
+            &ports
+        ),
         Ok(0)
     );
     assert_eq!(*log.borrow(), ["runner", "cargo"]);
@@ -305,7 +328,10 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0]["mode"], "full");
     assert_eq!(lines[1]["counts"]["run"], 1);
-    assert_eq!(lines[1]["rust"], serde_json::json!({"artifacts": 1, "tests": 1}));
+    assert_eq!(
+        lines[1]["rust"],
+        serde_json::json!({"artifacts": 1, "tests": 1})
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -317,7 +343,11 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         calls.borrow_mut().push(spec.clone());
         if calls.borrow().len() == 1 {
             let log = env_of(spec, FAILED_FILES_ENV).unwrap();
-            fs::write(log, format!("{}\n", root.join("test/t1.test.mjs").display())).unwrap();
+            fs::write(
+                log,
+                format!("{}\n", root.join("test/t1.test.mjs").display()),
+            )
+            .unwrap();
             1
         } else {
             0
@@ -331,14 +361,23 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         main: root.clone(),
     };
     let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
-    assert_eq!(run(&plan, &args(false, &["--x"]), &settings(), &ports), Ok(0));
+    assert_eq!(
+        run(&plan, &args(false, &["--x"]), &settings(), &ports),
+        Ok(0)
+    );
     let calls = calls.borrow();
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[1].args, ["--flag", "test/t1.test.mjs", "--x"]);
-    let line: Value =
-        serde_json::from_str(fs::read_to_string(root.join(RUN_METRICS_PATH)).unwrap().trim())
-            .unwrap();
-    assert_eq!(line["rerun"]["flaky"], serde_json::json!(["test/t1.test.mjs"]));
+    let line: Value = serde_json::from_str(
+        fs::read_to_string(root.join(RUN_METRICS_PATH))
+            .unwrap()
+            .trim(),
+    )
+    .unwrap();
+    assert_eq!(
+        line["rerun"]["flaky"],
+        serde_json::json!(["test/t1.test.mjs"])
+    );
     assert_eq!(line["nodeStatus"], 0);
     let _ = fs::remove_dir_all(&root);
 }
@@ -347,7 +386,10 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
 fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_records_nothing() {
     let root = temp("record");
     let stored = depmap::build(
-        &[record("test/t1.test.mjs", &["old"]), record("test/t2.test.mjs", &["old"])],
+        &[
+            record("test/t1.test.mjs", &["old"]),
+            record("test/t2.test.mjs", &["old"]),
+        ],
         Some("s".into()),
         "T0",
         &BTreeMap::new(),
@@ -364,7 +406,11 @@ fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_r
             )
             .unwrap();
             let log = env_of(spec, FAILED_FILES_ENV).unwrap();
-            fs::write(log, format!("{}\n", root.join("test/t2.test.mjs").display())).unwrap();
+            fs::write(
+                log,
+                format!("{}\n", root.join("test/t2.test.mjs").display()),
+            )
+            .unwrap();
             return 1;
         }
         1
@@ -385,7 +431,11 @@ fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_r
 
     recorded.borrow_mut().clear();
     let _ = run(&full_plan(3), &args(true, &["--x"]), &settings(), &ports);
-    assert_eq!(recorded.borrow()[0], None, "a full run with runner arguments records nothing");
+    assert_eq!(
+        recorded.borrow()[0],
+        None,
+        "a full run with runner arguments records nothing"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -402,7 +452,12 @@ fn a_metrics_write_that_fails_only_warns() {
         main: root.clone(),
     };
     assert_eq!(
-        run(&light_plan(&["test/t1.test.mjs"]), &args(false, &[]), &settings(), &ports),
+        run(
+            &light_plan(&["test/t1.test.mjs"]),
+            &args(false, &[]),
+            &settings(),
+            &ports
+        ),
         Ok(0)
     );
     let _ = fs::remove_dir_all(&root);
@@ -426,7 +481,10 @@ fn the_cargo_child_never_receives_a_foreign_host_and_keeps_a_pinned_state_root()
         scrub: true,
     });
     assert_eq!(code, 0);
-    assert_eq!(fs::read_to_string(root.join("seen")).unwrap(), "unset|/pinned");
+    assert_eq!(
+        fs::read_to_string(root.join("seen")).unwrap(),
+        "unset|/pinned"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -525,12 +583,18 @@ fn a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock() {
     let state = temp("queue");
     // A first run holds the machine's queue.
     let mut holder = queue_child(&state, &[]);
-    assert!(wait_for(&state.join("taken"), 30), "the first run never took the queue");
+    assert!(
+        wait_for(&state.join("taken"), 30),
+        "the first run never took the queue"
+    );
     fs::remove_file(state.join("taken")).unwrap();
     // A run marked as its parent's, or with the queue off, does not wait for it.
     for env in [(QUEUE_HELD_ENV, "1"), (QUEUE_SWITCH_ENV, "off")] {
         let mut nested = queue_child(&state, &[env]);
-        assert!(wait_for(&state.join("taken"), 10), "{env:?} waited on the held queue");
+        assert!(
+            wait_for(&state.join("taken"), 10),
+            "{env:?} waited on the held queue"
+        );
         fs::remove_file(state.join("taken")).unwrap();
         nested.kill().unwrap();
         nested.wait().unwrap();
@@ -538,7 +602,10 @@ fn a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock() {
     // An unmarked run waits and says who holds it.
     let mut waiting = queue_child(&state, &[]);
     std::thread::sleep(Duration::from_millis(2500));
-    assert!(!state.join("taken").exists(), "a second run took a held queue");
+    assert!(
+        !state.join("taken").exists(),
+        "a second run took a held queue"
+    );
     waiting.kill().unwrap();
     waiting.wait().unwrap();
     let said = fs::read_to_string(state.join("stderr")).unwrap();

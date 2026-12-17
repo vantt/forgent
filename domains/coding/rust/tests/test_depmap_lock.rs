@@ -34,17 +34,26 @@ fn a_second_writer_waits_and_a_dead_holders_lock_is_free() {
         .unwrap();
     let started = Instant::now();
     while !main.join("held").exists() {
-        assert!(started.elapsed() < Duration::from_secs(30), "the holder never took the lock");
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the holder never took the lock"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
     let waited = Instant::now();
     let error = with_lock(&main, 300, || ()).unwrap_err();
-    assert!(waited.elapsed() >= Duration::from_millis(250), "the second writer did not wait");
+    assert!(
+        waited.elapsed() >= Duration::from_millis(250),
+        "the second writer did not wait"
+    );
     assert!(error.starts_with("test-deps-map is held by"), "{error}");
     holder.kill().unwrap();
     holder.wait().unwrap();
     let after = Instant::now();
     assert_eq!(with_lock(&main, 5000, || 7), Ok(7));
-    assert!(after.elapsed() < Duration::from_secs(4), "a dead holder's lock was not free");
+    assert!(
+        after.elapsed() < Duration::from_secs(4),
+        "a dead holder's lock was not free"
+    );
     let _ = std::fs::remove_dir_all(&main);
 }

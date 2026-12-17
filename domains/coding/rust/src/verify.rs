@@ -95,8 +95,8 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
             &dirty,
         ));
     }
-    let (_, tree) =
-        commit_and_tree(input.root, "HEAD").map_err(|why| refusal("verify-base-unresolvable", why))?;
+    let (_, tree) = commit_and_tree(input.root, "HEAD")
+        .map_err(|why| refusal("verify-base-unresolvable", why))?;
     let mut ran: Vec<Value> = Vec::new();
     let mut passed = true;
     for check in input.checks {
@@ -160,15 +160,24 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
     });
     let dir = input.main.join(EVIDENCE_DIR).join(&tree);
     let name = format!("{merge_base}-{}.json", &checks_digest[..12]);
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| refusal("verify-evidence-unwritable", format!("{}: {e}", dir.display())))?;
+    std::fs::create_dir_all(&dir).map_err(|e| {
+        refusal(
+            "verify-evidence-unwritable",
+            format!("{}: {e}", dir.display()),
+        )
+    })?;
     fgos_durable_file::replace_durably_with_mode(
         &dir,
         &name,
         format!("{evidence}\n").as_bytes(),
         0o644,
     )
-    .map_err(|e| refusal("verify-evidence-unwritable", format!("{}: {e:?}", dir.display())))?;
+    .map_err(|e| {
+        refusal(
+            "verify-evidence-unwritable",
+            format!("{}: {e:?}", dir.display()),
+        )
+    })?;
     Ok(Verified {
         evidence,
         path: dir.join(name),

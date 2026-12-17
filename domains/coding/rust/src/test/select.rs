@@ -88,12 +88,13 @@ pub fn defer_heavy(
     weights: &BTreeMap<String, f64>,
     defer_over: f64,
 ) -> (Vec<String>, Vec<String>) {
-    if !(defer_over > 0.0) {
+    if defer_over.is_nan() || defer_over <= 0.0 {
         return (selected.to_vec(), Vec::new());
     }
     let must_run = |test: &String| {
         reasons.get(test).is_some_and(|r| {
-            r.starts_with("the test file itself changed") || r.starts_with("not in the dependency map")
+            r.starts_with("the test file itself changed")
+                || r.starts_with("not in the dependency map")
         })
     };
     selected
@@ -124,7 +125,11 @@ pub fn audit_selection(
     let chosen: HashSet<&String> = before.selected.iter().collect();
     let after = select_affected(new, changes, all_tests, rust_crates);
     AuditSelection {
-        misses: failed.iter().filter(|t| !chosen.contains(t)).cloned().collect(),
+        misses: failed
+            .iter()
+            .filter(|t| !chosen.contains(t))
+            .cloned()
+            .collect(),
         drift: after
             .selected
             .iter()
@@ -159,8 +164,15 @@ fn reason_kind(why: &str) -> String {
     let mut out = String::new();
     let mut chars = why.chars().peekable();
     while let Some(c) = chars.next() {
-        if c == '/' && chars.peek().is_some_and(|n| !n.is_whitespace() && *n != ':') {
-            while chars.peek().is_some_and(|n| !n.is_whitespace() && *n != ':') {
+        if c == '/'
+            && chars
+                .peek()
+                .is_some_and(|n| !n.is_whitespace() && *n != ':')
+        {
+            while chars
+                .peek()
+                .is_some_and(|n| !n.is_whitespace() && *n != ':')
+            {
                 chars.next();
             }
             out.push_str("<path>");
@@ -183,7 +195,7 @@ pub fn summarize_runs(entries: &[Value]) -> Value {
             None => kinds.push((kind, 1)),
         }
     }
-    kinds.sort_by(|a, b| b.1.cmp(&a.1));
+    kinds.sort_by_key(|kind| std::cmp::Reverse(kind.1));
     let seconds = |v: &Value| v.as_f64().unwrap_or(0.0);
     let mut walls: Vec<f64> = entries
         .iter()
@@ -231,7 +243,10 @@ mod tests {
     }
 
     fn changes(paths: &[&str]) -> Vec<Change> {
-        paths.iter().map(|p| Change::new(p, "M", "committed")).collect()
+        paths
+            .iter()
+            .map(|p| Change::new(p, "M", "committed"))
+            .collect()
     }
 
     fn tests(list: &[&str]) -> Vec<String> {
@@ -246,9 +261,17 @@ mod tests {
             ("t/c", &["t/c", "scripts/y.mjs"]),
         ]);
         let all = tests(&["t/a", "t/b", "t/c"]);
-        let got = select_affected(&m, &changes(&["scripts/x.mjs", "docs/a/b.md"]), &all, Some(&[]));
+        let got = select_affected(
+            &m,
+            &changes(&["scripts/x.mjs", "docs/a/b.md"]),
+            &all,
+            Some(&[]),
+        );
         assert_eq!(got.selected, ["t/a", "t/b"]);
-        assert_eq!(got.reasons["t/a"], "reads scripts/x.mjs, changed: scripts/x.mjs");
+        assert_eq!(
+            got.reasons["t/a"],
+            "reads scripts/x.mjs, changed: scripts/x.mjs"
+        );
         assert_eq!(got.reasons["t/b"], "reads docs/, changed: docs/a/b.md");
         assert_eq!(got.untouched, 1);
         assert!(got.unmapped.is_empty());
@@ -278,7 +301,10 @@ mod tests {
         let reached = tests(&["fgos"]);
         let got = select_affected(&m, &changes(&["apps/fgos/src/a.rs"]), &all, Some(&reached));
         assert_eq!(got.selected, ["t/a", "t/w"]);
-        assert_eq!(got.reasons["t/a"], "uses rust:fgos, which a Rust change rebuilds");
+        assert_eq!(
+            got.reasons["t/a"],
+            "uses rust:fgos, which a Rust change rebuilds"
+        );
         let none = select_affected(&m, &changes(&["docs/a.md"]), &all, Some(&[]));
         assert!(none.selected.is_empty());
         let whole = select_affected(&m, &changes(&["Cargo.lock"]), &all, None);
@@ -297,10 +323,15 @@ mod tests {
         .into_iter()
         .map(|(a, b)| (a.to_owned(), b.to_owned()))
         .collect();
-        let weights: BTreeMap<String, f64> = [("t/heavy", 25.0), ("t/changed", 99.0), ("t/new", 99.0), ("t/light", 3.0)]
-            .into_iter()
-            .map(|(a, b)| (a.to_owned(), b))
-            .collect();
+        let weights: BTreeMap<String, f64> = [
+            ("t/heavy", 25.0),
+            ("t/changed", 99.0),
+            ("t/new", 99.0),
+            ("t/light", 3.0),
+        ]
+        .into_iter()
+        .map(|(a, b)| (a.to_owned(), b))
+        .collect();
         let (run, deferred) = defer_heavy(&selected, &reasons, &weights, DEFER_OVER_SECONDS);
         assert_eq!(run, ["t/changed", "t/new", "t/light"]);
         assert_eq!(deferred, ["t/heavy"]);
@@ -314,10 +345,20 @@ mod tests {
         let old = map(&[("t/a", &["t/a", "x"]), ("t/b", &["t/b"])]);
         let new = map(&[("t/a", &["t/a", "x"]), ("t/b", &["t/b", "x"])]);
         let all = tests(&["t/a", "t/b", "t/c"]);
-        let got = audit_selection(&old, &new, &changes(&["x"]), &all, Some(&[]), &tests(&["t/b"]));
+        let got = audit_selection(
+            &old,
+            &new,
+            &changes(&["x"]),
+            &all,
+            Some(&[]),
+            &tests(&["t/b"]),
+        );
         assert_eq!(got.selected, ["t/a", "t/c"]);
         assert_eq!(got.misses, ["t/b"]);
-        assert_eq!(got.drift, [("t/b".to_owned(), "reads x, changed: x".to_owned())]);
+        assert_eq!(
+            got.drift,
+            [("t/b".to_owned(), "reads x, changed: x".to_owned())]
+        );
     }
 
     #[test]
@@ -330,7 +371,10 @@ mod tests {
         let s = summarize_runs(&entries);
         assert_eq!(s["runs"], 3);
         assert_eq!(s["fullShare"].as_f64(), Some(0.333));
-        assert_eq!(s["fullReasons"], json!([{"why": "no readable dependency map at <path>", "count": 1}]));
+        assert_eq!(
+            s["fullReasons"],
+            json!([{"why": "no readable dependency map at <path>", "count": 1}])
+        );
         assert_eq!(s["wallMedian"].as_f64(), Some(4.0));
         assert_eq!(s["wallP90"].as_f64(), Some(15.0));
         assert_eq!(s["selectedShareMedian"].as_f64(), Some(0.2));

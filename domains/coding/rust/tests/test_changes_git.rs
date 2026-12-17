@@ -44,7 +44,11 @@ fn repo() -> PathBuf {
     fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     write(&repo, "a.txt", "a\n");
-    write(&repo, "moved.txt", "a file long enough to be found again after a rename\n");
+    write(
+        &repo,
+        "moved.txt",
+        "a file long enough to be found again after a rename\n",
+    );
     write(&repo, "staged.txt", "s\n");
     write(&repo, ".gitignore", "ignored.txt\n");
     git(&repo, &["add", "-A"]);
@@ -81,14 +85,30 @@ fn changed_paths_come_from_four_sources_and_keep_both_rename_halves() {
     assert!(has(c, "staged.txt", "M", "staged"), "{c:?}");
     assert!(has(c, "a.txt", "M", "unstaged"), "{c:?}");
     assert!(has(c, "new.txt", "A", "untracked"), "{c:?}");
-    let old = c.iter().find(|x| x.path == "moved.txt").expect("the old half");
-    assert_eq!((old.status.as_str(), old.renamed_to.as_deref()), ("D", Some("renamed.txt")));
-    let new = c.iter().find(|x| x.path == "renamed.txt").expect("the new half");
+    let old = c
+        .iter()
+        .find(|x| x.path == "moved.txt")
+        .expect("the old half");
+    assert_eq!(
+        (old.status.as_str(), old.renamed_to.as_deref()),
+        ("D", Some("renamed.txt"))
+    );
+    let new = c
+        .iter()
+        .find(|x| x.path == "renamed.txt")
+        .expect("the new half");
     assert_eq!(new.renamed_from.as_deref(), Some("moved.txt"));
-    assert!(!c.iter().any(|x| x.path == "ignored.txt" || x.path == "node_modules"), "{c:?}");
+    assert!(
+        !c.iter()
+            .any(|x| x.path == "ignored.txt" || x.path == "node_modules"),
+        "{c:?}"
+    );
 
     let dirty = status_clean(&repo).unwrap();
-    assert!(dirty.contains(&"new.txt".to_owned()) && dirty.contains(&"a.txt".to_owned()), "{dirty:?}");
+    assert!(
+        dirty.contains(&"new.txt".to_owned()) && dirty.contains(&"a.txt".to_owned()),
+        "{dirty:?}"
+    );
     assert!(!dirty.contains(&"node_modules".to_owned()), "{dirty:?}");
     let _ = fs::remove_dir_all(&repo);
 }
@@ -115,6 +135,9 @@ fn a_range_lists_both_halves_of_a_rename() {
     assert!(has(&changes, "renamed.txt", "R", "range"), "{changes:?}");
     assert!(has(&changes, "moved.txt", "D", "range"), "{changes:?}");
     let error = collect_range(&repo, "nope", "work").unwrap_err();
-    assert!(error.starts_with("cannot read the changes from nope to work: "), "{error}");
+    assert!(
+        error.starts_with("cannot read the changes from nope to work: "),
+        "{error}"
+    );
     let _ = fs::remove_dir_all(&repo);
 }

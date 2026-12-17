@@ -205,9 +205,12 @@ fn imports_target(file: &str, source: &str, target: &str) -> bool {
     })
 }
 
+/// Answers whether the edge "`importer` imports `imported`" is new.
+pub type EdgeIsNew = Box<dyn Fn(&str, &str) -> bool>;
+
 /// Whether the edge "`importer` imports `imported`" is new since the map's commit: true when the importer is absent
 /// there, did not import that file there, or cannot be read there. No reader (no commit): every edge is new.
-pub fn import_edge_new_since(read_at: Option<ReadAt>) -> Box<dyn Fn(&str, &str) -> bool> {
+pub fn import_edge_new_since(read_at: Option<ReadAt>) -> EdgeIsNew {
     let Some(read_at) = read_at else {
         return Box::new(|_, _| true);
     };
@@ -301,9 +304,15 @@ mod tests {
 
     #[test]
     fn discovery_skips_symlinked_dirs_and_sorts() {
-        let root = std::env::temp_dir().join(format!("fgos-coding-discover-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("fgos-coding-discover-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for file in ["test/b.test.mjs", "test/a/c.test.mjs", "test/a/helper.mjs", "other/x.test.mjs"] {
+        for file in [
+            "test/b.test.mjs",
+            "test/a/c.test.mjs",
+            "test/a/helper.mjs",
+            "other/x.test.mjs",
+        ] {
             let path = root.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, "").unwrap();

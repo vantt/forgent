@@ -650,10 +650,10 @@ fn verify_checks_and_tests_come_only_from_the_trusted_root_and_never_from_the_gl
         panic!("a global verify.tests was accepted")
     };
     assert!(
-        found
-            .iter()
-            .any(|r| r.code == "config-key-out-of-scope"
-                && r.path.as_deref().is_some_and(|p| p.starts_with("verify.tests"))),
+        found.iter().any(|r| r.code == "config-key-out-of-scope"
+            && r.path
+                .as_deref()
+                .is_some_and(|p| p.starts_with("verify.tests"))),
         "{found:?}"
     );
     let _ = fs::remove_dir_all(&dir);

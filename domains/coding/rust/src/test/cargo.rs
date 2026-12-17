@@ -57,7 +57,13 @@ pub struct RustReach {
 /// The workspace crates of `root`, from `cargo metadata --format-version 1 --no-deps --offline` run there.
 pub fn workspace_crates(root: &Path) -> Result<Vec<Crate>, String> {
     let output = Command::new("cargo")
-        .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+        ])
         .current_dir(root)
         .stdin(Stdio::null())
         .output()
@@ -204,7 +210,9 @@ pub fn affected_crates(
     loop {
         let grown: Vec<String> = crates
             .iter()
-            .filter(|c| !artifacts.contains(&c.name) && c.deps.iter().any(|d| artifacts.contains(d)))
+            .filter(|c| {
+                !artifacts.contains(&c.name) && c.deps.iter().any(|d| artifacts.contains(d))
+            })
             .map(|c| c.name.clone())
             .collect();
         if grown.is_empty() {
@@ -315,8 +323,13 @@ mod tests {
         .unwrap();
         assert_eq!(got.artifacts, ["addon", "git", "host", "pack"]);
         assert_eq!(got.tests, ["addon", "git", "host", "pack", "tester"]);
-        let leaf = affected_crates(&paths(&["apps/fgos/src/main.rs"]), &crates, &prefixes, &never)
-            .unwrap();
+        let leaf = affected_crates(
+            &paths(&["apps/fgos/src/main.rs"]),
+            &crates,
+            &prefixes,
+            &never,
+        )
+        .unwrap();
         assert_eq!(leaf.artifacts, ["host"]);
         assert_eq!(leaf.tests, ["host"]);
     }
@@ -338,7 +351,10 @@ mod tests {
         }
         // A test-only touch of a crate whose source also changed is that crate's source change.
         let both = changed_crate_dirs(
-            &paths(&["packages/git/rust/tests/a.rs", "packages/git/rust/src/lib.rs"]),
+            &paths(&[
+                "packages/git/rust/tests/a.rs",
+                "packages/git/rust/src/lib.rs",
+            ]),
             &graph().iter().map(|c| c.dir.clone()).collect::<Vec<_>>(),
             &prefixes,
             &never,
@@ -363,15 +379,28 @@ mod tests {
         assert_eq!(contract.artifacts, ["addon", "git", "host", "pack"]);
         // A package root that is a workspace of its own reaches nothing; unnamed, it widens to everything.
         let other = |dir: &str| dir == "apps/gateway";
-        let gateway = affected_crates(&paths(&["apps/gateway/src/a.rs"]), &crates, &prefixes, &other);
+        let gateway = affected_crates(
+            &paths(&["apps/gateway/src/a.rs"]),
+            &crates,
+            &prefixes,
+            &other,
+        );
         assert_eq!(gateway, Some(Affected::default()));
         assert_eq!(
-            affected_crates(&paths(&["apps/gateway/src/a.rs"]), &crates, &prefixes, &never),
+            affected_crates(
+                &paths(&["apps/gateway/src/a.rs"]),
+                &crates,
+                &prefixes,
+                &never
+            ),
             None
         );
         // A workspace file widens to the whole workspace.
         for file in RUST_SOURCE_FILES {
-            assert_eq!(affected_crates(&paths(&[file]), &crates, &prefixes, &never), None);
+            assert_eq!(
+                affected_crates(&paths(&[file]), &crates, &prefixes, &never),
+                None
+            );
         }
     }
 
@@ -385,7 +414,9 @@ mod tests {
         assert!(!is_rust_source("docs/a.md", &prefixes));
         let reach = rust_reach(
             &paths(&["components/x/a.rs"]),
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").as_path(),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../..")
+                .as_path(),
             &|_| Ok(graph()),
         );
         assert_eq!(reach.why, "no Rust source changed");

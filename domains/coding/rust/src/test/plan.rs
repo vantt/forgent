@@ -125,7 +125,8 @@ pub fn select_for(
     if !js.is_empty() {
         // The map's records already hold every import edge that existed at its commit, so only the importer of an
         // edge new since then joins the change.
-        let is_new = import_edge_new_since(map.sha.as_deref().map(|sha| text_at_revision(root, sha)));
+        let is_new =
+            import_edge_new_since(map.sha.as_deref().map(|sha| text_at_revision(root, sha)));
         for path in with_importers(&js, &importer_graph(root), &*is_new) {
             if !seen.contains(&path) {
                 with_reached.push(Change::new(&path, "M", "importer"));
@@ -309,7 +310,13 @@ pub fn render_audit(line: &Value) -> String {
             )
         }
     };
-    let short = |v: &Value| v.as_str().unwrap_or_default().chars().take(10).collect::<String>();
+    let short = |v: &Value| {
+        v.as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(10)
+            .collect::<String>()
+    };
     let misses: Vec<String> = line["misses"]
         .as_array()
         .into_iter()
@@ -320,7 +327,13 @@ pub fn render_audit(line: &Value) -> String {
         .as_array()
         .into_iter()
         .flatten()
-        .map(|d| format!("{} ({})", d["test"].as_str().unwrap_or_default(), d["via"].as_str().unwrap_or_default()))
+        .map(|d| {
+            format!(
+                "{} ({})",
+                d["test"].as_str().unwrap_or_default(),
+                d["via"].as_str().unwrap_or_default()
+            )
+        })
         .collect();
     format!(
         "coding test audit: map at {} to {}: {} changed paths, {} tests selected, {} failed\n\
