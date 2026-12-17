@@ -1,7 +1,8 @@
 ---
 id: p-cdntao532p
 title: Ship the coding pack test and verify stages
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task

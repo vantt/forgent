@@ -1,7 +1,8 @@
 ---
 id: p-4wdkqwlaxu
 title: Guard the work layer against lost discovered work and unshaped receipts
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: workflow
 workType: task

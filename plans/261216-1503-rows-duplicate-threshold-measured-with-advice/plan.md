@@ -18,6 +18,7 @@ footprint:
   - docs/platform/agent-context-engine/spec.md
   - docs/platform/supervision/spec.md
   - changelog.d/261216-1503-rows-duplicate-threshold.md
+  - packages/git/contracts/mutation-census.v1.json
 source:
   - p-ruv3qjcgpj
 created: 2026-12-16
@@ -88,7 +89,7 @@ earlier; the row door never gave advice.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Measured threshold and advice through the row door](phase-01-threshold-and-advice.md) | - | packages/semantic-search/spaces.v1.json, packages/semantic-search/rust/tests/declarations.rs, packages/semantic-search/rust/tests/thread_spaces.rs, packages/agent-context-engine/rust/src/store.rs, packages/agent-context-engine/rust/tests/store.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, packages/work-item/contracts/backlog-door.v1.json, docs/platform/semantic-search/spec.md, docs/platform/agent-context-engine/spec.md, docs/platform/supervision/spec.md, changelog.d/261216-1503-rows-duplicate-threshold.md | 1 | done |
+| 1 | [Measured threshold and advice through the row door](phase-01-threshold-and-advice.md) | - | packages/semantic-search/spaces.v1.json, packages/semantic-search/rust/tests/declarations.rs, packages/semantic-search/rust/tests/thread_spaces.rs, packages/agent-context-engine/rust/src/store.rs, packages/agent-context-engine/rust/tests/store.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, packages/work-item/contracts/backlog-door.v1.json, docs/platform/semantic-search/spec.md, docs/platform/agent-context-engine/spec.md, docs/platform/supervision/spec.md, changelog.d/261216-1503-rows-duplicate-threshold.md, `packages/git/contracts/mutation-census.v1.json` | 1 | done |
 
 ## Unattended run
 

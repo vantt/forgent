@@ -1,7 +1,8 @@
 ---
 id: p-pijhji3bbt
 title: Deliver plan 261215-1236-coding-pack-and-authority
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task
