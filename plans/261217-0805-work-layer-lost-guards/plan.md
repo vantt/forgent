@@ -19,6 +19,7 @@ footprint:
   - packages/workflow/rust/src/admission/port.rs
   - packages/workflow/rust/src/digests.rs
   - packages/workflow/rust/src/projection.rs
+  - packages/workflow/rust/src/inherit.rs
   - packages/workflow/rust/tests/admission.rs
   - apps/fgos/src/wiring/discovered_work.rs
   - apps/fgos/src/wiring/mod.rs
@@ -129,7 +130,7 @@ operation to result-kind mapping (`packages/execution/rust/src/declared_stamp.rs
 |---|---|---|---|---|---|
 | 1 | [Capture worker-discovered work at settle](phase-01-discovered-work.md) | - | packages/execution/rust/src/run_result/discovered.rs, packages/execution/rust/src/run_result/mod.rs, packages/execution/rust/tests/run_result.rs, packages/execution/engine/src/settlement/**, packages/execution/engine/src/steps/**, packages/execution/engine/src/assignment/brief.rs, packages/execution/contracts/assignment/brief.json, packages/execution/contracts/assignment/prompt.json, packages/execution/engine/tests/**, apps/fgos/src/wiring/discovered_work.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/attempt_step.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/main.rs, packages/supervision/rust/src/plan_guard.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_checkpoint.rs, packages/component-authority/model/contracts.yaml, docs/platform/architecture-map.md, packages/git/contracts/mutation-census.v1.json, docs/platform/runner/subcomponents/h-6979005beaf7/spec.md | 1 | draft |
 | 2 | [Evidence shape of review and validate receipts](phase-02-receipt-evidence-shape.md) | 1 | packages/execution/rust/src/run_result/evidence.rs, packages/execution/rust/src/run_result/mod.rs, packages/execution/rust/tests/run_result.rs, packages/execution/rust/src/declared_stamp.rs, packages/execution/rust/src/record_facts.rs, packages/workflow/rust/src/admission/port.rs, packages/workflow/rust/tests/admission.rs, docs/platform/workflow/spec.md | 2 | draft |
-| 3 | [Pin a validate verdict to the plan.md digest](phase-03-plan-digest-pin.md) | 2 | packages/workflow/rust/src/admission/port.rs, packages/workflow/rust/src/digests.rs, packages/workflow/rust/src/projection.rs, packages/workflow/rust/tests/admission.rs, docs/platform/workflow/spec.md | 3 | draft |
+| 3 | [Pin a validate verdict to the plan.md digest](phase-03-plan-digest-pin.md) | 2 | packages/workflow/rust/src/admission/port.rs, packages/workflow/rust/src/digests.rs, packages/workflow/rust/src/projection.rs, packages/workflow/rust/src/inherit.rs, packages/workflow/rust/tests/admission.rs, docs/platform/workflow/spec.md | 3 | draft |
 | 4 | [Integration](phase-04-integration.md) | 3 | changelog.d/261217-work-layer-lost-guards.md, packages/git/contracts/mutation-census.v1.json, plans/261217-0805-work-layer-lost-guards/reports/** | 4 | draft |
 
 Phases run one after another in one worktree: phase 2 shares `run_result/mod.rs` and `tests/run_result.rs` with

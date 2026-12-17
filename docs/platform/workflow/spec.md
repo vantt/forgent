@@ -385,6 +385,17 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   branch and is no proof; claims and reports are untrusted data, matched and never run. The rules are the Node
   operation choice's (`src/runner/operation-choice.mjs`, deleted in `471aa547aa`).
 
+- **RUL-WF-44 (a validation is pinned to the plan it judged).** When a `gate-verdict` activity (`validate-plan`)
+  settles and its Unit run's record names a plan (`unit.plan.dir`) whose `plan.md` can be read in the run's tree (the
+  Unit run's worktree, else the reservation's, else the main checkout), every non-delivery milestone it produces takes
+  that file as its subject: the achieved entry carries `subjectFiles: ["plans/<dir>/plan.md"]`, `subjectRoot` (the
+  tree it was read in) and the file's digest (`Subject::Files`), instead of the reports' digest. The projection keeps
+  both fields on the milestone (and an inherited case takes them over); `read_case_projection` digests the file again
+  (`digests::pinned_file_digests`, in `subjectRoot` while it exists, else the main checkout), so an edit to the plan
+  after its validation marks the milestone `stale` (RUL-WF-13) and admission refuses an activity that needs it
+  `entry-milestone-stale` until a new validation pins the new bytes. The rule is the Node runner's validate pin
+  (`src/runner/operation-choice.mjs`, deleted in `471aa547aa`).
+
 ## 7. Luồng (Behaviors)
 
 ### 7.1 Mở case

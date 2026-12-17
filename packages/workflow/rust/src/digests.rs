@@ -247,3 +247,35 @@ pub fn delivery_subject_digests(
     }
     current
 }
+
+/// The current digest of each milestone whose settle pinned named files as its subject (`subjectFiles`, RUL-WF-44: a
+/// validation's `plan.md`), read in the tree the settle read them in (`subjectRoot`) while it exists, else the main
+/// checkout. A file that is gone has no digest, so its milestone reads stale.
+pub fn pinned_file_digests(milestones: &Value, main_root: &Path) -> CurrentDigests {
+    let mut current = CurrentDigests::new();
+    for (milestone, entry) in milestones.as_object().into_iter().flatten() {
+        let files: Vec<String> = items(entry.get("subjectFiles"))
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
+        if files.is_empty()
+            || files
+                .iter()
+                .any(|f| Path::new(f).is_absolute() || f.split('/').any(|p| p == ".."))
+        {
+            continue;
+        }
+        let root = entry
+            .get("subjectRoot")
+            .and_then(Value::as_str)
+            .map(PathBuf::from)
+            .filter(|r| r.is_dir())
+            .unwrap_or_else(|| main_root.to_path_buf());
+        current.insert(
+            milestone.clone(),
+            digest_subject(&Subject::Files(files), &root),
+        );
+    }
+    current
+}

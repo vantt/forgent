@@ -412,8 +412,8 @@ fn an_activity_s_unit_pattern_is_read_from_the_case_s_pinned_guide() {
 
 // ---- the evidence shape of review and validate verdicts (RUL-WF-43) ----
 
-/// A case whose `validate` activity runs `validate-plan` and produces `plan-validated`, and whose `review` activity
-/// runs `review-item` and produces nothing.
+/// A case whose `validate` activity runs `validate-plan` and produces `plan-validated`, whose `review` activity runs
+/// `review-item` and produces nothing, and whose `follow` activity needs `plan-validated`.
 fn write_review_case(root: &Path, id: &str) {
     write_case_with(
         root,
@@ -424,7 +424,8 @@ fn write_review_case(root: &Path, id: &str) {
             "milestones": [{ "id": "request-received" }, { "id": "plan-validated" }],
             "activities": [
                 { "id": "validate", "operation": "executing/validate-plan", "entry": ["request-received"], "produces": ["plan-validated"], "effects": "none", "unit": { "pattern": "reviewed" } },
-                { "id": "review", "operation": "executing/review-item", "entry": ["request-received"], "produces": [], "effects": "none" }
+                { "id": "review", "operation": "executing/review-item", "entry": ["request-received"], "produces": [], "effects": "none" },
+                { "id": "follow", "entry": ["plan-validated"], "produces": [], "effects": "none" }
             ],
             "decisions": [], "must": [], "closure": []
         }),
@@ -566,4 +567,54 @@ fn a_review_or_validate_verdict_without_its_evidence_shape_is_no_receipt() {
     // The verdict stands; the milestone's subject (the seat's reports) is digested as before (RUL-WF-13).
     assert_eq!(settled["receipts"][0]["passed"], json!(true), "{settled}");
     assert!(settled.get("refused").is_none(), "{settled}");
+}
+
+// ---- a validation is pinned to the plan it judged (RUL-WF-44) ----
+
+/// A validation's milestone takes the plan.md its Unit serves as its subject; once the plan is edited the milestone
+/// reads stale and an activity that needs it is refused `entry-milestone-stale`, until a new validation pins the new
+/// bytes.
+#[test]
+fn a_validation_is_pinned_to_the_plan_md_it_judged_and_an_edit_makes_it_stale() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_review_case(root, "wf-p");
+    let port = CasePort::new(root, Machine::default());
+    let plan = worktree.path().join("plans/261217-0000-p/plan.md");
+    std::fs::create_dir_all(plan.parent().unwrap()).unwrap();
+    std::fs::write(&plan, "# p\n").unwrap();
+    let claim = json!({ "agentClaim": {
+        "realityGate": {
+            "mode fit": "PASS plans/261217-0000-p/plan.md", "repo fit": "PASS cargo test -p a",
+            "assumptions": "PASS evidence:read", "smaller path": "FAIL https://example.invalid",
+            "proof surface": "PASS verify:unit", "impact-analysis posture": "PASS fgos dispatch decide",
+        },
+    } });
+    let validate = |unit: &str, unit_run_id: &str| {
+        write_unit_plan(root, unit_run_id, "261217-0000-p", worktree.path());
+        let reservation = admit_reservation(&port, "wf-p", "validate", unit, worktree.path());
+        port.settle(
+            &reservation,
+            &verdict_settle("wf-p", unit_run_id, claim.clone()),
+        )
+        .unwrap();
+    };
+    validate("u1", "ur-1");
+    let settled = last_settle(root, "wf-p");
+    assert_eq!(
+        settled["achieved"][0]["subjectFiles"],
+        json!(["plans/261217-0000-p/plan.md"]),
+        "{settled}"
+    );
+    admit_reservation(&port, "wf-p", "follow", "u2", worktree.path());
+
+    std::fs::write(&plan, "# p, edited after validation\n").unwrap();
+    let refused = port
+        .admit(&proposal("wf-p", "follow", "u3", &[], worktree.path()))
+        .unwrap();
+    assert_eq!(refused_code(refused), "entry-milestone-stale");
+
+    validate("u4", "ur-4");
+    admit_reservation(&port, "wf-p", "follow", "u5", worktree.path());
 }

@@ -177,6 +177,8 @@ impl Ctx<'_> {
                             ),
                             ("outcome", Some(or_null(item.get("outcome")))),
                             ("inherited", Some(Value::Object(inherited))),
+                            ("subjectFiles", item.get("subjectFiles").cloned()),
+                            ("subjectRoot", item.get("subjectRoot").cloned()),
                         ],
                     );
                 }
@@ -294,6 +296,8 @@ impl Ctx<'_> {
                         ),
                         ("outcome", p.get("outcome").cloned()),
                         ("reservationId", p.get("reservationId").cloned()),
+                        ("subjectFiles", item.get("subjectFiles").cloned()),
+                        ("subjectRoot", item.get("subjectRoot").cloned()),
                     ],
                 );
             } else {
@@ -632,6 +636,10 @@ pub fn read_case_projection(
         &events,
         &accepted["milestones"],
         &guide,
+        main_root,
+    ));
+    current.extend(digests::pinned_file_digests(
+        &accepted["milestones"],
         main_root,
     ));
     let projection = project_case(&events, &current, &state, &guide);

@@ -169,12 +169,19 @@ pub fn inherit_from(
                 .get("digest")
                 .filter(|d| d.as_str().is_some_and(|s| !s.is_empty()))?;
             (entry.get("state").and_then(Value::as_str) == Some("achieved")).then(|| {
-                json!({
+                let mut item = json!({
                     "milestone": id,
                     "subjectDigest": digest,
                     "receipts": entry.get("receipts").cloned().unwrap_or_else(|| json!([])),
                     "outcome": entry.get("outcome").cloned().unwrap_or(Value::Null),
-                })
+                });
+                // A pinned subject goes with the milestone, so the new case sees the same file go stale (RUL-WF-44).
+                for key in ["subjectFiles", "subjectRoot"] {
+                    if let Some(value) = entry.get(key).filter(|v| !v.is_null()) {
+                        item[key] = value.clone();
+                    }
+                }
+                item
             })
         })
         .collect();

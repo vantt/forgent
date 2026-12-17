@@ -22,7 +22,7 @@ use fgos_execution::dispatch_env::{CASE_ID_ENV, CASE_RESERVATION_ENV};
 use fgos_execution::handoff::Accept;
 use fgos_execution::handoff_reports::report_ref_of;
 use fgos_execution::record_facts::unit_plan_at;
-use fgos_execution::run_result::evidence::{evidence_gaps, EvidenceInput};
+use fgos_execution::run_result::evidence::{evidence_gaps, EvidenceInput, GATE_VERDICT};
 use fgos_execution::{case_paths, js, outcome, seat_resolver};
 use serde_json::{json, Map, Value};
 
@@ -32,7 +32,7 @@ use crate::bindings::{
     bind_worktree, bindings_dir, ensure_bindings_sentinel, read_binding, BindingRead, Bound,
     SENTINEL_NAME,
 };
-use crate::digests::digest_unit_run_reports;
+use crate::digests::{digest_subject, digest_unit_run_reports, Subject};
 use crate::ledger::write::append_event;
 use crate::ledger::{self, event_type, payload, LedgerError};
 use crate::lock::{try_acquire_advance, AdvanceHold};
@@ -428,10 +428,27 @@ fn proposed_achievements(
             _ => None,
         }
     };
+    // A validation's milestone has the plan it judged as its subject, so an edit to the plan makes it stale
+    // (RUL-WF-44); a plan that cannot be read leaves the reports as the subject.
+    let pinned_plan = (activity_result_kind(guide, reservation) == Some(GATE_VERDICT))
+        .then(|| unit_plan_file(main_root, reservation, &unit_run_id))
+        .flatten()
+        .and_then(|(relative, _)| {
+            let root = settle_root(main_root, reservation, &unit_run_id);
+            let digest = digest_subject(&Subject::Files(vec![relative.clone()]), &root)?;
+            Some((relative, root, digest))
+        });
     let (mut achieved, mut refused, mut receipts) = (Vec::new(), Vec::new(), Vec::new());
     for milestone in produces {
         let id = js::text(Some(&milestone));
         let delivery = is_delivery_milestone(guide, &id);
+        if let (false, Some((relative, root, digest))) = (delivery, &pinned_plan) {
+            achieved.push(json!({
+                "milestone": milestone, "subjectDigest": digest,
+                "subjectFiles": [relative], "subjectRoot": root.to_string_lossy(),
+            }));
+            continue;
+        }
         let digest = if delivery {
             tested_paths_digest(evaluations)
         } else {
