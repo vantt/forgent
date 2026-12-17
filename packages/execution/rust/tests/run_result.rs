@@ -632,3 +632,120 @@ fn a_discovered_title_is_collapsed_and_clamped_before_it_reaches_a_log_line() {
     assert_eq!(logged.chars().count(), 121);
     assert!(logged.ends_with('…'));
 }
+
+// ---- the evidence shape of review and validate claims ----
+
+fn exists_in(files: &'static [&'static str]) -> impl Fn(&str) -> bool {
+    move |path: &str| files.contains(&path)
+}
+
+/// A review counts only when `evidenceRefs` names a candidate diff and a verify result; a placeholder value is no ref.
+#[test]
+fn a_review_claim_needs_a_diff_ref_and_a_verify_ref() {
+    use fgos_execution::run_result::evidence::{evidence_gaps, EvidenceInput, REVIEW_VERDICT};
+    let exists = exists_in(&[]);
+    let gaps = |claim: Value| {
+        evidence_gaps(
+            REVIEW_VERDICT,
+            &EvidenceInput {
+                claim: Some(&claim),
+                report: None,
+                plan: None,
+                exists: &exists,
+            },
+        )
+    };
+    assert!(
+        gaps(json!({"evidenceRefs": ["evidence:candidate-diff", "verify:cargo-test-ok"]}))
+            .is_empty()
+    );
+    assert!(
+        gaps(json!({"evidenceRefs": ["diff:abc123..def456", "evidence:verify-unit"]})).is_empty()
+    );
+    assert!(gaps(json!({"evidenceRefs": ["diff:abc", "test:npm-test"]})).is_empty());
+    let thin = gaps(json!({"evidenceRefs": ["diff:TODO", "looks good"]}));
+    assert_eq!(thin.len(), 2, "{thin:?}");
+    assert!(thin[0].contains("candidate diff") && thin[1].contains("verify result"));
+    assert_eq!(gaps(json!({"summary": "fine"})).len(), 2);
+    // Another kind asks for nothing.
+    assert!(evidence_gaps(
+        "advisory",
+        &EvidenceInput {
+            claim: None,
+            report: None,
+            plan: None,
+            exists: &exists
+        }
+    )
+    .is_empty());
+}
+
+/// A validation scores the six reality-gate dimensions PASS or FAIL with a concrete citation, and backs every
+/// medium+ risk of the plan with a cited feasibility row, from claim keys or report lines; a missing piece is named.
+#[test]
+fn a_validate_claim_needs_a_cited_reality_gate_and_a_row_per_medium_plus_risk() {
+    use fgos_execution::run_result::evidence::{evidence_gaps, EvidenceInput, GATE_VERDICT};
+    let exists = exists_in(&["packages/a/src/lib.rs", "plan.md"]);
+    let plan = "## Risks\n\n| Risk | Level | Mitigation |\n|---|---|---|\n| Cache drift | high | x |\n| Typo | low | y |\n\n- flood: medium\n";
+    let gate = json!({
+        "modeFit": "PASS packages/a/src/lib.rs:12",
+        "repo-fit": "PASS cargo test -p a",
+        "assumptions": "PASS evidence:read-lib",
+        "smallerPath": "FAIL https://example.invalid/doc",
+        "proof_surface": "PASS verify:unit",
+        "impactAnalysisPosture": "PASS fgos dispatch decide",
+    });
+    let gaps = |claim: Value, report: Option<&str>| {
+        evidence_gaps(
+            GATE_VERDICT,
+            &EvidenceInput {
+                claim: Some(&claim),
+                report,
+                plan: Some(plan),
+                exists: &exists,
+            },
+        )
+    };
+    let full = json!({"realityGate": gate, "feasibilityMatrix": [
+        {"risk": "Cache drift", "evidence": "read packages/a/src/lib.rs"},
+        {"risk": "flood", "evidence": "ran cargo test -p a"},
+    ]});
+    assert!(gaps(full, None).is_empty());
+    // The same facts as report lines count too.
+    let report = "Reality gate\n- Mode fit: PASS packages/a/src/lib.rs\n- Repo fit: PASS (cargo test -p a)\n\
+        - Assumptions: PASS evidence:read\n- Smaller path: FAIL https://example.invalid\n\
+        - Proof surface: PASS verify:unit\n- Impact-analysis posture: PASS fgos dispatch decide\n\
+        Feasibility\n- Cache drift: covered, see packages/a/src/lib.rs:3\n- flood: capped, npm test passes\n";
+    assert!(gaps(json!({"summary": "s"}), Some(report)).is_empty());
+    // Uncited, unscored and uncovered parts are each named.
+    let thin = json!({"realityGate": {"mode": "PASS", "repo": "fine packages/a/src/lib.rs"},
+        "feasibilityMatrix": {"Cache drift": "should work"}});
+    let named = gaps(thin, None);
+    assert!(
+        named.iter().any(|g| g.contains("\"mode fit\"")),
+        "{named:?}"
+    );
+    assert!(
+        named.iter().any(|g| g.contains("\"repo fit\"")),
+        "{named:?}"
+    );
+    assert!(
+        named
+            .iter()
+            .any(|g| g.contains("row \"Cache drift\" carries no")),
+        "{named:?}"
+    );
+    assert!(
+        named.iter().any(|g| g.contains("risk \"flood\"")),
+        "{named:?}"
+    );
+    assert!(!named.iter().any(|g| g.contains("Typo")), "{named:?}");
+}
+
+/// The medium+ risks of a plan come from its risk table and its `- name: level` lines, never from a low row.
+#[test]
+fn the_medium_plus_risks_of_a_plan_are_read_from_its_risk_table_and_list() {
+    use fgos_execution::run_result::evidence::medium_plus_risks;
+    let plan = "| Risk | Severity |\n|---|---|\n| **Lock loss** | High |\n| Slow start | Low |\n| `Drift` | medium |\n\ntext\n- burst: critical\n- calm: low\n";
+    assert_eq!(medium_plus_risks(plan), ["Lock loss", "Drift", "burst"]);
+}

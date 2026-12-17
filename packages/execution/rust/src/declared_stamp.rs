@@ -7,6 +7,8 @@
 
 use serde_json::{json, Value};
 
+use crate::run_result::evidence::{GATE_VERDICT, REVIEW_VERDICT};
+
 pub const NORMALIZER_VERSION: &str = "1";
 
 /// Roles whose declared Assignments are read-only regardless of operation.
@@ -36,8 +38,8 @@ const EVIDENCE_REQUIRED_BY_OPERATION: [(&str, &str); 6] = [
 ];
 
 const RESULT_KIND_BY_OPERATION: [(&str, &str); 2] = [
-    ("validate-plan", "gate-verdict"),
-    ("review-item", "review-verdict"),
+    ("validate-plan", GATE_VERDICT),
+    ("review-item", REVIEW_VERDICT),
 ];
 
 const ON_ADVANCE_BY_OPERATION: [(&str, &str); 1] =
@@ -84,6 +86,11 @@ fn classify_declared_mutation(role: &str, operation: &str) -> &'static str {
     "mutating"
 }
 
+/// The result kind an operation declares (`gate-verdict`, `review-verdict`), or `None` when its mutation decides it.
+pub fn result_kind_of(operation: &str) -> Option<&'static str> {
+    lookup(&RESULT_KIND_BY_OPERATION, operation)
+}
+
 /// Stamp a DECLARED assignment from its resolved role (default `implementer`) and operation id.
 pub fn stamp_declared_assignment(role: Option<&str>, operation: &str) -> DeclaredStamp {
     let role = role.unwrap_or("implementer");
@@ -93,7 +100,7 @@ pub fn stamp_declared_assignment(role: Option<&str>, operation: &str) -> Declare
         mutation,
         evidence_required: lookup(&EVIDENCE_REQUIRED_BY_OPERATION, operation)
             .unwrap_or(if read_only { "reported" } else { "verified" }),
-        result_kind: lookup(&RESULT_KIND_BY_OPERATION, operation).unwrap_or(if read_only {
+        result_kind: result_kind_of(operation).unwrap_or(if read_only {
             "advisory"
         } else {
             "work-product"

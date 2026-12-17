@@ -17,7 +17,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fgos_execution::admission::{Admission, CaseAdmission, Recheck, Refusal};
+use fgos_execution::declared_stamp::result_kind_of;
 use fgos_execution::dispatch_env::{CASE_ID_ENV, CASE_RESERVATION_ENV};
+use fgos_execution::handoff::Accept;
+use fgos_execution::handoff_reports::report_ref_of;
+use fgos_execution::record_facts::unit_plan_at;
+use fgos_execution::run_result::evidence::{evidence_gaps, EvidenceInput};
 use fgos_execution::{case_paths, js, outcome, seat_resolver};
 use serde_json::{json, Map, Value};
 
@@ -240,6 +245,120 @@ fn tested_paths_digest(evaluations: &[Value]) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The most of a report or plan an evidence check reads; a longer file is read up to here.
+const EVIDENCE_TEXT_BYTES: u64 = 1024 * 1024;
+
+fn read_text_within(file: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)
+        .ok()?
+        .take(EVIDENCE_TEXT_BYTES)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The tree a settle's relative paths are read in: the worktree the Unit run's record names when it exists, else the
+/// reservation's worktree (a writing activity's), else the main checkout.
+fn settle_root(main_root: &Path, reservation: &Value, unit_run_id: &Value) -> PathBuf {
+    let unit = unit_run_id
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .and_then(|id| unit_plan_at(&ledger::fgos_dir(main_root), id))
+        .and_then(|plan| plan.worktree);
+    let reserved = reservation
+        .get("worktree")
+        .and_then(Value::as_str)
+        .filter(|w| !w.is_empty())
+        .map(PathBuf::from);
+    unit.into_iter()
+        .chain(reserved)
+        .find(|w| w.is_dir())
+        .unwrap_or_else(|| main_root.to_path_buf())
+}
+
+/// `(repo-relative path, absolute path)` of the `plan.md` the Unit run of a settle serves (`unit.plan.dir` of its
+/// record), read in the settle's tree ([`settle_root`]); `None` when the Unit names no plan or the file is not there.
+fn unit_plan_file(
+    main_root: &Path,
+    reservation: &Value,
+    unit_run_id: &Value,
+) -> Option<(String, PathBuf)> {
+    let id = unit_run_id.as_str().filter(|id| !id.is_empty())?;
+    let plan = unit_plan_at(&ledger::fgos_dir(main_root), id)?;
+    let relative = format!("plans/{}/plan.md", plan.dir);
+    let file = settle_root(main_root, reservation, unit_run_id).join(&relative);
+    file.is_file().then_some((relative, file))
+}
+
+/// The result kind (`review-verdict`, `gate-verdict`, ...) the operation of a reservation's activity declares, from the
+/// last segment of the guide's `operation` (`executing/validate-plan` is `validate-plan`).
+fn activity_result_kind(guide: &Value, reservation: &Value) -> Option<&'static str> {
+    let activity = items(guide.get("activities"))
+        .iter()
+        .find(|a| a.get("id") == reservation.get("activity"))?;
+    let operation = activity.get("operation").and_then(Value::as_str)?;
+    result_kind_of(operation.rsplit('/').next().unwrap_or(operation))
+}
+
+/// What the claims of a review or validate settle lack (RUL-WF-43): `None` when the activity's operation asks for no
+/// evidence shape or at least one seat's claim and report carry it, else the gaps of the first seat that left a run
+/// result (or one sentence when none did). Claims and reports are untrusted data and are only matched, never run.
+fn evidence_gaps_of(
+    main_root: &Path,
+    guide: &Value,
+    reservation: &Value,
+    result: &Value,
+) -> Option<Vec<String>> {
+    let kind = activity_result_kind(guide, reservation)?;
+    let unit_run_id = result.get("unitRunId").cloned().unwrap_or(Value::Null);
+    let root = settle_root(main_root, reservation, &unit_run_id);
+    let plan = unit_plan_file(main_root, reservation, &unit_run_id)
+        .and_then(|(_, f)| read_text_within(&f));
+    let exists = |path: &str| {
+        let path = Path::new(path);
+        !path.is_absolute() && (root.join(path).exists() || main_root.join(path).exists())
+    };
+    let mut first: Option<Vec<String>> = None;
+    for r in items(result.get("results")) {
+        let Some(run_result) = r.get("runResult").filter(|v| js::truthy(Some(v))) else {
+            continue;
+        };
+        let report = report_ref_of(r, main_root, &Accept::Any)
+            .ok()
+            .and_then(|file| read_text_within(&file));
+        let gaps = evidence_gaps(
+            kind,
+            &EvidenceInput {
+                claim: run_result.get("agentClaim").filter(|c| c.is_object()),
+                report: report.as_deref(),
+                plan: plan.as_deref(),
+                exists: &exists,
+            },
+        );
+        if gaps.is_empty() {
+            return None;
+        }
+        first.get_or_insert(gaps);
+    }
+    Some(first.unwrap_or_else(|| vec!["no seat left a run result with a claim".to_string()]))
+}
+
+/// A receipt list where every verdict receipt is marked failed with the gaps that failed it.
+fn fail_verdicts(receipts: Vec<Value>, gaps: &[String]) -> Vec<Value> {
+    receipts
+        .into_iter()
+        .map(|mut r| {
+            if r.get("kind").and_then(Value::as_str) == Some("verdict") {
+                r["passed"] = json!(false);
+                r["evidenceGaps"] = json!(gaps);
+            }
+            r
+        })
+        .collect()
+}
+
 /// What a conductor case's settle proposes as achieved: each milestone the reservation's activity declares it produces,
 /// with the digest of its subject as it is now, and the receipts that back it. A delivery milestone's subject is the
 /// paths the Unit was allowed to write (the digest the harness verify recorded for the tree it tested, copied, never
@@ -257,12 +376,21 @@ fn proposed_achievements(
         .cloned()
         .unwrap_or(Value::Null);
     let evaluations = items(result.get("evaluations"));
-    let base = receipts_from_evaluations(&unit_run_id, evaluations, &Value::Null, &Value::Null);
     let guide = &projection["guide"];
     let verdict = result
         .get("outcome")
         .and_then(Value::as_str)
         .is_some_and(outcome::is_verdict);
+    // A review or validate verdict whose claim lacks its evidence shape is no receipt and reaches nothing (RUL-WF-43).
+    let gaps = if projection["kind"] == "playbook" || !verdict {
+        None
+    } else {
+        evidence_gaps_of(main_root, guide, reservation, result)
+    };
+    let mut base = receipts_from_evaluations(&unit_run_id, evaluations, &Value::Null, &Value::Null);
+    if let Some(gaps) = &gaps {
+        base = fail_verdicts(base, gaps);
+    }
     let produces: Vec<Value> = if projection["kind"] == "playbook" || !verdict {
         Vec::new()
     } else {
@@ -274,6 +402,13 @@ fn proposed_achievements(
     };
     if produces.is_empty() {
         return (Vec::new(), Vec::new(), base);
+    }
+    if let Some(gaps) = &gaps {
+        let refused = produces
+            .iter()
+            .map(|m| json!({ "milestone": m, "reason": "receipt-evidence-missing", "evidenceGaps": gaps }))
+            .collect();
+        return (Vec::new(), refused, base);
     }
     let reports = || {
         let mut seats: Vec<String> = Vec::new();

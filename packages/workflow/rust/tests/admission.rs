@@ -125,15 +125,23 @@ impl AdmissionHost for Machine {
 }
 
 fn write_case(root: &Path, id: &str, kind: &str) {
-    let guide = json!({
-        "kind": kind,
-        "milestones": [{ "id": "request-received" }, { "id": "built" }],
-        "activities": [
-            { "id": "build", "entry": ["request-received"], "produces": ["built"], "effects": "writes", "unit": { "pattern": "solo", "params": { "n": 1 } } },
-            { "id": "look", "entry": ["request-received"], "produces": [], "effects": "none" }
-        ],
-        "decisions": [], "must": [{ "id": "tested", "guard": "verify-receipt", "subject": "built" }], "closure": []
-    });
+    write_case_with(
+        root,
+        id,
+        kind,
+        json!({
+            "kind": kind,
+            "milestones": [{ "id": "request-received" }, { "id": "built" }],
+            "activities": [
+                { "id": "build", "entry": ["request-received"], "produces": ["built"], "effects": "writes", "unit": { "pattern": "solo", "params": { "n": 1 } } },
+                { "id": "look", "entry": ["request-received"], "produces": [], "effects": "none" }
+            ],
+            "decisions": [], "must": [{ "id": "tested", "guard": "verify-receipt", "subject": "built" }], "closure": []
+        }),
+    );
+}
+
+fn write_case_with(root: &Path, id: &str, kind: &str, guide: Value) {
     let events = [
         json!({ "type": "workflow.start", "payload": { "workflowRunId": id, "workflowId": "t", "workflow": { "id": "t", "steps": [], "guide": guide } } }),
         json!({ "type": "case.opened", "payload": { "kind": kind, "requestDigest": "sha256:r", "frame": { "dispatches": 4, "mutatingDispatches": 2 } } }),
@@ -400,4 +408,162 @@ fn an_activity_s_unit_pattern_is_read_from_the_case_s_pinned_guide() {
         reservation_id_of(35, [0xde, 0xad, 0xbe, 0xef]),
         "rsv-z-deadbeef"
     );
+}
+
+// ---- the evidence shape of review and validate verdicts (RUL-WF-43) ----
+
+/// A case whose `validate` activity runs `validate-plan` and produces `plan-validated`, and whose `review` activity
+/// runs `review-item` and produces nothing.
+fn write_review_case(root: &Path, id: &str) {
+    write_case_with(
+        root,
+        id,
+        "guide",
+        json!({
+            "kind": "guide",
+            "milestones": [{ "id": "request-received" }, { "id": "plan-validated" }],
+            "activities": [
+                { "id": "validate", "operation": "executing/validate-plan", "entry": ["request-received"], "produces": ["plan-validated"], "effects": "none", "unit": { "pattern": "reviewed" } },
+                { "id": "review", "operation": "executing/review-item", "entry": ["request-received"], "produces": [], "effects": "none" }
+            ],
+            "decisions": [], "must": [], "closure": []
+        }),
+    );
+}
+
+/// A Unit run record naming the plan its Unit serves and the worktree it ran in.
+fn write_unit_plan(root: &Path, unit_run_id: &str, plan_dir: &str, worktree: &Path) {
+    let dir = root.join(".fgos/assignments").join(unit_run_id);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("unit.json"),
+        json!({ "unitRunId": unit_run_id, "worktree": worktree, "unit": { "plan": { "dir": plan_dir } } })
+            .to_string(),
+    )
+    .unwrap();
+}
+
+fn admit_reservation(
+    port: &CasePort<Machine>,
+    case: &str,
+    activity: &str,
+    unit: &str,
+    worktree: &Path,
+) -> String {
+    match port
+        .admit(&proposal(case, activity, unit, &[], worktree))
+        .unwrap()
+    {
+        Admission::Admitted { reservation_id, .. } => reservation_id,
+        other => panic!("{activity} is admitted, got {other:?}"),
+    }
+}
+
+fn verdict_settle(case: &str, unit_run_id: &str, run_result: Value) -> Value {
+    json!({
+        "caseId": case, "outcome": "pass", "unitRunId": unit_run_id,
+        "results": [{ "seat": "reviewer", "round": 0, "outcome": "pass", "runResult": run_result }],
+        "evaluations": [{ "kind": "verdict", "seat": "reviewer", "passed": true }],
+        "seatLaunchesUsed": 1,
+    })
+}
+
+fn last_settle(root: &Path, case: &str) -> Value {
+    read_events(root, case, false)
+        .unwrap()
+        .into_iter()
+        .rfind(|e| e["type"] == "settle")
+        .unwrap()["payload"]
+        .clone()
+}
+
+/// A review verdict whose claim names no candidate diff or verify result, or a validation verdict whose claim and
+/// report skip the reality gate or a medium+ risk of the plan, is no receipt: its verdict receipt is marked failed
+/// with the gaps, and a milestone it produces is refused `receipt-evidence-missing`. A claim or report with the shape
+/// counts as before.
+#[test]
+fn a_review_or_validate_verdict_without_its_evidence_shape_is_no_receipt() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_review_case(root, "wf-e");
+    let port = CasePort::new(root, Machine::default());
+
+    let review = admit_reservation(&port, "wf-e", "review", "u1", worktree.path());
+    port.settle(
+        &review,
+        &verdict_settle(
+            "wf-e",
+            "ur-r",
+            json!({ "agentClaim": { "evidenceRefs": ["looks fine"] } }),
+        ),
+    )
+    .unwrap();
+    let settled = last_settle(root, "wf-e");
+    assert_eq!(settled["receipts"][0]["passed"], json!(false), "{settled}");
+    assert_eq!(
+        settled["receipts"][0]["evidenceGaps"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let review = admit_reservation(&port, "wf-e", "review", "u2", worktree.path());
+    port.settle(
+        &review,
+        &verdict_settle(
+            "wf-e",
+            "ur-r2",
+            json!({ "agentClaim": { "evidenceRefs": ["evidence:candidate-diff", "verify:cargo-test"] } }),
+        ),
+    )
+    .unwrap();
+    let settled = last_settle(root, "wf-e");
+    assert_eq!(settled["receipts"][0]["passed"], json!(true), "{settled}");
+    assert!(settled["receipts"][0].get("evidenceGaps").is_none());
+
+    // The validation reads the plan its Unit names, in the worktree its Unit run worked in.
+    let plan_dir = worktree.path().join("plans/261217-0000-p");
+    std::fs::create_dir_all(&plan_dir).unwrap();
+    std::fs::write(
+        plan_dir.join("plan.md"),
+        "# p\n\n| Risk | Level |\n|---|---|\n| Lock loss | high |\n",
+    )
+    .unwrap();
+    write_unit_plan(root, "ur-v", "261217-0000-p", worktree.path());
+    let validate = admit_reservation(&port, "wf-e", "validate", "u3", worktree.path());
+    let thin = json!({ "realityGate": { "mode fit": "PASS plans/261217-0000-p/plan.md" } });
+    port.settle(
+        &validate,
+        &verdict_settle("wf-e", "ur-v", json!({ "agentClaim": thin })),
+    )
+    .unwrap();
+    let settled = last_settle(root, "wf-e");
+    assert_eq!(settled["achieved"], json!([]), "{settled}");
+    assert_eq!(settled["refused"][0]["reason"], "receipt-evidence-missing");
+    let gaps = settled["refused"][0]["evidenceGaps"].to_string();
+    assert!(
+        gaps.contains("repo fit") && gaps.contains("Lock loss"),
+        "{gaps}"
+    );
+
+    // The same facts as report lines, the report left as the run's artifact, are the shape.
+    std::fs::write(
+        root.join("report.md"),
+        "- Mode fit: PASS plans/261217-0000-p/plan.md\n- Repo fit: PASS cargo test -p a\n\
+         - Assumptions: PASS evidence:read-plan\n- Smaller path: FAIL https://example.invalid/x\n\
+         - Proof surface: PASS verify:unit\n- Impact-analysis posture: PASS fgos dispatch decide\n\
+         - Lock loss: held by the record lock, see plans/261217-0000-p/plan.md\n",
+    )
+    .unwrap();
+    write_unit_plan(root, "ur-v2", "261217-0000-p", worktree.path());
+    let validate = admit_reservation(&port, "wf-e", "validate", "u4", worktree.path());
+    let with_report =
+        json!({ "agentClaim": { "summary": "ok" }, "evidence": { "artifacts": ["report.md"] } });
+    port.settle(&validate, &verdict_settle("wf-e", "ur-v2", with_report))
+        .unwrap();
+    let settled = last_settle(root, "wf-e");
+    // The verdict stands; the milestone's subject (the seat's reports) is digested as before (RUL-WF-13).
+    assert_eq!(settled["receipts"][0]["passed"], json!(true), "{settled}");
+    assert!(settled.get("refused").is_none(), "{settled}");
 }

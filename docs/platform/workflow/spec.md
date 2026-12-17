@@ -370,6 +370,21 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
 
 - **RUL-WF-42 (`fgos workflow records --json`: một bản chiếu cho keeper, không đọc ledger lần hai).** Verb đọc-thuần `fgos workflow records [--json]` (`packages/workflow/rust/src/records.rs`, host route `apps/fgos/src/wiring/workflow.rs`) gấp từ projection case sẵn có (không có máy trạng thái thứ hai) thành bản ghi lịch (scheduling record, `packages/supervision/contracts/scheduling-record.v1.json`, [supervision/spec.md](../supervision/spec.md) 1.2): mỗi activity đang mở của mỗi case đang mở là một bản ghi `{ item: <caseId>, step: <activityId> }`. `needs: { kind: capability }` lấy từ capability của binding activity khi chỉ có một capability (kèm `maxRounds` từ `frame.dispatches` nếu là số nguyên không âm); `waitingOn: { kind: person, ref: <question id> }` khi một cổng đang chờ và có id câu hỏi dạng `q-…` (cổng cũ chỉ có văn xuôi thì bỏ `needs`, không bao giờ dispatch qua cổng đó, để keeper báo cần phán đoán); `waitingOn: { kind: actor }` khi có reservation đang sống; `outcome` khi activity đã xong, bị huỷ hoặc rút. Keeper (nguồn `workflow-cases` của `watcher.schedulingSources`) gọi cùng hàm đọc đó trong process (`fgos_workflow::records`), không spawn verb, và kiểm bản ghi theo contract; nguồn lỗi được báo `source-unavailable`. Verb là route native của host (`packages/host-runtime/contracts/command-routes.json`, operation `workflow.read`).
 
+- **RUL-WF-43 (a review or validate verdict carries its evidence shape, or it is no receipt).** At the settle of a
+  conductor case, the operation of the reservation's activity (the last segment of the guide's `operation`) names a
+  result kind (`declared_stamp::result_kind_of`). For `review-verdict` (`review-item`) and `gate-verdict`
+  (`validate-plan`) the port reads each seat's `agentClaim` and its report (`handoff_reports::report_ref_of`) and asks
+  `run_result::evidence::evidence_gaps`: a review names a candidate diff and a verify result in `evidenceRefs`; a
+  validation scores the six reality-gate dimensions (mode fit, repo fit, assumptions, smaller path, proof surface,
+  impact-analysis posture) PASS or FAIL, each with a concrete citation (an existing file, a URL, an `evidence:` /
+  `diff:` / `verify:` / `test:` ref, a command), and backs every medium+ risk of the plan its Unit serves (risk table or
+  `- name: level` list of `plans/<unit.plan.dir>/plan.md`, read in the Unit run's worktree) with a cited feasibility
+  row, from claim keys (`realityGate`, `feasibilityMatrix`) or report lines. When no seat has the shape, every
+  verdict receipt of the settle carries `passed: false` and `evidenceGaps`, and every milestone the activity produces
+  is refused `receipt-evidence-missing` with the gaps. The check is shape only: it never resolves a ref against a
+  branch and is no proof; claims and reports are untrusted data, matched and never run. The rules are the Node
+  operation choice's (`src/runner/operation-choice.mjs`, deleted in `471aa547aa`).
+
 ## 7. Luồng (Behaviors)
 
 ### 7.1 Mở case
@@ -825,6 +840,19 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - Lệch có chủ ý so với plan: runner `case` ra bản ghi phán xét (chưa có case để `fgos run --case`); seam chỉ được nạp
   hai lượt bàn giao của cut 1; "dừng ở ceiling" hiện trên câu trả lời của seam, không trên hiển thị work-item.
 - Cut 1 (DB6) ghi ở [supervision spec](../supervision/spec.md); DB8 và cuts 2-3 ở [work-state spec](../work-state/spec.md).
+
+### Work-layer guards the Node runner had (plan `261217-0805-work-layer-lost-guards`, owner 2026-12-17)
+
+- **Why:** the harvest of the workflow-chaining plan
+  (`plans/261205-1429-workflow-chaining-by-declared-artifacts/reports/harvest-work-layer.md`, "Ideas for the owner")
+  found three guards the Node runner held and the Rust cutover dropped without a decision; the owner chose all three.
+- **Decided:** (a) a review or validate verdict without its evidence shape is no receipt (RUL-WF-43), checked at the
+  case port's settle beside the `verify-receipt` rule, with the Node rules reused, not a second checker; (b) a
+  validate verdict is pinned to the digest of the plan it judged (RUL-WF-44); (c) worker-discovered work is captured
+  again at the settle step of a run (RUL45, [runner subcomponent spec](../runner/subcomponents/h-6979005beaf7/spec.md)).
+- **Accepted remainder:** the check is shape only (a ref is not resolved against a branch); the coding `deliver`
+  workflow still lists `review-cites-diff-and-verify` under `unenforced`, which its owner removes when the coding
+  pack lands.
 
 ## 18. Pointers
 

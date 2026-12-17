@@ -42,6 +42,34 @@ pub fn unit_run_facts_at(fgos_dir: &Path, unit_run_id: &str) -> UnitRunFacts {
     unit_run_facts(bytes.as_deref(), held, worktree_exists)
 }
 
+/// The plan a Unit run serves, as its record says: the plan directory (`plans/<dir>`'s `<dir>`, `unit.plan.dir`) and
+/// the worktree the run worked in (`worktree`), when the record names one.
+pub struct UnitPlan {
+    pub dir: String,
+    pub worktree: Option<PathBuf>,
+}
+
+/// What `unit.json` of `unit_run_id` under `fgos_dir` says about its plan, or `None` when the record is missing,
+/// unreadable or names no plan.
+pub fn unit_plan_at(fgos_dir: &Path, unit_run_id: &str) -> Option<UnitPlan> {
+    let dir = unit_run_dir(&fgos_dir.join("assignments"), unit_run_id)?;
+    let record = read_json(&dir.join("unit.json"))?;
+    let plan = record
+        .pointer("/unit/plan/dir")
+        .and_then(Value::as_str)
+        .filter(|d| {
+            !d.is_empty() && !d.split('/').any(|p| p.is_empty() || p == "." || p == "..")
+        })?;
+    Some(UnitPlan {
+        dir: plan.to_string(),
+        worktree: record
+            .get("worktree")
+            .and_then(Value::as_str)
+            .filter(|w| !w.is_empty())
+            .map(PathBuf::from),
+    })
+}
+
 /// What the attempt the admission ledger committed for `assignment_id` is, as `probe` judges an attempt directory
 /// that exists and was not settled by the legacy sweep. Nothing admitted, or a directory never made, is
 /// `NotAdmitted`; a ledger that cannot be read is the error.
