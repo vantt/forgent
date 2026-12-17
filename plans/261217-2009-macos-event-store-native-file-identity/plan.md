@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The Event Store has a native file identity on macOS, and its tests run there"
-status: draft
+status: ready
 priority: P2
 blockedBy: []
 footprint:

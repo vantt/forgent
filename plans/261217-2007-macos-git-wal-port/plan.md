@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The Git WAL opens, records and recovers on macOS"
-status: draft
+status: ready
 priority: P2
 blockedBy: []
 footprint:
