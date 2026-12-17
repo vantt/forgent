@@ -47,6 +47,7 @@ const KIND_MAILBOX: &str = "mailbox";
 const KIND_SESSION: &str = "session-register";
 const KIND_ROTATION: &str = "session-rotation";
 const KIND_QUESTIONS: &str = "questions";
+const KIND_OWNER_REACTION: &str = "owner-reaction";
 const KIND_DELETE_GUARD: &str = "main-checkout-delete-guard";
 
 /// The shim relative to the project root, with forward slashes.
@@ -63,6 +64,8 @@ const ROTATION_STOP_TIMEOUT_SEC: u64 = 80;
 const ROTATION_START_TIMEOUT_SEC: u64 = 10;
 /// The receipt hook reads one cache file and prints; a stop also reads the end of the transcript.
 const QUESTIONS_TIMEOUT_SEC: u64 = 10;
+/// The owner-reaction hook matches the prompt and, on a signal, records one friction per signature.
+const OWNER_REACTION_TIMEOUT_SEC: u64 = 10;
 const AGY_ALLOW: &str = r#"{"decision":"allow"}"#;
 
 // ---------------------------------------------------------------------------------------------------------
@@ -778,6 +781,19 @@ pub fn hook_rows(root: &Path, mailbox_timeout: u64) -> Vec<HookRow> {
             ROTATION_START_TIMEOUT_SEC,
         ),
         claude_questions("--event user-prompt-submit", "UserPromptSubmit"),
+        // One friction producer: the owner's prompt, matched against the reaction signals; it prints nothing.
+        HookRow::new(
+            "claude",
+            KIND_OWNER_REACTION,
+            "UserPromptSubmit",
+            guarded_script(
+                &claude_shim(),
+                &format!("\"$S\" hook {KIND_OWNER_REACTION} --event user-prompt-submit || true"),
+                None,
+            ),
+        )
+        .args("--event user-prompt-submit")
+        .timeout(OWNER_REACTION_TIMEOUT_SEC),
         claude_questions("--event stop", "Stop"),
         // The owner's pick in the session's own AskUserQuestion prompt answers the `[q-<id>]` question it names.
         claude_questions("--event post-tool-use", "PostToolUse").matcher("AskUserQuestion"),

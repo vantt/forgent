@@ -446,6 +446,7 @@ fn main() {
             HookKind::Questions => wiring::questions_hook::main(&cli_args[2..]),
             HookKind::MainCheckoutDeleteGuard => wiring::delete_guard_hook::main(&cli_args[2..]),
             HookKind::DecisionQuestion => wiring::decision_question_hook::main(&cli_args[2..]),
+            HookKind::OwnerReaction => wiring::owner_reaction_hook::main(&cli_args[2..]),
         }
     }
     // A domain pack's verb runs in the pack's own binary, after the same doors as a native verb.

@@ -142,11 +142,12 @@ pub enum HookKind {
     Questions,
     MainCheckoutDeleteGuard,
     DecisionQuestion,
+    OwnerReaction,
 }
 
 impl HookKind {
     /// Every kind `fgos hook` runs, in the order its usage and refusal name them.
-    pub const ALL: [(&'static str, HookKind); 7] = [
+    pub const ALL: [(&'static str, HookKind); 8] = [
         ("decision-question", HookKind::DecisionQuestion),
         ("dispatch-decide", HookKind::DispatchDecide),
         ("mailbox", HookKind::Mailbox),
@@ -155,6 +156,7 @@ impl HookKind {
             "main-checkout-delete-guard",
             HookKind::MainCheckoutDeleteGuard,
         ),
+        ("owner-reaction", HookKind::OwnerReaction),
         ("questions", HookKind::Questions),
         ("session-rotation", HookKind::SessionRotation),
     ];
@@ -1358,6 +1360,13 @@ mod tests {
             ),
             Lane::HookProtocol(HookKind::DecisionQuestion)
         );
+        assert_eq!(
+            decide(
+                route("hook"),
+                &call("hook", &["owner-reaction", "--event", "user-prompt-submit"])
+            ),
+            Lane::HookProtocol(HookKind::OwnerReaction)
+        );
         for other in [
             call("hook", &["--cli", "claude", "mailbox"]),
             call("hook", &[]),
@@ -1400,7 +1409,7 @@ mod tests {
     #[test]
     fn a_hook_call_that_names_no_kind_gets_the_usage_and_an_unknown_kind_is_refused_naming_the_kinds(
     ) {
-        let kinds = "decision-question, dispatch-decide, mailbox, mailbox-sync, main-checkout-delete-guard, questions, session-rotation";
+        let kinds = "decision-question, dispatch-decide, mailbox, mailbox-sync, main-checkout-delete-guard, owner-reaction, questions, session-rotation";
         assert_eq!(
             hook_refusal(None),
             (

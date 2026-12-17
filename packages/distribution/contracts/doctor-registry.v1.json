@@ -112,7 +112,7 @@
     },
     {
       "id": "dispatch-decide-hook-wired",
-      "description": ".claude/settings.json hooks: PreToolUse enforces fgos dispatch decide on every Agent/Task call, the decision-question template and the main-checkout delete guard on every Bash call; the mailbox, session-rotation and questions (receipt of an answered owner question; on PostToolUse of AskUserQuestion, the owner's pick answers the session's own question) hooks sit on Stop, UserPromptSubmit, PostToolUse and the other events",
+      "description": ".claude/settings.json hooks: PreToolUse enforces fgos dispatch decide on every Agent/Task call, the decision-question template and the main-checkout delete guard on every Bash call; the mailbox, session-rotation and questions (receipt of an answered owner question; on PostToolUse of AskUserQuestion, the owner's pick answers the session's own question) and owner-reaction (on UserPromptSubmit, a reaction signal in the owner's prompt records one owner-communication friction with its words in the private detail store) hooks sit on Stop, UserPromptSubmit, PostToolUse and the other events",
       "owner": "rust:packaging",
       "scope": "release"
     },
