@@ -421,6 +421,7 @@ jobs:
       #   fgos-workflow takes the case's advance lock through the same native lock, so its lock tests fail
       #   and one of them (a status-reader loop that never stops once its sibling loop panics) hangs the
       #   run until the job timeout, which ended a release run as `cancelled` with no result.
+      #   fgos-coding records its authority score in the project's Event Store (event-store-unsupported-platform).
       # The step has its own limit so a hung test fails here with its output instead of burning the job.
       - name: cargo test
         shell: bash
@@ -429,7 +430,7 @@ jobs:
           exclude=()
           for crate in \
             fgos fgos-event-store fgos-questions fgos-work-state fgos-git fgos-checkout fgos-holder-lock \
-            fgos-mailbox fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe fgos-workflow; do
+            fgos-mailbox fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe fgos-workflow fgos-coding; do
             exclude+=(--exclude "$crate")
           done
           cargo test --locked --workspace --no-fail-fast "${exclude[@]}"
