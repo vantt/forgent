@@ -43,6 +43,7 @@ footprint:
 source:
   - plans/261205-1429-workflow-chaining-by-declared-artifacts/reports/harvest-work-layer.md
   - p-xz3rns7o52
+  - p-4wdkqwlaxu
 keepOpen:
   - p-xz3rns7o52
 created: 2026-12-17
