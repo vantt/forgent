@@ -396,6 +396,7 @@ fn writes_through_read_only(dir: &Path) -> bool {
 }
 
 /// case-close.test.mjs: "a Unit run that cannot be removed leaves the ledger to name what is still there".
+#[cfg(unix)]
 #[test]
 fn a_run_that_cannot_be_removed_stays_delete_failed_and_its_ledger_stays_to_name_it() {
     use std::os::unix::fs::PermissionsExt;
@@ -987,6 +988,7 @@ fn two_cases() -> tempfile::TempDir {
 
 /// case-bindings.test.mjs: "two cases bind one worktree reached by two spellings of its path: the second is refused as
 /// already bound".
+#[cfg(unix)]
 #[test]
 fn a_worktree_bound_by_one_spelling_refuses_another_case_by_any_other_spelling() {
     let tmp = two_cases();
@@ -1027,6 +1029,7 @@ fn a_worktree_bound_by_one_spelling_refuses_another_case_by_any_other_spelling()
 
 /// case-bindings.test.mjs: "a binding is one file: concurrent creators leave exactly one winner, and a never-bound
 /// worktree is unbound without opening a ledger".
+#[cfg(unix)]
 #[test]
 fn concurrent_creators_leave_one_pending_record_and_the_losers_read_binding_unsettled() {
     use std::os::unix::fs::PermissionsExt;
@@ -1604,25 +1607,39 @@ fn an_advance_holder_killed_after_it_took_the_lock_does_not_block_the_next_advan
     }
     let busy = acquire_advance(root, "wf-gate", None).unwrap_err();
     assert_eq!(busy.code, "case-advance-busy");
-    assert!(
-        busy.message.contains(&format!("process {}", holder.id())),
-        "{}",
-        busy.message
-    );
+    // Windows has no API that lists byte-range lock holders (the holder-lock driver says so), so the busy answer
+    // there cannot name the holder's pid and says "another process"; elsewhere it names the pid.
+    let named = if cfg!(windows) {
+        "another process".to_string()
+    } else {
+        format!("process {}", holder.id())
+    };
+    assert!(busy.message.contains(&named), "{}", busy.message);
     holder.kill().unwrap();
     holder.wait().unwrap();
+    // Windows releases a killed process's file locks a moment after the process is reaped.
     let started = Instant::now();
-    assert!(
-        try_acquire_advance(root, "wf-gate", None)
-            .unwrap()
-            .is_some(),
-        "no stale lock to clear"
-    );
+    let acquired = loop {
+        match try_acquire_advance(root, "wf-gate", None) {
+            Ok(held) => break held,
+            Err(_) if cfg!(windows) && started.elapsed() < Duration::from_secs(8) => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => panic!("{}", error.message),
+        }
+    };
+    assert!(acquired.is_some(), "no stale lock to clear");
     assert!(started.elapsed() < Duration::from_secs(10));
 }
 
 /// workflow-runner-lock-status.test.mjs: "reading status while another process advances never makes the advance see
 /// the lock held".
+// Where the OS cannot list a lock's holders (Windows has no API for byte-range lock holders), a status read falls
+// back to a try-lock probe, which takes the lock for an instant; the guarantee this test proves needs the listing.
+#[cfg_attr(
+    windows,
+    ignore = "windows cannot list byte-range lock holders, so a status read probes by try-lock and briefly holds it"
+)]
 #[test]
 fn reading_the_advance_status_never_makes_an_advance_see_the_lock_held() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1633,7 +1650,15 @@ fn reading_the_advance_status_never_makes_an_advance_see_the_lock_held() {
     let events = events_of(root, "wf-gate");
     let state = project_workflow_state(&events);
     let stop = std::sync::atomic::AtomicBool::new(false);
+    // Stops the reader when this loop ends by a panic too, so a failed assertion fails the test, not hangs it.
+    struct StopOnDrop<'a>(&'a std::sync::atomic::AtomicBool);
+    impl Drop for StopOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
     let (reads, takes) = std::thread::scope(|s| {
+        let _stop_reader = StopOnDrop(&stop);
         let reader = s.spawn(|| {
             let mut reads = 0;
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {

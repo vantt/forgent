@@ -241,6 +241,7 @@ fn start_rotation(root: &Path, checked: &Checked, dir: &Path, ports: &dyn Rotate
 
 /// What `session answered` carries.
 #[derive(Debug, Clone, Default)]
+#[cfg_attr(not(unix), allow(dead_code))]
 pub struct Answer {
     pub persona: String,
     pub name: String,
@@ -254,6 +255,7 @@ pub struct Answer {
 /// Records the first answer of the successor, the one fact the executor waits for: refused `no-rotation-pending`
 /// when the lineage has no rotation waiting for that key, `answer-mismatch` when the rotation id is not exactly the
 /// pending one, `rotation-in-progress` while an orphan rotation is being resolved. Answers `{ accepted, gen }`.
+#[cfg_attr(not(unix), allow(dead_code))]
 pub fn mark_answered(
     root: &Path,
     a: &Answer,
@@ -1072,6 +1074,11 @@ impl RotatePorts for HostRotate<'_> {
             "runDir": placed.run_dir, "cli": placed.cli, "persona": persona, "provider": placed.provider,
         }))
     }
+    #[cfg(not(unix))]
+    fn restore_role(&self, _old_run_dir: &str, _persona: &str, _name: &str) -> Result<(), String> {
+        Err("head-request-unsupported".to_owned())
+    }
+    #[cfg(unix)]
     fn restore_role(&self, old_run_dir: &str, persona: &str, name: &str) -> Result<(), String> {
         let envelope =
             read_json(&Path::new(old_run_dir).join("envelope.json")).unwrap_or(Value::Null);
@@ -1137,6 +1144,11 @@ impl RotatePorts for HostRotate<'_> {
     fn activation_id(&self) -> Option<String> {
         super::start::StartPorts::activation_id(&super::start::HostStart { root: self.root })
     }
+    #[cfg(not(unix))]
+    fn spawn_executor(&self, _request_file: &Path, _log: &Path) -> Result<u32, String> {
+        Err("a detached rotation executor is started only on unix".to_owned())
+    }
+    #[cfg(unix)]
     fn spawn_executor(&self, request_file: &Path, log: &Path) -> Result<u32, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let argv: Vec<std::ffi::OsString> = vec![

@@ -16,6 +16,7 @@ pub mod pane_io;
 pub mod panes;
 pub mod permissions;
 pub mod placement;
+pub mod private_fs;
 pub mod release;
 pub mod rotation;
 pub mod route;

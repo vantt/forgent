@@ -626,10 +626,23 @@ mod row_tests {
 
 // ---- runner-patterns-config --------------------------------------------------------------------------------------
 
+/// `runner-patterns-config` where the config door is not served (not unix): the row says so and judges nothing.
+#[cfg(not(unix))]
+pub(crate) mod patterns {
+    use super::super::judged;
+    use fgos_distribution::doctor::RowOutcome;
+    use std::path::Path;
+
+    pub fn row(_root: &Path) -> RowOutcome {
+        judged(false, "config-platform-unsupported (write)")
+    }
+}
+
 /// `runner-patterns-config`: the pattern catalog (`runner.patterns`) and the loop tuning (`runner.loops`) are well
 /// formed and cumulative, no retired key remains, and what a project tunes is said back as warnings, information and
 /// hints. It reads the config through the config door with the origins of its values, so a refusal names the file
 /// and line it came from.
+#[cfg(unix)]
 pub(crate) mod patterns {
     use super::super::judged;
     use fgos_config::files::{select_source, Source, JSON_NAME};
@@ -654,23 +667,14 @@ pub(crate) mod patterns {
 
     /// The row for the project at `root`, over the machine's config door and the running payload's definitions.
     pub fn row(root: &Path) -> RowOutcome {
-        #[cfg(unix)]
-        {
-            let payload = crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf());
-            let (passed, message) =
-                match super::super::config::door::with_roots(root, |ctx, req| {
-                    judge(root, ctx, req, &payload)
-                }) {
-                    Ok(verdict) => verdict,
-                    Err(message) => (false, message),
-                };
-            judged(passed, message)
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = root;
-            judged(false, "config-platform-unsupported (write)")
-        }
+        let payload = crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf());
+        let (passed, message) = match super::super::config::door::with_roots(root, |ctx, req| {
+            judge(root, ctx, req, &payload)
+        }) {
+            Ok(verdict) => verdict,
+            Err(message) => (false, message),
+        };
+        judged(passed, message)
     }
 
     use super::super::config_snapshot_text as snapshot_text;

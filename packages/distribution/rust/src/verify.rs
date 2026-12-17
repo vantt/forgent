@@ -1295,7 +1295,9 @@ mod tests {
         assert_eq!(verified.payload.entry, None);
         assert_eq!(
             verified.payload.root,
-            root.canonicalize().unwrap().join("share").join("fgos")
+            fgos_process::path::plain_path(
+                &root.canonicalize().unwrap().join("share").join("fgos")
+            )
         );
 
         // The digest covers exactly the rows under the root: a row beside it changes nothing, a row inside it does.
