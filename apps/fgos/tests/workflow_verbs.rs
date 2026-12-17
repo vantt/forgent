@@ -2182,3 +2182,97 @@ fn a_starts_request_and_stance_options_reach_the_member_briefs_and_the_votes_set
         "the synthesizer was never asked"
     );
 }
+
+/// The host's wiring of the plan check at takeover: `workflow propose --plan` asks the check verb of the pack whose
+/// plan model covers the plan (the stub pack of `pack_release.rs`) and puts its verdict into the proposal. What the
+/// proposal does with a verdict is owned by `packages/workflow/rust/tests/propose.rs`, the intent the real check reads
+/// by `domains/coding/rust/tests/plan_check.rs`.
+#[test]
+fn propose_asks_the_covering_packs_plan_check_and_carries_its_broken_rules_or_its_intent() {
+    let scene = crate::pack_release::Scene::new(true);
+    let project = scene.project();
+    let put = |rel: &str, text: &str| {
+        let file = project.join(rel);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    put("plans/demo/plan.md", "---\ntitle: demo\n---\n# Demo\n");
+    put(
+        "domains/coding/workflows/deliver.yaml",
+        &fs::read_to_string(repo_root().join("domains/coding/workflows/deliver.yaml")).unwrap(),
+    );
+    put(
+        "slices.json",
+        r#"{ "slices": [{ "id": "read", "objective": "Read the demo plan.", "writes": [] }] }"#,
+    );
+    let propose = || {
+        let out = scene.host(&[
+            "workflow",
+            "propose",
+            "--slices",
+            "slices.json",
+            "--plan",
+            "plans/demo/plan.md",
+            "--json",
+        ]);
+        let envelope: Value = serde_json::from_slice(&out.stdout)
+            .unwrap_or_else(|_| panic!("{}", crate::pack_release::stderr(&out)));
+        (out.status.code(), envelope["data"].clone())
+    };
+    let report = |ok: bool, errors: Value, intent: Value| {
+        serde_json::json!({ "contract": "fgos.v1", "data": { "ok": ok, "plans": [
+            { "dir": "demo", "legacy": false, "ok": ok, "errors": errors, "warnings": [], "intent": intent },
+        ] } })
+        .to_string()
+    };
+
+    scene.answer(
+        1,
+        &report(
+            false,
+            serde_json::json!([{ "code": "section-missing", "message": "missing section: non-goals" }]),
+            serde_json::json!({ "outcome": "", "nonGoals": "" }),
+        ),
+    );
+    let (code, data) = propose();
+    assert_eq!(code, Some(1), "{data}");
+    let broken: Vec<&Value> = data["refusals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["code"] == "plan-contract-broken")
+        .collect();
+    assert_eq!(broken.len(), 1, "{data}");
+    assert!(
+        broken[0]["detail"]
+            .as_str()
+            .unwrap()
+            .ends_with("breaks its contract: missing section: non-goals"),
+        "{data}"
+    );
+    assert!(data.get("intent").is_none(), "{data}");
+    let argv = scene.stub("argv").expect("the pack was asked");
+    assert_eq!(&argv[..2], ["plan", "check"], "{argv:?}");
+    assert!(
+        argv.contains(
+            &project
+                .join("plans/demo/plan.md")
+                .to_string_lossy()
+                .into_owned()
+        ),
+        "{argv:?}"
+    );
+
+    let intent = serde_json::json!({ "outcome": "Reach X.", "nonGoals": "- Not Y." });
+    scene.answer(0, &report(true, serde_json::json!([]), intent.clone()));
+    let (_, data) = propose();
+    assert_eq!(data["intent"], intent, "{data}");
+    assert!(
+        !data["refusals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["code"] == "plan-contract-broken"),
+        "{data}"
+    );
+}

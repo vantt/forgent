@@ -85,6 +85,7 @@ fn plan_json(r: &PlanResult) -> Value {
         "ok": r.failing().is_empty(),
         "errors": note_json(r.failing()),
         "warnings": note_json(&r.warnings),
+        "intent": r.intent,
     })
 }
 
@@ -185,6 +186,7 @@ fn only_fast_lane(checker: &Checker<'_>, dir: &Path, input: Option<&str>) -> Ans
         errors: Vec::new(),
         legacy_errors: Vec::new(),
         warnings: Vec::new(),
+        intent: read::Intent::default(),
     };
     let text = match input {
         Some(text) => Ok(text.to_owned()),

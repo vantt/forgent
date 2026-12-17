@@ -183,7 +183,8 @@ pub fn install_plan_check(ask: AskPlanCheck) {
 pub enum PlanCheck {
     /// No shipped pack declares a model covering the plan file: nothing was checked.
     NotShipped,
-    Passed,
+    /// The `data` of the report it printed (null when it printed none).
+    Passed(Value),
     /// The message of every error its report names.
     Failed(Vec<String>),
 }
@@ -204,7 +205,9 @@ pub fn plan_check(
         return Ok(PlanCheck::NotShipped);
     };
     if output.status.success() {
-        return Ok(PlanCheck::Passed);
+        let report = serde_json::from_slice::<Value>(&output.stdout)
+            .map_or(Value::Null, |envelope| envelope["data"].clone());
+        return Ok(PlanCheck::Passed(report));
     }
     let report = serde_json::from_slice::<Value>(&output.stdout)
         .ok()

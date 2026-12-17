@@ -10,7 +10,7 @@ use super::read::{
     first_line_after_h1, has_entries, has_section, has_word_ci, id_list, is_parked_line,
     model_row_tokens, phase_rows, phase_table, plain, read_frontmatter, split_frontmatter,
     starts_with_none, table_and_prose, top_level_item, unattended_run, vocabulary, word_ends,
-    word_starts, PhaseTable, PLAN_SECTIONS,
+    word_starts, Intent, PhaseTable, PLAN_SECTIONS,
 };
 use crate::authority::check::PlanRow;
 use crate::authority::QuestionState;
@@ -77,6 +77,8 @@ pub struct PlanResult {
     /// A legacy plan's own errors: a legacy or missing status.
     pub legacy_errors: Vec<Note>,
     pub warnings: Vec<Note>,
+    /// The plan's Outcome and Non-goals text; empty when its frontmatter could not be read.
+    pub intent: Intent,
 }
 
 impl PlanResult {
@@ -305,6 +307,7 @@ impl<'a> Checker<'a> {
             errors: Vec::new(),
             legacy_errors: Vec::new(),
             warnings: Vec::new(),
+            intent: Intent::default(),
         };
         let raw = match std::fs::read_to_string(&file) {
             Ok(raw) => raw,
@@ -319,6 +322,7 @@ impl<'a> Checker<'a> {
             Ok(parsed) => parsed,
             Err(why) => return self.unparseable(result, &raw, as_status, why),
         };
+        result.intent = super::read::intent(&body);
         if let Some(status) = as_status {
             meta.insert("status".to_owned(), Value::String(status.to_owned()));
         }

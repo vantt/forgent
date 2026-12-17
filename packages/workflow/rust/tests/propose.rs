@@ -12,7 +12,7 @@ use fgos_workflow::propose::frame::{propose_frame, PatternCatalog};
 use fgos_workflow::propose::validate::{validate_proposal, CrateRef, FsRepo, RepoReads, Stat};
 use fgos_workflow::propose::{
     plan_case_slug, propose_from_request, propose_from_slices, read_pass_rigor,
-    render_proposal_text, ProposePorts, Refused, SliceProposal,
+    render_proposal_text, PlanContract, ProposePorts, Refused, SliceProposal,
 };
 use serde_json::{json, Value};
 
@@ -107,6 +107,10 @@ impl ProposePorts for Recorded<'_> {
     }
     fn unserved(&self, capability: &str) -> bool {
         self.0["unserved"].get(capability).is_some()
+    }
+    /// The Node propose checked no plan contract.
+    fn plan_contract(&self, _plan: &str) -> PlanContract {
+        PlanContract::Unchecked
     }
 }
 
@@ -274,6 +278,104 @@ fn every_recorded_classification_frame_validation_proposal_and_text_is_given_aga
             "no recorded {name}"
         );
     }
+}
+
+/// A recorded call whose plan check answers `contract`.
+struct Judged<'a>(Recorded<'a>, PlanContract);
+
+impl ProposePorts for Judged<'_> {
+    fn repo(&self) -> &dyn RepoReads {
+        &self.0
+    }
+    fn head_commit(&self) -> Option<String> {
+        self.0.head_commit()
+    }
+    fn find_inherit(&self, guide: &Value, request: &str, base: Option<&str>) -> Option<Value> {
+        self.0.find_inherit(guide, request, base)
+    }
+    fn slice_table(&self, domain: &str) -> Result<SliceTable, Refused> {
+        self.0.slice_table(domain)
+    }
+    fn unserved(&self, capability: &str) -> bool {
+        self.0.unserved(capability)
+    }
+    fn plan_contract(&self, _plan: &str) -> PlanContract {
+        self.1.clone()
+    }
+}
+
+/// No recorded vector checks a plan's contract: the Node propose never did (OS-D21, phase 13 of plan
+/// 261125-1125-orchestration-skeleton-players).
+#[test]
+fn a_plan_that_breaks_its_contract_is_refused_naming_each_rule_and_a_kept_plans_intent_reaches_the_proposal_and_question(
+) {
+    let mut all = vectors();
+    let shared = all["shared"].as_array().unwrap().clone();
+    let vector = all["vectors"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .map(|v| {
+            inflate(v, &shared);
+            v.clone()
+        })
+        .find(|v| {
+            v["fn"] == "proposeFromSlices"
+                && v["plan"].is_string()
+                && v["out"]["ok"] == true
+                && v["out"]["questions"]
+                    .as_array()
+                    .is_some_and(|q| q.iter().any(|q| q["id"] == "frame"))
+        })
+        .expect("a recorded proposal of a plan with a frame question");
+    let table = vector.get("table").map(SliceTable::from_json);
+    let ask = SliceProposal {
+        manifest: &vector["manifest"],
+        plan: vector["plan"].as_str(),
+        guide: &vector["guide"],
+        worktree: vector["worktree"].as_str(),
+        branch: vector["branch"].as_str(),
+        table: table.as_ref(),
+    };
+    let catalog = PatternCatalog {
+        runner_config: &vector["runnerConfig"],
+        shipped: &vector["shipped"],
+    };
+    let broken = PlanContract::Broken(vec![
+        "missing section: non-goals".into(),
+        "missing section: phases".into(),
+    ]);
+    let refused = propose_from_slices(&ask, &catalog, &Judged(Recorded(&vector), broken)).unwrap();
+    assert_eq!(refused["ok"], json!(false));
+    assert_eq!(codes(&refused), vec!["plan-contract-broken"]);
+    let detail = refused["refusals"][0]["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("missing section: non-goals; missing section: phases"),
+        "{detail}"
+    );
+    assert!(refused.get("intent").is_none(), "{refused}");
+    assert_eq!(refused["commands"], json!([]));
+
+    let intent = json!({ "outcome": "Every player runs through the keeper.", "nonGoals": "- No webhook adapter." });
+    let kept = PlanContract::Kept(intent.clone());
+    let proposal = propose_from_slices(&ask, &catalog, &Judged(Recorded(&vector), kept)).unwrap();
+    assert_eq!(proposal["intent"], intent);
+    let mut without = proposal.clone();
+    without.as_object_mut().unwrap().remove("intent");
+    without["questions"] = vector["out"]["questions"].clone();
+    assert_eq!(without, vector["out"], "the intent changes nothing else");
+    let frame = proposal["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == "frame")
+        .unwrap();
+    let what = frame["what"].as_str().unwrap();
+    assert!(
+        what.contains("Kết quả dự định: Every player runs through the keeper.")
+            && what.contains("Ngoài phạm vi: - No webhook adapter."),
+        "{what}"
+    );
 }
 
 // ---- on disk ------------------------------------------------------------------------------------------------------

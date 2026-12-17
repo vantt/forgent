@@ -4,7 +4,7 @@
 //! (`packages/supervision/contracts/plan-vocabulary.v1.json`), embedded; the supervisor's own reader
 //! (`packages/supervision/rust/src/portfolio.rs`) reads the same vocabulary and the same table shape.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
 const VOCABULARY_JSON: &str =
@@ -222,6 +222,47 @@ pub fn has_section(body: &str, name: &str) -> bool {
         .into_iter()
         .filter(|line| heading_level(line) > 0)
         .any(|line| words.iter().any(|word| contains_ci(line, word)))
+}
+
+/// The plan section a heading line names: of the sections whose words it holds, the one with the longest word, so
+/// "Non-goals" names non-goals although it also holds "goal".
+fn section_of(line: &str) -> Option<&'static str> {
+    PLAN_SECTIONS
+        .iter()
+        .flat_map(|(name, words)| words.iter().map(move |word| (*name, word.len(), *word)))
+        .filter(|(_, _, word)| contains_ci(line, word))
+        .max_by_key(|(_, len, _)| *len)
+        .map(|(name, _, _)| name)
+}
+
+/// The text under the first heading of `body` that names section `name` (outside a fence), trimmed; empty when none.
+pub fn section_text(body: &str, name: &str) -> String {
+    let raw = lines(body);
+    let plain = without_fences(body);
+    let Some(start) = plain
+        .iter()
+        .position(|l| heading_level(l) > 0 && section_of(l) == Some(name))
+    else {
+        return String::new();
+    };
+    let end = start + 1 + body_under(&plain, start).len();
+    raw[start + 1..end].join("\n").trim().to_owned()
+}
+
+/// What a plan means to reach and to leave out: the text of its Outcome and Non-goals sections.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Intent {
+    pub outcome: String,
+    pub non_goals: String,
+}
+
+/// The intent of a plan whose body (after the frontmatter) is `body`.
+pub fn intent(body: &str) -> Intent {
+    Intent {
+        outcome: section_text(body, "outcome"),
+        non_goals: section_text(body, "non-goals"),
+    }
 }
 
 /// The lines under the Acceptance criteria heading of `body`; `None` when there is none.

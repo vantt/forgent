@@ -6,6 +6,10 @@
 //! against the repository ([`validate`]), then state the owner's question and the commands that follow an approval.
 //! It only proposes: it writes nothing, opens no case and runs nothing, so a refused or unapproved proposal costs no
 //! dispatch. [`propose_from_slices`] and [`propose_from_request`] are pure over the [`ProposePorts`] reads.
+//!
+//! A plan taken over is first judged by the plan check of the pack covering it ([`PlanContract`]): a plan that breaks
+//! its contract is refused `plan-contract-broken` with each rule the check named, and a kept plan's intended outcome
+//! and non-goals go into the proposal (`intent`) and the owner's question. A plan no pack covers is not checked.
 
 pub mod classify;
 pub mod frame;
@@ -66,8 +70,19 @@ pub(crate) fn rank(rigor: Option<&str>) -> i64 {
         .map_or(-1, |at| at as i64)
 }
 
-/// The reads a proposal needs: the checkout, its HEAD, the closed case it may continue, the domain's slice table and
-/// whether a capability is a tool ability whose tool is not present.
+/// What the plan check of the pack covering a plan said when a proposal takes the plan over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanContract {
+    /// No shipped pack covers the plan: nothing was checked.
+    Unchecked,
+    /// The plan keeps its contract; its intent `{ outcome, nonGoals }` as the check read it (null when it read none).
+    Kept(Value),
+    /// The rules it breaks as the check named them, or why the check could not judge it.
+    Broken(Vec<String>),
+}
+
+/// The reads a proposal needs: the checkout, its HEAD, the closed case it may continue, the domain's slice table,
+/// whether a capability is a tool ability whose tool is not present, and the plan check of a plan it takes over.
 pub trait ProposePorts {
     fn repo(&self) -> &dyn RepoReads;
     fn head_commit(&self) -> Option<String>;
@@ -79,6 +94,8 @@ pub trait ProposePorts {
     ) -> Option<Value>;
     fn slice_table(&self, domain: &str) -> Result<SliceTable, Refused>;
     fn unserved(&self, capability: &str) -> bool;
+    /// The contract verdict on `plan`, a file of the checkout.
+    fn plan_contract(&self, plan: &str) -> PlanContract;
 }
 
 const SLICE_KEYS: [&str; 13] = [
@@ -834,10 +851,20 @@ fn questions_for(proposal: &Map<String, Value>) -> Vec<Value> {
         } else {
             format!(": {kinds}")
         };
+        let mut intent = String::new();
+        for (key, label) in [
+            ("outcome", "Kết quả dự định"),
+            ("nonGoals", "Ngoài phạm vi"),
+        ] {
+            let text = proposal.get("intent").and_then(|i| i.get(key));
+            if let Some(text) = text.and_then(Value::as_str).filter(|t| has_text(t)) {
+                intent.push_str(&format!(" {label}: {text}"));
+            }
+        }
         questions.push(question(
             "frame",
             format!(
-                "{plan} được chia thành {} mảnh ({} mảnh ghi{kinds_shown}, {} mảnh chỉ đọc). Em cần anh duyệt khung chạy trước khi mở case: tối đa {dispatches} lượt, {mutating} lượt ghi, {seats} lần khởi động ghế mỗi lượt, rigor tối thiểu {floor}.",
+                "{plan} được chia thành {} mảnh ({} mảnh ghi{kinds_shown}, {} mảnh chỉ đọc). Em cần anh duyệt khung chạy trước khi mở case: tối đa {dispatches} lượt, {mutating} lượt ghi, {seats} lần khởi động ghế mỗi lượt, rigor tối thiểu {floor}.{intent}",
                 dispatching.len(),
                 writing.len(),
                 dispatching.len() - writing.len()
@@ -1300,6 +1327,23 @@ pub fn propose_from_slices(
                 format!("the plan \"{plan}\" is not a file of this checkout"),
                 None,
             ));
+        } else {
+            match ports.plan_contract(plan) {
+                PlanContract::Unchecked => {}
+                PlanContract::Kept(intent) => {
+                    if !intent.is_null() {
+                        proposal.insert("intent".into(), intent);
+                    }
+                }
+                PlanContract::Broken(rules) => refusals.push(refusal(
+                    "plan-contract-broken",
+                    format!(
+                        "the plan \"{plan}\" breaks its contract: {}",
+                        rules.join("; ")
+                    ),
+                    None,
+                )),
+            }
         }
     }
     let (manifest_refusals, checked) = check_manifest(ask.manifest, repo);

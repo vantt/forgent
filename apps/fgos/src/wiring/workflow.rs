@@ -11,7 +11,8 @@
 //! `propose` reads a plan's slice list (`--slices <file>`, with `--plan`, `--guide`, `--worktree`, `--branch`) or sizes
 //! a request with no plan (`--request "<text>"`, with `--writes`, `--verify`, `--worktree`) and answers the proposal,
 //! as text unless `--json`; it exits 1 when anything was refused. The checkout it reads is the caller's worktree, the
-//! case ledgers and config those of its main checkout (`--dir` names one root for both).
+//! case ledgers and config those of its main checkout (`--dir` names one root for both). A `--plan` is judged by the
+//! plan check of the pack covering it before it is sliced.
 
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -43,8 +44,8 @@ use fgos_workflow::propose::classify::{slice_table_for, SliceTable};
 use fgos_workflow::propose::frame::PatternCatalog;
 use fgos_workflow::propose::validate::{FsRepo, RepoReads};
 use fgos_workflow::propose::{
-    propose_from_request, propose_from_slices, render_proposal_text, ProposePorts, Refused,
-    SliceProposal, DEFAULT_GUIDE,
+    propose_from_request, propose_from_slices, render_proposal_text, PlanContract, ProposePorts,
+    Refused, SliceProposal, DEFAULT_GUIDE,
 };
 use fgos_workflow::runtime::{
     drain_case_inbox, gate_mode_of_step, record_gate_answer_round, GateAnswer,
@@ -522,6 +523,26 @@ impl ProposePorts for HostPorts {
         // only a tool ability needs its tool present.
         let probe = HostProbe::new(&self.machine, None);
         unserved_tool_ability(&self.runner, capability, &probe).is_some()
+    }
+    /// The check of the pack covering `plan` (`backlog_host::plan_check`, as the land guard asks it), over the
+    /// checkout's plan; a check that cannot judge it is a broken contract, never a pass.
+    fn plan_contract(&self, plan: &str) -> PlanContract {
+        let file = self.repo.root().join(plan);
+        match super::backlog_host::plan_check(
+            plan,
+            &[&file.to_string_lossy()],
+            None,
+            self.repo.root(),
+        ) {
+            Ok(super::backlog_host::PlanCheck::NotShipped) => PlanContract::Unchecked,
+            Ok(super::backlog_host::PlanCheck::Passed(report)) => {
+                PlanContract::Kept(report["plans"][0]["intent"].clone())
+            }
+            Ok(super::backlog_host::PlanCheck::Failed(rules)) => PlanContract::Broken(rules),
+            Err(why) => {
+                PlanContract::Broken(vec![format!("the plan check could not judge it: {why}")])
+            }
+        }
     }
 }
 

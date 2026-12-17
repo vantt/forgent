@@ -951,6 +951,26 @@ fn several_named_plans_are_each_checked_and_one_failing_fails_the_run() {
     assert_eq!(mixed.data["plans"][1]["errors"][0]["code"], "frontmatter");
 }
 
+/// No other test reads the intent: it is what `workflow propose` puts into the frame the owner approves.
+#[test]
+fn each_plan_answers_its_outcome_and_non_goals_text_as_its_intent() {
+    let root = project();
+    let sections = "## Outcome\n\nReach X.\n\n- and Y\n\n```\n# not a heading\n```\n\n## Acceptance criteria\nx\n## Non-goals\n\n- Z\n## Owner questions\nnone\n## Risks and rollback\nx\n";
+    let full = add(&root, "full", &plan_with(&[], &ROWS, sections));
+    let answer = run_paths(&Stub::default(), &[&full]);
+    assert_eq!(
+        answer.data["plans"][0]["intent"],
+        serde_json::json!({ "outcome": "Reach X.\n\n- and Y\n\n```\n# not a heading\n```", "nonGoals": "- Z" })
+    );
+    let without = SECTIONS.replace("## Outcome\nx\n", "");
+    let bare = add(&root, "bare", &plan_with(&[], &ROWS, &without));
+    let answer = run_paths(&Stub::default(), &[&bare]);
+    assert_eq!(
+        answer.data["plans"][0]["intent"],
+        serde_json::json!({ "outcome": "", "nonGoals": "x" })
+    );
+}
+
 #[test]
 fn a_named_plan_fails_on_a_finding_that_names_it_or_no_plan_and_another_plans_finding_or_an_overlap_is_a_warning(
 ) {

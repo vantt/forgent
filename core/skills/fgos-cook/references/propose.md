@@ -43,7 +43,9 @@ combine with `--slices`, `--plan` or `--guide`.
 
 Text output prints the owner's question first (five parts, in Vietnamese) and then the
 commands. With `--json` the same proposal is under `data`: `ok`, `frame`, `breakdown`,
-`slices`, `ownerFirst`, `parked`, `expansions`, `refusals`, `questions`, `commands`.
+`slices`, `ownerFirst`, `parked`, `expansions`, `refusals`, `questions`, `commands`,
+and, for a plan its pack's check passed, `intent: { outcome, nonGoals }` (the text of
+the plan's Outcome and Non-goals sections), which the owner's question also shows.
 Exit code 0 when `ok`; 1 when the proposal itself carries refusals (read
 `data.refusals`); 4 for a call that is wrong before any proposal exists
 (`propose-source`, `propose-slices-unreadable`, `propose-guide-missing`): a message on
@@ -70,6 +72,7 @@ everything is the owner's own decision, not a proposal.
 | `propose-source`, `propose-slices-unreadable`, `propose-guide-missing` | Wrong call, exit 4 and stderr only: give exactly one of `--slices` or `--request`; the file must be JSON; the guide must be a conductor guide. |
 | `manifest-invalid`, `slice-invalid`, `slice-verify-missing`, `slice-cycle`, `input-missing`, `plan-missing`, `option-invalid`, `request-invalid` | The list or an option does not match this table. Fix the named field and propose again. |
 | `unresolved-scope`, `write-path-invalid`, `slice-write-invalid`, `write-path-forbidden`, `write-path-missing`, `write-scope-empty` | A write path cannot be judged or is not allowed (outside the repository, a symlink, `.git`, `node_modules`, run state, the whole repository, a new file whose directory is absent, a glob naming nothing). Name real files or directories. |
+| `plan-contract-broken` | The plan named by `--plan` fails the plan check of the pack that covers it (for a coding plan, `fgos coding plan check`), or that check could not judge it. The detail names each broken rule as the check reported it: fix the plan, check it again, then propose again. A plan no shipped pack covers is not checked. |
 | `write-overlap` | Two slices write the same path, including a test added to both. Merge them or make their paths disjoint. |
 | `test-scan-too-wide` | The slice changes so much code that its tests cannot be sized. Split it. |
 | `capability-tool-unserved` | A slice names a tool ability (a capability a `kind: tool` executor lists in `for`) whose tool is not present. Install the tool, or pick another capability from `../../_shared/capability-catalog.md`. |
