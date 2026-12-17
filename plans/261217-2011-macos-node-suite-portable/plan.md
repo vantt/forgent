@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "macOS: the Node test suite runs on macOS, portable tests pass and every platform gap is named"
-status: draft
+status: ready
 priority: P3
 blockedBy: []
 base: e9122bb7740a24b627a1aa299c04f95a3f74fd59
