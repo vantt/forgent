@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
 
-/// The declaration of both friction kinds, for the composition root's embedded list.
+/// The declaration of the friction kinds (recorded, resolved and the derived unsettled), for the composition root's embedded list.
 pub const FRICTION_DECLARATION: EmbeddedDeclaration = EmbeddedDeclaration {
     label: "fgos-observe-friction",
     json: include_str!("../friction-kinds.json"),
@@ -1305,20 +1305,64 @@ pub fn classes(root: &Path) -> Result<Value, String> {
         .collect::<Vec<_>>()))
 }
 
-/// The unsettled records, handed to the query engine as the one source it reads.
-struct UnsettledSource(Vec<Record>);
+/// The derived kind of an unsettled friction: one record per `fgos.friction.recorded` no resolve settles, over both
+/// stores, with the recorded record's id, instant, attrs and measures. Its subject is the project's friction
+/// (`project:friction`), so a definition can group every unsettled friction into one row and the watcher has a
+/// subject to raise; the friction's own subject leads its refs.
+pub const UNSETTLED_KIND: &str = "fgos.friction.unsettled";
+const UNSETTLED_SUBJECT: (&str, &str) = ("project", "friction");
+
+/// The `fgos.friction.unsettled` records of `events`: the one settle rule, projected.
+fn unsettled_records(events: &[Event]) -> Vec<Record> {
+    unsettled(events)
+        .into_iter()
+        .filter_map(Event::projected)
+        .map(|mut record| {
+            let own = std::mem::replace(
+                &mut record.subject,
+                SubjectRef {
+                    kind: UNSETTLED_SUBJECT.0.to_owned(),
+                    id: UNSETTLED_SUBJECT.1.to_owned(),
+                },
+            );
+            record.refs.retain(|r| *r != own);
+            record.refs.insert(0, own);
+            record.kind = UNSETTLED_KIND.to_owned();
+            record
+        })
+        .collect()
+}
+
+/// The record source of `fgos.friction.unsettled`. A source made by `UnsettledSource::new` reads both friction
+/// stores of the root it is asked about, once per read; `rank` hands in the records it already derived.
+#[derive(Default)]
+pub struct UnsettledSource(Option<Vec<Record>>);
+
+impl UnsettledSource {
+    pub fn new() -> Self {
+        Self(None)
+    }
+}
 
 impl RecordSource for UnsettledSource {
     fn source_id(&self) -> &'static str {
-        "fgos.friction.unsettled"
+        UNSETTLED_KIND
     }
 
     fn kinds(&self) -> &[&str] {
-        &[RECORDED_KIND]
+        &[UNSETTLED_KIND]
     }
 
-    fn records(&self, _: &Path, _: &Window) -> Result<Vec<Record>, SourceError> {
-        Ok(self.0.clone())
+    fn records(&self, root: &Path, _: &Window) -> Result<Vec<Record>, SourceError> {
+        match &self.0 {
+            Some(records) => Ok(records.clone()),
+            None => read_events(root)
+                .map(|events| unsettled_records(&events))
+                .map_err(|message| SourceError::ReadFailed {
+                    source_id: UNSETTLED_KIND,
+                    message,
+                }),
+        }
     }
 }
 
@@ -1344,16 +1388,13 @@ pub fn rank_by_bucket(
     bucket: Option<Bucket>,
 ) -> Result<Value, String> {
     let events = read_events(root)?;
-    let records: Vec<Record> = unsettled(&events)
-        .into_iter()
-        .filter_map(Event::projected)
-        .collect();
+    let records = unsettled_records(&events);
     let registry = registry()?;
-    let source = UnsettledSource(records.clone());
+    let source = UnsettledSource(Some(records.clone()));
     let sources: [&dyn RecordSource; 1] = [&source];
     let now_millis = parse_rfc3339_millis(&now_iso()).unwrap_or_default();
     let query = Query {
-        kind: vec![RECORDED_KIND.to_owned()],
+        kind: vec![UNSETTLED_KIND.to_owned()],
         by: vec![CLASS_ATTR.to_owned()],
         bucket,
         agg: vec![Agg::Count, Agg::MaxTs],
@@ -1388,11 +1429,11 @@ pub fn rank_by_bucket(
             .iter()
             .filter(|record| attr(record, CLASS_ATTR) == Some(class.as_str()) && in_bucket(record))
             .collect();
-        let mut refs = BTreeSet::new();
-        for record in &members {
-            refs.insert((record.subject.kind.as_str(), record.subject.id.as_str()));
-            refs.extend(record.refs.iter().map(|r| (r.kind.as_str(), r.id.as_str())));
-        }
+        let refs: BTreeSet<(&str, &str)> = members
+            .iter()
+            .flat_map(|record| &record.refs)
+            .map(|r| (r.kind.as_str(), r.id.as_str()))
+            .collect();
         let first = members
             .iter()
             .filter_map(|record| parse_rfc3339_millis(&record.ts))
@@ -2140,6 +2181,45 @@ mod tests {
         let _ = fs::remove_dir_all(&tmp);
     }
 
+    /// `(signature, count)` of every group a query over the served `fgos.friction.unsettled` source answers.
+    fn served_counts(root: &Path) -> Vec<(String, u64)> {
+        let source = UnsettledSource::new();
+        let sources: [&dyn RecordSource; 1] = [&source];
+        let query = Query {
+            kind: vec![UNSETTLED_KIND.to_owned()],
+            by: vec![CLASS_ATTR.to_owned()],
+            agg: vec![Agg::Count],
+            ..Query::default()
+        };
+        let context = QueryContext {
+            registry: registry().unwrap(),
+            sources: &sources,
+            root,
+            now_millis: parse_rfc3339_millis(&now_iso()).unwrap(),
+            params: BTreeMap::new(),
+        };
+        run(&query, &context)
+            .unwrap()
+            .rows
+            .into_iter()
+            .map(|row| (row.group[CLASS_ATTR].clone(), row.count as u64))
+            .collect()
+    }
+
+    fn ranked_counts(root: &Path) -> Vec<(String, u64)> {
+        rank(root, None)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| (text_of(&g["class"]), g["count"].as_u64().unwrap()))
+            .collect()
+    }
+
+    fn text_of(value: &Value) -> String {
+        value.as_str().unwrap().to_owned()
+    }
+
     #[test]
     fn a_store_with_old_shards_and_new_records_lists_ranks_and_settles_both() {
         let tmp = temp_root("mixed");
@@ -2161,6 +2241,8 @@ mod tests {
         assert_eq!(ranked[0]["class"], "shared-fault");
         assert_eq!(ranked[0]["count"], 2);
         assert_eq!(ranked[0]["distinctRefs"], 2);
+        // A definition reads the same projection rank does: the served source agrees on both stores.
+        assert_eq!(served_counts(&tmp), ranked_counts(&tmp));
         assert_eq!(classes(&tmp).unwrap()[0]["unsettled"], 2);
         assert_eq!(show(&tmp, "work:tsk-old").unwrap()["unsettled"], 1);
 
@@ -2172,6 +2254,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rank(&tmp, None).unwrap(), json!([]));
+        assert_eq!(served_counts(&tmp), Vec::new());
         assert_eq!(show(&tmp, "work:tsk-old").unwrap()["unsettled"], 0);
         assert_eq!(classes(&tmp).unwrap()[0]["unsettled"], 0);
         let _ = fs::remove_dir_all(&tmp);

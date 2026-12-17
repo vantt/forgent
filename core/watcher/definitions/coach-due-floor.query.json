@@ -1,0 +1,25 @@
+{
+  "name": "coach-due-floor",
+  "requires": ["fgos.friction.unsettled", "fgos.head.state"],
+  "window": "own",
+  "params": {
+    "floorDays": { "configKey": "coach.floorDays" }
+  },
+  "query": {
+    "kind": ["fgos.friction.unsettled"],
+    "by": ["subject.id"],
+    "agg": ["count", "max:ts"],
+    "without": [
+      {
+        "kind": ["fgos.head.state"],
+        "where": [{ "field": "fgos.head.role", "op": "prefix", "value": "head:coach-" }],
+        "within": { "param": "floorDays", "unit": "d" }
+      }
+    ]
+  },
+  "row": {
+    "kind": "coach-due",
+    "reason": "{count} unsettled frictions and no coach head within the floor",
+    "nextCommand": "fgos supervisor queue --json"
+  }
+}

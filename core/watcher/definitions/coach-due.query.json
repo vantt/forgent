@@ -1,0 +1,30 @@
+{
+  "name": "coach-due",
+  "requires": ["fgos.friction.unsettled", "fgos.head.state"],
+  "window": "own",
+  "params": {
+    "threshold": { "configKey": "coach.signatureThreshold" },
+    "gapHours": { "configKey": "coach.minGapHours" }
+  },
+  "query": {
+    "kind": ["fgos.friction.unsettled"],
+    "since": "-30d",
+    "by": ["subject.id", "fgos.friction.class"],
+    "agg": ["count", "min:ts"],
+    "having": [
+      { "lhs": { "agg": { "agg": "count" } }, "op": "ge", "rhs": { "param": "threshold" } }
+    ],
+    "without": [
+      {
+        "kind": ["fgos.head.state"],
+        "where": [{ "field": "fgos.head.role", "op": "prefix", "value": "head:coach-" }],
+        "within": { "param": "gapHours", "unit": "h" }
+      }
+    ]
+  },
+  "row": {
+    "kind": "coach-due",
+    "reason": "an unsettled friction signature reached {count} records",
+    "nextCommand": "fgos supervisor queue --json"
+  }
+}

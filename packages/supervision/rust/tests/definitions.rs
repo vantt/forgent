@@ -2,6 +2,7 @@
 //! records: each one answers exactly one row on its matching fixture and none on its non-matching one. No supervision
 //! code names any of them; detection is the files.
 
+use fgos_observe::friction::UnsettledSource;
 use fgos_observe::metrics_cli::query::dispatch_query;
 use fgos_observe::metrics_cli::RecordEnvironment;
 use fgos_observe::record::registry::EmbeddedDeclaration;
@@ -11,7 +12,7 @@ use fgos_observe::{ObserveRequest, RecordSource};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-const RAISED: [&str; 14] = [
+const RAISED: [&str; 16] = [
     "main-notes-outrun-code",
     "plan-became-ready",
     "plan-done",
@@ -26,6 +27,8 @@ const RAISED: [&str; 14] = [
     "session-gone",
     "session-idle",
     "session-no-result",
+    "coach-due",
+    "coach-due-floor",
 ];
 const QUESTIONS: [&str; 2] = ["question-answered", "question-defaulted"];
 const PACE: [&str; 3] = ["watcher-active", "watcher-overdue", "supervisor-idle-burn"];
@@ -79,8 +82,9 @@ impl RecordEnvironment for TestEnvironment {
     fn payload_root(&self) -> Option<PathBuf> {
         None
     }
+    /// The settle projection is a source, not stored records: friction is read through the one settle rule.
     fn record_sources(&self) -> Vec<Box<dyn RecordSource>> {
-        Vec::new()
+        vec![Box::new(UnsettledSource::new())]
     }
     fn config_number(&self, _: &Path, key: &str) -> Result<Option<f64>, String> {
         Ok(self.config.iter().find(|(k, _)| k == key).map(|(_, v)| *v))
@@ -104,7 +108,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 /// The declarations of the upstream kinds, read from the files that own them.
-const UPSTREAM_KINDS: [(&str, &str); 4] = [
+const UPSTREAM_KINDS: [(&str, &str); 5] = [
     (
         "questions.json",
         "packages/questions/rust/observe-kinds.json",
@@ -115,6 +119,7 @@ const UPSTREAM_KINDS: [(&str, &str); 4] = [
         "transcripts.json",
         "packages/observe/rust/transcript-kinds.json",
     ),
+    ("friction.json", "packages/observe/rust/friction-kinds.json"),
 ];
 
 /// A project root holding the upstream kinds as their owners declare them, this crate's own kinds and `lines`.
@@ -289,7 +294,13 @@ fn a_raised_definition_carries_its_row_template_and_a_pace_definition_carries_no
     {
         let text = std::fs::read_to_string(definition_file(name)).unwrap();
         let file: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(file["row"]["kind"], *name);
+        // Both coach triggers raise one row kind, so the supervisor has one action for a due coach.
+        let kind = if *name == "coach-due-floor" {
+            "coach-due"
+        } else {
+            name
+        };
+        assert_eq!(file["row"]["kind"], kind);
         assert!(!file["row"]["reason"].as_str().unwrap().is_empty());
         assert!(file["row"]["nextCommand"]
             .as_str()
@@ -799,4 +810,26 @@ fn a_head_whose_supervisor_is_gone_raises_session_gone() {
         &env,
     );
     assert_eq!(rows(&session_gone).len(), 1, "supervisor-gone session-gone");
+}
+
+#[test]
+fn coach_due_answers_no_row_while_a_coach_head_was_seen_inside_the_gap() {
+    // The matching store raises; the same store with a coach head 2 hours old does not, so the signatures a coach
+    // run raised wait for their rows to be filed instead of starting it again. Only a coach head counts.
+    let want = expected("coach-due");
+    let env = TestEnvironment {
+        config: config_of(&want),
+    };
+    let now = want["now"].as_str().unwrap();
+    for (role, raised) in [("head:coach-p", 0), ("head:shaper-x", 1)] {
+        let mut lines = fixture_lines("coach-due", "records.jsonl");
+        lines.push(head_line("h2", "2026-11-18T10:00:00Z", "h2", "live", role));
+        let root = project(
+            &format!("coach-due-gap-{}", role.replace(':', "-")),
+            &lines,
+            true,
+        );
+        let got = answer(&root, "coach-due", now, None, &env);
+        assert_eq!(rows(&got).len(), raised, "{role}: {got}");
+    }
 }

@@ -1,6 +1,6 @@
 {
   "contract": "observe-kinds.v1",
-  "subjectKinds": ["case", "work", "executor"],
+  "subjectKinds": ["case", "work", "executor", "project"],
   "attrs": {
     "fgos.friction.kind": { "type": "string", "values": ["bug", "instability", "missing", "awkward", "doc"] },
     "fgos.friction.layer": {
@@ -23,6 +23,18 @@
   "kinds": {
     "fgos.friction.recorded": {
       "subjects": ["run", "session", "executor", "case", "work", "plan", "phase", "backlog"],
+      "attrs": [
+        "fgos.friction.kind",
+        "fgos.friction.layer",
+        "fgos.friction.class",
+        "fgos.friction.disposition",
+        "fgos.friction.producer",
+        "fgos.friction.doc_type"
+      ],
+      "measures": ["fgos.friction.attempts"]
+    },
+    "fgos.friction.unsettled": {
+      "subjects": ["project"],
       "attrs": [
         "fgos.friction.kind",
         "fgos.friction.layer",

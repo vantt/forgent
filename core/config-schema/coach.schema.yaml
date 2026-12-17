@@ -1,0 +1,48 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:fgos:config-schema:coach:v1
+$comment: "owner: observe"
+description: "The coach head: when the watcher raises coach-due, and how much one coach run reads and proposes."
+type: object
+properties:
+  signatureThreshold:
+    description: Unsettled friction records of one signature that raise coach-due. In records.
+    type: integer
+    minimum: 1
+    maximum: 1000
+    x-fgos-scope: both
+  floorDays:
+    description: Days with any unsettled friction and no coach head after which coach-due is raised anyway. In days.
+    type: integer
+    minimum: 1
+    maximum: 365
+    x-fgos-scope: both
+  minGapHours:
+    description: Hours after a coach head was last seen during which coach-due is not raised by signature. In hours.
+    type: integer
+    minimum: 0
+    maximum: 720
+    x-fgos-scope: both
+  maxSignatures:
+    description: Friction signatures one coach run handles at most. In signatures.
+    type: integer
+    minimum: 1
+    maximum: 20
+    x-fgos-scope: both
+  maxProposals:
+    description: Proposals one coach run makes at most. In proposals.
+    type: integer
+    minimum: 1
+    maximum: 20
+    x-fgos-scope: both
+  transcriptScanMaxBytes:
+    description: Transcript bytes one coach run scans at most. In bytes.
+    type: integer
+    minimum: 1
+    maximum: 1073741824
+    x-fgos-scope: both
+  maxTranscriptsPerRun:
+    description: Transcripts one coach run reads at most. In transcripts.
+    type: integer
+    minimum: 1
+    maximum: 200
+    x-fgos-scope: both

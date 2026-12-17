@@ -1,0 +1,18 @@
+# @fgos:v1
+# see: fgos config standard
+# @fgos:doc The coach head: when the watcher raises coach-due, and how much one coach run reads and proposes.
+coach:
+  # @fgos:doc Unsettled friction records of one signature that raise coach-due. In records. Minimum: 1. Maximum: 1000. Default: 3.
+  signatureThreshold: 3
+  # @fgos:doc Days with any unsettled friction and no coach head after which coach-due is raised anyway. In days. Minimum: 1. Maximum: 365. Default: 7.
+  floorDays: 7
+  # @fgos:doc Hours after a coach head was last seen during which coach-due is not raised by signature. In hours. Minimum: 0. Maximum: 720. Default: 24.
+  minGapHours: 24
+  # @fgos:doc Friction signatures one coach run handles at most. In signatures. Minimum: 1. Maximum: 20. Default: 3.
+  maxSignatures: 3
+  # @fgos:doc Proposals one coach run makes at most. In proposals. Minimum: 1. Maximum: 20. Default: 3.
+  maxProposals: 3
+  # @fgos:doc Transcript bytes one coach run scans at most. In bytes. Minimum: 1. Maximum: 1073741824. Default: 52428800.
+  transcriptScanMaxBytes: 52428800
+  # @fgos:doc Transcripts one coach run reads at most. In transcripts. Minimum: 1. Maximum: 200. Default: 20.
+  maxTranscriptsPerRun: 20

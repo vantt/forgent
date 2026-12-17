@@ -5,6 +5,7 @@
 use super::agents::PayloadRoot;
 use super::metrics_sources::build_host_record_sources;
 use super::observe_declarations::embedded_declarations;
+use fgos_observe::friction::UnsettledSource;
 use fgos_observe::metrics_cli::RecordEnvironment;
 use fgos_observe::record::registry::EmbeddedDeclaration;
 use fgos_observe::sources::claude_transcripts::ClaudeTranscriptsSource;
@@ -33,6 +34,7 @@ impl RecordEnvironment for HostRecordEnvironment {
     fn record_sources(&self) -> Vec<Box<dyn RecordSource>> {
         let mut sources: Vec<Box<dyn RecordSource>> = vec![
             Box::new(ClaudeTranscriptsSource::new()),
+            Box::new(UnsettledSource::new()),
             Box::new(RunProjectionSource::new()),
             Box::new(RunResultSource::new()),
         ];
