@@ -48,7 +48,7 @@ function setup() {
   cfg.runner.capabilities['code:implement'].verify = 'node --version';
   writeProjectConfig(tmp, cfg);
   fs.cpSync(path.join(REPO, 'domains', 'coding'), path.join(tmp, 'domains', 'coding'), { recursive: true });
-  for (const [file, text] of Object.entries({ 'src/a.mjs': 'export const a = 1;\n', 'docs/note.md': '# note\n', 'plans/p/plan.md': '# plan\n' })) {
+  for (const [file, text] of Object.entries({ 'src/a.mjs': 'export const a = 1;\n', 'docs/note.md': '# note\n', 'plans/p/plan.md': '---\ntitle: P\nstatus: draft\n---\n# plan\n' })) {
     fs.mkdirSync(path.dirname(path.join(tmp, file)), { recursive: true });
     fs.writeFileSync(path.join(tmp, file), text);
   }
