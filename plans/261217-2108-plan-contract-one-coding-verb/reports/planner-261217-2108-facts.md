@@ -49,3 +49,20 @@ The old land gate for this check was removed and restored twice because the acti
 | the pack manifest names the generated-files key | a neutral config section | no protected path, migration or release-order problem |
 | drop the hook step (follow-up plan) | let the hook call the verb | `ready` and `verify.checks` cover it; the hook misses most ways a commit is made |
 | two plans | one plan with a parked last phase | a parked plan holds a lead slot, and an open protected-config question would keep all of it from `ready` |
+
+## Re-checked at `4c9488729f` (2026-12-17)
+
+`git log e555338d9a..4c9488729f` adds only plan, backlog-checkpoint and release-prep commits; none touches the code
+footprint. Every path, symbol and test name above was read again. What changed in the plan:
+
+| Finding | Effect on the plan |
+|---|---|
+| `supervision_verbs` and `backlog_checkpoint` are their own test targets, not modules of `all` | criterion 5 named `--test all`, which runs no test; fixed |
+| the ready and land cases go in the new `pack_release.rs`, so `--test all pack_route` would miss them | criteria 4 and 6 name `pack_release` |
+| `widen_refusal` takes two read plans, not text, and reads `verify.regenerate.files` itself | phase 2 step 4 adds the text parameter and drops that read |
+| `c6619a355a` (before the old base): `checkpoint_load` reads claim fields from the tip into `claim_tip` for a plan the store holds no claim on | phase 2 leaves it untouched and runs its test; the plan's Risks name the checkpoint's reverse-load of `status: ready` as a way around the new check, more reachable since this fix |
+| `fgos backlog import` takes backlog rows only | not a way to `ready` for a plan |
+| the hook's function is now at `.githooks/pre-commit:779` | none |
+| `head_request.rs` is `packages/run-supervisor/rust/src/head_request.rs`; `packages/session-host/rust/src/release.rs` also reads the key | non-goal stated with full paths |
+| the supervision spec's "Fast-lane limit" paragraph names `land.regenerate.files` | phase 4 corrects it |
+| phase 2 tests against a stub pack and its footprint is disjoint from phase 1's | phases 1 and 2 run in parallel (wave 1); phase 3 waits for both |

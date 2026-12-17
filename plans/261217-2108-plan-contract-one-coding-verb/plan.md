@@ -1,10 +1,10 @@
 ---
 contract: plan-v1
 title: "The plan contract check is one coding-pack verb, and a plan that breaks it cannot become ready"
-status: ready
+status: draft
 priority: P2
 blockedBy: []
-base: e555338d9ae2cdcfe1f004d802fe4d6197f9ddb0
+base: 4c9488729f4fddf177525637d22f6394f258af3b
 footprint:
   - plans/261217-2108-plan-contract-one-coding-verb/**
   - domains/coding/pack.yaml
@@ -53,7 +53,8 @@ created: 2026-12-17
 
 # The plan contract check as one coding-pack verb
 
-Facts, prior art and measurements: [reports/planner-261217-2108-facts.md](reports/planner-261217-2108-facts.md).
+Facts, prior art and measurements: [reports/planner-261217-2108-facts.md](reports/planner-261217-2108-facts.md),
+re-checked against `4c9488729f` (its last section lists what changed).
 
 ## Outcome
 
@@ -81,11 +82,13 @@ by this one. The source row stays open (`keepOpen`) until it lands.
    Check: the named test in `domains/coding/rust/tests/plan_check.rs`.
 4. [core] `backlog set plan:<dir> --status ready` on a plan that fails is refused `plan-contract-failed`, naming the
    errors, and writes no event. A passing plan and a phase address (`plan:<dir>#phase-<id>`) are written as before.
-   Check: `cargo test -p fgos --test all pack_route`.
+   Check: `cargo test -p fgos --test all pack_release`.
 5. [core] `git grep -n fast_lane_not_small -- '*.rs'` finds nothing, and a widen that makes a fast plan too large is
-   still refused `fast-lane-not-small`. Check: `cargo test -p fgos --test all supervisor_widen_on_a_fast_plan`.
+   still refused `fast-lane-not-small`. Check: `cargo test -p fgos --test supervision_verbs supervisor_widen_on_a_fast_plan`
+   (`supervision_verbs` is its own test target; under `--test all` the filter matches no test and passes empty).
 6. [core] `git grep -n 'verify\.regenerate\.files' -- apps/fgos/src` finds nothing, a generated file both sides changed
-   is still no base overlap, and the land starts no pack process. Check: the land case in `pack_route`.
+   is still no base overlap, and the land starts no pack process. Check: the land case in `pack_release`
+   (`cargo test -p fgos --test all pack_release`).
 7. [core] No new red against the branch point. Check: the closing gate under Host steps.
 8. [core][live-proof: secretary] On the activated release, setting a broken scratch plan `ready` is refused.
 
@@ -99,7 +102,10 @@ by this one. The source row stays open (`keepOpen`) until it lands.
 - Re-checking a plan when the wake door admits it. `ready` was checked, and a later change to the plan file is the
   branch check's job.
 - Dropping `cargo fmt --check` from `verify.checks`. The row asks to consider it; three local records are too few.
-- The release check's own read of `verify.regenerate.files` (`head_request.rs`). The row names the land door only.
+- The release check's own read of `verify.regenerate.files` (`packages/run-supervisor/rust/src/head_request.rs`) and the
+  session host's (`regenerate_files` in `packages/session-host/rust/src/release.rs`). The row names the land door only.
+- Other ways a plan reaches `ready` than `backlog set`: a hand-written `status: ready` in `plan.md` that lands and is
+  reverse-loaded by `fgos backlog checkpoint` (`checkpoint_load`). See Risks and Ideas for the owner.
 - The 22 minute test step: a separate row.
 
 ## Authority map
@@ -116,12 +122,16 @@ by this one. The source row stays open (`keepOpen`) until it lands.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [The verb and its rules](phase-01-plan-check-verb.md) | - | `domains/coding/pack.yaml`, `domains/coding/rust/Cargo.toml`, `domains/coding/rust/src/lib.rs`, `domains/coding/rust/src/cli.rs`, `domains/coding/rust/src/host.rs`, `domains/coding/rust/src/plan/**`, `domains/coding/rust/tests/all.rs`, `domains/coding/rust/tests/plan_check.rs`, `domains/coding/rust/tests/fixtures/plan/**`, `plans/261217-2108-plan-contract-one-coding-verb/reports/plan-check-parity.mjs`, `Cargo.lock` | 1 | draft |
-| 2 | [Ready and widen ask the pack](phase-02-ready-and-widen-ask-the-pack.md) | 1 | `apps/fgos/src/pack_exec.rs`, `apps/fgos/src/wiring/knowledge_views.rs`, `apps/fgos/src/wiring/backlog_host.rs`, `apps/fgos/src/wiring/backlog_checkpoint.rs`, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/tests/all.rs`, `apps/fgos/tests/pack_release.rs`, `apps/fgos/tests/pack_route.rs`, `apps/fgos/tests/backlog_checkpoint.rs`, `apps/fgos/tests/supervision_verbs.rs`, `packages/supervision/rust/src/portfolio.rs`, `packages/supervision/rust/tests/portfolio.rs`, `packages/work-item/contracts/backlog-door.v1.json` | 2 | draft |
-| 3 | [The land door asks the pack manifest for the key](phase-03-land-key-from-the-pack.md) | 2 | `domains/coding/pack.yaml`, `packages/host-runtime/contracts/domain-pack.v1.json`, `packages/host-runtime/rust/src/packs.rs`, `packages/host-runtime/rust/tests/packs.rs`, `apps/fgos/src/wiring/land.rs`, `apps/fgos/tests/pack_release.rs`, `apps/fgos/tests/pack_route.rs`, `docs/platform/land/spec.md` | 3 | draft |
-| 4 | [Integrate, document, land](phase-04-integrate-and-land.md) | 3 | `packages/component-authority/model/components.yaml`, `packages/git/contracts/mutation-census.v1.json`, `docs/platform/supervision/spec.md`, `docs/platform/README.md`, `docs/platform/component-boundary.md`, `docs/platform/architecture-map.md`, `docs/platform/governance.md`, `docs/platform/system-overview/spec.md`, `changelog.d/261217-2108-plan-check-verb.md`, `plans/261217-2108-plan-contract-one-coding-verb/reports/closing-report.md` | 4 | draft |
+| 2 | [Ready and widen ask the pack](phase-02-ready-and-widen-ask-the-pack.md) | - | `apps/fgos/src/pack_exec.rs`, `apps/fgos/src/wiring/knowledge_views.rs`, `apps/fgos/src/wiring/backlog_host.rs`, `apps/fgos/src/wiring/backlog_checkpoint.rs`, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/tests/all.rs`, `apps/fgos/tests/pack_release.rs`, `apps/fgos/tests/pack_route.rs`, `apps/fgos/tests/backlog_checkpoint.rs`, `apps/fgos/tests/supervision_verbs.rs`, `packages/supervision/rust/src/portfolio.rs`, `packages/supervision/rust/tests/portfolio.rs`, `packages/work-item/contracts/backlog-door.v1.json` | 1 | draft |
+| 3 | [The land door asks the pack manifest for the key](phase-03-land-key-from-the-pack.md) | 1, 2 | `domains/coding/pack.yaml`, `packages/host-runtime/contracts/domain-pack.v1.json`, `packages/host-runtime/rust/src/packs.rs`, `packages/host-runtime/rust/tests/packs.rs`, `apps/fgos/src/wiring/land.rs`, `apps/fgos/tests/pack_release.rs`, `apps/fgos/tests/pack_route.rs`, `docs/platform/land/spec.md` | 2 | draft |
+| 4 | [Integrate, document, land](phase-04-integrate-and-land.md) | 3 | `packages/component-authority/model/components.yaml`, `packages/git/contracts/mutation-census.v1.json`, `docs/platform/supervision/spec.md`, `docs/platform/README.md`, `docs/platform/component-boundary.md`, `docs/platform/architecture-map.md`, `docs/platform/governance.md`, `docs/platform/system-overview/spec.md`, `changelog.d/261217-2108-plan-check-verb.md`, `plans/261217-2108-plan-contract-one-coding-verb/reports/closing-report.md` | 3 | draft |
 
-The phases run one after another on the plan branch. Phases 2 and 3 both need the release-with-a-pack test fixture that
-phase 2 extracts, and 1 and 3 both write `pack.yaml`; splitting them further would save minutes and add a merge.
+Phases 1 and 2 run in parallel worktrees (wave 1): their footprints are disjoint, and phase 2 tests against a stub pack
+whose answer the test sets, so it needs only the contract below, not phase 1's code. Phase 3 waits for both: it writes
+`pack.yaml` (phase 1 does too) and uses the release-with-a-pack fixture phase 2 creates (`apps/fgos/tests/pack_release.rs`).
+Phase 4 integrates on the plan branch. The host calls the verb by the name `coding plan check` in two places (before
+`ready`, and when a fast plan is widened); the withdrawn plan `261217-2113-land-plan-guard-reads-declared-plan-models`
+relies on that name, those two call sites and the fixture, so keep them as written here.
 
 ### The contract the phases share
 
@@ -176,4 +186,21 @@ None. The follow-up plan asks one.
   slow host read is fixed before landing.
 - **A release without the coding pack.** Both callers go on as if no check existed and say so in their answer
   (`planCheck: "not-shipped"`), as `fgos decision-index` already does. Every fgOS release ships the pack.
+- **`ready` reached without `backlog set`.** A hand-written `status: ready` in `plan.md` that lands is imported by the
+  checkpoint (`checkpoint_load` in `wiring/backlog_checkpoint.rs`, then `set_artifact`), which runs no check
+  (`fgos backlog import` takes backlog rows only, not plans). Since `c6619a355a` the checkpoint's ledger path no longer skips a plan file
+  whose other changes are tip-landed claim fields (`claim_tip`), so that import is reached more often than when the row
+  was filed. This plan does not close that path (see Ideas for the owner); phase 2 must leave `checkpoint_load` and
+  its proof `a_base_landed_on_trunk_after_the_last_render_is_not_reverse_loaded_but_a_hand_edit_of_it_is_still_refused`
+  (`apps/fgos/tests/backlog_checkpoint.rs`) untouched and green.
 - **Rollback:** revert the land. The Node script and its hook step are untouched, so the old check still works.
+
+## Ideas for the owner
+
+Not work of this plan (RUL104: better, not bigger; a feature waits for the owner's choice).
+
+- **Close the reverse-load way to `ready`.** Problem: a hand-written `status: ready` that lands becomes `ready` with
+  no plan check (Risks). Evidence: `checkpoint_load` imports a plan's
+  `status` field and calls `set_artifact`; `c6619a355a` made that path skip fewer files. Gain: the title's promise
+  holds on every door. Shape to choose: the import refuses a plan's move to `ready` and names `backlog set` as the
+  door (no host call under the work-item lock), or the checkpoint runs the check first.
