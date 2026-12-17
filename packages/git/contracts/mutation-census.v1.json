@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "c546917e9934aa84f22f0db0d8bdea78fffa2e72789db53f3d6eba4fb885a21d",
+  "payloadDigest": "0ed104abf445ad5237c025d18d21e1f4b6cd05e3303b77296008f9cdc7fe8f37",
   "files": {
     ".githooks/pre-commit": "e36577cc2a0e74d494a0a8214f5a83b0a9596b19ff8afcbc35ac7102a5627920",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1495,7 +1495,7 @@
     "packages/terminal-control/rust/src/store.rs": "1b7a86b242a1170a5117223a7819e9efeac3f1f94cfb7038d7ee9f0bfdcd2b33",
     "packages/terminal-control/rust/tests/all.rs": "c88bbea6f5b2fc482843c59045e7ef184375efec35ce243305a665ef52262acd",
     "packages/terminal-control/rust/tests/common/mod.rs": "fa4c5e2b83f2b6a50912b4d976093d8b9836d43f8032088d969e2611c30a7080",
-    "packages/terminal-control/rust/tests/core_failures.rs": "9485cf1d07c304abf0780c84554a2c75e1631bc49ecac3e2579b82b98d4cb270",
+    "packages/terminal-control/rust/tests/core_failures.rs": "c4e90b4a4e87b86348bdb6326615b428f6456cd117c994adfd24ba1893b77c6e",
     "packages/terminal-control/rust/tests/core_rules.rs": "5977d58621b0edf56fd509a0cec0312e27a601d781da46acfed2c002b9e4b610",
     "packages/terminal-control/rust/tests/fixtures/herdr/fake-herdr.sh": "d41857790cabc19c284860e918105121c2ea3b5bc73c8e0bbd02ec06004f0f18",
     "packages/terminal-control/rust/tests/herdr_driver_fake.rs": "0e3ca6810183a0a8f495a370caaef6432a43aeb75e9e478216f43b4d53e9abea",
@@ -1591,7 +1591,7 @@
     "packages/workflow/rust/src/start.rs": "4b02c5a05f9d3487c48ad0b77c4ffd632501420cbfc06efccdc58094d07d76b1",
     "packages/workflow/rust/src/status.rs": "aa099e832ff22262c76c6e9abf8a690fc683f01b2225ab10d0f7a8f0da4489a7",
     "packages/workflow/rust/tests/admission.rs": "e436930159d4795cbf6bac9b98105f88362949085ad76ed8bb5dc645fc10f4a7",
-    "packages/workflow/rust/tests/case_state.rs": "4f31deaef637755d0cd6cedcc5005530697d8afb2ffec69439601294d737f58e",
+    "packages/workflow/rust/tests/case_state.rs": "afe00843d30f63a8dbcb8b35a3daedbfb734bf74ff73dbec5f39b65da37277d2",
     "packages/workflow/rust/tests/definition.rs": "c49860a704c3132a4d9b3d38b8d941dec8956f97b9c70854bcaa07d5d9e08d54",
     "packages/workflow/rust/tests/handoff.rs": "04c7ce0245104afe952d315b72abca63c372651623d6955150d8cfc2f051feaf",
     "packages/workflow/rust/tests/ledger_write.rs": "3a9000cdaeb3d1c9820fb2435a9f777488dd3571d01435744742d902c307305f",
