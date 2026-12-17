@@ -1,7 +1,8 @@
 ---
 id: p-54zqhvv3rd
 title: "Component-authority: standardize one agent-harness tier, mapping the nine harness components onto the existing layers and tiers"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: component-authority
 created: 2026-12-01

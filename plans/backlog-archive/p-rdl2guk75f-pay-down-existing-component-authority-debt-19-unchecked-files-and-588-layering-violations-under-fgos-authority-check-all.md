@@ -1,7 +1,8 @@
 ---
 id: p-rdl2guk75f
 title: "Pay down existing component-authority debt: 19 unchecked files and 588 layering violations under fgos authority check --all"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: component-authority
 created: 2026-12-10

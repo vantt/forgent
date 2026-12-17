@@ -1,7 +1,8 @@
 ---
 id: p-peokivdmox
 title: "`fgos authority locate` finds a component row by meaning through pkm (hybrid BM25 plus embedding), not only by name, alias and word overlap (component-authority, priority high; source: owner via the manual supervisor, 2026-11-24)"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: component-authority
 created: 2026-11-24
