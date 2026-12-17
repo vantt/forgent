@@ -508,3 +508,7 @@ jobs:
         run: npm test
         env:
           FORCE_COLOR: 1
+          # The full-suite queue serialises runs on one machine through the native lock, whose Windows
+          # driver lives in a helper process the queue does not run; a runner is one job's own machine,
+          # so there is nothing to queue behind.
+          FGOS_FULL_SUITE_QUEUE: 'off'
