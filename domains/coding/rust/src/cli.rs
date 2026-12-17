@@ -55,7 +55,8 @@ pub fn base_of(flag: Option<String>, release_base: Option<String>) -> String {
         .unwrap_or_else(|| "main".to_owned())
 }
 
-/// `fgos coding test <plan|run|refresh|report>` and `fgos coding verify`: read the call, run it, print its answer
+/// `fgos coding test <plan|run|refresh|report>`, `fgos coding verify` and `fgos coding plan check`: read the call,
+/// run it, print its answer
 /// and give its exit. A refusal by code prints `fgos: error: <code>: <detail>` with the `precondition` exit; a bad
 /// flag value prints the usage refusal with the `validation` exit.
 pub fn run_pack_verb(args: &[OsString], root: Result<std::path::PathBuf, String>) -> i32 {
@@ -77,7 +78,8 @@ pub fn run_pack_verb(args: &[OsString], root: Result<std::path::PathBuf, String>
                 print_answer(json, &summary, &text)
             }
             ("test", Some(sub)) => test_verb(&call, sub, &root, &main, base, json),
-            _ => Err(Failure::Usage("test requires a sub-command".to_owned())),
+            ("plan", Some("check")) => plan_check_verb(&call, &root, &main, json),
+            (verb, _) => Err(Failure::Usage(format!("{verb} requires a sub-command"))),
         }
     })();
     match outcome {
@@ -108,6 +110,89 @@ fn settings_refusal(detail: String) -> Failure {
         code: "settings-invalid",
         detail,
     })
+}
+
+/// `fgos coding plan check`: named plans, `--diff <base>` or `--all`, judged against the plan contract; exit 1 when a
+/// plan fails.
+fn plan_check_verb(
+    call: &Call,
+    root: &std::path::Path,
+    main: &std::path::Path,
+    json: bool,
+) -> Result<i32, Failure> {
+    use crate::plan::{port::HostPort, run, Request, Selection};
+    let diff = call.value("diff").map_err(Failure::Usage)?;
+    let all = call.switch("all").map_err(Failure::Usage)?;
+    let as_status = call.value("as").map_err(Failure::Usage)?;
+    let only = call.value("only").map_err(Failure::Usage)?;
+    let input = call.value("input").map_err(Failure::Usage)?;
+    let paths = call.arguments();
+    let usage = |message: &str| Err(Failure::Usage(format!("plan check: {message}")));
+    let selection = match (paths.is_empty(), diff, all) {
+        (false, None, false) => Selection::Paths(
+            paths
+                .iter()
+                .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| std::path::PathBuf::from(p)))
+                .collect(),
+        ),
+        (true, Some(base), false) => Selection::Diff(base),
+        (true, None, true) => Selection::All,
+        _ => return usage("give plan paths, --diff <base> or --all, exactly one of them"),
+    };
+    let one_plan = matches!(&selection, Selection::Paths(p) if p.len() == 1);
+    if let Some(status) = &as_status {
+        if !one_plan {
+            return usage("--as judges one named plan");
+        }
+        if !crate::plan::read::vocabulary().statuses.contains(status) {
+            return usage(&format!("--as takes a plan status, got \"{status}\""));
+        }
+    }
+    let only_fast_lane = match only.as_deref() {
+        None => false,
+        Some("fast-lane") if one_plan && as_status.is_none() => true,
+        Some("fast-lane") => return usage("--only fast-lane judges one named plan"),
+        Some(other) => return usage(&format!("--only takes fast-lane, got \"{other}\"")),
+    };
+    let input = match input.as_deref() {
+        None => None,
+        Some(_) if !only_fast_lane => return usage("--input goes with --only fast-lane"),
+        Some("-") => Some(read_stdin_text().map_err(Failure::Usage)?),
+        Some(file) => Some(
+            std::fs::read_to_string(file)
+                .map_err(|e| Failure::Usage(format!("--input {file}: {e}")))?,
+        ),
+    };
+    let host = crate::host::host_bin(main, &fgos_holder_lock::state_root::release_root());
+    let port = HostPort::new(host, root.to_path_buf(), main.to_path_buf());
+    let answer = run(
+        &Request {
+            root: root.to_path_buf(),
+            selection,
+            as_status,
+            only_fast_lane,
+            input,
+        },
+        &port,
+    )
+    .map_err(Failure::Refused)?;
+    print_answer(json, &answer.data, &answer.text)?;
+    Ok(answer.exit)
+}
+
+/// The text of plan.md on stdin, at most 1 MiB.
+fn read_stdin_text() -> Result<String, String> {
+    use std::io::Read;
+    const MAX: u64 = 1024 * 1024;
+    let mut text = String::new();
+    std::io::stdin()
+        .take(MAX + 1)
+        .read_to_string(&mut text)
+        .map_err(|e| format!("stdin: {e}"))?;
+    if text.len() as u64 > MAX {
+        return Err("stdin payload exceeds 1 MiB limit [stdin-overflow]".to_owned());
+    }
+    Ok(text)
 }
 
 fn print_answer(json: bool, data: &serde_json::Value, text: &str) -> Result<i32, Failure> {

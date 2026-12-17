@@ -1,0 +1,4 @@
+# node plans/261217-2108-plan-contract-one-coding-verb/reports/plan-check-parity.mjs <debug fgos-coding>, at a76d19db1f plus the phase-1 change, 2026-12-17
+plans compared 294: differing 0; --all exits node 1, verb 1
+# The --all text of both checks over plans/ is byte-identical (diff of the two outputs is empty).
+# Each fast-lane fixture copy fails once in both: its directory is not under a directory named plans, so the cross-plan judgement refuses it.

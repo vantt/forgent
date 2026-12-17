@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "50ff4de038b9bb694056e4a1f31cbb3b3c45e2184044eb46bfcb99e692d854e1",
+  "payloadDigest": "7cc3a2ed955a3f4a814fcf0a0633abad1d5d7b239e250090bfaf7ba68def563c",
   "files": {
     ".githooks/pre-commit": "e36577cc2a0e74d494a0a8214f5a83b0a9596b19ff8afcbc35ac7102a5627920",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -275,10 +275,15 @@
     "domains/coding/rust/src/authority/rows.rs": "5be3988b3eb6463c898d37e78107141b17d294481e87b1aa7158c8f2739ed354",
     "domains/coding/rust/src/authority/score.rs": "28170fec38465df4d21f83e0149023fbec9d603d8301c701d230b18600c5734f",
     "domains/coding/rust/src/authority/verb.rs": "c98bd4a7b8932436f3406cf522e4d64a1be51f8ddf7557a6a1869b59a3c79327",
-    "domains/coding/rust/src/cli.rs": "513d5fda679bb48a90553238f6f3867a5801ae603eb406c6595be5259fe14dd9",
-    "domains/coding/rust/src/host.rs": "b8eeb6714a90212f757725d89ffe1e7e928b8342a4ce7344c4fe89850f085d41",
-    "domains/coding/rust/src/lib.rs": "b151305d7a02d7043c76405c289fa5dec0b611b9a9a4a833fa19b5d8e1b8bbf9",
+    "domains/coding/rust/src/cli.rs": "faaaf5361ca31d45320b8231f26838aa06c1519eecf2ee501cb05a7329d4c91c",
+    "domains/coding/rust/src/host.rs": "a2bd4dd54c94c3fb2036c784fd96ada1e4cf223498af6e75d6ff05f1a2564745",
+    "domains/coding/rust/src/lib.rs": "83b188524fd5972997c9a2e40c9160fc874a67ff2481f79d9b490808f38334d7",
     "domains/coding/rust/src/main.rs": "378b8687524b94b32a44fc4658b1d91a4b691bbf59cea61e6c9035f292a66887",
+    "domains/coding/rust/src/plan/fast_lane.rs": "7165c857c8e2b9906f4bb9416dcbe5c76dbe9b501c58a6421bb25c968bae66ed",
+    "domains/coding/rust/src/plan/mod.rs": "7286c48988ea638e4bc9a499699ca1a034f9a31b96b58523e3ca9d8f8fd0b125",
+    "domains/coding/rust/src/plan/port.rs": "61d0c2e1ed2605dde62375f36e30961ec23b0c1ab157085de1b4f7eb499cb157",
+    "domains/coding/rust/src/plan/read.rs": "59a0d0f89096d94ad449ff86e9429ead0197a8451ce0a54e6331d765cf21017b",
+    "domains/coding/rust/src/plan/rules.rs": "7448393cf4e641cfd0078feb77b8657ad038bff574bb8d6a082e34a8be388356",
     "domains/coding/rust/src/settings.rs": "c5b7f68b5cde71ffdfedce93304ed751e209dc1891951815eed247ebc7c15858",
     "domains/coding/rust/src/test/cargo.rs": "7e67ead345fc990e72d5b759796f40d0d21fa5a44bc9186c112461cae3527d12",
     "domains/coding/rust/src/test/changes.rs": "958ced42fe544c072e195435d5ca2920645d7fdea1645ba05299fde41ddadb06",
@@ -289,13 +294,14 @@
     "domains/coding/rust/src/test/run.rs": "26060c61a5ac539f138db0e24bf68ca9e2426dc28a4468b44d46c265535d6b31",
     "domains/coding/rust/src/test/select.rs": "0f9695fc1aaebe03096cc3037d316811f41b2d8f4f2cc4f7a374b27926dd69d4",
     "domains/coding/rust/src/verify.rs": "ada85622d408af7339f59802a3dc00d8873b6495973b197346f6ffcd5a7cb7d8",
-    "domains/coding/rust/tests/all.rs": "810aa47f014c652efbd8e037ea612c332ddbaa60e06ab4eec333aa603f9d796a",
+    "domains/coding/rust/tests/all.rs": "e13ca29c56e3a13163590e6992c901cf23fd3a3c37ac1e1d7c7de57e8938cea2",
     "domains/coding/rust/tests/authority_check_edges.rs": "d1c796945035174bf29ab91bfeff475fbf9163e2ee839fee4e3c9660a9843de8",
     "domains/coding/rust/tests/authority_check_rules.rs": "33746a609302039e9211dc855af9fc5c1a1216b30bc8e82702cfcd2555617f9a",
     "domains/coding/rust/tests/authority_check_score.rs": "01c007caef2c4b0cf73f78465fdfebfaa7ae5360aa44a58633f43ec05155424d",
     "domains/coding/rust/tests/authority_check_verb.rs": "b5430857cc923fbb9417efc20ce3f40a441a216004f79592b5ed0a2fed436f75",
     "domains/coding/rust/tests/authority_model_checks.rs": "1a0f9dec20d688bd8fada09ba8c2a478215575091bbd65548dea808ab3216808",
     "domains/coding/rust/tests/authority_verb.rs": "2b6682d0a6b5f0707e2569185fca5d4a3e783ac4d3e94ccd21a3d653b30aa143",
+    "domains/coding/rust/tests/plan_check.rs": "8b4da98e3d30b654b0e017b01acd566562b2e474f0b6d8a2c1909ef373b3aa87",
     "domains/coding/rust/tests/test_cargo_adapter.rs": "642a20d6acc70d7b75c99d917515ba5c976d528a1c52a63c930523d8c05d0720",
     "domains/coding/rust/tests/test_changes_git.rs": "f8a07c553036dcd117b5467d793ad6380673699c363c4393867b6b0d61b5a25b",
     "domains/coding/rust/tests/test_depmap_lock.rs": "987d9e359fcbfc639a6b10e4fed37116dfa2a80ad8fe5c86475d2a2050bbaf22",
@@ -1737,7 +1743,7 @@
     "scripts/test-timing.mjs": "9b9dd13f78f4aaeaf60d43909e3224c465a4e34270032bf9845c23529bc243c1",
     "scripts/write-test-marker.mjs": "1445d9ed19f0fb35ddf6e94ecfc936423e97ac8f1cfe2a81da714535cf05867b",
     "scripts/write-wrapper-script.mjs": "e9e76f2b72329bb4dee9ec980db7a5df7515da3ff339e232466049de259d5c50",
-    "scripts/lib/git-one-door-declarations.v1.json": "9a2a2ca83c5392abaa5c30cafa4a1f4d5287fed7d1414bced1e3a896e7825fb9"
+    "scripts/lib/git-one-door-declarations.v1.json": "853185fe28af1f9e3c6ae6d6fad3af77adb0c771864034e63b70012ee5bb9a3c"
   },
   "sites": [],
   "classes": [
@@ -3008,21 +3014,32 @@
     },
     {
       "path": "domains/coding/rust/src/host.rs",
-      "line": 44,
-      "spawn": "Command::new",
+      "line": 45,
+      "spawn": "Command::new <- domains/coding/rust/src/host.rs:80",
       "binary": "? [\"fgos\", \"fgos.exe\"] .iter() .map(|name| base.join(\"bin\").join(name)) .find(|can",
-      "siteId": "state:caa33101d0416a702bd0b6f6ba71892088afe20fa0a6b1d4c5f8dd565709cc0d",
+      "siteId": "state:bb1d7678ffa47741bf8c41664757ba7d05bdfab8bfb1bfd75cc7411c08612c2d",
       "family": "unresolved-binary",
       "class": "configured-binary",
-      "reason": "the host binary named by the project's activation record, or the caller's host (FGOS_HOST_BIN), asked `questions show` for an owner answer; it is never git",
+      "reason": "the host binary named by the project's activation record, or the caller's host (FGOS_HOST_BIN), asked `questions show` for an owner answer through the pack's one host door (`ask`); it is never git",
       "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
     },
     {
       "path": "domains/coding/rust/src/host.rs",
-      "line": 44,
-      "spawn": "Command::new",
+      "line": 45,
+      "spawn": "Command::new <- domains/coding/rust/src/host.rs:80",
       "binary": "(env *)",
       "class": "configured-binary"
+    },
+    {
+      "path": "domains/coding/rust/src/plan/port.rs",
+      "line": 110,
+      "spawn": "Command::new <- domains/coding/rust/src/host.rs:80",
+      "binary": "? self.host.as_ref().map_err(Clone::clone)",
+      "siteId": "call:21719f0b915857d4944b736502ca2b89164897349a569329cd6eafefac14bd1e",
+      "family": "unresolved-binary",
+      "class": "configured-binary",
+      "reason": "the host binary named by the project's activation record, or the caller's host (FGOS_HOST_BIN), asked through the pack's one host door (`ask`) for `resource-check` (the plan check's referee) and `identity machine|pins`; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
     },
     {
       "path": "domains/coding/rust/src/settings.rs",
@@ -3078,6 +3095,13 @@
     {
       "path": "domains/coding/rust/tests/authority_verb.rs",
       "line": 493,
+      "spawn": "Command::new",
+      "binary": "git",
+      "class": "rust-test"
+    },
+    {
+      "path": "domains/coding/rust/tests/plan_check.rs",
+      "line": 1812,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"

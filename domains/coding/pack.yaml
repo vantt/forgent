@@ -139,6 +139,65 @@ verbs:
   touchesState: false
   externalEffect: true
   paginated: false
+- name: plan
+  invoke: fgos coding plan check <plan dir|plan.md|phase file>... [--as <status>] | --diff <base> | --all | <plan dir> --only fast-lane [--input <file|->]
+  description: 'Check plans against the plan contract: the frontmatter keys, the named sections, the phase table, the Authority map, the Unattended run section a ready plan carries, and the smallness rules of a lane: fast plan, each with the date the contract set for it; footprint overlap, order and cycles are judged by fgos resource-check. A plan without the contract marker is legacy and fails only on a legacy or missing status.'
+  parameters:
+    type: object
+    properties:
+      sub:
+        type: string
+        description: Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.
+        enum:
+        - check
+    positional:
+    - sub
+    required:
+    - sub
+  examples:
+  - fgos coding plan check plans/<dir>
+  - fgos coding plan check --diff origin/main --json
+  - fgos coding plan check --all
+  subcommands:
+    check:
+      description: 'Judge the named plans (a plan directory, its plan.md or a phase file), the plans whose plan.md or phase files changed since the merge base with --diff <base> (none changed: exit 0 with no other read), or every plan under plans/ with --all. A blocking finding of another plan is a warning. --as judges one plan as if its status were that word, since the status fact lives in the record and the file may still say draft. --only fast-lane judges the fast-lane rules of one plan alone, from --input or its plan.md, and asks the host nothing.'
+      parameters:
+        type: object
+        properties:
+          diff:
+            type: string
+            description: Judge the plans whose plan.md or phase files changed since the merge base with this base.
+          all:
+            type: boolean
+            description: Judge every plan under plans/, with one cross-plan judgement.
+          as:
+            type: string
+            description: Judge the one named plan as if its status were this plan status (for example ready).
+          only:
+            type: string
+            description: Judge one rule family alone.
+            enum:
+            - fast-lane
+          input:
+            type: string
+            description: 'With --only fast-lane: the file holding the text of plan.md, or - for stdin.'
+        required: []
+      examples:
+      - fgos coding plan check plans/<dir> --as ready --json
+      - fgos coding plan check --diff origin/main
+      - fgos coding plan check plans/<dir> --only fast-lane --input - --json
+  guide:
+    changes: Writes nothing. Reads the plan files, the backlog rows they cite, the component authority model and verify.regenerate.files, and asks the host's resource-check, questions show and identity verbs.
+    prerequisites: 'None. A read that cannot answer (no host, an unreadable model or question store) fails the plan by name, never passes it.'
+    exitCodes:
+    - 0 every plan judged passes (warnings allowed), or --diff found no plan file changed
+    - 1 a plan fails the contract
+    - '4 refused: unknown option, or a call that does not name exactly one of plan paths, --diff and --all'
+    - '2 refused by code: plan-not-found, plan-base-unresolvable'
+    next: Fix each error the check names; a warning needs no change.
+  touchesState: false
+  externalEffect: false
+  paginated: false
 - name: test
   invoke: fgos coding test <plan [--base <ref>] [--defer-over <s>]|run [--base <ref>] [--only node|rust] [--defer-over <s>] [--record] [-- <runner args>]|refresh [-- <runner args>]|report>
   description: 'Select and run the tests a change can reach. plan answers which test files the dependency map ties to the changed paths (each with its reason), which heavy ones wait for the full run, and which Rust crates the change reaches; a base that does not resolve, no change at all or no map answers the whole suite. run runs the project''s declared Node runner over the chosen files (the runner arguments after -- pass unchanged) and cargo test over the reached crates, inside the machine-wide full-suite queue when the job is suite-sized, and runs at most ten failing files once more (a pass then is green but flaky). refresh runs the whole suite recording what each test file reads and rebuilds the map; report summarises the recorded runs.'

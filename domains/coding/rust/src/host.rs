@@ -1,11 +1,11 @@
-//! What the pack asks the fgOS host: the state of an owner question, for `authority declare --approved-by`. The
-//! question store is the host's; the pack reads it through the host's own verb `questions show <id> --json`, run on
-//! the project's activated host. Only a project with no ready activation (a dev host, a test) falls back to the host
+//! What the pack asks the fgOS host, through one door ([`ask`]): the state of an owner question, for
+//! `authority declare --approved-by` and the plan check (the host's own verb `questions show <id> --json`), and the
+//! plan check's referee and Identity reads. Every call runs on the project's activated host. Only a project with no ready activation (a dev host, a test) falls back to the host
 //! that started the pack (`FGOS_HOST_BIN`): a caller-set `FGOS_HOST_BIN` never stands in for an activated release.
 
 use crate::authority::declare::{Approvals, QuestionState};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 /// The variable the host sets to its own binary when it starts the pack.
 pub use fgos_host_runtime::child_env::HOST_BIN_VAR as HOST_BIN_ENV;
@@ -41,13 +41,12 @@ pub struct HostApprovals<'a> {
 impl Approvals for HostApprovals<'_> {
     fn state(&self, question: &str) -> Result<QuestionState, String> {
         let host = host_bin(self.project, &self.release_root)?;
-        let output = Command::new(&host)
-            .args(["questions", "show", question, "--dir"])
-            .arg(self.root)
-            .arg("--json")
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("{}: {error}", host.display()))?;
+        let root = self.root.to_string_lossy();
+        let output = ask(
+            &host,
+            &["questions", "show", question, "--dir", &root, "--json"],
+            self.root,
+        )?;
         if !output.status.success() {
             let said = format!(
                 "{}{}",
@@ -73,6 +72,17 @@ impl Approvals for HostApprovals<'_> {
             )
         })
     }
+}
+
+/// One call of the host binary `host` with `args`, run in `cwd` with no stdin: its output whatever its exit, or why it
+/// could not start.
+pub fn ask(host: &Path, args: &[&str], cwd: &Path) -> Result<Output, String> {
+    Command::new(host)
+        .args(args)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error| format!("{}: {error}", host.display()))
 }
 
 /// The approval state of a shown question. `show` prints an acked question without an answer as `defaulted`; an
