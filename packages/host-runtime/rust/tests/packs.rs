@@ -62,6 +62,17 @@ fn a_pack_manifest_loads_its_verbs_and_rows_and_each_malformed_one_is_refused_by
         ["dir", "json", "help"]
     );
     assert_eq!(manifest.permissions["planner"].len(), 1);
+    assert_eq!(manifest.generated_files, None);
+    let generating = packs::parse(
+        &format!("{GOOD}generatedFiles: verify.regenerate.files\n"),
+        "demo",
+        PERSONAS,
+    )
+    .unwrap();
+    assert_eq!(
+        generating.generated_files.as_deref(),
+        Some("verify.regenerate.files")
+    );
 
     // Missing file, and a name that is not a word is refused before it is joined to a path.
     assert_eq!(
@@ -106,6 +117,13 @@ fn a_pack_manifest_loads_its_verbs_and_rows_and_each_malformed_one_is_refused_by
         refused(&GOOD.replace("      read: true\n", "      policy: node\n")),
         "pack-manifest-invalid"
     );
+    for bad in ["''", "[a, b]", "7"] {
+        assert_eq!(
+            refused(&format!("{GOOD}generatedFiles: {bad}\n")),
+            "pack-manifest-invalid",
+            "{bad}"
+        );
+    }
     assert_eq!(
         refused(&GOOD.replace(
             "    subcommands:\n",

@@ -6,7 +6,8 @@
 //! the pack unchanged), this host as `FGOS_HOST_BIN` and the state root pinned; stdio is inherited and the pack's
 //! exit status is the call's.
 //!
-//! The same manifests feed the head permission table (`load_pack_rows`) and the help door (`help.rs`).
+//! The same manifests feed the head permission table (`load_pack_rows`), the help door (`help.rs`) and the land door's
+//! generated files (`shipped_all`).
 
 use crate::invocation_doors::{self, Ended};
 use crate::legacy_exec::resolve_payload;
@@ -68,23 +69,32 @@ pub fn shipped(name: &str) -> Result<Shipped, PackRefusal> {
     Ok(Shipped { binary, manifest })
 }
 
-/// The head permission rows of every pack the active release ships, one result per pack, for
-/// `fgos_session_host::permissions::install_pack_loader`. A release with no packs, or none to verify, adds none.
-pub fn load_pack_rows() -> Vec<(String, Result<PackRows, String>)> {
+/// Every pack the active release ships, each as `shipped` reads it, in name order. A release with no packs, or none
+/// to verify, ships none. The one walk over the shipped packs: the head permission table and the land door use it.
+pub fn shipped_all() -> Vec<(String, Result<Shipped, PackRefusal>)> {
     let Ok(payload) = resolve_payload() else {
         return Vec::new();
     };
     payload
         .packs
         .keys()
-        .map(|name| {
-            let rows = shipped(name)
+        .map(|name| (name.clone(), shipped(name)))
+        .collect()
+}
+
+/// The head permission rows of every pack the active release ships, one result per pack, for
+/// `fgos_session_host::permissions::install_pack_loader`.
+pub fn load_pack_rows() -> Vec<(String, Result<PackRows, String>)> {
+    shipped_all()
+        .into_iter()
+        .map(|(name, pack)| {
+            let rows = pack
                 .map(|pack| PackRows {
                     pack: name.clone(),
                     rows: pack.manifest.permissions,
                 })
                 .map_err(|refusal| refusal.to_string());
-            (name.clone(), rows)
+            (name, rows)
         })
         .collect()
 }

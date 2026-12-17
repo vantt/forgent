@@ -1,5 +1,6 @@
-//! A fixture release that ships a stub coding pack, and the host verbs that ask that pack for an answer: the backlog
-//! door checks a plan before it is set `ready` (`coding plan check --as ready`). The stub's answer is the test's;
+//! A fixture release that ships a stub coding pack, and the host verbs that read that pack: the backlog door checks a
+//! plan before it is set `ready` (`coding plan check --as ready`), and the land door reads the config key the pack's
+//! manifest names for its generated files (`generatedFiles`) without starting it. The stub's answer is the test's;
 //! the rules the real pack applies are owned by `domains/coding/rust/tests/plan_check.rs`, the pack lane's own
 //! wiring by `pack_route.rs`, which builds its scene here.
 #![cfg(unix)]
@@ -71,6 +72,11 @@ pub(crate) struct Scene {
 impl Scene {
     /// A git project with a store, and a release that ships the stub pack when `ships_pack`.
     pub(crate) fn new(ships_pack: bool) -> Self {
+        Self::with_pack(ships_pack, PACK_YAML)
+    }
+
+    /// As `new`, with `pack_yaml` as the release's coding pack manifest.
+    fn with_pack(ships_pack: bool, pack_yaml: &str) -> Self {
         let root = std::env::temp_dir().join(format!(
             "fgos-pack-release-{}-{}",
             std::process::id(),
@@ -94,15 +100,18 @@ impl Scene {
             .unwrap();
         assert!(status.success());
         let release = root.join("release");
-        let pack_yaml = release.join("share/fgos/domains/coding/pack.yaml");
-        fs::write(&pack_yaml, PACK_YAML).unwrap();
+        fs::write(
+            release.join("share/fgos/domains/coding/pack.yaml"),
+            pack_yaml,
+        )
+        .unwrap();
         let pack_bin = release.join("bin/fgos-coding");
         fs::write(&pack_bin, STUB_PACK).unwrap();
         fs::set_permissions(&pack_bin, fs::Permissions::from_mode(0o755)).unwrap();
         let mut files = vec![serde_json::json!({
             "path": "share/fgos/domains/coding/pack.yaml",
             "kind": "file",
-            "digest": digest(PACK_YAML.as_bytes()),
+            "digest": digest(pack_yaml.as_bytes()),
             "mode": "644",
             "class": "immutable-doc",
         })];
@@ -292,4 +301,129 @@ fn a_phase_address_set_ready_asks_no_pack_and_a_release_without_the_pack_says_it
     let unshipped = plan_scene(false);
     let answer = data(&set_ready(&unshipped, &format!("plan:{PLAN}")));
     assert_eq!(answer["planCheck"], "not-shipped", "{answer}");
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+const FIVE_LINES: &str = "l1\nl2\nl3\nl4\nl5\n";
+
+/// A project cloned from a bare remote whose config lists `gen.txt` under `verify.regenerate.files`, with a branch
+/// `topic` and `main` that changed different lines of it, and a release whose coding pack manifest names that key
+/// when `names_key`.
+fn land_scene(names_key: bool) -> Scene {
+    let pack_yaml = if names_key {
+        format!("{PACK_YAML}generatedFiles: verify.regenerate.files\n")
+    } else {
+        PACK_YAML.to_owned()
+    };
+    let scene = Scene::with_pack(true, &pack_yaml);
+    let project = scene.project();
+    git(
+        &scene.root,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            "--initial-branch=main",
+            "remote.git",
+        ],
+    );
+    let remote = scene.root.join("remote.git");
+    git(
+        &project,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    git(&project, &["checkout", "-q", "-b", "main"]);
+    // The land merges in a candidate checkout, which needs an author.
+    git(&project, &["config", "user.name", "t"]);
+    git(&project, &["config", "user.email", "t@example.invalid"]);
+    let locks = project.join(".git/fgos/events/locks");
+    fs::create_dir_all(&locks).unwrap();
+    for dir in [scene.root.join("state"), project.join(".git/fgos"), locks] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fgos_identity::machine::mint_here(&scene.root.join("state")).unwrap();
+    // The fence an initialised project holds, kept out of the commits like every other local file.
+    let fence = project.join(".fgos/locks/activation.lock");
+    fs::create_dir_all(&fence).unwrap();
+    fs::write(
+        fence.join("TOMBSTONE"),
+        "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join(".git/info/exclude"),
+        ".fgos/locks/\n.fgos/runtime/\n.fgos/observe/\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join(".fgos/project.json"),
+        "{\"v\":1,\"projectId\":\"0123456789abcdef0123456789abcdef\",\"handle\":\"demo\",\"createdAt\":\"2026-01-01T00:00:00Z\"}\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join(".fgos/config.yaml"),
+        "# @fgos:v1\nverify:\n  regenerate:\n    run: \"true\"\n    files:\n    - gen.txt\n",
+    )
+    .unwrap();
+    fs::write(project.join("gen.txt"), FIVE_LINES).unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(&project, &["commit", "-q", "-m", "init"]);
+    git(&project, &["push", "-q", "-u", "origin", "main"]);
+    git(&project, &["remote", "set-head", "origin", "main"]);
+    git(&project, &["checkout", "-q", "-b", "topic"]);
+    fs::write(project.join("gen.txt"), "mine\nl2\nl3\nl4\nl5\n").unwrap();
+    git(&project, &["commit", "-qam", "topic"]);
+    git(&project, &["checkout", "-q", "main"]);
+    fs::write(project.join("gen.txt"), "l1\nl2\nl3\nl4\ntheirs\n").unwrap();
+    git(&project, &["commit", "-qam", "main"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    scene
+}
+
+#[test]
+fn a_generated_file_both_sides_changed_lands_by_the_key_the_pack_manifest_names_and_starts_no_pack()
+{
+    // Why no existing test proves it: the land crate owns the overlap rule over a given list
+    // (`packages/land/rust/tests/land.rs`); this is the host reading that list from the shipped pack's manifest.
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: the land runs under the fgOS gate");
+        return;
+    }
+    let scene = land_scene(true);
+    let landed = data(&scene.host(&["land", "topic", "--json"]));
+    let remote = scene.root.join("remote.git");
+    assert_eq!(
+        landed["mainSha"],
+        git(&remote, &["rev-parse", "main"]),
+        "{landed}"
+    );
+    assert_eq!(
+        git(&remote, &["show", "main:gen.txt"]),
+        "mine\nl2\nl3\nl4\ntheirs"
+    );
+    assert_eq!(scene.stub("argv"), None, "the land started the pack");
+
+    // A pack that names no key adds no generated file: the same land is a base overlap.
+    let unnamed = land_scene(false);
+    let refused = unnamed.host(&["land", "topic", "--json"]);
+    assert!(!refused.status.success());
+    assert!(
+        stderr(&refused).contains("land-base-overlap"),
+        "{}",
+        stderr(&refused)
+    );
+    assert_eq!(unnamed.stub("argv"), None, "the land started the pack");
 }

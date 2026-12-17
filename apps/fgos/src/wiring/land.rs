@@ -3,9 +3,10 @@
 //! consent, the worktree removal, the machine's capacity floor) and calls it, then shapes the answer and records the
 //! attempt in Observe.
 //!
-//! Land is a trunk transaction only: it runs no command and reads no plan, backlog or rendered file. The one setting it
-//! reads is `verify.regenerate.files`, through the config door from the trusted main checkout, handed to the crate as
-//! `LandCommand.derived` so a generated file both sides regenerated never counts as a base overlap. Supervision decides
+//! Land is a trunk transaction only: it runs no command and reads no plan, backlog or rendered file. The settings it
+//! reads are the ones each shipped domain pack names in its manifest (`generatedFiles`), through the config door from
+//! the trusted main checkout, handed to the crate as `LandCommand.derived` so a generated file both sides regenerated
+//! never counts as a base overlap; land names no domain's key and starts no pack process. Supervision decides
 //! when to land (`supervisor fast-lane`) and calls `run_land`; it reaches nothing else of land's.
 
 mod refusal;
@@ -48,9 +49,6 @@ pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
     concurrency: None,
     health: None,
 };
-
-/// The setting whose globs name the generated files a branch regenerates before land.
-const DERIVED_KEY: &str = "verify.regenerate.files";
 
 /// What the caller asked for. `root` is the project the doors resolved.
 #[derive(Debug, Clone)]
@@ -185,13 +183,27 @@ fn elapsed_ms(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
-/// The generated-file globs of `verify.regenerate.files`, read through the config door at the main checkout, which
-/// takes the whole entry from the trusted root. Unset is none; an unreadable config refuses the land.
+/// The generated-file globs of every shipped pack: the value of the config key its manifest names (`generatedFiles`),
+/// read through the config door at the main checkout, which takes the whole entry from the trusted root. A pack that
+/// names no key, an unset key, no shipped pack or no verified release adds none, which only makes the overlap check
+/// stricter; an invalid manifest or an unreadable value refuses the land.
 fn derived_files(main: &Path) -> Result<Vec<String>, CategorisedRefusal> {
-    let value = fgos_config::provider::effective_value(main, DERIVED_KEY).map_err(|r| {
+    let mut derived = Vec::new();
+    for (_, pack) in crate::pack_exec::shipped_all() {
+        let pack = pack.map_err(|refusal| refused(refusal.code, refusal.detail))?;
+        if let Some(key) = &pack.manifest.generated_files {
+            derived.extend(config_globs(main, key)?);
+        }
+    }
+    Ok(derived)
+}
+
+/// The path globs config key `key` holds at the main checkout; unset is none.
+fn config_globs(main: &Path, key: &str) -> Result<Vec<String>, CategorisedRefusal> {
+    let value = fgos_config::provider::effective_value(main, key).map_err(|r| {
         refused(
             "land-config-unreadable",
-            format!("{DERIVED_KEY}: {}: {}", r.reason, r.detail),
+            format!("{key}: {}: {}", r.reason, r.detail),
         )
     })?;
     match value {
@@ -202,14 +214,14 @@ fn derived_files(main: &Path) -> Result<Vec<String>, CategorisedRefusal> {
                 item.as_str().map(str::to_owned).ok_or_else(|| {
                     refused(
                         "land-config-unreadable",
-                        format!("{DERIVED_KEY} holds a value that is no path glob: {item}"),
+                        format!("{key} holds a value that is no path glob: {item}"),
                     )
                 })
             })
             .collect(),
         Some(other) => Err(refused(
             "land-config-unreadable",
-            format!("{DERIVED_KEY} is not a list of path globs: {other}"),
+            format!("{key} is not a list of path globs: {other}"),
         )),
     }
 }

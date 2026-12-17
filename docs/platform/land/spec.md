@@ -59,7 +59,7 @@ only the trunk can answer: did the trunk move under the same paths.
 
 | Entity | Shape | Meaning |
 |---|---|---|
-| `LandCommand` | `{ branch, paths, footprint, derived, target, message, squash, acknowledge_iron_law }` | One land. `branch` or `paths`, never both. `footprint`: caller-supplied globs the branch diff must stay inside (no plan is read). `derived`: globs of generated files the caller regenerates, filled by the host from `verify.regenerate.files`; a derived path both sides changed does not count as an overlap. |
+| `LandCommand` | `{ branch, paths, footprint, derived, target, message, squash, acknowledge_iron_law }` | One land. `branch` or `paths`, never both. `footprint`: caller-supplied globs the branch diff must stay inside (no plan is read). `derived`: globs of generated files the caller regenerates, filled by the host from the config key each shipped domain pack names in its manifest (`generatedFiles`; the coding pack names `verify.regenerate.files`), read from the trusted main checkout without starting the pack; a derived path both sides changed does not count as an overlap. No shipped pack or no verified release means no derived file, which only makes the overlap check stricter; an invalid pack manifest refuses the land with the pack's code. |
 | `LandPorts` | `{ git, repo, remote, writer, operation_id, writer_is_dead, wait_ms, slot_wait_ms, worktree_removal, load_1m, capacity, consent }` | What the host lends the door. No command runner, no log directory, no backlog index. `consent` is the human gate's in-process `require`, filled by the host for a guarded change (Q8 of the plan; the crate does not depend on the human gate). |
 | `LandOutcome` | the landed commit, the target, the attempt's `outsideSteps` (only `sync`, `slot-wait`) and `tailSteps`, the worktrees removed or kept, timings | What one land did. It names transaction steps only: no gate, regenerate, door-file, candidate or target-wait step. |
 | `LandRefusal` | `{ code, detail, cleanup_note, retryable }` | Why a land did not commit. |
@@ -134,6 +134,12 @@ guarded by the plan-file rules.
   disjoint paths stays the trunk verifier's (`p-ch3ylgdvwj`). Evidence that the landed tree is the verified tree is a
   follow-up (plan AC9). Backlog row `p-d6wynl7pgu` (reverse load scoped to the diff) is superseded: land runs no
   reverse load.
+- 2026-12-17 — The land door names no domain's config key (plan `261217-2108-plan-contract-one-coding-verb`, row
+  `p-swtkbr2abm`). The key that lists the generated files a branch regenerates is the coding domain's
+  (`verify.regenerate.files`); the pack's manifest now names it (`generatedFiles`, an optional key of `domain-pack.v1`)
+  and the door joins the lists of every shipped pack. A neutral config section was rejected: the config migration drops
+  the retired `land` section, a new section needs a new protected path, and the key would have to change on every
+  machine in step with its release; the manifest ships with the binary that reads it. Land still starts no process.
 - PS-3 of the supervision spec ("land merges and does not rebase") binds this door: it has no rebase port, by RUL104 (better not bigger: no new mechanism). It
   does not bind the agent, which refreshes its own branch with plain git in its worktree before calling land.
 - Earlier decisions about the door (PS-2 merge slot, PS-6 paths land, the push outcomes, the landed worktree's removal)

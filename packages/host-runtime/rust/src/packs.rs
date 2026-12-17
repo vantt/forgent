@@ -1,8 +1,8 @@
 //! A domain pack's manifest, `domains/<name>/pack.yaml` (contract `domain-pack.v1`,
 //! `packages/host-runtime/contracts/domain-pack.v1.json`): the pack's binary, its verbs in the verb manifest's entry
-//! shape (help text, sub-commands and their flags) and the head permission rows it adds. Every shape rule lives here,
-//! once: the host reads it for the pack lane, help and the permission table, the pack binary reads its own embedded
-//! copy to parse its flags. Fail closed: a manifest that breaks a rule is refused by name, never partly used.
+//! shape (help text, sub-commands and their flags), the head permission rows it adds and the config key that lists the
+//! files it regenerates before land. Every shape rule lives here, once: the host reads it for the pack lane, help, the
+//! permission table and the land door, the pack binary reads its own embedded copy to parse its flags. Fail closed: a manifest that breaks a rule is refused by name, never partly used.
 
 use crate::cli_args::GLOBAL_FLAGS;
 use serde_json::Value;
@@ -30,6 +30,9 @@ pub struct PackManifest {
     pub verbs: Vec<Value>,
     /// Head permission rows by persona.
     pub permissions: BTreeMap<String, Vec<Value>>,
+    /// The config path whose value lists the files and globs the domain regenerates before land
+    /// (`verify.regenerate.files` for the coding pack); `None` when the pack regenerates nothing.
+    pub generated_files: Option<String>,
 }
 
 /// Why a manifest is refused: a stable code and the reason in words.
@@ -101,6 +104,7 @@ pub fn parse(text: &str, name: &str, personas: &[&str]) -> Result<PackManifest, 
             "binary",
             "verbs",
             "permissions",
+            "generatedFiles",
         ]
         .contains(&key.as_str())
         {
@@ -195,12 +199,18 @@ pub fn parse(text: &str, name: &str, personas: &[&str]) -> Result<PackManifest, 
             ))
         }
     };
+    let generated_files = match doc.get("generatedFiles") {
+        None => None,
+        Some(Value::String(path)) if !path.trim().is_empty() => Some(path.clone()),
+        Some(_) => return Err(invalid("'generatedFiles' must be a non-empty config path")),
+    };
     Ok(PackManifest {
         name: declared,
         version,
         binary,
         verbs,
         permissions,
+        generated_files,
     })
 }
 
