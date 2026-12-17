@@ -1,7 +1,8 @@
 ---
 id: p-juhjtvai27
 title: Deliver plan 261021-1656-convention-second-wave
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task

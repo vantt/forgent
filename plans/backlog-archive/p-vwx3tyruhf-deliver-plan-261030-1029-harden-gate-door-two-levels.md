@@ -1,7 +1,8 @@
 ---
 id: p-vwx3tyruhf
 title: Deliver plan 261030-1029-harden-gate-door-two-levels
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task
