@@ -1,5 +1,7 @@
 # Phase 9 — CLI, `pack.yaml`, changelog A
 
+> Re-plan 261217: the `coding` route row forwards the whole prefix (`pack: coding`): no route data edit.
+
 Wave 2. Depends on the contract of phases 7 and 8 (code against it; compile after merging them, or in phase 10).
 One implementer.
 

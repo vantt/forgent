@@ -2,14 +2,16 @@
 //! its verified manifest, `domains/<pack>/pack.yaml` under its payload root). The call passes the same invocation
 //! doors as a native verb (unknown sub-command or flag, root resolution, untrusted checkouts, fault records) over a
 //! route descriptor built from the pack's own manifest, then runs the pack's binary with the argv after the pack
-//! name, the resolved project as `--dir` when the caller named none, this host as `FGOS_HOST_BIN` and the state
-//! root pinned; stdio is inherited and the pack's exit status is the call's.
+//! name, the resolved project as `--dir` when the caller named none (before a bare `--`, so the words after it reach
+//! the pack unchanged), this host as `FGOS_HOST_BIN` and the state root pinned; stdio is inherited and the pack's
+//! exit status is the call's.
 //!
 //! The same manifests feed the head permission table (`load_pack_rows`) and the help door (`help.rs`).
 
 use crate::invocation_doors::{self, Ended};
 use crate::legacy_exec::resolve_payload;
 use crate::routing::{self, Call, CommandRouteDescriptor};
+use fgos_host_runtime::child_env::HOST_BIN_VAR;
 use fgos_host_runtime::exit_codes;
 use fgos_host_runtime::packs::{self, PackManifest, PackRefusal};
 use fgos_session_host::permissions::PackRows;
@@ -17,9 +19,6 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-
-/// The variable a pack reads to call back into this host.
-const HOST_BIN_ENV: &str = "FGOS_HOST_BIN";
 
 /// A shipped pack: its binary and its manifest.
 pub struct Shipped {
@@ -161,8 +160,11 @@ pub fn run(route: &CommandRouteDescriptor, pack: &str, cli_args: &[OsString]) ->
     };
     let mut argv: Vec<OsString> = rest.to_vec();
     if let (None, Ok(project)) = (verb_call.named_dir(), &entered.project) {
-        argv.push(OsString::from("--dir"));
-        argv.push(project.clone().into_os_string());
+        let at = argv.iter().position(|a| a == "--").unwrap_or(argv.len());
+        argv.splice(
+            at..at,
+            [OsString::from("--dir"), project.clone().into_os_string()],
+        );
     }
     let ended = match host_child(&shipped.binary).args(&argv).status() {
         Ok(status) => Ended {
@@ -215,7 +217,7 @@ pub fn capture(pack: &str, args: &[&str], dir: &Path) -> Result<Option<Vec<u8>>,
 fn host_child(program: &Path) -> Command {
     let mut command = Command::new(program);
     if let Ok(host) = std::env::current_exe() {
-        command.env(HOST_BIN_ENV, host);
+        command.env(HOST_BIN_VAR, host);
     }
     let (state_root, _) = fgos_holder_lock::state_root();
     command.env(fgos_holder_lock::state_root::PINNED_ROOT_ENV, state_root);

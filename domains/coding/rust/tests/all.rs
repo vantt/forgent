@@ -21,3 +21,21 @@ mod authority_model_checks;
 
 #[path = "authority_verb.rs"]
 mod authority_verb;
+
+#[path = "test_cargo_adapter.rs"]
+mod test_cargo_adapter;
+
+#[path = "test_changes_git.rs"]
+mod test_changes_git;
+
+#[path = "test_depmap_lock.rs"]
+mod test_depmap_lock;
+
+#[path = "test_run.rs"]
+mod test_run;
+
+#[path = "verify.rs"]
+mod verify;
+
+#[path = "test_verbs.rs"]
+mod test_verbs;

@@ -1,0 +1,1 @@
+{"node":{"run":["node","scripts/run-tests.mjs"],"weights":"test/suite-baseline.json"},"rust":{"artifacts":{"fgos":"fgos","fgctl":"fgctl","fgos-coding":"fgos-coding","fgos.node":"fgos-node-addon","libfgos_node_addon.so":"fgos-node-addon"}}}

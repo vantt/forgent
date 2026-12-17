@@ -1,0 +1,143 @@
+//! The `test` and `verify` verbs through the pack's binary: one wiring proof each, over a throwaway project whose
+//! `.fgos/config.yaml` declares a stub runner and the checks.
+#![cfg(unix)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static PROJECTS: AtomicUsize = AtomicUsize::new(0);
+
+fn git(repo: &Path, args: &[&str]) {
+    let output = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}");
+}
+
+/// A committed project with one Node test file, a stub runner that writes its arguments to `<project>.args`, and
+/// the checks given.
+fn project(checks: &str) -> PathBuf {
+    let base = std::env::temp_dir().join(format!(
+        "fgos-coding-verbs-{}-{}",
+        std::process::id(),
+        PROJECTS.fetch_add(1, Ordering::SeqCst)
+    ));
+    let _ = fs::remove_dir_all(&base);
+    let root = base.join("project");
+    fs::create_dir_all(root.join(".fgos")).unwrap();
+    fs::create_dir_all(root.join("test")).unwrap();
+    let root = fs::canonicalize(root).unwrap();
+    let args_file = root.with_extension("args");
+    fs::write(root.join(".gitignore"), ".fgos/runtime/\n").unwrap();
+    fs::write(root.join("test/a.test.mjs"), "\n").unwrap();
+    fs::write(
+        root.join(".fgos/config.yaml"),
+        format!(
+            "verify:\n  tests:\n    node:\n      run: [sh, -c, 'echo \"$@\" > {}', runner]\n  checks: {checks}\n",
+            args_file.display()
+        ),
+    )
+    .unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "base"]);
+    root
+}
+
+fn coding(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
+        .args(args)
+        .env_remove("FGOS_CONFINED")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        .env_remove("FGOS_RELEASE_BASE")
+        .env_remove("FGOS_CODING_VERIFY_DEPTH")
+        .env("FGOS_FULL_SUITE_QUEUE", "off")
+        .env("FGOS_STATE_HOME", root.with_extension("state"))
+        .current_dir(root)
+        .output()
+        .unwrap()
+}
+
+fn said(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[test]
+fn test_plan_json_answers_the_node_shape_in_an_envelope() {
+    let root = project("[]");
+    let output = coding(&root, &["test", "plan", "--json"]);
+    assert!(output.status.success(), "{}", said(&output));
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope["contract"], "fgos.v1", "{envelope}");
+    assert_eq!(envelope["data"]["full"], true);
+    assert_eq!(
+        envelope["data"]["why"],
+        "no change against main: the trunk tip itself, so the whole suite"
+    );
+    assert_eq!(
+        envelope["data"]["allTests"],
+        serde_json::json!(["test/a.test.mjs"])
+    );
+}
+
+#[test]
+fn test_run_passes_runner_args_after_double_dash_unchanged() {
+    let root = project("[]");
+    let output = coding(&root, &["test", "run", "--", "--x", "--base", "y z"]);
+    assert!(output.status.success(), "{}", said(&output));
+    // A whole run gives the runner no files: only the arguments after `--`.
+    assert_eq!(
+        fs::read_to_string(root.with_extension("args")).unwrap(),
+        "--x --base y z\n"
+    );
+}
+
+#[test]
+fn an_unknown_flag_is_a_usage_refusal_and_runner_args_pass_after_double_dash() {
+    let root = project("[]");
+    let refused = coding(&root, &["test", "run", "--nope"]);
+    assert_eq!(refused.status.code(), Some(4), "{}", said(&refused));
+    assert!(
+        said(&refused).contains("unknown flag \"--nope\""),
+        "{}",
+        said(&refused)
+    );
+    let passed = coding(&root, &["test", "run", "--only", "node", "--", "--nope"]);
+    assert!(passed.status.success(), "{}", said(&passed));
+    assert_eq!(
+        fs::read_to_string(root.with_extension("args")).unwrap(),
+        "--nope\n"
+    );
+}
+
+#[test]
+fn verify_exits_one_on_a_failing_check_and_zero_on_a_passing_one() {
+    let passing = project("[{name: ok, run: ['true']}]");
+    let output = coding(&passing, &["verify", "--base", "main", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(envelope["data"]["passed"], true);
+    let failing = project("[{name: no, run: ['false']}]");
+    let output = coding(&failing, &["verify"]);
+    assert_eq!(output.status.code(), Some(1), "{}", said(&output));
+    let none = project("[]");
+    let output = coding(&none, &["verify"]);
+    assert_eq!(output.status.code(), Some(2), "{}", said(&output));
+    assert!(
+        said(&output).contains("verify-checks-undeclared"),
+        "{}",
+        said(&output)
+    );
+}

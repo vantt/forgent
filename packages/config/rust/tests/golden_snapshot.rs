@@ -594,3 +594,67 @@ fn a_project_file_that_still_holds_the_retired_land_section_reads_and_moves_noth
     assert_eq!(at(&snap.value, "verify.regenerate"), Some(&Value::Null));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn verify_checks_and_tests_come_only_from_the_trusted_root_and_never_from_the_global_layer() {
+    // The main checkout states the policy; the linked worktree's own file tries to weaken it and is ignored.
+    let main = [
+        "verify:",
+        "  checks:",
+        "    - name: fmt",
+        "      run: [cargo, fmt, --check]",
+        "  tests:",
+        "    node:",
+        "      run: [node, scripts/run-tests.mjs]",
+        "      weights: test/suite-baseline.json",
+        "    rust:",
+        "      artifacts: {fgos: fgos}",
+    ];
+    let branch = [
+        "verify:",
+        "  checks: []",
+        "  tests:",
+        "    node:",
+        "      run: [\"true\"]",
+        "      files: []",
+    ];
+    let (snap, dir) = bundled_snapshot(
+        "verify-trusted",
+        json!({"main/.fgos/config.yaml": main, "project/.fgos/config.yaml": branch}),
+    );
+    let snap = snap.unwrap_or_else(|e| panic!("the trusted verify policy was refused: {e:?}"));
+    assert_eq!(
+        at(&snap.value, "verify.checks"),
+        Some(&json!([{"name": "fmt", "run": ["cargo", "fmt", "--check"]}]))
+    );
+    assert_eq!(
+        at(&snap.value, "verify.tests.node.run"),
+        Some(&json!(["node", "scripts/run-tests.mjs"]))
+    );
+    assert_eq!(
+        at(&snap.value, "verify.tests.node.files"),
+        Some(&json!(["test/**/*.test.mjs"]))
+    );
+    assert_eq!(
+        at(&snap.value, "verify.tests.rust.artifacts"),
+        Some(&json!({"fgos": "fgos"}))
+    );
+    let _ = fs::remove_dir_all(&dir);
+
+    // The global file may not hold the test policy.
+    let (snap, dir) = bundled_snapshot(
+        "verify-tests-global",
+        json!({"home/.fgos/config.yaml": ["verify:", "  tests:", "    node:", "      run: [node, x.mjs]"]}),
+    );
+    let Err(SnapshotError::Refused(found)) = snap else {
+        panic!("a global verify.tests was accepted")
+    };
+    assert!(
+        found.iter().any(|r| r.code == "config-key-out-of-scope"
+            && r.path
+                .as_deref()
+                .is_some_and(|p| p.starts_with("verify.tests"))),
+        "{found:?}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

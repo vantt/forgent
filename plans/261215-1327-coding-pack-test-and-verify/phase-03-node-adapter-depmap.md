@@ -1,5 +1,7 @@
 # Phase 3 — Node adapter and dependency map
 
+> Re-plan 261217: as written. The map lock path is `<main>/.fgos/locks/test-deps-map.lock` (repo scope, `fgosDir` template like the other repo leaves). One generic rule replaces the two Node artifact tables: under run output only a native library counts.
+
 Wave 1. Depends on Plan 2 landed. One implementer. Pure modules plus one multi-process test.
 
 ## Context links

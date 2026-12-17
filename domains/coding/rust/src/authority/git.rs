@@ -1,13 +1,14 @@
-//! The git side of `fgos coding authority check --diff <base>`: the files of a checkout and of the tree at a commit, the
-//! blobs the edge readers need, the model files at the base and the changes between the base and the working
-//! tree, all through the Git door's read verbs.
+//! The pack's git adapter: the files of a checkout and of the tree at a commit, the blobs the edge readers need, the
+//! model files at the base, the changes between two sides (commits, the index, the working tree) and the checkout's
+//! status, all through the Git door's read verbs. `authority check --diff`, test selection and `verify` read git here.
 //!
 //! The component authority crate sits below the git component and reads trees through its own `Tree` port; this
 //! adapter fills that port with the tree at a commit.
 
 use super::check::MemTree;
 use fgos_git::{
-    DiffScope, DiffSides, GitDriver, Inspect, ObjectType, Oid, PathValue, RepoHandle, TreeCursor,
+    DiffEntry, DiffScope, DiffSides, GitDriver, Ignored, Inspect, ObjectType, Oid, PathValue,
+    ReadObject, RepoHandle, Submodules, TreeCursor, Untracked,
 };
 use std::path::{Path, PathBuf};
 
@@ -131,6 +132,19 @@ impl Checkout {
     /// What the working tree changed since `base`, renames detected.
     pub fn changes_since(&self, base: &Oid) -> Result<Changes, String> {
         let mut changes = Changes::default();
+        for entry in self.diff_entries(DiffSides::WorktreeAgainst(base))? {
+            let path = text(&entry.path);
+            if let Some(old) = &entry.from {
+                changes.renames.push((text(old), path.clone()));
+            }
+            changes.touched.push(path);
+        }
+        Ok(changes)
+    }
+
+    /// Every entry of the diff between `sides`, renames detected.
+    pub fn diff_entries(&self, sides: DiffSides<'_>) -> Result<Vec<DiffEntry>, String> {
+        let mut out = Vec::new();
         let mut cursor = None;
         let scope = DiffScope {
             prefix: None,
@@ -139,27 +153,95 @@ impl Checkout {
         for _ in 0..MAX_PAGES {
             let page = self
                 .driver
-                .diff(
-                    &self.repo,
-                    DiffSides::WorktreeAgainst(base),
-                    &scope,
-                    cursor,
-                    PAGE,
-                )
+                .diff(&self.repo, sides, &scope, cursor, PAGE)
                 .map_err(|e| e.cause)?;
-            for entry in &page.entries {
-                let path = text(&entry.path);
-                if let Some(old) = &entry.from {
-                    changes.renames.push((text(old), path.clone()));
-                }
-                changes.touched.push(path);
-            }
+            out.extend(page.entries);
             if page.complete {
-                return Ok(changes);
+                return Ok(out);
             }
             cursor = page.next_cursor;
         }
         Err("the change touches too many paths to read".to_owned())
+    }
+
+    /// The paths `git status` reports, ignored files left out: `(path, untracked)` for every changed tracked path
+    /// and every untracked file.
+    pub fn status(&self) -> Result<Vec<(String, bool)>, String> {
+        let mut out = Vec::new();
+        let mut cursor = None;
+        for _ in 0..MAX_PAGES {
+            let page = self
+                .driver
+                .status(
+                    &self.repo,
+                    Untracked::All,
+                    Submodules::Configured,
+                    Ignored::Excluded,
+                    cursor,
+                    PAGE,
+                )
+                .map_err(|e| e.cause)?;
+            out.extend(page.entries.iter().map(|e| (text(&e.path), e.untracked)));
+            if page.complete {
+                return Ok(out);
+            }
+            cursor = page.next_cursor;
+        }
+        Err("the checkout reports too many changed paths to read".to_owned())
+    }
+
+    /// The merge base of two commits.
+    pub fn merge_base(&self, left: &Oid, right: &Oid) -> Result<Oid, String> {
+        let facts = self
+            .driver
+            .compare_commits(&self.repo, left, right)
+            .map_err(|e| e.cause)?;
+        let base = facts["mergeBase"].as_str().unwrap_or_default();
+        if base.is_empty() {
+            return Err("no merge base".to_owned());
+        }
+        self.resolve(base)
+    }
+
+    /// The tree a commit records.
+    pub fn tree_of(&self, commit: &Oid) -> Result<String, String> {
+        let read = self
+            .driver
+            .read_objects(&self.repo, std::slice::from_ref(commit), 1024 * 1024)
+            .map_err(|e| e.cause)?;
+        match read.into_iter().next() {
+            Some(ReadObject::Present { bytes, .. }) => String::from_utf8_lossy(&bytes)
+                .lines()
+                .next()
+                .and_then(|line| line.strip_prefix("tree "))
+                .map(str::to_owned)
+                .ok_or_else(|| format!("{} is not a commit", commit.as_str())),
+            _ => Err(format!("{} cannot be read", commit.as_str())),
+        }
+    }
+
+    /// The text of one file at `commit`: `None` when it is absent there, an error when it cannot be read as text.
+    pub fn text_at(&self, commit: &Oid, path: &str) -> Result<Option<String>, String> {
+        let reads = self
+            .driver
+            .read_paths_at(
+                &self.repo,
+                commit,
+                &[path.as_bytes().to_vec()],
+                32 * 1024 * 1024,
+            )
+            .map_err(|e| e.cause)?;
+        match reads.into_iter().next().map(|r| r.value) {
+            Some(PathValue::Blob(bytes)) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+            Some(PathValue::Absent) => Ok(None),
+            Some(PathValue::NotABlob(kind)) => {
+                Err(format!("{path} at {}: {kind:?}", commit.as_str()))
+            }
+            Some(PathValue::Error(error)) => {
+                Err(format!("{path} at {}: {}", commit.as_str(), error.cause))
+            }
+            None => Err(format!("{path} at {}: no answer", commit.as_str())),
+        }
     }
 }
 

@@ -1,6 +1,23 @@
 # @fgos:v1
 # see: fgos config standard
-# @fgos:doc How a change is verified before it lands: the command that regenerates derived files and the files it rewrites.
+# @fgos:doc How a change is verified before it lands: the command that regenerates derived files and the files it rewrites, the checks `fgos coding verify` runs, and how `fgos coding test` finds and runs the project's tests.
 verify:
   # @fgos:doc The command that regenerates derived files before a change lands, with the files it rewrites; null runs none.
   regenerate: null
+  # @fgos:doc The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. Default: [].
+  checks: []
+  # @fgos:doc How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.
+  tests:
+    # @fgos:doc The Node test files and the runner that runs them.
+    node:
+      # @fgos:doc The runner, a list of words run with no shell; it gets the chosen test files, then the arguments after `--`. It appends the absolute path of each failing test file to the file `FGOS_TEST_FAILED_FILES_TO` names, writes dependency records to `FGOS_TEST_DEP_RECORD_TO` when that is set, and does not queue when `FGOS_FULL_SUITE_QUEUE_HELD=1`. Null: no Node runner (test files without one are refused, never a green empty run).
+      run: null
+      # @fgos:doc Project-relative globs of the Node test files. Default: ["test/**/*.test.mjs"].
+      files:
+        - test/**/*.test.mjs
+      # @fgos:doc A project-relative JSON file whose `fileCpu` maps a test file to the CPU seconds it costs; a test selected only through a dependency and costing at least 20 seconds is left to the full run. Null: no weights, nothing deferred.
+      weights: null
+    # @fgos:doc The Rust side of the project's tests.
+    rust:
+      # @fgos:doc Built artifact file name to the cargo package that builds it, for the dependency map: a test that starts, copies or loads the artifact depends on that package.
+      artifacts: {}

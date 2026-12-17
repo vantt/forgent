@@ -1,5 +1,7 @@
 # Phase 7 — Plan, run, refresh, build, report
 
+> Re-plan 261217: as written (no `build` verb).
+
 Wave 2. Depends on phases 2, 3, 4, 5, 6 (merge their branches first). One implementer. The largest phase.
 
 ## Context links

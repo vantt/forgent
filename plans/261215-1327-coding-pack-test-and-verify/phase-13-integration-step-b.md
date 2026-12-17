@@ -1,5 +1,7 @@
 # Phase 13 — Integration B: switch callers, prove, land
 
+> Re-plan 261217: NOT DONE on this branch (step B); see phase 11.
+
 Wave 4. Depends on phase 10 (step A landed, its release activated, A2 landed), phases 11 and 12. Owner: the lead.
 
 ## Steps

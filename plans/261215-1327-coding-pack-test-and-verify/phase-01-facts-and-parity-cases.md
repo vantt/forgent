@@ -1,5 +1,7 @@
 # Phase 1 — Facts inventory and parity cases
 
+> Re-plan 261217: inventory confirmed on main `6ee377a190` (no selector change since Plan 2 phase 4). The harness replays cases in a scratch clone under `$TMPDIR` (its own main checkout, a copy of the live dep map), not a linked worktree: the Rust side reads `verify.tests` from the trusted main checkout.
+
 Wave 1. Depends on Plan 2 landed. One implementer, text + one scratch harness in the plan directory. No source edits.
 
 ## Context links
@@ -105,3 +107,16 @@ wc -l plans/261215-1327-coding-pack-test-and-verify/reports/parity-cases.txt    
 
 ## Done when
 - Inventory confirmed; 48 cases written; the harness's self-check passes and leaves no worktree behind.
+
+## Result (261217)
+- Inventory confirmed at `6ee377a190`; no row added (the `domains/<pack>/rust/` and `pack.yaml` rule of the Node
+  selector is covered by B9-B12 through the crate graph).
+- `reports/parity-cases.txt`: 40 commit cases and 8 probes. `reports/parity-config.json`: the `verify.tests` value
+  phase 11 writes (runner, weights, the Node artifact table), which the harness puts in the clone's config.
+- `reports/parity-selector.mjs` deviates from req 3 in three places, each for the re-plan's reason: the scratch is a
+  `git clone --shared` under `$TMPDIR/fgos-work/` (its own main checkout, so both selectors read its config and map;
+  the harness refuses any directory without its own marker before a reset or the removal); `--config` takes the JSON
+  value of `verify.tests`; the Node selector's git addon is staged once per clone in a cargo folder of its own and
+  every Node run reuses that staged manifest (otherwise each case rebuilds and stages one, which filled the tmpfs
+  quota: EDQUOT, and shared artifact names with this checkout's cargo folder).
+- Self-check (Node on both sides): 48 cases equal, one skipped commit replaced, no scratch left behind.

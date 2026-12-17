@@ -631,6 +631,7 @@ dependencies = [
 name = "fgos-coding"
 version = "0.2.0"
 dependencies = [
+ "fgos-canonical-json",
  "fgos-config",
  "fgos-durable-file",
  "fgos-event-store",
@@ -640,9 +641,12 @@ dependencies = [
  "fgos-identity",
  "fgos-process",
  "fgos-semantic-search",
+ "fgos-write-scope",
  "fgos-yaml-doc",
+ "regex",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
 ]
 

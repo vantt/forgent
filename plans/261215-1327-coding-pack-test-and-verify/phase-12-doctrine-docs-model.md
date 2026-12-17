@@ -1,5 +1,7 @@
 # Phase 12 — Doctrine, docs, model, changelog B (step B)
 
+> Re-plan 261217: NOT DONE on this branch (step B); see phase 11.
+
 Prepared in wave 1 on its own branch (text only); rebased onto post-A main and landed with phase 11 in phase 13.
 One implementer. Every maintained-doc change goes through the documentation write door (`fgos doc locate`, then grow
 the unit that carries the claim; no new document).

@@ -1,5 +1,7 @@
 # Phase 8 — `fgos coding verify` and evidence
 
+> Re-plan 261217: as written.
+
 Wave 2. Depends on phases 4 (changes, tree, status), 5 (settings), 6 (env scrub). One implementer.
 
 ## Context links

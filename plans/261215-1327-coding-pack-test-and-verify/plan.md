@@ -4,7 +4,7 @@ description: "Port the generic core of scripts/test-affected.mjs into the fgos-c
 status: draft
 priority: P1
 effort: 16h
-branch: plan/coding-pack-test-and-verify
+branch: plan/coding-pack-verify-impl
 tags: [refactor, infra, domain-pack, testing]
 blockedBy: [261124-1026-harden-next-round, 261215-1220-land-trunk-transaction-only, 261215-1236-coding-pack-and-authority]   # order: harden → Plan 1 → Plan 2 → this plan (see "Rebased on harden-next-round")
 blocks: []
@@ -22,6 +22,22 @@ Written against the **end state of Plan 2** (`plans/261215-1236-coding-pack-and-
 (`plans/261215-1220-land-trunk-transaction-only/`, including its rollout step B). Plan 2 artifacts this plan depends on
 are listed in "Depends on Plan 1 / Plan 2"; none of them exists on main today (verified 2026-12-15:
 `domains/coding/rust` absent, `Cargo.toml` members still list `packages/component-authority/rust`).
+
+## Re-plan 261217 (against origin/main `6ee377a190`)
+
+Plan 2 (`plans/261215-1236-coding-pack-and-authority`), Plan 1 step B (`f8600de88f`: project `land:` became
+`verify:`, `protectedConfigPaths` holds `verify`) and harden-next-round (all Node `src/` and `bin/` deleted) are on
+main. What that changes:
+
+| Phase | Status | Retarget |
+|---|---|---|
+| 1 | done in place | inventory holds (selector files unchanged since Plan 2 phase 4 added `domains/` and `fgos-coding`). The harness replays cases in a scratch **clone** under `$TMPDIR`, not a linked worktree: the Rust side reads `verify.tests` from the trusted main checkout, which for a linked worktree is the real main checkout (no values there before A2); the clone is its own main checkout and gets a copy of the live dep map |
+| 2-5 | to do | as written; the pack crate exists (`domains/coding/rust`, tests aggregated in `tests/all.rs` with `autotests = false`, so each new test file is a `#[path]` module there) |
+| 6 | shrunk | harden deleted the recursion guard (`RECURSION_GUARD_VAR` has no Rust user left; `legacy_exec.rs` no longer sets it), so `child_env.rs` holds only `HOST_BIN_VAR` and `scrub_host_set` removes that one variable; the pack lane (`apps/fgos/src/pack_exec.rs`, there is no `child_exec.rs`) and `domains/coding/rust/src/host.rs` use the one constant. `--dir` before `--` and the sub-less verb check stay |
+| 7-9 | to do | lib.rs/main.rs/cli.rs are edited by the phase that adds each module (one implementer, so the "local uncommitted `mod` line" step is dropped); the `coding` route row forwards the whole prefix (`pack: coding`), so phase 9 edits no route data |
+| 10 | partly host step | compile, parity, regenerate and tests run here; land A, `fgos release run` and activation are host steps of the landing session |
+| A2 | folded into A when the activated release tolerates the keys (checked in phase 10) | |
+| 11-13 (step B) | **not done: named debt** | B switches `release.checks` to `fgos coding test run` and deletes the Node selector. It needs A's release activated first (main's recipe would name a verb no activated release has); its reverse path (revert B, Node path back) is real, but it cannot be proven green from this branch. Carried as one follow-up with its host steps in the closing report |
 
 ## Outcome
 

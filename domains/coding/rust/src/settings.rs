@@ -1,0 +1,281 @@
+//! What the project declares for `fgos coding test` and `fgos coding verify`: `verify.tests` (the Node runner, test
+//! file globs and weights file, the Rust artifact table) and `verify.checks`, read through the config door. Both come
+//! whole from the trusted main checkout (`x-fgos-sensitivity: command`), so a branch never chooses the policy its
+//! own evidence records; the digests name the policy a run or a verify used.
+
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// The default test file globs, the config standard's.
+pub const DEFAULT_NODE_FILES: &str = "test/**/*.test.mjs";
+
+/// `verify.tests` as a run reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestSettings {
+    pub node_run: Option<Vec<String>>,
+    pub node_files: Vec<String>,
+    pub node_weights: Option<String>,
+    pub rust_artifacts: BTreeMap<String, String>,
+}
+
+impl Default for TestSettings {
+    fn default() -> Self {
+        TestSettings {
+            node_run: None,
+            node_files: vec![DEFAULT_NODE_FILES.to_owned()],
+            node_weights: None,
+            rust_artifacts: BTreeMap::new(),
+        }
+    }
+}
+
+impl TestSettings {
+    /// The settings as JSON, the form the digest hashes.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "node": {"run": self.node_run, "files": self.node_files, "weights": self.node_weights},
+            "rust": {"artifacts": self.rust_artifacts},
+        })
+    }
+}
+
+/// One entry of `verify.checks`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifyCheck {
+    pub name: String,
+    pub run: Vec<String>,
+}
+
+fn effective(root: &Path, path: &str) -> Result<Option<Value>, String> {
+    fgos_config::provider::effective_value(root, path)
+        .map_err(|refusal| format!("{path}: {}: {}", refusal.reason, refusal.detail))
+}
+
+fn words(value: &Value, path: &str) -> Result<Vec<String>, String> {
+    value
+        .as_array()
+        .filter(|list| !list.is_empty())
+        .and_then(|list| list.iter().map(|w| w.as_str().map(str::to_owned)).collect())
+        .ok_or_else(|| format!("{path}: not a non-empty list of words"))
+}
+
+/// A project-relative path or glob: never absolute, never through `..`.
+fn relative(raw: &str, path: &str) -> Result<String, String> {
+    fgos_write_scope::canonicalize(raw)
+        .map_err(|_| format!("{path}: must be a project-relative path without \"..\""))
+}
+
+/// `verify.tests` of the project at `root`, the standard's defaults where it says nothing.
+pub fn test_settings(root: &Path) -> Result<TestSettings, String> {
+    let mut settings = TestSettings::default();
+    let Some(tests) = effective(root, "verify.tests")? else {
+        return Ok(settings);
+    };
+    let node = &tests["node"];
+    if !node["run"].is_null() {
+        settings.node_run = Some(words(&node["run"], "verify.tests.node.run")?);
+    }
+    if let Some(files) = node["files"].as_array() {
+        settings.node_files = files
+            .iter()
+            .map(|f| {
+                f.as_str()
+                    .ok_or_else(|| "verify.tests.node.files: not a list of globs".to_owned())
+                    .and_then(|f| relative(f, "verify.tests.node.files"))
+            })
+            .collect::<Result<_, _>>()?;
+    }
+    if let Some(weights) = node["weights"].as_str() {
+        settings.node_weights = Some(relative(weights, "verify.tests.node.weights")?);
+    }
+    if let Some(table) = tests["rust"]["artifacts"].as_object() {
+        for (name, package) in table {
+            let package = package
+                .as_str()
+                .ok_or_else(|| format!("verify.tests.rust.artifacts.{name}: not a package name"))?;
+            settings
+                .rust_artifacts
+                .insert(name.clone(), package.to_owned());
+        }
+    }
+    Ok(settings)
+}
+
+/// `verify.checks` of the project at `root`, in declared order.
+pub fn verify_checks(root: &Path) -> Result<Vec<VerifyCheck>, String> {
+    let Some(checks) = effective(root, "verify.checks")? else {
+        return Ok(Vec::new());
+    };
+    checks
+        .as_array()
+        .ok_or_else(|| "verify.checks: not a list".to_owned())?
+        .iter()
+        .enumerate()
+        .map(|(i, check)| {
+            let path = format!("verify.checks[{i}]");
+            Ok(VerifyCheck {
+                name: check["name"]
+                    .as_str()
+                    .filter(|n| !n.trim().is_empty())
+                    .ok_or_else(|| format!("{path}.name: missing"))?
+                    .to_owned(),
+                run: words(&check["run"], &format!("{path}.run"))?,
+            })
+        })
+        .collect()
+}
+
+/// The CPU weight of each test file from the weights file (`fileCpu`); none declared or no file: no weights. The
+/// file must sit under `root` with no symlinked parent; its contents never appear in an error.
+pub fn weights(root: &Path, settings: &TestSettings) -> Result<BTreeMap<String, f64>, String> {
+    let Some(file) = &settings.node_weights else {
+        return Ok(BTreeMap::new());
+    };
+    let mut at = root.to_path_buf();
+    for part in file.split('/') {
+        at.push(part);
+        if at
+            .symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            return Err(format!(
+                "verify.tests.node.weights: {file} passes through a symlink"
+            ));
+        }
+    }
+    let Ok(text) = std::fs::read_to_string(&at) else {
+        return Ok(BTreeMap::new());
+    };
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|_| format!("verify.tests.node.weights: {file} is not JSON"))?;
+    Ok(value["fileCpu"]
+        .as_object()
+        .map(|cpu| {
+            cpu.iter()
+                .filter_map(|(test, seconds)| seconds.as_f64().map(|s| (test.clone(), s)))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+fn digest(value: &Value) -> String {
+    let text = fgos_canonical_json::canonical_json(value).unwrap_or_default();
+    format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+/// The sha256 of the canonical JSON of the test policy.
+pub fn tests_digest(settings: &TestSettings) -> String {
+    digest(&settings.to_json())
+}
+
+/// The sha256 of the canonical JSON of the declared checks.
+pub fn checks_digest(checks: &[VerifyCheck]) -> String {
+    digest(&json!(checks
+        .iter()
+        .map(|c| json!({"name": c.name, "run": c.run}))
+        .collect::<Vec<_>>()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    static PROJECTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn project(config: &str) -> std::path::PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "fgos-coding-settings-{}-{}",
+            std::process::id(),
+            PROJECTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".fgos")).unwrap();
+        let status = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        std::fs::write(root.join(".fgos/config.yaml"), config).unwrap();
+        root
+    }
+
+    #[test]
+    fn absent_keys_read_as_defaults_and_declared_values_as_written() {
+        let root = project("# @fgos:v1\n");
+        assert_eq!(test_settings(&root).unwrap(), TestSettings::default());
+        assert!(verify_checks(&root).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+
+        let root = project(
+            "# @fgos:v1\nverify:\n  checks:\n    - name: fmt\n      run: [cargo, fmt, --check]\n  tests:\n    node:\n      run: [node, run.mjs]\n      weights: w.json\n    rust:\n      artifacts: {fgos: fgos}\n",
+        );
+        std::fs::write(
+            root.join("w.json"),
+            r#"{"fileCpu": {"test/a.test.mjs": 30.5}}"#,
+        )
+        .unwrap();
+        let settings = test_settings(&root).unwrap();
+        assert_eq!(
+            settings.node_run,
+            Some(vec!["node".to_owned(), "run.mjs".to_owned()])
+        );
+        assert_eq!(settings.node_files, [DEFAULT_NODE_FILES]);
+        assert_eq!(settings.rust_artifacts["fgos"], "fgos");
+        assert_eq!(weights(&root, &settings).unwrap()["test/a.test.mjs"], 30.5);
+        assert_eq!(
+            verify_checks(&root).unwrap(),
+            [VerifyCheck {
+                name: "fmt".into(),
+                run: vec!["cargo".into(), "fmt".into(), "--check".into()]
+            }]
+        );
+        assert_ne!(
+            tests_digest(&settings),
+            tests_digest(&TestSettings::default())
+        );
+        assert_eq!(tests_digest(&settings), tests_digest(&settings.clone()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_absolute_or_parent_escaping_weights_or_files_path_is_refused_without_echoing_contents() {
+        for (key, value) in [
+            ("weights", "/etc/secret.json"),
+            ("weights", "../outside.json"),
+            ("files", "[\"../x/**/*.test.mjs\"]"),
+        ] {
+            let root = project(&format!(
+                "# @fgos:v1\nverify:\n  tests:\n    node:\n      {key}: {value}\n"
+            ));
+            let error = test_settings(&root).unwrap_err();
+            assert!(
+                error.starts_with(&format!("verify.tests.node.{key}")),
+                "{error}"
+            );
+            assert!(!error.contains("secret"), "{error}");
+            let _ = std::fs::remove_dir_all(&root);
+        }
+        #[cfg(unix)]
+        {
+            let root =
+                project("# @fgos:v1\nverify:\n  tests:\n    node:\n      weights: link/w.json\n");
+            let outside =
+                std::env::temp_dir().join(format!("fgos-coding-outside-{}", std::process::id()));
+            std::fs::create_dir_all(&outside).unwrap();
+            std::fs::write(outside.join("w.json"), r#"{"fileCpu": {"private": 1}}"#).unwrap();
+            std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+            let settings = test_settings(&root).unwrap();
+            let error = weights(&root, &settings).unwrap_err();
+            assert!(
+                error.contains("symlink") && !error.contains("private"),
+                "{error}"
+            );
+            let _ = std::fs::remove_dir_all(&root);
+            let _ = std::fs::remove_dir_all(&outside);
+        }
+    }
+}

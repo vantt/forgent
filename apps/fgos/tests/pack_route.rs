@@ -45,6 +45,13 @@ verbs:
         type: object
         properties:
           all: { type: boolean, description: Everything. }
+- name: verify
+  invoke: fgos coding verify [--base <ref>]
+  description: A fixture verb without sub-verbs.
+  parameters:
+    type: object
+    properties:
+      base: { type: string, description: The base. }
 permissions:
   planner:
   - prefix: coding authority locate
@@ -249,11 +256,11 @@ fn a_pack_not_shipped_or_a_verb_sub_or_flag_the_pack_does_not_declare_is_refused
     for (args, said) in [
         (
             vec!["coding"],
-            "coding requires a subcommand. Available: authority",
+            "coding requires a subcommand. Available: authority, verify",
         ),
         (
             vec!["coding", "nope"],
-            "unknown coding subcommand \"nope\". Available: authority",
+            "unknown coding subcommand \"nope\". Available: authority, verify",
         ),
         (
             vec!["coding", "authority", "nope"],
@@ -284,4 +291,58 @@ fn a_pack_not_shipped_or_a_verb_sub_or_flag_the_pack_does_not_declare_is_refused
     }
     assert_eq!(unshipped.stub("argv"), None);
     assert_eq!(scene.stub("argv"), None, "no refused call reached the pack");
+}
+
+#[test]
+fn the_resolved_root_is_passed_before_double_dash_so_runner_args_reach_the_pack_unchanged() {
+    let scene = Scene::new(true);
+    let output = scene.host(&[
+        "coding",
+        "verify",
+        "--base",
+        "main",
+        "--",
+        "--test-concurrency",
+        "2",
+        "--dir",
+        "elsewhere",
+    ]);
+    assert_eq!(output.status.code(), Some(7), "{}", stderr(&output));
+    assert_eq!(
+        scene.stub("argv").unwrap(),
+        [
+            "verify",
+            "--base",
+            "main",
+            "--dir",
+            scene.project().to_str().unwrap(),
+            "--",
+            "--test-concurrency",
+            "2",
+            "--dir",
+            "elsewhere",
+        ]
+    );
+}
+
+#[test]
+fn a_pack_verb_without_sub_verbs_checks_its_own_parameters() {
+    let scene = Scene::new(true);
+    let output = scene.host(&["coding", "verify", "--nope", "x"]);
+    assert_eq!(
+        output.status.code(),
+        Some(fgos_host_runtime::exit_codes::validation()),
+        "{}",
+        stderr(&output)
+    );
+    assert!(
+        stderr(&output).contains("unknown flag \"--nope\""),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(
+        scene.stub("argv"),
+        None,
+        "the refused call never reached the pack"
+    );
 }
