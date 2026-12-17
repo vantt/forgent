@@ -140,8 +140,24 @@ impl PlanPort for Stub {
     }
 }
 
-/// A scratch project; its plans live under `<root>/plans`.
-fn project() -> PathBuf {
+/// A scratch project; its plans live under `<root>/plans`. Dropping it removes the directory, so a test run
+/// leaves nothing in the temp directory.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn project() -> Scratch {
     let root = std::env::temp_dir().join(format!(
         "fgos-coding-plan-check-{}-{}",
         std::process::id(),
@@ -149,7 +165,7 @@ fn project() -> PathBuf {
     ));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("plans")).unwrap();
-    fs::canonicalize(root).unwrap()
+    Scratch(fs::canonicalize(root).unwrap())
 }
 
 fn write(path: &Path, text: &str) {
@@ -219,7 +235,7 @@ fn messages(notes: &[fgos_coding::plan::rules::Note]) -> Vec<String> {
 fn errors_with(stub: &Stub, text: &str) -> Vec<String> {
     let root = project();
     let dir = add(&root, "p", text);
-    messages(&Checker::new(stub, root).check_plan_dir(&dir, None).errors)
+    messages(&Checker::new(stub, root.to_path_buf()).check_plan_dir(&dir, None).errors)
 }
 
 fn errors_of(text: &str) -> Vec<String> {
@@ -490,7 +506,7 @@ fn a_host_is_a_machine_id_and_one_identity_does_not_know_is_a_warning_while_an_u
         machines: Err("identity unreadable".into()),
         ..Stub::default()
     };
-    let checker = Checker::new(&unreadable, root);
+    let checker = Checker::new(&unreadable, root.to_path_buf());
     let first = checker.check_plan_dir(&unknown, None).warnings.len();
     let second = checker.check_plan_dir(&unknown, None).warnings.len();
     assert_eq!(
@@ -847,7 +863,7 @@ fn a_plan_judged_as_ready_meets_the_ready_rules_though_its_file_says_draft() {
     );
     let dir = add(&root, "p", &text);
     let stub = Stub::default();
-    let checker = Checker::new(&stub, root);
+    let checker = Checker::new(&stub, root.to_path_buf());
     assert!(checker.check_plan_dir(&dir, None).errors.is_empty());
     let ready = messages(&checker.check_plan_dir(&dir, Some("ready")).errors);
     assert!(
@@ -1634,7 +1650,7 @@ fn fast_fixture() -> String {
 }
 
 /// A scratch project holding `packages/` (a directory), `LICENSE` and `Makefile` (files with no extension).
-fn fast_project() -> PathBuf {
+fn fast_project() -> Scratch {
     let root = project();
     fs::create_dir_all(root.join("packages")).unwrap();
     fs::create_dir_all(root.join("dir.with.dot")).unwrap();
@@ -1654,7 +1670,7 @@ fn fast_errors(text: &str) -> Vec<String> {
         ],
         ..Stub::default()
     };
-    let result = Checker::new(&stub, root).check_plan_dir(&dir, None);
+    let result = Checker::new(&stub, root.to_path_buf()).check_plan_dir(&dir, None);
     result
         .errors
         .iter()
@@ -1686,7 +1702,7 @@ fn the_golden_fast_lane_fixture_passes_and_an_unknown_lane_is_refused_at_any_sta
         machines: Ok(["fg-server-sqs7es".to_owned()].into()),
         ..Stub::default()
     };
-    let result = Checker::new(&stub, root).check_plan_dir(&dir, None);
+    let result = Checker::new(&stub, root.to_path_buf()).check_plan_dir(&dir, None);
     assert_eq!(
         (messages(&result.errors), messages(&result.warnings)),
         (vec![], vec![])
@@ -1995,7 +2011,7 @@ fn the_verb_refuses_a_call_that_names_no_plan_or_more_than_one_way_to_choose_pla
             .args(["plan", "check"])
             .args(args)
             .arg("--dir")
-            .arg(&root)
+            .arg(root.as_path())
             .output()
             .unwrap()
             .status
