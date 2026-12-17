@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Chain an item's short workflows by declared artifacts through the workflowFor seam in the engine"
-status: draft
+status: done
 priority: P1
 blockedBy:
   - 261124-1026-harden-next-round

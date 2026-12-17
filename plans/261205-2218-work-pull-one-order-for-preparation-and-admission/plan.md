@@ -1,12 +1,11 @@
 ---
 contract: plan-v1
 title: "Work pull: one machine-computed order for preparing backlog items and admitting ready plans, gated by the item's ceiling and the referee's portfolio verdict"
-status: ready
+status: done
 priority: P1
 blockedBy:
   - 261125-2137-domain-agnostic-item-component
   - 261205-1429-workflow-chaining-by-declared-artifacts
-base: f8070aa28752c9706f9e8bd0ad1726dcf5c7b892
 footprint:
   - plans/261205-2218-work-pull-one-order-for-preparation-and-admission/**
   - packages/supervision/rust/**
@@ -36,8 +35,6 @@ source:
   - plans/discussions/ds-ipvis4jkpc-work-pull/DISCUSSION.md
   - p-xz3rns7o52
 created: 2026-12-05
-lead: head:lead-forgent-261205-2218-work-p-73e4d
-host: fg-server2-jdp2bv
 ---
 
 # Work pull: one order for preparation and admission

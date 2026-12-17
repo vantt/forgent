@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "HARDEN next round: harden every layer still in Node with the HARDEN per-layer loop, Work last"
-status: draft
+status: done
 priority: P1
 blockedBy:
   - 261121-2110-component-authority-doors
