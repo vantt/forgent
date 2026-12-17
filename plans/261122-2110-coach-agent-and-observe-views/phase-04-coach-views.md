@@ -48,7 +48,7 @@ door, versioned and held by contract tests.
    - U11 `coach-outcomes`: questions asked by the coach (`fgos.question.asked`, `fgos.question.asker.persona` =
      `coach`) with their answers, and `fgos.friction.resolved` with producer `coach` and a `filed:` reason.
 3. **When the grammar cannot express a view.** Write the closest honest form, name the gap in `views.md`, and record
-   one friction of class `coach-query-gap` (layer `observe`). Add no query feature here.
+   one friction of class `coach-query-gap` (layer `tool`). Add no query feature here.
 4. **Reuse list.** `core/skills/fgos-coach/references/views.md`: each use case with its view path; U6, U8 and U9 by the
    reused definitions' paths; the goal each view measures (Ship Faster, Release con người, DoD), matching
    `references/goal-compass.md`.

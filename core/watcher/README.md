@@ -34,6 +34,8 @@ The own window slides: its `since` is `-30d` from now, so an incident older than
 
 `head-gone` is also `"window": "own"` with `since` `-30d`: the head-state source stamps a `gone` head with the `startedAt` of its placement, not with the tick, so the row's `max:ts` and the event id stay the same while the head stays gone and a handled incident is not raised again. A placement older than 30 days leaves the window.
 
+`coach-due` and `coach-due-floor` both raise row kind `coach-due` from `fgos.friction.unsettled` (subject `project:friction`), with their own window. `coach-due` answers one row per signature with at least `coach.signatureThreshold` unsettled records in 30 days (`min:ts`: the signature's first record, so the id is stable while it grows); `coach-due-floor` answers one row when any friction is unsettled (`max:ts`: the newest). Each drops its rows while a head whose role starts `head:coach-` was seen within `coach.minGapHours` (signature) or `coach.floorDays` (floor). The supervisor starts the coach (supervision spec §5, "Coach due").
+
 Plan subject ids and plan refs are `plans/<name>`, never the bare name.
 
 A lead is a head whose `fgos.head.role` starts `head:lead-` or `lead:` (`lead-ended`, `watcher-active`). `watcher-active` raises one row per running plan or live lead; no row means idle. `watcher-overdue` takes its factor from `watcher.overdueFactor`; `supervisor-idle-burn` tests only the newest tick at or before the wake.

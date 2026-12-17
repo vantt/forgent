@@ -31,8 +31,8 @@ moment it happens:
    `plan:<dir>`, `run:<id>`, `session:<id>`); `--ref` names the plan, phase, run or backlog row you serve and repeats.
    The host names any value it refuses.
 3. Put in `--detail` what a stranger needs: what you were doing, the exact command and the refusal code or error line,
-   what you did instead, and what would have saved the time. Redact secrets, names and the owner's own words: friction
-   records sit in a git-tracked path.
+   what you did instead, and what would have saved the time. Redact secrets, names and the owner's own words: a
+   project may track friction records in git. Private text goes through `--private-detail` (see the fragment below).
 
 A worker that cannot run the command lists the same facts under `frictions` in its result claim (at most five). If
 neither works, write them in your own report so they are not lost. Never retry in a loop and never record the same

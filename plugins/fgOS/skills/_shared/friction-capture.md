@@ -29,7 +29,11 @@ changes your work, and a failed recording is not your problem.
    run, plan and phase.
 4. A communication shortfall takes layer `owner-communication` and a fault signature as `--error-class`. Put a short
    redacted paraphrase of the owner's reaction and of your own message in `--detail`, never the owner's words
-   verbatim, no names and no private details: friction records sit in a git-tracked path. If the door refuses, write
+   verbatim, no names and no private details: a project may track friction records in git (this repository ignores
+   `.fgos/observe/records/`; another project may not). Text that must stay private (the owner's words, a transcript
+   excerpt, output that may hold a credential) goes with `--private-detail`: the record keeps only
+   `fgos.friction.detail_ref` and the text goes to `.fgos/observe/private/<writerId>.jsonl`, a store that ignores
+   itself in git and is read back with `fgos friction show`. If the door refuses, write
    the same facts into your own working file (the discussion or the plan report) and record it once the door works;
    never lost, never blocking.
 

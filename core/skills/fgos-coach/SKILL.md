@@ -21,8 +21,9 @@ by default).
 
 1. **Goal compass.** Read `references/goal-compass.md`: each written goal source, its place in the fixed priority
    order, and the views that measure it. Goals come only from those sources.
-2. **Inputs.** Read `references/views.md` and its views when that file exists; until then read `fgos friction rank`
-   and the reused definitions the compass names (`fgos metrics query --def <file>`). Read
+2. **Inputs.** Read `references/views.md` and run its views: every coach view at once with
+   `fgos metrics query --def core/coach/observe/definitions --json`, and the reused definitions it names one by one.
+   For rule and memory evidence follow `references/curation.md` (counts only; never transcript or memory text). Read
    `fgos questions --answered --json` too: a class of question the owner answers the same way again and again (the
    recommended option every time, for example) is a precedent, proposed as rule text in step 6.
 3. **Pick.** At most `coach.maxSignatures` problems, ranked by the goal they hurt (its rank in the compass), then by
@@ -46,7 +47,7 @@ by default).
    (`fgos backlog show <row id>`), run `fgos friction resolve --class <signature> --reason filed:<row id> --by coach`,
    and report its count before and after.
 8. **Record what the coach itself got wrong.** An owner rejection or re-aim of a proposal: friction class
-   `coach-misread-goal`. A question the views cannot answer: class `coach-query-gap`, layer `observe`. Both through
+   `coach-misread-goal`. A question the views cannot answer: class `coach-query-gap`, layer `tool`. Both through
    `fgos friction record` (`../_shared/friction-capture.md`).
 9. **Stop** after the report is landed and the steps above are done.
 

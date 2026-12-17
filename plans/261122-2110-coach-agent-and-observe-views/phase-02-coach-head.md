@@ -66,7 +66,7 @@ The generated surfaces may be rebuilt on this phase's branch for the probe; phas
    - Settle what was filed: for each signature of the previous coach report whose backlog row now exists, run
      `fgos friction resolve --class <sig> --reason filed:<row id> --by coach`, and report its count before and after.
    - Record an owner rejection or re-aim as friction class `coach-misread-goal`, and a question the views cannot answer
-     as `coach-query-gap` (layer `observe`).
+     as `coach-query-gap` (layer `tool`).
    - Private text (transcript excerpts, people's words) never goes into the report.
    - Stop after the report.
 4. **Supervisor action.** In `core/skills/fgos-supervisor/SKILL.md`, a short section "Coach due": on event
