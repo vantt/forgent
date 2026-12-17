@@ -130,6 +130,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | coding evidence adapters | `coding-domain` | `docs/platform/component-boundary.md` |
 | the pack manifest domains/coding/pack.yaml: verbs, sub-verbs, flags and permission rows | `coding-pack` | `docs/platform/component-authority/spec.md` |
 | the fgos-coding binary: argument checks against the manifest, project root, and the call into each verb | `coding-pack` | `docs/platform/component-authority/spec.md` |
+| test selection, verification and evidence: `fgos coding test` (the dependency map, the change's reach, the runs) and `fgos coding verify` (the project's declared checks and the evidence keyed by tree) | `coding-pack` | `docs/platform/component-authority/spec.md` |
 | who owns what: components, subcomponents, doors, contract index, file-to-component mappings | `component-authority` | `docs/platform/component-authority/spec.md` |
 | single structural model at packages/component-authority/model/ | `component-authority` | `docs/platform/component-authority/spec.md` |
 | locate and declare doors for structural registration | `component-authority` | `docs/platform/component-authority/spec.md` |

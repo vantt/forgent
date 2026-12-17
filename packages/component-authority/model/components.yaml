@@ -1296,6 +1296,7 @@
   owns:
     - "the pack manifest domains/coding/pack.yaml: verbs, sub-verbs, flags and permission rows"
     - "the fgos-coding binary: argument checks against the manifest, project root, and the call into each verb"
+    - "test selection, verification and evidence: `fgos coding test` (the dependency map, the change's reach, the runs) and `fgos coding verify` (the project's declared checks and the evidence keyed by tree)"
   mustNotOwn:
     - "routing a verb to a pack (owned by host-surface: apps/fgos/src/pack_exec.rs)"
     - "the component authority model and its rules (owned by component-authority)"

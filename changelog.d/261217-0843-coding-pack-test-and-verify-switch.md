@@ -1,0 +1,2 @@
+- Changed: the release checks, the Definition of Done and the coding doctrine run `fgos coding test run` and `fgos coding verify` instead of the Node test selector.
+- Removed: `scripts/test-affected.mjs` and `scripts/lib/test-deps.mjs`; use `fgos coding test plan|run|refresh|report`.

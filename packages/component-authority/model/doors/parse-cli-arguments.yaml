@@ -18,9 +18,6 @@ allowed:
   - path: apps/fgctl/src/help.rs
     count: 1
     reason: fgctl is a separate CLI whose flag grammar takes `--name=value`, which the host grammar does not; its verb tables and help words are its own
-  - path: scripts/test-affected.mjs
-    count: 1
-    reason: the test planner's own flag reader, exported so the release door's base choice (`FGOS_RELEASE_BASE`) is proven on it; it parses a build script's call, not a host verb
   - path: packages/workflow/rust/src/propose/mod.rs
     count: 3
     reason: "`workflow propose` writes command lines for a person to run: it judges whether a value it puts in one would read as a flag, and leaves the flags it generates bare; it parses no call"
@@ -30,5 +27,5 @@ allowed:
   - path: packages/git/rust/src/delete_guard.rs
     count: 1
     reason: the delete guard reads the long options of an `rm` inside a shell command it judges (`--recursive`, `--`); it parses no call of this program
-retiredBy: "p-t5f7xzlpvc: the one .mjs reader left is the test planner's own (scripts/test-affected.mjs); it goes when the test planner reads its call through the host"
+retiredBy: "p-t5f7xzlpvc: the last .mjs reader (the Node test planner) went when test selection moved to `fgos coding test`, which reads its call through the host; the readers above are the debt left"
 reason: "one parser, fgos_host_runtime::cli_args, proven against test/rust-host/fixtures/parse-args-vectors.json. Other readers of `--flag` tokens are debt: each predates the parser and reads its own grammar"

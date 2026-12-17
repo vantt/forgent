@@ -15,7 +15,7 @@ land point, `fgos land <plan slug>/plan`; a single branch outside a plan runs it
 `fgos land <branch>`. Every command is read from `.fgos/config.yaml` at the time you run it, never copied from here.
 
 Around it, on a plan branch:
-- Phase verification: a parallel phase runs `node scripts/test-affected.mjs run --base <plan slug>/plan` in its own
+- Phase verification: a parallel phase runs `fgos coding test run --base <plan slug>/plan` in its own
   worktree before the lead merges it into the plan branch; a sequential phase runs it on the plan branch against the
   commit before its own.
 - Integration verification after each wave: the combined-tree gate of `core/skills/_shared/plan-contract.md` section 4
@@ -32,12 +32,12 @@ Around it, on a plan branch:
 2. Run `verify.regenerate.run` and commit what it changed. The confined write seat runs it itself when
    `runner.confinement.regenerateChain` is on (the standard default), else the unit that implements the phase runs
    it; a lead never hand-edits a generated file.
-3. Run the cheap checks the diff calls for:
-   - a branch carrying `plans/*/plan.md` or `plans/*/phase-*.md`: `node scripts/plan-contract-check.mjs <those files>`
-     (the plan contract; the footprint, host and marker guards are the head land frame's, not a step here);
-   - a branch carrying `plans/backlog/**` or `docs/**`: `node scripts/check-decision-citation-drift.mjs`;
-   - a branch carrying code: `fgos coding authority check --diff <target>`.
-4. Phase verify: `node scripts/test-affected.mjs run --base <target>`.
+3. A branch carrying `plans/*/plan.md` or `plans/*/phase-*.md`: `node scripts/plan-contract-check.mjs <those files>`
+   (the plan contract; the footprint, host and marker guards are the head land frame's, not a step here).
+4. Verify: `fgos coding verify --base <target>` on the committed tree. It runs the project's `verify.checks` in
+   order (in this repository: the authority diff, the format check, citation drift and the affected tests through
+   `fgos coding test run`), stops at the first that fails, and writes evidence for the tree under the main
+   checkout's `.fgos/runtime/coding/verify/`. A dirty tree is refused; commit first.
 5. Closing gate: `fgos release check --worktree <path>`.
 6. Any rebase or merge of the target after step 4 means steps 2 to 5 again.
 

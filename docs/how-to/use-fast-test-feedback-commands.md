@@ -18,18 +18,25 @@ npm run test:canary -- --from-file /tmp/my-list.txt   # one path per line
 Any flag-shaped argument (e.g. a reporter) applies only to the canary
 sub-run, never to the full suite that follows.
 
-## `node scripts/test-affected.mjs plan` and `run`
+## `fgos coding test plan` and `run`
 
 `plan` prints which test files and which Rust crates your current changes
 (committed since `main`, staged, unstaged and untracked) can affect, and why
 each test was chosen. `run` runs exactly that set: the selected test files
-through `scripts/run-tests.mjs`, then `cargo test -p` for the touched crates and
-the crates whose tests link them. It takes about a second to plan, whatever the
+through the project's declared runner (`verify.tests.node.run` in
+`.fgos/config.yaml`; in this repository `node scripts/run-tests.mjs`), then
+`cargo test -p` for the touched crates and the crates whose tests link them.
+A project declares its runner, its test file globs (`verify.tests.node.files`),
+its suite weights file (`verify.tests.node.weights`) and its built-artifact
+table (`verify.tests.rust.artifacts`); the values are read from the main
+checkout, so a branch never chooses its own test policy. Node test files with no
+declared runner are refused (`node-runner-undeclared`), never a green empty run. It takes about a second to plan, whatever the
 size of the suite.
 
 ```sh
-node scripts/test-affected.mjs plan
-node scripts/test-affected.mjs run
+fgos coding test plan
+fgos coding test run
+fgos coding test run --only node -- --test-name-pattern=parser   # runner arguments after --
 ```
 
 The selection comes from a measured map, not a hand-written table: a full run
@@ -39,7 +46,7 @@ file that imports one through an import added since the map was recorded (an
 import that existed then is already in the test's record). A change only under
 a crate's `tests/`, `benches/` or `examples/` runs that crate's own
 `cargo test -p` and selects no Node test through the crate. The map lives at `.fgos/runtime/test-deps.json` of the
-main checkout. Build or rebuild it with `node scripts/test-affected.mjs refresh`,
+main checkout. Build or rebuild it with `fgos coding test refresh`,
 which runs the whole suite once. Without a map, with a base that does not
 resolve, or with no change against the base (a clean checkout of the trunk
 tip), `plan` and `run` choose the whole suite and the whole workspace.
@@ -55,7 +62,7 @@ and not against itself; with no release on record the base stays `main` and the
 run is full.
 
 Heavy tests are left out of the check: a test selected only through a
-dependency whose cost in `test/suite-baseline.json` is at least 20 CPU seconds
+dependency whose cost in the weights file (`verify.tests.node.weights`) is at least 20 CPU seconds
 is listed as deferred and runs in the full run on main (`refresh` or `npm test`).
 A changed test file and a test the map has not seen always run. Pass
 `--defer-over 0` to run them all.
@@ -67,8 +74,16 @@ with the file names and records them under `rerun.flaky` in the run's metrics
 line, so a flaky test stays visible and gets fixed. A red run that names no file,
 or more than 10, is not rerun.
 
+A suite-sized job (at least 100 Node files, the whole Rust workspace, or at
+least 6 crates) waits for the machine-wide `full-suite` queue and holds it across
+the Node and cargo runs; a run started inside one that already holds it
+(`FGOS_FULL_SUITE_QUEUE_HELD=1`) or with `FGOS_FULL_SUITE_QUEUE=off` takes no
+lock. An interrupt is passed to the running child, which is waited for before
+the queue is released.
+
 Keep the map fresh without the 20-minute full run by adding `--record` to
-`run`: it records dependencies for the node test files it runs and, after the
+`run` (recording in a Cargo workspace needs `verify.tests.rust.artifacts`, else
+`artifacts-undeclared`): it records dependencies for the node test files it runs and, after the
 run, replaces the map entry of each file that passed. Failed files keep their old
 entry, and the map's commit stays the last full run's. `refresh` also audits the
 map it replaces: it prints how many failing files the old map would have skipped
@@ -77,11 +92,35 @@ map it replaces: it prints how many failing files the old map would have skipped
 appends a line to `.fgos/runtime/test-affected-runs.jsonl`; read them with:
 
 ```sh
-node scripts/test-affected.mjs run --record
-node scripts/test-affected.mjs report
+fgos coding test run --record
+fgos coding test report
 ```
 
 **This is what the release check runs for a branch; it is not the check of
 record.** `npm test` on `main` stays the check of record and regenerates the
 map. A test the full run fails that the selection would have skipped is a miss
 to fix in the map, not a reason to widen the check by hand.
+
+## `fgos coding verify`
+
+Runs the project's declared checks (`verify.checks` in `.fgos/config.yaml`) in
+the current worktree, in order, each as a list of words with no shell, and
+stops at the first that fails. The word `{base}` in a check becomes the merge
+base of the branch and `--base` (default `FGOS_RELEASE_BASE`, else `main`). In
+this repository the checks are the authority diff, the format check, citation
+drift and `fgos coding test run`.
+
+```sh
+fgos coding verify --base origin/main
+fgos coding verify --base origin/main --json
+```
+
+It writes evidence for the tree it ran on: the tree, HEAD, the base and its
+merge base, the digests of the check and test policy, and each check's exit and
+time, at `.fgos/runtime/coding/verify/<tree>/<mergeBase>-<checksDigest>.json`
+of the main checkout. A run against another base or another policy never
+replaces an earlier record of the same tree. It exits 0 when every check passed
+and 1 when one failed, and refuses with exit 2 by code:
+`verify-checks-undeclared`, `verify-base-unresolvable`, `verify-tree-dirty`
+(commit first), `verify-tree-changed` (a check changed the tree; no evidence),
+and `verify-nested` (a check started verify again).

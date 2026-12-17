@@ -54,8 +54,8 @@ error.
 For the **root** item of a real split (Step 4's "several independently
 workable pieces" branch) only: once the split is decided, name the root's
 own verify in `plan.md` next to the child specs — the project's
-affected-test command over the merged children (in the fgOS repository,
-`node scripts/test-affected.mjs run`).
+affected-test command over the merged children (`fgos coding test run`,
+which reads the project's `verify.tests`).
 
 A root item has no single piece-specific proof surface of its own — its
 correctness is "does everything merged still pass" — so the affected-test

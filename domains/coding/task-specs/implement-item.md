@@ -24,8 +24,8 @@ domain: coding | stage: executing | role: implementer | requires-skill: fgos-cod
 
 ## Verify-template
 - The item's own `verify` field, a real runnable command: the item's own
-  tests plus the project's affected-test command (in the fgOS repository
-  `node scripts/test-affected.mjs run`); a project without one names its
+  tests plus the project's affected-test command (`fgos coding test run`,
+  which reads the project's `verify.tests`); a project without a runner there names its
   narrow test files — never a placeholder at hand-back time. The whole suite
   is a declared gate at release, not a unit's verify.
 
