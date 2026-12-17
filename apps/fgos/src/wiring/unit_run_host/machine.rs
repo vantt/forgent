@@ -78,12 +78,12 @@ pub fn fgos_dir(main_root: &Path) -> PathBuf {
 }
 
 /// `detectHerdrPresent` (retired Node module `src/runner/execution/run.mjs`; last at `85760c6f2`): herdr as the process environment shows it, the
-/// machine fact the seat-binding route reads.
+/// machine fact the seat-binding door reads.
 pub fn herdr_present() -> bool {
     HostMachine::new(None, None).herdr_present()
 }
 
-/// `gitWriter` (`src/git/inspect.mjs:29`): this process's writer identity id, as text.
+/// `gitWriter` ((retired Node module `src/git/inspect.mjs`; last at `b9912669c`)): this process's writer identity id, as text.
 pub fn git_writer() -> String {
     fgos_identity::resolve_current().id.to_string()
 }
@@ -102,7 +102,7 @@ pub fn shipped_catalog() -> Value {
 }
 
 /// The Git door over `worktree` with `main_root` as its trusted main checkout (`gitPortOptions`,
-/// `src/git/inspect.mjs:35`).
+/// (retired Node module `src/git/inspect.mjs`; last at `b9912669c`)).
 pub fn git(worktree: &Path, main_root: &Path) -> Result<(GitDriver, RepoHandle), String> {
     let driver = driver()?;
     match driver

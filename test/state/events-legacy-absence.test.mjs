@@ -49,26 +49,14 @@ test('package.json no longer registers the check:events-seq npm script', () => {
   assert.equal(Object.prototype.hasOwnProperty.call(pkg.scripts, 'check:events-seq'), false);
 });
 
-test('src/setup/registrations.mjs no longer imports from the retired events-jsonl-contiguity module', () => {
-  const raw = fs.readFileSync(path.join(REPO_ROOT, 'src/setup/registrations.mjs'), 'utf8');
-  assert.doesNotMatch(raw, /events-jsonl-contiguity\.mjs/);
-  assert.doesNotMatch(raw, /checkEventsJsonlContiguity|fixEventsJsonlContiguity/);
-});
-
-test("fgos doctor's DOCTOR_CHECKS/FIX_REGISTRATIONS no longer register the retired events-jsonl-contiguous id", async () => {
-  const { DOCTOR_CHECKS, FIX_REGISTRATIONS } = await import('../../src/setup/registrations.mjs');
-  assert.equal(DOCTOR_CHECKS.some((c) => c.id === 'events-jsonl-contiguous'), false);
-  assert.equal(FIX_REGISTRATIONS.some((f) => f.id === 'events-jsonl-contiguous'), false);
-});
-
-test('no remaining production source (src/, scripts/) imports the retired contiguity modules', () => {
+test('no remaining production source (scripts/) imports the retired contiguity modules', () => {
   // Scoped to real import-specifier couplings (a quoted module path after
   // `from`/`import(`), not free-floating prose -- other production files
   // (e.g. src/state/replay.mjs) legitimately
   // still cite the retired module BY NAME in a doc-comment as historical
   // design precedent, without importing anything from it; that citation is
   // narrative, not a functional coupling, and is out of this test's scope.
-  const PRODUCTION_DIRS = ['src', 'scripts'];
+  const PRODUCTION_DIRS = ['scripts']; // src/ is gone (harden-next-round acceptance 8)
   const BANNED_PATTERNS = [/from\s+['"][^'"]*events-jsonl-contiguity\.mjs['"]/, /from\s+['"][^'"]*check-events-seq-contiguity\.mjs['"]/];
 
   function walk(dir, out) {

@@ -51,7 +51,7 @@ pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
 
 /// The folder that holds the embedding model every space of this machine reads.
 pub fn model_dir() -> PathBuf {
-    fgos_distribution::store::machine_model_root()
+    fgos_holder_lock::state_root::model_root()
 }
 
 /// The index worker of an `external` space as a detached `fgos search-space run --space <id> --dir <root>`: it
@@ -71,7 +71,7 @@ impl WorkerLauncher for HostLauncher {
             "--dir".into(),
             request.project_root.as_os_str().to_owned(),
         ];
-        // `search-space run` is served by the host itself, so the legacy payload's recursion guard never applies.
+        // `search-space run` is served by the host itself.
         fgos_process::mapped::spawn_detached(
             &argv,
             request.project_root,

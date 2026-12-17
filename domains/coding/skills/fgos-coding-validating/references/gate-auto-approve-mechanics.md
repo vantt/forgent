@@ -148,7 +148,7 @@ the spec in plan.md or take the question back to the person; never
 loosen the spec to get the write through.
 
 Then record the verdict in plan.md and return it to this skill's caller
-(the plan's lead or the Workflow run). In a `coding/feature` Workflow
+(the plan's lead or the Workflow run). In a `coding/plan` Workflow
 run, the verdict goes through `fgos workflow answer <runId> --step
 <step> --answer "<verdict>"`, and progress is read with `fgos workflow
 status <runId>`. The verdict reached at the Gate does not, by itself,

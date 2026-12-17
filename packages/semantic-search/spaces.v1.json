@@ -56,7 +56,7 @@
       "id": "authority",
       "owner": "component-authority",
       "question": "Which component of the authority model owns the work this sentence describes?",
-      "door": "fgos authority locate",
+      "door": "fgos coding authority locate",
       "corpus": {
         "kind": "mirror",
         "root": "the one file components.yaml of the project's authority model directory, handed in by the host and copied under the space directory; contracts and doors are not indexed",

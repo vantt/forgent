@@ -2,7 +2,7 @@
 #![cfg(target_os = "linux")]
 use fgos_observe::record::types::{AttrValue, Record};
 use fgos_observe::Window;
-use fgos_supervision::discussion_source::{DiscussionSource, GitDiscussionHistory};
+use fgos_supervision::discussion_source::{named_by_plan, DiscussionSource, GitDiscussionHistory};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -474,4 +474,27 @@ fn a_planner_claim_commit_after_the_settling_commit_gives_no_record() {
         [(D1.into(), "none".into(), "settled".into())],
         "the claim neither flips the discussion nor settles it a second time"
     );
+}
+
+// Moved from the retired discussions source (a_plan_naming_the_discussion_by_an_older_path_closes_the_settled_discussion):
+// the seam feeds a settled discussion only while no plan names it, by its directory or by its topic under an older root.
+#[test]
+fn a_plan_names_a_discussion_by_its_directory_or_by_its_topic_under_an_older_root() {
+    let dir = "ds-aaaaaaaaaa-topic";
+    let plan_with = |source: &str| {
+        fgos_supervision::portfolio::read_plan(
+            "plan-x",
+            &format!("---\ntitle: T\npriority: P1\nstatus: draft\nsource:\n  - {source}\n---\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | B | - | src/x | 1 | ready |\n"),
+        )
+        .unwrap()
+    };
+    for source in [
+        format!("plans/discussions/{dir}/DISCUSSION.md"),
+        "docs/discussions/topic/DISCUSSION.md".to_string(),
+        "docs/history/topic/DISCUSSION.md".to_string(),
+    ] {
+        assert!(named_by_plan(dir, &[plan_with(&source)]), "{source}");
+    }
+    assert!(!named_by_plan(dir, &[plan_with("p-aaaaaaaaaa")]));
+    assert!(!named_by_plan(dir, &[]));
 }

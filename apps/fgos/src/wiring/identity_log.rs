@@ -75,7 +75,7 @@ impl StoreLogDoor {
         stream: &str,
     ) -> Result<Option<StoreLog>, Refusal> {
         let fault = |e: &dyn std::fmt::Debug| store_fault("event-store-unavailable", e);
-        let clone = match super::event_store_clone::open(dir) {
+        let clone = match fgos_event_store::clone::open(dir) {
             Ok(Some(clone)) => clone,
             Ok(None) => return Ok(None),
             Err(failure) => {
@@ -87,7 +87,7 @@ impl StoreLogDoor {
             }
         };
         let stream = StreamId::parse(stream).map_err(|e| fault(&e))?;
-        let super::event_store_clone::EventStoreClone {
+        let fgos_event_store::clone::EventStoreClone {
             driver,
             repo,
             layout,

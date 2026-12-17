@@ -45,7 +45,7 @@ This document points to evidence. It is not the design authority.
 | Activation versus pin drift | `packages/distribution/rust/tests/pin_drift.rs` (one golden), `packages/distribution/rust/src/release_rows.rs` (the doctor row) |
 | Upgrade from a JSON-era release | `apps/fgos/tests/cli_tests.rs` (`init_moves_an_older_releases_json_config_*`), the upgrade step of `scripts/ci-external-consumer.sh` |
 | Release gate and version agreement | `test/scripts/prepare-release.test.mjs`, `test/scripts/previous-release-tag.test.mjs`, `.github/workflows/release.yml` (`suite`) |
-| Legacy Node packaging (retired as an install channel; the entry points stay for the dev checkout and the staged legacy-node payload) | `package.json`, `bin/fgos.mjs`, `bin/fgos-runner.mjs`, `test/install-packaging.test.mjs` |
+| Source payload declaration (the npm channel and the Node entry are gone; installs go through fgctl) | `package.json` `files`, `test/install-packaging.test.mjs` |
 | Shell helper resolution | `scripts/fgos-shell-integration.sh`, `test/scripts/fgos-shell-integration.test.mjs` |
 | Doctor/fix registry and legacy setup compatibility | `src/setup/checks.mjs`, `src/setup/registrations.mjs`, `test/setup/registrations.test.mjs` |
 | Config precedence | `src/config/global-config.mjs`, `test/config/global-config.test.mjs` |

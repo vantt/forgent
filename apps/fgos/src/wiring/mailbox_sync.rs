@@ -10,13 +10,13 @@
 //! tries the seal lock and gives up when another process holds it. The child
 //! writes nothing to the mailbox record, prints nothing unless it failed, and
 //! ends with status 0 on every path: nobody waits for it.
-use super::event_store_clone;
 use super::identity_log::StoreLogDoor;
 use super::mailbox_body::{self, BodyFetch, Retention};
 use super::mailbox_config::{project_mailbox, CrossMachine};
 use super::mailbox_identity::{session_of, state_root};
 use super::mailbox_ingest::{self, Hold};
 use super::mailbox_remote;
+use fgos_event_store::clone as event_store_clone;
 use fgos_event_store::sync::{sync, sync_status, SyncRequest};
 use fgos_identity::current::machine_info;
 use fgos_identity::directory;

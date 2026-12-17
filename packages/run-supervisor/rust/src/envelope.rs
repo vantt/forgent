@@ -1,6 +1,5 @@
-//! Envelope digest: `"sha256:" + hex(sha256(canonical JSON without "digest"))`,
-//! byte-identical to `computeSha256Digest(canonicalJson(...))` in
-//! `src/native/proof-helpers.mjs`.
+//! Envelope digest: `"sha256:" + hex(sha256(canonical JSON without "digest"))`, the rule of
+//! `envelope.v3.json`; the vectors in `contracts/vectors/envelope-digest.v1.json` pin its bytes.
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};

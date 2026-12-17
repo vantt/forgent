@@ -1,5 +1,7 @@
 # Phase 9 — Model, config, doctrine, docs
 
+**Re-plan 261217.** Plan 1 has landed (`verify:` config and doctrine on main); edit the current text.
+
 Wave 2: after Plan 1 lands (Plan 1 edits `components.yaml`, `.fgos/config.yaml`, core skills and many specs).
 Text and data only. One implementer.
 

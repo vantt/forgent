@@ -130,10 +130,11 @@ pub fn plans(
     holder: &dyn Fn(&str) -> Holder,
     max_leads: usize,
     machine: &str,
+    work: &crate::pull_order::Work,
 ) -> PlansView {
     // One verdict for the whole view, over the same nodes the wake reads, so the two agree.
     let verdict = admission_verdict(plans, unreadable);
-    let open = admissible(plans, done_dirs, machine, &verdict);
+    let open = admissible(plans, done_dirs, machine, &verdict, work);
     let leads_live = lead_load(plans, roles, project_handle, project_id, holder, machine);
     let fast_leads_live = fast_lead_load(plans, machine);
     let rows = plans

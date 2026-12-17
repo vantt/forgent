@@ -14,7 +14,7 @@ Provenance: plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md and pl
 Writer type: Agent draft writer
 Canonical for: The question entity, its states, its Event Store consumer, its verbs, who may answer, ack and cancel, its refusals, its events and its receipt hook
 Use this when: Asking, answering or listing owner questions, or changing how a session learns an answer
-Do not use this for: deciding or enforcing a gate (human gate door, docs/platform/human-gate/spec.md), `fgos ask` items (Work layer), waking an idle asker (supervisor plan), measuring owner wait (Observe)
+Do not use this for: deciding or enforcing a gate (human gate door, docs/platform/human-gate/spec.md), waking an idle asker (supervisor plan), measuring owner wait (Observe)
 Last reviewed: 2026-12-15
 Related:
 - plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md
@@ -46,7 +46,7 @@ This component owns:
 It does not own: the origin text (a discussion's `QUESTIONS.md`, a plan's question section, a gate keep the lasting
 copy and receive the answer back); the wake-up of an idle or gone asker (supervisor plan); whether a gate needs a human,
 what counts as a grant and enforcing it (the human gate door, which asks its gate questions through this door and reads
-their answers, `docs/platform/human-gate/spec.md`); `fgos ask` (Work layer; read beside the list, not folded); (removed in `3c685f853b`)
+their answers, `docs/platform/human-gate/spec.md`);
 measurement (Observe); session identity or roles (Identity).
 
 ## 2. Shared entities
@@ -111,7 +111,7 @@ measurement (Observe); session identity or roles (Identity).
 
 | Verb | Effect |
 |---|---|
-| `fgos questions [list] [--all] [--answered] [--json]` | One line per question: headline, recommended option, `blocks`, age, answer command (or for `defaulted` in `--all`: the default taken and `answer still accepted`, including after an ack with the ack shown beside it); a "needs you" count first (`open` owner questions only). Open gates and `fgos ask` items appear beside the store's questions through the doctor bridge request `work-questions`, fail-open (`work-sources: unavailable <reason>`). `--open` is not accepted. (removed in `3c685f853b`) |
+| `fgos questions [list] [--all] [--answered] [--json]` | One line per question: headline, recommended option, `blocks`, age, answer command (or for `defaulted` in `--all`: the default taken and `answer still accepted`, including after an ack with the ack shown beside it); a "needs you" count first (`open` owner questions only). The open Workflow gates appear beside the store's questions, fail-open (`work-sources: unavailable <reason>`). `--open` is not accepted. |
 | `show <id>` | The five parts, each option's cost, the asker's handle and role, any conflict. Options are shown recommended first, each prefixed `A.` to `D.`; the `Recommendation:` line names the recommended option by the letter of its place and its own words, and a line `Default if no answer: <default>` follows it. A `defaulted` question shows state `defaulted`, the default taken, its deadline, and `answer still accepted` until an answer arrives (including after an ack, with the ack shown as a separate field). |
 | `ask --ref <ref> --input <file\|-> [--migrated] [--supersedes <id>]` | Checks shape (including optional `deadline` and `boundary`) and ref, fills the asker, mints the id, appends `questions.asked`, returns the id. A decision question states `parts.default` (section 2), refused `question-unclear` naming the field when absent. `--supersedes` cancels the old question with reason `superseded:<new id>`. |
 | `answer <id> [--option <label\|letter>] [--text <t>] [--source <s>]` | Appends `questions.answered` once (from `open`, `defaulted`, or `acked` after a default). `--source` is the caller's route (`secretary`, `gateway:<caller>`) and is kept as `via`. The Claude hook's tool-result route records `via` `hook:claude` (section 8). Which `via` values count as a gate grant is the human gate door's rule (its spec, section 7). |
@@ -227,8 +227,8 @@ in this turn (the last 256 KiB of the standard payload's transcript, back to the
 part of the decision-question template (`core/skills/_shared/owner-communication.md#decision-question`): exit 2 and
 `BLOCKED: <reason>` on stderr, or a deny answer on stdout for agy. An empty or unparseable payload and a failed verdict
 allow the call. The template check is this component's (`packages/questions/rust/src/free_text.rs`, vectors
-`packages/questions/contracts/decision-question-vectors.v1.json`); the Node copy in `src/state/decision-question.mjs`
-serves only the Work layer's `fgos ask` validator and is deleted with it. (removed in `3c685f853b`)
+`packages/questions/contracts/decision-question-vectors.v1.json`) and is the only copy: the Node copy served only the
+Work layer's `fgos ask` validator (deleted in 3c685f853b) and was deleted in harden 5l.
 
 ## 9. Boundaries
 
@@ -240,11 +240,11 @@ serves only the Work layer's `fgos ask` validator and is deleted with it. (remov
 | Session Host | Session Host owns placement; the pane is read when available and shown only, never used to wake. The head request socket carries the head-verbs |
 | Supervision | The supervisor plan owns the watcher, the action table and the successor session; it acts on `question-answered` minus `acked`, own machine only. Its keeper reads the store through the question door as the `questions` scheduling source: an unseen open owner question makes the secretary's record actionable, so a new question wakes her with no event |
 | Human gate | Gate questions are store questions: the door asks them (ref `work:<id>#<gate>` or `case:<run>#<step>`) and reads their answers to decide grants; this door records the answer and its `via`, writer and machine, and still decides no gate. The `fgos.question.answered` record carries `fgos.question.human_channel`, judged by the door's channel rule, for the scorecard |
-| Workflow and Work | `fgos ask` items stay as they are, listed beside the store through the bridge. Folding them waits for the Work layer (removed in `3c685f853b`) |
+| Workflow | The open gates of the Workflow cases are Workflow's own read (`open_gate_questions`), listed beside the store; this door never answers them |
 
 ## 10. Non-goals
 
-Folding `fgos ask` and `src/state/decision-question.mjs` into this door; deciding whether a gate needs a human or (removed in `3c685f853b`)
+Folding `fgos ask` (deleted in 3c685f853b) into this door; deciding whether a gate needs a human or
 what counts as a grant (the human gate door); the watcher and supervisor; mailbox, nudge and pane typing; owner-wait measures; instant
 sync between machines.
 
@@ -258,7 +258,7 @@ Settled in [DISCUSSION.md](../../../plans/discussions/ds-hme6khnird-owner-questi
 | discussion §4, decision 1 | Open questions live in an operating store; the origin keeps the lasting copy and receives the answer back | sections 2, 3 |
 | discussion §4, decision 2 | A Rust component of its own, outside Observe; append-only | section 3 (storage half superseded by QP-2: Event Store, not Observe shards) |
 | discussion §4, decision 3 | The asker is filled by the verb; the caller gives a checked `--ref` | sections 2, 4 |
-| discussion §4, decision 4 | One place to view and answer: `fgos questions` and S04; gates and `fgos ask` read beside it | sections 4, 5 (removed in `3c685f853b`) |
+| discussion §4, decision 4 | One place to view and answer: `fgos questions` and S04; gates and `fgos ask` (deleted in 3c685f853b) read beside it | sections 4, 5 |
 | discussion §4, decision 5 | Receipt by hook at `UserPromptSubmit` and `Stop`; then write back and `ack` | section 8 |
 | discussion §4, decision 6 | Waking is not a question verb; `fgos.question.answered` and the detection feed the supervisor | section 7 |
 | discussion §4, decision 7 | Cutover: re-ask open questions once as `migrated`; retire the markdown reader | section 2 (`migrated`), plan phase 9 |
@@ -271,7 +271,7 @@ Settled in [DISCUSSION.md](../../../plans/discussions/ds-hme6khnird-owner-questi
 | QP-7 | Ref forms, checked in the caller's own checkout | section 2 |
 | QP-8 | Observe record source, not a second write | section 7 |
 | QP-9 | Verb surface; `--open` removed | section 4 |
-| QP-10 | Gates and `fgos ask` through the doctor bridge, fail-open | section 4 (removed in `3c685f853b`) |
+| QP-10 | Workflow gates beside the store, fail-open (`fgos ask`, deleted in 3c685f853b, and the bridge read retired with the Work store, harden-next-round 5m) | section 4 |
 | QP-11 | Receipt hook, reads the view, blocks once | section 8 |
 | QP-12 | Detection with `asker.machine` | section 7 |
 | QP-13 | Cutover re-ask with `--migrated` | sections 2, 5 |

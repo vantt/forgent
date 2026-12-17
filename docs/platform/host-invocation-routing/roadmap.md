@@ -187,8 +187,8 @@ full Work/State migration.
 Ownership result:
 
 - src/state/gate-bypass.mjs owned the pure read computation (`readGateBypassLevel`, tier coverage, open-item checks, gate auto-approval decisions) until 2026-12-15; the file is deleted and the `human-gate` component owns all of it (`docs/platform/human-gate/spec.md`).
-- [src/setup/registrations.mjs](../../../src/setup/registrations.mjs) owns config default, doctor check, and doctor fix readiness for `gateBypass.level`; this remains Packaging-Distribution support work, not the native route owner.
-- [src/cli/command-registry.mjs](../../../src/cli/command-registry.mjs) owns CLI grammar/help only.
+- `src/setup/registrations.mjs` (deleted after bebe5a70f5; the host doctor owns these rows now) owned config default, doctor check, and doctor fix readiness for `gateBypass.level`; this remains Packaging-Distribution support work, not the native route owner.
+- `src/cli/command-registry.mjs` (removed after d0b341ec86; the host's `packages/host-runtime/contracts/command-manifest.json` took its place) owns CLI grammar/help only.
 - No component-boundary change. The native operation should be treated as a work/state read proof, not as a new `gate-policy` component.
 
 Host-invocation tasks:
@@ -494,7 +494,7 @@ external dependency node, not a new P-package — P-numbering stays P0–P9.
 - `package.json` current binaries and package files.
 - `src/cli/command-registry.mjs` selector inventory.
 - `bin/fgos.mjs` global parsing, presentation, and error mapping.
-- `src/cli/version.mjs` and `src/state/envelope.mjs` behavior.
+- `src/cli/version.mjs` and `src/state/envelope.mjs` (deleted after b9912669cd) behavior.
 - Every direct `bin/fgos.mjs` caller, classified as public CLI use, test-only
   fixture, or an obsolete direct-entry dependency that must be removed.
 - Herdr `VerbGateway` call sites in `ports.rs` and `gateway.rs`.

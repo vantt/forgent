@@ -448,43 +448,6 @@ pub fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// The plan's origin month as `yymm`: the directory's four-digit prefix, else the `yymm` of `created`
-/// (`YYYY-MM-DD`). `None` when neither names a month.
-fn origin_month(plan: &Plan) -> Option<String> {
-    let digits = |s: &str| s.len() == 4 && s.bytes().all(|b| b.is_ascii_digit());
-    if let Some(prefix) = plan.dir.get(..4).filter(|p| digits(p)) {
-        return Some(prefix.to_owned());
-    }
-    let c = plan.created.as_bytes();
-    let ok = c.len() >= 7 && c[4] == b'-' && c[..4].iter().chain(&c[5..7]).all(u8::is_ascii_digit);
-    ok.then(|| format!("{}{}", &plan.created[2..4], &plan.created[5..7]))
-}
-
-/// Orders plans whose origin month is at or after `origin_floor` (`yymm`) before older ones; within each group by
-/// priority, a fast-lane plan before every other plan of the same priority, then `created`, then directory name.
-/// `None` applies no floor.
-pub fn order(plans: &mut [Plan], origin_floor: Option<&str>) {
-    let vocab = vocabulary();
-    let rank = |p: &Plan| {
-        vocab
-            .priorities
-            .iter()
-            .position(|x| *x == p.priority)
-            .unwrap_or(usize::MAX)
-    };
-    let before_floor = |p: &Plan| {
-        origin_floor.is_some_and(|floor| origin_month(p).is_none_or(|m| m.as_str() < floor))
-    };
-    plans.sort_by(|a, b| {
-        before_floor(a)
-            .cmp(&before_floor(b))
-            .then_with(|| rank(a).cmp(&rank(b)))
-            .then_with(|| b.is_fast().cmp(&a.is_fast()))
-            .then_with(|| a.created.cmp(&b.created))
-            .then_with(|| a.dir.cmp(&b.dir))
-    });
-}
-
 /// The plan as `plan.md` alone states it: parked phases carry no park line. The same view on both sides of a
 /// compare means only a real change to `plan.md` differs.
 pub fn without_parked(plan: &Plan) -> Plan {
@@ -558,17 +521,22 @@ pub fn plan_overlaps(
         .collect()
 }
 
-/// Plans a supervisor may start now, in input order: status `ready` and no admission hold under `verdict`.
-/// Overlaps are advice only.
+/// Plans a supervisor may start now, in input order: status `ready`, a commitment that reaches `execute` (`work`)
+/// and no admission hold under `verdict`. Overlaps are advice only.
 pub fn admissible<'a>(
     plans: &'a [Plan],
     done_dirs: &[String],
     machine: &str,
     verdict: &Verdict,
+    work: &crate::pull_order::Work,
 ) -> Vec<&'a Plan> {
     plans
         .iter()
-        .filter(|p| p.status == "ready" && admission_hold(p, done_dirs, machine, verdict).is_none())
+        .filter(|p| {
+            p.status == "ready"
+                && crate::pull_order::commitment_hold(p, work).is_none()
+                && admission_hold(p, done_dirs, machine, verdict).is_none()
+        })
         .collect()
 }
 

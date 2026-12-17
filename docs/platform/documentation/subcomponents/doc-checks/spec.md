@@ -167,7 +167,7 @@ The output of the check command: one line per finding with file, line, rule id a
 | Contract | Owner | Use |
 |---|---|---|
 | `fgos convention classify` / `check` | [Convention](../../../convention/spec.md) | kind, canonical, metadataExempt, generated; placement verdict |
-| `fgos --help --json` | command registry (`src/cli/command-registry.mjs`) and native descriptors (`apps/fgos/src/main.rs`) | command listing |
+| `fgos --help --json` | the verb manifest (`packages/host-runtime/contracts/command-manifest.json`) and native descriptors (`apps/fgos/src/main.rs`) | command listing |
 | Holder table | [governance](../../../governance.md#decision-scope-to-holder-table) | rule holders |
 | Identity rules | [document identity](../document-identity/spec.md) | rule meaning, registers |
 

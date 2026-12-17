@@ -9,8 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { checkAgentDefinition, AgentDefinitionError, findAgentYamlFiles, resolveAgentFiles, projectAll } from '../../scripts/project-agents.mjs';
-import { readFrontmatter } from '../../src/config/yaml.mjs';
+import { checkAgentDefinition, AgentDefinitionError, findAgentYamlFiles, projectAll } from '../../scripts/project-agents.mjs';
+import { readFrontmatter } from '../../scripts/lib/yaml.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 
 function mkTempDir() {
@@ -73,64 +73,44 @@ test('an empty tool-scope is refused -- an agent-type with no declared tools is 
   assert.throws(() => checkAgentDefinition('test-agent', emptyToolScope), AgentDefinitionError);
 });
 
-test('an unrecognized rigor is refused rather than silently falling through to undefined', () => {
-  const badRigor = VALID_YAML.replace('rigor: low', 'rigor: extreme');
-  assert.throws(() => checkAgentDefinition('test-agent', badRigor), AgentDefinitionError);
-});
+// Which files are personas, which name wins and what is wrong with each are the host's listing
+// (packages/execution/rust/src/agents.rs tests own the rigor scale and the agent-name stem); these cases own
+// that the projection reads that listing and refuses what it reports.
 
-// --- readRunnerModels: real integration coverage (tsk-5tm, D9) -- this
-// function was previously untested and read the legacy `runner.models`
-// shape directly, silently ignoring `modelPolicies` (the shape this repo's
-// own committed .fgos/config.json now uses) with no error. -------------
-
-test('findAgentYamlFiles lists the workspace, domain and core tiers the agent-definitions door reads (D24)', () => {
+test('findAgentYamlFiles reads the project and core tiers through the host listing, and a legacy agents folder is not one', () => {
   const dir = mkTempDir();
   try {
-    const coreDir = path.join(dir, 'core', 'agents');
-    const codingDir = path.join(dir, 'domains', 'coding', 'agents');
-    fs.mkdirSync(coreDir, { recursive: true });
-    fs.mkdirSync(codingDir, { recursive: true });
-
-    fs.writeFileSync(path.join(coreDir, 'fgos-placeholder.yaml'), VALID_YAML);
-    fs.writeFileSync(path.join(codingDir, 'coder.yaml'), VALID_YAML);
+    fs.mkdirSync(path.join(dir, 'core', 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'core', 'agents', 'test-agent.yaml'), VALID_YAML);
     fs.mkdirSync(path.join(dir, 'fgos', 'agents'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'fgos', 'agents', 'mine.yaml'), VALID_YAML);
+    fs.writeFileSync(path.join(dir, 'fgos', 'agents', 'mine.yaml'), VALID_YAML.replace('name: test-agent', 'name: mine'));
     fs.mkdirSync(path.join(dir, 'agents'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'agents', 'legacy.yaml'), VALID_YAML);
+    fs.writeFileSync(path.join(dir, 'agents', 'legacy.yaml'), VALID_YAML.replace('name: test-agent', 'name: legacy'));
 
-    const files = findAgentYamlFiles(dir);
-    assert.equal(files.length, 3);
-    assert.ok(files.some((f) => f.name === 'mine' && f.source === 'fgos/agents'));
-    assert.ok(files.some((f) => f.name === 'fgos-placeholder' && f.source === 'core/agents'));
-    assert.ok(files.some((f) => f.name === 'coder' && f.source === 'domains/coding/agents'));
+    // The domain tier is the installed one (this checkout, under the dev host), not the project's.
+    const files = findAgentYamlFiles(dir).filter((f) => !f.source.startsWith('domains/'));
+    assert.deepEqual(files.map(({ name, source }) => [name, source]), [['mine', 'fgos/agents'], ['test-agent', 'core/agents']]);
+    assert.equal(files[0].filePath, path.join(dir, 'fgos', 'agents', 'mine.yaml'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('resolveAgentFiles still throws AgentDefinitionError when two sources collide (D33)', () => {
+test('findAgentYamlFiles refuses a name two tiers claim (D33) and a rigor off the scale, naming each file', () => {
   const dir = mkTempDir();
   try {
-    const coreDir = path.join(dir, 'core', 'agents');
-    const domainDir = path.join(dir, 'domains', 'coding', 'agents');
-    fs.mkdirSync(coreDir, { recursive: true });
-    fs.mkdirSync(domainDir, { recursive: true });
-
-    const yaml = VALID_YAML.replace('name: test-agent', 'name: dup-agent');
-    fs.writeFileSync(path.join(coreDir, 'dup.yaml'), yaml);
-    fs.writeFileSync(path.join(domainDir, 'dup.yaml'), yaml);
-
-    const files = findAgentYamlFiles(dir);
-    assert.throws(
-      () => resolveAgentFiles(files, dir),
-      AgentDefinitionError,
-    );
+    fs.mkdirSync(path.join(dir, 'core', 'agents'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'fgos', 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'core', 'agents', 'test-agent.yaml'), VALID_YAML);
+    fs.writeFileSync(path.join(dir, 'fgos', 'agents', 'test-agent.yaml'), VALID_YAML);
+    fs.writeFileSync(path.join(dir, 'core', 'agents', 'odd.yaml'), VALID_YAML.replace('name: test-agent', 'name: odd').replace('rigor: low', 'rigor: extreme'));
+    assert.throws(() => findAgentYamlFiles(dir), (error) => error instanceof AgentDefinitionError
+      && /duplicate agent-type name "test-agent" found in multiple files: fgos\/agents\/test-agent\.yaml, core\/agents\/test-agent\.yaml \(D33\)/.test(error.message)
+      && /core\/agents\/odd\.yaml: rigor "extreme" is not one of low\/standard\/high\/critical/.test(error.message));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-
-
 
 function scratchRepo(yamlByStem) {
   const dir = mkTempDir();
@@ -138,7 +118,7 @@ function scratchRepo(yamlByStem) {
   fs.mkdirSync(coreDir, { recursive: true });
   for (const [stem, yaml] of Object.entries(yamlByStem)) fs.writeFileSync(path.join(coreDir, `${stem}.yaml`), yaml);
   const targetDir = path.join(dir, 'out');
-  return { dir, targetDir, run: () => projectAll(resolveAgentFiles(findAgentYamlFiles(dir), dir), { repoRoot: dir, targetDir }) };
+  return { dir, targetDir, run: () => projectAll(findAgentYamlFiles(dir).filter((f) => f.source === 'core/agents'), { repoRoot: dir, targetDir }) };
 }
 
 test('a persona declaring a name other than its file stem is refused and cannot reach another agent file', () => {
@@ -147,7 +127,7 @@ test('a persona declaring a name other than its file stem is refused and cannot 
     fs.mkdirSync(repo.targetDir);
     const foreign = path.join(repo.targetDir, 'code-reviewer.md');
     fs.writeFileSync(foreign, 'foreign agent\n');
-    assert.throws(() => repo.run(), /declares name "code-reviewer" but its file stem is "persona"/);
+    assert.throws(() => repo.run(), /core\/agents\/persona\.yaml: must declare name: persona \(got "code-reviewer"\)/);
     assert.equal(fs.readFileSync(foreign, 'utf8'), 'foreign agent\n');
     assert.equal(fs.existsSync(path.join(repo.targetDir, 'persona.md')), false);
   } finally {
@@ -184,7 +164,7 @@ test('the real personas project through the start-context door as their golden a
   const root = path.resolve(import.meta.dirname, '..', '..');
   const targetDir = path.join(mkTempDir(), 'out');
   try {
-    const files = resolveAgentFiles(findAgentYamlFiles(root), root);
+    const files = findAgentYamlFiles(root);
     projectAll(files, { repoRoot: root, targetDir });
     const goldens = path.join(root, 'packages', 'agent-start-context', 'goldens', 'agent-file');
     for (const name of fs.readdirSync(goldens)) {

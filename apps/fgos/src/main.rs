@@ -4,15 +4,18 @@
 //!
 //! Scans arguments for host-global options (only `--version`, mapped to the
 //! `version` verb), embeds
-//! the checked `command-routes.json` routing descriptor, delegates legacy-cli
-//! routes to `legacy_exec`, and routes native operations through the
-//! `fgos-host-runtime` `InvocationService` kernel pipeline.
+//! the checked `command-routes.json` routing descriptor, runs `hook` kinds
+//! before the composition root, and routes every other verb's native
+//! operation through the `fgos-host-runtime` `InvocationService` kernel
+//! pipeline; a domain pack's verb (`fgos coding ...`) runs in the pack's binary
+//! (`pack_exec`). `legacy_exec` locates the active release's payload.
 
 mod cli_presenter;
 mod cli_projector;
 mod help;
 mod invocation_doors;
 mod legacy_exec;
+mod pack_exec;
 mod routing;
 mod wiring;
 use fgos_distribution::suggest::suggest;
@@ -52,17 +55,6 @@ fn native_invocation_reads_stdin(op_id: &str, cli_args: &[std::ffi::OsString]) -
             use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
             Call::new(cli_args).parsed().flag("input")
                 == Some(&FlagValue::One(FlagScalar::Str("-".to_owned())))
-        }
-        // `authority check --plan` carries the placement rows on stdin unless `--input <file>` names a file.
-        "authority.locate" => {
-            use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
-            let call = Call::new(cli_args);
-            call.sub_word() == Some("check")
-                && call.parsed().flag("plan").is_some()
-                && match call.parsed().flag("input") {
-                    None => true,
-                    Some(flag) => flag == &FlagValue::One(FlagScalar::Str("-".to_owned())),
-                }
         }
         _ => false,
     }
@@ -211,7 +203,6 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::land::DESCRIPTOR,
     wiring::supervision::SLOTS_DESCRIPTOR,
     wiring::migrate::DESCRIPTOR,
-    wiring::authority::DESCRIPTOR,
     wiring::doc_locate::LOCATE_DESCRIPTOR,
     wiring::knowledge::DESCRIPTOR,
     wiring::knowledge::READ_DESCRIPTOR,
@@ -222,12 +213,15 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::portfolio::WRITE_DESCRIPTOR,
 ];
 
-/// The legacy payload root of the running release, for the verbs that read what it ships (its skills, its scripts).
+/// The payload root of the running release, for the verbs that read what it ships (its skills, its scripts).
 pub(crate) fn active_payload_root() -> Result<std::path::PathBuf, String> {
     legacy_exec::resolve_payload().map(|payload| payload.root)
 }
 
 fn main() {
+    // The head permission table takes the rows of the packs the active release ships; installed before any route,
+    // the `fgos internal` ones included, so the run supervisor's request socket reads the same table.
+    fgos_session_host::permissions::install_pack_loader(pack_exec::load_pack_rows);
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
 
     // `fgos internal ...`: host routes for the Node payload (lock-fd,
@@ -258,15 +252,6 @@ fn main() {
                 .map(|a| a.to_string_lossy().into_owned())
                 .collect();
             std::process::exit(fgos_session_host::route::main(&rest));
-        }
-        // `seat-binding <op>`: the seat binding decision the Node payload must
-        // not copy (see `wiring::seat_binding`).
-        if args.get(2).is_some_and(|a| a == "seat-binding") {
-            let rest: Vec<String> = args[3..]
-                .iter()
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect();
-            std::process::exit(wiring::seat_binding::main(&rest));
         }
         // `claim-planner (--discussion <dir> | --row <id>) --planner <head name> --json`: takes the planner claim through the
         // work-item door before a planner head is placed (see `wiring::supervision::claim_planner`).
@@ -417,16 +402,15 @@ fn main() {
         None => refuse_unknown_verb(selector, cli_args),
     };
 
-    // `fgos <verb> [<sub>] --help|-h [--json]` for a listed selector, whatever
-    // its route kind (`hook` and the native kinds included): the verb's
+    // `fgos <verb> [<sub>] --help|-h [--json]` for a listed selector, `hook`
+    // included: the verb's
     // manifest entry, never the operation. Only an exact help token counts,
     // even where the verb's own parser would take it as a flag value.
     if wants_help_token(cli_args) {
         answer_help(help::for_verb(cli_args));
     }
 
-    // A kind the route table declares native (`hook mailbox`) runs here,
-    // before the composition root: the hook protocol needs exact stdout
+    // A `hook` kind (`hook mailbox`) runs here, before the composition root: the hook protocol needs exact stdout
     // bytes, exit 0 on every path, and no snapshot or async runtime on its
     // hot path.
     // A confined caller reaches the verbs of the head request contract only through its supervisor's request
@@ -442,6 +426,15 @@ fn main() {
 
     let call = Call::new(cli_args);
     let lane = routing::decide(route, &call);
+    if let Lane::HookRefused(kind) = &lane {
+        let (text, to_stderr, code) = routing::hook_refusal(kind.as_deref());
+        if to_stderr {
+            eprint!("{text}");
+        } else {
+            print!("{text}");
+        }
+        std::process::exit(code);
+    }
     if let Lane::HookProtocol(kind) = lane {
         match kind {
             HookKind::MailboxSync => wiring::mailbox_sync::main(&cli_args[2..]),
@@ -452,6 +445,10 @@ fn main() {
             HookKind::MainCheckoutDeleteGuard => wiring::delete_guard_hook::main(&cli_args[2..]),
             HookKind::DecisionQuestion => wiring::decision_question_hook::main(&cli_args[2..]),
         }
+    }
+    // A domain pack's verb runs in the pack's own binary, after the same doors as a native verb.
+    if let Lane::Pack { pack } = &lane {
+        std::process::exit(pack_exec::run(route, pack, cli_args));
     }
 
     // Composition root: build snapshot and InvocationService.
@@ -478,7 +475,6 @@ fn main() {
         )));
     }
     service.register_provider(Arc::new(fgos_convention::ConventionProvider::new()));
-    service.register_provider(Arc::new(wiring::authority::AuthorityProvider::new()));
     for descriptor in [
         fgos_identity::IDENTITY_DESCRIPTOR,
         fgos_identity::IDENTITY_READ_DESCRIPTOR,
@@ -640,7 +636,7 @@ fn main() {
                         wiring::backlog_host::record_row(root, active_payload_root, row, caller)
                     }),
                     near: wiring::portfolio::model_search(wiring::portfolio::RowSearch {
-                        model_dir: fgos_distribution::store::machine_model_root(),
+                        model_dir: fgos_holder_lock::state_root::model_root(),
                         embedder: fgos_agent_context_engine::store::EmbedderChoice::Model,
                     }),
                 },
@@ -654,18 +650,10 @@ fn main() {
             })),
         ));
     }
-    let tracker = service.tracker();
 
     match lane {
-        Lane::HookProtocol(_) => unreachable!("a hook kind ends the process above"),
-        Lane::Legacy if route.route_kind == "legacy-cli" => {
-            // Check recursion guard immediately. Fails closed if already set.
-            if let Err(err) = legacy_exec::check_recursion_guard() {
-                eprintln!("fgos: error: {}", err);
-                std::process::exit(exit_codes::unexpected());
-            }
-            // Delegate to legacy-cli lane.
-            legacy_exec::execute_legacy_cli(selector, &tracker, cli_args);
+        Lane::HookProtocol(_) | Lane::HookRefused(_) | Lane::Pack { .. } => {
+            unreachable!("a hook or pack call ends the process above")
         }
         Lane::Native { operation_id } => {
             let doors = invocation_doors::Doors::new(
@@ -686,13 +674,6 @@ fn main() {
             );
             doors.leave(&entered, &ended);
             std::process::exit(ended.code);
-        }
-        Lane::Legacy => {
-            eprintln!(
-                "fgos: error: unsupported route_kind '{}' for selector '{}'",
-                route.route_kind, selector
-            );
-            std::process::exit(exit_codes::unexpected());
         }
     }
 }

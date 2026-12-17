@@ -16,12 +16,10 @@ allowed:
   - path: packages/execution/node-addon/src/git.rs
     count: 1
     reason: the addon entry that carries the door to Node; it decides nothing
+  - path: scripts/lib/host-bin.mjs
+    reason: walks up from cwd for .fgos/installation/activation.json (the bootstrap host lookup) for repository tooling and the git hook (harden-next-round 5o); it decides which host runs, never which project a call acts on
 debt:
   - path: apps/fgos/src/wiring/mailbox_root.rs
     reason: the mailbox picks its record root (the main checkout from CLAUDE_PROJECT_DIR or the cwd) separately from the invocation root, so a hook call needs no Git process; one door once the mailbox verbs move
-  - path: src/native/host-bin-path.mjs
-    reason: walks up from cwd for .fgos/installation/activation.json with no Git ceiling and no home exclusion, a root decision of its own for finding the host binary; it is the bootstrap reader, running before any door can load, and retires with the Node payload (S7)
-  - path: src/runner/worktree.mjs
-    reason: isMainWorktree asks 'is this the main checkout' in Node while fgos-git store_admission asks it in Rust; six other Node callers (resolveMainCheckoutRoot and friends) keep it until their verbs move
-retiredBy: "261124-1026-harden-next-round#T7: T7 and the mailbox-verb move (apps/fgos/src/wiring/mailbox_verbs.rs): mailbox_root.rs joins the invocation-root door when the mailbox verbs move, host-bin-path.mjs and worktree.mjs retire with the Node payload"
+retiredBy: "p-vj7naljiqw: mailbox_root.rs joins the invocation-root door"
 reason: which project and which .fgos a call acts on is decided once, in fgos-git, for Node (through the addon) and the host. Patterns name the definitions of a root decision, not their callers (narrowed from the call names, to cover the same job exactly)

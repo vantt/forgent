@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Opening a backlog row refuses only a near copy and names the rows it resembles"
-status: running
+status: done
 priority: P2
 blockedBy: []
 footprint:
@@ -88,7 +88,7 @@ earlier; the row door never gave advice.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Measured threshold and advice through the row door](phase-01-threshold-and-advice.md) | - | packages/semantic-search/spaces.v1.json, packages/semantic-search/rust/tests/declarations.rs, packages/semantic-search/rust/tests/thread_spaces.rs, packages/agent-context-engine/rust/src/store.rs, packages/agent-context-engine/rust/tests/store.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, packages/work-item/contracts/backlog-door.v1.json, docs/platform/semantic-search/spec.md, docs/platform/agent-context-engine/spec.md, docs/platform/supervision/spec.md, changelog.d/261216-1503-rows-duplicate-threshold.md | 1 | ready |
+| 1 | [Measured threshold and advice through the row door](phase-01-threshold-and-advice.md) | - | packages/semantic-search/spaces.v1.json, packages/semantic-search/rust/tests/declarations.rs, packages/semantic-search/rust/tests/thread_spaces.rs, packages/agent-context-engine/rust/src/store.rs, packages/agent-context-engine/rust/tests/store.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, packages/work-item/contracts/backlog-door.v1.json, docs/platform/semantic-search/spec.md, docs/platform/agent-context-engine/spec.md, docs/platform/supervision/spec.md, changelog.d/261216-1503-rows-duplicate-threshold.md | 1 | done |
 
 ## Unattended run
 

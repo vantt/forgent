@@ -116,7 +116,7 @@ A week is counted per project.
 
 ### 6.4. The owner's batch and the digest
 
-Escalated requests wait in one batch. When the batch is presented, each request is one question in the decision-question shape of the communication standard (`core/skills/_shared/owner-communication.md#decision-question`). The batch is asked through the existing ask door on one work item (`fgos ask` / `fgos answer`), so a hanging question blocks only that item, not the writers. (removed in `3c685f853b`)
+Escalated requests wait in one batch. When the batch is presented, each request is one question in the decision-question shape of the communication standard (`core/skills/_shared/owner-communication.md#decision-question`). The batch is asked through the existing ask door on one work item (`fgos ask` (retired before 468c61e7a6) / `fgos answer`), so a hanging question blocks only that item, not the writers.
 
 The digest lists, per week, everything the reviewer admitted: the effect, the evidence, the reviewer run. It is the owner's view of what changed without having been asked.
 
@@ -144,7 +144,7 @@ The owner may reverse any admission from the digest. Reversal runs through the i
 
 ### 6.7. Declared limit
 
-fgOS has no proof of a person: the Identity spec leaves out human accounts, and `fgos answer --approve` can be typed by any session. What this subcomponent proves is that every admitted write has a review run by a different session and model inside an approved frame, and that every owner-level effect has an approved answer on a work item a person can find. It does not prove that a person typed that answer. The same limit holds for `doc promote`. Closing it needs the Identity owner. (removed in `3c685f853b`)
+fgOS has no proof of a person: the Identity spec leaves out human accounts, and `fgos answer --approve` (retired before 468c61e7a6) can be typed by any session. What this subcomponent proves is that every admitted write has a review run by a different session and model inside an approved frame, and that every owner-level effect has an approved answer on a work item a person can find. It does not prove that a person typed that answer. The same limit holds for `doc promote`. Closing it needs the Identity owner.
 
 ### 6.8. Alternatives rejected
 
@@ -173,7 +173,7 @@ fgOS has no proof of a person: the Identity spec leaves out human accounts, and 
 | Contract | Owner | Use |
 |---|---|---|
 | `fgos run` and unit-run records | [runner](../../../runner/spec.md) | the reviewer run and its session, executor and model |
-| `fgos ask` / `fgos answer` | work state | the owner's batch (removed in `3c685f853b`) |
+| `fgos ask` (retired before 468c61e7a6) / `fgos answer` | work state | the owner's batch |
 | Registry doors and lineage | [knowledge-registry contract](../../../work-state/contracts/knowledge-registry.md) | where records are checked; reversal |
 | Locate result, observer proposals | [document identity](../document-identity/spec.md) | evidence |
 | Communication standard's decision question | `core/skills/_shared/owner-communication.md#decision-question` | the owner's batch |
@@ -197,7 +197,7 @@ fgOS has no proof of a person: the Identity spec leaves out human accounts, and 
 | Effect table and door checks | planned | admission phase |
 | Reviewer run | planned | through `fgos run` with a review prompt |
 | Frame record | decided defaults | store the frame version with the project instance |
-| Refusal texts | planned | the four strings in `src/state/knowledge-registry.mjs` (lines 182, 202, 248, 534) and `bin/fgos.mjs:1591` |
+| Refusal texts | planned | the four strings in `src/state/knowledge-registry.mjs` (deleted in c59e306753) (lines 182, 202, 248, 534) and `bin/fgos.mjs:1591` |
 | Active-on-create refused | planned | registry reducer and bootstrap |
 
 ## 13. Verification

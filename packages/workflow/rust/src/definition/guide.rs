@@ -77,8 +77,9 @@ const EXPRESSION_KEYS: [&str; 7] = [
     "predicate",
 ];
 /// The parts of a definition that are guide rules; `steps` and their unit templates are the runner's own data.
-const GUIDE_HEAD_KEYS: [&str; 8] = [
+const GUIDE_HEAD_KEYS: [&str; 9] = [
     "roles",
+    "variants",
     "milestones",
     "activities",
     "decisions",
@@ -441,7 +442,7 @@ fn normalize_decisions(
             ));
         }
         let mut row = Map::new();
-        row.insert("at".into(), Value::String(at));
+        row.insert("at".into(), Value::String(at.clone()));
         row.insert("should".into(), strings(&should));
         row.insert("reason".into(), optional(reason));
         row.insert("mayInstead".into(), strings(&may_instead));
@@ -454,9 +455,109 @@ fn normalize_decisions(
         if let Some(gate) = gate {
             row.insert("gate".into(), gate.clone());
         }
+        if let Some(variants) = entry.get("variants") {
+            row.insert(
+                "variants".into(),
+                normalize_decision_variants(variants, &label, &at)?,
+            );
+        }
         decisions.push(Value::Object(row));
     }
     Ok(decisions)
+}
+
+/// The rows a `workType` takes in place of a decision's own `should`, `mayInstead` and `reason`: a keyed lookup by the
+/// item's work type, never an expression. Each variant is read like the row itself.
+fn normalize_decision_variants(raw: &Value, label: &str, at: &str) -> G<Value> {
+    let mut out = Map::new();
+    for (work_type, variant) in variant_entries(raw, &format!("{label}.variants"))? {
+        let label = format!("{label}.variants.{work_type}");
+        out.insert(work_type, normalize_route_row(variant, &label, at, false)?);
+    }
+    Ok(Value::Object(out))
+}
+
+/// One row of routes outside a decision point's own fields (a decision's work-type variant, a route table row): its
+/// `should` with the `reason` a SHOULD route needs, its `mayInstead`, and, where `listed` allows it,
+/// `listedRoutesOnly`. The routes are read as a decision's are.
+pub(crate) fn normalize_route_row(raw: &Value, label: &str, at: &str, listed: bool) -> G<Value> {
+    let keys: &[&str] = if listed {
+        &["should", "mayInstead", "reason", "listedRoutesOnly"]
+    } else {
+        &["should", "mayInstead", "reason"]
+    };
+    let Some(map) = raw.as_object() else {
+        return fail(format!("{label} must be an object of {}", keys.join(", ")));
+    };
+    if let Some(key) = map.keys().find(|k| !keys.contains(&k.as_str())) {
+        return fail(format!(
+            "{label} has unknown key \"{key}\" (allowed: {})",
+            keys.join(", ")
+        ));
+    }
+    let should = routes(map.get("should"), label, "should")?;
+    let may_instead = routes(map.get("mayInstead"), label, "mayInstead")?;
+    let reason = optional_text(map.get("reason"), &format!("{label}.reason"))?;
+    if !should.is_empty() && reason.is_none() {
+        return fail(format!(
+            "{label} (at \"{at}\") has a SHOULD route and needs a \"reason\""
+        ));
+    }
+    let mut row = Map::new();
+    row.insert("should".into(), strings(&should));
+    row.insert("reason".into(), optional(reason));
+    row.insert("mayInstead".into(), strings(&may_instead));
+    if listed {
+        let only = map.get("listedRoutesOnly");
+        if only.is_some_and(|v| !v.is_boolean()) {
+            return fail(format!("{label}.listedRoutesOnly must be true or false"));
+        }
+        row.insert(
+            "listedRoutesOnly".into(),
+            only.cloned().unwrap_or(Value::Bool(false)),
+        );
+    }
+    Ok(Value::Object(row))
+}
+
+/// A `variants` map's entries, each keyed by a non-empty work type.
+fn variant_entries<'a>(raw: &'a Value, label: &str) -> G<Vec<(String, &'a Value)>> {
+    let Some(map) = raw.as_object().filter(|m| !m.is_empty()) else {
+        return fail(format!(
+            "{label} must be a non-empty object keyed by work type"
+        ));
+    };
+    let mut out = Vec::new();
+    for (key, value) in map {
+        let work_type = js::trim(key).to_string();
+        if work_type.is_empty() {
+            return fail(format!("{label} has an empty work type key"));
+        }
+        out.push((work_type, value));
+    }
+    Ok(out)
+}
+
+/// The head's per-work-type variants: today only the `purpose` a work type reads instead of the guide's own.
+fn normalize_head_variants(raw: Option<&Value>) -> G<Option<Value>> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let mut out = Map::new();
+    for (work_type, variant) in variant_entries(raw, "variants")? {
+        let label = format!("variants.{work_type}");
+        let Some(map) = variant.as_object() else {
+            return fail(format!("{label} must be an object like {{ purpose }}"));
+        };
+        if let Some(key) = map.keys().find(|k| k.as_str() != "purpose") {
+            return fail(format!(
+                "{label} has unknown key \"{key}\" (allowed: purpose)"
+            ));
+        }
+        let purpose = text(map.get("purpose"), &format!("{label}.purpose"))?;
+        out.insert(work_type, json!({ "purpose": purpose }));
+    }
+    Ok(Some(Value::Object(out)))
 }
 
 fn normalize_must(raw: Option<&Value>, milestone_ids: &HashSet<String>) -> G<Vec<Value>> {
@@ -689,6 +790,7 @@ pub fn normalize_guide(raw: &Value, id: &str, steps: &[Value]) -> G<Value> {
     let must = normalize_must(head.get("must"), &milestone_ids)?;
     let unenforced = normalize_unenforced(head.get("unenforced"))?;
     let frame_defaults = normalize_frame_defaults(head.get("frameDefaults"))?;
+    let variants = normalize_head_variants(head.get("variants"))?;
     let mut guide = Map::new();
     guide.insert("id".into(), Value::String(id.into()));
     guide.insert("kind".into(), kind);
@@ -701,5 +803,8 @@ pub fn normalize_guide(raw: &Value, id: &str, steps: &[Value]) -> G<Value> {
     guide.insert("unenforced".into(), Value::Array(unenforced));
     guide.insert("frameDefaults".into(), frame_defaults);
     guide.insert("closure".into(), strings(&closure));
+    if let Some(variants) = variants {
+        guide.insert("variants".into(), variants);
+    }
     Ok(Value::Object(guide))
 }

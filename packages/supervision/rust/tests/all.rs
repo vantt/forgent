@@ -19,6 +19,9 @@ mod plan_guard;
 #[path = "portfolio_verdict.rs"]
 mod portfolio_verdict;
 
+#[path = "pull_order.rs"]
+mod pull_order;
+
 #[path = "queue.rs"]
 mod queue;
 

@@ -2,7 +2,7 @@ import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
-import { uniqueTmpTag } from '../../src/util/unique-tmp-tag.mjs';
+import { uniqueTmpTag } from '../../scripts/lib/fs-safe.mjs';
 
 test('uniqueTmpTag never repeats within one thread, even in the same millisecond', () => {
   const tags = new Set(Array.from({ length: 2000 }, () => uniqueTmpTag()));
@@ -10,7 +10,7 @@ test('uniqueTmpTag never repeats within one thread, even in the same millisecond
 });
 
 test('worker threads sharing one pid get distinct temp tags (each loads its own module copy)', async () => {
-  const moduleUrl = new URL('../../src/util/unique-tmp-tag.mjs', import.meta.url).href;
+  const moduleUrl = new URL('../../scripts/lib/fs-safe.mjs', import.meta.url).href;
   const source = `
 import { parentPort } from 'node:worker_threads';
 import { uniqueTmpTag } from ${JSON.stringify(moduleUrl)};

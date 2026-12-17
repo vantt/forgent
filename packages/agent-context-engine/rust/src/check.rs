@@ -12,7 +12,8 @@ use crate::rule::{Lifecycle, RuleFile};
 use crate::set::EffectiveSet;
 use crate::when_keys::{check_when, ValueSource};
 
-/// Says whether an owner is a component or a domain of the authority model. `core` is always an owner.
+/// Says whether an owner is `core` or names a `components/` or `domains/` directory of the project. `core` is always an
+/// owner.
 pub trait OwnerRegistry {
     fn is_owner(&self, owner: &str) -> bool;
 }
@@ -41,7 +42,7 @@ fn run(
                 Refusal::new(
                     RefusalCode::OwnerUnknown,
                     format!(
-                        "owner \"{}\" is not a component or domain of the authority model",
+                        "owner \"{}\" is not core or a components/ or domains/ directory",
                         u.owner
                     ),
                 )

@@ -318,8 +318,8 @@ distribution there). Render and distribution rules are in
 section 3.1; this section holds only what is about domain data and doctrine.
 
 - **Doctrine comes from the running payload.** `domains/<domain>/AGENTS.md` is read
-  from the fgOS payload (`<root>` of `<root>/bin/fgos.mjs`, printed by the
-  `legacy-node-payload-present` row of `fgos doctor`), never from the project's
+  from the fgOS payload (its `<root>`, printed by the `payload-present` row of
+  `fgos doctor`), never from the project's
   working directory; a project's own `domains/` folder is not read for doctrine, and
   there is no project extension path. `fgos-routing` says so (Q4 a). No new verb was
   needed to print the root.
@@ -327,11 +327,11 @@ section 3.1; this section holds only what is about domain data and doctrine.
   carries no managed block of a code-intelligence tool and no prose that
   `domains/coding/instructions/worktree-safety.md` already projects; each rule was
   diff-checked against its owner before it left.
-- **One list of domains.** `listDomainDirs(domainsDir)` (`src/convention/domain-dirs.mjs`,
-  a kernel leaf) returns the sorted names of the domain directories under a `domains/`
+- **One list of domains.** `listDomainDirs(domainsDir)` (`scripts/lib/domain-dirs.mjs`,
+  the repo tooling's walk; the host reads compiled domains itself) returns the sorted names of the domain directories under a `domains/`
   folder; an absent folder is an empty list. Setup, runner, workflow and the build
   scripts call it. One hand-written walk remains, `loadDomainsFromDisk` in
-  `src/state/domain-registry.mjs`, owned by Work and filed as backlog item
+  `src/state/domain-registry.mjs` (deleted after e7cb13c089), owned by Work and filed as backlog item
   `p-bxahsop7em`. Filters that belong to one caller (a dot name, a `skills/` subdirectory)
   stay with that caller.
 - **`compiled.json` equals its compile.** `checkCompiledDomains`

@@ -19,7 +19,6 @@ import { initFixtureRepo } from '../helpers/git-fixture.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 
-const FGOS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/fgos.mjs');
 const WINDOWS = process.platform === 'win32';
 
 function mkTemp(prefix) {
@@ -97,10 +96,8 @@ const CHANGING_CLAUDE_CALLS = (calls) => calls.filter((args) => args[0] === 'plu
 
 function runFgos(cwd, args, env) {
   // boundary: the claim is about what the init, doctor --fix and wire-agents verbs write as whole
-  // processes under one HOME; the verb cases in bin/fgos.mjs have no use case to call in process.
-  // `doctor` is the host's verb, run through the host binary the test launcher staged.
-  if (args[0] === 'doctor') return spawnSync(process.env.FGOS_HOST_BIN, args, { cwd, encoding: 'utf8', env });
-  return spawnFgos(FGOS, args, { cwd, encoding: 'utf8', env });
+  // processes under one HOME, run through the host binary the test launcher staged.
+  return spawnFgos(args, { cwd, encoding: 'utf8', env });
 }
 
 test('init and doctor --fix write nothing in HOME outside ~/.fgos and change no Claude state, with claude and agy present and the mailbox on', () => {

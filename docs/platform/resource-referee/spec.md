@@ -161,7 +161,10 @@ edges, undeclared claims or truncation. The verdict names the policy it ran unde
 human output alike.
 
 The package holds no default ruleset. The planner door ships its default (the floor plus
-`declared-layers-valid`) as data inside the door, and the repository ships no policy file. A policy file is
+`declared-layers-valid`) as data inside the door, and the repository ships no policy file. The second caller is
+the portfolio verdict of admission (`portfolio_verdict` in `packages/supervision/rust/src/portfolio_verdict.rs`),
+whose ruleset is the floor plus `exclusions-reported` as `advisory`: a footprint collision between plans is advice
+and never holds admission (discussion `ds-ipvis4jkpc`; supervision spec section 1.2). A policy file is
 operator input named explicitly, never discovered from a plan directory, and a missing or unreadable one is a
 refusal by the door, never a fall back to the default (plan decision 11). The package never sees a path: the
 caller passes `{ source, sha256 }` as opaque strings for the echo.

@@ -129,9 +129,9 @@ S04.
    trade-offs, disagree when the evidence warrants it, let the person revise.
    Update §1/§3/§5 after every exchange that changes them.
    When the discussion names a component, contract or door
-   (or a spec creates one), run `fgos authority locate "<one sentence>"` first and
+   (or a spec creates one), run `fgos coding authority locate "<one sentence>"` first and
    use the name of the row that owns it; when no row owns it, record in
-   the discussion that a `fgos authority declare` is needed (a new component
+   the discussion that a `fgos coding authority declare` is needed (a new component
    needs the owner's answered question) and run it once the shape
    is settled. Where the project has no model, `locate` answers
    `authority: inactive`: note `authority: inactive` in the discussion and go on.

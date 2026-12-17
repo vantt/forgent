@@ -7,8 +7,8 @@
 // Owned proof: test/scripts/convention-conformance.test.mjs.
 
 import fs from 'node:fs';
-import { commitAt, pathExistsAt } from '../src/git/inspect.mjs';
-import { invokeHost } from '../src/native/host-bin.mjs';
+import { commitAt, pathExistsAt } from './lib/git-ports.mjs';
+import { invokeHost } from './lib/host-bin.mjs';
 
 const CONVENTION_RULES_PATH = new URL('../packages/convention/contracts/convention.rules.v1.json', import.meta.url);
 

@@ -10,7 +10,7 @@ import { ensureGitAddon } from '../../scripts/git-addon.mjs';
 const built = ensureGitAddon();
 const probe = fileURLToPath(new URL('./gate-probe.mjs', import.meta.url));
 
-test('real append/readInGate run under the hot-lock process guard', { skip: process.platform !== 'linux' }, () => {
+test('a real append and readInGate run inside the gate window', { skip: process.platform !== 'linux' }, () => {
   const result = spawnSync(process.execPath, [probe, built.manifest], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /ES_GATE_BEGIN\nES_GATE_END/);

@@ -1,8 +1,8 @@
 //! The pack and profile texts this crate ships for a space whose owner links neither this crate nor the engine.
 //!
-//! The owner of a space normally keeps its own profile and pack text. `fgos-component-authority` must stay free
-//! of the search engine's vocabulary, so the texts of its space `authority` live here, embedded, and the host
-//! hands them back in `SpaceInputs` when it opens the space.
+//! The owner of a space normally keeps its own profile and pack text. The coding pack's model code must stay free
+//! of the search engine's vocabulary, so the texts of its space `authority` live here, embedded, and the pack's
+//! verb hands them back in `SpaceInputs` when it opens the space.
 
 /// The path, inside the mirror corpus of space `authority`, of the one file the space reads: the component list
 /// of the model. The host hands in the bytes of the model's `components.yaml` under this path.

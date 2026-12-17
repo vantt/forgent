@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 
 test('E3 census creates its own repositories and ignores caller repository paths', {timeout:60000},()=>{
   const built=ensureGitAddon();
@@ -16,7 +17,7 @@ test('E3 census creates its own repositories and ignores caller repository paths
     execFileSync('git',['init','-q','--bare',foreign]);
     const before=fs.readdirSync(foreign).sort();
     const descriptor=path.join(temp,'descriptor.json');
-    fs.writeFileSync(descriptor,JSON.stringify({manifest:JSON.parse(fs.readFileSync(built.manifest,'utf8')),releaseRoot:root}));
+    fs.writeFileSync(descriptor,JSON.stringify({manifest:readStagedManifest(built.manifest),releaseRoot:root}));
     execFileSync(process.execPath,['scripts/git/e3-bench.mjs','census','--descriptor',descriptor,'--state',state,'--repo',foreign,'--remote',foreign],{cwd:root,timeout:45000,stdio:'pipe'});
     assert.deepEqual(fs.readdirSync(foreign).sort(),before);
     assert.equal(execFileSync('git',['--git-dir',foreign,'for-each-ref'],{encoding:'utf8'}),'');

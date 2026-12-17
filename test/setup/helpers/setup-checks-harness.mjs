@@ -10,7 +10,7 @@
 // checks.test.mjs — fgos doctor's check registry (str87-fgos-setup-doctor
 // D2) plus CLI-level proof that `fgos setup`/`fgos doctor` (with/without
 // --pretty) actually behave as CTR001/D7 require. Mirrors
-// test/cli/fgos-manifest.test.mjs's/test/install-packaging.test.mjs's real
+// test/cli/fgos-manifest.test.mjs's real
 // spawnSync harness — no mocking the CLI process itself.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,29 +19,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 
-import { DOCTOR_CHECKS, FIX_REGISTRATIONS, integrationScriptPath, resolveMainCheckout } from '../../../src/setup/registrations.mjs';
-import { initStore, addWork } from '../../../src/state/store.mjs';
-import { appendEvent } from '../../helpers/legacy-event-fixture.mjs';
 import { initFixtureRepo } from '../../helpers/git-fixture.mjs';
 
 const __dirname = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
 
 // The `claude-plugin-marketplace` doctor row runs the `claude` CLI when it is
 // on PATH. FGOS_CLAUDE_COMMAND (the row's test-only seam, mirroring
-// bin/fgos.mjs's FGOS_GH_COMMAND for `gh`) points it at a path that never
+// FGOS_GH_COMMAND for `gh`) points it at a path that never
 // exists, so every `doctor` spawned below sees "claude CLI not found" and
 // never runs this machine's real `claude`.
 const NO_CLAUDE_ENV = { ...process.env, FGOS_CLAUDE_COMMAND: '/nonexistent/fgos-test-claude-binary' };
 
 function mkTemp(prefix) {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-}
-
-function checkById(id) {
-  const entry = DOCTOR_CHECKS.find((c) => c.id === id);
-  assert.ok(entry, `DOCTOR_CHECKS is missing "${id}"`);
-  return entry;
 }
 
 /** The doctor registry with its config group expanded the way the host expands it: every row and fix, whoever judges it. */
@@ -60,15 +50,9 @@ function registryEntries() {
   return { rows, fixes };
 }
 
-function fixById(id) {
-  const entry = FIX_REGISTRATIONS.find((f) => f.id === id);
-  assert.ok(entry, `FIX_REGISTRATIONS is missing "${id}"`);
-  return entry;
-}
-
 /**
  * `fgos doctor <args>` as the product runs it: the host binary the test launcher staged (`FGOS_HOST_BIN`, with the
- * release it names in the environment), never `bin/fgos.mjs`, which no longer serves the verb.
+ * release it names in the environment).
  */
 function runHostDoctor(args, options) {
   const host = process.env.FGOS_HOST_BIN;
@@ -99,27 +83,17 @@ function initRepo(prefix) {
   return initFixtureRepo(mkTemp(prefix), { branch: 'main' });
 }
 export {
-  DOCTOR_CHECKS,
-  FGOS,
-  FIX_REGISTRATIONS,
   NO_CLAUDE_ENV,
   __dirname,
-  addWork,
-  appendEvent,
   assert,
-  checkById,
   execFileSync,
   fileURLToPath,
-  fixById,
   fs,
   initRepo,
-  initStore,
-  integrationScriptPath,
   mkTemp,
   os,
   path,
   registryEntries,
-  resolveMainCheckout,
   runHostDoctor,
   spawnSync,
   withHome,

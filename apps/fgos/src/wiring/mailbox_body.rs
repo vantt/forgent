@@ -19,8 +19,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::event_store_clone::{self, EventStoreClone};
 use super::mailbox_remote::{ago, WIRE_MAX_BODY_BYTES};
+use fgos_event_store::clone::{self as event_store_clone, EventStoreClone};
 
 /// What the mirror holds for one message header.
 #[derive(Debug, PartialEq, Eq)]
@@ -806,10 +806,10 @@ mod tests {
     /// after that fetch, the push is refused and the remote keeps the tip it has.
     #[test]
     fn a_rotation_built_before_the_remote_moved_is_refused_and_the_remote_keeps_its_tip() {
-        use super::super::event_store_clone::EventStoreClone;
         use super::{
             body_mapping, move_ref, push_acknowledged, stage_rotation, write_root, Retention,
         };
+        use fgos_event_store::clone::EventStoreClone;
         use fgos_event_store::{layout::Layout, registry::Registry};
         use fgos_git::{
             ExpectedTip, GitDriver, HolderAuthority, Publication, PublicationPort, RefName,

@@ -61,7 +61,8 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
    unsure (`domainUnsure`), ask the owner one line and wait; park nothing else behind it.
 2. **Backlog row.** For an actionable request, open one row with `fgos backlog add --input -` (supervision spec §4.3):
    put one JSON object on stdin carrying `title` (one line, at most 200 characters), `why`, `doneWhen`, `notes`,
-   `area` and `priority`. The door mints the id (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json),
+   `area` and `priority`. `area` is a free label; for a code row, pick the component with
+   `fgos coding authority locate "<sentence>"`. The door mints the id (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json),
    stamps `created: <today>` and `createdBy: secretary:<your handle>` from your own Identity, records the row's facts as
    one `created` event and the row's prose file as a pending portfolio file: nothing is committed and
    `plans/backlog.md` is untouched until the next `fgos backlog checkpoint` renders and lands it, while the view shows
@@ -81,10 +82,10 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
    |---|---|
    | status question | answer inline from `fgos backlog show <id>` for a row, or the artifact's address for a plan or discussion |
    | needs more than 1-2 rounds or detail reading | `fgos session start shaper --name <slug>` (the domain's shaper when it has one, else the core shaper using `fgos-shaping`) |
-   | one row naming one behaviour, with no new verb, contract, config key, grant, law or pending owner decision | `fgos supervisor fast-lane <row>`: it renders a one-phase plan and admits it when a lead slot is free. The door and the lead judge smallness mechanically, so a refusal (`row-not-open`, `row-already-planned`, `row-area-not-a-component`) or a later `fast-lane-escalated` is routine: the row goes the planner route below |
+   | one row naming one behaviour, with no new verb, contract, config key, grant, law or pending owner decision | `fgos supervisor fast-lane <row>`: it renders a one-phase plan and admits it when a lead slot is free. The door and the lead judge smallness mechanically, so a refusal (`row-not-open`, `row-already-planned`, `row-area-missing`) or a later `fast-lane-escalated` is routine: the row goes the planner route below |
    | a clear row with a `Done when` | a planner input: it needs no shaper; report the status |
    | `discussion: settled` | nothing to raise or wake: the keeper starts the planner from the settled discussion itself, each tick; report the status |
-   | plan `ready` | raise it on the queue and wake the supervisor the same way; the supervisor starts the lead; report the status |
+   | plan `ready` | raise it on the queue and wake the supervisor the same way; the wake admits it and the keeper starts the lead; report the status |
    | a head must end | `fgos session stop <persona> --name <name> --reason "<why>"` (heads only) |
    | a short read-only chore the supervisor cannot take | `fgos run` inside the `secretary.run.*` ceilings (standard tier, 15 minutes, one unit) |
 

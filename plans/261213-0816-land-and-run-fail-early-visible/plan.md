@@ -45,6 +45,7 @@ footprint:
   - apps/fgos/src/wiring/unit_run_host/verify.rs
   - packages/execution/engine/src/unit_run/verify.rs
   - packages/supervision/rust/observe-kinds.json
+  - packages/execution/engine/src/unit_run/host.rs
 lead: head:lead-forgent-261213-0816-land-a-24bb6
 host: fg-server2-jdp2bv
 ---
@@ -277,7 +278,7 @@ cold-compile cause; the disk is ext4, so no reflink or copy-on-write clone exist
 | 1 | [Git: one gate candidate updated in place; read-only dirty-overlap check](phase-01-git-candidate-in-place.md) | - | packages/git/rust/src/land.rs, packages/git/rust/tests/land.rs | 1 | done |
 | 2 | [Ticket progress door, short-frame confined wait, unit run id at start](phase-02-ticket-progress-door.md) | - | packages/run-supervisor/rust/src/ticket_progress.rs, packages/run-supervisor/rust/src/head_request_names.rs, packages/run-supervisor/rust/src/lib.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/unit_run_host/host.rs | 1 | done |
 | 3 | [Ticket view: 110 s wait, status line, progress, run failure message](phase-03-ticket-view.md) | - | src/session-host/head-request.mjs, bin/fgos.mjs, test/session-host/head-request.test.mjs | 1 | done |
-| 4 | [Keep a passed worker's work when its commit fails](phase-04-keep-passed-work.md) | - | packages/execution/engine/src/unit_run/run.rs, packages/execution/engine/tests/unit_run.rs | 1 | done |
+| 4 | [Keep a passed worker's work when its commit fails](phase-04-keep-passed-work.md) | - | packages/execution/engine/src/unit_run/run.rs, packages/execution/engine/tests/unit_run.rs, `packages/execution/engine/src/unit_run/host.rs` | 1 | done |
 | 5 | [A dead worker settles its attempt early](phase-05-dead-worker-early.md) | - | packages/run-supervisor/rust/src/supervise.rs, packages/run-supervisor/rust/src/supervise/unix.rs, packages/run-supervisor/rust/tests/supervise_crash.rs, plans/261213-0816-land-and-run-fail-early-visible/reports/infra-failure-measure.md | 1 | done |
 | 6 | [Wake the owning head on settle; retire the lead's polling rule](phase-06-wake-on-settle.md) | 3 | src/session-host/head-request.mjs, test/session-host/head-request.test.mjs, core/skills/fgos-lead/SKILL.md | 2 | done |
 | 7 | [Land: step timing, progress, per-gate reuse, retry budget](phase-07-land-reuse-and-timing.md) | 2 | packages/supervision/rust/src/land.rs, packages/supervision/rust/tests/land.rs, apps/fgos/src/wiring/supervision.rs, .fgos/config.yaml, `apps/fgos/src/wiring/unit_run_host/verify.rs`, `packages/execution/engine/src/unit_run/verify.rs`, `packages/execution/engine/tests/unit_run.rs`, `packages/supervision/rust/observe-kinds.json` | 2 | done |

@@ -20,8 +20,6 @@ allowed:
     count: 2
   - path: packages/holder-lock/rust/src/port.rs
     count: 2
-  - path: src/holder-lock/index.mjs
-    count: 1
   - path: scripts/run-rust-dev-host.mjs
     count: 1
     reason: re-raises the signal that ended its own child on itself
@@ -29,5 +27,5 @@ allowed:
     count: 1
     reason: kills the process group of the test child it just spawned
 debt: []
-retiredBy: "261124-1026-harden-next-round#T7: each allowed Node own-child group kill goes with the Node module that spawns it"
+retiredBy: "lasting: fgos-process signals by identity; the Node modules that killed their own child group went with the Node payload"
 reason: signalling by identity goes through fgos-process; the launch gate, holder-lock and two Node modules signal only the group of a child they just spawned

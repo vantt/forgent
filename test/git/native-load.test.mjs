@@ -9,14 +9,11 @@ import { execFileSync } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { createHash } from 'node:crypto';
-import { loadNativeAddon } from '../../src/git/native.mjs';
-import { loadNativeAddon as loadThroughDoor, nativeHelperExe, canonicalJson, replaceDurably, installOnce } from '../../src/native/door.mjs';
-import { createGitPublication } from '../../src/git/index.mjs';
-import { openStore } from '../../src/event-store/index.mjs';
-import { withStateTx } from '../../src/state/hot-lock.mjs';
+import { loadNativeAddon, nativeHelperExe, canonicalJson, replaceDurably, installOnce } from '../../scripts/lib/native-door.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 const require = createRequire(import.meta.url);
 const built = ensureGitAddon();
-const manifest = JSON.parse(fs.readFileSync(built.manifest));
+const manifest = readStagedManifest(built.manifest);
 const descriptor = { manifest, releaseRoot: root };
 const options = { descriptor };
 const addon = loadNativeAddon(options);
@@ -90,30 +87,22 @@ test('resolver refuses absent, unsafe, wrong-target and changed bytes before exp
   }
   assert.throws(() => loadNativeAddon({ descriptor: { releaseRoot: root, manifest: {} } }), /git-addon-unavailable/);
 });
-test('the door and Git share one addon, one helper and one memo; a different file is refused by name before it is required', () => {
-  assert.equal(loadThroughDoor(options), addon);
+test('the door keeps one addon, one helper and one memo; a different file is refused by name before it is required', () => {
+  assert.equal(loadNativeAddon(options), addon);
   assert.equal(nativeHelperExe(addon), fs.realpathSync(path.join(root, manifest.entries.fgos)));
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-addon-other-'));
   try {
     // Not an addon at all: only a refusal that precedes `require` can name the second load.
     fs.writeFileSync(path.join(temp, 'second.node'), 'not an addon');
     const other = { releaseRoot: temp, manifest: { components: { nativeAddon: { ...manifest.components.nativeAddon, path: 'second.node', digest: createHash('sha256').update('not an addon').digest('hex') } } } };
-    for (const load of [loadThroughDoor, loadNativeAddon]) assert.throws(() => load({ descriptor: other }), { code: 'git-addon-second-load' });
+    assert.throws(() => loadNativeAddon({ descriptor: other }), { code: 'git-addon-second-load' });
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
-});
-test('Git sees its helper and handover when the door loaded the addon first', () => {
-  const script = `import {loadNativeAddon as door, nativeHelperExe as helper} from ${JSON.stringify(new URL('../../src/native/door.mjs', import.meta.url).href)};
-    import {loadNativeAddon as git, nativeHelperExe} from ${JSON.stringify(new URL('../../src/git/native.mjs', import.meta.url).href)};
-    const descriptor = JSON.parse(process.env.DESCRIPTOR); const first = door({descriptor}); const second = git({descriptor});
-    console.log(JSON.stringify({same: first === second, helper: nativeHelperExe(second) === helper(first) && helper(first) !== null}));`;
-  const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { ...process.env, DESCRIPTOR: JSON.stringify(descriptor) } });
-  assert.deepEqual(JSON.parse(out), { same: true, helper: true });
 });
 test('the door refuses a symlinked addon and a value that is not JSON, and writes files with the mode it is given', () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-door-'));
   try {
     fs.symlinkSync(built.addon, path.join(temp, 'link.node'));
-    assert.throws(() => loadThroughDoor({ descriptor: { releaseRoot: temp, manifest: { components: { nativeAddon: { ...manifest.components.nativeAddon, path: 'link.node' } } } } }), /addon is a symlink/);
+    assert.throws(() => loadNativeAddon({ descriptor: { releaseRoot: temp, manifest: { components: { nativeAddon: { ...manifest.components.nativeAddon, path: 'link.node' } } } } }), /addon is a symlink/);
     assert.equal(canonicalJson({ b: [1], a: undefined }), '{"b":[1]}');
     for (const bad of [undefined, 10n, [1, undefined], NaN, () => 1]) assert.throws(() => canonicalJson(bad), { code: 'canonical-json-not-json' });
     const cycle = {}; cycle.self = cycle;
@@ -149,7 +138,7 @@ test('a durable write refuses an omitted or invalid mode by name before it touch
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
 
-test('real append and read run in a hot section without a child process; Git refuses there', () => {
+test('a real append and read go through the raw store handle', () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-addon-store-'));
   const repo = path.join(temp, 'repo');
   execFileSync('git', ['init', '-q', repo]);
@@ -158,21 +147,16 @@ test('real append and read run in a hot section without a child process; Git ref
   fs.mkdirSync(path.join(common, 'fgos/events/locks'), { recursive: true, mode: 0o700 });
   const contract = path.join(temp, 'contract.json');
   fs.writeFileSync(contract, JSON.stringify({ v: 1, types: [{ type: 'example.created', domain: 'example', schemaVersion: 1, scope: 'project', sealOnWrite: false }] }));
-  const resolved = addon.resolveEventStore(repo, temp, repo);
-  const store = openStore(resolved, resolved.machineId, [contract], options);
-  const hot = path.join(temp, '.fgos');
-  fs.mkdirSync(hot);
+  const resolved = addon.resolveEventStore(repo, temp, repo, false);
+  // The raw store handle: this process holds no lock outside the section, so admission is asked at depth 0.
+  const store = addon.openStore(resolved, resolved.machineId, [contract], 'origin');
   try {
-    store.admitWrites([]);
-    withStateTx(hot, () => {
-      assert.throws(() => execFileSync(process.execPath, ['-e', '']), { code: 'exec-under-hot-lock' });
-      assert.throws(() => createGitPublication({}, options), { code: 'exec-under-hot-lock' });
-      const appended = store.append('project', [{ eventType: 'example.created', schemaVersion: 1, payload: { n: 1 }, ts: '2026-10-18T07:00:00.000Z' }], {}, 'fixture-writer', [60]);
-      assert.equal(appended.ack.lastSeq, 1);
-      const read = store.readInGate(appended.ack.origin, 'project', 0);
-      assert.equal(read.events.length, 1);
-      assert.equal(read.events[0].payload.n, 1);
-    }, { prefetched: { writer: 'fixture-writer' } });
+    store.admitWrites([], 0);
+    const appended = store.append('project', [{ eventType: 'example.created', schemaVersion: 1, payload: { n: 1 }, ts: '2026-10-18T07:00:00.000Z' }], {}, 'fixture-writer', [60]);
+    assert.equal(appended.ack.lastSeq, 1);
+    const read = store.readInGate(appended.ack.origin, 'project', 0);
+    assert.equal(read.events.length, 1);
+    assert.equal(read.events[0].payload.n, 1);
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -186,22 +170,20 @@ test('Publication marshals object writes, reads, ordered walks and receipted CAS
   fs.writeFileSync(path.join(repoPath, '.fgos/locks/activation.lock/TOMBSTONE'), JSON.stringify({ lock: 'activation', by: 'fgos git', at: 'fixture' }));
   let port;
   try {
-    port = createGitPublication({ stateRoot: temp, repoPath, trustedMain: repoPath, reference: 'refs/fgos/events/fixture', writer: 'fixture' }, options);
-    const blob = port.writeBlob({ bytes: [104, 105] });
-    const tree = port.writeTree({ entries: [{ name: 'payload', mode: 0o100644, oid: blob }] });
+    port = new addon.GitPublication(temp, repoPath, repoPath, 'refs/fgos/events/fixture', 'fixture', nativeHelperExe(addon));
+    const blob = port.call('writeBlob', { bytes: [104, 105] });
+    const tree = port.call('writeTree', { entries: [{ name: 'payload', mode: 0o100644, oid: blob }] });
     const identity = { name: 'Fixture', email: 'fixture@example.invalid' };
-    const commit = port.writeCommit({ tree, parents: [], author: identity, committer: identity, authorDate: '1700000000 +0000', committerDate: '1700000000 +0000', message: 'fixture\n' });
-    assert.deepEqual(port.readObject({ oid: blob, expectedType: 'blob' }).bytes, [104, 105]);
-    const receipt = port.compareAndSwap({ expected: null, next: commit, operationId: 'fixture-cas-1' });
+    const commit = port.call('writeCommit', { tree, parents: [], author: identity, committer: identity, authorDate: '1700000000 +0000', committerDate: '1700000000 +0000', message: 'fixture\n' });
+    assert.deepEqual(port.call('readObject', { oid: blob, expectedType: 'blob' }).bytes, [104, 105]);
+    const receipt = port.call('compareAndSwap', { expected: null, next: commit, operationId: 'fixture-cas-1' });
     assert.equal(receipt.attribution, 'thisInvocationWonCas');
-    assert.equal(port.readRef({ name: 'refs/fgos/events/fixture' }).oid, commit);
-    const walked = port.walkCommits({ tips: [commit], stop: [], maxCommits: 10, maxBytes: 10000 });
+    assert.equal(port.call('readRef', { name: 'refs/fgos/events/fixture' }).oid, commit);
+    const walked = port.call('walkCommits', { tips: [commit], stop: [], maxCommits: 10, maxBytes: 10000 });
     assert.equal(walked.complete, true);
     assert.deepEqual(walked.commits, [{ oid: commit, parents: [], tree }]);
-    const hot = path.join(temp, '.fgos'); fs.mkdirSync(hot);
-    withStateTx(hot, () => assert.throws(() => port.readRef({ name: 'refs/fgos/events/fixture' }), { code: 'exec-under-hot-lock' }));
     port.close();
-    assert.throws(() => port.writeBlob({ bytes: [] }), /publication-closed/);
+    assert.throws(() => port.call('writeBlob', { bytes: [] }), /publication-closed/);
   } finally { port?.close(); fs.rmSync(temp, { recursive: true, force: true }); }
 });
 
@@ -211,10 +193,9 @@ test('a staged release resolves its own addon without PATH or cwd fallback, and 
     for (const channel of ['release', 'npm']) {
       const releaseRoot = path.join(temp, channel);
       const payload = channel === 'release' ? path.join(releaseRoot, 'libexec/legacy-node') : releaseRoot;
-      for (const dir of ['src/git', 'src/run-supervisor', 'native']) fs.mkdirSync(path.join(payload, dir), { recursive: true });
-      // Stage the actual source payload, including the loader's holder bridge
-      // and its transitive dependencies, as the release does.
-      fs.cpSync(path.join(root,'src'),path.join(payload,'src'),{recursive:true});
+      fs.mkdirSync(path.join(payload, 'native'), { recursive: true });
+      // Stage the source payload the loaders read, as the release does.
+      fs.cpSync(path.join(root,'scripts/lib'),path.join(payload,'scripts/lib'),{recursive:true});
       const nativePath = path.join(payload, 'native/fgos.node');
       fs.copyFileSync(built.addon, nativePath);
       const host = path.join(releaseRoot, 'bin/fgos');
@@ -222,14 +203,14 @@ test('a staged release resolves its own addon without PATH or cwd fallback, and 
       const record = { ...manifest.components.nativeAddon, path: path.relative(releaseRoot, nativePath) };
       fs.writeFileSync(path.join(channel === 'release' ? releaseRoot : payload, channel === 'release' ? 'manifest.json' : 'native-addon.json'), JSON.stringify({ entries: { fgos: 'bin/fgos' }, components: { legacyNode: { root: channel === 'release' ? 'libexec/legacy-node' : '.' }, nativeAddon: record } }));
       if (channel === 'release') {
-        const script = `import {loadNativeAddon, nativeHelperExe} from ${JSON.stringify(new URL(`file://${path.join(payload, 'src/git/native.mjs')}`).href)}; const a=loadNativeAddon({hostBin:${JSON.stringify(host)}}); console.log(JSON.stringify({version:a.versions().napi,helper:nativeHelperExe(a)}));`;
+        const script = `import {loadNativeAddon, nativeHelperExe} from ${JSON.stringify(new URL(`file://${path.join(payload, 'scripts/lib/native-door.mjs')}`).href)}; const a=loadNativeAddon({hostBin:${JSON.stringify(host)}}); console.log(JSON.stringify({version:a.versions().napi,helper:nativeHelperExe(a)}));`;
         const result = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: os.tmpdir(), encoding: 'utf8' }));
         assert.equal(result.version, 8);
         assert.equal(result.helper, host);
       } else {
         // The descriptor beside the payload is not a channel the door reads: it refuses, naming that no addon is shipped.
-        const probe = `import {loadNativeAddon} from ${JSON.stringify(new URL(`file://${path.join(payload, 'src/git/native.mjs')}`).href)}; try { loadNativeAddon({hostBin:null}); } catch(e) { console.log(e.code); }`;
-        const door = `import {selfRecord} from ${JSON.stringify(new URL(`file://${path.join(payload, 'src/native/process-identity.mjs')}`).href)}; try { console.log(typeof selfRecord().pid); } catch(e) { console.log(e.code + ': ' + e.message); }`;
+        const probe = `import {loadNativeAddon} from ${JSON.stringify(new URL(`file://${path.join(payload, 'scripts/lib/native-door.mjs')}`).href)}; try { loadNativeAddon({hostBin:null}); } catch(e) { console.log(e.code); }`;
+        const door = `import {selfRecord} from ${JSON.stringify(new URL(`file://${path.join(payload, 'scripts/lib/native-door.mjs')}`).href)}; try { console.log(typeof selfRecord().pid); } catch(e) { console.log(e.code + ': ' + e.message); }`;
         assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', probe], { encoding: 'utf8' }).trim(), 'git-addon-not-shipped');
         assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', door], { cwd: os.tmpdir(), encoding: 'utf8' }).trim(), 'process-door-not-shipped: process-door-not-shipped: onboard this project with fgctl init');
       }
@@ -249,14 +230,14 @@ test('fetch mapping setup uses the shared Rust config writer and the addon door 
   let port;
   try {
     fs.mkdirSync(path.join(repo, 'fgos/events/locks'), { recursive: true, mode: 0o700 });
-    port = createGitPublication({ stateRoot: temp, repoPath: repo, trustedMain: repo, reference: 'refs/fgos/events/fixture', writer: 'fixture' }, options);
+    port = new addon.GitPublication(temp, repo, repo, 'refs/fgos/events/fixture', 'fixture', nativeHelperExe(addon));
     const refspecs = addon.gitFetchMappings('origin');
-    port.ensureFetchMapping({ remote: 'origin', refspecs, operationId: 'mapping-one' });
+    port.call('ensureFetchMapping', { remote: 'origin', refspecs, operationId: 'mapping-one' });
     const installed = git('config', '--get-all', 'remote.origin.fetch');
     assert.equal(installed.split('\n').length, 4);
     addon.ensureGitFetchMapping(temp, repo, repo, 'origin', refspecs, 'mapping-two');
     assert.equal(git('config', '--get-all', 'remote.origin.fetch'), installed);
-    assert.equal(port.fetchMappingProvenance({ remote: 'origin' }).remoteUrl, '/fixture/remote');
+    assert.equal(port.call('fetchMappingProvenance', { remote: 'origin' }).remoteUrl, '/fixture/remote');
   } finally { port?.close(); fs.rmSync(temp, { recursive: true, force: true }); }
 });
 

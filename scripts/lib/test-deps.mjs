@@ -13,9 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { REPO_ROOT } from '../run-tests.mjs';
 import { ensureScriptAddon, inspectRepo } from './git-ports.mjs';
-import { replaceDurably } from '../../src/native/door.mjs';
-import { observe } from '../../src/native/process-identity.mjs';
-import { inspectEntries } from '../../src/git/git-paths.mjs';
+import { observe, replaceDurably } from './native-door.mjs';
+import { inspectEntries } from './git-ports.mjs';
 
 const JS_FILE = /\.(mjs|js|cjs)$/;
 const SKIP_DIRS = new Set(['node_modules', 'target', '.git', '.fgos']);
@@ -33,13 +32,15 @@ export const DEP_MAP_PATH = '.fgos/runtime/test-deps.json';
 
 // What counts as "the Rust workspace" for a change: its crates, manifests and toolchain pin.
 const RUST_SOURCE_PREFIXES = ['packages/', 'apps/', 'components/'];
+// A domain pack's crate and the manifest its binary embeds; the rest of a domain (skills, docs, data) is not Rust.
+const DOMAIN_PACK_SOURCE = /^domains\/[^/]+\/(rust\/|pack\.yaml$)/;
 const RUST_SOURCE_FILES = new Set(['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rust-toolchain']);
 // Paths whose bytes are produced by a run, never by a change: not a dependency of any test.
 const RUN_OUTPUT_PREFIXES = ['.fgos/runtime/', '.fgos/logs/'];
 // Native addons under `.fgos/runtime/` count when probed; staged binaries (`fgos`, `fgctl`) only when started (`rust:bin:`).
 const LOADABLE_ARTIFACTS = { 'fgos.node': 'fgos-node-addon', 'libfgos_node_addon.so': 'fgos-node-addon' };
 // Built artifacts under `target/` a test starts, copies or loads, and the cargo package that builds each.
-const ARTIFACT_PACKAGES = { fgos: 'fgos', fgctl: 'fgctl', ...LOADABLE_ARTIFACTS };
+const ARTIFACT_PACKAGES = { fgos: 'fgos', fgctl: 'fgctl', 'fgos-coding': 'fgos-coding', ...LOADABLE_ARTIFACTS };
 
 /**
  * One recorded path as the map stores it: a stable dep, a `rust:<package>` dep for a built artifact (the cargo package
@@ -158,7 +159,7 @@ export function readDepMap(mapPath) {
   }
 }
 
-export const isRustSource = (p) => RUST_SOURCE_FILES.has(p) || RUST_SOURCE_PREFIXES.some((prefix) => p.startsWith(prefix));
+export const isRustSource = (p) => RUST_SOURCE_FILES.has(p) || RUST_SOURCE_PREFIXES.some((prefix) => p.startsWith(prefix)) || DOMAIN_PACK_SOURCE.test(p);
 const isRustChange = (changes) => changes.some((c) => isRustSource(c.path));
 
 /**
@@ -213,7 +214,7 @@ export function changedCrateDirs(paths, crateDirs, isOtherWorkspace = () => fals
   const tests = new Set();
   for (const p of paths) {
     if (RUST_SOURCE_FILES.has(p)) return null;
-    if (!RUST_SOURCE_PREFIXES.some((prefix) => p.startsWith(prefix))) continue;
+    if (!isRustSource(p)) continue;
     const owner = crateDirs.filter((dir) => p === dir || p.startsWith(`${dir}/`)).sort((a, b) => b.length - a.length)[0];
     if (owner !== undefined) {
       const inside = p.slice(owner.length + 1);

@@ -98,9 +98,7 @@ jobs:
       - name: Record the files of shard ${{ matrix.shard }}/5
         run: node scripts/merge-test-shards.mjs --manifest ${{ matrix.shard }}/5 --out test-results/shard-${{ matrix.shard }}-of-5.files.json
 
-      # This shard of the full suite (docs/distribution-vision.md tsk-49r D1): the shards together include
-      # test/install-packaging.test.mjs (the pack -> install -g -> fgos init proof) and
-      # test/setup/doctor-fresh-run.test.mjs (the fresh-runner fgos doctor proof, D4). Every run-tests check
+      # This shard of the full suite (docs/distribution-vision.md tsk-49r D1). Every run-tests check
       # (timeouts, leftovers, strays, clone and admission ERRORs) runs per shard; the shard prints its own
       # `suite:` size line and shard imbalance line in this log.
       #
@@ -360,8 +358,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  addon-reproducibility:
-    name: addon reproducibility
+  assets-check:
+    name: assets check
     uses: ./.github/workflows/release-assets.yml
     # A release runs this suite next to its own assets job; a prefix of its own keeps these
     # assets-check artifacts out of the release's publish download.
@@ -496,7 +494,7 @@ jobs:
             fgos fgos-event-store fgos-config fgos-questions fgos-identity fgos-human-gate fgos-execution \
             fgos-execution-engine fgos-run-supervisor fgos-session-host fgos-work-state fgos-supervision \
             fgos-host-runtime fgos-mailbox \
-            fgos-agent-context-engine fgos-agent-start-context fgos-component-authority fgos-distribution \
+            fgos-agent-context-engine fgos-agent-start-context fgos-coding fgos-distribution \
             fgos-durable-file fgos-observe fgos-process fgos-semantic-search fgos-terminal-control \
             fgos-yaml-doc herdr-fgos-common; do
             exclude+=(--exclude "$crate")

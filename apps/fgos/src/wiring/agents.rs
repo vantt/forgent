@@ -2,7 +2,7 @@
 //! operation. The judgement is `fgos_execution::agents::list`; this module reads the tier folders and hands the
 //! files over. Three tiers, in lookup order: the project's own `fgos/agents`, the shipped domains' `domains/*/agents`,
 //! and `core/agents`, which is the project's own when the project carries that folder and the shipped one otherwise.
-//! The shipped tiers are the active release's payload (`components.legacyNode.root`), never found through PATH or the
+//! The shipped tiers are the active release's payload (`components.payload.root`), never found through PATH or the
 //! working directory.
 //!
 //! Directory entries are listed in bytewise order of their names, the same on every machine and every locale (the
@@ -218,7 +218,7 @@ fn answer(request: &AgentsRequest, payload_root: PayloadRoot) -> Result<Value, C
     let payload = payload_root().map_err(|cause| {
         CategorisedRefusal::new(
             "precondition",
-            format!("the legacy payload cannot be resolved: {cause}"),
+            format!("the payload cannot be resolved: {cause}"),
         )
     })?;
     let (tiers, shipped) = tiers_of(&project, &payload);

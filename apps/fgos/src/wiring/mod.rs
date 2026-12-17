@@ -2,10 +2,6 @@
 
 pub mod agents;
 pub mod attempt_step;
-pub mod authority;
-pub mod authority_git;
-pub mod authority_model_dir;
-pub mod authority_score;
 pub mod backlog_checkpoint;
 #[allow(dead_code)]
 pub mod backlog_door;
@@ -19,7 +15,6 @@ pub mod dispatch_decide;
 pub mod dispatch_subs;
 pub mod doc_locate;
 pub mod doctor;
-pub mod event_store_clone;
 pub mod events;
 pub mod execution_routes;
 pub mod gate_level;

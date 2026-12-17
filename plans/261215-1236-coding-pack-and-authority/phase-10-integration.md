@@ -1,5 +1,8 @@
 # Phase 10 — Integration
 
+**Re-plan 261217.** No merge step (one branch). Steps 6-8b (closing gate, land, rollout, rebase notice) are host
+steps for the landing session; this branch stops at step 5 plus the closing report, and lists them with exact argv.
+
 Wave 3. Depends on phases 1-9 and on Plan 1 being on main. Owns no new file; it merges, regenerates, proves and rolls out.
 
 ## Steps

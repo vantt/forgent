@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fromDoorJson, nativeDoor } from '../../src/native/door.mjs';
+import { fromDoorJson, nativeDoor } from '../../scripts/lib/native-door.mjs';
 import { readRawProjectConfig, writeRawProjectConfig } from '../helpers/config-fixture.mjs';
 
 process.env.FGOS_STATE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'committed-config-render-state-'));

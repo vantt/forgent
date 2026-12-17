@@ -280,6 +280,43 @@ fn test_release_manifest_read_boundary_rejects_unsupported_v1_semantics() {
         Some("sha256:8888888888888888888888888888888888888888888888888888888888888888")
     );
 
+    // A pack binary follows the fgctl rule, and its name is a lowercase word; a release without packs has none.
+    assert!(manifest.entries.packs.is_empty());
+    assert_eq!(manifest.pack_files(), Ok(vec![]));
+    let with_pack = |name: &str, path: &str| {
+        GOLDEN_RELEASE_MANIFEST_MINIMAL
+            .replace(
+                "\"fgos\": \"bin/fgos\"",
+                &format!("\"fgos\": \"bin/fgos\", \"packs\": {{\"{name}\": \"{path}\"}}"),
+            )
+            .replace(
+                "\"files\": []",
+                r#""files": [{"path": "bin/fgos-coding", "kind": "file", "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777", "mode": "755", "class": "immutable-entry"}]"#,
+            )
+    };
+    for (name, path) in [
+        ("coding", "bin/missing"),
+        ("coding", "../fgos-coding"),
+        ("Coding", "bin/fgos-coding"),
+        ("../x", "bin/fgos-coding"),
+    ] {
+        std::fs::write(&manifest_path, with_pack(name, path)).unwrap();
+        assert!(
+            read_manifest_from_path(&manifest_path).is_err(),
+            "{name} {path}"
+        );
+    }
+    std::fs::write(&manifest_path, with_pack("coding", "bin/fgos-coding")).unwrap();
+    let manifest = read_manifest_from_path(&manifest_path).unwrap();
+    assert_eq!(
+        manifest
+            .pack_file("coding")
+            .unwrap()
+            .map(|f| f.digest.as_str()),
+        Some("sha256:7777777777777777777777777777777777777777777777777777777777777777")
+    );
+    assert_eq!(manifest.pack_file("other"), Ok(None));
+
     let _ = std::fs::remove_dir_all(&temp_dir);
 }
 

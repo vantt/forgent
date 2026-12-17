@@ -335,12 +335,21 @@ fn tips(port: &dyn Inspect, repo: &RepoHandle, req: &ReadRequest<'_>) -> Result<
     }
     Ok(listed)
 }
+/// The streams the legacy history holds events of: the Work files for `project`, the porting logs for
+/// `project:porting`. A read of no such stream reads no legacy file, so it observes no fence either.
+fn reads_legacy(streams: &[StreamId]) -> (bool, bool) {
+    (
+        streams.iter().any(|s| s.as_str() == "project"),
+        streams.iter().any(|s| s.as_str() == "project:porting"),
+    )
+}
 fn legacy_files(
     port: &dyn Inspect,
     repo: &RepoHandle,
     oid: &Oid,
     streams: &[StreamId],
 ) -> Result<Vec<LegacyEvent>, Error> {
+    let (reads_work, reads_porting) = reads_legacy(streams);
     let mut selected = Vec::new();
     for entry in crate::legacy_import::all_entries(port, repo, oid)? {
         let file =
@@ -350,9 +359,7 @@ fn legacy_files(
                 .strip_prefix("events/")
                 .is_some_and(|p| !p.contains('/') && p.ends_with(".jsonl"));
         let porting = file.starts_with("porting/") && file.ends_with("/events.jsonl");
-        if !(work && streams.iter().any(|s| s.as_str() == "project")
-            || porting && streams.iter().any(|s| s.as_str() == "project:porting"))
-        {
+        if !(work && reads_work || porting && reads_porting) {
             continue;
         }
         if entry.kind != ObjectType::Blob || entry.mode != 0o100644 {
@@ -428,6 +435,12 @@ fn legacy_view(
     streams: &[StreamId],
     listed_head: Option<HeadFact>,
 ) -> Result<Arc<LegacyView>, Error> {
+    if reads_legacy(streams) == (false, false) {
+        return Ok(Arc::new(LegacyView {
+            events: Vec::new(),
+            digest: None,
+        }));
+    }
     let authority = crate::fence::authority(port, repo)?;
     // The listing observed `repo`'s HEAD; it answers for the authority only when both are one checkout.
     let head = match listed_head {
@@ -600,7 +613,7 @@ fn fold_history_with(
                 .is_some_and(|high| e.seq <= *high)
     });
     walk::check_contiguous(&union, &Positions::new())?;
-    order_retained(&union, &Positions::new(), project, view, concurrent_pairs)
+    order_retained(union, &Positions::new(), project, view, concurrent_pairs)
 }
 
 fn holds_history(req: &ReadRequest<'_>, query: &BTreeSet<String>) -> bool {

@@ -7,8 +7,6 @@ patterns:
   - (['"`])---\1\s*[,\];]
   - \.push\(\s*(['"`])---\1\s*\)
 allowed:
-  - path: src/config/yaml.mjs
-    count: 1
   - path: packages/yaml-doc/rust/src/edit.rs
     count: 1
     reason: "write_frontmatter: the Rust writer, over the same emit"
@@ -16,5 +14,5 @@ allowed:
     count: 1
     reason: standalone shipped skill script; runs in user projects without the fgOS addon
 debt: []
-reason: "only src/config/yaml.mjs writeFrontmatter and, in Rust, fgos-yaml-doc write_frontmatter write a frontmatter block, through the crate's emit (the addon's yaml.emit for Node), so quoting is the crate's and every block reads back to its value; a hand writer opens a block with a fence literal: a quoted `---` followed by an escaped newline, a template line ending in `---`, a `---` array element or constant, or a pushed `---`. A Rust reader that cuts a leading fence with `strip_prefix` is not a writer and does not match. Per-line match on code and string text in the scanned roots: YAML text built without a fence literal, or a fence assembled from parts, is not seen"
-retiredBy: "S7: writeFrontmatter retires with its last Node callers (the case runtime, the decision index, the knowledge projection and canary), leaving write_frontmatter the one writer"
+reason: "only fgos-yaml-doc write_frontmatter writes a frontmatter block, through the crate's emit, so quoting is the crate's and every block reads back to its value; a hand writer opens a block with a fence literal: a quoted `---` followed by an escaped newline, a template line ending in `---`, a `---` array element or constant, or a pushed `---`. A Rust reader that cuts a leading fence with `strip_prefix` is not a writer and does not match. Per-line match on code and string text in the scanned roots: YAML text built without a fence literal, or a fence assembled from parts, is not seen"
+retiredBy: "lasting: the shipped distill skill script runs in user projects without the addon and writes its own block; write_frontmatter is the one writer inside fgOS"

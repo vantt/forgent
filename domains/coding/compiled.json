@@ -135,553 +135,164 @@
       ]
     },
     "workerContract": ".agents/skills/_shared/coding-worker-contract.md",
-    "defaultWorkflow": "feature",
-    "workflowFor": {}
+    "defaultWorkflow": "discover",
+    "workflowFor": {
+      "*": {
+        "item:init": {
+          "should": "coding/discover",
+          "reason": "one machine pass judges whether the request is clear"
+        },
+        "discussion:open": {
+          "should": "coding/shape",
+          "reason": "the owner settles what the machine pass could not"
+        },
+        "discussion:settled": {
+          "should": "coding/plan",
+          "reason": "locked decisions are planned before anything is built"
+        },
+        "plan:ready": {
+          "should": "coding/deliver",
+          "reason": "a ready plan runs under its lead once admitted"
+        },
+        "plan:done": {
+          "should": "coding/retro",
+          "reason": "a lesson nobody writes down is met again",
+          "mayInstead": [
+            "coding/cleanup",
+            "none"
+          ]
+        },
+        "learning:recorded": {
+          "should": "coding/cleanup",
+          "reason": "the delivered worktrees and branches go once the lesson is kept",
+          "mayInstead": [
+            "none"
+          ]
+        }
+      },
+      "bug": {
+        "discussion:settled": {
+          "should": "coding/plan",
+          "reason": "a bug is planned with its cause shown before the edit"
+        }
+      }
+    }
   },
   "workflows": {
-    "bugfix": {
-      "id": "coding/bugfix",
-      "title": "Bugfix workflow for coding domain",
+    "cleanup": {
+      "id": "coding/cleanup",
+      "title": "Clean up after a done coding plan",
+      "input": {
+        "artifact": "plan",
+        "status": "done",
+        "stage": "cleanup"
+      },
+      "output": [
+        {
+          "artifact": "cleanup",
+          "status": "recorded"
+        }
+      ],
+      "runner": {
+        "kind": "case",
+        "ref": "coding:cleanup"
+      },
       "steps": [
         {
-          "id": "discovery",
-          "title": "Discovery",
-          "phase": "discover",
-          "skill": "fgos-coding-discovering",
-          "operations": [
-            {
-              "id": "judge-ambiguity",
-              "primary": true,
-              "taskSpec": "judge-ambiguity",
-              "role": "implementer",
-              "skills": [
-                "fgos-coding-discovering"
-              ]
-            },
-            {
-              "id": "resolve-question",
-              "taskSpec": "resolve-question",
-              "role": "researcher",
-              "reason": "consult",
-              "skills": [
-                "fgos-researching"
-              ]
-            }
-          ]
-        },
-        {
-          "id": "exploring",
-          "title": "Exploring",
-          "phase": "exploring",
-          "skill": "fgos-coding-exploring",
-          "operations": [
-            {
-              "id": "lock-decisions",
-              "primary": true,
-              "taskSpec": "lock-decisions",
-              "role": "implementer",
-              "skills": [
-                "fgos-coding-exploring"
-              ]
-            },
-            {
-              "id": "answer-question",
-              "taskSpec": "answer-question",
-              "role": "advisor",
-              "reason": "advise",
-              "dispatch": "human-only",
-              "skills": [
-                "fgos-coding-exploring"
-              ]
-            },
-            {
-              "id": "resolve-question",
-              "taskSpec": "resolve-question",
-              "role": "researcher",
-              "reason": "consult",
-              "skills": [
-                "fgos-researching"
-              ]
-            }
-          ]
-        },
-        {
-          "id": "planning",
-          "title": "Planning",
-          "phase": "plan",
-          "skill": "fgos-coding-planning",
-          "operations": [
-            {
-              "id": "shape-plan",
-              "primary": true,
-              "taskSpec": "shape-plan",
-              "role": "implementer",
-              "skills": [
-                "fgos-coding-planning"
-              ]
-            },
-            {
-              "id": "validate-plan",
-              "taskSpec": "validate-plan",
-              "role": "reviewer",
-              "reason": "review",
-              "skills": [
-                "fgos-coding-validating"
-              ],
-              "policy": {
-                "rigor": "standard"
-              }
-            },
-            {
-              "id": "scout-blast-radius",
-              "taskSpec": "scout-blast-radius",
-              "role": "researcher",
-              "reason": "consult",
-              "skills": [
-                "fgos-researching"
-              ]
-            },
-            {
-              "id": "resolve-question",
-              "taskSpec": "resolve-question",
-              "role": "researcher",
-              "reason": "consult",
-              "skills": [
-                "fgos-researching"
-              ]
-            }
-          ]
-        },
-        {
-          "id": "executing",
-          "title": "Executing",
-          "phase": "execute",
-          "skill": "fgos-coding-implement",
-          "operations": [
-            {
-              "id": "implement-item",
-              "primary": true,
-              "taskSpec": "implement-item",
-              "role": "implementer",
-              "skills": [
-                "fgos-coding-implement"
-              ]
-            },
-            {
-              "id": "review-item",
-              "taskSpec": "review-item",
-              "role": "reviewer",
-              "reason": "review",
-              "skills": [
-                "fgos-coding-validating"
-              ]
-            },
-            {
-              "id": "fix-verify-red",
-              "taskSpec": "fix-verify-red",
-              "role": "implementer",
-              "skills": [
-                "fgos-coding-implement"
-              ]
-            },
-            {
-              "id": "scoped-subtask",
-              "taskSpec": "scoped-subtask",
-              "role": "helper",
-              "reason": "assist",
-              "skills": [
-                "fgos-coding-implement"
-              ]
-            },
-            {
-              "id": "scout-blast-radius",
-              "taskSpec": "scout-blast-radius",
-              "role": "researcher",
-              "reason": "consult",
-              "skills": [
-                "fgos-researching"
-              ]
-            },
-            {
-              "id": "resolve-question",
-              "taskSpec": "resolve-question",
-              "role": "researcher",
-              "reason": "consult",
-              "skills": [
-                "fgos-researching"
-              ]
-            }
-          ]
+          "id": "cleanup",
+          "title": "Cleanup",
+          "phase": "cleanup",
+          "skill": "fgos-supervisor"
         }
       ],
-      "transitions": [
-        {
-          "from": "discovery",
-          "to": "exploring"
-        },
-        {
-          "from": "discovery",
-          "to": "planning"
-        },
-        {
-          "from": "exploring",
-          "to": "planning"
-        },
-        {
-          "from": "planning",
-          "to": "executing"
-        }
-      ],
-      "aliases": {
-        "decompose": "planning"
-      },
-      "statusSkills": {
-        "retrospective": {
-          "skill": "fgos-coding-knowledge",
-          "taskSpec": "compound-learn"
-        }
-      },
       "kind": "guide",
-      "purpose": "Take one coding item from one bug to an approved, integrated fix, cause shown before the edit, with proof at each step that matters.",
+      "purpose": "Remove a done coding plan's delivered worktrees and merged branches, and list what is not delivered.",
       "milestones": [
         {
-          "id": "request-received",
-          "subject": "the request text",
-          "evidence": "intake record",
+          "id": "plan-done",
+          "subject": "the done plan",
+          "evidence": "plan status done on main",
           "acceptedBy": "runner"
         },
         {
-          "id": "decisions-locked",
-          "subject": "the decisions artifact",
-          "evidence": "discovery verdict clear or the exploring gate answer",
-          "acceptedBy": "reviewer or owner"
-        },
-        {
-          "id": "plan-validated",
-          "subject": "plan.md",
-          "evidence": "validate-plan verdict plus the human gate door's validateApprove grant",
-          "acceptedBy": "reviewer and owner"
-        },
-        {
-          "id": "child-verified",
-          "subject": "the tested paths of a child",
-          "evidence": "verify receipt",
-          "acceptedBy": "harness"
-        },
-        {
-          "id": "integrated",
-          "subject": "the integrated tree",
-          "evidence": "verify receipt on that tree",
-          "acceptedBy": "harness"
-        },
-        {
-          "id": "approved",
-          "subject": "the digest of the integrated tree",
-          "evidence": "consent bound to that tree",
-          "acceptedBy": "owner"
-        },
-        {
-          "id": "merged",
-          "subject": "the merged commit",
-          "evidence": "approve door with mergedSha",
-          "acceptedBy": "approve door"
+          "id": "cleaned",
+          "subject": "the plan's worktrees and branches",
+          "evidence": "fgos worktree remove --delivered-to answers",
+          "acceptedBy": "runner"
         }
       ],
       "activities": [
         {
-          "id": "judge-ambiguity",
-          "operation": "discovery/judge-ambiguity",
-          "entry": [
-            "request-received"
-          ],
-          "produces": [
-            "decisions-locked"
-          ],
-          "effects": "none",
-          "unit": {
-            "pattern": "solo"
-          }
-        },
-        {
-          "id": "lock-decisions",
-          "operation": "exploring/lock-decisions",
-          "entry": [
-            "request-received"
-          ],
-          "produces": [
-            "decisions-locked"
-          ],
-          "effects": "none",
-          "unit": {
-            "pattern": "solo"
-          }
-        },
-        {
-          "id": "shape-plan",
-          "operation": "planning/shape-plan",
-          "entry": [
-            "decisions-locked"
-          ],
-          "produces": [
-            "plan-validated"
-          ],
-          "effects": "none",
-          "unit": {
-            "pattern": "solo"
-          }
-        },
-        {
-          "id": "validate-plan",
-          "operation": "planning/validate-plan",
-          "entry": [
-            "decisions-locked"
-          ],
-          "produces": [
-            "plan-validated"
-          ],
-          "effects": "none",
-          "unit": {
-            "pattern": "reviewed"
-          }
-        },
-        {
-          "id": "implement-item",
-          "operation": "executing/implement-item",
-          "entry": [
-            "plan-validated"
-          ],
-          "produces": [
-            "child-verified"
-          ],
-          "effects": "writes",
-          "unit": {
-            "pattern": "reviewed"
-          }
-        },
-        {
-          "id": "review-item",
-          "operation": "executing/review-item",
-          "entry": [
-            "plan-validated"
-          ],
-          "produces": [],
-          "effects": "none"
-        },
-        {
-          "id": "fix-verify-red",
-          "operation": "executing/fix-verify-red",
-          "entry": [
-            "plan-validated"
-          ],
-          "produces": [
-            "child-verified"
-          ],
-          "effects": "writes"
-        },
-        {
-          "id": "integrate",
+          "id": "remove-delivered",
           "operation": "none",
           "entry": [
-            "child-verified"
+            "plan-done"
           ],
           "produces": [
-            "integrated"
+            "cleaned"
           ],
-          "effects": "writes",
-          "unit": {
-            "kind": "integrate"
-          }
-        },
-        {
-          "id": "resolve-question",
-          "operation": "discovery/resolve-question",
-          "entry": [
-            "request-received"
-          ],
-          "produces": [],
-          "effects": "none"
-        },
-        {
-          "id": "scout-blast-radius",
-          "operation": "planning/scout-blast-radius",
-          "entry": [
-            "decisions-locked"
-          ],
-          "produces": [],
-          "effects": "none"
-        },
-        {
-          "id": "scoped-subtask",
-          "operation": "executing/scoped-subtask",
-          "entry": [
-            "plan-validated"
-          ],
-          "produces": [],
           "effects": "writes"
         }
       ],
       "decisions": [
         {
-          "at": "request-received",
-          "should": "judge-ambiguity",
-          "reason": "one machine pass is cheaper than a person and it judges clear or unclear",
-          "mayInstead": [
-            "lock-decisions"
-          ]
-        },
-        {
-          "at": "decisions-locked",
-          "should": "validate-plan",
-          "reason": "a validated plan is the frame the children run under",
-          "mayInstead": [
-            "scout-blast-radius",
-            "shape-plan"
-          ]
-        },
-        {
-          "at": "plan-validated",
-          "should": "implement-item for each child with disjoint writes",
-          "reason": "the cause is shown first and the reviewed pattern catches regressions before integration",
-          "mayInstead": [
-            "fix-verify-red",
-            "scoped-subtask",
-            "review-item"
-          ]
-        },
-        {
-          "at": "approved",
-          "listedRoutesOnly": true
+          "at": "plan-done",
+          "should": "remove-delivered",
+          "reason": "superseded worktrees and merged branches only cost disk and attention"
         }
       ],
       "must": [
         {
-          "id": "no-writes-outside-unit",
-          "guard": "write-scope-isolation",
-          "reason": "a writing activity touches only the paths its Unit declared"
-        },
-        {
-          "id": "child-receipt",
-          "guard": "verify-receipt",
-          "subject": "child-verified",
-          "reason": "a worker's own claim of passing tests is not a receipt"
-        },
-        {
-          "id": "integration-receipt",
-          "guard": "verify-receipt",
-          "subject": "integrated",
-          "reason": "tests on a child's tree prove nothing about the integrated tree"
-        },
-        {
-          "id": "consent-before-merge",
-          "guard": "human-consent",
-          "subject": "approved",
-          "reason": "approving tree A is not approving tree B"
-        },
-        {
-          "id": "merge-at-approve-door",
-          "guard": "platform:approve-door",
-          "subject": "merged",
-          "reason": "the merge happens at the approve door with its Iron Law and post-merge verify"
-        }
-      ],
-      "unenforced": [
-        {
-          "id": "tasteful-architecture",
-          "becomes": "the receipt verdict of review-item",
-          "note": "design quality is judged by a reviewer verdict and not by a mechanical check"
+          "id": "never-undelivered",
+          "guard": "platform:worktree-mutation-gate",
+          "reason": "an unmerged branch or a dirty worktree is listed in the closing report and nobody deletes it"
         }
       ],
       "frameDefaults": {
         "dispatches": "set-at-approval",
         "mutatingDispatches": "set-at-approval",
-        "seatLaunchesPerDispatch": "set-at-approval",
         "fallbackPerSeat": 2,
         "deviationsBeforeAsk": 2,
         "rigorFloor": "set-at-approval"
       },
       "closure": [
-        "approved"
+        "cleaned"
       ]
     },
-    "feature": {
-      "id": "coding/feature",
-      "title": "Feature implementation workflow for coding domain",
+    "deliver": {
+      "id": "coding/deliver",
+      "title": "Deliver a ready coding plan as an approved, integrated change",
+      "input": {
+        "artifact": "plan",
+        "status": "ready",
+        "stage": "execute"
+      },
+      "output": [
+        {
+          "artifact": "plan",
+          "status": "done"
+        },
+        {
+          "items": "discoveredFrom"
+        }
+      ],
+      "runner": {
+        "kind": "role",
+        "ref": "lead"
+      },
       "steps": [
         {
-          "id": "discovery",
-          "title": "Discovery",
-          "phase": "discover",
-          "skill": "fgos-coding-discovering",
+          "id": "executing",
+          "title": "Executing",
+          "phase": "execute",
+          "skill": "fgos-coding-implement",
           "operations": [
             {
               "id": "judge-ambiguity",
-              "primary": true,
               "taskSpec": "judge-ambiguity",
               "role": "implementer",
               "skills": [
                 "fgos-coding-discovering"
-              ]
-            },
-            {
-              "id": "resolve-question",
-              "taskSpec": "resolve-question",
-              "role": "researcher",
-              "reason": "consult",
-              "skills": [
-                "fgos-researching"
-              ]
-            }
-          ]
-        },
-        {
-          "id": "exploring",
-          "title": "Exploring",
-          "phase": "exploring",
-          "skill": "fgos-coding-exploring",
-          "operations": [
-            {
-              "id": "lock-decisions",
-              "primary": true,
-              "taskSpec": "lock-decisions",
-              "role": "implementer",
-              "skills": [
-                "fgos-coding-exploring"
-              ]
-            },
-            {
-              "id": "answer-question",
-              "taskSpec": "answer-question",
-              "role": "advisor",
-              "reason": "advise",
-              "dispatch": "human-only",
-              "skills": [
-                "fgos-coding-exploring"
-              ]
-            },
-            {
-              "id": "resolve-question",
-              "taskSpec": "resolve-question",
-              "role": "researcher",
-              "reason": "consult",
-              "skills": [
-                "fgos-researching"
-              ]
-            }
-          ]
-        },
-        {
-          "id": "planning",
-          "title": "Planning",
-          "phase": "plan",
-          "skill": "fgos-coding-planning",
-          "operations": [
-            {
-              "id": "shape-plan",
-              "primary": true,
-              "taskSpec": "shape-plan",
-              "role": "implementer",
-              "skills": [
-                "fgos-coding-planning"
               ]
             },
             {
@@ -696,32 +307,6 @@
                 "rigor": "standard"
               }
             },
-            {
-              "id": "scout-blast-radius",
-              "taskSpec": "scout-blast-radius",
-              "role": "researcher",
-              "reason": "consult",
-              "skills": [
-                "fgos-researching"
-              ]
-            },
-            {
-              "id": "resolve-question",
-              "taskSpec": "resolve-question",
-              "role": "researcher",
-              "reason": "consult",
-              "skills": [
-                "fgos-researching"
-              ]
-            }
-          ]
-        },
-        {
-          "id": "executing",
-          "title": "Executing",
-          "phase": "execute",
-          "skill": "fgos-coding-implement",
-          "operations": [
             {
               "id": "implement-item",
               "primary": true,
@@ -778,46 +363,19 @@
           ]
         }
       ],
-      "transitions": [
-        {
-          "from": "discovery",
-          "to": "exploring"
-        },
-        {
-          "from": "discovery",
-          "to": "planning"
-        },
-        {
-          "from": "exploring",
-          "to": "planning"
-        },
-        {
-          "from": "planning",
-          "to": "executing"
-        }
-      ],
-      "aliases": {
-        "decompose": "planning"
-      },
-      "statusSkills": {
-        "retrospective": {
-          "skill": "fgos-coding-knowledge",
-          "taskSpec": "compound-learn"
-        }
-      },
       "kind": "guide",
-      "purpose": "Take one coding item from a request to an approved, integrated change, with proof at each step that matters.",
+      "purpose": "Take one validated coding plan to an approved, integrated change, with proof at each step that matters.",
       "milestones": [
         {
           "id": "request-received",
-          "subject": "the request text",
+          "subject": "the ready plan and its request",
           "evidence": "intake record",
           "acceptedBy": "runner"
         },
         {
           "id": "decisions-locked",
           "subject": "the decisions artifact",
-          "evidence": "discovery verdict clear or the exploring gate answer",
+          "evidence": "discovery verdict clear",
           "acceptedBy": "reviewer or owner"
         },
         {
@@ -854,40 +412,12 @@
       "activities": [
         {
           "id": "judge-ambiguity",
-          "operation": "discovery/judge-ambiguity",
+          "operation": "executing/judge-ambiguity",
           "entry": [
             "request-received"
           ],
           "produces": [
             "decisions-locked"
-          ],
-          "effects": "none",
-          "unit": {
-            "pattern": "solo"
-          }
-        },
-        {
-          "id": "lock-decisions",
-          "operation": "exploring/lock-decisions",
-          "entry": [
-            "request-received"
-          ],
-          "produces": [
-            "decisions-locked"
-          ],
-          "effects": "none",
-          "unit": {
-            "pattern": "solo"
-          }
-        },
-        {
-          "id": "shape-plan",
-          "operation": "planning/shape-plan",
-          "entry": [
-            "decisions-locked"
-          ],
-          "produces": [
-            "plan-validated"
           ],
           "effects": "none",
           "unit": {
@@ -896,7 +426,7 @@
         },
         {
           "id": "validate-plan",
-          "operation": "planning/validate-plan",
+          "operation": "executing/validate-plan",
           "entry": [
             "decisions-locked"
           ],
@@ -957,19 +487,19 @@
           }
         },
         {
-          "id": "resolve-question",
-          "operation": "discovery/resolve-question",
+          "id": "scout-blast-radius",
+          "operation": "executing/scout-blast-radius",
           "entry": [
-            "request-received"
+            "decisions-locked"
           ],
           "produces": [],
           "effects": "none"
         },
         {
-          "id": "scout-blast-radius",
-          "operation": "planning/scout-blast-radius",
+          "id": "resolve-question",
+          "operation": "executing/resolve-question",
           "entry": [
-            "decisions-locked"
+            "request-received"
           ],
           "produces": [],
           "effects": "none"
@@ -988,17 +518,11 @@
         {
           "at": "request-received",
           "should": "judge-ambiguity",
-          "reason": "one machine pass is cheaper than a person and it judges clear or unclear",
-          "mayInstead": [
-            "lock-decisions"
-          ]
+          "reason": "one machine pass confirms the plan handed in is still clear before anything is spent on it"
         },
         {
           "at": "decisions-locked",
-          "should": [
-            "shape-plan",
-            "validate-plan"
-          ],
+          "should": "validate-plan",
           "reason": "a validated plan is the frame the children run under",
           "mayInstead": [
             "scout-blast-radius"
@@ -1055,6 +579,12 @@
           "id": "tasteful-architecture",
           "becomes": "the receipt verdict of review-item",
           "note": "design quality is judged by a reviewer verdict and not by a mechanical check"
+        },
+        {
+          "id": "review-cites-diff-and-verify",
+          "becomes": "the receipt verdict of review-item",
+          "note": "evidenceRefs name a candidate diff and a verify result",
+          "per task-specs/review-item.md": null
         }
       ],
       "frameDefaults": {
@@ -1067,6 +597,502 @@
       },
       "closure": [
         "approved"
+      ]
+    },
+    "discover": {
+      "id": "coding/discover",
+      "title": "Discover whether a coding request is clear",
+      "input": {
+        "artifact": "item",
+        "status": "init",
+        "stage": "discover"
+      },
+      "output": [
+        {
+          "artifact": "discussion",
+          "status": "settled"
+        },
+        {
+          "artifact": "discussion",
+          "status": "open"
+        },
+        {
+          "items": "discoveredFrom"
+        }
+      ],
+      "runner": {
+        "kind": "case",
+        "ref": "coding:discover"
+      },
+      "steps": [
+        {
+          "id": "discovery",
+          "title": "Discovery",
+          "phase": "discover",
+          "skill": "fgos-coding-discovering",
+          "operations": [
+            {
+              "id": "judge-ambiguity",
+              "primary": true,
+              "taskSpec": "judge-ambiguity",
+              "role": "implementer",
+              "skills": [
+                "fgos-coding-discovering"
+              ]
+            },
+            {
+              "id": "resolve-question",
+              "taskSpec": "resolve-question",
+              "role": "researcher",
+              "reason": "consult",
+              "skills": [
+                "fgos-researching"
+              ]
+            }
+          ]
+        }
+      ],
+      "kind": "guide",
+      "purpose": "Judge in one machine pass whether a coding request is clear enough to plan, and say why.",
+      "milestones": [
+        {
+          "id": "request-received",
+          "subject": "the request text",
+          "evidence": "intake record",
+          "acceptedBy": "runner"
+        },
+        {
+          "id": "decisions-locked",
+          "subject": "the decisions artifact",
+          "evidence": "discovery verdict clear",
+          "acceptedBy": "reviewer or owner"
+        }
+      ],
+      "activities": [
+        {
+          "id": "judge-ambiguity",
+          "operation": "discovery/judge-ambiguity",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [
+            "decisions-locked"
+          ],
+          "effects": "none",
+          "unit": {
+            "pattern": "solo"
+          }
+        },
+        {
+          "id": "resolve-question",
+          "operation": "discovery/resolve-question",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [],
+          "effects": "none"
+        }
+      ],
+      "decisions": [
+        {
+          "at": "request-received",
+          "should": "judge-ambiguity",
+          "reason": "one machine pass is cheaper than a person and it judges clear or unclear",
+          "mayInstead": [
+            "resolve-question"
+          ]
+        }
+      ],
+      "frameDefaults": {
+        "dispatches": "set-at-approval",
+        "mutatingDispatches": 0,
+        "fallbackPerSeat": 2,
+        "deviationsBeforeAsk": 2,
+        "rigorFloor": "set-at-approval"
+      },
+      "closure": [
+        "decisions-locked"
+      ]
+    },
+    "plan": {
+      "id": "coding/plan",
+      "title": "Plan a settled coding discussion",
+      "input": {
+        "artifact": "discussion",
+        "status": "settled",
+        "stage": "plan"
+      },
+      "output": [
+        {
+          "artifact": "plan",
+          "status": "ready"
+        }
+      ],
+      "runner": {
+        "kind": "role",
+        "ref": "planner",
+        "maxRounds": 1
+      },
+      "steps": [
+        {
+          "id": "planning",
+          "title": "Planning",
+          "phase": "plan",
+          "skill": "fgos-coding-planning",
+          "operations": [
+            {
+              "id": "shape-plan",
+              "primary": true,
+              "taskSpec": "shape-plan",
+              "role": "implementer",
+              "skills": [
+                "fgos-coding-planning"
+              ]
+            },
+            {
+              "id": "validate-plan",
+              "taskSpec": "validate-plan",
+              "role": "reviewer",
+              "reason": "review",
+              "skills": [
+                "fgos-coding-validating"
+              ],
+              "policy": {
+                "rigor": "standard"
+              }
+            },
+            {
+              "id": "scout-blast-radius",
+              "taskSpec": "scout-blast-radius",
+              "role": "researcher",
+              "reason": "consult",
+              "skills": [
+                "fgos-researching"
+              ]
+            },
+            {
+              "id": "resolve-question",
+              "taskSpec": "resolve-question",
+              "role": "researcher",
+              "reason": "consult",
+              "skills": [
+                "fgos-researching"
+              ]
+            }
+          ]
+        }
+      ],
+      "kind": "guide",
+      "purpose": "Turn locked decisions into the smallest validated plan a lead can run unattended.",
+      "variants": {
+        "bug": {
+          "purpose": "Turn one bug's locked decisions into the smallest validated fix plan, cause shown before the edit."
+        }
+      },
+      "milestones": [
+        {
+          "id": "decisions-locked",
+          "subject": "the decisions artifact",
+          "evidence": "discovery verdict clear or the exploring gate answer",
+          "acceptedBy": "reviewer or owner"
+        },
+        {
+          "id": "plan-validated",
+          "subject": "plan.md",
+          "evidence": "validate-plan verdict plus the human gate door's validateApprove grant",
+          "acceptedBy": "reviewer and owner"
+        }
+      ],
+      "activities": [
+        {
+          "id": "shape-plan",
+          "operation": "planning/shape-plan",
+          "entry": [
+            "decisions-locked"
+          ],
+          "produces": [
+            "plan-validated"
+          ],
+          "effects": "none",
+          "unit": {
+            "pattern": "solo"
+          }
+        },
+        {
+          "id": "validate-plan",
+          "operation": "planning/validate-plan",
+          "entry": [
+            "decisions-locked"
+          ],
+          "produces": [
+            "plan-validated"
+          ],
+          "effects": "none",
+          "unit": {
+            "pattern": "reviewed"
+          }
+        },
+        {
+          "id": "scout-blast-radius",
+          "operation": "planning/scout-blast-radius",
+          "entry": [
+            "decisions-locked"
+          ],
+          "produces": [],
+          "effects": "none"
+        },
+        {
+          "id": "resolve-question",
+          "operation": "planning/resolve-question",
+          "entry": [
+            "decisions-locked"
+          ],
+          "produces": [],
+          "effects": "none"
+        }
+      ],
+      "decisions": [
+        {
+          "at": "decisions-locked",
+          "should": [
+            "shape-plan",
+            "validate-plan"
+          ],
+          "reason": "a validated plan is the frame the children run under",
+          "mayInstead": [
+            "scout-blast-radius"
+          ],
+          "variants": {
+            "bug": {
+              "should": "validate-plan",
+              "reason": "the cause is shown first and a validated plan is the frame the fix runs under",
+              "mayInstead": [
+                "scout-blast-radius",
+                "shape-plan"
+              ]
+            }
+          }
+        }
+      ],
+      "unenforced": [
+        {
+          "id": "validate-report-shape",
+          "becomes": "the receipt verdict of validate-plan",
+          "note": "reality gate and a feasibility matrix for every medium+ risk",
+          "per task-specs/validate-plan.md": null
+        }
+      ],
+      "closure": [
+        "plan-validated"
+      ]
+    },
+    "retro": {
+      "id": "coding/retro",
+      "title": "Learn from a done coding plan",
+      "input": {
+        "artifact": "plan",
+        "status": "done",
+        "stage": "retrospective"
+      },
+      "output": [
+        {
+          "artifact": "learning",
+          "status": "recorded"
+        }
+      ],
+      "runner": {
+        "kind": "case",
+        "ref": "coding:retro"
+      },
+      "steps": [
+        {
+          "id": "retrospective",
+          "title": "Retrospective",
+          "phase": "retrospective",
+          "skill": "fgos-coding-knowledge",
+          "operations": [
+            {
+              "id": "compound-learn",
+              "primary": true,
+              "taskSpec": "compound-learn",
+              "role": "implementer",
+              "skills": [
+                "fgos-coding-knowledge"
+              ]
+            }
+          ]
+        }
+      ],
+      "kind": "guide",
+      "purpose": "Turn what a done coding plan taught into knowledge claims, each added to the unit that carries it.",
+      "milestones": [
+        {
+          "id": "plan-done",
+          "subject": "the done plan",
+          "evidence": "plan status done on main",
+          "acceptedBy": "runner"
+        },
+        {
+          "id": "learning-recorded",
+          "subject": "the knowledge claims",
+          "evidence": "compound-learn report",
+          "acceptedBy": "runner"
+        }
+      ],
+      "activities": [
+        {
+          "id": "compound-learn",
+          "operation": "retrospective/compound-learn",
+          "entry": [
+            "plan-done"
+          ],
+          "produces": [
+            "learning-recorded"
+          ],
+          "effects": "writes",
+          "unit": {
+            "pattern": "solo"
+          }
+        }
+      ],
+      "decisions": [
+        {
+          "at": "plan-done",
+          "should": "compound-learn",
+          "reason": "a lesson nobody writes down is met again by the next agent"
+        }
+      ],
+      "frameDefaults": {
+        "dispatches": "set-at-approval",
+        "mutatingDispatches": "set-at-approval",
+        "fallbackPerSeat": 2,
+        "deviationsBeforeAsk": 2,
+        "rigorFloor": "set-at-approval"
+      },
+      "closure": [
+        "learning-recorded"
+      ]
+    },
+    "shape": {
+      "id": "coding/shape",
+      "title": "Shape an open coding discussion until its decisions are locked",
+      "input": {
+        "artifact": "discussion",
+        "status": "open",
+        "stage": "exploring"
+      },
+      "output": [
+        {
+          "artifact": "discussion",
+          "status": "settled"
+        }
+      ],
+      "runner": {
+        "kind": "role",
+        "ref": "shaper",
+        "maxRounds": 1
+      },
+      "steps": [
+        {
+          "id": "exploring",
+          "title": "Exploring",
+          "phase": "exploring",
+          "skill": "fgos-coding-exploring",
+          "operations": [
+            {
+              "id": "lock-decisions",
+              "primary": true,
+              "taskSpec": "lock-decisions",
+              "role": "implementer",
+              "skills": [
+                "fgos-coding-exploring"
+              ]
+            },
+            {
+              "id": "answer-question",
+              "taskSpec": "answer-question",
+              "role": "advisor",
+              "reason": "advise",
+              "dispatch": "human-only",
+              "skills": [
+                "fgos-coding-exploring"
+              ]
+            },
+            {
+              "id": "resolve-question",
+              "taskSpec": "resolve-question",
+              "role": "researcher",
+              "reason": "consult",
+              "skills": [
+                "fgos-researching"
+              ]
+            }
+          ]
+        }
+      ],
+      "kind": "guide",
+      "purpose": "Turn an open coding discussion into locked product decisions with the owner.",
+      "milestones": [
+        {
+          "id": "request-received",
+          "subject": "the open discussion",
+          "evidence": "discovery verdict unclear",
+          "acceptedBy": "runner"
+        },
+        {
+          "id": "decisions-locked",
+          "subject": "the decisions artifact",
+          "evidence": "the exploring gate answer",
+          "acceptedBy": "owner"
+        }
+      ],
+      "activities": [
+        {
+          "id": "lock-decisions",
+          "operation": "exploring/lock-decisions",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [
+            "decisions-locked"
+          ],
+          "effects": "none",
+          "unit": {
+            "pattern": "solo"
+          }
+        },
+        {
+          "id": "answer-question",
+          "operation": "exploring/answer-question",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [],
+          "effects": "none"
+        },
+        {
+          "id": "resolve-question",
+          "operation": "exploring/resolve-question",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [],
+          "effects": "none"
+        }
+      ],
+      "decisions": [
+        {
+          "at": "request-received",
+          "should": "lock-decisions",
+          "reason": "the owner settles what the machine pass could not",
+          "mayInstead": [
+            "resolve-question",
+            "answer-question"
+          ]
+        }
+      ],
+      "closure": [
+        "decisions-locked"
       ]
     }
   }

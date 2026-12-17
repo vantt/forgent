@@ -68,7 +68,7 @@ spec states what an actor expects to be able to do, never how it is drawn.
   on any device that can reach the machine. The first interaction is always
   sign-in; there is no anonymous view (mandatory token auth from v1, not deferred to a later version).
 - **Retired: the taskboard and the task detail.** They rendered the Work list
-  (`fgos list`), one item's Work logs (`fgos show`) and its narrative files; the (removed in `ff458fddbb`)
+  (`fgos list`), one item's Work logs (`fgos show`; both deleted in ff458fddbb) and its narrative files; the
   Work verbs are deleted (D-ADR0093 (delete Work: its store, status machine and verbs)) and the item record has no list view, so
   both screens, `GET /work`, `GET /work/{id}`, `GET /work/{id}/docs`,
   `GET /state/digest` and the MCP `list_work`/`get_work` functions were
@@ -76,16 +76,16 @@ spec states what an actor expects to be able to do, never how it is drawn.
   plan `261124-1026-harden-next-round`). A board can return on the item record
   when someone asks for it.
 - **Open "questions needing answer".** The landing surface once signed in: the list of everything currently
-  waiting on a person — `fgos ask` items and the owner-question store's (removed in `3c685f853b`)
+  waiting on a person — the open Workflow gates and the owner-question store's
   questions, which include the human gate door's gate questions (refs
   `work:<id>#<gate>` and `case:<run>#<step>`). An answer here is recorded with
   `via` `gateway:<caller>`, the writer and the machine, and it is one of the
   three human channels that grant a gate (`docs/platform/human-gate/spec.md`
   section 7). Over MCP, no bound function answers a question
   (an owner answer is consent; it is answered over REST with its source), and
-  `approve_work` is an agent channel: every verb MCP runs is marked
-  `FGOS_CALLER_CHANNEL=mcp`, the door never grants on it, and `approve_work`
-  is refused `merge-consent-missing` when no grant covers the diff.
+  MCP is an agent channel: every verb MCP runs is marked
+  `FGOS_CALLER_CHANNEL=mcp` and the door never grants on it. Merge consent
+  is asked by `fgos land`, which no gateway route or MCP function runs.
 - **Availability trigger (not a person's action).** The dashboard is reachable
   whenever the gateway process is running. Start and stop it with
   `fgos gateway start` and `fgos gateway stop`; it is detached from the CLI

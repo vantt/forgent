@@ -6,16 +6,11 @@
 
 // Wiring sources two joined test files load; declared once here so the aggregate compiles them once.
 #[allow(dead_code)]
-#[path = "../src/wiring/authority_model_dir.rs"]
-mod authority_model_dir;
-#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 
 #[path = "attention_definitions.rs"]
 mod attention_definitions;
-#[path = "authority_check.rs"]
-mod authority_check;
 #[path = "backlog_door_schema.rs"]
 mod backlog_door_schema;
 #[path = "cli_tests.rs"]
@@ -48,6 +43,8 @@ mod mailbox_sync_child;
 mod migrate_portfolio;
 #[path = "outside_text.rs"]
 mod outside_text;
+#[path = "pack_route.rs"]
+mod pack_route;
 #[path = "plan_lint.rs"]
 mod plan_lint;
 #[path = "portfolio_check.rs"]

@@ -1,5 +1,12 @@
 # Phase 2 — Pack crate `fgos-coding`
 
+**Re-plan 261217.** Committed together with phases 6 and 8 (one compile unit). Changes: the pack also links
+`fgos-semantic-search` (feature `index`) for `locate` by meaning, and `fgos-distribution` only if
+`machine_model_root` has no lower home; `serde_json` with `preserve_order` + `arbitrary_precision` (the bytes the host
+printed). The argv reader is `fgos_host_runtime::cli_args::Call` (phase 1). The two process tests become
+`domains/coding/rust/tests/authority_verb.rs` and `authority_check_verb.rs`; the test-target guard
+(`test/scripts/rust-test-targets.test.mjs`) needs each file in `tests/all.rs` or a `[[test]]` row.
+
 Wave 1. Depends on phase 1 for compile (code against the frozen contract; before running tests, merge phase 1's
 branch into this worktree). One implementer (largest phase; mostly moves).
 <!-- Updated: Red Team 2026-12-15 - contracts stay in place (RT-3), callbacks/rows/root/deps/flags reworked (RT-4,5,6,7,8,12) -->

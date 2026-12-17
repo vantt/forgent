@@ -160,8 +160,8 @@ skill does not touch.
 Domain doctrine: Rule: domain-doctrine-read (in AGENTS.md; set in .fgos/instructions/effective/rules.json).
 That path is relative to the running fgOS payload, never the project's working
 directory: a project's own `domains/` folder is not read for doctrine. The
-`legacy-node-payload-present` row of `fgos doctor` prints the payload entry
-(`<root>/bin/fgos.mjs`); `<root>` is where `domains/` lives.
+`payload-present` row of `fgos doctor` prints the payload root (`<root>`),
+where `domains/` lives.
 
 ## Precedence: the door always wins
 

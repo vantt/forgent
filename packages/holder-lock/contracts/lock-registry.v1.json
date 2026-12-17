@@ -194,7 +194,7 @@
       "rank": 60,
       "v3Path": "<fgosDir>/locks/state.reclaim.lock",
       "owner": "4.3",
-      "note": "events and claims merge into one hot mutex; v3Path is the kernel lock that serialises cleanup of a dead holder, the hot record itself is <fgosDir>/locks/state.hot (contracts/hot-lock.v1.json)"
+      "note": "events and claims merge into one hot mutex; v3Path is the kernel lock that serialises cleanup of a dead holder, the hot record itself is <fgosDir>/locks/state.hot (contracts/hot-lock.v1.json). No writer takes it since harden 5m deleted the Node Work store; the row stays so a record an older release left is still judged and cleaned"
     },
     {
       "name": "porting-events",
@@ -203,7 +203,7 @@
       "rank": 60,
       "v3Path": "<fgosDir>/locks/porting-events.reclaim.lock",
       "owner": "4.3",
-      "note": "v1 source: src/state/porting-store.mjs"
+      "note": "v3Path is the kernel lock that serialises cleanup of a dead holder, the hot record itself is <fgosDir>/locks/porting-events.hot (contracts/hot-lock.v1.json). No writer takes it since the porting log moved to the distill skill (e12649b6f1); the row stays so a record an older release left is still judged and cleaned"
     },
     {
       "name": "worktree-admin",

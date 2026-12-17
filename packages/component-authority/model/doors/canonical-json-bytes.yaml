@@ -8,8 +8,8 @@ allowed:
     count: 1
   - path: packages/execution/node-addon/src/canonical_json.rs
     count: 1
-  - path: src/native/door.mjs
-    count: 1
+  - path: scripts/lib/native-door.mjs
+    reason: canonicalJson, the copy repository tooling uses (harden-next-round 5o); the Node payload that held its twin is gone
   - path: packages/run-supervisor/rust/src/envelope.rs
     count: 1
   - path: scripts/lib/release-artifact.mjs

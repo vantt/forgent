@@ -2,9 +2,9 @@
 //! `docs-index` (the end-user docs index) and `decision-index` (the decisions index). The rules are the
 //! documentation crate's (`fgos_documentation::knowledge::{lints, enduser_index, decision_index}`); this module
 //! gathers what they read: the registry and the captures of the project stream, the docs tree and its frontmatter
-//! through the YAML door, what is committed at `HEAD`, the config, and the component model's narrative holders.
+//! through the YAML door, what is committed at `HEAD`, the config, and the narrative holders of the component model,
+//! which the coding pack answers (`fgos coding authority model`).
 
-use fgos_component_authority::Model;
 use fgos_distribution::skill_stamp::cut_frontmatter;
 use fgos_documentation::knowledge::decision_index;
 use fgos_documentation::knowledge::enduser_index::{self, EnumerateError};
@@ -16,7 +16,6 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
 
-use super::authority_model_dir::model_dir;
 use super::knowledge::{answer, exists_at_head, validation, KnowledgeRequest, Registry};
 
 const ENDUSER_INDEX: &str = "docs/enduser-docs-index.json";
@@ -234,19 +233,38 @@ pub(super) fn docs_index(request: &KnowledgeRequest) -> Result<VerbAnswer, Categ
 
 /// The document that holds a decision scope's narrative today: the `decisions` home of the component the scope
 /// names (by id, canonical name or alias), else its spec; for a scope the model does not list, the platform file
-/// that carries its name.
+/// that carries its name. The model is the coding pack's answer; a release that ships no coding pack, or a project
+/// with no model, lists no component.
 fn narrative_holders(root: &Path) -> Result<impl Fn(&str) -> Option<String>, CategorisedRefusal> {
-    let model = Model::load_dir_if_present(&model_dir(root).map_err(unexpected)?)
-        .map_err(|e| unexpected(e.to_string()))?;
+    let model = match crate::pack_exec::capture("coding", &["authority", "model"], root)
+        .map_err(unexpected)?
+    {
+        Some(stdout) => {
+            let envelope: Value = serde_json::from_slice(&stdout)
+                .map_err(|e| unexpected(format!("fgos coding authority model: {e}")))?;
+            envelope["data"].clone()
+        }
+        None => Value::Null,
+    };
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
     let mut homes: HashMap<String, String> = HashMap::new();
-    for component in model.map(|m| m.components).unwrap_or_default() {
-        let home = component.decisions.unwrap_or(component.spec);
+    for component in model["components"].as_array().into_iter().flatten() {
+        let home = component
+            .get("decisions")
+            .and_then(Value::as_str)
+            .map_or_else(|| text(&component["spec"]), str::to_owned);
         if home.is_empty() {
             continue;
         }
-        let names = [component.id, component.canonical]
+        let names = [text(&component["id"]), text(&component["canonical"])]
             .into_iter()
-            .chain(component.aliases);
+            .chain(
+                component["aliases"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(text),
+            );
         for name in names.filter(|name| !name.is_empty()) {
             homes.insert(name, home.clone());
         }

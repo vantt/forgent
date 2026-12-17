@@ -61,8 +61,8 @@ and which checkout is allowed to become dirty?
 
 Observed code:
 
-- `src/runner/paths.mjs` has `resolveRepoRoot(cwd, { strict: true })`, which
-  returns `cwd` as-is. `bin/fgos.mjs` uses this for cwd-strict CLI behavior.
+- `src/runner/paths.mjs` (deleted after b9912669cd) has `resolveRepoRoot(cwd, { strict: true })`, which
+  returns `cwd` as-is. `bin/fgos.mjs` (deleted after 352bc104c0) uses this for cwd-strict CLI behavior.
 - `resolveRepoRoot(cwd)` shells out to `git rev-parse --show-toplevel`, meaning
   the current checkout/worktree.
 - `resolveMainCheckoutRoot(cwd)` shells out through `--git-common-dir`, meaning
@@ -122,7 +122,7 @@ Architecture implication:
 
 Observed code:
 
-- `src/runner/worktree.mjs` creates `fgw/<id>` branches in fresh worktrees.
+- `src/runner/worktree.mjs` (deleted after b9912669cd) creates `fgw/<id>` branches in fresh worktrees.
 - Worker worktrees remove checked-out `.fgos` because stale copied state is
   wrong and live symlinked state was rejected for worker execution.
 - The per-session worktree runner (retired 2026-11-18) did the opposite: it removed checked-out `.fgos` and
@@ -148,7 +148,7 @@ Gap:
 
 Observed code:
 
-- `src/state/store.mjs` treats old `.fgos/events.jsonl` as baseline-0.
+- `src/state/store.mjs` (deleted in c59e306753) treats old `.fgos/events.jsonl` as baseline-0.
 - New writes go to `.fgos/events/<writer-id>-<openTs>.jsonl`.
 - Append/CAS plus `state.json` refresh happen under `events.lock`.
 - `.gitattributes` has `merge=union` for `.fgos/events/*.jsonl`.
@@ -179,7 +179,7 @@ Architecture implication:
 
 Observed code:
 
-- `src/state/runtime-coordination.mjs` stores active claims under
+- `src/state/runtime-coordination.mjs` (deleted in c59e306753) stores active claims under
   `.fgos/runtime/claims/<id>.json`.
 - Claim reads fail closed on corrupt/unreadable files.
 - `getMainFgosDir()` forces claim state to main `.fgos` from a worktree.

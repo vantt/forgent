@@ -1,72 +1,29 @@
-// Machine-readable verb manifest tests (entry-standardization P37 deliverable
-// b) — mirrors the run()/spawnSync harness of test/cli/fgos.test.mjs.
+// The verb manifest and the route table (packages/host-runtime/contracts/command-manifest.json and
+// command-routes.json) as data: each command's keys, store mode and store declarations. The host proves the two
+// files agree (apps/fgos/src/routing.rs, apps/fgos/src/help.rs); these guards cover what a reader of
+// `fgos --help --json` relies on.
 import '../helpers/process-tmp-root.mjs';
-import { test, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
-import { COMMAND_REGISTRY, MANIFEST_SCHEMA_VERSION, declared } from '../../src/cli/command-registry.mjs';
-import { parseArgs } from '../../src/cli/parse-args.mjs';
-import { OUTCOME_EXIT_CODES } from '../../src/runner/execution/outcome.mjs';
 import { commandManifest, manifestEntry } from '../helpers/command-manifest.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
-const FGOS_SOURCE_PATH = path.resolve(__dirname, '../../bin/fgos.mjs');
+const ROUTES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../packages/host-runtime/contracts/command-routes.json'), 'utf8'));
 
-const madeDirs = [];
-after(() => {
-  for (const dir of madeDirs) fs.rmSync(dir, { recursive: true, force: true });
+// Each manifest command with its route's store declarations: what the host reads for one verb.
+const COMMANDS = commandManifest().commands.map((command) => {
+  const route = ROUTES[command.name];
+  assert.ok(route, `command-routes.json has no route for verb "${command.name}"`);
+  return { command, route };
 });
 
-function tmpCwd() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-manifest-cli-'));
-  madeDirs.push(dir);
-  return dir;
-}
-
-function run(cwd, args) {
-  return spawnSync(process.execPath, [FGOS, ...args], { cwd, encoding: 'utf8' });
-}
-
-// Drift guard source of truth: parse `case '<verb>':` inside runVerb's own
-// `switch (verb) {` block directly out of bin/fgos.mjs, so a verb added to
-// (or removed from) the dispatcher without a matching registry entry fails
-// this test the moment either side drifts from the other.
-function dispatchedVerbs() {
-  const source = fs.readFileSync(FGOS_SOURCE_PATH, 'utf8');
-  const switchStart = source.indexOf('async function runVerb(');
-  assert.ok(switchStart >= 0, 'runVerb() not found in bin/fgos.mjs — drift guard source moved.');
-  // Bounded to runVerb's own body (up to the next top-level function) so a
-  // `case '<verb>':` label elsewhere in the file can never register as a
-  // phantom dispatched verb.
-  const next = /\n(?:async )?function \w+\(/g;
-  next.lastIndex = switchStart + 1;
-  const switchEnd = next.exec(source)?.index ?? -1;
-  assert.ok(switchEnd > switchStart, 'no top-level function after runVerb() — drift guard bound moved.');
-  const body = source.slice(switchStart, switchEnd);
-  const verbs = [...body.matchAll(/^\s{4}case '([a-z0-9-]+)':/gm)].map((m) => m[1]);
-  assert.ok(verbs.length > 0, 'no `case \'<verb>\':` lines found — drift guard regex needs updating.');
-  return verbs;
-}
-
-// Verbs main() handles before runVerb(): `hook` must keep the agent's raw
-// exit code and stdout protocol, so it never goes through the envelope.
-const EARLY_PATH_VERBS = new Set(['hook']);
-
-test('manifest verb-name set equals the set of verbs runVerb() actually dispatches', () => {
-  const dispatched = [...new Set(dispatchedVerbs())].sort();
-  const registered = COMMAND_REGISTRY.filter((entry) => entry.native !== true && !EARLY_PATH_VERBS.has(entry.name)).map((entry) => entry.name).sort();
-  assert.deepEqual(registered, dispatched);
-});
-
-test('every registry entry has touchesState, externalEffect, paginated booleans, a store mode and the required keys', () => {
-  const baseKeys = ['deprecated', 'description', 'examples', 'externalEffect', 'invoke', 'name', 'paginated', 'parameters', 'store', 'touchesState'];
-  for (const entry of COMMAND_REGISTRY) {
-    const expectedKeys = [...baseKeys, ...(entry.native !== undefined ? ['native'] : []), ...(entry.subcommands !== undefined ? ['subcommands'] : []), ...(entry.guide !== undefined ? ['guide'] : []), ...(entry.retiredFlags !== undefined ? ['retiredFlags'] : []), ...['mutatesStore', 'landsWork', 'eventStoreChild'].filter((k) => entry[k] !== undefined)].sort();
+test('every manifest command has touchesState, externalEffect, paginated booleans, a store mode and the required keys', () => {
+  const baseKeys = ['deprecated', 'description', 'examples', 'externalEffect', 'invoke', 'name', 'paginated', 'parameters', 'touchesState'];
+  for (const { command: entry, route } of COMMANDS) {
+    const expectedKeys = [...baseKeys, ...(entry.subcommands !== undefined ? ['subcommands'] : []), ...(entry.guide !== undefined ? ['guide'] : [])].sort();
     assert.deepEqual(
       Object.keys(entry).sort(),
       expectedKeys,
@@ -75,13 +32,13 @@ test('every registry entry has touchesState, externalEffect, paginated booleans,
     assert.equal(typeof entry.touchesState, 'boolean', `entry "${entry.name}" has invalid touchesState "${entry.touchesState}"`);
     assert.equal(typeof entry.externalEffect, 'boolean', `entry "${entry.name}" has invalid externalEffect "${entry.externalEffect}"`);
     assert.equal(typeof entry.paginated, 'boolean', `entry "${entry.name}" has invalid paginated "${entry.paginated}"`);
-    assert.ok(['none', 'open', 'read', 'require'].includes(entry.store), `entry "${entry.name}" has invalid store "${entry.store}"`);
+    assert.ok(['none', 'open', 'read', 'require'].includes(route.store), `entry "${entry.name}" has invalid store "${route.store}"`);
     // tsk-4fu-2: a verb that requires the store can only do so when touchesState is
     // also true — a verb that never writes .fgos/ has no business requiring
     // it to pre-exist either. init is the sole, deliberate exception: it
     // legitimately writes .fgos/ (touchesState: true) but is exempt from
     // this guard because its whole job is creating that directory.
-    if (entry.store === 'require') {
+    if (route.store === 'require') {
       assert.ok(entry.touchesState, `entry "${entry.name}" requires the store without touchesState`);
     }
     assert.equal(typeof entry.name, 'string');
@@ -95,15 +52,15 @@ test('every registry entry has touchesState, externalEffect, paginated booleans,
   }
 });
 
-const STORE_FIELDS = ['mutatesStore', 'landsWork', 'eventStoreChild'];
+const STORE_FIELDS = ['mutates_store', 'event_store_child'];
 const SHAPE = /^[a-z][a-z0-9-]*( --[a-z][a-z0-9-]*(=true)?)?$/;
 const VECTORS = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../rust-host/fixtures/store-declaration-vectors.json'), 'utf8')).rows;
 
-test('mutatesStore, landsWork and eventStoreChild are true or a list of invocation shapes, and sit only on a verb that touches state', () => {
+test('mutates_store and event_store_child are true or a list of invocation shapes, and sit only on a verb that touches state', () => {
   // Why no existing test proves it: the key-set test above only checks which keys exist, not their shape.
-  for (const entry of COMMAND_REGISTRY) {
+  for (const { command: entry, route } of COMMANDS) {
     for (const key of STORE_FIELDS) {
-      const value = entry[key];
+      const value = route[key];
       if (value === undefined) continue;
       const shapes = Array.isArray(value) && value.length > 0 && value.every((shape) => typeof shape === 'string' && SHAPE.test(shape));
       assert.ok(value === true || shapes, `entry "${entry.name}" has invalid ${key}`);
@@ -112,48 +69,42 @@ test('mutatesStore, landsWork and eventStoreChild are true or a list of invocati
   }
 });
 
-test('native is true or a non-empty list of first positionals, and no registry field holds a function', () => {
-  for (const entry of COMMAND_REGISTRY) {
-    for (const [key, value] of Object.entries(entry)) assert.notEqual(typeof value, 'function', `entry "${entry.name}" field ${key} is a function`);
-    if (entry.native === undefined || entry.native === true) continue;
-    assert.ok(Array.isArray(entry.native) && entry.native.length > 0 && entry.native.every((sub) => typeof sub === 'string' && sub), `entry "${entry.name}" has invalid native`);
+test('a route\'s native sub-commands are a non-empty list of first positionals', () => {
+  for (const { command: entry, route } of COMMANDS) {
+    if (route.native_subcommands === undefined) continue;
+    assert.ok(Array.isArray(route.native_subcommands) && route.native_subcommands.length > 0 && route.native_subcommands.every((sub) => typeof sub === 'string' && sub), `entry "${entry.name}" has invalid native_subcommands`);
   }
 });
 
-test('store declarations resolve every shared vector row the way the shell reads them', () => {
-  // Owns the true and false side of every shape; the host matcher reads the same rows.
-  for (const row of VECTORS) {
-    const entry = COMMAND_REGISTRY.find((e) => e.name === row.verb);
-    assert.ok(entry, `vector names unknown verb "${row.verb}"`);
-    const { flags, positional } = parseArgs(row.argv);
-    const label = `${row.verb} ${row.argv.join(' ')}`;
-    assert.equal(declared(entry.mutatesStore, positional, flags), row.mutates, `${label}: mutatesStore`);
-    assert.equal(declared(entry.landsWork, positional, flags), row.landsWork, `${label}: landsWork`);
-    assert.equal(declared(entry.eventStoreChild, positional, flags), row.eventStoreChild, `${label}: eventStoreChild`);
+// The first positional of a vector row as the shared parser reads it (packages/host-runtime/rust/src/cli_args.rs):
+// `--name value` takes the next token unless it starts with `--`, a bare `--name` takes none.
+function firstPositional(argv) {
+  for (let i = 0; i < argv.length; i++) {
+    if (!argv[i].startsWith('--')) return argv[i];
+    if (i + 1 < argv.length && !argv[i + 1].startsWith('--')) i++;
   }
-  assert.equal(declared(undefined, [], undefined), false);
-  assert.equal(declared(['next'], ['next']), true, 'a call without flags still matches a sub-only shape');
-});
+  return undefined;
+}
 
 test('every shape list has vector rows on its true and its false side', () => {
+  // The rows themselves are resolved by the host (apps/fgos/src/routing.rs); this guards that they cover both sides.
   const rowsOf = (verb) => VECTORS.filter((row) => row.verb === verb);
-  const column = { mutatesStore: 'mutates', landsWork: 'landsWork', eventStoreChild: 'eventStoreChild' };
-  for (const entry of COMMAND_REGISTRY) {
+  const column = { mutates_store: 'mutates', event_store_child: 'eventStoreChild' };
+  for (const { command: entry, route } of COMMANDS) {
     for (const key of STORE_FIELDS) {
-      if (!Array.isArray(entry[key])) continue;
+      if (!Array.isArray(route[key])) continue;
       const sides = new Set(rowsOf(entry.name).map((row) => row[column[key]]));
       assert.deepEqual([...sides].sort(), [false, true], `${entry.name} ${key} needs vector rows for both sides`);
-      for (const shape of entry[key]) {
+      for (const shape of route[key]) {
         const [sub] = shape.split(' ');
-        assert.ok(rowsOf(entry.name).some((row) => row[column[key]] && parseArgs(row.argv).positional[0] === sub), `${entry.name} ${key} shape "${shape}" has no true row`);
+        assert.ok(rowsOf(entry.name).some((row) => row[column[key]] && firstPositional(row.argv) === sub), `${entry.name} ${key} shape "${shape}" has no true row`);
       }
     }
   }
 });
 
-test('docs-index registry flags reflect what the verb actually does (tsk-1wn D2/D4)', () => {
-  const entry = COMMAND_REGISTRY.find((e) => e.name === 'docs-index');
-  assert.ok(entry, 'docs-index entry not found in COMMAND_REGISTRY');
+test('docs-index manifest flags reflect what the verb actually does (tsk-1wn D2/D4)', () => {
+  const entry = manifestEntry('docs-index');
   // externalEffect: true -- it writes docs/enduser-docs-index.json, a real
   // file outside .fgos/.
   assert.equal(entry.externalEffect, true);
@@ -162,25 +113,24 @@ test('docs-index registry flags reflect what the verb actually does (tsk-1wn D2/
   assert.equal(entry.touchesState, false);
   // store stays 'open', never 'require' (D4): 'require' would need
   // touchesState: true too (the invariant above), which would be false.
-  assert.equal(entry.store, 'open');
+  assert.equal(ROUTES['docs-index'].store, 'open');
 });
 
-test('no duplicate verb names in the registry', () => {
-  const names = COMMAND_REGISTRY.map((entry) => entry.name);
+test('no duplicate verb names in the manifest', () => {
+  const names = COMMANDS.map(({ command }) => command.name);
   assert.deepEqual(names, [...new Set(names)]);
 });
 
-test('a retired verb has no registry entry, so the host answers it as an unknown verb', () => {
-  assert.equal(COMMAND_REGISTRY.find((entry) => entry.name === 'setup'), undefined);
-  assert.equal(COMMAND_REGISTRY.find((entry) => entry.name === 'goal'), undefined);
+test('a retired verb has no manifest entry, so the host answers it as an unknown verb', () => {
+  assert.equal(COMMANDS.find(({ command }) => command.name === 'setup'), undefined);
+  assert.equal(COMMANDS.find(({ command }) => command.name === 'goal'), undefined);
 });
 
 test('manifest entries of multi-sub-verb verbs carry subcommands whose keys match the sub enum', () => {
   const manifest = commandManifest();
-  assert.equal(manifest.schema_version, MANIFEST_SCHEMA_VERSION);
   const withSubs = manifest.commands.filter((c) => c.subcommands);
   const names = withSubs.map((c) => c.name).sort();
-  for (const required of ['agents', 'dispatch', 'gateway', 'merge', 'workflow']) {
+  for (const required of ['agents', 'dispatch', 'gateway', 'workflow']) {
     assert.ok(names.includes(required), `${required} has no subcommands in the manifest`);
   }
   for (const command of withSubs) {
@@ -204,8 +154,8 @@ test('manifest entries of multi-sub-verb verbs carry subcommands whose keys matc
 });
 
 test('run and workflow entries say which door one task and planned work take, with runnable examples', () => {
-  const runEntry = COMMAND_REGISTRY.find((e) => e.name === 'run');
-  const workflowEntry = COMMAND_REGISTRY.find((e) => e.name === 'workflow');
+  const runEntry = manifestEntry('run');
+  const workflowEntry = manifestEntry('workflow');
   assert.match(runEntry.description, /fgos workflow start/);
   assert.match(workflowEntry.description, /fgos run "<prompt>"/);
   assert.ok(runEntry.examples.some((e) => /^fgos run "[^"]+"$/.test(e)), 'run needs a bare one-liner example');
@@ -214,6 +164,8 @@ test('run and workflow entries say which door one task and planned work take, wi
 });
 
 test('run lists the exit code of every execution outcome and names the flags it reads', () => {
+  // The exit code table as Execution records it (packages/execution/rust/tests/core_loops.rs replays it).
+  const OUTCOME_EXIT_CODES = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../packages/execution/contracts/core-loops/outcome.v1.json'), 'utf8')).tables.exitCodes;
   const runEntry = manifestEntry('run');
   const codes = runEntry.guide.exitCodes.map((line) => Number(line.split(' ')[0]));
   for (const [outcome, code] of Object.entries(OUTCOME_EXIT_CODES)) {

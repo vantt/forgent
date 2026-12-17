@@ -186,7 +186,7 @@ Bản ghi mới gọi id **bằng tên**, không có trường `runId` trần: `
 Rows owned by the workflow area, generated from `packages/component-authority/model/`:
 
 <!-- generated:component-authority:workflow-shared-entities -->
-Ownership rows owned by `workflow`: each thing a component declares it owns, with that component. <!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
+Ownership rows owned by `workflow`: each thing a component declares it owns, with that component. <!-- rendered from packages/component-authority/model/ by `fgos coding authority render`; edit the model, never this block -->
 
 | Entity | Owner | Owner doc |
 | --- | --- | --- |
@@ -227,7 +227,7 @@ Ownership rows owned by `workflow`: each thing a component declares it owns, wit
 
 - Hướng phụ thuộc module một chiều: **Workflow → Execution Core**. Không file nào trong `src/runner/execution/**`, `src/runner/dispatch/**` hay barrel dispatch import gì từ `workflow/`; test A4 tại `test/architecture.test.mjs` (khối cấm import `workflow/` từ execution/dispatch) giữ nguyên.
 - Theo thứ hạng manifest (entry 0 > use-case 1 > infra 2 > domain 3 > kernel 4): **predicate admission, projection và phần cài port ở infra hoặc thấp hơn**; **Playbook proposer và cửa ở use-case**; schema guide ở kernel.
-- Mọi import mới mà schema kernel có thêm phải vào danh sách sáu file của test cô lập kernel `test/state/domain-registry-compiled.test.mjs` trong cùng thay đổi.
+- Mọi import mới mà schema kernel có thêm phải vào danh sách sáu file của test cô lập kernel `test/state/domain-registry-compiled.test.mjs` (deleted after e7cb13c089) trong cùng thay đổi.
 - A4 phía Work không đổi: ledger của case không phải state của Work.
 
 ### 5.4 Holder-lock: `advance` theo Shape C (owner 2026-10-19)
@@ -257,7 +257,7 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
 **Không** cho predicate admission, projection và Playbook proposer trong spec này. **Có** cho những gì đã là Rust bên dưới: mutex `advance` (holder-lock), sống/chết process (Process Facts), custody attempt và lọc env (Run Supervisor); Event Store chỉ nếu F10 được chọn.
 
 - Design Principle 4 nói về nền tảng toàn hệ: sự thật kernel một authority. Admission là quyết định đọc schema guide, chuẩn hoá `writes`, hỏi `bind()`; các cộng tác viên đều Node. Port riêng nó thêm một đường nối khác ngôn ngữ trên mọi lời gọi cửa mà không thêm bảo đảm nào, vì các bảo đảm N1 cần (khoá, holder sống, danh tính, append) chính là sự thật nền Rust đã cung cấp.
-- RUL104 (tốt hơn, không to hơn): rework mục 9 là đổi hình bên trong `src/workflow` và một cửa; thêm đổi ngôn ngữ nhân đôi bề mặt cutover.
+- RUL104 (tốt hơn, không to hơn): rework mục 9 là đổi hình bên trong `src/workflow` (deleted after e7cb13c089) và một cửa; thêm đổi ngôn ngữ nhân đôi bề mặt cutover.
 - Khi cửa Execution Core chuyển Rust, **đánh giá lại** nơi đặt admission theo ranh giới port/custody thật, chi phí gọi đo được và việc dùng chung schema. Ngôn ngữ một mình không bao giờ kích hoạt việc dời. Một cửa Rust có thể dùng một port policy Node.
 
 ## 6. Business Rules
@@ -350,7 +350,7 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
 
 - **RUL-WF-32 (cổng cuối do runner chạy, không do ghế).** Sandbox của ghế checker chỉ đọc nên không chạy được cả bộ test; một hồi quy chỉ cả bộ test thấy sẽ lộ ở cổng cuối. `fgos workflow gate <caseId> --worktree <path> --writes <paths> --capability <capability>` chạy lệnh kiểm của cả worktree như một dispatch ghi file đã admit (tính vào khung, cần binding và phạm vi ghi như mọi dispatch) nhưng không có ghế nào, rồi settle kết quả như receipt của một activity (`integrate` trừ khi `--activity` nói khác) qua đúng port mà một Unit dùng, nên receipt và digest subject đến từ một chỗ. `--writes` là các đường dẫn được test, tức subject mà digest trong receipt phủ. Lệnh chỉ là `capabilities.<capability>.verify` mà config khai cho `--capability`, không có cờ nào đưa lệnh khác vào; thiếu lệnh đã khai, thiếu `--writes` hay thiếu worktree bị từ chối theo tên (`gate-command-missing`, `gate-writes-required`, `gate-worktree-missing`). Một lần chạy fail để mốc giao hàng chưa đạt và lệnh `fgos workflow gate` thoát bằng mã chuẩn của outcome (0 khi pass, 14 khi findings, 11 khi lệnh kiểm quá hạn, bị kill hoặc không chạy được: đó là lỗi hạ tầng, outcome `execution-failure`, không phải verdict, như `fgos run`), để script rẽ nhánh được; lệnh, mã thoát, thời gian và digest của output được ghi trên case. Không có gì tự gọi cổng này.
 
-- **RUL-WF-33 (review độc lập đọc mảnh trước khi verified).** Trong guide coding, `review-item` chỉ cần `plan-validated`; `integrate` và các mốc sau vẫn đợi `child-verified`. Nhờ đó một review độc lập đọc được một mảnh trước khi nó verified hay land, và route review đề xuất tại `plan-validated` là route được liệt kê (`mayInstead`), không phải deviation. Hợp đồng nằm ở `domains/coding/workflows/feature.yaml`; mốc `child-verified` giữ nguyên nghĩa receipt verify.
+- **RUL-WF-33 (review độc lập đọc mảnh trước khi verified).** Trong guide coding, `review-item` chỉ cần `plan-validated`; `integrate` và các mốc sau vẫn đợi `child-verified`. Nhờ đó một review độc lập đọc được một mảnh trước khi nó verified hay land, và route review đề xuất tại `plan-validated` là route được liệt kê (`mayInstead`), không phải deviation. Hợp đồng nằm ở `domains/coding/workflows/deliver.yaml`; mốc `child-verified` giữ nguyên nghĩa receipt verify.
 
 - **RUL-WF-34 (câu trả lời chỉ tới từ owner, chỉ tới một cổng đang được hỏi, không bao giờ tới mốc giao hàng).** `answer` bị từ chối khi chạy trong một worker đã dispatch (`currentDispatchDepth() > 0`, cùng câu từ chối và mã `nested-write-from-confined-worker` của port, bất kể view có ghi được hay không); bị từ chối theo tên khi step không phải cổng của guide (`gate-unknown`; cổng là `gate` của step hoặc activity mà một decision point mang `gate:` liệt kê), khi cổng chưa từng đậu (`gate-not-parked`) hoặc đã được trả lời từ lần đậu cuối (`gate-already-answered`); và không tới được mốc cần receipt verify. Bộ gom từ thư mục inbox kiểm **đúng các luật đó** dưới `advance` cho từng file round (cổng của guide, lần đậu đang mở, chế độ cổng, tên file khớp nội dung, chưa được trả lời); một round vi phạm không được gấp vào ledger, được liệt kê trong kết quả của bộ gom và không chặn cũng không thay câu trả lời thật của owner. Một mốc giữ receipt của mọi guard trên cùng subject (receipt của settle và receipt của câu trả lời cổng cùng nằm trong `receipts`). *Giới hạn nói thẳng:* một tiến trình không bị giam của chính user OS của owner vẫn có thể chạy `fgos workflow answer` ở độ sâu 0 hoặc ghi vào thư mục case; T6 làm mọi đường đó qua cùng các kiểm tra, nhưng chỉ một kênh agent không với tới (hook phía host của kế hoạch cổng hai tầng, owner 55/56, nơi "giới hạn cùng user OS" đã được chấp nhận) mới phân biệt được owner với tiến trình đó.
 
@@ -412,7 +412,7 @@ Retrospective đọc route/deviation event → agent đề xuất diff guide kè
 
 Trước `workflow start`, conductor (ví dụ `fgos-cook`) chạy `fgos workflow propose`. Lệnh **chỉ đọc**: không mở case, không ghi event, không chạy gì, nên một đề xuất bị từ chối hay chưa duyệt không tốn dispatch nào. Phán đoán ở lại với agent đã đọc plan và code (chia mảnh, `verify` hẹp của từng mảnh, phụ thuộc thật; plan không cấp authority, RUL-WF-22); phép tính và tra bảng do mã làm, không làm tay.
 
-- **Đầu vào.** Hoặc `--slices <file JSON>` (kèm `--plan`, `--guide` mặc định `coding/feature`, `--worktree`, `--branch`), hoặc `--request "<text>"` với `--writes` và `--verify` cho yêu cầu không có plan; hai dạng không kết hợp với nhau. Các trường của bản kê mảnh và danh sách mã từ chối nằm ở [skill `fgos-cook`, `references/propose.md`](../../../core/skills/fgos-cook/references/propose.md); không chép lại ở đây.
+- **Đầu vào.** Hoặc `--slices <file JSON>` (kèm `--plan`, `--guide` mặc định `coding/deliver`, `--worktree`, `--branch`), hoặc `--request "<text>"` với `--writes` và `--verify` cho yêu cầu không có plan; hai dạng không kết hợp với nhau. Các trường của bản kê mảnh và danh sách mã từ chối nằm ở [skill `fgos-cook`, `references/propose.md`](../../../core/skills/fgos-cook/references/propose.md); không chép lại ở đây.
 - **Bảng loại mảnh là dữ liệu có phiên bản**: `domains/coding/slice-kinds.yaml` (đường ghi sang loại, capability, pattern, rigor, cùng ngưỡng của `--request`). Mỗi đường ghi lấy luật khớp có rigor cao nhất, mảnh lấy rigor cao nhất trong các đường của nó. Mảnh chạm hợp đồng, luật khoá, crate Rust, lock file, danh tính hay cửa ghi không bao giờ dưới `high`. Agent chỉ được nâng rigor của một mảnh ghi, kèm lý do, không bao giờ hạ dưới bảng. Mảnh thuộc loại không đảo được (dữ liệu, di trú, trạng thái `.fgos`) có rigor `critical`, **không được dispatch**: owner được hỏi trước từng mảnh, và mảnh phụ thuộc vào nó bị đậu phía sau.
 - **Khung được tính**, không đoán: số lượt ghi, lượt đọc, trần seat launch mỗi dispatch (đọc từ catalog pattern qua đúng bộ giải mà cửa `fgos run` dùng, nên khung đủ để cửa đó admit) và `rigorFloor`. Chừa sẵn lượt sửa cho mảnh `high`, một lượt dự phòng và lượt đọc; hằng số hiệu chỉnh nằm trong `src/workflow/propose-frame.mjs` (retired; last at `e12649b6f1`), không chép ở đây. Khi tìm được một case đã đóng cùng plan và commit gốc đã đạt cả `decisions-locked` và `plan-validated`, đề xuất kèm `--inherit` (RUL-WF-31) và bỏ lượt khoá quyết định và validate.
 - **Miền và vai activity đọc từ case.** `propose` lấy bảng loại mảnh của miền (đoạn đầu của id guide) qua `domainCatalog` trường `sliceKindsPath`, và lấy activity theo vai (`implement`, ...) từ chính guide. Từ chối có tên: `slice-table-missing` (miền không khai bảng), `guide-activity-missing` (guide không khai activity của vai cần), `guide-activity-ambiguous` (guide khai nhiều hơn một activity của vai, nên lệnh không biết gọi cái nào).
@@ -461,7 +461,7 @@ Workflow chạy trong host Rust (D-ADR0092 (Workflow moves to Rust in its own cr
 | Doors | phân tích đối số và advance tách tiến trình | `apps/fgos/src/wiring/{workflow,workflow_start,workflow_advance}.rs` | — | ≈ 145 | 2 314 |
 | Doctor side | máy hay project cần gì để Workflow chạy | một hàng con trỏ mỗi component; hàng `workflow-case-bindings` do Workflow đọc | `apps/fgos/src/wiring/doctor/workflow.rs` | 238 | 1 104 |
 
-Ròng của T6 (điểm rẽ nhánh đến 3k): Node production −12 050 dòng (`src/workflow` 7 744 → 860, `src/runner/dispatch` 4 972 → `run-timeout.mjs`, seam `src/native/execution-door.mjs` 748 → 590), Rust +27 876 gộp cả test. Rust dài hơn Node vì kiểu tường minh, lỗi có tên và vector byte-compat; phần trả giá được nêu ở báo cáo đóng.
+Ròng của T6 (điểm rẽ nhánh đến 3k): Node production −12 050 dòng (`src/workflow` (deleted after e7cb13c089) 7 744 → 860, `src/runner/dispatch` 4 972 → `run-timeout.mjs`, seam `src/native/execution-door.mjs` 748 → 590), Rust +27 876 gộp cả test. Rust dài hơn Node vì kiểu tường minh, lỗi có tên và vector byte-compat; phần trả giá được nêu ở báo cáo đóng.
 
 ## 10. Ví dụ minh hoạ trước → sau
 
@@ -504,78 +504,40 @@ frameDefaults: { dispatches: 1, mutatingDispatches: 0, seatLaunchesPerDispatch: 
 
 **Khác biệt quan sát được:** status hiện milestone kèm digest; run **không thể** tái tạo bằng ba `fgos run` tuần tự cộng lời thứ tư đọc chúng, vì `independence-blind` biến Unit panel đóng gói thành dạng duy nhất được admit; câu trả lời gate thứ hai không thay câu đã tiêu; khung từ chối dispatch ghi file. **Không đổi:** template, file posture, roleTask, ghế blind, start tách rời, cách giữ `advance`, ý nghĩa tám run đã lưu.
 
-### 10.2 `domains/coding/workflows/feature.yaml`
+### 10.2 Sáu workflow coding ngắn và bảng route (ds-mjoeii6rtx DB1-DB5, DB7; thay `feature.yaml` và `bugfix.yaml`)
 
-**Trước** (168 dòng): sáu step (discovery, exploring có gate người, planning, executing, integrate, approval gate), mỗi step mang *hai* từ vựng: Work lifecycle (`phase`, `skill`, `operations`; `transitions`, `aliases`, `statusSkills`) và runner (`units`, `dependsOn`, `gate`, `kind: integrate`). Runner chưa bao giờ chạy file này; item coding đi qua nó bằng Work step FSM.
+**Trước:** `coding/feature` (168 dòng) và `coding/bugfix` gánh cả đường đi của một item, từ discovery tới merge, trong
+một case dài; chọn bước kế tiếp là việc của Work step FSM đã xoá (D-ADR0093 (xoá Work, không port)).
 
-**Phân loại cặp liền kề** (RUL-WF-3):
+**Sau:** mỗi workflow là một chặng, khai `input` (artifact, status, root stage nó vào), `output` (các cặp artifact:status
+nó để lại, hoặc `{items: discoveredFrom}` cho item nó phát hiện) và `runner` (`role` hoặc `case`, `ref`, `maxRounds`
+tuỳ chọn). Kernel (`validate_workflow`) kiểm ba khoá này, từ chối khoá lạ, stage không phải root stage và trường
+hạ tầng trong `runner`; workflow không khai chúng vẫn hợp lệ.
 
-| Cặp | Loại | Kết quả |
-|---|---|---|
-| discovery → exploring | khuyến nghị có lý do | SHOULD khi discovery thấy mơ hồ; MAY instead → planning khi phán `clear` |
-| exploring → planning | phụ thuộc đầu vào | planning cần `decisions-locked` |
-| planning → executing | consent + receipt | MUST: verdict validate-plan và consent `validateApprove` gắn digest artifact quyết định |
-| executing → integrate → approval | receipt + consent | MUST: receipt con trên đường dẫn đã test, receipt tích hợp trên cây tích hợp (subject mới), consent gắn cây đó; merge ở approve door |
-| review-item, scout-blast-radius, resolve-question, scoped-subtask, fix-verify-red | — | không là step: activity eligible khi milestone vào đúng (`review-item` chỉ cần `plan-validated`, RUL-WF-33) |
+| Workflow | input (artifact:status @ stage) | runner | output |
+|---|---|---|---|
+| `coding/discover` | `item:init` @ discover | case `coding:discover` | `discussion:settled` hoặc `discussion:open`; item `discoveredFrom` |
+| `coding/shape` | `discussion:open` @ exploring | role `shaper`, 1 vòng | `discussion:settled` |
+| `coding/plan` | `discussion:settled` @ plan | role `planner`, 1 vòng | `plan:ready` |
+| `coding/deliver` | `plan:ready` @ execute | role `lead` | `plan:done` (conductor guide: milestones tới `merged`, các `must` cũ của feature) |
+| `coding/retro` | `plan:done` @ retrospective | case `coding:retro` | `learning:recorded` |
+| `coding/cleanup` | `plan:done` @ cleanup | case `coding:cleanup` | worktree đã giao được dỡ (`must: platform:worktree-mutation-gate`) |
 
-**Sau** (phác thảo; phần lifecycle **tách ra, không xoá** — N12, N16):
+Khác biệt bugfix nằm trong `variants` theo workType (DB7): một decision có `variants: {bug: {should, mayInstead,
+reason}}`, phần đầu có `variants: {bug: {purpose}}`; `coding/plan` mang biến thể `bug` ("nguyên nhân phải được chỉ ra
+trước khi sửa"). `fgos workflow propose` mặc định `coding/deliver`.
 
-```yaml
-id: coding/feature
-kind: guide
-#-- Phần Work lifecycle: GIỮ tới cutover coding; được đọc hôm nay bởi schema steps cho Work driver loop,
-#-- chọn operation và kiểm operation hợp lệ của Assignment. Chỉ bỏ các trường runner trên mỗi step.
-steps:
-  - { id: discovery, phase: discover, skill: fgos-coding-discovering, operations: [ ...giữ nguyên... ] }  # bỏ units
-  - { id: exploring, phase: discover, skill: fgos-coding-exploring,   operations: [ ...giữ nguyên... ] }  # bỏ dependsOn, units, gate
-  - { id: planning,  phase: plan,     skill: fgos-coding-planning,    operations: [ ...giữ nguyên... ] }  # bỏ dependsOn, units
-  - { id: executing, phase: execute,  skill: fgos-coding-implement,   operations: [ ...giữ nguyên... ] }  # bỏ dependsOn, units
-  # hai step chỉ-của-runner 'integrate' và 'approval' bị bỏ: không phase, không skill, không operation, chưa từng chạy
-transitions: [ {from: discovery, to: exploring}, {from: discovery, to: planning}, {from: exploring, to: planning}, {from: planning, to: executing} ]
-aliases: { decompose: planning }
-statusSkills: { retrospective: { skill: fgos-coding-knowledge, taskSpec: compound-learn } }
-#-- Phần guide: THÊM cạnh phần lifecycle; chưa reader nào dùng cho tới cutover
-milestones:
-  - id: request-received
-  - id: decisions-locked   # subject: artifact quyết định; chấp nhận: consent gate hoặc verdict discovery 'clear'
-  - id: plan-validated     # subject: plan.md; chấp nhận: verdict validate-plan (reviewed) + consent validateApprove
-  - id: child-verified     # subject: các đường dẫn đã test của con; chấp nhận: verify-receipt
-  - id: integrated         # subject: cây tích hợp; chấp nhận: verify-receipt (subject mới)
-  - id: approved           # subject: digest cây tích hợp; chấp nhận: consent người
-  - id: merged             # guard nền tảng: approve door + mergedSha; không thuộc sáu primitive
-activities:                # mỗi activity gọi tên operation nó sẽ thay lúc cutover
-  - { id: judge-ambiguity, operation: discovery/judge-ambiguity, entry: [request-received], produces: [decisions-locked], effects: none }
-  - { id: lock-decisions,  operation: exploring/lock-decisions,  entry: [request-received], produces: [decisions-locked], effects: none }
-  - { id: shape-plan,      operation: planning/shape-plan,       entry: [decisions-locked], produces: [plan-validated],  effects: none }
-  - { id: validate-plan,   operation: planning/validate-plan,    entry: [decisions-locked], produces: [plan-validated],  effects: none, unit: { pattern: reviewed } }
-  - { id: implement-item,  operation: executing/implement-item,  entry: [plan-validated],   produces: [child-verified],  effects: writes, unit: { pattern: reviewed } }
-  - { id: review-item,     operation: executing/review-item,     entry: [plan-validated],   produces: [],                effects: none }   # findings là kết cục; đọc được một mảnh trước khi nó verified
-  - { id: fix-verify-red,  operation: executing/fix-verify-red,  entry: [plan-validated],   produces: [child-verified],  effects: writes }
-  - { id: integrate,       operation: none,                      entry: [child-verified],   produces: [integrated],      effects: writes, unit: { kind: integrate } }
-  # resolve-question, scout-blast-radius, scoped-subtask: cùng dạng, entry theo milestone tương ứng
-decisions:
-  - { at: request-received, should: judge-ambiguity, reason: "một lượt máy rẻ hơn người; nó phán clear/unclear", mayInstead: [lock-decisions] }
-  - { at: decisions-locked, should: [shape-plan, validate-plan], reason: "plan đã validate là khung các con chạy dưới đó", mayInstead: [scout-blast-radius] }
-  - { at: plan-validated, should: "implement-item cho mỗi con với writes rời nhau", reason: "pattern reviewed bắt hồi quy trước tích hợp", mayInstead: [fix-verify-red, scoped-subtask, review-item] }
-  - { at: approved, listedRoutesOnly: true }     # cờ có authority chỉ ở decision point
-must:
-  - { id: no-writes-outside-unit, guard: write-scope-isolation, note: "guard nền tảng, tham chiếu không chép lại" }
-  - { id: child-receipt,          guard: verify-receipt, subject: child-verified }
-  - { id: integration-receipt,    guard: verify-receipt, subject: integrated, reason: "test trên cây con không chứng minh gì về cây tích hợp (L9)" }
-  - { id: consent-before-merge,   guard: human-consent,  subject: approved,   reason: "duyệt cây A không phải duyệt cây B" }
-unenforced:
-  - { id: tasteful-architecture, becomes: "receipt verdict của review-item", note: "đánh giá ngữ nghĩa là verdict của người đánh giá" }
-frameDefaults: { mutatingDispatches: <đặt lúc duyệt từ plan>, seatLaunchesPerDispatch: <tính từ pattern>, fallbackPerSeat: 2, deviationsBeforeAsk: 2 }
-closure: [approved]
-```
+**Bảng route** (`workflowFor` trong `domains/coding/registry.yaml`, DB3): khoá `artifact:status`, mỗi dòng theo workType
+(`*` là mọi loại; dòng của đúng workType thắng dòng `*`) có `should`, `mayInstead`, `reason` bắt buộc; route là `none`
+hoặc một workflow của chính domain. Kernel đọc bảng qua `definition::route_table` và từ chối bảng sai khi nạp.
 
-Hai dòng cuối của `must` là: `consent-before-merge` (consent gắn digest của cây tích hợp, kiểm lại khi hiệu ứng xảy ra) và `merge-at-approve-door` (merge xảy ra ở approve door, RUL-WF-36). Approve door là bên thi hành cả hai lúc merge; không step Playbook nào merge.
-
-**Một run sau thay đổi (`fgos-cook` trên một ak plan, conductor case):** skill đọc toàn bộ plan, mở case trên `coding/feature` với khung cỡ theo plan; đề xuất `implement-item` cho con API và con docs cùng lúc (gọi tên case) — admission giữ `writes` rời nhau, ràng hai worktree, hai dispatch ghi file; cả hai chạy đồng thời; receipt con docs đưa `child-verified` lên achieved *chỉ cho đường dẫn docs*, nên commit docs không làm receipt con API thành `stale`; `review-item` trả `findings` — case ghi lại, không gì thất bại; `fix-verify-red` được admit; `integrate` tạo subject mới cần receipt riêng; `approved` là consent gắn cây đó; merge là approve door. Phase đánh số 3 chỉ phụ thuộc phase 1 chạy cạnh phase 2. Conductor thử `fgos run --writes` cho con thứ ba nhắm worktree đã ràng mà không gọi tên case → bị từ chối.
-
-**Không đổi:** taskSpec, skill, bảng status Work, approve door, tail; registry biên dịch và `domainSteps()` (discovery, exploring, planning, executing) tới cutover; kiểm operation hợp lệ của Assignment.
-
-**Reader phải đi theo khi bỏ trường runner:** test hợp đồng advisory đọc `steps[].units[]` của validate-plan và implement-item (chuyển hai template sang fixture của test hoặc sang activity); test cô lập kernel (danh sách file chỉ thêm đúng import mới); test domain-registry và doctor check compiled-domain vẫn trả bốn step.
+**Seam** (DB4, `records::records_of_item`): với một item (workType, artifact:status, ceiling), seam chọn workflow kế:
+không dòng route nhưng cặp đó là output của một chặng thì ra bản ghi phán xét `next-workflow`; một route duy nhất có
+runner `role` ra bản ghi cần role đó (kèm `maxRounds`); runner `case` hoặc nhiều route / có `mayInstead` ra bản ghi
+phán xét. Route nào có `input.stage` vượt `ceiling` của item bị bỏ; còn lại không route nào thì item dừng ở ceiling
+(`stoppedAtCeiling` trong `fgos workflow records`; không bản ghi, không lỗi, không câu hỏi). Item `discoveredFrom`
+không bao giờ được nối tiếp. Seam chỉ được nạp hai lượt bàn giao của cut 1 (DB6): plan `ready` và discussion `settled`
+chưa plan nào gọi tên.
 
 ### 10.3 `domains/marketing/workflows/content-publish.yaml` (ngắn)
 
@@ -601,7 +563,7 @@ Hai dòng cuối của `must` là: `consent-before-merge` (consent gắn digest 
 12. **Không hồi quy playbook**: `council-lite` sinh cùng Unit, ghế blind, thứ tự như tám run đã lưu; bốn ghế launch dưới trần 4 × `fallbackPerSeat`.
 13. **Cạn seat launch**: ghế giữ provider-limit với `fallbackExhausted`; settle ghi `frame-exhausted` một lần; bộ đếm khớp ledger; không ghi ledger giữa chừng.
 14. **Một proposer**: resume/answer đồng thời cho đúng một proposer; `answer` lúc proposer sống không append ledger; event `gate.answer` xuất hiện trên ledger trước khi proposer hành động theo câu trả lời; câu trả lời lúc proposer đậu không bị bỏ rơi.
-15. **`feature.yaml` hai phần**: biên dịch; `domainSteps` trả bốn step; test cô lập kernel pass; test advisory chạy hai template từ activity hoặc fixture.
+15. **Sáu workflow coding ngắn**: mỗi file khai `input`/`output`/`runner` và qua kernel; bảng route nạp được, dòng `bug` thắng dòng `*`; seam dừng một item ở ceiling mà không ra bản ghi (`packages/workflow/rust/tests/definition.rs`, `projection.rs`).
 16. **Hai case ràng một worktree** (kể cả qua hai cách viết đường dẫn): case thứ hai bị `worktree-already-bound`.
 17. **Crash giữa các bước binding** (sau `pending`, sau event, trước đổi tên): không bao giờ ra `unbound`; dọn trễ không xoá binding thế hệ mới.
 18. **Case lồng** không mở được: khung cha được hoàn, không bao giờ hai `advance` trong một scope.
@@ -677,7 +639,7 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
 | N7 — `rigorFloor`, không `rigorCeiling` | hội đồng (mặc định) | không có (theo luật rigor chỉ tăng) | — |
 | N8 — case không có Work là một Workflow run, dùng `advance`; không khoá thứ ba | hội đồng (mặc định) | không có | — |
 | N11 — projection không loại đường đề xuất unlisted | hội đồng (mặc định) | không có (luật unlisted của owner) | — |
-| N12/N16 — Work tuỳ chọn; `feature.yaml` giữ phần lifecycle tới cutover | hội đồng (mặc định) | cutover coding land | xoá phần lifecycle trong cùng thay đổi (L10) |
+| N12/N16 — Work tuỳ chọn; `feature.yaml` giữ phần lifecycle tới cutover | hội đồng (mặc định) | cutover coding land | xoá phần lifecycle trong cùng thay đổi (L10); đã xảy ra: Work xoá (D-ADR0093 (decision 78 is delete Work)), `feature.yaml` thay bằng sáu chặng ngắn 2026-12-17 (mục 10.2) |
 | Không pilot trước engine | hội đồng (mặc định) | owner muốn giao hàng bắt đầu bằng các đối tượng nhỏ trước khi nối admission (bất đồng P2-pilot-first) | đổi trình tự giao hàng, không đổi mô hình |
 | Bác CMMN đầy đủ | hội đồng (mặc định) | nhu cầu trao đổi hay công cụ với bên ngoài được chứng minh | engine CMMN |
 | D-ADR0070 (workflow guide + admission ledger) — supersede một phần 0048 §2, 0049 §4 | owner 2026-10-19 (duyệt spec 12:32) | bằng chứng mới cho thấy agent chọn thứ tự làm mất authority mà 0049 đã đóng (ví dụ hai bên cùng quyết thứ tự cho một case) | một record mới supersede D-ADR0070 (workflow guide + admission ledger); không sửa tại chỗ |
@@ -748,7 +710,7 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
   4. **(4a)** `resume` mở lại step hỏng vì hạ tầng như một Unit mới qua admission; phán quyết là cuối và bị từ chối theo tên; không thêm retry tự động (RUL-WF-38). Doctrine `core/skills/_shared/coordination-driver.md` Step 6 nói đúng luật này.
   5. **(5b)** `fgos workflow prune --older-than <N>d` (dry run mặc định, `--apply` xoá) và dọn khi case đóng, theo các luật an toàn của RUL-WF-40.
   6. **(6a)** Hình đích mục 9 được duyệt nguyên văn, không thêm gì khác; **(7a)** máy fg-server2 tự land từng phần khi cổng land xanh; máy owner và fg-server nhận một hướng dẫn tiếng Việt.
-- **Sự thật đã chốt kèm theo:** một bộ đọc case (`readCaseProjection`), một cửa đường dẫn run (`case-run-paths`, ở `src/runner/execution/` vì test A4 cấm Execution Core import `workflow/`), một đường ghi bền, một bộ so glob (bộ cũ của proposal coi `?` là ký tự đại diện), một nơi kiểm hình dạng mảnh; bộ gom inbox kiểm cùng luật với verb `answer`; reservation không còn là file; `unit.account-unpinned` và bằng chứng thô trong `unit.complete` bị bỏ; đổi pattern trong case do admission quyết (RUL-WF-41).
+- **Sự thật đã chốt kèm theo:** một bộ đọc case (`readCaseProjection`), một cửa đường dẫn run (`case-run-paths`, ở `src/runner/execution/` (deleted after e7cb13c089) vì test A4 cấm Execution Core import `workflow/`), một đường ghi bền, một bộ so glob (bộ cũ của proposal coi `?` là ký tự đại diện), một nơi kiểm hình dạng mảnh; bộ gom inbox kiểm cùng luật với verb `answer`; reservation không còn là file; `unit.account-unpinned` và bằng chứng thô trong `unit.complete` bị bỏ; đổi pattern trong case do admission quyết (RUL-WF-41).
 - **Giới hạn nói thẳng (không đóng ở đây):** tiến trình không bị giam của chính user OS của owner vẫn có thể trả lời ở độ sâu 0 hoặc ghi thư mục case (RUL-WF-34). Kênh đóng được là hook phía host của kế hoạch cổng hai tầng (owner 55/56).
 - **Cái giá:** Node không giảm như dự tính (xem báo cáo đóng T6) và vài ngân sách mục 9 chưa đạt; không có cái nào đổi hành vi đã chốt.
 - **Đảo lại nếu:** cutover coding (`wf-coding-cutover`) hoặc một channel xác thực owner đổi nơi các luật câu trả lời được thi hành.
@@ -814,7 +776,7 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
 
 ### Playbook không còn bước `integrate` (owner 2026-11-08, quyết định 71 mục 2a)
 
-Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integrate` và trường `target` bị xoá, một định nghĩa khai chúng bị từ chối theo tên lúc nạp (lời từ chối chỉ tới approve door). Nhánh của unit ghi chỉ vào trunk qua approve door (coding) hoặc `landRunnerItem` (proof tiêu thụ không-coding: `test/git/e2e-consumer-noncoding.test.mjs`). Dọn worktree sau run vẫn coi unit pass là đã giao khi nhánh của nó nằm trong trunk (`origin/HEAD`, không có thì nhánh đang checkout). Kind `integrate` của *activity guide* (`feature.yaml`) không đổi. Ledger cũ có sự kiện step integrate vẫn fold và in.
+Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integrate` và trường `target` bị xoá, một định nghĩa khai chúng bị từ chối theo tên lúc nạp (lời từ chối chỉ tới approve door). Nhánh của unit ghi chỉ vào trunk qua approve door (coding) hoặc `landRunnerItem` (proof tiêu thụ không-coding: `test/git/e2e-consumer-noncoding.test.mjs`). Dọn worktree sau run vẫn coi unit pass là đã giao khi nhánh của nó nằm trong trunk (`origin/HEAD`, không có thì nhánh đang checkout). Kind `integrate` của *activity guide* (`deliver.yaml`, trước là `feature.yaml`) không đổi. Ledger cũ có sự kiện step integrate vẫn fold và in.
 
 ### D-ADR0076 (Work is the surface) — Work chỉ là lớp surface; Workflow và Execution là engine
 
@@ -851,6 +813,19 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - **Cost:** about 1,170 Node lines of the definition kernel stay as named T7 debt until Work's lifecycle stops
   importing them; the crate starts as a skeleton and grows one module per job as the Node files go.
 
+### Nối workflow bằng artifact đã khai (ds-mjoeii6rtx DB1-DB5, DB7; plan `261205-1429-workflow-chaining-by-declared-artifacts`, 2026-12-17)
+
+- **DB1:** một workflow khai `input` (artifact, status, root stage), `output` và `runner`; kernel kiểm chúng.
+- **DB2:** `coding/feature` và `coding/bugfix` được thay bằng sáu chặng ngắn (`discover`, `shape`, `plan`, `deliver`,
+  `retro`, `cleanup`); `deliver` giữ toàn bộ conductor guide vì `fgos workflow propose` cần judge, validate và implement.
+- **DB3:** chặng kế tiếp do bảng `workflowFor` của domain chọn, không do workflow tự gọi tên chặng sau.
+- **DB4, DB5:** seam trong projection chọn chặng kế, dừng item ở `ceiling` (hiện ở `stoppedAtCeiling`, không bản ghi,
+  không câu hỏi); không dòng route sau một chặng là bản ghi phán xét.
+- **DB7:** biến thể theo workType nằm trong `variants` của decision và phần đầu, không thành file riêng.
+- Lệch có chủ ý so với plan: runner `case` ra bản ghi phán xét (chưa có case để `fgos run --case`); seam chỉ được nạp
+  hai lượt bàn giao của cut 1; "dừng ở ceiling" hiện trên câu trả lời của seam, không trên hiển thị work-item.
+- Cut 1 (DB6) ghi ở [supervision spec](../supervision/spec.md); DB8 và cuts 2-3 ở [work-state spec](../work-state/spec.md).
+
 ## 18. Pointers
 
 - Ranh giới component: [../component-boundary.md](../component-boundary.md) (hàng Workflow, Work Lifecycle, Execution Core, Holder-lock — bản sửa nháp đi cùng spec này).
@@ -858,7 +833,7 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - Lifecycle Work và tail phổ quát: [spec.md](../work-state/spec.md) (0027).
 - Luật nền: [../platform-foundations.md](../platform-foundations.md) (L1, L3, L5, L9, L10).
 - Holder-lock: [../holder-lock/spec.md](../holder-lock/spec.md); Event Store: [../event-store/spec.md](../event-store/spec.md); Run Supervisor: [../run-supervisor/spec.md](../run-supervisor/spec.md); Session Identity: [../identity/spec.md](../identity/spec.md).
-- Cửa vào của conductor (mục 7.8, RUL-WF-30 đến RUL-WF-33): `packages/workflow/rust/src/propose/` (`fgos workflow propose`, host wiring `apps/fgos/src/wiring/workflow.rs`), `src/workflow/case-start.mjs` (retired; last at `3fda0e6433`), `case-inherit.mjs`, `case-gate.mjs`, bảng loại mảnh `domains/coding/slice-kinds.yaml`, hợp đồng guide `domains/coding/workflows/feature.yaml`; phía skill: [`fgos-cook`](../../../core/skills/fgos-cook/SKILL.md).
-- Test phải giữ xanh: `test/architecture.test.mjs` (khối cấm import `workflow/` từ execution/dispatch), `test/state/domain-registry-compiled.test.mjs` (cô lập kernel).
-- Code hiện tại (tham khảo, không khoá): `src/workflow/` (Guide: `guide-schema.mjs`, `definition.mjs`, `steps.mjs`, `loader.mjs`, `checked.mjs`, `ref-digests.mjs`; Case ledger: `store.mjs`, `case-projection.mjs`, `case-runtime.mjs`, `case-lock.mjs`, `case-frame.mjs`, `case-close.mjs`; Admission: `case-admission.mjs`, `case-admission-port.mjs`, `case-bindings.mjs`, `case-gate.mjs`; Playbook runner: `runner.mjs`, `unit-handoff.mjs`, `units-source.mjs`, `seats.mjs`), `src/runner/execution/` (`run.mjs`, `unit.mjs`, `bind.mjs`, `patterns/`, `case-run-paths.mjs`), `src/runner/dispatch/` (`adapters.mjs`, `cwd-lock.mjs`, `assignment-runner.mjs`, `confinement/`), `domains/council/workflows/*.yaml`, `core/workflows/*.yaml` (cấp dự án), `domains/coding/workflows/feature.yaml`, `domains/marketing/workflows/content-publish.yaml`, `core/skills/_shared/coordination-driver.md`.
+- Cửa vào của conductor (mục 7.8, RUL-WF-30 đến RUL-WF-33): `packages/workflow/rust/src/propose/` (`fgos workflow propose`, host wiring `apps/fgos/src/wiring/workflow.rs`), `src/workflow/case-start.mjs` (retired; last at `3fda0e6433`), `case-inherit.mjs`, `case-gate.mjs`, bảng loại mảnh `domains/coding/slice-kinds.yaml`, hợp đồng guide `domains/coding/workflows/deliver.yaml`; phía skill: [`fgos-cook`](../../../core/skills/fgos-cook/SKILL.md).
+- Test phải giữ xanh: `test/architecture.test.mjs` (khối cấm import `workflow/` từ execution/dispatch), `test/state/domain-registry-compiled.test.mjs` (deleted after e7cb13c089) (cô lập kernel).
+- Code hiện tại (tham khảo, không khoá): `src/workflow/` (deleted after e7cb13c089) (Guide: `guide-schema.mjs`, `definition.mjs`, `steps.mjs`, `loader.mjs`, `checked.mjs`, `ref-digests.mjs`; Case ledger: `store.mjs`, `case-projection.mjs`, `case-runtime.mjs`, `case-lock.mjs`, `case-frame.mjs`, `case-close.mjs`; Admission: `case-admission.mjs`, `case-admission-port.mjs`, `case-bindings.mjs`, `case-gate.mjs`; Playbook runner: `runner.mjs`, `unit-handoff.mjs`, `units-source.mjs`, `seats.mjs`), `src/runner/execution/` (`run.mjs`, `unit.mjs`, `bind.mjs`, `patterns/`, `case-run-paths.mjs`), `src/runner/dispatch/` (`adapters.mjs`, `cwd-lock.mjs`, `assignment-runner.mjs`, `confinement/`), `domains/council/workflows/*.yaml`, `core/workflows/*.yaml` (cấp dự án), `domains/coding/workflows/{discover,shape,plan,deliver,retro,cleanup}.yaml`, `domains/marketing/workflows/content-publish.yaml`, `core/skills/_shared/coordination-driver.md`.
 - Báo cáo: `plans/reports/brief-261018-2235-agent-workflow-model-owner-direction.md`, `plans/reports/research-261018-2239-workflow-design-intent-and-current-state.md`, `plans/reports/review-261019-0930-agent-workflow-model-ba-spec.md`, `.fgos/assignments/unit-run-1792368757620-6e4020ea/` (settled), `.fgos/assignments/unit-run-1792374387809-85a2ae93/` (reopen), `.fgos/assignments/unit-run-1792383001628-8dbde4b4/` (vòng tập trung).

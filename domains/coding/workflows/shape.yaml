@@ -1,0 +1,49 @@
+# domains/coding/workflows/shape.yaml: an open discussion is shaped with the owner until it is settled (DB4).
+# A head runs it: the shaper persona, started once per item (runner.maxRounds, harvest row 14).
+
+id: coding/shape
+title: Shape an open coding discussion until its decisions are locked
+
+input: { artifact: discussion, status: open, stage: exploring }
+output:
+  - { artifact: discussion, status: settled }
+runner: { kind: role, ref: shaper, maxRounds: 1 }
+
+steps:
+  - id: exploring
+    title: Exploring
+    phase: exploring
+    skill: fgos-coding-exploring
+    operations:
+      - id: lock-decisions
+        primary: true
+        taskSpec: lock-decisions
+        role: implementer
+        skills: [fgos-coding-exploring]
+      - id: answer-question
+        taskSpec: answer-question
+        role: advisor
+        reason: advise
+        dispatch: human-only
+        skills: [fgos-coding-exploring]
+      - id: resolve-question
+        taskSpec: resolve-question
+        role: researcher
+        reason: consult
+        skills: [fgos-researching]
+
+kind: guide
+purpose: Turn an open coding discussion into locked product decisions with the owner.
+milestones:
+  - { id: request-received, subject: the open discussion, evidence: discovery verdict unclear, acceptedBy: runner }
+  - { id: decisions-locked, subject: the decisions artifact, evidence: the exploring gate answer, acceptedBy: owner }
+activities:
+  - { id: lock-decisions, operation: exploring/lock-decisions, entry: [request-received], produces: [decisions-locked], effects: none, unit: { pattern: solo } }
+  - { id: answer-question, operation: exploring/answer-question, entry: [request-received], produces: [], effects: none }
+  - { id: resolve-question, operation: exploring/resolve-question, entry: [request-received], produces: [], effects: none }
+decisions:
+  - at: request-received
+    should: lock-decisions
+    reason: the owner settles what the machine pass could not
+    mayInstead: [resolve-question, answer-question]
+closure: [decisions-locked]

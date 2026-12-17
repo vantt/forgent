@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { computeArtifactDigest, hashFile } from '../../scripts/lib/release-artifact.mjs';
-import { holdLock } from './fgctl-lock-holder.mjs';
+import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { useReleaseFixture, releaseDirName, fixture, runFgctl, runShim, withoutActiveRelease, removeTree, removeStateHome, restampRelease, injectTailFailure } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
@@ -29,10 +29,10 @@ test('P7: Candidate preflight failure refuses init before publishing activation 
     // Copy fixture release into badPreflightDir
     fs.cpSync(fixture.releaseDir, badPreflightDir, { recursive: true });
 
-    // In manifest.json, declare node requirement that cannot be satisfied
+    // In manifest.json, declare a host entry that is not the one the workspace shim execs
     const manifestPath = path.join(badPreflightDir, 'manifest.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    manifest.requires = { node: '>=999.0.0' };
+    manifest.entries.fgos = manifest.entries.fgctl;
     delete manifest.artifactDigest;
     const newDigest = computeArtifactDigest(manifest);
     manifest.artifactDigest = newDigest;
@@ -46,7 +46,7 @@ test('P7: Candidate preflight failure refuses init before publishing activation 
 
     assert.notEqual(res.status, 0, 'Init must be refused on preflight failure');
     assert.match(res.stderr, /preflight failed/i);
-    assert.match(res.stderr, /runtime-dependency-missing/);
+    assert.match(res.stderr, /the workspace shim execs "bin\/fgos"/);
 
     // Host-visible projections and activation records must NOT be written
     const activationPath = path.join(tempProj, '.fgos', 'installation', 'activation.json');
@@ -139,7 +139,7 @@ test('P7 (red-team HIGH): a hostile candidate that passes every static preflight
     // preflight used to run <candidate>/bin/fgos. Nothing else in that
     // window may execute candidate code.
     const installDir = path.join(tempProj, '.fgos', 'installation');
-    const holder = await holdLock('activation', { fgosDir: path.join(tempProj, '.fgos') });
+    const holder = await holdLockInChild('activation', { fgosDir: path.join(tempProj, '.fgos') });
     let res;
     try {
       res = runFgctl(['init', '--from', hostileReleaseDir], {
@@ -148,7 +148,7 @@ test('P7 (red-team HIGH): a hostile candidate that passes every static preflight
         env: { HOME: tempHome },
       });
     } finally {
-      await holder.kill();
+      holder.child.kill('SIGKILL'); await holder.exited;
     }
 
     assert.notEqual(res.status, 0, 'init must stop at the held activation lock');

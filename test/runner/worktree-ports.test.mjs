@@ -5,19 +5,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fixture } from '../git/worktree-fixture.mjs';
-import { createGitInspect } from '../../src/git/inspect.mjs';
-import { createGitSafeRestore } from '../../src/git/restore.mjs';
-import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
+import { createGitPort } from '../../scripts/lib/git-ports.mjs';
+import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 
 test('Worktree uses borrowed admin authority and Inspect returns checkout and branch facts', () => {
   const f = fixture(); let admin;
   try {
-    admin = acquireSync(createLockScope(), 'worktree-admin', { fgosDir: f.fgosDir });
+    admin = acquireHere('worktree-admin', { fgosDir: f.fgosDir });
     assert.equal(admin.result, 'acquired');
     const worker = path.join(f.temp, 'worker');
     f.port.create({ path: worker, branch: 'fgw/topic', base: f.tip, operationId: 'borrowed-create' }, [admin.handle]);
     admin.handle.release(); admin = null;
-    const inspect = createGitInspect({ ...f.options, repoPath: worker }, f.loader);
+    const inspect = createGitPort('Inspect', { ...f.options, repoPath: worker }, f.loader);
     assert.deepEqual(inspect.listBranches({ prefix: 'refs/heads/fgw/' }), ['refs/heads/fgw/topic']);
     const facts = inspect.checkoutFacts({ revision: f.tip });
     assert.equal(facts.lastSynced, f.tip);
@@ -40,9 +39,9 @@ test('SafeRestore binds a stale checkout baseline and reapplies only its actual 
     f.git('update-ref', 'refs/heads/fgw/topic', target, f.tip);
     const git = (...args) => execFileSync('git', ['-C', worker, ...args], { encoding: 'utf8' }).trim();
     fs.writeFileSync(path.join(worker, 'local'), 'staged bytes'); git('add', 'local');
-    custody = acquireSync(createLockScope(), 'dispatch-cwd', { fgosDir: f.fgosDir, cwd: worker });
+    custody = acquireHere('dispatch-cwd', { fgosDir: f.fgosDir, cwd: worker });
     assert.equal(custody.result, 'acquired');
-    const port = createGitSafeRestore({ ...f.options, repoPath: worker }, f.loader);
+    const port = createGitPort('SafeRestore', { ...f.options, repoPath: worker }, f.loader);
     const request = { expectedHead: target, target, checkoutBaseline: f.tip, reason: 'resync stale checkout', reapplyLocalDelta: true, requireStagedOnly: true };
     assert.throws(() => port.apply({ request: { ...request, reapplyLocalDelta: false, requireCleanBaseline: true }, operationId: 'dirty-auto-resync' }, [custody.handle]), /baseline-dirty/);
     assert.equal(fs.existsSync(path.join(worker, 'incoming')), false);
@@ -70,9 +69,9 @@ test('SafeRestore retry keeps its snapshot before discarding local bytes and ret
     fs.writeFileSync(path.join(worker, 'committed'), 'attempt'); git('add', 'committed'); git('commit', '-qm', 'attempt');
     const expectedHead = git('rev-parse', 'HEAD');
     fs.writeFileSync(path.join(worker, 'untracked'), 'keep in snapshot');
-    custody = acquireSync(createLockScope(), 'dispatch-cwd', { fgosDir: f.fgosDir, cwd: worker });
+    custody = acquireHere('dispatch-cwd', { fgosDir: f.fgosDir, cwd: worker });
     assert.equal(custody.result, 'acquired');
-    const port = createGitSafeRestore({ ...f.options, repoPath: worker }, f.loader);
+    const port = createGitPort('SafeRestore', { ...f.options, repoPath: worker }, f.loader);
     const out = port.apply({ operationId: 'retry', request: { expectedHead, target: f.tip, reason: 'retry own attempt', discardLocalDelta: true } }, [custody.handle]);
     assert.equal(out.outcome.state, 'restored');
     assert.equal(git('rev-parse', 'HEAD'), f.tip);
@@ -95,9 +94,9 @@ test('SafeRestore retains a detached session HEAD through cleanup and dirty base
     fs.writeFileSync(path.join(worker, 'session'), 'unique session bytes');
     git('add', 'session'); git('commit', '-qm', 'session');
     const expectedHead = git('rev-parse', 'HEAD');
-    custody = acquireSync(createLockScope(), 'dispatch-cwd', { fgosDir: f.fgosDir, cwd: worker });
+    custody = acquireHere('dispatch-cwd', { fgosDir: f.fgosDir, cwd: worker });
     assert.equal(custody.result, 'acquired');
-    const port = createGitSafeRestore({ ...f.options, repoPath: worker }, f.loader);
+    const port = createGitPort('SafeRestore', { ...f.options, repoPath: worker }, f.loader);
     const request = { expectedHead, target: f.tip, reason: 'retain session before cleanup', discardLocalDelta: true, requireCleanBaseline: true };
     fs.writeFileSync(path.join(worker, 'dirty'), 'keep');
     assert.throws(() => port.apply({ operationId: 'dirty-session', request }, [custody.handle]), /baseline-dirty/);

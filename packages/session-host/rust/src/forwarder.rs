@@ -427,9 +427,12 @@ pub fn can_i(persona: &str, argv: &Value, root: &Path) -> (Decision, String) {
                 (Decision::Allow, Some(rule)) => {
                     format!("{line}: allowed by the row {:?}", rule.prefix.join(" "))
                 }
-                (Decision::Deny, Some(rule)) => {
-                    format!("{line}: denied by the row {:?}", rule.prefix.join(" "))
-                }
+                (Decision::Deny, Some(rule)) => match &rule.reason {
+                    Some(reason) => {
+                        format!("{line}: denied by the row {:?}: {reason}", rule.prefix.join(" "))
+                    }
+                    None => format!("{line}: denied by the row {:?}", rule.prefix.join(" ")),
+                },
                 (_, Some(rule)) => {
                     format!("{line}: the row {:?} asks the owner", rule.prefix.join(" "))
                 }

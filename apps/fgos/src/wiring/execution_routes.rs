@@ -1,5 +1,5 @@
 //! `fgos internal execution <op> --protocol 1`: the long or effectful Execution operations a Node caller above the
-//! Execution tier reaches through `src/native/execution-door.mjs`, one operation per process.
+//! Execution tier reaches over the host, one operation per process.
 //!
 //! The request is the first line of stdin, one JSON object. The answer is one framed line on stdout, behind
 //! [`PREFIX`]: `{ v, protocol, op, result }`, or `{ v, protocol, op, error: { code, message } }` for anything that is

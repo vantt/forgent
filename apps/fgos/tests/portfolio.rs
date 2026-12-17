@@ -2,9 +2,6 @@
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
-#[path = "../src/wiring/authority_model_dir.rs"]
-mod authority_model_dir;
-#[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 

@@ -1,5 +1,5 @@
 {
-  "description": "The invocation-fault record contract held by both writers: the Node writer (src/observe/invocation-fault-log.mjs) and the Rust writer (packages/observe/rust/src/invocation_fault.rs). Both test suites read this file; a row that one writer fails is fixed in the writer, never in the row.",
+  "description": "The invocation-fault record contract of its one writer (packages/observe/rust/src/invocation_fault.rs), whose tests read this file; a row the writer fails is fixed in the writer, never in the row.",
   "recordKeyOrder": ["ts", "faultClass", "verb", "message", "cwd", "argv", "writer"],
   "argvShape": [
     {

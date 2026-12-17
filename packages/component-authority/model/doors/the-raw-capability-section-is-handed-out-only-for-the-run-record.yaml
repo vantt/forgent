@@ -1,7 +1,7 @@
-job: "the raw capability section is handed out only for the run record: ask a per-field function of src/runner/capability-config.mjs"
+job: the raw capability section is handed out only for the run record
 kind: door
 severity: low
 patterns:
   - \bcatalogOf\(
 allowed: []
-reason: catalogOf (defined in the port) is the only function that returns the whole section; the run record and its hash are snapshotted by the Rust engine (fgos-execution-engine), so no Node file may ask for it
+reason: catalogOf was the Node function that returned the whole section (retired with its port in harden 5n); the run record and its hash are snapshotted by the Rust engine (fgos-execution-engine), so no Node file may ask for it

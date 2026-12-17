@@ -2,13 +2,11 @@
 //! native operations. The decisions are `fgos-execution`'s (the purpose door, the runner config check, the bind,
 //! the hook verdict); this module carries the call to them: which directory the caller means, the repository and
 //! config facts the decision reads (the `Workspace` port over the Git door and the config door), the assignment
-//! record under the project's `.fgos`, and, for `decide --work`, the Work layer's hint, which only the Node
-//! payload can read until the Work layer moves (one operation of the Node rows bridge, never a second Node door).
+//! record under the project's `.fgos`.
 //!
 //! The machine facts a decision reads (PATH, the confinement backend registry, herdr) are the ones the seat-binding
 //! route reads: [`HostMachine`] and [`HostProbe`] are shared with it, not copied.
 
-use super::doctor::bridge::{Fault, NodeBridge};
 use super::seat_binding::{read_beneath, HostMachine, HostProbe};
 use super::unit_run_host::accounts::with_lease_overlay;
 use crate::routing::Call;
@@ -93,8 +91,6 @@ pub struct DispatchRequest {
     pub repo_root: Option<String>,
     pub executor_id: Option<String>,
     pub purpose: Option<String>,
-    pub work: Option<String>,
-    pub stage: Option<String>,
     pub assignment: Option<String>,
     pub rigor: Option<String>,
     pub needs_soul: bool,
@@ -124,8 +120,6 @@ pub fn project_dispatch_request(args: &[OsString]) -> DispatchRequest {
         repo_root: text_flag(&call, "repo-root"),
         executor_id: call.parsed().positional.get(1).cloned(),
         purpose: text_flag(&call, "for"),
-        work: text_flag(&call, "work"),
-        stage: text_flag(&call, "stage"),
         assignment: text_flag(&call, "assignment"),
         rigor: text_flag(&call, "rigor"),
         needs_soul: present("needs-soul"),
@@ -179,22 +173,6 @@ fn model_refusal(error: &ModelError) -> CategorisedRefusal {
     } else {
         CategorisedRefusal::unexpected(error.message.clone())
     }
-}
-
-/// The exit category a bridge refusal names, when the exit table has it.
-fn category_named(name: &str) -> Option<&'static str> {
-    [
-        "precondition",
-        "conflict",
-        "validation",
-        "corrupt-log",
-        "lock-timeout",
-        "session-fail",
-        "merge-fail",
-        "not-found",
-    ]
-    .into_iter()
-    .find(|category| *category == name)
 }
 
 // ---- the workspace ------------------------------------------------------------------------------------------
@@ -444,27 +422,6 @@ fn refused_door(
 
 // ---- decide -------------------------------------------------------------------------------------------------
 
-/// The Work layer's hint for `--work`, asked of the Node rows bridge.
-fn work_hint(root: &Path, work_id: &str, stage: Option<&str>) -> Result<Option<Value>, Failure> {
-    NodeBridge::new()
-        .work_dispatch_hint(root, work_id, stage)
-        .map_err(|fault| match fault {
-            Fault::Refused { message, category } => {
-                Failure::Refused(match category.as_deref().and_then(category_named) {
-                    Some(category) => CategorisedRefusal::new(category, message),
-                    None => CategorisedRefusal::unexpected(message),
-                })
-            }
-            other => Failure::Refused(CategorisedRefusal::new(
-                "precondition",
-                format!(
-                    "--work needs the Work layer, which is read through Node: {}",
-                    other.message()
-                ),
-            )),
-        })
-}
-
 /// The assignment record of `id` under the project's `.fgos`; absent or unreadable is no record.
 fn assignment_record(fgos_dir: &Path, id: &str) -> Option<Value> {
     let relative = Path::new("assignments").join(id).join("assignment.json");
@@ -488,15 +445,13 @@ struct DecideInput<'a> {
     repo_root: Option<&'a str>,
     executor_id: Option<&'a str>,
     purpose: Option<&'a str>,
-    work: Option<&'a str>,
-    stage: Option<&'a str>,
     assignment: Option<&'a str>,
     needs_soul: bool,
     has_live_task_access: bool,
 }
 
 /// `decide` end to end: the `--repo-root` guard, the project root, the config root, the checked runner (its
-/// warnings handed to `on_warning`), the Work hint and the assignment record, then the decision.
+/// warnings handed to `on_warning`) and the assignment record, then the decision.
 fn decide_flow(
     input: &DecideInput,
     on_warning: &dyn Fn(&str),
@@ -531,15 +486,11 @@ fn decide_flow(
     let mut request = DecideRequest {
         executor_id: input.executor_id.map(str::to_owned),
         purpose: input.purpose.map(str::to_owned),
-        work_id: input.work.map(str::to_owned),
         assignment: input.assignment.map(str::to_owned),
         needs_soul: input.needs_soul,
         has_live_task_access: input.has_live_task_access,
         ..DecideRequest::default()
     };
-    if let (false, Some(work_id)) = (named, input.work) {
-        request.work_hint = work_hint(Path::new(&root), work_id, input.stage)?;
-    }
     if let (false, Some(id)) = (named, input.assignment) {
         if !plain_segment(id) {
             return Err(Failure::validation(format!(
@@ -574,8 +525,6 @@ pub(crate) fn decide_purpose(
             repo_root: Some(&root_text),
             executor_id: None,
             purpose: Some(purpose),
-            work: None,
-            stage: None,
             assignment: None,
             needs_soul: false,
             has_live_task_access: false,
@@ -666,8 +615,6 @@ fn answer(request: &DispatchRequest) -> Result<Value, CategorisedRefusal> {
                 repo_root: request.repo_root.as_deref(),
                 executor_id: request.executor_id.as_deref(),
                 purpose: request.purpose.as_deref(),
-                work: request.work.as_deref(),
-                stage: request.stage.as_deref(),
                 assignment: request.assignment.as_deref(),
                 needs_soul: request.needs_soul,
                 has_live_task_access: request.has_live_task_access,
@@ -746,8 +693,6 @@ fn judge(call: &HookCall) -> Verdict {
                     repo_root: None,
                     executor_id: None,
                     purpose: Some(subagent_type),
-                    work: None,
-                    stage: None,
                     assignment: None,
                     needs_soul: true,
                     has_live_task_access: true,
@@ -829,20 +774,12 @@ mod tests {
             "/work",
             "--repo-root",
             "/main",
-            "--work",
-            "tsk-1",
-            "--stage",
-            "plan",
             "--assignment",
             "asgn-1",
         ]));
         assert!(!request.explain);
         assert_eq!(request.executor_id.as_deref(), Some("judge-discovery"));
         assert_eq!(request.purpose.as_deref(), Some("review"));
-        assert_eq!(
-            (request.work.as_deref(), request.stage.as_deref()),
-            (Some("tsk-1"), Some("plan"))
-        );
         assert_eq!(request.assignment.as_deref(), Some("asgn-1"));
         assert_eq!(request.cwd.as_deref(), Some("/work"));
         assert_eq!(request.repo_root.as_deref(), Some("/main"));

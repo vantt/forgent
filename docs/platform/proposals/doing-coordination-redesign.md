@@ -997,7 +997,7 @@ Core module-boundary files (§8):
   instead of `work.move -> doing` (§13).
 - `src/runner/loop.mjs` — driving loop reads/writes through the effective
   view and runtime claims.
-- `src/runner/merge.mjs`, `src/runner/worktree.mjs` — settle/merge and
+- `src/runner/merge.mjs`, `src/runner/worktree.mjs` (deleted after b9912669cd) — settle/merge and
   worktree-prep paths updated for the new claim data model.
 - `src/intake/discovery.mjs`, `src/intake/plan.mjs` — planning/discovery
   claim-lock behavior for §9.6 (planning to executing).

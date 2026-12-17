@@ -2,11 +2,10 @@ job: init steps
 kind: door
 severity: low
 patterns:
-  - \bWORK_STORE_NOTE\b
   - \bGLOBAL_MOVED_NOTE\b
   - "&dyn Steps\\b"
 allowed:
   - path: apps/fgos/src/wiring/init.rs
-    count: 6
+    count: 4
 debt: []
-reason: "`fgos init` composes its steps in one place, init.rs, in one order: the machine id, the legacy config settle, the Event Store lock directories, the Work store (the one step Node still owns, asked through the Node rows bridge), the coexistence manifest, the config files, the headless notice and the Git recovery; only the first three refuse"
+reason: "`fgos init` composes its steps in one place, init.rs, in one order: the machine id, the legacy config settle, the Event Store lock directories, the coexistence manifest, the config files, the headless notice and the Git recovery; only the first three refuse"

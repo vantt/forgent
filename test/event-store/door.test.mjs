@@ -9,7 +9,7 @@ import { scan } from '../../scripts/git-one-door-scan.mjs';
 // Git spawns, launcher shapes and the zero-site census belong to scripts/git-one-door-scan.mjs, owned
 // by test/git/one-door.test.mjs. These two tests only pin what is event-specific: the scan's verdict on
 // event-publication argv and on the event-store-owned code.
-const EVENT_OWNED = ['src/event-store/', 'packages/event-store/'];
+const EVENT_OWNED = ['packages/event-store/'];
 
 // Each tree is one event-publication argv hidden behind a launcher or computed value.
 const PUBLICATION_SHAPES = {
@@ -49,8 +49,5 @@ test('event-store product code has no Git spawn site and no classified spawn: it
   // Rust integration tests build fixture repositories with git; only product code is judged. A wrapper
   // no product code calls is reported by the scan so a later caller is noticed, but no spawn reaches it:
   // that caller would turn it into a site or a configured binary, which the two assertions here do judge.
-  // The two lifecycle wrappers start the host binary for the seal and publish children (`events seal`, `events sync`):
-  // a named non-Git program, so it is not a Git spawn. Any other binary, configured or not, still fails here.
-  const isHostChild=c=>c.class==='configured-binary'&&c.binary==='(env FGOS_HOST_BIN)'&&c.path==='src/event-store/maintenance.mjs';
-  assert.deepEqual(classes.filter(c=>owned(c)&&!isHostChild(c)&&!['rust-test','uncalled-wrapper'].includes(c.class)),[],'event-store code carries a classified git spawn');
+  assert.deepEqual(classes.filter(c=>owned(c)&&!['rust-test','uncalled-wrapper'].includes(c.class)),[],'event-store code carries a classified git spawn');
 });

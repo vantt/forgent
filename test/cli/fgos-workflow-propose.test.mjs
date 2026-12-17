@@ -9,9 +9,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
-import { COMMAND_REGISTRY } from '../../src/cli/command-registry.mjs';
-import { unknownFlagMessage } from '../../src/cli/flag-check.mjs';
-import { parseArgs } from '../../src/cli/parse-args.mjs';
 import { eventsOf } from '../helpers/workflow-case-fixture.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
@@ -22,7 +19,6 @@ import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture
 seedFileLocalBwrapRegistry();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FGOS = path.resolve(here, '../../bin/fgos.mjs');
 const REPO = path.resolve(here, '../..');
 
 const WORKER_BODY = `
@@ -49,9 +45,8 @@ function setup() {
   return tmp;
 }
 
-// boundary: the generated lines are only proven usable by the CLI's own argument parser, start and admission, which no use-case test reaches.
-const fgos = (tmp, args) => spawnFgos(FGOS, [...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
-const entryOf = (verb) => COMMAND_REGISTRY.find((entry) => entry.name === verb);
+// boundary: the generated lines are only proven usable by the host's own argument parser, start and admission, which no use-case test reaches.
+const fgos = (tmp, args) => spawnFgos([...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
 
 test('the proposal writes nothing, and the lines it generates are accepted by the real parser, the real start and the case', (t) => {
   const tmp = setup();
@@ -77,16 +72,11 @@ test('the proposal writes nothing, and the lines it generates are accepted by th
   const text = fgos(tmp, ['workflow', 'propose', '--slices', slices, '--plan', 'plans/p/plan.md', '--worktree', worktree]);
   assert.equal(text.status, 0);
   assert.match(text.stdout, /1\. Việc đang xảy ra:/);
-  assert.match(text.stdout, /fgos workflow start coding\/feature/);
+  assert.match(text.stdout, /fgos workflow start coding\/deliver/);
 
-  // Every line uses only flags the registry declares for its verb, read by the CLI's own parser.
-  for (const c of proposal.commands) {
-    const [verb, ...rest] = c.argv;
-    const { flags, positional } = parseArgs(rest);
-    assert.equal(unknownFlagMessage(entryOf(verb), flags, positional), null, `${c.id}: ${c.line}`);
-  }
-
-  // The worktree and the start lines run verbatim; the case opens with exactly the frame proposed.
+  // Every line runs verbatim below, so the host's own parser and flag check read each one: a flag its verb does not
+  // declare is refused there (exit 4). The worktree and the start lines run first; the case opens with exactly the
+  // frame proposed.
   const run = (id) => {
     const c = proposal.commands.find((command) => command.id === id);
     const result = fgos(tmp, c.argv);

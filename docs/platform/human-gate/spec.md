@@ -8,7 +8,7 @@ Design status: Owner decisions 55 and 56 (plans/261021-1118-harden-low-layers-bo
 Implementation: `packages/human-gate/rust` (crate fgos-human-gate, pure domain) holds decide, ask, grant, require, show, risk and merge consent; the host serves `fgos gate` (apps/fgos/src/wiring/human_gate.rs) and the level (apps/fgos/src/wiring/gate_level.rs, verb `fgos gate-bypass`); every guarded step calls the door
 Canonical: Yes for the scope below
 Owner: Human gate component
-Source: packages/human-gate/rust (crate fgos-human-gate); host wiring apps/fgos/src/wiring/human_gate.rs and gate_level.rs; Node adapter src/native/human-gate-door.mjs
+Source: packages/human-gate/rust (crate fgos-human-gate); host wiring apps/fgos/src/wiring/human_gate.rs and gate_level.rs
 Contracts: packages/human-gate/contracts/ (refusals.v1.json, human-gate-event-streams.v1.json, human-gate-event-payloads.v1.json); packages/host-runtime/rust/src/catalog.rs (`gate.read`, `gate.write`, `gate.level.show`)
 Provenance: plans/261030-1029-harden-gate-door-two-levels/plan.md (revision of 2026-12-14) and its phase deviations
 Writer type: Agent draft writer
@@ -47,7 +47,7 @@ failing-test-first proof once its classes are known (the Iron Law, runner
 RUL34 (Iron Law applies on an `ironLaw: true` path class)).
 
 **Two levels.** The door decides and enforces; Work and the dashboard only show gate state. No code decides from the
-Work view (`fgos show`, `fgos list`), the dashboard or the scorecard. (removed in `ff458fddbb`)
+Work view (`fgos show` (retired before 468c61e7a6), `fgos list`), the dashboard or the scorecard.
 
 ## 2. Shared entities
 
@@ -96,13 +96,12 @@ Work view (`fgos show`, `fgos list`), the dashboard or the scorecard. (removed i
 Ports of the crate: `log::GateLog` (the door's Event Store stream, wired to the store log adapter `StoreLogDoor`),
 `ops::Asker` (the owner-question store, reached only through the questions door, caller from Identity),
 `ops::Clock`, and `ops::Policy` (the project's level and `riskPaths` classes). A `work:` ref is checked against the
-Work view before `ask` and `grant --subject` (`work-item-unknown`).
+work-item record (the backlog row of that id) before `ask`, `grant --subject` and `check`
+(`work-item-unknown`); the row's facts are the gate's Work facts, and a row carries no size or footprint, so a
+context or plan gate on it asks a person.
 
-**Node budget: one adapter.** `src/native/human-gate-door.mjs` is the only Node caller of `fgos gate`, over
-`invokeHost` (`gateDecide`, `gateAsk`, `gateGrant`, `gateGrantPendingOf`, `gateRequire`, `gateShow`, `gateRisk`,
-`gateMergeConsent`). Every call is placed before the Work state lock is taken (a spawn under the hot lock is refused
-`exec-under-hot-lock`). The adapter throws an error carrying the door's `code` and its `category`, read from the
-door's own `refusals.v1.json`.
+**Node budget: none.** No Node module calls `fgos gate`; the Node adapter `src/native/human-gate-door.mjs` (deleted in 4b667b497c) went with
+`approve` and `sync-root` (harden-next-round phase 5f).
 
 ## 5. Decide
 
@@ -137,14 +136,13 @@ Decide reads no words: no title, description or heavy-keyword list reaches it
   `ironLaw`: `migrations` (`**/migrations/**`, `**/*.sql`), `ci` (`.github/workflows/**`), `secrets` (`**/.env*`,
   `**/*secret*`, `**/*.pem`, `**/*.key`).
 - **This repository's rows** (`.fgos/config.yaml`), all `high`: `iron-law` (`ironLaw: true`; the former Iron Law
-  module list moved verbatim: `src/runner/**`, `bin/fgos.mjs`, `src/state/store.mjs`, `src/state/status-fsm.mjs`,
-  `src/intake/classify.mjs`, `src/state/step-fsm.mjs`, `src/state/domain-registry.mjs`, (removed in `471aa547aa`)
-  `src/setup/bin-discovery.mjs`), `cores` (`packages/git/**`, `packages/holder-lock/**`, `packages/event-store/**`),
+  module list moved verbatim: `src/runner/**`, `bin/fgos.mjs`, `src/state/store.mjs` (deleted in c59e306753), `src/state/status-fsm.mjs`,
+  `src/intake/classify.mjs` (deleted before 468c61e7a6), `src/state/step-fsm.mjs`, `src/state/domain-registry.mjs`,
+  `src/setup/bin-discovery.mjs` (deleted after bebe5a70f5)), `cores` (`packages/git/**`, `packages/holder-lock/**`, `packages/event-store/**`),
   `human-gate` (`packages/human-gate/**`), `contracts` (`packages/*/contracts/**`) and `config-schema`
   (`core/config-schema/**`).
 - **The Iron Law reads the same classes.** It applies when a changed path is in a class with `ironLaw: true`;
-  `ironLawForItem` (`src/runner/iron-law-gate.mjs`) answers `{filesChanged, required, matchedClasses, matchedPaths}`
-  through `fgos gate risk`, and never reads the item's description.
+  `risk::iron_law` answers it for the land door's diff, and never reads a description.
 
 ## 7. Channels: what grants and what does not
 
@@ -155,7 +153,7 @@ the door's own question given through one of three human channels:
 |---|---|---|
 | Claude Code `AskUserQuestion` | the questions receipt hook's `post-tool-use` event (matcher `AskUserQuestion`) reads the real tool result; an answer whose question text carries the `[q-<id>]` marker answers that question, only if the payload's own session asked it, with one of its options; `via` `hook:claude` | yes |
 | Dashboard (gateway) | the gateway answers with `--source gateway:<caller>`; `via` `gateway:<caller>`, and the answer event records the writer (`src`) and the machine (`origin`) | yes |
-| CLI from a non-agent session | `fgos gate grant`, `fgos questions answer`, `fgos answer <id> --approve` or `fgos workflow answer --approve` from a terminal with no agent CLI among its process ancestors (the questions owner check); no route | yes (removed in `3c685f853b`) |
+| CLI from a non-agent session | `fgos gate grant`, `fgos questions answer`, `fgos answer <id> --approve` (retired before 468c61e7a6) or `fgos workflow answer --approve` from a terminal with no agent CLI among its process ancestors (the questions owner check); no route | yes |
 | Secretary or shaper relay (`via` `secretary`, `shaper`) | recorded by the questions door | no: decline `not-human-channel` |
 | Externally attested answer (`answerer` set) | recorded by the questions door | no: decline `not-human-channel` |
 | A cancelled ask | — | no: decline `cancelled` |
@@ -163,8 +161,8 @@ the door's own question given through one of three human channels:
 | An agent CLI session | the questions owner check refuses `answer-not-owner`; nothing is written | no |
 
 `--source` on `grant` takes only `gateway:<caller>` (`source-not-allowed` otherwise). The channel marker can only
-lower privilege: no value of `FGOS_CALLER_CHANNEL` lets a caller do more. MCP `answer_work` takes no approve
-argument, and MCP `approve_work` is refused `merge-consent-missing` when no grant covers the diff. A plain chat answer
+lower privilege: no value of `FGOS_CALLER_CHANNEL` lets a caller do more. MCP binds no answer and no
+merge function; merge consent is asked by `fgos land` at the trunk. A plain chat answer
 is not a grant: the agent asks again through a channel. On Codex and agy, which have no `AskUserQuestion` result hook,
 the owner answers on the dashboard or a terminal.
 
@@ -201,7 +199,6 @@ hook.
 | Discovery advance out of the context gate (`src/intake/discovery.mjs`): the locked-context path and a clear verdict out of the exploring-phase step | `context`, `work:<id>#contextApprove`, writes = the item's footprint | `require` (removed in `471aa547aa`) |
 | Materialize of a plan's children (`resolvePlan` in `src/intake/plan.mjs`), before any child is written | `plan`, `work:<id>#validateApprove`, writes = footprint plus each child's | `require`, then one `ask` and an `awaiting-human` park carrying `askId`; a `need-human` verdict always asks (removed in `471aa547aa`) |
 | Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs` (retired; last at `3fda0e6433`)) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
-| `fgos approve` (when `resolveRoot(view, id) === id`) and `sync-root` (when the item has no parent): the trunk boundary of runner RUL37 (Iron Law and merge consent ask at the one trunk boundary) | `merge`, `work:<id>`, facts and digest of the item's own real diff | `merge_consent` |
 | `fgos land` of a branch onto the trunk, at the start of every attempt before a candidate is built (the consent port of `packages/land/rust/src/land.rs`, wired in `apps/fgos/src/wiring/human_gate.rs`). A land onto another branch and a paths land are not asked | `merge`, `work:<branch>` (a character a ref segment does not take reads `-`), facts and digest of the branch's own real diff from its merge base with the trunk | the Iron Law (`risk::iron_law`), then `merge_consent` in process |
 
 At the land the Iron Law refuses `iron-law-unacknowledged` for a changed path in an `ironLaw: true` class, unless the
@@ -213,14 +210,14 @@ step; the skill prose no longer asks the agent to obey anything. `merge next` re
 `{picked, blocked: 'merge-consent'}` and goes on to the next candidate. A pass-through verdict and the tiny/small skip
 write no child and are not gated at materialize; the merge check on the real diff covers them.
 
-**Both context advances ask.** The locked-context path of `fgos discover` and a clear verdict out of the (removed in `471aa547aa`)
-exploring-phase step (`fgos discover <id> --verdict clear` at `exploring`, or any domain's step playing that phase) (removed in `471aa547aa`)
+**Both context advances ask.** The locked-context path of `fgos discover` (retired before 468c61e7a6) and a clear verdict out of the
+exploring-phase step (`fgos discover <id> --verdict clear` (retired before 468c61e7a6) at `exploring`, or any domain's step playing that phase)
 both call `require` on `work:<id>#contextApprove` before anything is written; without a grant they answer
 `gate-refused` with the door's code and the pending `q-` id. A clear verdict at `discovery` (skipping exploring) and a
 parked item are not asked: the former is the researcher's verdict before any context exists, the latter is refused
 until its question is answered.
 
-**Work and Workflow callers.** `fgos answer <id> --approve` grants each pending ask of the item through the door (removed in `3c685f853b`)
+**Work and Workflow callers.** `fgos answer <id> --approve` (retired before 468c61e7a6) grants each pending ask of the item through the door
 (`gateGrantPendingOf`) and answers `granted: [q-...]`, or warns `no-pending-gate`; it no longer writes an `approved`
 flag. `fgos move --approve` and `fgos gate-approve` are removed (`7c71fc5633`). `fgos workflow answer --approve` cites a grant that
 already covers the step at the current digest, or grants (owner channels only); the round keeps `approved` as the
@@ -238,8 +235,8 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
   `origin`.
 - **Across machines.** A grant written on one machine is honoured by `require` on another after `fgos events sync`;
   until then `require` names the pending `q-` id.
-- **Display.** `fgos show` always carries `gate: {pending[{ref, askId}], granted[{ref, source, via?, askId?, at}]}`; (removed in `ff458fddbb`)
-  `fgos list` adds it only to items with gate state. A door that cannot answer (no host, no repository) leaves the field (removed in `ff458fddbb`)
+- **Display.** `fgos show` (retired before 468c61e7a6) always carries `gate: {pending[{ref, askId}], granted[{ref, source, via?, askId?, at}]}`;
+  `fgos list` (retired before 468c61e7a6) adds it only to items with gate state. A door that cannot answer (no host, no repository) leaves the field
   out. The dashboard's task detail (pending q- ids open S04) and S04 read the same state; the scorecard counts, per
   item, gate answers on a human channel from the questions record source (attr `fgos.question.human_channel`).
 - Measured (phase 3, machine under load): `require` over 1000 events had a p95 of about 98 ms; a cache is a later
@@ -253,7 +250,7 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
   `approve-option-missing`, `subject-invalid`, `source-not-allowed`, `agent-channel-cannot-grant`, and, passed through,
   `answer-not-owner`, `question-already-answered`, `question-not-open` (questions) and the Event Store's
   `event-store-unsupported-platform`, `event-store-no-repository`, `event-store-lock-timeout`,
-  `event-store-integrity`, `event-store-io`. The host adds `work-item-unknown` for a `work:` ref the Work view lacks.
+  `event-store-integrity`, `event-store-io`. The host adds `work-item-unknown` for a `work:` ref the work-item record lacks.
 - Config keys: `gateBypass.level` (section 3) and `riskPaths.classes` (section 6), both through the config door
   (standard, schema, bundle). An older release reading `riskPaths` warns `config-unknown-key`; it does not refuse.
 - Doctor coverage: none new. The `AskUserQuestion` hook row is a row of the agent hook table

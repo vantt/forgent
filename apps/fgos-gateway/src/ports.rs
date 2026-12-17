@@ -18,7 +18,7 @@ pub trait VerbGateway: Send + Sync {
     /// Runs `fgos <args...> --dir <root>`, parses the resulting `fgos.v1`
     /// envelope on stdout, and returns its `data` field on exit 0 — or a
     /// `GatewayError` carrying the same closed category taxonomy CTR001's
-    /// own `EXIT_CODES` defines (`src/state/store.mjs`) on a non-zero exit.
+    /// own `EXIT_CODES` defines (`packages/host-runtime/contracts/exit-codes.v1.json`) on a non-zero exit.
     fn run_verb(&self, args: &[String]) -> Result<serde_json::Value, crate::gateway::GatewayError>;
 
     /// Runs the verb for an agent channel (the MCP transport): the real adapter marks the child process with

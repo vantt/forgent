@@ -1,28 +1,42 @@
 // packaged-definitions.mjs - the release's own definition tiers (domain task-specs, workflow stage
 // operations) judged against this checkout. A shipped release cannot change after build, so these
 // are release tests, not readiness: `npm test` runs them, `fgos doctor` never does. The tiers a
-// project supplies stay on their doctor rows (src/setup/registrations.mjs).
+// project supplies stay on their doctor rows.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { ensureScriptAddon } from '../../scripts/lib/git-ports.mjs';
-import { effectiveSection } from '../../src/setup/registrations.mjs';
 import { ownedSkillNames } from '../../scripts/lib/skill-wrappers.mjs';
-import { domainCatalog } from '../../src/convention/domain-dirs.mjs';
-import { INSTALL_ROOT, readAgentDefinition, scanAgentTiers } from '../../src/runner/agent-definitions.mjs';
-import { RIGOR_VALUES } from '../../src/runner/rigor.mjs';
-import { resolveTaskSpecPath } from '../../src/runner/paths.mjs';
-import { DOMAINS } from '../../src/state/domain-registry.mjs';
-import { stepById } from '../../src/workflow/steps.mjs';
+import { domainCatalog } from '../../scripts/lib/domain-dirs.mjs';
+import { invokeHost } from '../../scripts/lib/host-bin.mjs';
+import { parseYaml } from '../../scripts/lib/yaml.mjs';
+
+/** This checkout: the install whose definitions these release tests judge. */
+export const INSTALL_ROOT = path.resolve(import.meta.dirname, '..', '..');
+
+const readContract = (rel) => JSON.parse(fs.readFileSync(path.join(INSTALL_ROOT, rel), 'utf8'));
+// Live owner of the rigor scale: the Unit contract the Rust validator answers.
+const RIGOR_VALUES = readContract('packages/execution/contracts/core-unit/unit.v1.json').rigorValues;
+
+/** Where a domain's (or core's) task-spec of `specId` lives under `root`. */
+function resolveTaskSpecPath(domain, specId, root) {
+  const dir = domain === 'core' ? path.join('core', 'task-specs') : path.join('domains', domain, 'task-specs');
+  return path.join(root, dir, specId.endsWith('.md') ? specId : `${specId}.md`);
+}
+
+// The domains this install ships, as the work-item door reads them: each domains/<d>/compiled.json, its registry with
+// its workflows (the YAML as written; the Rust definition loader's normalisation adds nothing these checks read).
+const DOMAINS = Object.fromEntries(domainCatalog({ payloadRoot: INSTALL_ROOT }).domains
+  .filter(({ compiledPath }) => fs.existsSync(compiledPath))
+  .map(({ name, compiledPath }) => {
+    const { registry = {}, workflows = {} } = JSON.parse(fs.readFileSync(compiledPath, 'utf8'));
+    return [name, { ...registry, workflows }];
+  }));
 
 ensureScriptAddon();
 
 // Live owner: packages/execution/contracts/execution-contract/contract.json (Rust POLICY_PATCH_FIELDS mirrors it).
-const POLICY_PATCH_FIELDS = new Set(
-  JSON.parse(fs.readFileSync(fileURLToPath(new URL('../../packages/execution/contracts/execution-contract/contract.json', import.meta.url)), 'utf8'))
-    .constants.policyPatchFields,
-);
+const POLICY_PATCH_FIELDS = new Set(readContract('packages/execution/contracts/execution-contract/contract.json').constants.policyPatchFields);
 
 
 function allTaskSpecs(cwd) {
@@ -80,12 +94,17 @@ function parseTaskSpecHeaderFields(headerLine) {
   return res;
 }
 
-// The definition files the one door resolves for `cwd`, in its tier order. A name is listed once: the first tier
-// that holds it wins, as listAgents resolves it. A name defined twice inside one tier is the agent-type-names-unique row's finding.
+// The definition files `fgos agents list` resolves for `cwd`, in its tier order (the project's `fgos/agents`, the
+// installed domains' `agents/`, `core/agents`). A name is listed once: the first tier that holds it wins. A name
+// defined twice inside one tier is the agent-type-names-unique row's finding.
 export function allAgentYamlFiles(cwd) {
-  const seen = new Set();
-  return scanAgentTiers({ projectRoot: cwd }).flatMap((tier) => tier.entries)
-    .filter(({ name }) => !seen.has(name) && seen.add(name));
+  const root = path.resolve(cwd);
+  const { agents } = invokeHost(['agents', 'list', '--json', '--worktree', root], { dir: root, timeoutMs: 60_000 });
+  return agents.map(({ name, source }) => ({
+    name,
+    rel: source,
+    file: path.join(source.startsWith('domains/') ? INSTALL_ROOT : root, ...source.split('/')),
+  }));
 }
 
 // Reads every agent file once and maps agent name to the skills it declares. A file that cannot be
@@ -102,11 +121,15 @@ export function readAgentSkills(agentFiles) {
       problems.push(`${rel}: cannot be read (${error.message})`);
       continue;
     }
-    const { error, name: declared, skills } = readAgentDefinition(text, { filename: rel });
-    if (error) {
-      problems.push(`${rel}: ${error}`);
+    let definition;
+    try {
+      definition = parseYaml(text, { filename: rel });
+    } catch (error) {
+      problems.push(`${rel}: ${error.message}`);
       continue;
     }
+    const declared = typeof definition?.name === 'string' ? definition.name : null;
+    const skills = Array.isArray(definition?.skills) ? definition.skills.filter((skill) => typeof skill === 'string') : [];
     agentSkillsMap.set(declared ?? file.name, new Set(skills));
   }
   return { agentSkillsMap, problems };
@@ -216,12 +239,11 @@ export function checkTaskSpecsResolve(root = INSTALL_ROOT) {
 /**
  * Validates the operations each Workflow step declares, across domain workflows (Step 02 / D19).
  *
- * @param {string} [cwd] Project directory (only its shared config is read)
  * @param {object} [domains] Domain registry map (defaults to DOMAINS)
  * @param {string} [root] Root holding the task-specs and agents the registry names (defaults to this install)
  * @returns {string[]} List of problem descriptions, empty if all valid.
  */
-export function findWorkflowStageOperationProblems(cwd = process.cwd(), domains = DOMAINS, root = INSTALL_ROOT) {
+export function findWorkflowStageOperationProblems(domains = DOMAINS, root = INSTALL_ROOT) {
   const problems = [];
 
   const agentFiles = allAgentYamlFiles(root);
@@ -232,8 +254,8 @@ export function findWorkflowStageOperationProblems(cwd = process.cwd(), domains 
     for (const s of skillsSet) allProvidedSkills.add(s);
   }
 
+  // The release's own definitions are judged, so the executors are the ones the release ships, never a project's.
   const knownExecutors = new Set([
-    ...Object.keys(effectiveSection(cwd, 'runner')?.executors || {}),
     // executor-provider-naming (2026-09-17): executors are now named by
     // provider, not bin -- 'agy'/'codex'/'pi'/'pi-grok'/'codex-pi' no
     // longer exist as separate ids ('agy' merged into 'gemini'; 'codex'
@@ -392,7 +414,7 @@ export function findWorkflowStageOperationProblems(cwd = process.cwd(), domains 
           problems.push(`${domainName}.${wfName}.${stage}: has ${primaryCount} operations marked primary: true (at most one allowed)`);
         }
 
-        const stageSkill = stepById(wf, stage)?.skill;
+        const stageSkill = (wf.steps ?? []).find((step) => step.id === stage)?.skill;
         if (primaryOp) {
           if (stageSkill && Array.isArray(primaryOp.skills) && primaryOp.skills.length > 0 && !primaryOp.skills.includes(stageSkill)) {
             problems.push(`${domainName}.${wfName}.${stage}: primary operation skills [${primaryOp.skills.join(', ')}] does not include step skill "${stageSkill}"`);
@@ -405,8 +427,8 @@ export function findWorkflowStageOperationProblems(cwd = process.cwd(), domains 
   return problems;
 }
 
-export function checkDomainWorkflowOperationsCoverage(cwd, root = INSTALL_ROOT) {
-  const problems = findWorkflowStageOperationProblems(cwd, DOMAINS, root);
+export function checkDomainWorkflowOperationsCoverage(root = INSTALL_ROOT) {
+  const problems = findWorkflowStageOperationProblems(DOMAINS, root);
   if (problems.length === 0) {
     return {
       passed: true,

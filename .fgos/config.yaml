@@ -315,7 +315,7 @@ mailbox:
     # @fgos:doc Wake sends that took effect by one verified sender session on another machine to one recipient, never reset. In wakes. Smaller than the local cap because a confirmed machine key is all that stands behind it; a starting value, not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 5.
     # @fgos:why [c160549d-8032-4983-8e07-2306ae9a1c26] owner agreed 2026-11-05 (đồng ý), re-confirmed 2026-11-28: lost when the local config was stashed for the 2026-11-09 pull; main did not carry it
     remoteLifetimeCap: 50
-# @fgos:doc Remote, timers and retry limit of the event store.
+# @fgos:doc Remote and timers of the event store.
 eventStore:
   # @fgos:doc The sync timer of the event store.
   sync:
@@ -330,7 +330,7 @@ verify:
     # @fgos:doc Shell command that regenerates the files.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land regenerates the effective rules file from the rule units it carries, and the component views from the model (owner answer q-vzneisaq66 A)
     # @fgos:why [4b2dc25b-8a78-4c4d-99f5-8cb3c0a9d372] cargo fmt runs first: the census records Rust source positions, so it must scan formatted code, or a second run changes the census again (land-regenerate-failed: regeneration is not stable; seen 2026-12-11, owner approved the change)
-    run: cargo fmt --all && npm run build:skills && node scripts/git-one-door-scan.mjs --root . --write-census && fgos authority render
+    run: cargo fmt --all && npm run build:skills && node scripts/git-one-door-scan.mjs --root . --write-census && fgos coding authority render
     # @fgos:doc Repo-relative files or globs the command rewrites; a glob covers every file it matches before or after the run.
     # @fgos:why [711df800-ada7-415e-b3e3-8bc371bf80db] the land also regenerates the AGENTS.md rules block from the rule units it carries (owner approved 2026-12-02), and the seven component views (owner answer q-vzneisaq66 A)
     files:
@@ -422,8 +422,9 @@ release:
       - run
       - --only
       - rust
-    # @fgos:why [9aeccf1d-8732-4366-9d2c-276eb2dc8ed9] the release check records the authority score with the activated host, as the land gate has since 2026-12-09; the working-tree host (npm run fgos:dev) was only needed while the activated release lacked the verb, and built a dev fgos and addon for a sub-second check (owner answer A, 2026-12-11)
+    # @fgos:why [9aeccf1d-8732-4366-9d2c-276eb2dc8ed9] the release check records the authority score with the activated host, as the land gate has since 2026-12-09; the working-tree host (npm run fgos:dev) was only needed while the activated release lacked the verb, and built a dev fgos and addon for a sub-second check (owner answer A, 2026-12-11); since plan 261215-1236-coding-pack-and-authority the verb is the coding pack's, `fgos coding authority`
     - - fgos
+      - coding
       - authority
       - check
       - --all
@@ -479,16 +480,17 @@ riskPaths:
       # @fgos:why [plan 261030-1029 phase 7] the Iron Law module list MODULE_RULES of the retired src/evolve/iron-law.mjs, moved verbatim (its src/evolve/ and src/intake/risk-keywords.mjs rows went with those files)
       ironLaw: true
       # @fgos:doc Path globs, relative to the project root, in the write-scope glob grammar.
-      # @fgos:why [plan 261030-1029 phase 7] the Iron Law module list MODULE_RULES of the retired src/evolve/iron-law.mjs, moved verbatim (its src/evolve/ and src/intake/risk-keywords.mjs rows went with those files)
+      # @fgos:why [plan 261030-1029 phase 7] the Iron Law module list MODULE_RULES of the retired src/evolve/iron-law.mjs; each retired Node module is repointed to the Rust file that does its job now (runner -> execution crates, CLI entry -> main.rs, Work store -> backlog_door.rs, status/step FSM -> work-item transition/stage, classify -> workflow propose, domain registry -> workflow catalog, bin discovery -> bin_cache.rs)
       patterns:
-        - src/runner/**
-        - bin/fgos.mjs
-        - src/state/store.mjs
-        - src/state/status-fsm.mjs
-        - src/intake/classify.mjs
-        - src/state/step-fsm.mjs
-        - src/state/domain-registry.mjs
-        - src/setup/bin-discovery.mjs
+        - packages/execution/rust/src/**
+        - packages/execution/engine/src/**
+        - apps/fgos/src/main.rs
+        - apps/fgos/src/wiring/backlog_door.rs
+        - packages/work-item/rust/src/model/transition.rs
+        - packages/workflow/rust/src/propose/classify.rs
+        - packages/work-item/rust/src/model/stage.rs
+        - packages/workflow/rust/src/definition/catalog.rs
+        - packages/distribution/rust/src/bin_cache.rs
     # @fgos:doc One path class.
     cores:
       # @fgos:doc Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for. Values: high | medium.

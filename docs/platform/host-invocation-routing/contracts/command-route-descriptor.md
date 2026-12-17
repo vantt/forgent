@@ -34,24 +34,22 @@ Minimum fields:
 | Field | Rule |
 | --- | --- |
 | `selector` | Canonical command/subcommand selector. |
-| `route_kind` | Exactly one of `legacy-cli` or `native`. Derived from the registry `native` field in `src/cli/command-registry.mjs` (`true` is `native`; anything else, including a list of sub-verbs, is `legacy-cli`); an annotation cannot set it. |
-| `operation_id` | Required only for native semantic routing. |
-| `legacy_payload` | Required only for `legacy-cli`; names `legacy-node`. |
+| `pack` | Optional: the domain pack the verb belongs to (`coding`). A route with `pack` names no `operation_id` and no flag lists: the host runs the binary the verified release ships for the pack (`entries.packs`), and checks the pack's verbs, sub-verbs and flags against the pack's manifest, `domains/<pack>/pack.yaml` (contract `packages/host-runtime/contracts/domain-pack.v1.json`), not against this table. `owner_path` is that manifest. |
+| `operation_id` | Required on every route except `hook` and a `pack` route: the native operation the verb runs. `hook` names none; the host runs its kinds before the composition root and refuses any other kind itself (`apps/fgos/src/routing.rs`). Since 2026-12-16 there is no `legacy-cli` route and no `route_kind`, `legacy_payload` or `native_subcommands` field: a release ships no Node payload (`contracts/legacy-payload.md`). |
 | `owner_path` | Canonical implementation boundary to edit. |
 | `compatibility_tests` | Named parity/vector suites required for repair. |
-| `native_subcommands` | Optional, and only on a `legacy-cli` selector: the sorted first positionals (sub-verbs or hook kinds) the host serves natively before the composition root; every other one reaches the legacy payload. Written by hand; the legacy payload's loader reads it as the entry's `native` list. Today only `hook` carries it, with `["mailbox", "mailbox-sync"]`. |
 | `subcommands`, `subcommand_flags`, `accepted_flags` | Native routes and native sub-verbs only: the flags each native sub-verb (or the whole verb) accepts: `dir`, `json`, `help`, the route's `retired_flags`, then the manifest parameters of that verb or sub-verb, in that order (a test in `apps/fgos/src/routing.rs` keeps the copy equal); the host rejects any other flag by name. |
 | `store` | Required on every route: what the verb needs of the project store, `none`, `open`, `read` or `require` (one registry value, read by the Node shell and the host). |
 | `mutates_store` | Optional: `true` for the whole verb, or the invocation shapes (`next`, `recover --action`) that write the store. |
-| `lands_work` | Optional: `true` or the invocation shapes that land work. A test in `apps/fgos/src/routing.rs` refuses a selector that lands work and is declared native (land release has no Rust owner). |
 | `event_store_child` | Optional: `true` or the invocation shapes (`seal`, `sync --opportunistic=true`) that are the Event Store's own child process and so never start the lifecycle trigger. |
 | `retired_flags` | Optional: flags the verb no longer takes; its handler refuses each with its own migration hint instead of the generic unknown-flag text. |
 
 ## 2. Rules
 
-- `command-routes.json` and `command-manifest.json` are the one hand-edited source, owned by `host-runtime`: a change that adds, removes or re-lanes a verb edits both. `src/cli/command-registry.mjs` only loads them for the legacy payload. No generator writes either file.
+- `command-routes.json` and `command-manifest.json` are the one hand-edited source, owned by `host-runtime`: a change that adds, removes or re-lanes a verb edits both. The legacy payload entry `bin/fgos.mjs` (deleted after 352bc104c0) only reads them, to name the verbs in its refusals. No generator writes either file.
+- A `pack` route fails closed: a release that ships no binary for the pack refuses `pack-not-shipped`; a verb, sub-verb or flag the pack's manifest does not declare is refused by name before the pack runs. The host enters the same doors as for a native verb (project root, store admission, writer identity), then runs the pack with the rest of argv, `--dir <root>` when the caller named none, `FGOS_HOST_BIN` set to itself and the state root pinned.
 - Help is not a route. `fgos --help`, `-h` and `<verb> --help` are answered by the host from `command-manifest.json` before the table is read.
-- The shape lists of `store`, `mutates_store`, `lands_work` and `event_store_child` are matched by the host and by the Node shell over the shared rows of `test/rust-host/fixtures/store-declaration-vectors.json`.
+- The shape lists of `store`, `mutates_store` and `event_store_child` are matched by the host and by the Node shell over the shared rows of `test/rust-host/fixtures/store-declaration-vectors.json`.
 - A descriptor may not name both routes as active.
 - A selector in one file and not the other fails the host's tests (`apps/fgos/src/help.rs`, `routing.rs`).
 - The flag lists and store fields are checked by tests beside `routing.rs`, never regenerated.

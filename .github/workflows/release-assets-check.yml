@@ -93,11 +93,10 @@ jobs:
           --test attempt_writer_id --test directory --test golden --test machine
           --test register_current --test session --test shared --test signing
 
-      # The writer-identity facade runs the real host binary on every platform (only its sh
-      # stand-in and /proc cases skip on Windows). run-tests stages the addon and host the
-      # in-process door loads, as `npm test` does.
-      - name: Node tests for the writer-identity facade and host discovery
-        run: node scripts/run-tests.mjs test/util/session-identity.test.mjs test/util/host-bin-path.test.mjs
+      # Host discovery of the repository tooling runs on every platform. run-tests stages
+      # the addon and host, as `npm test` does.
+      - name: Node tests for host discovery
+        run: node scripts/run-tests.mjs test/util/host-bin-path.test.mjs
 
       - name: Node tests for installers and release packaging
         run: >

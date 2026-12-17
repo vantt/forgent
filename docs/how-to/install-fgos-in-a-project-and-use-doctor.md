@@ -30,11 +30,12 @@ runtime and is never a hidden upgrade. See
 
 A third context exists for contributors only: sourcing
 `scripts/fgos-shell-integration.sh` from a checkout of the fgOS repo. A project
-owner does not need it. Resolution order, when several are present, is
-workspace installation, dev checkout, project-local install, global install.
+owner does not need it. Resolution order, when both are present, is
+the workspace installation, then the `fgos` installed on PATH (installs go
+through fgctl).
 
 For changes to fgOS itself, use `npm run fgos:dev -- <verb> [args]` in the
-source checkout to run the Rust host with its working-tree Node payload.
+source checkout to run the Rust host built from its working tree.
 The runtime keeps the invoking directory through npm's `INIT_CWD`; Cargo
 builds from the script's checkout and respects relative or absolute
 `CARGO_TARGET_DIR`. The fresh native executable and dev manifest are
@@ -48,7 +49,7 @@ To update it, follow the [build, stage and upgrade procedure](measure-a-real-cas
 then run doctor through `.fgos/installation/bin/fgos`. From a linked worktree,
 `fgctl init`/`upgrade` selects the main checkout through `git-common-dir`;
 do not use that route to change another session's activation.
-`active-release-matches-checkout` compares only the Node payload
+`active-release-matches-checkout` compares only the content payload
 against doctor's source directory, not HEAD or Rust binary freshness.
 
 Separately from both layers, the config has two levels: a project file
@@ -207,7 +208,7 @@ Section 4.7 lists every row the doctor runs and the fix that repairs it. It is
 generated from `packages/distribution/contracts/doctor-registry.v1.json` (the one
 registry: every row and fix in run order, with the component that judges it; the
 `config-*` rows come from the config crate's contract that registry names), so it
-cannot lag the code: `test/setup/registrations.test.mjs` fails when it differs, and
+cannot lag the code: `test/setup/doctor-registry.test.mjs` fails when it differs, and
 `node scripts/render-doctor-howto-tables.mjs` rewrites it. A fix named there runs
 alone with `fgos doctor --fix --only <fix-id>`; "none registered" means only a
 person can repair the row. `fgos doctor --json` also lists each row's message and
@@ -220,12 +221,12 @@ list the failing file or key in their message; the message always names the exac
 
 | Id | Checks | Typical failing message | Who | Fix |
 |---|---|---|---|---|
-| `node-version-and-git` | Node 18 or newer and git on `PATH` | `node v16.x -- need >=18` | you | Install Node 18+ or git |
+| `node-version-and-git` | git on `PATH` (the id keeps its old name; no row judges Node) | `git not available: ...` | you | Install git |
 | `cli-version-visible` | `fgos version` resolves this build's version and verbs | `fgos version did not resolve a packageVersion...` | you | No fix is registered: repair the runtime (`fgctl repair`) or reinstall |
 | `rust-host-binary-present` | The active release's `bin/fgos` exists and is executable | `no active fgos rust host release or dev checkout found` | you | `fgctl repair` |
 | `rust-host-target-supported` | The OS and CPU are an approved Rust host target | names the unsupported platform | you | Use `x86_64-unknown-linux-gnu` or `x86_64-pc-windows-msvc`; no other target is shipped |
-| `legacy-node-payload-present` | The legacy Node payload named by the release manifest exists | `no active fgos rust host release or dev checkout found` | you | `fgctl repair` |
-| `active-release-matches-checkout` | Activated Node payload matches doctor's source working tree; staged dependencies excluded | changed/missing/extra counts, up to five paths, digest and activation time | you | Use `npm run fgos:dev -- <verb>` for working-tree code, or rebuild/stage/upgrade to update plain `fgos`; no automatic fix. Skips outside source checkouts, absent activation, same-checkout dev manifests and linked worktrees whose activation belongs to main. Does not certify Rust host freshness |
+| `payload-present` | The active release's payload root (`share/fgos` in a release that ships no Node) is a directory inside the release | `no active fgos rust host release or dev checkout found` | you | `fgctl repair` |
+| `active-release-matches-checkout` | Activated content payload matches doctor's source working tree; staged dependencies excluded | changed/missing/extra counts, up to five paths, digest and activation time | you | Use `npm run fgos:dev -- <verb>` for working-tree code, or rebuild/stage/upgrade to update plain `fgos`; no automatic fix. Skips outside source checkouts, absent activation, same-checkout dev manifests and linked worktrees whose activation belongs to main. Does not certify Rust host freshness |
 | `activation-matches-pin` | The active release is the one the committed `.fgos/distribution.json` pin names | a `warning:` (it never fails) `active <digest12> != pin <digest12> (override: <reason> or none)` | you | `fgctl init` to follow the pin, or `fgctl upgrade --from <build>` when you are ahead on purpose (it leaves the committed pin alone and records the local-build override in the activation); skips without a pin or an activation. `fgctl status` and `fgctl verify` print the same line |
 | `claude-plugin-marketplace` | The fgOS Claude Code plugin marketplace is registered and the plugin enabled | a `warning:` (it never fails) `fgOS Claude Code plugin not installed/enabled ... run fgos wire-agents` | wire-agents | `fgos wire-agents --yes` (needs the `claude` CLI on `PATH`) |
 
@@ -316,10 +317,7 @@ This table is selective for the Event Store: it lists the one row a project owne
 
 | Id | Checks | Typical failing message | Who | Fix |
 |---|---|---|---|---|
-| `domain-registry-compiled` | Every `compiled.json` of the installed fgOS's domains exists, parses, carries the contract this fgOS reads and matches its YAML | `... -- run npm run build:domains` | you | `npm run build:domains` in the fgOS source; elsewhere reinstall fgOS. The row judges the installed fgOS, not the project |
 | `agent-type-names-unique` | Agent type names are unique within each tier the project supplies (`fgos/agents`, and `core/agents` when it ships one) | names the duplicate | you | Rename one. Tiers read from the installed release are judged by `npm test` |
-| `root-drift` | No `fgw/<root>` branch is ahead of its target | `drifted root branch(es) need syncing: ... -- run fgos sync-root <root-id>` | you | `fgos sync-root <root-id>` |
-| `delivered-not-on-trunk` | Every handed-over item's branch is reachable from the trunk | names the item | you | Merge or catch up the named item |
 | `event-store-legacy-layout` | No tracked event file (`.fgos/events.jsonl`, `.fgos/events/`) is left in the main checkout | `event-store-migration-required: run fgos events migrate in the main checkout with writers stopped` | you | `fgos events migrate --check`, then `fgos events migrate`, with every writer stopped |
 | `git-incidents` | Pointer: open Git incidents (pending operations, native locks, a merge in progress) | `warning: 1 pending Git operation(s); run \`fgos git status\` ...` | you | Never fails. `fgos git status` lists every incident; `fgos git recover` settles interrupted operations; for a stuck merge review `git status`, then `fgos main-checkout-reset --sha <sha> --confirm` |
 | `operation-prompt-templates-valid` | Operation prompt templates in `.fgos/prompt-templates` validate | names the template | you | Fix the named template. The release's own templates are judged by `npm test` |
@@ -338,11 +336,11 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-122 rows, in the order the doctor runs them.
+118 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
-| `node-version-and-git` | Node >=18 and git available | none registered |
+| `node-version-and-git` | git available (the id keeps its old name; no doctor row judges Node) | none registered |
 | `cli-version-visible` | the running fgOS's own package version and git commit resolve cleanly | none registered |
 | `project-fgos-launcher` | a release install has a single fgos on PATH that runs each project's own activated fgos | `fgos doctor --fix --only project-fgos-launcher` |
 | `runner-generated-paths` | runner.generatedPaths maps generated sources to render targets with well-formed write-scope entries | none registered |
@@ -353,7 +351,6 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `model-policy-pools` | every pool a runner.modelPolicies cell names (model@pool) is declared in runner.llmAccounts, since a pool with no account is skipped by the walk; warns otherwise | none registered |
 | `llm-accounts-shape` | runner.llmAccounts is global-only and well formed: pool names without "@" or a family alias, every account with a credentialStore directory per CLI | none registered |
 | `llm-accounts-default-login-home` | warns when a runner.llmAccounts credentialStore is its CLI's own default login home (a pane renewing a copy of that login can log out the real sessions); never fails, no fix | none registered |
-| `domain-registry-compiled` | every compiled.json of the running fgOS's domains (the form the Work lifecycle reads) exists, parses, carries the contract this fgOS reads and matches its registry and workflow YAML | none registered |
 | `agent-type-names-unique` | agent definition names are unique in the project's own tiers (the workspace tier, and the core tier when the project ships one); a higher tier replaces a lower one whole, and workspace-tier files have the shape the renderer needs; the installed fgOS's own domain and core tiers are judged by npm test | none registered |
 | `main-checkout-hook-wired` | core.hooksPath wired to .githooks (main-checkout kernel lock check, borrowed through the description, and source-checkout new-root-file guards) | none registered |
 | `dispatch-decide-hook-wired` | .claude/settings.json hooks: PreToolUse enforces fgos dispatch decide on every Agent/Task call, the decision-question template and the main-checkout delete guard on every Bash call; the mailbox, session-rotation and questions (receipt of an answered owner question; on PostToolUse of AskUserQuestion, the owner's pick answers the session's own question) hooks sit on Stop, UserPromptSubmit, PostToolUse and the other events | `fgos doctor --fix --only dispatch-decide-hook-wired` |
@@ -368,8 +365,6 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `agy-sub-homes-configured` | each agy sub-HOME an executor config or a gemini account of runner.llmAccounts names exists as a directory | none registered |
 | `curl-available` | curl resolves on PATH (fgctl init downloads releases through it); a missing curl only blocks the download paths | none registered |
 | `bwrap-available` | bwrap binary resolves on PATH and minimal smoke test (bwrap --ro-bind / / -- true) exits 0 | none registered |
-| `root-drift` | every fgw/<root> branch is in sync with its real target — no unsynced drift left over from a leaf merge | none registered |
-| `delivered-not-on-trunk` | every item whose status says its work was handed over has its fgw/<id> branch reachable from the trunk | none registered |
 | `provider-capacity-state` | provider-capacity account leases/quarantine state is reportable; doctor never auto-clears quarantine | none registered |
 | `lock-kernel-semantics` | the holder-lock driver gives kernel lock exclusion on <fgosDir>/locks and <lockRoot>, proven by a two-process probe on each mount | none registered |
 | `lock-borrow-vectors` | a lock description borrowed by a git child never leaks to a background process (fgos internal lock-borrow-vectors) | none registered |
@@ -424,10 +419,10 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `blind-steps-use-proven-pools` | every blind Workflow unit can only bind executors whose provider family and transport were proven to keep a worker blind (read-only, no model call) | none registered |
 | `executor-confinement` | no executor declares "permissionMode": "bypass" without privateHome, isolatedSession and ownWorktree all true | none registered |
 | `invocation-git-write-grants` | warns when an executor or invocation still grants git add/git commit to a worker through --allowedTools (the runner commits; workers hold no git write grant) | none registered |
-| `rust-host-binary-present` | the active release's entries.fgos binary exists and is executable | none registered |
+| `rust-host-binary-present` | the active release's entries.fgos binary and every domain pack binary of entries.packs exist and are executable (a missing pack names its pack; digests are the release verification's) | none registered |
 | `rust-host-target-supported` | current OS and architecture is an approved target for the fgos rust host (x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc) | none registered |
-| `legacy-node-payload-present` | the legacy node payload components.legacyNode.root/entry resolves to a real file | none registered |
-| `active-release-matches-checkout` | activated legacy Node payload matches this source checkout working tree (not Rust freshness) | none registered |
+| `payload-present` | the active release's one payload root (components.payload.root, or a version 1 release's components.legacyNode.root) is a directory inside the release | none registered |
+| `active-release-matches-checkout` | activated content payload matches this source checkout working tree (not Rust freshness) | none registered |
 | `activation-matches-pin` | the active release is the one the committed .fgos/distribution.json pin names (warns when it differs) | none registered |
 | `shell-rc-source-lines-live` | no shell rc file sources an fgOS integration script that no longer exists (warns; deleting the line is yours) | none registered |
 | `outside-instruction-text` | read-only pointer: instruction text other tools wrote into a file an agent CLI reads whole is held by the context engine; N outside units not held means run fgos init (a warning, never a failure) | none registered |
@@ -450,7 +445,6 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `identity-ssh-keygen` | ssh-keygen from OpenSSH 8.1 or later is installed: the Identity component signs and verifies through it (no crypto library of its own); no fix, install OpenSSH | none registered |
 | `identity-project-id` | this repository carries one project id in the tracked file .fgos/project.json, the same in every clone; absent only warns, and there is no fix: run `fgos identity project --init` once on one machine, commit, pull elsewhere | none registered |
 | `identity-shared-directory` | the shared directory of other machines' sessions, read from its cache (.fgos/cache/identity-directory.json): passes with the counts; warns on entries dropped for a bad signature or a changed key (naming the machine id), on entries of another project than this clone's, and on a machine handle two machines share; no fix, the owner decides | none registered |
-| `seat-binding-route` | the host Seat Binding runs answers ladder on the internal seat-binding route at protocol 2, the protocol the Node client speaks (its message names the protocol it sent) | none registered |
 | `models-served-by-cli` | read-only pointer: tier-cell model ids the CLI of their transport does not serve (agy models), each named with its cell, model and CLI; a CLI with no model list is skipped and named (a warning, never a failure) | none registered |
 | `event-store-open-root` | Event Store open-root | none registered |
 | `event-store-machine-id` | Event Store machine-id | none registered |
@@ -577,7 +571,7 @@ session, and a doctor warning reports this risk. fgOS still runs in that setup.
 Run `fgos workflow start ...` (and `workflow status`, `answer`, `resume`) from
 the project's root, using the project's own installed `fgos`
 (`.fgos/installation/bin/fgos`, or the `fgos` launcher on your `PATH`, which
-runs the release the project's activation names from the machine release store). Do not run another checkout's `bin/fgos.mjs` from a different directory with
+runs the release the project's activation names from the machine release store). Do not run another project's `fgos` from a different directory with
 `--dir /path/to/project`. `--dir` only selects which `.fgos/` store is read and
 written; it does not make the project's own configuration, hooks and paths the
 ones in force, so a run started that way can silently mix two trees.

@@ -4,9 +4,9 @@ description: "Add the coding domain pack (domains/coding/pack.yaml + binary fgos
 status: draft
 priority: P1
 effort: 18h
-branch: plan/coding-pack-and-authority
+branch: plan/coding-pack-impl
 tags: [refactor, infra, domain-pack]
-blockedBy: [261124-1026-harden-next-round, 261215-1220-land-trunk-transaction-only, 261210-1810-semantic-search-space]   # search-space: the whole plan (see "After semantic-search-space"); harden: the whole plan (see "Rebased on harden-next-round"); Plan 1: wave 2+ only
+blockedBy: []   # re-plan 261217: harden-next-round, Plan 1 (261215-1220) and semantic-search-space are on main
 blocks: []
 created: 2026-12-15
 ---
@@ -19,7 +19,41 @@ to the trunk transaction) and Plan 3 (test selector into the pack, `fgos coding 
 
 Process: AgentKit plan (no fgOS plan-v1 ceremony, no backlog rows, no question store), per the owner's speed order.
 
-## After semantic-search-space
+## Re-plan 261217 (against origin/main `e0263f1aaf`)
+
+Every blocker is on main: harden-next-round (no Node under `src/`/`bin/`; Rust `fgos` is the only door), Plan 1
+(`261215-1220`, status done), semantic-search-space (its phase 7 ran), workflow-chaining and work-pull. Read against
+`git log --oneline -60 origin/main` and the code. What changed (each phase file carries a "Re-plan 261217" block):
+
+- **One implementer, one worktree, sequential.** Waves and per-phase worktrees are dropped (Plan 1 has landed, so
+  its collisions are gone). Commit order 1, 3, 4, 5, 7, then 2+6+8 as one commit (the crate move, the host route and
+  the verb data are one compile unit for `apps/fgos`), 9, 10. Branch `plan/coding-pack-impl`.
+- **No `route_kind` field any more.** Harden removed it from `command-routes.json` (every row is native or `hook`).
+  The pack row is a row with `pack: "coding"` and no `operation_id`; `routing::decide` answers `Lane::Pack` for it.
+  AC11's "`domain-pack` route row" means that row shape.
+- **No spawn code to extract (phase 6).** `legacy_exec.rs` is only the payload locator now (no legacy lane, no
+  recursion guard). `child_exec.rs` is dropped; `pack_exec.rs` holds the small spawn (env `FGOS_HOST_BIN`, pinned
+  state root, stdio inherited, exit passed through). `Payload` keeps the verified manifest's `entries.packs`.
+- **Phase 8 shrinks.** Gone with Node: `src/cli/command-registry.mjs`, `src/report/decision-index.mjs`,
+  `test/cli/subcommand-flag-drift.test.mjs`, the native/Node split of `test/helpers/cli-entry.mjs`. Left: the two
+  verb JSON files, `scripts/explain-command-route.mjs` (+ its test), `scripts/plan-contract-check.mjs` (+ test),
+  `test/architecture.test.mjs`, the fixture strings of `packages/execution/engine/tests/confinement_policy.rs`.
+- **New host users of the crate since the plan was written.** (a) `wiring/knowledge_views.rs` (`fgos decision-index`,
+  native since harden) reads the model for scope holders: it now asks the pack (`coding authority model --json`)
+  through `pack_exec`; a host without the coding pack keeps the paths as written (a core verb works without a domain
+  pack). Owned by phase 6. (b) `locate` asks search space `authority` (`fgos_semantic_search`, feature `index`):
+  decided here, `fgos-coding` links `fgos-semantic-search` with `index` (parity of `locate`; the crate is a low-tier
+  kernel), and the meaning wiring moves with `verb.rs`. (c) The question-store reach-in is
+  `questions::HostLogOpener`, replaced by the host call as planned.
+- **More users of `event_store_clone.rs`:** `apps/fgos/tests/backlog_checkpoint.rs` (`#[path]`) and the wiring
+  modules `knowledge.rs`, `session_write_publish.rs` join the phase 7 list.
+- **The payload root is `share/fgos/`** (manifest v2 content payload), not `libexec/legacy-node/`.
+- **Host steps are not run here** (no `fgos land`, no `fgos backlog`, no release): phase 10 and the closing report list
+  them with exact argv. AC3-live, AC9's `fgos release check --worktree` and the rollout stay with the landing session.
+- AC changes: the AC4/AC10 grep path lists drop `src` (gone). AC11 drops the deleted Node drift test and keeps
+  `test/cli/fgos-manifest.test.mjs` (every manifest command has a route) green. Every other AC is unchanged.
+
+## After semantic-search-space (resolved 261217: see Re-plan)
 
 Owner order, 2026-12-15: `plans/261210-1810-semantic-search-space/` lands first; this plan moves authority afterwards.
 Re-read these three points against main once that plan has landed, before this plan goes further:

@@ -50,5 +50,5 @@ allowed:
     count: 1
     reason: a shell snippet reads /proc/$!/winpid under Git for Windows' sh; only that shell can learn the Windows pid of its own background job, so no Rust door can take the read over
 debt: []
-retiredBy: "261124-1026-harden-next-round#T7: the Node confinement driver and runtime-dir go with the Node payload"
+retiredBy: "lasting: fgos-process judges every process; the Node confinement driver and runtime-dir went with the Node payload"
 reason: only fgos-process judges a process; holder-lock reads fdinfo for lock holders, the Git WAL names an open file, and bwrap arguments are not reads of process facts

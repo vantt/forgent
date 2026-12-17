@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseYaml } from '../../src/config/yaml.mjs';
+import { parseYaml } from '../../scripts/lib/yaml.mjs';
 import { REPO_ROOT } from '../../scripts/run-tests.mjs';
 
 const CI_WORKFLOW = path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml');
@@ -43,9 +43,9 @@ test('a cross-OS leg of the CI workflow can fail without failing the run or gati
 test('the advisory-leg check reports a leg that blocks the run or gates another job', () => {
   const broken = parsed();
   broken.jobs['cross-os-macos']['continue-on-error'] = false;
-  broken.jobs['addon-reproducibility'].needs = ['cross-os-windows'];
+  broken.jobs['assets-check'].needs = ['cross-os-windows'];
   assert.deepEqual(advisoryLegProblems(broken), [
     'cross-os-macos: continue-on-error is not true',
-    'addon-reproducibility: needs the advisory leg cross-os-windows',
+    'assets-check: needs the advisory leg cross-os-windows',
   ]);
 });

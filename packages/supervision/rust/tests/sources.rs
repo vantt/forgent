@@ -519,96 +519,55 @@ fn a_wait_whose_until_has_passed_is_checked_for_start_holds_and_one_not_due_is_n
     );
 }
 
+/// The keeper-form records the workflow seam projects for DB6 cut 1 (`apps/fgos` `keeper_workflow_cases`): a settled
+/// discussion no plan names wants one planner round; a ready plan's lead waits for admission.
+fn seam_source() -> WorkflowCases {
+    serde_json::from_value(json!({"records": [
+        {"item": "ds-aaaaaaaaaa-topic", "step": "plan", "needs": {"kind": "role", "ref": "head:planner-proj-topic", "maxRounds": 1}},
+        {"item": "plan-two", "step": "lead", "needs": {"kind": "role", "ref": "head:lead-proj-two"},
+         "waitingOn": {"kind": "event", "ref": "admission"}}
+    ], "closedItems": [], "stoppedAtCeiling": []})).unwrap()
+}
+
+// Owner of the hand-offs DB6 cut 1 moved onto the workflow seam, replacing the retired discussions-source proofs
+// (a_settled_discussion_with_no_plan_is_one_standing_planner_start_and_a_plan_naming_it_closes_it,
+// a_planner_that_ends_without_a_plan_is_not_started_again_and_the_round_cap_is_raised): one start each for a settled
+// discussion and an admitted plan, none for a plan admission has not taken, and no second planner round.
 #[test]
-fn a_settled_discussion_with_no_plan_is_one_standing_planner_start_and_a_plan_naming_it_closes_it()
-{
-    let dir = "ds-aaaaaaaaaa-topic";
-    let settled = [dir.to_string()];
-    let naming = portfolio::read_plan(
-        "plan-two",
-        &format!("---\ntitle: T\npriority: P1\nstatus: draft\nsource:\n  - plans/discussions/{dir}/DISCUSSION.md\n---\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | B | - | src/x | 1 | ready |\n"),
-    )
-    .unwrap();
-    // No event anywhere: the record is computed from the trunk's discussions and the portfolio.
+fn a_settled_discussion_and_an_admitted_plan_each_start_once_and_an_unadmitted_ready_plan_starts_none(
+) {
     let plans = [plan("running")];
-    let open = Discussions {
-        settled: &settled,
+    let facts = Facts::default();
+    let lead = Plans {
         plans: &plans,
-        project_handle: "proj",
+        heads: &facts,
     };
-    let records = open.records().unwrap();
-    assert_eq!(records.len(), 1);
-    assert_eq!(
-        (records[0].item.as_str(), records[0].step.as_str()),
-        (dir, "plan")
-    );
-    let need = records[0].needs.as_ref().unwrap();
-    assert_eq!(need.kind, NeedKind::Role);
-    assert!(need.reference.starts_with("head:planner-proj-"));
-    assert!(!open.closed(dir));
+    let seam = seam_source();
     let rt = execute(
         collect_records(
-            &[("discussions", Ok(&open as &dyn Source))],
-            &Facts::default(),
-            1,
+            &[
+                ("plans", Ok(&lead as &dyn Source)),
+                ("workflow-cases", Ok(&seam as &dyn Source)),
+            ],
+            &facts,
+            4,
             100,
         )
         .unwrap(),
     );
-    assert_eq!(rt.commands.borrow().len(), 1, "one planner start");
-
-    let plans = [naming];
-    let landed = Discussions {
-        settled: &settled,
-        plans: &plans,
-        project_handle: "proj",
-    };
-    assert!(landed.records().unwrap().is_empty());
-    assert!(landed.closed(dir));
-}
-
-#[test]
-fn a_plan_naming_the_discussion_by_an_older_path_closes_the_settled_discussion() {
-    let dir = "ds-aaaaaaaaaa-topic";
-    let settled = [dir.to_string()];
-    for old in [
-        "docs/discussions/topic/DISCUSSION.md",
-        "docs/history/topic/DISCUSSION.md",
-    ] {
-        let naming = portfolio::read_plan(
-            "plan-old",
-            &format!("---\ntitle: T\npriority: P1\nstatus: draft\nsource:\n  - {old}\n---\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | B | - | src/x | 1 | ready |\n"),
-        )
-        .unwrap();
-        let plans = [naming];
-        let open = Discussions {
-            settled: &settled,
-            plans: &plans,
-            project_handle: "proj",
-        };
-        assert!(open.records().unwrap().is_empty(), "{old}");
-        assert!(open.closed(dir), "{old}");
-    }
-}
-
-#[test]
-fn a_planner_that_ends_without_a_plan_is_not_started_again_and_the_round_cap_is_raised() {
-    let dir = "ds-aaaaaaaaaa-topic";
-    let settled = [dir.to_string()];
-    let plans: [portfolio::Plan; 0] = [];
-    let open = Discussions {
-        settled: &settled,
-        plans: &plans,
-        project_handle: "proj",
-    };
-    let facts = Facts::default();
-    let rt = execute(
-        collect_records(&[("discussions", Ok(&open as &dyn Source))], &facts, 1, 100).unwrap(),
-    );
+    let started: Vec<(String, String)> = rt
+        .commands
+        .borrow()
+        .iter()
+        .map(|c| (c[2].clone(), c[4].clone()))
+        .collect();
     assert_eq!(
-        rt.commands.borrow().len(),
-        1,
-        "first round starts the planner"
+        started,
+        [
+            ("plan-one".to_string(), "lead".to_string()),
+            ("ds-aaaaaaaaaa-topic".to_string(), "plan".to_string()),
+        ],
+        "the admitted plan's lead and the planner start once; the ready plan waits for admission"
     );
     // The planner ended and nothing landed: the same record is back with no player alive.
     rt.now.set(10_000);
@@ -622,6 +581,12 @@ fn a_planner_that_ends_without_a_plan_is_not_started_again_and_the_round_cap_is_
         10_000,
     )
     .unwrap();
-    assert_eq!(rt.commands.borrow().len(), 1, "no second start");
-    assert_eq!(*rt.raised.borrow(), ["round-cap".to_string()]);
+    let planners = rt
+        .commands
+        .borrow()
+        .iter()
+        .filter(|c| c[4] == "plan")
+        .count();
+    assert_eq!(planners, 1, "no second planner round");
+    assert!(rt.raised.borrow().contains(&"round-cap".to_string()));
 }

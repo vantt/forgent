@@ -18,7 +18,7 @@
       "code": "rule-owner-unknown",
       "category": "validation",
       "phase": "write",
-      "when": "owner is not a component or domain of the authority model."
+      "when": "owner is not core or a components/ or domains/ directory of the project."
     },
     {
       "code": "rule-id-duplicate",

@@ -1,6 +1,6 @@
 // Content guards that keep the architecture honest by machine (architecture-map §9.3, record 0010).
 // The layering rules (hexagon, stack, orchestration-ring, domain-scope), model coverage and the exceptions rule are
-// judged by `fgos authority check` (Rust: packages/component-authority/rust), not here. What stays:
+// judged by `fgos coding authority check` (Rust: the coding pack, domains/coding/rust), not here. What stays:
 //   (f) doors: one door per job; the name or pattern of a job appears only in the `allowed` or `debt` files of its
 //       row (see checkDoors).
 //   (e) src/workflow names no worktree-custody mechanism (cwd-lock, scope unit-custody / workflow-worktree).
@@ -13,11 +13,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
-import { parseYaml } from '../src/config/yaml.mjs';
-import { invokeHost } from '../src/native/host-bin.mjs';
+import { parseYaml } from '../scripts/lib/yaml.mjs';
+import { invokeHost } from '../scripts/lib/host-bin.mjs';
 import { lexSource } from '../scripts/lib/js-source-lexer.mjs';
 import { lexRust, rustTestRanges } from '../scripts/lib/rust-source.mjs';
-import { bridgeFailures } from './helpers/doctor-bridge-labels.mjs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -35,9 +34,9 @@ function mjsFilesUnder(dir) {
     .map((e) => path.relative(root, path.join(e.parentPath, e.name)).split(path.sep).join('/'));
 }
 
-// The one-door rows come from the host (`fgos authority model --json`), the one reader of the YAML model files.
+// The one-door rows come from the host (`fgos coding authority model --json`), the one reader of the YAML model files.
 // The bound is a hang guard, not a latency check: a loaded machine (a land gate beside other suites) takes over 5 s.
-const doors = invokeHost(['authority', 'model', '--json'], { dir: root, timeoutMs: 60_000 }).doors ?? [];
+const doors = invokeHost(['coding', 'authority', 'model', '--json'], { dir: root, timeoutMs: 60_000 }).doors ?? [];
 
 const onDisk = [...mjsFilesUnder('src'), ...mjsFilesUnder('bin')].sort();
 
@@ -158,7 +157,7 @@ export function checkExecuteAssignmentCallSitePostures(sites) {
 // The symbols that run a worker or commit its work. Each may be called only from
 // the files named below; any other caller has to come through runUnit.
 const RUN_DOOR_CALLERS = {
-  commitUnitWork: ['scripts/git/e3-bench.mjs'], // Paired E3 baseline calls the real legacy writer.
+  commitUnitWork: [],
 };
 // Where each symbol is defined. Its home and the dispatch barrel may define or re-export it; calling it still counts.
 const RUN_DOOR_HOMES = {
@@ -257,12 +256,12 @@ test('run-door call-site guard catches an aliased import, a dynamic import(), a 
   assert.deepEqual(findStarRelaysOfRunDoors('src/runner/relay.mjs', "export * from './dispatch/assignment-runner.mjs';"), []);
   assert.equal(findStarRelaysOfRunDoors('src/runner/relay.mjs', "export * as d from './execution/commit-unit-work.mjs';").length, 1);
   assert.deepEqual(findStarRelaysOfRunDoors('src/runner/relay.mjs', "export * from './dispatch/config.mjs';"), []);
-  assert.ok(checkRunDoorCallers({ commitUnitWork: ['scripts/git/e3-bench.mjs', 'src/runner/new.mjs'] })
+  assert.ok(checkRunDoorCallers({ commitUnitWork: ['src/runner/new.mjs'] })
     .some((v) => v.includes('src/runner/new.mjs')));
-  assert.ok(checkRunDoorCallers({ commitUnitWork: ['scripts/git/e3-bench.mjs', 'src/runner/loop.mjs'] })
+  assert.ok(checkRunDoorCallers({ commitUnitWork: ['src/runner/loop.mjs'] })
     .some((v) => v.includes('unexpected caller src/runner/loop.mjs')));
   // Work runs on runUnit now: the Work driver calling a run door again is an unexpected caller.
-  assert.ok(checkRunDoorCallers({ commitUnitWork: ['scripts/git/e3-bench.mjs', 'src/runner/operation-choice.mjs'] })
+  assert.ok(checkRunDoorCallers({ commitUnitWork: ['src/runner/operation-choice.mjs'] })
     .some((v) => v.includes('unexpected caller src/runner/operation-choice.mjs')));
 });
 
@@ -761,7 +760,6 @@ test('Work-shaped input guard catches each way a Work item can come in, and igno
   // No live guarded file pins a Work-shaped literal any more; each hit stays a violation.
   assert.equal(checkWorkShapedInputs('src/runner/dispatch/assignment-layout.mjs', "const s = { type: 'work' };").length, 1);
   assert.equal(checkWorkShapedInputs('src/runner/dispatch/assignment-layout.mjs', "const s = { type: 'work' }; const t = o['work'];").length, 2);
-  assert.equal(checkWorkShapedInputs('src/runner/execution/bind.mjs', "const s = { type: 'work' };").length, 1);
 });
 
 test('A4 dynamic-load guard: no computed import()/require(), createRequire or eval in the guarded files beyond the named allowlist', () => {
@@ -844,8 +842,8 @@ function scriptFilesUnder(dir) {
 }
 
 
-// Config has one door. Production code (src, bin, scripts, core) never opens a config file: `src/config/facade.mjs` is
-// the one module that reaches the config component, and it reads no file itself. Tests put a config file on disk and read
+// Config has one door. Production code (src, bin, scripts, core) never opens a config file: the host's config component
+// reads it (`fgos config show`, the addon's config namespace). Tests put a config file on disk and read
 // one back only through test/helpers/config-fixture.mjs, so a change of the file format or name is one edit.
 // An access is any call named like a file write (write*/append*) or a file read (readFile*, existsSync, stat*, open*, access*,
 // createReadStream) whose first arguments (two for a write, the first for a read) name one of the files (a literal, or a name
@@ -853,7 +851,6 @@ function scriptFilesUnder(dir) {
 // A string that merely mentions a name is not a call; a write inside a script held in a string (run by a child process) is
 // invisible here by design.
 const CONFIG_FIXTURE = 'test/helpers/config-fixture.mjs';
-const CONFIG_FACADE = 'src/config/facade.mjs';
 const CONFIG_FILE_NAME = String.raw`(?<![\w.-])(?:config\.json|config\.yaml|accounts\.yaml|gateway-token)(?![\w-]|\.\w)`;
 const CONFIG_CALLS = {
   write: { call: /(?<![\w$])(?:[\w$]+\.)*(?:write|append)[\w$]*\s*\(/gi, leading: 2, skipsReadsInBinding: true },
@@ -937,9 +934,9 @@ test('config has one test door: no test file writes or reads a config file outsi
 });
 
 test('config has one production door: no source, bin, script or core file reads or writes a config file outside the facade', () => {
-  const files = ['src', 'bin', 'scripts', 'core'].flatMap(scriptFilesUnder).filter((file) => file !== CONFIG_FACADE);
+  const files = ['src', 'bin', 'scripts', 'core'].flatMap(scriptFilesUnder);
   const violations = accessViolations(files, ['write', 'read']);
-  assert.deepEqual(violations, [], `Expected every config read in production code to go through ${CONFIG_FACADE}, found:\n${violations.join('\n')}`);
+  assert.deepEqual(violations, [], `Expected every config read in production code to go through the host's config door, found:\n${violations.join('\n')}`);
 });
 
 test('config access guard catches each way to touch the file by hand and ignores other file names, mentions and the helper calls', () => {
@@ -1053,60 +1050,17 @@ test('shell config read guard catches each reader and ignores comments and a lin
 });
 
 
-test('native description handover has exactly one Git loader importer', () => {
-  const importsOf = target => onDisk.filter(file => extractImports(fs.readFileSync(path.join(root,file),'utf8')).some(specifier => specifier.startsWith('.') && path.relative(root,path.resolve(root,path.dirname(file),specifier)).split(path.sep).join('/') === target));
-  assert.deepEqual(importsOf('src/holder-lock/native-handover.mjs'), ['src/git/native.mjs']);
-  for (const file of onDisk) {
-    if (['src/holder-lock/index.mjs','src/holder-lock/native-handover.mjs'].includes(file)) continue;
-    assert.ok(!/\bregisterNativeHandover\b/.test(lexSource(fs.readFileSync(path.join(root,file),'utf8')).code), file);
-  }
-});
-
-test('Event Store keeps consumer boundaries and one native export importer', () => {
+// The Event Store has no Node facade: product code under src and bin never opens the store through the addon; the host
+// owns it in Rust (packages/event-store/rust). Repo scripts and tests reach the addon's store handle directly.
+test('no Node product code calls the addon Event Store exports', () => {
   const violations = [];
   for (const file of onDisk) {
     const source = fs.readFileSync(path.join(root, file), 'utf8');
-    const imports = extractImports(source);
-    if (file.startsWith('src/event-store/')) {
-      for (const specifier of imports) {
-        const target = path.relative(root, path.resolve(root, path.dirname(file), specifier));
-        if (target.startsWith('src/state/') || target.startsWith('src/runner/')) violations.push(`${file} -> ${target}`);
-      }
-    }
-    if (file !== 'src/event-store/native.mjs' && /\b(?:new\s+[^;\n]*\.EventStore\b|\w+\.(?:resolveEventStore|openStore|eventStoreFacts)\s*\()/.test(lexSource(source).code)) {
-      violations.push(`${file}: imports native Event Store exports outside native.mjs`);
+    if (/\b(?:new\s+[^;\n]*\.EventStore\b|\w+\.(?:resolveEventStore|openStore|eventStoreFacts)\s*\()/.test(lexSource(source).code)) {
+      violations.push(`${file}: calls native Event Store exports`);
     }
   }
   assert.deepEqual(violations, []);
-});
-
-// A lower layer defines its own conventions and never knows the shell: these folders import nothing from `src/cli`.
-// The one named exception reads the CLI version for a doctor row and goes when that row reads the version at its owner.
-const CLI_IMPORT_EXCEPTIONS = [];
-const NO_CLI_IMPORT_DIRS = ['src/event-store/', 'src/workflow/', 'src/observe/', 'src/verbs/', 'src/setup/'];
-
-export function cliImportsOf(file, source) {
-  return extractImports(source)
-    .map((specifier) => path.relative(root, path.resolve(root, path.dirname(file), specifier)).split(path.sep).join('/'))
-    .filter((target) => target === 'src/cli' || target.startsWith('src/cli/'));
-}
-
-test('event-store, workflow, observe, verbs and setup import nothing from src/cli', () => {
-  const violations = [];
-  for (const file of onDisk.filter((f) => NO_CLI_IMPORT_DIRS.some((dir) => f.startsWith(dir)) && !CLI_IMPORT_EXCEPTIONS.includes(f))) {
-    for (const target of cliImportsOf(file, fs.readFileSync(path.join(root, file), 'utf8'))) violations.push(`${file} -> ${target}`);
-  }
-  assert.deepEqual(violations, []);
-  for (const file of CLI_IMPORT_EXCEPTIONS) {
-    assert.ok(cliImportsOf(file, fs.readFileSync(path.join(root, file), 'utf8')).length > 0, `${file} no longer imports src/cli: drop it from the exceptions`);
-  }
-});
-
-test('the src/cli import guard catches a static, a dynamic and a multi-line import and ignores other folders', () => {
-  assert.deepEqual(cliImportsOf('src/observe/x.mjs', "import { a } from '../cli/version.mjs';"), ['src/cli/version.mjs']);
-  assert.deepEqual(cliImportsOf('src/observe/x.mjs', "const m = await import('../cli/detached-child.mjs');"), ['src/cli/detached-child.mjs']);
-  assert.deepEqual(cliImportsOf('src/verbs/a/x.mjs', "import {\n  a,\n} from '../../cli/approve-fault-log.mjs';"), ['src/cli/approve-fault-log.mjs']);
-  assert.deepEqual(cliImportsOf('src/observe/x.mjs', "import { a } from '../util/x.mjs'; // ../cli/y.mjs"), []);
 });
 
 test('pattern vocabulary rename is complete with no live retired aliases or deleted modules', () => {
@@ -1146,10 +1100,8 @@ test('pattern vocabulary rename is complete with no live retired aliases or dele
   // behaviour removed: history-outcome.mjs patternName refusal (module deleted)
 });
 
-test('retired pattern literals appear only in permitted refusal and decoder paths', () => {
-  const allowed = new Set([
-    'src/runner/execution/legacy-seat-read.mjs',
-  ]);
+test('retired pattern literals appear in no Node source (the legacy decoder is Rust: fgos_execution seat_resolver/legacy.rs)', () => {
+  const allowed = new Set();
 
   const targetPattern = /\b(?:research-fan-out-gated|unknown-checker-seat)\b/;
   const dirs = ['src', 'bin', 'scripts'];
@@ -1177,49 +1129,6 @@ test('retired pattern literals appear only in permitted refusal and decoder path
   assert.deepEqual(violations, []);
 });
 
-
-// The shell entry loads little at start. Its static imports are the four leaves below plus the arm imports named in
-// ARM_STATIC_IMPORTS, a list that only shrinks: each layer phase that moves an arm's logic down into its owning layer
-// deletes that arm's lines here, and a new static import in bin/fgos.mjs fails this test until it is named. Anything a
-// verb needs only when it runs (dispatch depth, the Land release, the decision citation scan, the dispatch error type)
-// is loaded with `await import()` inside its use, so the hook and the help paths do not pay for it.
-const ENTRY_LEAF_IMPORTS = [
-  '../src/cli/command-registry.mjs',
-  '../src/cli/exit-codes.mjs',
-  '../src/cli/parse-args.mjs',
-  '../src/cli/verb-exit.mjs',
-  '../src/native/dispatch-depth.mjs',
-  '../src/state/envelope.mjs',
-  '../src/util/store-error.mjs',
-];
-const ARM_STATIC_IMPORTS = [
-  '../src/cli/flag-check.mjs',
-  '../src/convention/fgos-file-registry.mjs',
-  '../src/event-store/maintenance.mjs',
-  '../src/native/execution-door.mjs',
-  '../src/observe/invocation-fault-log.mjs',
-  '../src/runner/goal-check.mjs',
-  '../src/runner/merge.mjs',
-  '../src/runner/paths.mjs',
-  '../src/runner/worktree.mjs',
-];
-
-function staticImportSpecifiers(file) {
-  const code = lexSource(fs.readFileSync(path.join(root, file), 'utf8')).code;
-  return [...code.matchAll(/^import\s[^;]*?from\s*(['"])([^'"]+)\1/gms)].map((m) => m[2]);
-}
-
-test('the shell entry statically imports only its leaves and the named arm imports', () => {
-  const actual = staticImportSpecifiers('bin/fgos.mjs').filter((specifier) => !specifier.startsWith('node:')).sort();
-  assert.deepEqual(actual, [...ENTRY_LEAF_IMPORTS, ...ARM_STATIC_IMPORTS].sort());
-});
-
-test('the shell entry loads dispatch depth, the Land release and the decision citation scan only when a verb needs them', () => {
-  const eager = staticImportSpecifiers('bin/fgos.mjs').filter((s) => /dispatch\/transport|check-decision-citation-drift/.test(s));
-  assert.deepEqual(eager, []);
-  const source = fs.readFileSync(path.join(root, 'bin/fgos.mjs'), 'utf8');
-  assert.doesNotMatch(source, /^import\s[^;]*\breleaseRecordedLand\b[^;]*from/ms);
-});
 
 // ─── One door per job: doors ──────────────────────────────────────────────────────────────
 // Each row names a job, the regex patterns that mark code doing it, and the files that own it. A hit
@@ -1273,9 +1182,7 @@ function doorFiles() {
  * that holds none, so the list cannot go stale.
  */
 export const NAMED_DOOR_DEBT = new Set([
-  'doctor readiness registry',
   'kernel lock primitive',
-  'no Node from the native packaging verbs',
   'resolve the invocation root',
   'run a bounded child and find a program on the search path',
 ]);
@@ -1709,12 +1616,12 @@ test('door check: every name of the retired Node init code fails when a file dec
 test('door check: the init steps live in init.rs only: a second composition under the same names fails, a comment does not', () => {
   const row = doors.find((r) => r.job === 'init steps');
   assert.deepEqual(row.allowed.map((e) => e.path ?? e), ['apps/fgos/src/wiring/init.rs']);
-  for (const text of ['const WORK_STORE_NOTE: &str = "x";\n', 'pub const GLOBAL_MOVED_NOTE: &str = "x";\n', 'pub fn run(steps: &dyn Steps) {}\n']) {
+  for (const text of ['pub const GLOBAL_MOVED_NOTE: &str = "x";\n', 'pub fn run(steps: &dyn Steps) {}\n']) {
     const owner = ['apps/fgos/src/wiring/init.rs', text];
     assert.equal(checkDoors([withoutCounts(row)], new Map([owner, ['apps/fgos/src/wiring/other.rs', text]])).length, 1, text);
     assert.deepEqual(checkDoors([withoutCounts(row)], new Map([owner])), [], text);
   }
-  assert.deepEqual(checkDoors([withoutCounts(row)], new Map([['apps/fgos/src/wiring/init.rs', 'const WORK_STORE_NOTE: &str = "x";\n'], ['apps/fgos/src/wiring/other.rs', '// the WORK_STORE_NOTE is init.rs\n']])), []);
+  assert.deepEqual(checkDoors([withoutCounts(row)], new Map([['apps/fgos/src/wiring/init.rs', 'const GLOBAL_MOVED_NOTE: &str = "x";\n'], ['apps/fgos/src/wiring/other.rs', '// the GLOBAL_MOVED_NOTE is init.rs\n']])), []);
 });
 
 test('door check: every name of the retired Node Git and Event Store doctor rows fails when a file declares it again', () => {
@@ -1757,20 +1664,9 @@ test('door check: a seat composition or a second call of the ranking function ou
   assert.deepEqual(doorHits(row, 'src/runner/seeded.mjs', '// function resolvePersona() {}\n'), []);
 });
 
-test('door check: a new importer of the Node bind facade fails, and a dynamic import counts', () => {
-  const row = execRow('the Node bind facade has only its named callers');
-  const callers = row.allowed.map((e) => e.path);
-  assert.ok(!callers.includes('src/runner/dispatch/plan.mjs'));
-  for (const e of row.allowed) assert.match(e.reason, /^(S6b|S7|doctor row)/, `${e.path} names its owner step`);
-  for (const text of ["import { bind } from '../runner/execution/bind.mjs';\n", "const m = await import('../runner/execution/bind.mjs');\n", "import { bind } from './bind.mjs';\n"]) {
-    assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
-  }
-  assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "import { x } from '../other/bind-helper.mjs';\n"), []);
-});
-
 test('door check: a Node or Rust twin of an executor derivation fails outside its owner, passes as declared debt, and passes in the crate', () => {
   const row = execRow('derive executor facts');
-  assert.match(row.retiredBy, /T7/);
+  assert.match(row.retiredBy, /^lasting:/);
   assert.deepEqual(row.debt, []);
   for (const text of ['export function familyOf() {}\n', 'export const lookupExecutor = () => 1;\n', 'function readLlmAccounts() {}\n', 'function detectHerdrPresent() {}\n']) {
     assert.equal(doorHits(row, 'src/runner/seeded.mjs', text).length, 1, text);
@@ -1856,83 +1752,22 @@ test('door check: a unit is run only by the engine and the host callers of its o
 
 test('door check: a Node import past the Execution seam into the old Execution directories fails outside the named callers', () => {
   const row = execRow('Node callers reach Execution only through its seam, never into the Node Execution closure');
-  assert.match(row.retiredBy, /mailbox lane|S6b|S7|261122-0118/);
+  assert.match(row.retiredBy, /^lasting:/);
   for (const text of ["import { bind } from '../runner/execution/bind.mjs';\n", "const m = await import('../../src/runner/dispatch/run-timeout.mjs');\n", "import { requestCancel } from '../run-supervisor/cancel-registry.mjs';\n"]) {
     assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
   }
   assert.equal(doorHits(row, 'src/runner/seeded.mjs', "import { x } from './dispatch/run-timeout.mjs';\n").length, 1, 'a sibling of the closure under src/runner');
-  assert.deepEqual(doorHits(row, 'src/workflow/definition.mjs', "import { isVerdict } from '../runner/execution/outcome.mjs';\n"), [], 'a named caller passes');
   assert.equal(doorHits(row, 'src/runner/dispatch/seeded.mjs', "import { x } from '../../run-supervisor/cancel-registry.mjs';\n").length, 1, 'no allowance is left for the closure itself');
   assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "import { x } from '../native/execution-door.mjs';\n"), [], 'the seam itself');
 });
 
-test('door check: a new importer of the Execution seam or a second spawn of its host route fails; each named caller passes', () => {
-  const row = execRow("Execution's Node seam");
-  for (const e of row.allowed) assert.match(e.reason, /^(S6b|S7|plan 261122-0118|doctor row|the seam itself|the Node bind facade)/, `${e.path} names its owner step`);
-  for (const text of ["import { runUnitInHost } from '../native/execution-door.mjs';\n", "const door = await import('../../native/execution-door.mjs');\n", "spawn(bin, ['internal', 'execution', op]);\n"]) {
-    assert.equal(doorHits(row, 'src/verbs/seeded.mjs', text).length, 1, text);
-  }
-  assert.deepEqual(doorHits(row, 'src/runner/work-dispatch.mjs', "import { runUnitInHost } from '../native/execution-door.mjs';\n"), []);
-  assert.deepEqual(doorHits(row, 'src/verbs/seeded.mjs', "// see src/native/execution-door.mjs\n"), []);
-});
-
-// ─── The doctor registry's bridged entries (packages/distribution/contracts/doctor-registry.v1.json) ───────────────
-// A row or fix given to `bridge:<step>` is judged by Node until that step moves the layer it reads. `judge` records
-// the Node modules the row reads and `layers` the step that removes each: the label may not be earlier than a layer
-// the row reads. (An import closure over the manifest cannot say it: a named upward port makes nearly every row
-// reach the Work layer, and a judge kept in a tier-0 file reaches nothing.)
-
-const DOCTOR_REGISTRY = JSON.parse(fs.readFileSync(path.join(root, 'packages/distribution/contracts/doctor-registry.v1.json'), 'utf8'));
-
-/** The registry's entries as `{ kind, id, owner, judge, note }`; the config group is one entry per kind. */
-function doctorRegistryEntries() {
-  const entries = [];
-  for (const [kind, list] of [['row', DOCTOR_REGISTRY.rows], ['fix', DOCTOR_REGISTRY.fixes]]) {
-    for (const entry of list) {
-      if (entry.group) entries.push({ kind, id: `group ${entry.group}`, owner: DOCTOR_REGISTRY.groups[entry.group].owner });
-      else entries.push({ kind, id: entry.id, owner: entry.owner, judge: entry.judge, note: entry.note });
-    }
-  }
-  return entries;
-}
-
-test('doctor registry: every bridged row and fix is labelled no earlier than the layers it reads, and every layer is a file some row reads', () => {
-  const entries = doctorRegistryEntries();
-  assert.ok(entries.some((entry) => entry.owner.startsWith('bridge:')), 'the registry gives no row to the bridge');
-  assert.deepEqual(bridgeFailures(entries.filter((entry) => entry.kind === 'row'), DOCTOR_REGISTRY.layers, (module) => fs.existsSync(path.join(root, module))), []);
-  const read = new Set(entries.flatMap((entry) => entry.judge ?? []));
-  assert.deepEqual(Object.keys(DOCTOR_REGISTRY.layers).filter((module) => !read.has(module)), [], 'a layer no row or fix reads is stale: drop it from layers');
-  assert.deepEqual(Object.entries(DOCTOR_REGISTRY.layers).filter(([, step]) => step === 'S6a').map(([module]) => module), [], 'the Execution step has landed: no layer may wait for it');
-  assert.deepEqual(entries.filter((entry) => entry.owner === 'bridge:S6a').map((entry) => entry.id), [], 'the Execution step has landed: no row or fix may be bridged to it');
-});
-
-test('doctor registry: a label before a layer, a layer with no step, a row with neither judge nor note and an unknown step each fail by name', () => {
-  const layers = { 'src/state/store.mjs': 'S7', 'src/workflow/check.mjs': 'S6b' };
-  const entry = (id, owner, judge, note) => ({ kind: 'row', id, owner, judge, note });
-  assert.deepEqual(bridgeFailures([
-    entry('late', 'bridge:S7', ['src/workflow/check.mjs']),
-    entry('exact', 'bridge:S7', ['src/state/store.mjs']),
-    entry('noted', 'bridge:S6b', undefined, 'reads it through a function the list does not name'),
-    entry('rust', 'rust:identity'),
-  ], layers), []);
-  assert.deepEqual(bridgeFailures([entry('early', 'bridge:S6b', ['src/state/store.mjs'])], layers), ['row early: labelled bridge:S6b but reads src/state/store.mjs, which stays in Node until S7']);
-  assert.deepEqual(bridgeFailures([entry('unlisted', 'bridge:S7', ['src/state/other.mjs'])], layers), ['row unlisted: reads src/state/other.mjs, which has no step in layers']);
-  assert.deepEqual(bridgeFailures([entry('silent', 'bridge:S7')], layers), ['row silent: reads no recorded layer and gives no note saying why']);
-  assert.deepEqual(bridgeFailures([entry('odd', 'bridge:S3', [])], layers), ['row odd: bridge:S3 names no step (S6a, S6b, S7)']);
-  assert.deepEqual(bridgeFailures([], { 'src/gone.mjs': 'S6a', 'src/state/store.mjs': 'S9' }, (module) => module !== 'src/gone.mjs'), ['layer src/gone.mjs: no such file (drop it from layers)', 'layer src/state/store.mjs: S9 names no step (S6a, S6b, S7)']);
-});
-
-test('door rows of the doctor registry, the Node rows bridge and Node from the packaging verbs reject a second path and accept their own', () => {
+test('door rows of the doctor registry and Node from the packaging verbs reject a second path and accept their own', () => {
   const hits = (job, file, text) => checkDoors([withoutCounts(doorRow(job))], new Map([[file, text]])).filter((failure) => failure.includes(file));
   // The doctor registry: a body registered anywhere else, and the registry file read anywhere else.
   assert.equal(hits('doctor readiness registry', 'src/setup/second-checks.mjs', "registerCheck({ id: 'x', check: () => ({}) });\n").length, 1);
   assert.equal(hits('doctor readiness registry', 'src/setup/second-checks.mjs', 'const rows = DOCTOR_CHECKS.length;\n').length, 1);
   assert.equal(hits('doctor readiness registry', 'apps/fgos/src/wiring/second.rs', 'const R: &str = include_str!("doctor-registry.v1.json");\n').length, 1);
   assert.deepEqual(hits('doctor readiness registry', 'apps/fgos/src/wiring/doctor/git.rs', 'const R: &str = include_str!("doctor-registry.v1.json");\n'), []);
-  // The bridge: a second caller of the bridge module or of its runner.
-  assert.equal(hits('Node rows bridge', 'src/setup/second-checks.mjs', "await import('./doctor-bridge.mjs');\n").length, 1);
-  assert.equal(hits('Node rows bridge', 'apps/fgos/src/wiring/doctor/git.rs', 'let m = "src/setup/doctor-bridge.mjs";\n').length, 1);
-  assert.deepEqual(hits('Node rows bridge', 'apps/fgos/src/wiring/doctor/bridge.rs', 'let m = "src/setup/doctor-bridge.mjs";\n'), []);
   // Node from a native packaging verb: a node spawn or a legacy_exec call in an adapter, init, uninstall or wire-agents.
   for (const file of ['apps/fgos/src/wiring/doctor/git.rs', 'apps/fgos/src/wiring/init.rs', 'apps/fgos/src/wiring/uninstall.rs', 'apps/fgos/src/wiring/wire_agents.rs']) {
     assert.equal(hits('no Node from the native packaging verbs', file, 'let c = Command::new("node");\n').length, 1, file);
@@ -1940,7 +1775,6 @@ test('door rows of the doctor registry, the Node rows bridge and Node from the p
     assert.equal(hits('no Node from the native packaging verbs', file, 'crate::legacy_exec::execute_legacy_cli(a, b, c);\n').length, 1, file);
     assert.equal(hits('no Node from the native packaging verbs', file, 'Command::new(shim).arg("hook").arg("mailbox");\n').length, 1, file);
   }
-  assert.deepEqual(hits('no Node from the native packaging verbs', 'apps/fgos/src/wiring/doctor/bridge.rs', 'legacy_exec::payload_command(&m);\n'), []);
 });
 
 test('door check: a stale allowed path, stale glob and stale debt entry each fail', () => {
@@ -2114,7 +1948,7 @@ test('the machine-service door rows catch each of their patterns outside the own
     ],
     'release source payload selection': [
       ['scripts/x.mjs', 'function collectSourceFiles(baseDir, relativePath, results) {}\n'],
-      ['scripts/x.mjs', 'export function listLegacyNodeSourceFiles(repoRoot) {}\n'],
+      ['scripts/x.mjs', 'export function listPayloadSourceFiles(repoRoot) {}\n'],
       ['packages/p/rust/src/x.rs', 'pub fn list_source_files(root: &Path) {}\n'],
     ],
     'holder-lock and mailbox doctor judgments': [

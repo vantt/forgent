@@ -186,6 +186,6 @@ Not applicable — no screen; this is a command-line/chat interaction surface.
 ## Pointers (implementation)
 
 - `repo/plugins/fgOS/.claude-plugin/plugin.json` — plugin manifest (name, description, version).
-- `repo/plugins/fgOS/skills/<verb>/SKILL.md` — shipped skills including `submit`, `pick`, `move`, `return`, `ask`, `answer`, `ready`, `stale`, `rollup`, `graph`, `conflicts`, `approve`, `list` and `triage` (no `check` skill); each wraps `fgos <verb> ...`, resolved via the project-local `bin/fgos.mjs` when present, else a global PATH install of `fgos`, else a clear stated error (tsk-1no) — never a raw Node "Cannot find module".
+- `repo/plugins/fgOS/skills/<verb>/SKILL.md` — shipped skills including `submit`, `pick`, `move`, `return`, `ask`, `answer`, `ready`, `stale`, `rollup`, `graph`, `conflicts`, `approve`, `list` and `triage` (no `check` skill); each wraps `fgos <verb> ...`, resolved via the project-local `bin/fgos.mjs` (deleted after 352bc104c0) when present, else a global PATH install of `fgos`, else a clear stated error (tsk-1no) — never a raw Node "Cannot find module".
 - `repo/bin/fgos.mjs` — the underlying CLI every wrapper shells out to; owns argument validation and all lifecycle enforcement.
 - `docs/platform/work-state/spec.md#11-business-rules` — the lifecycle/FSM meaning behind `move`/`return`/`ask`/`answer` and every other verb's business rules.

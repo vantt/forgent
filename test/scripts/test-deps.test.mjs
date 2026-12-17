@@ -103,6 +103,7 @@ test('a crate change reaches the crates that link it into their artifact, and th
   assert.deepEqual(affectedCrates(['apps/gateway/src/main.rs', 'packages/other/src/lib.rs'], crates, gateway), { artifacts: ['other'], tests: ['other'] }, 'the other workspace does not widen a change beside it');
   assert.equal(changedCrateDirs(['packages/unknown/src/x.rs'], ['packages/base'], gateway), null, 'an unknown path outside the other workspace still widens');
   assert.deepEqual(changedCrateDirs(['packages/base/contracts/c.json'], ['packages/base/rust', 'packages/other/rust']), { source: ['packages/base/rust'], testOnly: [] }, 'a contract beside a crate belongs to that package');
+  assert.deepEqual(changedCrateDirs(['domains/coding/rust/src/lib.rs', 'domains/coding/pack.yaml', 'domains/coding/skills/x/SKILL.md', 'domains/marketing/AGENTS.md'], ['domains/coding/rust', 'packages/base']), { source: ['domains/coding/rust'], testOnly: [] }, 'a domain pack crate and its pack.yaml select the pack; the rest of a domain is not Rust');
   assert.deepEqual(affectedCrates(['src/a.mjs'], crates), { artifacts: [], tests: [] });
 });
 
@@ -336,7 +337,8 @@ test('a test process whose env names the run\'s staged manifest for this checkou
     fs.mkdirSync(path.join(dir, 'staged'));
     fs.writeFileSync(path.join(dir, 'staged', 'fgos'), '');
     const manifest = path.join(dir, 'staged', 'manifest.json');
-    fs.writeFileSync(manifest, JSON.stringify({ entries: { fgos: 'staged/fgos' }, components: { legacyNode: { root: '.' }, nativeAddon: { path: 'staged/fgos.node' } } }));
+    fs.writeFileSync(manifest, JSON.stringify({ schemaVersion: 2, entries: { fgos: 'staged/fgos' }, components: { payload: { root: '.' } } }));
+    fs.writeFileSync(path.join(dir, 'staged', 'native-addon.json'), JSON.stringify({ path: 'staged/fgos.node' }));
     const env = { FGOS_ACTIVE_MANIFEST_PATH: manifest, FGOS_ACTIVE_RELEASE_PATH: dir };
     assert.deepEqual(reuseGitAddon(env, dir), { manifest, hostBin: path.join(dir, 'staged', 'fgos'), addon: path.join(dir, 'staged', 'fgos.node') });
     assert.throws(() => reuseGitAddon({}, dir), /ENOENT/, 'without the inherited manifest the sources are fingerprinted');

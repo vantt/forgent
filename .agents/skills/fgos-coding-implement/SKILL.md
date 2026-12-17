@@ -64,8 +64,8 @@ on how you got here:
   `fgos-coding-exploring`'s and `fgos-coding-planning`'s job, not this
   skill's).
 - Reuse before you add; retire what you replace: Rule: design-principles, in AGENTS.md; set in .fgos/instructions/effective/rules.json (principles 1-2).
-  Here, find the owner first with `fgos authority locate "<one sentence saying what it does>"` and read the row it
-  returns; when no row owns the job, `fgos authority declare` adds one (a new component needs the
+  Here, find the owner first with `fgos coding authority locate "<one sentence saying what it does>"` and read the row it
+  returns; when no row owns the job, `fgos coding authority declare` adds one (a new component needs the
   owner's answered question, `--approved-by <q-id>`) before the code is written. `locate` ranks the model's names, so
   also search the repository (`rg` by name and by the primitive it touches). Where the project has no model, `locate`
   answers `authority: inactive`: record that in the hand-back note. Record what you located, searched and reused in the
@@ -111,7 +111,7 @@ Skip entirely when mechanism was `out-of-process` (the worker already
 ran verify; it does not commit — the runner committed its edits inside the Unit's `writes`). Otherwise run the item's own `verify` command exactly as
 recorded; on failure, fix the root cause and rerun the exact command,
 never weaken it. Where the diff touches a coverage root of a project with a component authority model, also run
-`fgos authority check --diff <base>` in the worktree: rule `coding-verification-discipline`
+`fgos coding authority check --diff <base>` in the worktree: rule `coding-verification-discipline`
 (`domains/coding/instructions/coding-verification-discipline.md`). Full mechanics: `references/verify-commit-and-iron-law.md`.
 
 ### Step 4: Commit, then check Iron Law evidence

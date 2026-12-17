@@ -4,9 +4,9 @@
 // kind, never run the verb, and keep R3 (an unlisted selector fails closed).
 // The host's help renderer is proven by the unit tests of apps/fgos/src/help.rs;
 // this file proves the door: the installed binary, the bytes of the committed
-// manifest, no side effects, and the Node channel's hand-over to the host.
+// manifest and no side effects.
 // The cases run the installed door itself: one release staged from this
-// checkout per file (real manifest, real host, real Node payload), whose
+// checkout per file (real manifest, real host, real content payload), whose
 // `bin/fgos` finds its own manifest. One case also goes through the `fgos:dev`
 // door (scripts/run-rust-dev-host.mjs), which stages a release per call; there
 // only Cargo is substituted, by a stub that installs the already-built host
@@ -20,9 +20,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildRustDistribution, listLegacyNodeSourceFiles, resolveProductionDependencies } from '../../scripts/build-rust-distribution.mjs';
+import { buildRustDistribution, listPayloadSourceFiles } from '../../scripts/build-rust-distribution.mjs';
 import { nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
+import { parseYaml } from '../../scripts/lib/yaml.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ROUTES = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'packages/host-runtime/contracts/command-routes.json'), 'utf8'));
@@ -59,15 +60,16 @@ function devCheckout() {
   assert.ok(HOST_BIN && fs.existsSync(HOST_BIN), `set FGOS_HOST_BIN to a host built from this checkout (npm test does): ${HOST_BIN}`);
   const checkout = path.join(scratch, 'dev-checkout');
   fs.mkdirSync(checkout, { recursive: true });
-  for (const relative of listLegacyNodeSourceFiles(REPO_ROOT, HOST_BIN)) {
+  for (const relative of listPayloadSourceFiles(REPO_ROOT, HOST_BIN)) {
     const destination = path.join(checkout, relative);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
     fs.copyFileSync(path.join(REPO_ROOT, relative), destination);
   }
   fs.copyFileSync(path.join(REPO_ROOT, 'Cargo.lock'), path.join(checkout, 'Cargo.lock'));
-  const packageJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-  for (const [name, dir] of resolveProductionDependencies(REPO_ROOT, packageJson)) {
-    fs.cpSync(dir, path.join(checkout, 'node_modules', ...name.split('/')), { recursive: true, dereference: true });
+  // The payload carries no Node code: the dev door (scripts/run-rust-dev-host.mjs) and what it imports come from the
+  // checkout's own trees.
+  for (const tree of ['scripts', 'src', 'bin']) {
+    if (fs.existsSync(path.join(REPO_ROOT, tree))) fs.cpSync(path.join(REPO_ROOT, tree), path.join(checkout, tree), { recursive: true });
   }
   return (devCheckoutDir = checkout);
 }
@@ -75,7 +77,7 @@ function devCheckout() {
 /** The installed `fgos` of the staged release; it finds its own manifest. */
 function host(args, cwd) {
   const env = { ...process.env };
-  for (const key of ['CLAUDE_CODE_SESSION_ID', 'FGOS_ACTIVE_RELEASE_PATH', 'FGOS_ACTIVE_MANIFEST_PATH', 'FGOS_RUST_HOST_RECURSION_GUARD']) delete env[key];
+  for (const key of ['CLAUDE_CODE_SESSION_ID', 'FGOS_ACTIVE_RELEASE_PATH', 'FGOS_ACTIVE_MANIFEST_PATH']) delete env[key];
   return spawnSync(path.join(release, 'bin', BINARY_NAME), args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 60000, env });
 }
 
@@ -83,7 +85,7 @@ function host(args, cwd) {
 function devDoor(args, cwd) {
   assert.ok(HOST_BIN && fs.existsSync(HOST_BIN), `set FGOS_HOST_BIN to a host built from this checkout (npm test does): ${HOST_BIN}`);
   const env = { ...process.env };
-  for (const key of ['CLAUDE_CODE_SESSION_ID', 'FGOS_ACTIVE_RELEASE_PATH', 'FGOS_ACTIVE_MANIFEST_PATH', 'FGOS_RUST_HOST_RECURSION_GUARD']) delete env[key];
+  for (const key of ['CLAUDE_CODE_SESSION_ID', 'FGOS_ACTIVE_RELEASE_PATH', 'FGOS_ACTIVE_MANIFEST_PATH']) delete env[key];
   const checkout = devCheckout();
   // boundary: the fgos:dev door is a separate Node process that stages its own host from the checkout it lives in; no in-process call reaches that staging.
   return spawnSync(process.execPath, [path.join(checkout, 'scripts/run-rust-dev-host.mjs'), ...args], {
@@ -100,14 +102,6 @@ function devDoor(args, cwd) {
       HELP_TEST_NATIVE_ADDON: nativeAddon(),
     },
   });
-}
-
-/** The direct-node channel, which only hands help to the host `hostBin` names (none when it is null). */
-function node(args, cwd, hostBin, extraEnv = {}) {
-  const env = { ...process.env, ...extraEnv };
-  for (const key of ['CLAUDE_CODE_SESSION_ID', 'FGOS_HOST_BIN', 'FGOS_ACTIVE_RELEASE_PATH', 'FGOS_ACTIVE_MANIFEST_PATH']) delete env[key];
-  if (hostBin) env.FGOS_HOST_BIN = hostBin;
-  return spawnSync(process.execPath, [path.join(REPO_ROOT, 'bin/fgos.mjs'), ...args], { cwd, encoding: 'utf8', env, maxBuffer: 64 * 1024 * 1024 });
 }
 
 const installedHost = () => path.join(release, 'bin', BINARY_NAME);
@@ -135,7 +129,7 @@ test('fgos --help --json through the host is the whole manifest, byte-identical 
     const short = host(args, cwd);
     assert.equal(short.stdout, host(args.map((a) => (a === '-h' ? '--help' : a)), cwd).stdout, `${args.join(' ')} differs from its --help form`);
   }
-  assert.equal(host(['rebuild', '-h'], cwd).stdout, host(['rebuild', '--help'], cwd).stdout, 'a verb answers -h as --help');
+  assert.equal(host(['init', '-h'], cwd).stdout, host(['init', '--help'], cwd).stdout, 'a verb answers -h as --help');
   assert.deepEqual(fs.readdirSync(cwd), [], 'help wrote into the working directory');
 });
 
@@ -153,7 +147,7 @@ test('an unlisted leading option still fails closed in the host (R3), and refuse
     ['--help', 'foo', '--json'],
     ['--help', '--bogus'],
     ['-h', '--json', '--bogus'],
-    ['--help', 'rebuild', 'show'],
+    ['--help', 'init', 'show'],
     ['--help', 'dispatch', 'bogus', '--json'],
   ]) {
     const result = host(args, cwd);
@@ -172,11 +166,13 @@ test('fgos <verb> --help --json through the host returns the manifest entry for 
   const cwd = emptyCwd('per-verb');
   const entryOf = (name) => MANIFEST.commands.find((c) => c.name === name);
   const selectors = Object.keys(ROUTES);
-  const native = Object.values(ROUTES).filter((r) => r.route_kind === 'native').map((r) => r.selector);
+  const native = Object.values(ROUTES).filter((r) => r.operation_id).map((r) => r.selector);
   assert.ok(native.length >= 5, `expected the native routes, got ${native}`);
   assert.equal(selectors.length, MANIFEST.commands.length, 'the route table and the manifest name the same verbs');
+  // A domain pack's verb is answered from the pack the release ships (`domains/<pack>/pack.yaml`), not the entry.
+  const packed = new Set(Object.values(ROUTES).filter((r) => r.pack).map((r) => r.selector));
   const cases = [
-    ...selectors.flatMap((name) => [
+    ...selectors.filter((name) => !packed.has(name)).flatMap((name) => [
       { args: [name, '--help', '--json'], expected: entryOf(name) },
       { args: [name, '-h', '--json'], expected: entryOf(name) },
       { args: ['--help', name, '--json'], expected: entryOf(name) },
@@ -190,7 +186,6 @@ test('fgos <verb> --help --json through the host returns the manifest entry for 
     // an exact help token is help even where it would be a flag's value
     { args: ['metrics', 'coverage', '--by', '-h', '--json'], expected: { ...entryOf('metrics'), subcommands: { coverage: entryOf('metrics').subcommands.coverage } } },
     { args: ['version', '--x', '-h', '--json'], expected: entryOf('version') },
-    { args: ['approve', '--timeout', '--help', '--json'], expected: entryOf('approve') },
   ];
   for (const { args, expected } of cases) {
     assert.ok(expected, `no manifest entry for ${args[0]}`);
@@ -198,6 +193,26 @@ test('fgos <verb> --help --json through the host returns the manifest entry for 
     assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`);
     assert.deepEqual(JSON.parse(result.stdout), expected, args.join(' '));
   }
+  assert.deepEqual(fs.readdirSync(cwd), [], 'help wrote into the working directory');
+});
+
+test('help for a pack verb lists the pack verbs with its version and renders a verb entry from the shipped pack', () => {
+  const cwd = emptyCwd('pack-help');
+  const pack = parseYaml(fs.readFileSync(path.join(REPO_ROOT, 'domains/coding/pack.yaml'), 'utf8'));
+  const listed = host(['coding', '--help', '--json'], cwd);
+  assert.equal(listed.status, 0, listed.stderr);
+  const entry = JSON.parse(listed.stdout);
+  assert.deepEqual(Object.keys(entry.subcommands), pack.verbs.map((v) => v.name));
+  assert.ok(entry.description.endsWith(`(pack coding ${pack.version})`), entry.description);
+
+  const verb = host(['--help', 'coding', 'authority', '--json'], cwd);
+  assert.equal(verb.status, 0, verb.stderr);
+  const authority = pack.verbs.find((v) => v.name === 'authority');
+  assert.deepEqual(JSON.parse(verb.stdout), { ...authority, name: 'coding authority' });
+
+  const text = host(['coding', 'authority', 'check', '--help'], cwd);
+  assert.equal(text.status, 0, text.stderr);
+  assert.ok(text.stdout.includes('fgos coding authority check'), text.stdout.slice(0, 200));
   assert.deepEqual(fs.readdirSync(cwd), [], 'help wrote into the working directory');
 });
 
@@ -209,7 +224,6 @@ test('help never runs the verb: write and spawn forms, and a help token after a 
     ['worktree', 'create', '--help', '--json'],
     ['gateway', 'start', '-h'],
     ['run', 'do something', '--writes', 'x.txt', '--help', '--json'],
-    ['merge', 'next', '--help'],
     ['init', '--json', '-h'],
     ['init', '--foo', '-h'],
     ['init', '--', '-h'],
@@ -230,16 +244,18 @@ test('help never runs the verb: write and spawn forms, and a help token after a 
 test('help accepts the --dir the shell function appends, through the real shell function', { skip: process.platform === 'win32' }, () => {
   const cwd = emptyCwd('shell-function');
   const entryOf = (name) => MANIFEST.commands.find((c) => c.name === name);
-  for (const args of [['--help', '--json', '--dir', cwd], ['--help', 'rebuild', '--json', '--dir', cwd]]) {
+  for (const args of [['--help', '--json', '--dir', cwd], ['--help', 'init', '--json', '--dir', cwd]]) {
     const result = host(args, cwd);
     assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`);
-    assert.deepEqual(JSON.parse(result.stdout), args.includes('rebuild') ? entryOf('rebuild') : MANIFEST, args.join(' '));
+    assert.deepEqual(JSON.parse(result.stdout), args.includes('init') ? entryOf('init') : MANIFEST, args.join(' '));
   }
   spawnSync('git', ['init', '-q'], { cwd });
-  fs.mkdirSync(path.join(cwd, 'bin'));
-  fs.symlinkSync(path.join(REPO_ROOT, 'bin/fgos.mjs'), path.join(cwd, 'bin', 'fgos.mjs'));
+  // The function runs the installed `fgos` it finds on PATH.
+  const onPath = path.join(scratch, 'shell-function-path');
+  fs.mkdirSync(onPath, { recursive: true });
+  fs.symlinkSync(installedHost(), path.join(onPath, 'fgos'));
   const integration = path.join(REPO_ROOT, 'scripts/fgos-shell-integration.sh');
-  const env = { ...process.env, FGOS_HOST_BIN: installedHost() };
+  const env = { ...process.env, PATH: `${onPath}${path.delimiter}${process.env.PATH}` };
   delete env.CLAUDE_CODE_SESSION_ID;
   for (const line of ['fgos --help', 'fgos --help --json', 'fgos -h dispatch --json']) {
     const result = spawnSync('bash', ['-c', `source "${integration}" && ${line}`], { cwd, encoding: 'utf8', env });
@@ -255,56 +271,4 @@ test('a native verb with sub-verbs refuses an unknown sub-verb the same way with
   const text = host(['metrics', '--help'], cwd);
   assert.equal(text.status, 0, text.stderr);
   assert.ok(text.stdout.includes('fgos metrics'), text.stdout.slice(0, 120));
-});
-
-test('the direct-node channel hands every help form to the host unchanged, and says where to look when there is none', { skip: process.platform === 'win32' }, () => {
-  const cwd = emptyCwd('forwarder');
-  // Same bytes and exit code as the host for the forms a person or script types.
-  for (const args of [['--help', '--json'], ['-h'], ['dispatch', 'decide', '--help', '--json'], ['rebuild', '-h'], ['--help', 'foo'], ['hook', 'mailbox', '--help']]) {
-    const viaNode = node(args, cwd, installedHost(), { FGOS_RUST_HOST_RECURSION_GUARD: '1' });
-    const direct = host(args, cwd);
-    assert.equal(viaNode.stdout, direct.stdout, args.join(' '));
-    assert.equal(viaNode.stderr, direct.stderr, args.join(' '));
-    assert.equal(viaNode.status, direct.status, args.join(' '));
-  }
-  assert.equal(node(['--help', '--json'], cwd, installedHost()).stdout, MANIFEST_BYTES);
-  // The child gets the same argv, the host's exit code and the whole environment, the recursion guard of a
-  // host that started this process included: a host too old to answer help forwards it back to Node, and the
-  // kept guard is what makes it refuse the second hop instead of starting Node again without end.
-  const stub = path.join(scratch, 'stub-host');
-  fs.writeFileSync(stub, '#!/bin/sh\necho "guard=${FGOS_RUST_HOST_RECURSION_GUARD-unset} args=$*"\nexit 7\n', { mode: 0o755 });
-  const forwarded = node(['config', '--title', '-h', '--json'], cwd, stub, { FGOS_RUST_HOST_RECURSION_GUARD: '1' });
-  assert.equal(forwarded.status, 7);
-  assert.equal(forwarded.stdout, 'guard=1 args=config --title -h --json\n');
-  // Without a host it renders nothing and points at the installed fgos and the dev door.
-  const none = node(['--help'], cwd, null);
-  assert.equal(none.status, 4, none.stdout);
-  assert.equal(none.stdout, '');
-  assert.equal(none.stderr.trim().split('\n').length, 1, none.stderr);
-  assert.match(none.stderr, /installed `fgos`/);
-  assert.match(none.stderr, /npm run fgos:dev -- <verb> --help/);
-});
-
-// The older-host case: a host that forwards help to Node (as the release installed before the host answered help
-// itself does) must not start a Node/host cycle. The stub is such a host; it counts its runs and caps them itself.
-test('a host that forwards help back to Node is refused on the second hop, not looped', { skip: process.platform === 'win32' }, () => {
-  const cwd = emptyCwd('older-host');
-  const counter = path.join(scratch, 'older-host-runs');
-  const stub = path.join(scratch, 'older-host-stub');
-  fs.writeFileSync(
-    stub,
-    `#!/bin/sh
-echo run >> "${counter}"
-if [ "$(wc -l < "${counter}")" -gt 5 ]; then echo "stub: run cap reached" >&2; exit 99; fi
-if [ -n "\${FGOS_RUST_HOST_RECURSION_GUARD-}" ]; then echo "stub: recursion guard triggered" >&2; exit 1; fi
-FGOS_RUST_HOST_RECURSION_GUARD=1 FGOS_HOST_BIN="$0" exec "${process.execPath}" "${path.join(REPO_ROOT, 'bin/fgos.mjs')}" "$@"
-`,
-    { mode: 0o755 },
-  );
-  const env = { ...process.env, FGOS_HOST_BIN: stub };
-  for (const key of ['CLAUDE_CODE_SESSION_ID', 'FGOS_RUST_HOST_RECURSION_GUARD']) delete env[key];
-  const result = spawnSync(process.execPath, [path.join(REPO_ROOT, 'bin/fgos.mjs'), '--help'], { cwd, encoding: 'utf8', env, timeout: 30000 });
-  assert.equal(result.status, 1, `${result.stdout}${result.stderr}`);
-  assert.match(result.stderr, /recursion guard triggered/);
-  assert.equal(fs.readFileSync(counter, 'utf8').trim().split('\n').length, 2, 'the stub ran exactly twice');
 });

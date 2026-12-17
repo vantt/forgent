@@ -20,7 +20,6 @@ import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { capabilityServedBy, writeProjectConfig } from '../helpers/config-fixture.mjs';
 
-const BIN_FGOS = path.resolve('bin/fgos.mjs');
 
 /** A project whose one stub executor runs `echo-worker.mjs` in a bwrap seat; the worker first runs `prelude`. */
 function setupTestRepo({ prelude = '' } = {}) {
@@ -92,7 +91,7 @@ function setupTestRepo({ prelude = '' } = {}) {
 
 test('fgos run "<prompt>" builds a read-only unit from the prompt, runs it and prints the envelope of its result', { skip: process.platform === 'win32' && 'the stub seat is confined by bwrap, which Windows lacks' }, () => {
   const tmp = setupTestRepo();
-  const run = spawnFgos(BIN_FGOS, ['run', 'Write the release notes', '--capability', 'docs:write', '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+  const run = spawnFgos(['run', 'Write the release notes', '--capability', 'docs:write', '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   const { data } = JSON.parse(run.stdout);
   assert.equal(data.outcome, 'pass');
@@ -117,7 +116,7 @@ test('fgos run --writes commits the declared path through custody on the linked 
   const worktree = path.join(makeFixtureDir('fgos-cli-run-wt-'), 'wt');
   execFileSync('git', ['worktree', 'add', '-q', '-b', 'wt', worktree], { cwd: tmp, stdio: 'ignore' });
   const seed = execFileSync('git', ['-C', worktree, 'rev-parse', 'wt'], { encoding: 'utf8' }).trim();
-  const run = spawnFgos(BIN_FGOS, ['run', 'Write the notes', '--capability', 'docs:write', '--writes', 'notes.md', '--worktree', worktree, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
+  const run = spawnFgos(['run', 'Write the notes', '--capability', 'docs:write', '--writes', 'notes.md', '--worktree', worktree, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
   if (process.platform === 'win32') {
     assert.equal(run.status, 4, run.stderr || run.stdout);
     assert.match(run.stderr, /^fgos: config-platform-unsupported file=\.fgos\\config\.yaml/, run.stderr);

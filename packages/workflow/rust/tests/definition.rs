@@ -826,15 +826,22 @@ fn seats_reseat_only_the_generic_member_seats_of_a_shipped_council_and_leave_cur
 
 // ---- the guide each shipped workflow carries ------------------------------------------------------------------------
 
-/// The coding workflows are written in guide form; every other shipped workflow is a playbook step form.
-const GUIDE_FORM: [&str; 2] = ["coding/feature", "coding/bugfix"];
+/// The six short coding workflows are written in guide form; every other shipped workflow is a playbook step form.
+const GUIDE_FORM: [&str; 6] = [
+    "coding/cleanup",
+    "coding/deliver",
+    "coding/discover",
+    "coding/plan",
+    "coding/retro",
+    "coding/shape",
+];
 
 #[test]
 fn every_shipped_workflow_carries_a_guide_and_rebuilding_it_yields_the_same_guide() {
     let catalog = shipped();
     assert_eq!(
         catalog.len(),
-        10,
+        14,
         "{:?}",
         catalog.iter().map(|e| &e.id).collect::<Vec<_>>()
     );
@@ -843,8 +850,8 @@ fn every_shipped_workflow_carries_a_guide_and_rebuilding_it_yields_the_same_guid
         assert!(guide.is_object(), "{} carries a guide", entry.id);
         assert_eq!(guide["id"], json!(entry.id));
         assert!(
-            guide["frameDefaults"].is_object() || entry.id == "coding/feature",
-            "{} states its frame defaults",
+            guide["frameDefaults"].is_object() || entry.workflow["runner"]["kind"] == "role" && entry.id != "coding/deliver",
+            "{} states its frame defaults (a head-run hop other than the conductor guide runs no case)",
             entry.id
         );
         let again = validate_workflow(&entry.workflow, Source::Registered)
@@ -1000,50 +1007,147 @@ fn content_publish_binds_consent_to_the_approved_copy_and_leaves_the_channel_une
 }
 
 #[test]
-fn the_coding_workflow_has_both_parts_its_four_lifecycle_steps_and_a_guide_naming_only_offered_operations(
-) {
+fn each_short_coding_workflow_is_a_guide_naming_only_operations_its_own_step_offers() {
     use fgos_workflow::definition::guide::{GUARD_PRIMITIVES, PLATFORM_GUARDS};
-    let wf = shipped_workflow("coding/feature");
-    assert_eq!(wf["guide"]["kind"], json!("guide"));
-    assert_eq!(
-        ids(&wf["steps"]),
-        ["discovery", "exploring", "planning", "executing"]
-    );
-    let mut operations = Vec::new();
-    for step in steps_of(&wf) {
-        for op in step["operations"].as_array().into_iter().flatten() {
-            operations.push(format!(
-                "{}/{}",
-                step["id"].as_str().unwrap(),
-                op["id"].as_str().unwrap()
-            ));
+    for id in GUIDE_FORM {
+        let wf = shipped_workflow(id);
+        assert_eq!(wf["guide"]["kind"], json!("guide"), "{id}");
+        assert_eq!(
+            steps_of(&wf).len(),
+            1,
+            "{id} carries the one step of its hop"
+        );
+        let mut operations = Vec::new();
+        for step in steps_of(&wf) {
+            for op in step["operations"].as_array().into_iter().flatten() {
+                operations.push(format!(
+                    "{}/{}",
+                    step["id"].as_str().unwrap(),
+                    op["id"].as_str().unwrap()
+                ));
+            }
+        }
+        let named: Vec<&str> = wf["guide"]["activities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["operation"].as_str())
+            .filter(|op| !op.is_empty() && *op != "none")
+            .collect();
+        assert!(!named.is_empty() || id == "coding/cleanup", "{id}");
+        for op in named {
+            assert!(
+                operations.iter().any(|o| o == op),
+                "activity names operation {op}, which a step offers"
+            );
+        }
+        for must in wf["guide"]["must"].as_array().into_iter().flatten() {
+            let guard = must["guard"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{} names a guard", must["id"]));
+            let platform = guard.strip_prefix("platform:").unwrap_or(guard);
+            assert!(
+                GUARD_PRIMITIVES.contains(&guard) || PLATFORM_GUARDS.contains(&platform),
+                "{}",
+                must["id"]
+            );
         }
     }
-    let named: Vec<&str> = wf["guide"]["activities"]
-        .as_array()
+}
+
+#[test]
+fn each_short_coding_workflow_declares_its_hop_and_carries_the_harvested_rows() {
+    let hop = |id: &str| {
+        let wf = shipped_workflow(id);
+        (
+            format!(
+                "{}:{}@{}",
+                wf["input"]["artifact"].as_str().unwrap(),
+                wf["input"]["status"].as_str().unwrap(),
+                wf["input"]["stage"].as_str().unwrap()
+            ),
+            format!(
+                "{}:{}",
+                wf["runner"]["kind"].as_str().unwrap(),
+                wf["runner"]["ref"].as_str().unwrap()
+            ),
+            wf["output"].clone(),
+        )
+    };
+    let table: Vec<(&str, &str, &str)> = vec![
+        (
+            "coding/discover",
+            "item:init@discover",
+            "case:coding:discover",
+        ),
+        ("coding/shape", "discussion:open@exploring", "role:shaper"),
+        ("coding/plan", "discussion:settled@plan", "role:planner"),
+        ("coding/deliver", "plan:ready@execute", "role:lead"),
+        (
+            "coding/retro",
+            "plan:done@retrospective",
+            "case:coding:retro",
+        ),
+        ("coding/cleanup", "plan:done@cleanup", "case:coding:cleanup"),
+    ];
+    for (id, input, runner) in table {
+        let (got_input, got_runner, output) = hop(id);
+        assert_eq!(
+            (got_input.as_str(), got_runner.as_str()),
+            (input, runner),
+            "{id}"
+        );
+        assert!(
+            output.as_array().is_some_and(|o| !o.is_empty()),
+            "{id} declares its output"
+        );
+    }
+    // Harvest rows 12 and 13: discover and deliver put out discovered items; discover's verdict is a discussion.
+    for id in ["coding/discover", "coding/deliver"] {
+        assert!(
+            hop(id)
+                .2
+                .as_array()
+                .unwrap()
+                .contains(&json!({ "items": "discoveredFrom" })),
+            "{id}"
+        );
+    }
+    let discover = hop("coding/discover").2;
+    for status in ["settled", "open"] {
+        assert!(discover
+            .as_array()
+            .unwrap()
+            .contains(&json!({ "artifact": "discussion", "status": status })));
+    }
+    // Harvest row 14: a planner and a shaper start once per item; the lead has no cap of its own.
+    assert_eq!(
+        shipped_workflow("coding/plan")["runner"]["maxRounds"],
+        json!(1)
+    );
+    assert_eq!(
+        shipped_workflow("coding/shape")["runner"]["maxRounds"],
+        json!(1)
+    );
+    assert!(shipped_workflow("coding/deliver")["runner"]
+        .get("maxRounds")
+        .is_none());
+    // Harvest rows 21 and 22: the evidence shape of validate and review receipts, left to the verdict.
+    let unenforced = |id: &str| ids(&shipped_workflow(id)["guide"]["unenforced"]);
+    assert!(unenforced("coding/plan").contains(&"validate-report-shape".to_string()));
+    assert!(unenforced("coding/deliver").contains(&"review-cites-diff-and-verify".to_string()));
+    // The supervisor relay: a bug plans with validate first and reads a purpose that shows the cause.
+    let plan = shipped_workflow("coding/plan");
+    let bug = &plan["guide"]["decisions"][0]["variants"]["bug"];
+    assert_eq!(bug["should"], json!(["validate-plan"]));
+    assert_eq!(
+        bug["mayInstead"],
+        json!(["scout-blast-radius", "shape-plan"])
+    );
+    assert!(plan["guide"]["variants"]["bug"]["purpose"]
+        .as_str()
         .unwrap()
-        .iter()
-        .filter_map(|a| a["operation"].as_str())
-        .filter(|op| !op.is_empty() && *op != "none")
-        .collect();
-    assert!(!named.is_empty());
-    for op in named {
-        assert!(
-            operations.iter().any(|o| o == op),
-            "activity names operation {op}, which a step offers"
-        );
-    }
-    for must in wf["guide"]["must"].as_array().into_iter().flatten() {
-        let guard = must["guard"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{} names a guard", must["id"]));
-        let platform = guard.strip_prefix("platform:").unwrap_or(guard);
-        assert!(
-            GUARD_PRIMITIVES.contains(&guard) || PLATFORM_GUARDS.contains(&platform),
-            "{}",
-            must["id"]
-        );
-    }
+        .contains("cause shown before the edit"));
 }
 
 #[test]
@@ -1059,12 +1163,12 @@ fn the_coding_guide_lets_a_review_start_once_the_plan_is_validated_while_integra
             Ok(json!({ "source": "answer", "askId": "q-granted" }))
         }
     }
-    let workflow = shipped_workflow("coding/feature");
+    let workflow = shipped_workflow("coding/deliver");
     let frame = json!({ "dispatches": 8, "mutatingDispatches": 4, "fallbackPerSeat": 2, "deviationsBeforeAsk": 2, "rigorFloor": "standard" });
     let mut events = vec![
-        json!({ "type": "workflow.start", "payload": { "workflowId": "coding/feature", "workflow": workflow } }),
+        json!({ "type": "workflow.start", "payload": { "workflowId": "coding/deliver", "workflow": workflow } }),
         json!({ "type": "case.opened", "payload": { "caseId": "case-1", "kind": "guide",
-            "guide": { "id": "coding/feature", "sha256": "sha256:guide" }, "frame": frame, "requestDigest": "sha256:request" } }),
+            "guide": { "id": "coding/deliver", "sha256": "sha256:guide" }, "frame": frame, "requestDigest": "sha256:request" } }),
     ];
     let project = |events: &[Value]| {
         project_case(
@@ -1133,4 +1237,275 @@ fn the_coding_guide_lets_a_review_start_once_the_plan_is_validated_while_integra
         .as_str()
         .unwrap()
         .contains("child-verified"));
+}
+
+// ---- chaining by declared artifacts: input, output, runner and the workType variants ----------------------------
+
+fn chained(extra: Value) -> Value {
+    let mut raw = json!({
+        "id": "t/plan",
+        "steps": [{ "id": "planning", "skill": "fgos-coding-planning" }],
+        "milestones": [{ "id": "decisions-locked" }, { "id": "plan-validated" }],
+        "activities": [
+            { "id": "shape-plan", "entry": ["decisions-locked"], "produces": ["plan-validated"], "effects": "none" },
+            { "id": "validate-plan", "entry": ["decisions-locked"], "produces": ["plan-validated"], "effects": "none" },
+            { "id": "scout-blast-radius", "entry": ["decisions-locked"], "produces": [], "effects": "none" }
+        ],
+        "input": { "artifact": "discussion", "status": "settled", "stage": "plan" },
+        "output": [{ "artifact": "plan", "status": "ready" }, { "items": "discoveredFrom" }],
+        "runner": { "kind": "role", "ref": "planner", "maxRounds": 1 }
+    });
+    for (key, value) in extra.as_object().unwrap() {
+        if value.is_null() {
+            raw.as_object_mut().unwrap().remove(key);
+        } else {
+            raw[key] = value.clone();
+        }
+    }
+    raw
+}
+
+fn refusal(raw: &Value) -> String {
+    validate_workflow(raw, Source::Registered)
+        .expect_err("refused")
+        .message
+}
+
+#[test]
+fn a_workflow_declares_its_input_output_and_runner_and_rebuilding_it_keeps_them() {
+    let built = validate_workflow(&chained(json!({})), Source::Registered).unwrap();
+    assert_eq!(
+        built["input"],
+        json!({ "artifact": "discussion", "status": "settled", "stage": "plan" })
+    );
+    assert_eq!(
+        built["output"],
+        json!([{ "artifact": "plan", "status": "ready" }, { "items": "discoveredFrom" }])
+    );
+    assert_eq!(
+        built["runner"],
+        json!({ "kind": "role", "ref": "planner", "maxRounds": 1 })
+    );
+    let again = validate_workflow(&built, Source::Registered).unwrap();
+    assert_eq!(
+        again, built,
+        "a built definition builds again to the same JSON"
+    );
+}
+
+#[test]
+fn a_workflow_without_chaining_keys_normalizes_without_them() {
+    let raw = chained(json!({ "input": null, "output": null, "runner": null }));
+    let built = validate_workflow(&raw, Source::Registered).unwrap();
+    for key in ["input", "output", "runner"] {
+        assert!(
+            built.get(key).is_none(),
+            "{key} is written only when declared"
+        );
+    }
+    assert!(built["guide"].get("variants").is_none());
+}
+
+#[test]
+fn a_bad_input_output_or_runner_is_refused_by_name() {
+    let cases = [
+        (
+            json!({ "runner": { "kind": "pool", "ref": "x" } }),
+            "runner.kind must be one of [role, case]",
+        ),
+        (
+            json!({ "runner": { "kind": "role", "ref": "" } }),
+            "runner.ref must be a non-empty string",
+        ),
+        (
+            json!({ "runner": { "kind": "role", "ref": "lead", "maxRounds": -1 } }),
+            "runner.maxRounds must be a non-negative integer",
+        ),
+        (
+            json!({ "runner": { "kind": "role", "ref": "lead", "maxRounds": 1.5 } }),
+            "runner.maxRounds must be a non-negative integer",
+        ),
+        (
+            json!({ "runner": { "kind": "role", "ref": "lead", "model": "big" } }),
+            "runner contains disallowed infrastructure field \"model\"",
+        ),
+        (
+            json!({ "input": { "artifact": "plan", "status": " " , "stage": "execute" } }),
+            "input.status must be a non-empty string",
+        ),
+        (
+            json!({ "input": { "artifact": "plan", "status": "ready", "stage": "nowhere" } }),
+            "input.stage must be the root stage",
+        ),
+        (json!({ "output": [] }), "output must be a non-empty array"),
+        (
+            json!({ "output": [{ "items": "everything" }] }),
+            "output[0] puts out new items only as { items: discoveredFrom }",
+        ),
+    ];
+    for (extra, expected) in cases {
+        let message = refusal(&chained(extra.clone()));
+        assert!(message.contains(expected), "{extra}: {message}");
+    }
+}
+
+#[test]
+fn a_decision_and_the_purpose_carry_a_variant_per_work_type_read_like_the_row_itself() {
+    let raw = chained(json!({
+        "purpose": "Turn locked decisions into a validated plan.",
+        "variants": { "bug": { "purpose": "Turn locked decisions into a validated plan, cause shown before the edit." } },
+        "decisions": [{
+            "at": "decisions-locked", "should": ["shape-plan", "validate-plan"], "reason": "a validated plan is the frame",
+            "variants": { "bug": { "should": "validate-plan", "mayInstead": ["scout-blast-radius", "shape-plan"], "reason": "the cause first" } }
+        }]
+    }));
+    let built = validate_workflow(&raw, Source::Registered).unwrap();
+    assert_eq!(
+        built["guide"]["decisions"][0]["variants"],
+        json!({ "bug": { "should": ["validate-plan"], "reason": "the cause first", "mayInstead": ["scout-blast-radius", "shape-plan"] } })
+    );
+    assert_eq!(
+        built["guide"]["variants"]["bug"]["purpose"],
+        json!("Turn locked decisions into a validated plan, cause shown before the edit.")
+    );
+    assert_eq!(
+        validate_workflow(&built, Source::Registered).unwrap(),
+        built
+    );
+
+    let no_reason = chained(
+        json!({ "decisions": [{ "at": "decisions-locked", "should": "shape-plan", "reason": "r",
+        "variants": { "bug": { "should": "validate-plan" } } }] }),
+    );
+    assert!(refusal(&no_reason).contains(
+        "variants.bug (at \"decisions-locked\") has a SHOULD route and needs a \"reason\""
+    ));
+    let expression = chained(
+        json!({ "decisions": [{ "at": "decisions-locked", "should": "shape-plan", "reason": "r",
+        "variants": { "bug": { "when": "x" } } }] }),
+    );
+    assert!(
+        refusal(&expression).contains("a guide holds no expressions"),
+        "{}",
+        refusal(&expression)
+    );
+    let unknown = chained(json!({ "variants": { "bug": { "title": "x" } } }));
+    assert!(refusal(&unknown).contains("variants.bug has unknown key \"title\""));
+}
+
+// ---- the route table of an item's chain (workflowFor) -------------------------------------------------------------
+
+#[test]
+fn the_shipped_coding_route_table_loads_and_a_bug_row_wins_over_the_any_row() {
+    use fgos_workflow::definition::{route_for, route_table};
+    let root = repo_root();
+    let table =
+        route_table(&root.join("domains/coding"), &shipped()).expect("the coding table loads");
+    let next = |work_type: &str, artifact: &str, status: &str| {
+        route_for(&table, work_type, artifact, status).map(|row| row["should"].clone())
+    };
+    assert_eq!(
+        next("feature", "item", "init"),
+        Some(json!(["coding/discover"]))
+    );
+    assert_eq!(
+        next("feature", "discussion", "open"),
+        Some(json!(["coding/shape"]))
+    );
+    assert_eq!(
+        next("task", "discussion", "settled"),
+        Some(json!(["coding/plan"]))
+    );
+    assert_eq!(
+        next("feature", "plan", "ready"),
+        Some(json!(["coding/deliver"]))
+    );
+    assert_eq!(
+        next("feature", "plan", "running"),
+        None,
+        "no row is judgement, never a guess"
+    );
+    let done = route_for(&table, "feature", "plan", "done").unwrap();
+    assert_eq!(done["mayInstead"], json!(["coding/cleanup", "none"]));
+    let bug = route_for(&table, "bug", "discussion", "settled").unwrap();
+    assert!(
+        bug["reason"].as_str().unwrap().contains("cause shown"),
+        "{bug}"
+    );
+    assert!(
+        !route_for(&table, "feature", "discussion", "settled").unwrap()["reason"]
+            .as_str()
+            .unwrap()
+            .contains("cause shown")
+    );
+}
+
+#[test]
+fn a_route_row_without_a_reason_or_to_an_undeclared_workflow_is_refused_when_the_table_loads() {
+    use fgos_workflow::definition::route_table;
+    let tmp = tempfile::tempdir().unwrap();
+    let domain = tmp.path().join("domains/demo");
+    fs::create_dir_all(domain.join("workflows")).unwrap();
+    fs::write(
+        domain.join("workflows/one.yaml"),
+        "id: demo/one\nsteps:\n  - id: s\n",
+    )
+    .unwrap();
+    let catalog = workflow_catalog(Some(tmp.path()), tmp.path(), None).unwrap();
+    let load = |rows: &str| {
+        fs::write(
+            domain.join("registry.yaml"),
+            format!("domain: demo\n{rows}"),
+        )
+        .unwrap();
+        route_table(&domain, &catalog)
+    };
+    assert_eq!(load("").unwrap(), json!({}), "no table is an empty table");
+    let ok = load("workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/one, reason: r, mayInstead: [none] }\n").unwrap();
+    assert_eq!(ok["*"]["plan:ready"]["listedRoutesOnly"], json!(false));
+    let no_reason =
+        load("workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/one }\n").unwrap_err();
+    assert!(
+        no_reason
+            .message
+            .contains("has a SHOULD route and needs a \"reason\""),
+        "{}",
+        no_reason.message
+    );
+    let undeclared =
+        load("workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/two, reason: r }\n")
+            .unwrap_err();
+    assert!(
+        undeclared
+            .message
+            .contains("routes to \"demo/two\", which is not a workflow of domain \"demo\""),
+        "{}",
+        undeclared.message
+    );
+    let other_domain =
+        load("workflowFor:\n  bug:\n    \"plan:ready\": { should: coding/plan, reason: r }\n")
+            .unwrap_err();
+    assert!(
+        other_domain.message.contains("routes to \"coding/plan\""),
+        "{}",
+        other_domain.message
+    );
+    let bad_key =
+        load("workflowFor:\n  \"*\":\n    plan: { should: demo/one, reason: r }\n").unwrap_err();
+    assert!(
+        bad_key
+            .message
+            .contains("must be keyed \"<artifact>:<status>\""),
+        "{}",
+        bad_key.message
+    );
+    let expression = load(
+        "workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/one, reason: r, when: x }\n",
+    )
+    .unwrap_err();
+    assert!(
+        expression.message.contains("unknown key \"when\""),
+        "{}",
+        expression.message
+    );
 }

@@ -5,9 +5,6 @@ patterns:
   - "['\"]events['\"],\\s*['\"](?:sync|seal)['\"]"
   - "\"events\"\\.into\\(\\)"
 allowed:
-  - path: src/event-store/maintenance.mjs
-    count: 2
-    reason: the Node lifecycle wrapper of Node verbs starts the host binary for the publish and seal children
   - path: apps/fgos/src/invocation_doors.rs
     count: 1
     reason: the host lifecycle starts its own executable for the publish child
@@ -15,5 +12,4 @@ allowed:
     count: 1
     reason: a manual real-forge probe runs the host's `events sync` in the foreground to push one ref; it starts no detached child
 debt: []
-retiredBy: "S7: the Node lifecycle wrapper retires with the last Node verb"
-reason: a seal or publish child is always the host's native `events` verb, started from the two lifecycle wrappers; a second place that spells the child's argv is a second way to start one (a Node child would be refused by the native verb)
+reason: a seal or publish child is always the host's native `events` verb, started from the host lifecycle; a second place that spells the child's argv is a second way to start one (a Node child would be refused by the native verb)

@@ -1,5 +1,5 @@
 //! The doctor rows over the active release: is the host binary there, is the platform one a release is published
-//! for, is the Node payload there, does the Node payload of the active release match this source checkout, and
+//! for, is the payload there, does the payload of the active release match this source checkout, and
 //! does the activation match the committed pin. Each row reports and writes nothing.
 //!
 //! Every input is passed in (an environment lookup, the process directory, the OS and architecture), so a row
@@ -249,7 +249,38 @@ fn is_executable(_path: &Path) -> bool {
     true
 }
 
-/// Row `rust-host-binary-present`.
+/// The first domain pack binary of the active release's `entries.packs` that is not there or not executable, in
+/// words naming the pack; `None` when every one is. Its digest is the release verification's, not this row's.
+fn missing_pack_binary(release_path: &Path, manifest: &Value) -> Option<String> {
+    let packs = manifest.pointer("/entries/packs")?.as_object()?;
+    for (pack, entry) in packs {
+        let Some(entry) = entry.as_str() else {
+            return Some(format!(
+                "active release manifest's entries.packs.{pack} is not a path"
+            ));
+        };
+        let Some(path) = confined(release_path, &[entry]) else {
+            return Some(format!(
+                "active release manifest's entries.packs.{pack} (\"{entry}\") escapes the active release path"
+            ));
+        };
+        if !path.exists() {
+            return Some(format!(
+                "domain pack {pack} binary does not exist at {}",
+                path.display()
+            ));
+        }
+        if !is_executable(&path) {
+            return Some(format!(
+                "domain pack {pack} binary at {} is not executable",
+                path.display()
+            ));
+        }
+    }
+    None
+}
+
+/// Row `rust-host-binary-present`: the host binary, and every domain pack binary the release ships.
 pub fn check_rust_host_binary_present(cwd: &Path, env: &ReleaseEnv) -> RowResult {
     let candidates = candidate_dirs(cwd, env);
     let release = resolve_active_release(cwd, &candidates, env.get);
@@ -294,6 +325,13 @@ pub fn check_rust_host_binary_present(cwd: &Path, env: &ReleaseEnv) -> RowResult
         );
     }
     if is_executable(&binary) {
+        if let Some(missing) = release
+            .manifest
+            .as_ref()
+            .and_then(|manifest| missing_pack_binary(&release.release_path, manifest))
+        {
+            return judged(false, missing);
+        }
         judged(
             true,
             format!(
@@ -340,79 +378,47 @@ pub fn check_rust_host_target_supported(os: &str, arch: &str) -> RowResult {
     )
 }
 
-/// The root of the manifest's one payload entry, whichever kind it carries: a content payload
-/// (`components.payload`) or the Node package (`components.legacyNode`).
+/// The root of the manifest's one payload entry: a version 2 release's content payload (`components.payload`), or
+/// a version 1 release's Node package (`components.legacyNode`), which a rollback may still activate.
 fn manifest_payload_root(manifest: &Value) -> Option<&str> {
     ["/components/payload/root", "/components/legacyNode/root"]
         .iter()
         .find_map(|pointer| manifest.pointer(pointer).and_then(Value::as_str))
 }
 
-/// Row `legacy-node-payload-present`. A release whose payload is content with no Node entry is judged on its
-/// payload root instead: there is no Node script to find.
-pub fn check_legacy_node_payload_present(cwd: &Path, env: &ReleaseEnv) -> RowResult {
+/// Row `payload-present`: the active release's one payload root is a directory inside the release. A source
+/// checkout is its own payload, judged on the `core/` directory it ships.
+pub fn check_payload_present(cwd: &Path, env: &ReleaseEnv) -> RowResult {
     let candidates = candidate_dirs(cwd, env);
     let release = resolve_active_release(cwd, &candidates, env.get);
-    if let Some(root) = release
-        .manifest
-        .as_ref()
-        .and_then(|manifest| manifest.pointer("/components/payload/root"))
-        .and_then(Value::as_str)
-    {
-        return match confined(&release.release_path, &[root]) {
-            Some(path) if path.is_dir() => {
-                judged(true, format!("content payload present: {}", path.display()))
-            }
-            Some(path) => judged(
-                false,
-                format!("content payload does not exist at {}", path.display()),
-            ),
-            None => judged(
-                false,
-                format!("active release manifest's payload root (\"{root}\") escapes the active release path"),
-            ),
-        };
-    }
     let payload = if let Some(manifest) = &release.manifest {
-        let text = |pointers: &[&str], default: &str| {
-            pointers
-                .iter()
-                .find_map(|p| manifest.pointer(p).and_then(Value::as_str))
-                .unwrap_or(default)
-                .to_owned()
-        };
-        let root = text(&["/components/legacyNode/root", "/root"], ".");
-        let entry = text(&["/components/legacyNode/entry", "/entry"], "bin/fgos.mjs");
-        match confined(&release.release_path, &[&root, &entry]) {
+        let root = manifest_payload_root(manifest).unwrap_or(".");
+        match confined(&release.release_path, &[root]) {
             Some(path) => path,
             None => {
                 return judged(
                     false,
-                    format!("active release manifest's legacyNode root/entry (\"{root}\"/\"{entry}\") escapes the active release path"),
+                    format!("active release manifest's payload root (\"{root}\") escapes the active release path"),
                 )
             }
         }
     } else if release.is_dev_checkout {
         candidates
             .iter()
-            .map(|c| c.join("bin").join("fgos.mjs"))
-            .find(|p| p.exists())
-            .unwrap_or_else(|| cwd.join("bin").join("fgos.mjs"))
+            .map(|c| c.join("core"))
+            .find(|p| p.is_dir())
+            .unwrap_or_else(|| cwd.join("core"))
     } else {
-        return skipped("no active fgos rust host release or dev checkout found -- legacy-node-payload-present skipped");
+        return skipped(
+            "no active fgos rust host release or dev checkout found -- payload-present skipped",
+        );
     };
-    if payload.is_file() {
-        judged(
-            true,
-            format!("legacy node payload present: {}", payload.display()),
-        )
+    if payload.is_dir() {
+        judged(true, format!("payload present: {}", payload.display()))
     } else {
         judged(
             false,
-            format!(
-                "legacy node payload does not exist at {}",
-                payload.display()
-            ),
+            format!("payload does not exist at {}", payload.display()),
         )
     }
 }
@@ -513,7 +519,7 @@ fn canonical_posix(path: &str) -> bool {
             .any(|s| s == ".." || s == "." || s.is_empty())
 }
 
-/// Row `active-release-matches-checkout`: the Node payload of the active release against the working tree of
+/// Row `active-release-matches-checkout`: the payload of the active release against the working tree of
 /// the fgOS source checkout at `dir`. Skips everywhere that is not such a checkout with an activation of its own.
 pub fn check_active_release_matches_checkout(dir: &Path, env: &ReleaseEnv) -> RowResult {
     match drift(dir, env) {
@@ -521,7 +527,7 @@ pub fn check_active_release_matches_checkout(dir: &Path, env: &ReleaseEnv) -> Ro
         Err(error) => judged(
             false,
             format!(
-                "active-release-matches-checkout could not safely compare Node payload: {error}. {GUIDANCE}"
+                "active-release-matches-checkout could not safely compare the payload: {error}. {GUIDANCE}"
             ),
         ),
     }
@@ -750,7 +756,7 @@ fn drift(dir: &Path, env: &ReleaseEnv) -> Result<RowResult, String> {
     Ok(judged(
         passed,
         format!(
-            "Node payload versus working tree: changed={changed}, missing in release={missing}, extra in release={extra}; artifactDigest={artifact}, activatedAt={activated_at}{tail}. Rust host/source freshness is not checked.{}",
+            "Payload versus working tree: changed={changed}, missing in release={missing}, extra in release={extra}; artifactDigest={artifact}, activatedAt={activated_at}{tail}. Rust host/source freshness is not checked.{}",
             if passed { String::new() } else { format!(" {GUIDANCE}") }
         ),
     ))
@@ -890,6 +896,29 @@ mod tests {
                 binary.components().collect::<PathBuf>().display()
             )
         );
+        // A pack binary the release names must be there and executable too, named by its pack.
+        put_json(
+            &release,
+            "manifest.json",
+            &json!({ "entries": { "fgos": "bin/fgos", "packs": { "coding": "bin/fgos-coding" } } }),
+        );
+        let row = check_rust_host_binary_present(&cwd, &env);
+        assert!(!row.passed);
+        assert!(
+            message(&row).starts_with("domain pack coding binary does not exist at "),
+            "{}",
+            message(&row)
+        );
+        let pack = put(&release, "bin/fgos-coding", "#!/bin/sh\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let row = check_rust_host_binary_present(&cwd, &env);
+            assert!(message(&row).contains("domain pack coding binary at"));
+            assert!(message(&row).ends_with("is not executable"));
+            fs::set_permissions(&pack, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(check_rust_host_binary_present(&cwd, &env).passed);
         put_json(&release, "manifest.json", &json!({ "entries": {} }));
         assert_eq!(
             message(&check_rust_host_binary_present(&cwd, &env)),
@@ -935,7 +964,7 @@ mod tests {
         };
         for row in [
             check_rust_host_binary_present(&cwd, &env),
-            check_legacy_node_payload_present(&cwd, &env),
+            check_payload_present(&cwd, &env),
         ] {
             assert_eq!(row.status, Some(Status::Skip));
             assert!(row.passed);
@@ -957,10 +986,10 @@ mod tests {
             message(&check_rust_host_binary_present(&cwd, &env)).contains("target/debug/fgos")
                 || cfg!(windows)
         );
-        let row = check_legacy_node_payload_present(&cwd, &env);
-        assert!(!row.passed && message(&row).starts_with("legacy node payload does not exist at "));
-        put(&cwd, "bin/fgos.mjs", "x");
-        assert!(check_legacy_node_payload_present(&cwd, &env).passed);
+        let row = check_payload_present(&cwd, &env);
+        assert!(!row.passed && message(&row).starts_with("payload does not exist at "));
+        put(&cwd, "core/skill.md", "x");
+        assert!(check_payload_present(&cwd, &env).passed);
     }
 
     #[test]
@@ -970,57 +999,41 @@ mod tests {
         fs::create_dir_all(&cwd).unwrap();
         release_with_manifest(
             &cwd,
-            &json!({ "components": { "legacyNode": { "root": "libexec/legacy-node", "entry": "bin/fgos.mjs" } } }),
+            &json!({ "components": { "payload": { "root": "share/fgos" } } }),
         );
         let other = dir.join("other");
         put_json(
             &other,
             "manifest.json",
-            &json!({ "components": { "legacyNode": { "root": "pay", "entry": "main.mjs" } } }),
+            &json!({ "components": { "payload": { "root": "pay" } } }),
         );
-        put(&other, "pay/main.mjs", "x");
+        put(&other, "pay/core/a.md", "x");
         let other_text = other.display().to_string();
         let get = move |k: &str| (k == "FGOS_ACTIVE_RELEASE_PATH").then(|| other_text.clone());
         let env = ReleaseEnv {
             get: &get,
             process_cwd: &dir,
         };
-        assert!(check_legacy_node_payload_present(&cwd, &env).passed);
+        assert!(check_payload_present(&cwd, &env).passed);
         let plain = ReleaseEnv {
             get: &no_env,
             process_cwd: &dir,
         };
-        let row = check_legacy_node_payload_present(&cwd, &plain);
-        // The row names the entry with the platform's own separators.
+        let row = check_payload_present(&cwd, &plain);
+        // The row names the payload root with the platform's own separators.
         assert!(
             !row.passed
                 && message(&row)
                     .replace('\\', "/")
-                    .contains("legacy-node/bin/fgos.mjs")
+                    .contains("release/share/fgos")
         );
     }
 
+    /// The row reads the one payload root of either manifest version: a version 2 content payload, and the Node
+    /// package root of a version 1 release a rollback may still activate. A root missing or escaping the release
+    /// fails the row by name.
     #[test]
-    fn a_payload_root_or_entry_that_escapes_the_release_fails_the_payload_row_by_name() {
-        let dir = scratch("rr-payload-escape");
-        let cwd = dir.join("project");
-        fs::create_dir_all(&cwd).unwrap();
-        release_with_manifest(
-            &cwd,
-            &json!({ "components": { "legacyNode": { "root": "../x", "entry": "bin/fgos.mjs" } } }),
-        );
-        let env = ReleaseEnv {
-            get: &no_env,
-            process_cwd: &dir,
-        };
-        assert_eq!(
-            message(&check_legacy_node_payload_present(&cwd, &env)),
-            "active release manifest's legacyNode root/entry (\"../x\"/\"bin/fgos.mjs\") escapes the active release path"
-        );
-    }
-
-    #[test]
-    fn a_content_payload_release_is_judged_on_its_payload_root_not_on_a_node_entry() {
+    fn the_payload_row_judges_the_payload_root_of_either_manifest_version() {
         let dir = scratch("rr-content-payload");
         let cwd = dir.join("project");
         fs::create_dir_all(&cwd).unwrap();
@@ -1036,21 +1049,31 @@ mod tests {
             get: &get,
             process_cwd: &dir,
         };
-        let row = check_legacy_node_payload_present(&cwd, &env);
-        assert!(!row.passed && message(&row).starts_with("content payload does not exist at "));
+        let row = check_payload_present(&cwd, &env);
+        assert!(!row.passed && message(&row).starts_with("payload does not exist at "));
         put(&release, "share/fgos/core/a.md", "x");
-        let row = check_legacy_node_payload_present(&cwd, &env);
-        assert!(row.passed && message(&row).starts_with("content payload present: "));
+        let row = check_payload_present(&cwd, &env);
+        assert!(row.passed && message(&row).starts_with("payload present: "));
 
         put_json(
             &release,
             "manifest.json",
-            &json!({ "schemaVersion": 2, "components": { "payload": { "root": "../x" } } }),
+            &json!({ "schemaVersion": 1, "components": { "legacyNode": { "root": "libexec/legacy-node", "entry": "bin/fgos.mjs" } } }),
         );
-        assert_eq!(
-            message(&check_legacy_node_payload_present(&cwd, &env)),
-            "active release manifest's payload root (\"../x\") escapes the active release path"
-        );
+        assert!(!check_payload_present(&cwd, &env).passed);
+        put(&release, "libexec/legacy-node/bin/fgos.mjs", "x");
+        assert!(check_payload_present(&cwd, &env).passed);
+
+        for escaping in [
+            json!({ "schemaVersion": 2, "components": { "payload": { "root": "../x" } } }),
+            json!({ "schemaVersion": 1, "components": { "legacyNode": { "root": "../x", "entry": "bin/fgos.mjs" } } }),
+        ] {
+            put_json(&release, "manifest.json", &escaping);
+            assert_eq!(
+                message(&check_payload_present(&cwd, &env)),
+                "active release manifest's payload root (\"../x\") escapes the active release path"
+            );
+        }
     }
 
     #[test]
@@ -1204,7 +1227,7 @@ mod tests {
         let row = f.run();
         assert!(row.passed, "{}", message(&row));
         counts(&row, 0, 0, 0);
-        assert!(message(&row).contains("Node payload"));
+        assert!(message(&row).contains("Payload versus working tree"));
         assert!(message(&row).contains(&format!("artifactDigest=sha256:{}", "a".repeat(64))));
         assert!(message(&row).contains(&format!("activatedAt={ACTIVATED_AT}")));
         assert_eq!(
@@ -1496,7 +1519,7 @@ mod tests {
         assert!(!row.passed, "{name}: {}", message(&row));
         assert!(
             message(&row)
-                .contains("active-release-matches-checkout could not safely compare Node payload"),
+                .contains("active-release-matches-checkout could not safely compare the payload"),
             "{name}: {}",
             message(&row)
         );

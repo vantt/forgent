@@ -261,7 +261,7 @@ Measured over the fgOS repository's 687 maintained documents (platform, knowledg
 | Kind | Example | Register | Distinct values in docs | Documents using it | Status |
 |---|---|---|---|---|---|
 | `cli-verb` | `fgos run` | the CLI's command listing (`fgos --help --json`, 80 commands) | 100 | 420 | in; dead verbs become a rule in [doc-checks 6.2](../doc-checks/spec.md#62-verb-reference-rule) |
-| `path` | `src/state/store.mjs` | `git ls-files`, or a pinned commit on the same line | 715 | 436 | in; dead paths already a doc-health rule |
+| `path` | `src/state/store.mjs` (deleted in c59e306753) | `git ls-files`, or a pinned commit on the same line | 715 | 436 | in; dead paths already a doc-health rule |
 | `symbol` | `applyKnowledgeEvent` | code index (GitNexus where present, else a source scan) | 1749 | 495 | in |
 | `env` | `FGOS_HOST_BIN` | configuration and secrets registries | 36 | 46 | in |
 | `config-key` | `gates.bypass` | configuration schema | not measured cleanly | — | in after a schema-backed extractor exists; a plain dotted-word scan mixes in file names |
@@ -528,19 +528,19 @@ The situation: an agent fixed a bug where a worktree with live uncommitted work 
 
 | Step | Input or result |
 |---|---|
-| Touched code | `src/runner/worktree.mjs` |
+| Touched code | `src/runner/worktree.mjs` (deleted after b9912669cd) |
 | Locating values | `area = runner`, `question = pitfall` (both from the writer) |
-| Narrowing values | `path:src/runner/worktree.mjs` (in 29 sections, weight 5.27), `symbol:reclaimOrphanedCheckout` (6 sections, 6.85), `symbol:isCheckoutDirty` (7 sections, 6.69), `cli-verb:fgos approve` (74 sections, 4.33) |
+| Narrowing values | `path:src/runner/worktree.mjs` (deleted after b9912669cd) (in 29 sections, weight 5.27), `symbol:reclaimOrphanedCheckout` (6 sections, 6.85), `symbol:isCheckoutDirty` (7 sections, 6.69), `cli-verb:fgos approve` (74 sections, 4.33) |
 | Region | 3057 of 5636 sections, because user documents are unset; 91 of them share at least one value |
 
 Top of the ranking:
 
 | Score | Section | Shared values |
 |---|---|---|
-| 16.45 | [`why-reclaimorphanedcheckout-refuses-a-live-session-worktree.md`](../../../../knowledge/why-reclaimorphanedcheckout-refuses-a-checkout-the-calling-s/why-reclaimorphanedcheckout-refuses-a-live-session-worktree.md), top | `reclaimOrphanedCheckout`, `fgos approve`, `src/runner/worktree.mjs` |
+| 16.45 | [`why-reclaimorphanedcheckout-refuses-a-live-session-worktree.md`](../../../../knowledge/why-reclaimorphanedcheckout-refuses-a-checkout-the-calling-s/why-reclaimorphanedcheckout-refuses-a-live-session-worktree.md), top | `reclaimOrphanedCheckout`, `fgos approve` (retired in 4b667b497c), `src/runner/worktree.mjs` (deleted after b9912669cd) |
 | 13.54 | same document, "Root cause" | `reclaimOrphanedCheckout`, `isCheckoutDirty` |
-| 12.11 | [`orphaned-worktree-reclaim-must-check-for-live-uncommitted-work.md`](../../../../knowledge/why-reclaiming-an-orphaned-worktree-checkout-must-check-for/orphaned-worktree-reclaim-must-check-for-live-uncommitted-work.md), top | `reclaimOrphanedCheckout`, `src/runner/worktree.mjs` |
-| 11.96 | `docs/explanation/dispatch-execute-lost-uncommitted-paths-warning.md`, "What shipped" | `src/runner/worktree.mjs`, `isCheckoutDirty` |
+| 12.11 | [`orphaned-worktree-reclaim-must-check-for-live-uncommitted-work.md`](../../../../knowledge/why-reclaiming-an-orphaned-worktree-checkout-must-check-for/orphaned-worktree-reclaim-must-check-for-live-uncommitted-work.md), top | `reclaimOrphanedCheckout`, `src/runner/worktree.mjs` (deleted after b9912669cd) |
+| 11.96 | `docs/explanation/dispatch-execute-lost-uncommitted-paths-warning.md`, "What shipped" | `src/runner/worktree.mjs` (deleted after b9912669cd), `isCheckoutDirty` |
 
 What it shows:
 

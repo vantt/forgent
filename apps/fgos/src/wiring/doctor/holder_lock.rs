@@ -609,13 +609,13 @@ mod tests {
                 "row" => registry
                     .rows
                     .iter()
-                    .filter(|row| row.owner.label == "holder-lock")
+                    .filter(|row| row.owner.component == "holder-lock")
                     .map(|row| row.id.clone())
                     .collect(),
                 _ => registry
                     .fixes
                     .iter()
-                    .filter(|fix| fix.owner.label == "holder-lock")
+                    .filter(|fix| fix.owner.component == "holder-lock")
                     .map(|fix| fix.id.clone())
                     .collect(),
             };

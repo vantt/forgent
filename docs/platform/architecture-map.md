@@ -55,10 +55,10 @@ This section answers one question: from which angles can the same system be look
 
 Read each section below in order: the heading is the question the layering answers, then its meaning, a diagram of the value order, each value with a few example components, how it differs from the others, and its rules. Detailed component authority is in `component-boundary.md`, and the component specs hold the detail behind each row.
 
-To change anything in the block, edit the model (`packages/component-authority/model/layers.yaml` for the layerings, `components.yaml` for the example components) and run `fgos authority render`. Never edit between the markers; `fgos authority render --check` reports any drift.
+To change anything in the block, edit the model (`packages/component-authority/model/layers.yaml` for the layerings, `components.yaml` for the example components) and run `fgos coding authority render`. Never edit between the markers; `fgos coding authority render --check` reports any drift.
 
 <!-- generated:component-authority:architecture-map-layerings -->
-Layerings rendered from `layers.yaml`, one per layering. <!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
+Layerings rendered from `layers.yaml`, one per layering. <!-- rendered from packages/component-authority/model/ by `fgos coding authority render`; edit the model, never this block -->
 
 ### Where does a piece of code stand against the world outside fgOS?
 
@@ -80,6 +80,7 @@ flowchart TD
 - `entry`: Thin boundary adapters and CLI/HTTP entry points that accept external input; the composition root and the only value that wires an adapter to a port.
   - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
   - `fgos-gateway`: Runs the detached HTTP/REST and MCP gateway daemon serving the embedded web dashboard.
+  - `coding-pack`: Declares the coding pack's verbs and runs them in the fgos-coding binary the release ships.
 - `infra`: Outer-ring adapters to external technology (OS, filesystem, git, process, network); they implement ports declared by use-case and may import kernel, domain, and from use-case only the port they implement with its argument and return types.
   - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
   - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
@@ -87,16 +88,16 @@ flowchart TD
 - `use-case`: Application sequences that coordinate domain rules and reach external technology only through the ports they declare, never an infra adapter directly.
   - `supervision`: Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance.
   - `land`: Commits a verified branch or exact paths to the trunk through the git and lock ports, with the base-overlap refusal.
-  - `runner`: Orchestrates ready-work selection, stage routing, work dispatch, worktree management, and merge landing.
+  - `runner`: Orchestrates runner paths, repo locks, rigor rules and agent definitions, and invokes the dispatch surfaces.
 - `domain`: Business rules, invariants, and domain logic inside a component.
   - Distinct from `stack.T7-domain`, `domain-scope.domain`.
+  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `convention`: Generates deterministic artifact names and checks repository path placement conformance.
   - `work-item`: Maintains work item identity and structured facts as Event Store events behind the one `fgos backlog` door, with a fast view and the status and stage design.
-  - `learning-docs-registry`: Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections.
 - `kernel`: Pure shared primitives and core state/schema foundations of fgOS itself with no external I/O adapters.
-  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
-  - `platform-foundations`: Holds platform foundation laws L1-L10 and shared low-level path, formatting, and helper utilities.
   - `canonical-json`: Encodes JSON values into deterministic RFC 8785 canonical byte sequences for hashing and signing.
+  - `yaml-document`: Parses, edits, and merges YAML documents losslessly while preserving comments and source positions.
+  - `write-scope`: Parses declared path write scopes and detects set-level overlap between concurrent footprints.
 
 Distinct from: stack ranks capability dependencies between components; hexagon ranks adapter vs core boundaries inside and across components.
 
@@ -134,21 +135,21 @@ flowchart TD
 - `T9-surface`: host and surface: entry, CLI, verbs, setup, reports
   - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
   - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
-  - `learning-docs-registry`: Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections.
+  - `fgos-gateway`: Runs the detached HTTP/REST and MCP gateway daemon serving the embedded web dashboard.
 - `T8-delivery`: Work delivery lifecycle: choosing work, driving it to completion, and keeping it durable on main
   - `work-item`: Maintains work item identity and structured facts as Event Store events behind the one `fgos backlog` door, with a fast view and the status and stage design.
   - `supervision`: Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance.
   - `land`: Commits a verified branch or exact paths to the trunk through the git and lock ports, with the base-overlap refusal.
 - `T7-domain`: Skill and Domain: domain doctrines, domain workflows, and domain-specific capabilities; components domain-components, domain-registry-loader, coding-domain and group-thinking
+  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `domain-components`: Houses isolated business-domain workflows, skills, task specifications, and doctrines under domains/.
   - `domain-registry-loader`: Loads and validates domain declarations, workflow definitions, stage operations, and role mappings at runtime.
-  - `coding-domain`: Defines coding-domain workflows, worktree isolation doctrine, merge catchup policies, and verification rules.
 - `T6-workflow`: Workflow: guide schema, case ledger, reservations, admission and propose
   - `workflow`: Manages workflow guide schemas, case ledgers, reservations, and unit admission.
 - `T5-execution`: Execution: Execution Core, Dispatch Transport, Seat Binding, Agent Confinement, Run Result, Executor Model
   - `seat-binding`: Selects and ranks the executor, model, tier, and account assigned to each agent seat.
   - `execution-core`: Drives single-unit execution runs, seat rounds, admission settlement, and posture enforcement through the run door.
-  - `dispatch-transport`: Builds dispatch plans, requests agent confinement, and launches supervised executor attempts.
+  - `agent-confinement`: Compiles confinement policies and enforces OS sandbox boundaries before agent processes start.
 - `T4-agent-runtime`: Agent runtime environment: run-supervisor, launch-gate, agent-mailbox
   - `run-supervisor`: Supervises single-attempt worker processes, enforces deadlines, and provides attempt adoption and cleanup.
   - `launch-gate`: Holds the confined agent process root, applies environment scrubbing, and awaits the GO signal before exec.
@@ -162,13 +163,13 @@ flowchart TD
   - `terminal-control`: Allocates, addresses, and manages terminal multiplexer panes across multiplexer drivers.
   - `session-rotation`: Rotates active agent sessions across context-window boundaries and writes continuation handoffs.
 - `T1-identity`: holder-lock, identity, convention, config facade
-  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
   - `convention`: Generates deterministic artifact names and checks repository path placement conformance.
+  - `holder-lock`: Arbitrates resource lock ownership, main-checkout mutexes, and state root resolution.
 - `T0-native`: process facts, native door and shared leaves
   - `process`: Determines OS process liveness by identity and delivers controlled termination signals.
-  - `platform-foundations`: Holds platform foundation laws L1-L10 and shared low-level path, formatting, and helper utilities.
   - `containment-port`: Defines the OS-neutral process domain port and containment guarantees for each worker attempt.
+  - `durable-file`: Provides crash-safe atomic file writes using temporary files, fsync, and atomic rename.
 
 Distinct from: hexagon ranks inner core vs outer adapter role; stack ranks bottom-up capability dependency tiers between components. orchestration-ring ranks orchestration decision scope.
 
@@ -199,20 +200,20 @@ flowchart TD
   - Same meaning as `stack.T9-surface`.
   - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
   - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
-  - `learning-docs-registry`: Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections.
+  - `fgos-gateway`: Runs the detached HTTP/REST and MCP gateway daemon serving the embedded web dashboard.
 - `orchestrator`: Selects which work runs next and babysits work already running until it ends (watching, spotting a stall, recovering, telling a person).
   - `supervision`: Schedules project plans across lane pools, watches running heads, and handles supervision events without human attendance.
 - `launcher`: Starts one work item that was already chosen; called by orchestrator or surface.
   - `work-item`: Maintains work item identity and structured facts as Event Store events behind the one `fgos backlog` door, with a fast view and the status and stage design.
   - `land`: Commits a verified branch or exact paths to the trunk through the git and lock ports, with the base-overlap refusal.
-  - `runner`: Orchestrates ready-work selection, stage routing, work dispatch, worktree management, and merge landing.
+  - `runner`: Orchestrates runner paths, repo locks, rigor rules and agent definitions, and invokes the dispatch surfaces.
 - `router`: Chooses the domain or workflow based on the work item and its stage or status.
 - `driver`: Drives one work item step by step through a workflow to execute it.
   - `workflow`: Manages workflow guide schemas, case ledgers, reservations, and unit admission.
 - `dispatcher`: Brokers a single execution run.
   - `seat-binding`: Selects and ranks the executor, model, tier, and account assigned to each agent seat.
   - `execution-core`: Drives single-unit execution runs, seat rounds, admission settlement, and posture enforcement through the run door.
-  - `dispatch-transport`: Builds dispatch plans, requests agent confinement, and launches supervised executor attempts.
+  - `executor-model`: Defines executor configuration entries, invocation capabilities, and derived doctor checks.
 - `none`: Plays no orchestration role (foundations, domain doctrine, documents, or single-attempt rule enforcement).
   - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
@@ -233,11 +234,12 @@ flowchart TD
 ```
 
 - `core`: Shared fgOS platform code outside domains/<name>/ that never couples to a specific business domain.
-  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `packaging-distribution`: Builds release artifacts, manages installation and setup, and runs doctor readiness checks.
   - `host-surface`: Exposes fgOS CLI entrypoints, verb dispatch, argument parsing, and exit envelopes.
+  - `config`: Resolves project and global configuration files against schemas into effective configuration snapshots.
 - `domain`: Code private to one business domain under domains/<name>/ that never imports another domain.
   - Distinct from `stack.T7-domain`.
+  - `component-authority`: Maintains the single structural model of components, layerings, doors, contracts, and path ownership.
   - `domain-components`: Houses isolated business-domain workflows, skills, task specifications, and doctrines under domains/.
   - `coding-domain`: Defines coding-domain workflows, worktree isolation doctrine, merge catchup policies, and verification rules.
 
@@ -309,7 +311,7 @@ record kèm nâng version — supersede, không sửa ngầm.
 
 **Changelog v0.2 → v0.3** (record [0012](work-state/decisions/retired-decision-history.md#d-adr0012-mô-hình-đồ-thị-cạnh-định-kiểu-hợp-nhất-thay-thế-depsparent-tách-rời) — supersede ADR0002, chi tiết ở §11):
 
-1. `src/state/dep-graph.mjs` (§6) không còn chỉ kiểm chu trình trên `deps` —
+1. `src/state/dep-graph.mjs` (deleted in c59e306753) (§6) không còn chỉ kiểm chu trình trên `deps` —
    đổi thành đồ thị cạnh-định-kiểu HỢP NHẤT `blocks`+`parent-child` (`deps`
    chiếu `blocks`, `parent` chiếu `parent-child`), đã ship + verify xanh.
 2. Contract **CTR002** (§7) thêm mệnh đề bất biến phi-chu-trình: bảo đảm một-cửa-
@@ -445,8 +447,8 @@ dependency-rule: adapter phụ thuộc domain, domain phụ thuộc mỗi chất
 | Tầng | Phận sự một dòng | File thật |
 |---|---|---|
 | Host Adapter | *ổ cắm*: nội dung config + hook đặc-thù-harness; **không có code trong repo** — code chỉ có port | runner config (executor claude CLI…), hooks |
-| Entry Surface | cửa vào mỏng — parse, gọi xuống, in kết quả + exit code | `bin/fgos.mjs` · `bin/fgos-runner.mjs` (removed in `6943966d04`) |
-| Use-case | dàn trình tự nghiệp vụ — "làm gì trước, gì sau" | `src/runner/loop.mjs` (removed in `6943966d04`) |
+| Entry Surface | cửa vào mỏng — parse, gọi xuống, in kết quả + exit code | `bin/fgos.mjs` · `bin/fgos-runner.mjs` (deleted before 468c61e7a6) |
+| Use-case | dàn trình tự nghiệp vụ — "làm gì trước, gì sau" | `src/runner/loop.mjs` (deleted before 468c61e7a6) |
 | Infra | cổng side-effect, mỗi loại đúng một cửa | `store.mjs` · `worktree.mjs` · `dispatch.mjs` |
 | Domain | luật thuần — transition, ready, fold, recovery-matrix, anti-loop | `fsm` · `frontier` · `replay` · `recovery` · `anti-loop` |
 | State Kernel | chất liệu bền — schema + event log + views | `events.mjs` · `work.mjs` · JSONL |
@@ -509,7 +511,7 @@ Ghi chú ranh giới nghĩa (v0.2):
 
 Ba hệ quả: (1) reactor nhận signal phải đọc lại event/state trước khi hành động;
 (2) signal lossy ⇒ reactor idempotent ⇒ **anti-loop là điều kiện tiên quyết của
-signal** (và anti-loop đã là module sống — `src/runner/anti-loop.mjs`, §6); (3) một
+signal** (và anti-loop đã là module sống — `src/runner/anti-loop.mjs` (deleted in c59e306753), §6); (3) một
 signal thường gộp nhiều event.
 
 ##### Vòng phản ứng — động cơ tương lai của fan-out
@@ -548,7 +550,7 @@ contract (§7).
 
 Tinh chỉnh v0.2: **tag control không đặt trên cửa.** Entry "0 business logic" thì
 không quyết gì — control thuộc use-case/domain đứng sau verb (frontier quyết ready,
-loop quyết dispatch), không thuộc `bin/fgos.mjs`.
+loop quyết dispatch), không thuộc `bin/fgos.mjs` (deleted after 352bc104c0).
 
 ##### Mô hình tag giải tan các câu hỏi ranh giới cũ
 
@@ -577,7 +579,7 @@ mô hình (không còn đếm tay module). `test/{state,runner,cli,e2e}` follow 
 ##### Component registry (from model)
 
 <!-- generated:component-authority:architecture-map-components -->
-Component registry rows from the model, one per component and subcomponent, sorted by id. <!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
+Component registry rows from the model, one per component and subcomponent, sorted by id. <!-- rendered from packages/component-authority/model/ by `fgos coding authority render`; edit the model, never this block -->
 
 | Component | Parent | Hexagon | Stack | Orchestration ring | Status | Owns | Must not own | Owner doc |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -588,18 +590,19 @@ Component registry rows from the model, one per component and subcomponent, sort
 | `agent-start-context` | — | infra | T3-event | none | live | selection of rules for a start; start facts and their live values; payload and contributor placement; per-delivery byte budget; the per-start record | rule storage and the when: key registry; spawning a session or delivering text to it; writing host files and the projection ledger | `docs/platform/agent-start-context/spec.md` |
 | `canonical-json` | — | kernel | T0-native | none | live | RFC 8785 canonical JSON serialization | json parsing outside canonical form | `docs/platform/component-boundary.md` |
 | `coding-domain` | `domain-components` | use-case | T7-domain | none | live | coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine; the pre-land verification a code branch passes before `fgos land` (domains/coding/AGENTS.md) and the verify config namespace (core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml); product/design, cook, bugfix, and small-change policies; repo scope, footprint, worktree/branch/isolation; merge/catchup, technical approval; coding evidence adapters | generic Work lifecycle; generic Agent Coordination runtime; direct executor launch; final confidence outside Run Result Evaluator | `docs/platform/component-boundary.md` |
-| `component-authority` | — | kernel | T1-identity | none | live | who owns what: components, subcomponents, doors, contract index, file-to-component mappings; single structural model at packages/component-authority/model/; locate and declare doors for structural registration | contract contents (owned by providing components); runtime agent confinement (owned by Agent Confinement Authority); business rules and RULs (owned by individual area specs); L1-L10 platform laws and design principles (owned by platform foundations); decision records and historical narratives (owned by individual area specs) | `docs/platform/component-authority/spec.md` |
-| `config` | — | infra | T1-identity | none | live | configuration files, schemas, and effective config snapshot; config facade src/config/facade.mjs | secrets storage; lock implementations; yaml parsing | `docs/platform/config/spec.md` |
+| `coding-pack` | `coding-domain` | entry | T7-domain | none | live | the pack manifest domains/coding/pack.yaml: verbs, sub-verbs, flags and permission rows; the fgos-coding binary: argument checks against the manifest, project root, and the call into each verb | routing a verb to a pack (owned by host-surface: apps/fgos/src/pack_exec.rs); the component authority model and its rules (owned by component-authority) | `docs/platform/component-authority/spec.md` |
+| `component-authority` | — | domain | T7-domain | none | live | who owns what: components, subcomponents, doors, contract index, file-to-component mappings; single structural model at packages/component-authority/model/; locate and declare doors for structural registration; the `fgos coding authority` verb of the coding pack: locate, model, declare, render and check | contract contents (owned by providing components); runtime agent confinement (owned by Agent Confinement Authority); business rules and RULs (owned by individual area specs); L1-L10 platform laws and design principles (owned by platform foundations); decision records and historical narratives (owned by individual area specs) | `docs/platform/component-authority/spec.md` |
+| `component-authority-adapters` | `component-authority` | infra | T7-domain | none | live | the ports' implementations the authority verb wires: checkout, backlog rows, model directory, score store, host approvals | the model and its rules (owned by component-authority) | `docs/platform/component-authority/spec.md` |
+| `config` | — | infra | T1-identity | none | live | configuration files, schemas, and effective config snapshot | secrets storage; lock implementations; yaml parsing | `docs/platform/config/spec.md` |
 | `containment-port` | `process` | infra | T0-native | none | live | containment port contract and process domain guarantees | attempt envelope; run supervisor process | `docs/platform/process/spec.md` |
 | `convention` | — | domain | T1-identity | none | live | artifact placement rules; path conventions and slugs; convention check | filesystem operations; state store writes | `docs/platform/convention/spec.md` |
-| `dispatch-transport` | — | infra | T5-execution | dispatcher | live | dispatch planning and launch; executor adapter invocation; confinement request assembly; Assignment-to-DispatchPlan resolution; governance/egress; launch, timeout, cancellation, retry attempt metadata | work lifecycle; unit run settlement; seat ranking; Semantic operation choice; evidence confidence; coding merge/approval | `docs/platform/runner/spec.md` |
-| `document-identity` | `documentation` | domain | T8-delivery | none | live | document axis model, locate before write, and claim units; locate port (packages/documentation/rust); its search runs through semantic-search, space doc-locate; fgos doc locate sub-verb (wiring apps/fgos/src/wiring/doc_locate.rs); Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json) | convention placement; doc checks; the search engine link, index databases, index lifecycle and the embedding model (semantic-search is the search door) | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| `document-identity` | `documentation` | domain | T8-delivery | none | live | document axis model, locate before write, and claim units; locate port (packages/documentation/rust); its search runs through semantic-search, space doc-locate; fgos doc locate sub-verb (wiring apps/fgos/src/wiring/doc_locate.rs); Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json); knowledge registry and resolution; retrospective learning and doc indexing; retrospective knowledge capture; doc slot/topic registry, projections, traces; end-user docs index; learning outputs | convention placement; doc checks; the search engine link, index databases, index lifecycle and the embedding model (semantic-search is the search door) | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | `documentation` | — | domain | T8-delivery | none | designed | documentation architecture and maintained corpus | runtime state mutation; code execution | `docs/platform/documentation/spec.md` |
 | `domain-components` | — | use-case | T7-domain | none | live | domain-specific workflows, skills, task specs, and doctrine | generic runner primitives; state store kernel | `docs/platform/component-boundary.md` |
 | `domain-registry-loader` | — | infra | T7-domain | none | live | runtime definition registry, domain and workflow loader, workflow definition validation; workflow/stage/operation declarations, task-spec/skill references, roles; workflow definition validation/projection | runtime session state; Work lifecycle writes; dispatch target choice; evidence confidence; setup/distribution config authority | `docs/platform/component-boundary.md` |
 | `durable-file` | — | infra | T0-native | none | live | atomic and durable file write primitives, fsync | file contents; lock acquisition | `docs/platform/component-boundary.md` |
 | `event-store` | — | infra | T3-event | none | live | event sealing, refs/fgos/* publication; event streams and causal ordering | event schema definitions; business projection logic | `docs/platform/event-store/spec.md` |
-| `execution-core` | — | infra | T5-execution | dispatcher | live | unit run execution loop; run admission and settlement; posture enforcement; Run creation; in-process Run mechanism | seat ranking; work lifecycle; git merge; Semantic operation choice; evidence confidence; coding merge/approval | `docs/platform/runner/spec.md` |
+| `execution-core` | — | infra | T5-execution | dispatcher | live | unit run execution loop; run admission and settlement; posture enforcement; Run creation; in-process Run mechanism; dispatch planning and launch; executor adapter invocation; confinement request assembly; Assignment-to-DispatchPlan resolution; governance/egress; launch, timeout, cancellation, retry attempt metadata | seat ranking; work lifecycle; git merge; Semantic operation choice; evidence confidence; coding merge/approval | `docs/platform/runner/spec.md` |
 | `executor-model` | `execution-core` | infra | T5-execution | dispatcher | live | executor model and derived facts; executor doctor judgments | seat ranking; dispatch launch | `docs/platform/runner/contracts/executor-model.md` |
 | `fgos-gateway` | — | entry | T9-surface | surface | live | REST API, MCP gateway, embedded web dashboard bundle | transport internals; in-process runner | `docs/platform/herdr-web-dashboard/spec.md` |
 | `git` | — | infra | T2-workspace | none | live | git repository operations; worktree allocation and removal; refs management and publication; main-checkout mass-delete verdict | work lifecycle semantics; event stream interpretation | `docs/platform/git/spec.md` |
@@ -613,16 +616,15 @@ Component registry rows from the model, one per component and subcomponent, sort
 | `identity` | — | infra | T1-identity | none | live | writer identity minting and verification; machine and project id minting; launcher env scrub | lock authority; claim authority | `docs/platform/identity/spec.md` |
 | `land` | — | use-case | T8-delivery | launcher | live | the land door: commits an accepted change to the trunk through the git and lock ports; the base-overlap refusal; the land attempt record (`fgos.land.attempt`) | work item records and their renders (owned by work-item); plan, backlog and discussion files; verification: tests, gates, regenerate, plan contract (owned by the producing domain, coding-domain for code); git mutation primitives and the merge-slot lock (owned by git and holder-lock); when to land and the reaction to a refusal (owned by supervision) | `docs/platform/land/spec.md` |
 | `launch-gate` | `run-supervisor` | infra | T4-agent-runtime | none | live | agent process gate, env scrub application, and hard ceiling enforcement | supervisor adoption; seat assignment | `docs/platform/run-supervisor/spec.md` |
-| `learning-docs-registry` | — | domain | T9-surface | surface | live | knowledge registry and resolution; retrospective learning and doc indexing; retrospective knowledge capture; doc slot/topic registry, projections, traces; end-user docs index; learning outputs | work lifecycle mutation; run execution truth; Agent Coordination runtime; RunResult confidence | `docs/platform/work-state/contracts/knowledge-registry.md` |
 | `observe` | — | infra | T3-event | none | live | friction repository and metrics collection; case lifecycle journals and telemetry; Measurement and scorecard calculation across substrate entities (run, session, executor, case, work); case lifecycle and snapshot journals, written as record kinds through RecordDoor under .fgos/observe/records/; independent friction repository (.fgos/observe/friction/); writer shards; store locks (.fgos/observe/.lock); snapshots; declaring ObservationSource / LegacyFrictionSource traits | work item status mutation; work item status/stage mutation; dispatch governance; RunResult confidence truth; Agent Coordination session lifecycle; direct dispatch governance | `docs/platform/observe/spec.md` |
 | `packaging-distribution` | — | infra | T9-surface | surface | live | packaging, release artifacts, and distribution; doctor readiness registry and check execution; setup and global/project config precedence; config defaults, config merge; install/upgrade/distribution health; required binaries/services/directories; doctor checks/fixes registry | runtime lifecycle truth; state store writes; domain workflow execution; Domain behavior; lifecycle mutation; dispatch or evidence truth | `docs/platform/packaging-distribution/spec.md` |
-| `platform-foundations` | — | kernel | T0-native | none | live | pure foundation utilities; common path and text helpers | domain-specific logic; lifecycle writes; direct process control | `docs/platform/platform-foundations.md` |
+| `platform-foundations` | — | kernel | T0-native | none | designed | pure foundation utilities; common path and text helpers | domain-specific logic; lifecycle writes; direct process control | `docs/platform/platform-foundations.md` |
 | `process` | — | infra | T0-native | none | live | process liveness judgement; process signalling and process domain facts | attempt supervision; run lifecycle; terminal control | `docs/platform/process/spec.md` |
 | `questions` | — | domain | T3-event | none | live | owner question shape and states; questions verbs and receipt hook | workflow gates; wake-up of idle asker | `docs/platform/questions/spec.md` |
 | `resource-referee` | — | kernel | T0-native | none | live | resource referee evaluation and claim arbitration | resource locking; filesystem state | `docs/platform/resource-referee/spec.md` |
 | `run-result` | — | infra | T5-execution | none | live | Worker result parsing; evidence collection coordination; artifact freshness/provenance checks; confidence decision; RunResult normalization; failure classification for one Assignment Run; run outcome derivation; evidence policy evaluation; result normalization | Executor launch; provider choice; Work lifecycle; session completion policy; domain-specific evidence collection ownership | `docs/platform/runner/spec.md` |
 | `run-supervisor` | — | infra | T4-agent-runtime | none | live | attempt supervision and receipts; adopt door and cleanup; attempt timeout enforcement; head request socket (a confined head's route to host verbs, head_request.rs); run directory listing (assignment_layout.rs) | terminal pane control; provider selection; work evaluation | `docs/platform/run-supervisor/spec.md` |
-| `runner` | — | use-case | T8-delivery | launcher | live | runner paths and repo locks; agent definitions and rigor rules; Ready-work selection; automation loop policy; declared Stage Operation choice; cross-flow routing; park/halt behavior; recovery/anti-loop around Work execution; invoking lifecycle verbs and dispatch surfaces | work lifecycle; state store truth | `docs/platform/runner/spec.md` |
+| `runner` | — | use-case | T8-delivery | launcher | live | runner paths and repo locks; agent definitions and rigor rules; cross-flow routing; park/halt behavior; invoking lifecycle verbs and dispatch surfaces | work lifecycle; state store truth | `docs/platform/runner/spec.md` |
 | `seat-binding` | — | infra | T5-execution | dispatcher | live | seat ranking and tier ladder; account assignment policy; executor binding; executor/provider/model/tier/mechanism selection; exactly two routing identities (capability, executor-id); purpose/--for is capability compatibility syntax; job is not a routing identity (ADR-004 (reserved unused job routing identity)) | execution launch; transport; confinement; seat list; Semantic operation choice; Work lifecycle; evidence confidence; coding merge/approval | `docs/platform/seat-binding/spec.md` |
 | `secrets` | — | infra | T1-identity | none | live | secrets storage and credential retrieval | config file parsing | `docs/platform/secrets/spec.md` |
 | `semantic-search` | — | kernel | T0-native | none | live | pkm linking: the only crate whose manifest names a pkm-* dependency, and the one pkm pin (packages/semantic-search/rust); search space declarations (packages/semantic-search/spaces.v1.json): id, owner, question, door, corpus, threshold, worker and worker idle time of every space; index databases, derived from the space id under .fgos/runtime/search-spaces/<id>/; rebuildable views, never source state; index lifecycle of every space: status, stop, reset and run (fgos search-space), and the worker entry a space runs in; the embedding model check and fetch, the machine model folder, and the semanticSearch config namespace (semanticSearch.modelSource); pkm's licence copies (packages/semantic-search/third-party/pkm) | what a consumer's door ranks or filters; process spawning; a query over several spaces or a merged score across spaces | `docs/platform/semantic-search/spec.md` |
@@ -630,7 +632,7 @@ Component registry rows from the model, one per component and subcomponent, sort
 | `session-rotation` | — | infra | T2-workspace | none | live | session rotation mechanics; session handoff contract | work lifecycle writes; identity minting | `docs/platform/session-host/spec.md` |
 | `supervision` | — | use-case | T8-delivery | orchestrator | live | project supervisor orchestration; plan admission and the pending footprint widen records; portfolio status and plan lane pool; when a plan lands and the reaction to a land refusal | work item state writes; git mutation primitives and the merge-slot lock (owned by git and holder-lock); the land door (owned by land) | `docs/platform/supervision/spec.md` |
 | `terminal-control` | — | infra | T2-workspace | none | live | terminal pane allocation and lifecycle; multiplexer driver port | run supervision; containment; agent protocol | `docs/platform/terminal-control/spec.md` |
-| `work-item` | — | domain | T8-delivery | launcher | live | work item identity, status, and stage; structured item facts as Event Store events; the `fgos backlog` door and the item view and its queries; related refs, context refs, document refs; human gates on an item; plan and discussion claim facts and the `fgos backlog claim` verb; the checkpoint: reverse load, render and landing of its own files (`fgos backlog checkpoint`); the frozen Work store (read-only until the item-record plans delete it) | Work's frozen runner claim and return; Work lifecycle verbs; unit execution; assignment membership; git merge and worktree mutation; Agent runtime; executor choice; evidence confidence; coding merge/worktree/technical approval | `docs/platform/work-state/spec.md` |
+| `work-item` | — | domain | T8-delivery | launcher | live | work item identity, status, and stage; structured item facts as Event Store events; the `fgos backlog` door and the item view and its queries; related refs, context refs, document refs; human gates on an item; plan and discussion claim facts and the `fgos backlog claim` verb; the checkpoint: reverse load, render and landing of its own files (`fgos backlog checkpoint`); the read-only Work observation source over the project stream's Work events | Work's frozen runner claim and return; Work lifecycle verbs; unit execution; assignment membership; git merge and worktree mutation; Agent runtime; executor choice; evidence confidence; coding merge/worktree/technical approval | `docs/platform/work-state/spec.md` |
 | `workflow` | — | infra | T6-workflow | driver | live | workflow guide and case ledger; admission port implementation; reservations and route events | git mutation; work status; locks; unit execution | `docs/platform/workflow/spec.md` |
 | `write-door` | `documentation` | domain | T8-delivery | none | designed | documentation write procedure and template enforcement | document identity axes; admission policy | `docs/platform/documentation/subcomponents/write-door/spec.md` |
 | `write-scope` | — | kernel | T0-native | none | live | write scope parsing, overlap detection, and set-level collisions | git commit enforcement; filesystem access | `docs/platform/write-scope/spec.md` |
@@ -651,7 +653,7 @@ Component registry rows from the model, one per component and subcomponent, sort
 | Slice | Component con dự kiến (nhà) | Contracts | PBI |
 |---|---|---|---|
 | friction capture | fold friction (Domain) + điểm ghi tại park/halt (Use-case) | CTR002 | STR3-S2 |
-| `fgos submit` + auto-classify | verb (Entry) + use-case intake (Use-case) | **CTR001 port đầu tiên tại đây** (nay đủ mọi verb, STR37), CTR002 | STR14 (removed in `471aa547aa`) |
+| `fgos submit` (retired before 468c61e7a6) + auto-classify | verb (Entry) + use-case intake (Use-case) | **CTR001 port đầu tiên tại đây** (nay đủ mọi verb, STR37), CTR002 | STR14 |
 | runner sơ khởi clarify/discovery | use-case (Use-case) | CTR003, CTR004 | STR15 |
 | planner/decomposer | use-case (Use-case) — tag **control**, decide-altitude, không bao giờ là worker | CTR002 | STR16 |
 | PR adapter + merge policy | adapter (Infra) + policy (Use-case) | CTR005 | STR17 |
@@ -670,13 +672,13 @@ mũi tên nội bộ (frontier, recovery) không cần — đó không phải l�
 Cột Contract lấy từ trường `meaning` của model (phần sau `": "` là nội dung hợp đồng; cột Boundary giữ nhãn ranh giới). Ô Path để trống (`—`) khi model không có file (planned/idea).
 
 <!-- generated:component-authority:architecture-map-contracts -->
-Contract registry rows from the model, one per contract, sorted by id. <!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
+Contract registry rows from the model, one per contract, sorted by id. <!-- rendered from packages/component-authority/model/ by `fgos coding authority render`; edit the model, never this block -->
 
 | ID | Boundary | Contract | Provider | Consumers | Status | Path |
 | --- | --- | --- | --- | --- | --- | --- |
 | `CTR001` | người/agent ↔ CLI | `fgos.v1` envelope `{contract, generated_at, data_hash, data}` trên MỌI verb + exit-code taxonomy đóng (nguồn duy nhất: `packages/host-runtime/contracts/exit-codes.v1.json` (Node `EXIT_CODES`, Rust host `packages/host-runtime/rust/src/exit_codes.rs`)) + stdout=data/stderr=chẩn-đoán + sổ verb máy-đọc `--help --json` (`{schema_version, commands[]}`, `schema_version` hiện `'2.0'`; mỗi verb mang `touchesState`+`externalEffect` — hai trục thay `access` cũ — cộng `paginated` khai verb nào phân trang qua con trỏ đục `--cursor`/`--limit`, cộng `multiValueFormat` trên tham số nhiều-giá-trị, và `deprecated` khi một verb là legacy compatibility, per str46-io-contract verb-catalog axes + P8 (packaging-distribution workspace/runtime skeleton); xem `docs/platform/work-state/contracts/cli-io-contract.md` cho hợp đồng đầy đủ) | `host-surface` | `packaging-distribution` | live | `packages/host-runtime/contracts/exit-codes.v1.json` |
-| `CTR002` | mọi caller ↔ store | bốn vế: (a) verbs một-cửa-GHI — đọc tự do; (b) event schema v2; (c) luật evolution (additive event, lazy view key, tolerate-unknown-field, hard-fail-unknown-version); (d) bất biến phi-chu-trình (record ADR0012 (acyclic unified blocks+parent-child graph at the write door)): đồ thị cạnh-định-kiểu hợp nhất `blocks`+`parent-child` (chiếu từ `deps`+`parent`) được cửa ghi bảo đảm phi-chu-trình — `addWork`/`editWork` từ chối mọi ghi khép một chu trình trên đồ thị hợp nhất, không chỉ trên `deps`. Nợ có tên: một-cửa là per-process; multi-process cần lease (chưa có) | `work-item` | `runner`, `host-surface`, `execution-core` | live | `src/state/store.mjs` |
-| `CTR003` | orchestrator ↔ worker | dispatch: việc + verify đòi hỏi + proof khi về; trust boundary của worker: sandbox = nhánh `fgw/` cô lập (worktree) + vay 3 field RUN_CONTRACT khi fan-out (`forbidden_paths`, `required_outputs`, `result_json_schema`); kênh báo-cáo-không-ghi (record ADR0013 (worker report-not-write discovered channel)): worker CÓ THỂ phát khối `fgos-discovered` (dữ liệu thuần) để nêu việc mới phát hiện — vẫn không gọi `fgos`/ghi `.fgos/`; RUNNER đọc và tự tạo item `discoveredFrom` (runner vẫn một-cửa-ghi) | `runner` | `host-surface` | live | `src/runner/work-dispatch.mjs` |
+| `CTR002` | mọi caller ↔ store | bốn vế: (a) verbs một-cửa-GHI — đọc tự do; (b) event schema v2; (c) luật evolution (additive event, lazy view key, tolerate-unknown-field, hard-fail-unknown-version); (d) bất biến phi-chu-trình (record ADR0012 (acyclic unified blocks+parent-child graph at the write door)): đồ thị cạnh-định-kiểu hợp nhất `blocks`+`parent-child` (chiếu từ `deps`+`parent`) được cửa ghi bảo đảm phi-chu-trình — `addWork`/`editWork` từ chối mọi ghi khép một chu trình trên đồ thị hợp nhất, không chỉ trên `deps`. Nợ có tên: một-cửa là per-process; multi-process cần lease (chưa có) | `work-item` | `runner`, `host-surface` | live | `docs/platform/work-state/spec.md` |
+| `CTR003` | orchestrator ↔ worker | dispatch: việc + verify đòi hỏi + proof khi về; trust boundary của worker: sandbox = nhánh `fgw/` cô lập (worktree) + vay 3 field RUN_CONTRACT khi fan-out (`forbidden_paths`, `required_outputs`, `result_json_schema`); kênh báo-cáo-không-ghi (record ADR0013 (worker report-not-write discovered channel)): worker CÓ THỂ phát khối `fgos-discovered` (dữ liệu thuần) để nêu việc mới phát hiện — vẫn không gọi `fgos`/ghi `.fgos/`; RUNNER đọc và tự tạo item `discoveredFrom` (runner vẫn một-cửa-ghi) | `runner` | `host-surface` | live | `packages/execution/engine/src/assignment_runner/` |
 | `CTR004` | người ↔ hệ (bất đồng bộ) | ask/answer + trạng thái `awaiting-human`; frontier loại việc đang chờ; carries version token CTR004/v1 embodied through the `SCHEMA_VERSION` field of source `work.move` events (currently 3) rather than a separate field on `gates[id]`, per str46-io-contract gate version token | `work-item` | `host-surface`, `runner` | live | `docs/platform/work-state/spec.md` |
 | `CTR005` | hệ ↔ người (PR) | review gate + merge policy + integrated re-verify sau merge | `runner` | — | planned | — |
 | `CTR006` | agent ↔ agent | routing-handoff contract + trust boundary | `runner` | `host-surface` | live | `docs/platform/runner/contracts/routing-handoff.md` |
@@ -685,7 +687,7 @@ Contract registry rows from the model, one per contract, sorted by id. <!-- rend
 | `CTR009` | model gateway ↔ provider | `executor.v1`: runner config `{command, args[]}` thay `{prompt}`/`{model}` per-element — không nối chuỗi; validate RunnerConfigError tại nạp | `executor-model` | `runner` | live | `packages/execution/contracts/executor-model.v1.json` |
 | `CTR010` | fgos Gateway REST server ↔ web/desktop/API clients | `fgos-gateway.v1`: REST `/v1` qua HTTP+JSON; OpenAPI là contract được phục vụ tại `/contract` | `fgos-gateway` | — | live | `docs/platform/herdr-web-dashboard/contracts/fgos-gateway-api-v1.yaml` |
 | `CTR011` | dispatch ↔ executor adapter | `confinement-authority.v1`: nhãn registry chỉ có trong tài liệu, không phải version stamp trong code; một cửa runtime duy nhất `prepareConfinementForLaunch(request)` trước khi run supervisor chạy agent; chuẩn hóa `confinement-policy.v1`, compile `confinement-plan.v1`, đối chiếu năng lực backend driver (`bwrap` v1 với 8 falsification probes), fail-closed cho `required`, cấm bypass thiếu full confinement, và phát `confinement-attestation.v1` bền | `agent-confinement` | `execution-core` | live | `docs/platform/agent-confinement/contracts/confinement-authority-v1.md` |
-| `CTR012` | Workflow step definition ↔ Assignment builder | `workflow-step-operation`: operation identity, TaskSpec, Skill, Role, dispatch hints và evidence/mutation expectations được normalize/de-duplicate rồi chiếu vào Assignment; payload hiện không có version field | `workflow` | `workflow`, `runner`, `host-surface` | live | `docs/platform/agent-coordination/contracts/workflow-stage-operation.md` |
+| `CTR012` | Workflow step definition ↔ Assignment builder | `workflow-step-operation`: operation identity, TaskSpec, Skill, Role, dispatch hints và evidence/mutation expectations được normalize/de-duplicate rồi chiếu vào Assignment; payload hiện không có version field | `workflow` | `workflow`, `host-surface` | live | `docs/platform/agent-coordination/contracts/workflow-stage-operation.md` |
 | `CTR013` | Assignment repository ↔ Dispatch Control Plane | `Assignment`: immutable persisted request được đọc lại qua attempts/recovery; payload hiện không có contract/schema version field (chỉ có policy/normalizer stamps). DispatchPlan không có id riêng và tiếp tục được chở trong `assignment-run.v2` | `run-result` | `execution-core`, `run-result`, `runner`, `host-surface` | live | `docs/platform/agent-coordination/contracts/assignment-run-runresult.md` |
 | `agent-context-engine/effective-rules.v1` | Machine-readable contract file effective-rules.v1.json owned under packages/agent-context-engine/contracts/. | Machine-readable contract file effective-rules.v1.json owned under packages/agent-context-engine/contracts/. | `agent-context-engine` | `host-surface` | live | `packages/agent-context-engine/contracts/effective-rules.v1.json` |
 | `agent-context-engine/outside-unit.v1` | Hold outside instruction units, the held entry and label schema of text another tool wrote into a file an agent CLI reads whole (store layout, label fields, label door refusals), with vectors under vectors/outside/. | Hold outside instruction units, the held entry and label schema of text another tool wrote into a file an agent CLI reads whole (store layout, label fields, label door refusals), with vectors under vectors/outside/. | `agent-context-engine` | `agent-start-context`, `host-surface` | live | `packages/agent-context-engine/contracts/outside-unit.v1.json` |
@@ -712,7 +714,6 @@ Contract registry rows from the model, one per contract, sorted by id. <!-- rend
 | `convention/convention.rules.v1` | Machine-readable contract file convention.rules.v1.json owned under packages/convention/contracts/. Provider convention via package (component path prefix did not cover this file). | Machine-readable contract file convention.rules.v1.json owned under packages/convention/contracts/. Provider convention via package (component path prefix did not cover this file). | `convention` | — | live | `packages/convention/contracts/convention.rules.v1.json` |
 | `distribution/agent-hooks.v1` | Machine-readable contract file agent-hooks.v1.json owned under packages/distribution/contracts/. | Machine-readable contract file agent-hooks.v1.json owned under packages/distribution/contracts/. | `packaging-distribution` | — | live | `packages/distribution/contracts/agent-hooks.v1.json` |
 | `distribution/delete-guard-prefilter.v1` | Machine-readable contract file delete-guard-prefilter.v1.json owned under packages/distribution/contracts/. | Machine-readable contract file delete-guard-prefilter.v1.json owned under packages/distribution/contracts/. | `packaging-distribution` | — | live | `packages/distribution/contracts/delete-guard-prefilter.v1.json` |
-| `distribution/doctor-bridge.v1` | Machine-readable contract file doctor-bridge.v1.json owned under packages/distribution/contracts/. | Machine-readable contract file doctor-bridge.v1.json owned under packages/distribution/contracts/. | `packaging-distribution` | — | live | `packages/distribution/contracts/doctor-bridge.v1.json` |
 | `distribution/doctor-registry.v1` | Machine-readable contract file doctor-registry.v1.json owned under packages/distribution/contracts/. | Machine-readable contract file doctor-registry.v1.json owned under packages/distribution/contracts/. | `packaging-distribution` | — | live | `packages/distribution/contracts/doctor-registry.v1.json` |
 | `distribution/instruction-readers.v1` | Which files each agent CLI reads whole (project, ancestor and global scope, walk, byte cut, symlink rule), as data for the outside-text scan and the start composer's unselectable-twin rule. | Which files each agent CLI reads whole (project, ancestor and global scope, walk, byte cut, symlink rule), as data for the outside-text scan and the start composer's unselectable-twin rule. | `packaging-distribution` | `host-surface` | live | `packages/distribution/contracts/instruction-readers.v1.json` |
 | `distribution/internal-route.source-payload.v1` | Machine-readable contract file internal-route.source-payload.v1.json owned under packages/distribution/contracts/. | Machine-readable contract file internal-route.source-payload.v1.json owned under packages/distribution/contracts/. | `packaging-distribution` | — | live | `packages/distribution/contracts/internal-route.source-payload.v1.json` |
@@ -783,9 +784,10 @@ Contract registry rows from the model, one per contract, sorted by id. <!-- rend
 | `holder-lock/state-root.vectors.v1` | Machine-readable contract file state-root.vectors.v1.json owned under packages/holder-lock/contracts/. Provider holder-lock via package (component path prefix did not cover this file). | Machine-readable contract file state-root.vectors.v1.json owned under packages/holder-lock/contracts/. Provider holder-lock via package (component path prefix did not cover this file). | `holder-lock` | — | live | `packages/holder-lock/contracts/state-root.vectors.v1.json` |
 | `host-runtime/command-manifest` | Machine-readable contract file command-manifest.json owned under packages/host-runtime/contracts/. | Machine-readable contract file command-manifest.json owned under packages/host-runtime/contracts/. | `host-runtime` | — | live | `packages/host-runtime/contracts/command-manifest.json` |
 | `host-runtime/command-routes` | Machine-readable contract file command-routes.json owned under packages/host-runtime/contracts/. | Machine-readable contract file command-routes.json owned under packages/host-runtime/contracts/. | `host-runtime` | — | live | `packages/host-runtime/contracts/command-routes.json` |
+| `host-runtime/domain-pack.v1` | Machine-readable contract file domain-pack.v1.json owned under packages/host-runtime/contracts/. The manifest a domain pack ships (`domains/<pack>/pack.yaml`) and the host reads to route `fgos <pack> ...` to the pack's binary. | Machine-readable contract file domain-pack.v1.json owned under packages/host-runtime/contracts/. The manifest a domain pack ships (`domains/<pack>/pack.yaml`) and the host reads to route `fgos <pack> ...` to the pack's binary. | `host-runtime` | `coding-pack` | live | `packages/host-runtime/contracts/domain-pack.v1.json` |
 | `human-gate/human-gate-event-payloads.v1` | Machine-readable contract file human-gate-event-payloads.v1.json owned under packages/human-gate/contracts/. | Machine-readable contract file human-gate-event-payloads.v1.json owned under packages/human-gate/contracts/. | `human-gate` | `event-store` | live | `packages/human-gate/contracts/human-gate-event-payloads.v1.json` |
 | `human-gate/human-gate-event-streams.v1` | Machine-readable contract file human-gate-event-streams.v1.json owned under packages/human-gate/contracts/. | Machine-readable contract file human-gate-event-streams.v1.json owned under packages/human-gate/contracts/. | `human-gate` | `event-store` | live | `packages/human-gate/contracts/human-gate-event-streams.v1.json` |
-| `human-gate/refusals.v1` | Machine-readable contract file refusals.v1.json owned under packages/human-gate/contracts/. | Machine-readable contract file refusals.v1.json owned under packages/human-gate/contracts/. | `human-gate` | `host-surface`, `process` | live | `packages/human-gate/contracts/refusals.v1.json` |
+| `human-gate/refusals.v1` | Machine-readable contract file refusals.v1.json owned under packages/human-gate/contracts/. | Machine-readable contract file refusals.v1.json owned under packages/human-gate/contracts/. | `human-gate` | `host-surface` | live | `packages/human-gate/contracts/refusals.v1.json` |
 | `identity/attempt-writer-id.v1` | Machine-readable contract file attempt-writer-id.v1.json owned under packages/identity/contracts/. Provider identity via package (component path prefix did not cover this file). | Machine-readable contract file attempt-writer-id.v1.json owned under packages/identity/contracts/. Provider identity via package (component path prefix did not cover this file). | `identity` | — | live | `packages/identity/contracts/attempt-writer-id.v1.json` |
 | `identity/identity-event-streams.v1` | Machine-readable contract file identity-event-streams.v1.json owned under packages/identity/contracts/. Provider identity via package (component path prefix did not cover this file). | Machine-readable contract file identity-event-streams.v1.json owned under packages/identity/contracts/. Provider identity via package (component path prefix did not cover this file). | `identity` | — | live | `packages/identity/contracts/identity-event-streams.v1.json` |
 | `identity/identity.read.v1` | Machine-readable contract file identity.read.v1.json owned under packages/identity/contracts/. Provider identity via package (component path prefix did not cover this file). | Machine-readable contract file identity.read.v1.json owned under packages/identity/contracts/. Provider identity via package (component path prefix did not cover this file). | `identity` | — | live | `packages/identity/contracts/identity.read.v1.json` |
@@ -852,7 +854,6 @@ Contract registry rows from the model, one per contract, sorted by id. <!-- rend
 | `work-item/work-item-events.v1` | Machine-readable contract file work-item-events.v1.json owned under packages/work-item/contracts/. Provider work-item via package. | Machine-readable contract file work-item-events.v1.json owned under packages/work-item/contracts/. Provider work-item via package. | `work-item` | — | live | `packages/work-item/contracts/work-item-events.v1.json` |
 | `work-item/work-item-refusals.v1` | Machine-readable contract file work-item-refusals.v1.json owned under packages/work-item/contracts/. Provider work-item via package. | Machine-readable contract file work-item-refusals.v1.json owned under packages/work-item/contracts/. Provider work-item via package. | `work-item` | — | live | `packages/work-item/contracts/work-item-refusals.v1.json` |
 | `work-item/work-item-vocabulary.v2` | Machine-readable contract file work-item-vocabulary.v2.json owned under packages/work-item/contracts/. Provider work-item via package. | Machine-readable contract file work-item-vocabulary.v2.json owned under packages/work-item/contracts/. Provider work-item via package. | `work-item` | — | live | `packages/work-item/contracts/work-item-vocabulary.v2.json` |
-| `work-state/domain-entry-steps` | Machine-readable contract file domain-entry-steps.json owned under packages/work-state/contracts/. Provider work-item via package. | Machine-readable contract file domain-entry-steps.json owned under packages/work-state/contracts/. Provider work-item via package. | `work-item` | — | live | `packages/work-state/contracts/domain-entry-steps.json` |
 | `work-state/event-streams.v1` | Machine-readable contract file event-streams.v1.json owned under packages/work-state/contracts/. Provider work-item via package. | Machine-readable contract file event-streams.v1.json owned under packages/work-state/contracts/. Provider work-item via package. | `work-item` | — | live | `packages/work-state/contracts/event-streams.v1.json` |
 | `work-state/work-events.read.v1` | Machine-readable contract file work-events.read.v1.json owned under packages/work-state/contracts/. Provider work-item via package. | Machine-readable contract file work-events.read.v1.json owned under packages/work-state/contracts/. Provider work-item via package. | `work-item` | — | live | `packages/work-state/contracts/work-events.read.v1.json` |
 | `yaml-doc/limits.v1` | Machine-readable contract file limits.v1.json owned under packages/yaml-doc/contracts/. | Machine-readable contract file limits.v1.json owned under packages/yaml-doc/contracts/. | `yaml-document` | — | live | `packages/yaml-doc/contracts/limits.v1.json` |
@@ -1076,7 +1077,7 @@ nguyên định dạng hiện tại, không đầu tư đổi tên/migrate (khun
 
 #### Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)
 
-Các ADR dưới đây được di dời nguyên văn từ `docs/decisions/` (tsk-1lv-4, D5) -- corpus đó đã retired, `state.decisions` (qua `fgos decision --scope`) giữ record ngắn làm nguồn thật, phần narrative đầy đủ sống ở đây. Thứ tự theo số ADR gốc. (removed in `3c685f853b`)
+Các ADR dưới đây được di dời nguyên văn từ `docs/decisions/` (tsk-1lv-4, D5) -- corpus đó đã retired, `state.decisions` (qua `fgos decision --scope` (retired before 468c61e7a6)) giữ record ngắn làm nguồn thật, phần narrative đầy đủ sống ở đây. Thứ tự theo số ADR gốc.
 
 
 ##### D-ADR0010 — Bản đồ kiến trúc là bản chuẩn

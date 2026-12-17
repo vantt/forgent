@@ -21,7 +21,9 @@ use std::fmt;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-pub use catalog::{load_workflow, workflow_catalog, CatalogEntry, CatalogSource, RootLabel};
+pub use catalog::{
+    load_workflow, route_for, route_table, workflow_catalog, CatalogEntry, CatalogSource, RootLabel,
+};
 pub use checked::validate_workflow_checked;
 pub use guide::normalize_guide;
 pub use validate::{validate_workflow, Source};

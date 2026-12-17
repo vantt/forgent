@@ -52,7 +52,7 @@ The CLI presenter owns the public `fgos.v1` envelope. The component returns type
 
 ### Must not own
 
-- `.fgos` storage-root resolution; `src/runner/paths.mjs` remains its owner until Rust owns those callers.
+- `.fgos` storage-root resolution; `src/runner/paths.mjs` (deleted after b9912669cd) remains its owner until Rust owns those callers.
 - Fixed artifacts inside a run directory, including `report-<N>.md`; Execution/run-result owns them.
 - Stateful id or sequence allocation, including decision ids.
 - Plan-directory creation or naming behavior of external `ak plan create`; Convention checks compatible output but does not replace that tool.
@@ -297,12 +297,12 @@ Review deterministic id formatting only after evidence of drift between owners o
 | Q2 WASM | Design-only/future. | `docs/platform/host-invocation-routing/intent-preservation-ledger.md` HI-I018; no Rust/Cargo match for `ExternalWasm` or `wasm`. |
 | Q3 extension host access | Extensions invoke user-visible `fgos`; `FGOS_HOST_BIN` is not a provider contract. | `apps/fgos/src/legacy_exec.rs` (`FGOS_HOST_BIN` injection); external supervisor `Command` environment setup. |
 | Q4 composition | Built-in provider registered in catalog, static composition provider table, invocation service, CLI projector; no wiring source. | `packages/host-runtime/rust/src/catalog.rs`; `apps/fgos/src/main.rs`; `apps/fgos/src/cli_projector.rs`. |
-| Q5 later generators | Branch naming may qualify later; stateful number allocation never belongs here. | `src/runner/worktree.mjs::branchNameFor`; `src/runner/merge.mjs::nextFreeDecisionId`; `scripts/next-doc-id.mjs` (deleted in 2d38cd92b). |
+| Q5 later generators | Branch naming may qualify later; stateful number allocation never belongs here. | `src/runner/worktree.mjs (deleted after b9912669cd)::branchNameFor`; `src/runner/merge.mjs::nextFreeDecisionId`; `scripts/next-doc-id.mjs` (deleted in 2d38cd92b). |
 | Q6 journal | Canonical `plans/journals/` with canonical `journal-YYMMDD-HHMM-slug.md`; accept external `YYYY-MM-DD-slug.md`; do not move journals. | Existing two writers/locations and red-team correction in the approved plan. |
 | Q7 report type | Open, shape-checked vocabulary; accept external `GH-<n>` and `-report` compatibility forms. | Existing report inventory and red-team correction. |
 | Q8 slug | ASCII normalization without transliteration; empty is `invalid-slug`. | Rust standard-library boundary; no Unicode dependency needed. |
 | Q9 timezone | Process-local civil time; explicit `--at` keeps its own offset; unsupported local-offset platforms use UTC. | Current external naming tools use local civil time; shared host-runtime helper prevents another algorithm copy. |
-| Q10 package layout | `packages/convention/{contracts,rust/{src,tests}}`, Node client in `src/convention/`. | Existing `packages/observe/` layout. |
+| Q10 package layout | `packages/convention/{contracts,rust/{src,tests}}`, Node client in `src/convention/` (deleted after b9912669cd). | Existing `packages/observe/` layout. |
 | Q11 old host | Thin client maps the exact `unknown verb \"convention\"` validation diagnostic to `host-version-mismatch`; broad stderr matching is forbidden. | Current host rejects unknown selectors; current `invokeHost` mismatch handling is too broad and subcommand-specific. |
 | Q12 missing host | Hook/doctor warn or pass-skip; never block. Amended 2026-11-22 (documentation gate: a host error in an activated workspace refuses) and 2026-12-14 (root-file guard: a new root file with no host to judge it is refused, section 13). | Hook availability must not make repository commits impossible. |
 | Q13 project overlay location | **Open and reserved only.** Plan B does not build overlay discovery/loading. | Owner instruction 2026-10-10; setup/doctor registration cannot be designed until location/config form is chosen. |
@@ -354,15 +354,15 @@ The list of files admitted at the repository root left `.githooks/pre-commit` (`
 
 - Keep `resolveRepoRoot`, `resolveMainCheckoutRoot`, `resolveFgosDir`,
   `resolveLogsDir`, `resolveSkillRoot`, `resolveTaskSpecPath`, and
-  `resolveContentRoot` in `src/runner/paths.mjs`. They resolve storage and
+  `resolveContentRoot` in `src/runner/paths.mjs` (deleted after b9912669cd). They resolve storage and
   execution roots rather than documentation conventions. Move one only when
   its caller is host-owned; do not add a process spawn to a hot path.
 - The source pre-commit hook and the repository conformance test now call
   Convention through the thin Node client.
 - No current JavaScript source generates report names from a duplicated
-  template. `scripts/measure-verify-cost.mjs` writes a fixed historical name;
-  `scripts/measure-p08-performance.mjs` targets an archived plan path and is a
-  separate dead-write cleanup. None moves in this change.
+  template. `scripts/measure-verify-cost.mjs` (deleted in c59e306753) writes a fixed historical name;
+  `scripts/measure-p08-performance.mjs` (deleted after 352bc104c0, with the Node entry it
+  timed) targeted an archived plan path. None moves in this change.
 - External `ak plan create` and ak/ck hooks remain external callers. Checking
   accepts the forms they currently emit.
 - Stateful id allocation and `branchNameFor` remain deferred candidates.
@@ -382,7 +382,7 @@ Observed on 2026-10-10 from the implementation worktree:
 | 6. Data-driven host dispatch | No hard-coded `selector == "metrics"` branch remains in `apps/fgos/src/main.rs`. |
 | 7. Shared civil time | Civil conversion is implemented only in `fgos-host-runtime`; Convention, Observe, Distribution, and the host presenter import it. |
 | 8. Doctor | Live JSON output contained `convention-conformance`, passing with 91 pre-cutoff and 0 post-cutoff violations across 277 scoped files. |
-| 9. Thin Node caller | No `RegExp`, six-digit date pattern, or `YYMMDD` rule copy exists in `src/convention/` or the hook. |
+| 9. Thin Node caller | No `RegExp`, six-digit date pattern, or `YYMMDD` rule copy exists in `src/convention/` (deleted after b9912669cd) or the hook. |
 | 10. Always-loaded guidance | `AGENTS.md` contains exactly one physical line mentioning `fgos convention`. |
 | 11. Release note | `CHANGELOG.md` has one Convention entry under `[Unreleased]`, including doctor cutoff and warning-only hook behavior. |
 

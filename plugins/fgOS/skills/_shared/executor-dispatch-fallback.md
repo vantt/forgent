@@ -58,7 +58,6 @@ calls in a row (e.g. a research pass running `WebSearch` repeatedly).
 fgos dispatch decide <EXECUTOR_ID> [--has-live-task-access]
 # when you have no executor id, use the door that matches what you know:
 #   decide --for <PURPOSE>  [--has-live-task-access]
-#   decide --work <WORK_ID> [--stage <STAGE>] [--has-live-task-access]
 #   decide --for <LABEL> --needs-soul [--has-live-task-access]
 ```
 
@@ -71,7 +70,7 @@ What each result needs: Rule: dispatch-decide-door (in AGENTS.md; set in .fgos/i
   `fgos run`). Print the announce line, then read its answer through Step C.
 - **`out-of-process`** — continue to Step B.
 
-When `--for`/`--work` resolved a `executorId` (carried in this same JSON
+When `--for` resolved an `executorId` (carried in this same JSON
 response, additive), reuse that exact value for `<EXECUTOR_ID>` in every
 step below — never re-derive it.
 
@@ -156,7 +155,7 @@ for any other malformed response, never dispatch a partial task:
 
 | Field | Shape | Why required |
 |---|---|---|
-| `id` | `<scope>#p<n>` (the `p` stays literal — renaming the concept never changes this shape) | Reference id (see below) so a parent can match a returned digest back to the task that asked for it when several are in flight at once — never a lifecycle id: no claim, no reserve, no cap, no merge (the lifecycle stays exactly as gated as it always was). The `#` makes this id permanently invalid against `work.mjs`'s `ID_PATTERN` (`src/state/work.mjs`) — structurally, not by convention, so a task id can never be mistaken for a real work item. |
+| `id` | `<scope>#p<n>` (the `p` stays literal — renaming the concept never changes this shape) | Reference id (see below) so a parent can match a returned digest back to the task that asked for it when several are in flight at once — never a lifecycle id: no claim, no reserve, no cap, no merge (the lifecycle stays exactly as gated as it always was). The `#` makes this id invalid as a work item id — structurally, not by convention, so a task id can never be mistaken for a real work item. |
 | goal | one sentence | The one thing a worker cannot infer from the files it's handed |
 | inputs | concrete paths to read | "read exactly these; nothing else will be provided" — never "look around the repo" |
 | boundary | what must not be touched/written | Equivalent to symphony's `forbidden_paths` |
@@ -173,8 +172,8 @@ written against this shape to be revisited later just to add them.
 
 `<scope>` inside `id` (D11): the id of the work item currently claimed, or
 — when there is none — `s` followed by the first 8 characters of
-`resolveWriterIdentity`'s own id (`src/identity/session-identity.mjs`,
-which answers from `identityDoor().resolve()`; never a new identity source). The `s` prefix only matters for the pid-sourced case:
+the writer id `fgos identity --json` answers (its `id`; never a new identity
+source). The `s` prefix only matters for the pid-sourced case:
 it keeps a scope from starting with a digit, since a pid alone is not
 even a stable identity across process restarts. Record which tier
 produced it as `scopeSource`, the same `{id, source}` shape a work item's
@@ -250,30 +249,17 @@ model of its tier's cell) — an unresolved judgment is never a
 reason to block a dispatch that would otherwise proceed.
 
 Record whichever tier/model actually gets used — judged or defaulted —
-through the one existing writer of `.fgos/logs/`, `appendWorkerLog`
-(`src/runner/worker-log.mjs`); never a new log file or module for this:
-
-```bash
-node --input-type=module -e "
-import { appendWorkerLog } from './src/runner/worker-log.mjs';
-appendWorkerLog('.', '<scope>', {
-  tier: '<judged-or-default-tier>',
-  model: '<judged-or-default-model>',
-  message: 'ad-hoc dispatch <task id>: <goal>',
-});
-"
-```
-
-`<scope>` is the task id's own `<scope>` segment (the part before the
-`#` in `<scope>#p<n>`) — in the common case, the work item currently
-claimed, so this entry lands in `.fgos/logs/<scope>.log`, the exact same
-file that item's own regular dispatch entries already write to. That is
-deliberate: it is what lets a later read of one file answer "what did
-this item's own ad-hoc sub-dispatches choose", and it is exactly the data
-a future downgrade-feedback-loop pass over `.fgos/logs/` needs to measure
-how often the expensive tier was actually scarce. Log every judged-or-
-defaulted choice, not only the cases where a downgrade happened — a
-scarcity signal needs the full denominator, not just the misses.
+nowhere new: the `fgos run` call that dispatches the task already writes
+the bound executor, tier and model of every attempt into the run's own
+unit result (`packages/run-result/contracts/run-result.read.v1.json`), so
+the run's `--json` answer and its run directory say "what did this
+sub-dispatch choose". Never a new log file or module for this. Put the
+task id's `<scope>` (the part before the `#` in `<scope>#p<n>`) in the
+run's goal text, so a later reader can group an item's own ad-hoc
+sub-dispatches with its regular ones. Every judged-or-defaulted choice is
+recorded this way, not only the cases where a downgrade happened — a
+future downgrade-feedback-loop pass needs the full denominator, not just
+the misses.
 
 ## Precedent
 

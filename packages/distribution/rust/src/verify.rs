@@ -471,46 +471,6 @@ pub fn verify_release_files_by_stamp(
     })
 }
 
-/// Activation admission for the Git WAL capability, independent of the
-/// installed target OS. A linux-x64 release must carry the native addon with
-/// `git-wal-v1`; a windows-x64 release must too when it claims `git-wal-v1`
-/// (the claim is what makes the controller place the fence and open the WAL),
-/// and one that makes no claim stays activatable. The addon is what the Node
-/// payload loads, so a content payload release, which ships no Node, is never
-/// asked for one.
-pub fn require_git_addon(manifest: &ReleaseManifest) -> Result<(), VerificationError> {
-    if matches!(manifest.payload(), Ok(Payload::Content(_))) {
-        return Ok(());
-    }
-    let os = manifest.target.os.as_str();
-    let claims_wal = manifest.capabilities.iter().any(|c| c == "git-wal-v1");
-    let required = matches!(manifest.target.arch.as_str(), "x64" | "x86_64")
-        && (os == "linux" || (os == "windows" && claims_wal));
-    if required
-        && manifest
-            .components
-            .native_addon
-            .as_ref()
-            .is_none_or(|a| !a.capabilities.iter().any(|c| c == "git-wal-v1"))
-    {
-        let tag = manifest
-            .release_version
-            .as_deref()
-            .unwrap_or("<release tag>");
-        let script = if os == "windows" {
-            "install.ps1"
-        } else {
-            "install.sh"
-        };
-        return Err(VerificationError::Canonical(
-            CanonicalError::MalformedSegment(format!(
-                "git-addon-missing: {os}-x64 requires components.nativeAddon with git-wal-v1; this release is older than the git-wal-v1 addon and is not activated. Next: to activate this older release, install its own fgctl with that release's install script ({script}) for tag {tag}, then restore the global and project config files the upgrade moved"
-            )),
-        ));
-    }
-    Ok(())
-}
-
 /// The payload a verifier proved: its root directory and, for a Node payload, its entry script. Both are real
 /// paths under the release root; a content payload has no entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -535,7 +495,7 @@ struct PayloadPaths {
 }
 
 /// The payload's real root and, for a Node payload, its entry, after every rule the payload check applies: the
-/// payload and native addon invariants, valid relative locators, no symlink component, containment under the
+/// payload invariant, valid relative locators, no symlink component, containment under the
 /// release root, the root must be a directory and the entry must exist. Reads no byte of any file.
 fn payload_paths(
     release_root: &Path,
@@ -544,9 +504,6 @@ fn payload_paths(
     let malformed = |error: &'static str| {
         VerificationError::Canonical(CanonicalError::MalformedSegment(error.to_string()))
     };
-    manifest
-        .validate_native_addon_invariant()
-        .map_err(malformed)?;
     manifest.validate_payload_invariant().map_err(malformed)?;
     let payload = manifest.payload().map_err(malformed)?;
 
@@ -651,10 +608,8 @@ fn check_content_payload_digest(
     Ok(())
 }
 
-/// Verifies the release's one payload entry, whichever kind the manifest carries. The native addon's
-/// bytes are not read here: the `FilesVerified` proof means the full file verifier
-/// already hashed the addon's `files[]` entry once, and the addon invariant
-/// proves that entry exists and matches the declared digest:
+/// Verifies the release's one payload entry, whichever kind the manifest carries. No payload byte is read twice:
+/// the `FilesVerified` proof means the full file verifier already hashed every `files[]` entry once:
 /// 1. Enforces that the manifest carries exactly one payload entry with valid relative locators.
 /// 2. Rejects any symlink path component in `root` or `entry` (including unlisted payload symlinks).
 /// 3. Confirms containment under `release_root`, and that `root` is a directory.
@@ -718,7 +673,7 @@ pub fn verify_payload_by_stamp(
             let relative = stamp_key(&rel_str);
             // A stat proves the `files[]` row's declared digest, never the legacy node's own one, so the two must
             // agree before the row can stand for the payload. The hashing path enforces this by hashing the bytes;
-            // the addon carries the same invariant in `validate_native_addon_invariant`. A stamp may not skip it,
+            // a stamp may not skip it,
             // and a manifest that fails it is answered by hashing, which refuses it with its own precise error.
             let declared = manifest
                 .files
@@ -821,6 +776,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                packs: Default::default(),
             },
             components: ComponentsInfo {
                 native_addon: None,
@@ -897,6 +853,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                packs: Default::default(),
             },
             components: ComponentsInfo {
                 native_addon: None,
@@ -1052,6 +1009,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                packs: Default::default(),
             },
             components: ComponentsInfo {
                 native_addon: None,
@@ -1255,6 +1213,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                packs: Default::default(),
             },
             components: ComponentsInfo {
                 native_addon: None,

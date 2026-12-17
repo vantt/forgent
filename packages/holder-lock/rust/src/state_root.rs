@@ -97,6 +97,12 @@ pub fn release_root() -> PathBuf {
     state_root().0.join("releases")
 }
 
+/// The machine folder of the embedding models, `<state root>/models`: one copy serves every project and linked
+/// worktree.
+pub fn model_root() -> PathBuf {
+    state_root().0.join("models")
+}
+
 /// [`state_root`] over any environment lookup (a variable `get` returns
 /// `None` for is unset). A blank value (empty or only whitespace) of the
 /// override variables counts as unset; a non-blank one is used untrimmed.

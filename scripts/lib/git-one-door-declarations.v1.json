@@ -49,6 +49,27 @@
       "class": "configured-binary",
       "reason": "the pinned shell is a bash path from the project's agent settings (ShellPin::Pinned { path }), probed with --version",
       "retireWhen": "the scanner's Rust path resolves a binary read from configuration data through an enum field to configured-binary, or the pinned shell probe stops spawning the configured path"
+    },
+    {
+      "path": "apps/fgos/src/pack_exec.rs",
+      "siteId": "run:44cb74ade2a9282c8f4353e3f2aa9f5e3c89099d5676c489944ef8db39936b69",
+      "class": "configured-binary",
+      "reason": "the domain pack binary the verified release manifest names in entries.packs (fgos coding ...), run with the rest of the caller's argv; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a binary read from the release manifest's entries.packs"
+    },
+    {
+      "path": "apps/fgos/src/pack_exec.rs",
+      "siteId": "capture:3bb7ea1dc27830ec1345aa9edba5d0e9e55fa6f53b00d1f2de90c9dae4a84f2e",
+      "class": "configured-binary",
+      "reason": "the domain pack binary the verified release manifest names in entries.packs, run for one read-only verb whose JSON the host reads (coding authority model); it is never git",
+      "retireWhen": "the scanner's Rust path resolves a binary read from the release manifest's entries.packs"
+    },
+    {
+      "path": "domains/coding/rust/src/host.rs",
+      "siteId": "state:caa33101d0416a702bd0b6f6ba71892088afe20fa0a6b1d4c5f8dd565709cc0d",
+      "class": "configured-binary",
+      "reason": "the host binary named by the project's activation record, or the caller's host (FGOS_HOST_BIN), asked `questions show` for an owner answer; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
     }
   ]
 }

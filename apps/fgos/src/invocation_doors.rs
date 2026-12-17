@@ -11,7 +11,6 @@
 //! `fgos_event_store::lifecycle`, the Event Store section in `fgos_config::event_store`. This module only orders
 //! them.
 
-use crate::legacy_exec::RECURSION_GUARD_VAR;
 use crate::routing::{check_call, declared, Call, CommandRouteDescriptor};
 use fgos_event_store::lifecycle::{self, Policy, Request, Timers};
 use fgos_git::invocation_root::{
@@ -101,18 +100,13 @@ fn sync_child_args(main: &Path) -> Vec<OsString> {
     ]
 }
 
-#[cfg(any(unix, test))]
-/// The variables the publish child must not inherit: the recursion guard (a host started under a legacy payload
-/// inherits it, and the child, an `events` call served by that payload, would end at once).
-const SYNC_CHILD_ENV_REMOVE: [&str; 1] = [RECURSION_GUARD_VAR];
-
 /// Starts the one detached child that publishes for this clone. Only reached where the Event Store runs.
 #[cfg(unix)]
 fn spawn_sync_child(main: &Path) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
     let mut argv = vec![exe.into_os_string()];
     argv.extend(sync_child_args(main));
-    fgos_process::mapped::spawn_detached(&argv, main, &[], &SYNC_CHILD_ENV_REMOVE, None).map(drop)
+    fgos_process::mapped::spawn_detached(&argv, main, &[], &[], None).map(drop)
 }
 
 /// No detached spawn off Unix: the Event Store does not run there, so no trigger reaches this.
@@ -211,9 +205,6 @@ pub struct Doors<'a> {
     cwd: PathBuf,
     home: Option<PathBuf>,
     dispatched: bool,
-    /// A host call a Node verb makes for one of its doors (it inherits the payload's recursion guard): the verb's
-    /// own start and end triggers already run the lifecycle of the command, so this call runs none.
-    nested: bool,
     lifecycle: &'a dyn Lifecycle,
 }
 
@@ -233,12 +224,6 @@ impl<'a> Doors<'a> {
             dispatch_depth(std::env::var("FGOS_DISPATCH_DEPTH").ok().as_deref()) > 0,
             lifecycle,
         )
-        .nested(std::env::var_os(RECURSION_GUARD_VAR).is_some())
-    }
-
-    /// Marks a host call made from inside a Node verb (see the `nested` field).
-    pub fn nested(self, nested: bool) -> Self {
-        Self { nested, ..self }
     }
 
     pub fn at(
@@ -257,7 +242,6 @@ impl<'a> Doors<'a> {
             cwd,
             home,
             dispatched,
-            nested: false,
             lifecycle,
         }
     }
@@ -421,7 +405,7 @@ impl<'a> Doors<'a> {
     /// One Event Store trigger. It runs only where the store runs, never fails the invocation, and records the
     /// error it met under `class`.
     fn trigger(&self, entered: &Entered, class: &str, policy: Policy) {
-        if self.nested || !self.lifecycle.platform_supported() {
+        if !self.lifecycle.platform_supported() {
             return;
         }
         let policy = Policy {
@@ -635,7 +619,7 @@ mod tests {
 
     fn route(json: serde_json::Value) -> CommandRouteDescriptor {
         let mut route = serde_json::json!({
-            "selector": "probe", "route_kind": "native", "operation_id": "probe.run",
+            "selector": "probe", "operation_id": "probe.run",
             "owner_path": "x", "compatibility_tests": ["x"],
             "accepted_flags": ["dir", "json", "help"],
         });
@@ -853,22 +837,16 @@ mod tests {
     }
 
     #[test]
-    fn a_dispatched_invocation_that_opens_the_store_runs_both_triggers_where_the_store_runs_and_a_nested_one_runs_none(
-    ) {
+    fn a_dispatched_invocation_that_opens_the_store_runs_both_triggers_where_the_store_runs() {
         let base = scratch();
         repository(&base, false);
         let route = route(serde_json::json!({"store": "open"}));
         let argv = args(&[]);
         let call = Call::new(&argv);
-        // A host call a Node verb makes for one of its doors (`nested`) runs no trigger: the verb's own start and
-        // end triggers run the command's lifecycle, and a second end trigger would start a publish child holding
-        // `event-seal` while the verb goes on to seal before a land.
-        for (supported, dispatched, nested, expected) in [
-            (true, true, false, vec![false, true]),
-            (true, false, false, vec![true]),
-            (false, true, false, vec![]),
-            (true, true, true, vec![]),
-            (true, false, true, vec![]),
+        for (supported, dispatched, expected) in [
+            (true, true, vec![false, true]),
+            (true, false, vec![true]),
+            (false, true, vec![]),
         ] {
             let lifecycle = Recorder::new(supported);
             let doors = doors(
@@ -878,8 +856,7 @@ mod tests {
                 &base.join("main"),
                 dispatched,
                 &lifecycle,
-            )
-            .nested(nested);
+            );
             let entered = doors.enter().unwrap();
             doors.leave(&entered, &finished());
             let ends: Vec<bool> = lifecycle
@@ -890,7 +867,7 @@ mod tests {
                 .collect();
             assert_eq!(
                 ends, expected,
-                "supported {supported}, dispatched {dispatched}, nested {nested}"
+                "supported {supported}, dispatched {dispatched}"
             );
             assert!(lifecycle
                 .calls
@@ -1050,7 +1027,7 @@ mod tests {
         );
         for verb in lenient {
             let route = &crate::routing::command_routes()[verb];
-            assert_eq!(route.route_kind, "native", "{verb}");
+            assert!(route.operation_id.is_some(), "{verb}");
             assert_eq!(route.store.as_deref().unwrap_or("none"), "none", "{verb}");
         }
         std::fs::remove_dir_all(&base).unwrap();
@@ -1146,11 +1123,7 @@ mod tests {
     }
 
     #[test]
-    fn the_publish_child_is_started_without_the_recursion_guard_and_with_its_own_arguments() {
-        // The spawn door removes the named variables from a cleared environment (proved in the process crate's
-        // `a_detached_child_gets_the_callers_environment_without_the_named_variables`); this pins what the host
-        // names and hands on.
-        assert_eq!(SYNC_CHILD_ENV_REMOVE, [RECURSION_GUARD_VAR]);
+    fn the_publish_child_is_started_with_its_own_arguments() {
         assert_eq!(
             sync_child_args(Path::new("/p")),
             ["events", "sync", "--opportunistic", "--dir", "/p"]

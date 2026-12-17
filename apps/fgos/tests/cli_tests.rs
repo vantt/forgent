@@ -2,15 +2,23 @@
 //!
 //! Verifies:
 //! - R3: Unlisted selector fails closed with exit code 4.
-//! - R5/R10: Recursion trap test (fails closed when recursion guard is set).
-//! - R11: Process-spy test (exactly one node child process spawned per legacy invocation).
-//! - R6: Native `version` selector fails closed with SelectionRefused pre-Phase-08.
-//! - R7: Invocation record sink writes exactly one record when configured.
+//! - R11: Process-spy tests (no verb starts a node child; the doctor bridge starts one).
+//! - The host verifies the active release before a verb reads its payload.
 
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// Makes `dir` a Git repository, the place a verb that reads a project runs from.
+fn git_init(dir: &Path) {
+    let status = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir)
+        .status()
+        .expect("git runs");
+    assert!(status.success(), "git init in {}", dir.display());
+}
 
 /// The host as a child of a test: a confined caller's variables and the caller's agent directory never reach it, so
 /// the outcome does not depend on the environment the suite was started from.
@@ -52,22 +60,19 @@ fn sha256_file(path: PathBuf) -> String {
     format!("sha256:{:x}", Sha256::digest(&bytes))
 }
 
+/// The checkout as a release with no Node: one content payload over the whole tree, which declares no files, so its
+/// digest is that of the empty row list (contract release-manifest section 10).
 fn valid_dev_manifest() -> serde_json::Value {
-    let legacy_node_digest = sha256_file(repo_root().join("bin").join("fgos.mjs"));
     let mut manifest = serde_json::json!({
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "entries": {
             "fgos": "target/debug/fgos",
         },
         "components": {
-            "legacyNode": {
+            "payload": {
                 "root": ".",
-                "entry": "bin/fgos.mjs",
-                "digest": legacy_node_digest,
+                "digest": format!("sha256:{:x}", Sha256::digest(b"[]")),
             },
-        },
-        "requires": {
-            "node": ">=18",
         },
         "target": {
             "os": "linux",
@@ -78,15 +83,7 @@ fn valid_dev_manifest() -> serde_json::Value {
             "write": ["2"],
             "migrations": [],
         },
-        "files": [
-            {
-                "path": "bin/fgos.mjs",
-                "kind": "file",
-                "digest": legacy_node_digest,
-                "mode": "755",
-                "class": "legacy-node",
-            },
-        ],
+        "files": [],
     });
     let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
     manifest["artifactDigest"] =
@@ -118,7 +115,7 @@ impl AsRef<std::ffi::OsStr> for DevManifest {
 
 impl Drop for DevManifest {
     fn drop(&mut self) {
-        // Only a manifest this test wrote is removed; the shared staged addon manifest stays.
+        // Only a manifest this test wrote is removed.
         if let (true, Some(dir)) = (self.1, self.0.parent()) {
             let _ = fs::remove_dir_all(dir);
         }
@@ -300,28 +297,6 @@ fn a_verb_with_no_near_miss_gets_no_suggestion() {
     assert!(!stderr.contains("did you mean"), "{stderr}");
 }
 
-#[test]
-fn test_recursion_trap_fails_closed() {
-    let output = host_command()
-        .arg("rebuild")
-        .env("FGOS_RUST_HOST_RECURSION_GUARD", "1")
-        .output()
-        .expect("failed to execute fgos");
-
-    assert_ne!(
-        output.status.code(),
-        Some(0),
-        "recursion trap must fail closed with non-zero exit code"
-    );
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("recursion guard triggered"),
-        "stderr must report recursion guard triggered, got: {}",
-        stderr
-    );
-}
-
 /// A temporary directory holding a `node` wrapper that logs one `SPY_PID:` line per start and then runs the
 /// real `node`; returns the directory, its log file and a `PATH` that finds the wrapper first.
 #[cfg(unix)]
@@ -353,7 +328,7 @@ fn node_spy_dir(prefix: &str) -> (PathBuf, PathBuf, String) {
 }
 
 // Help needs no Node: every help form is answered by the host from its embedded manifest, so the `node`
-// wrapper on PATH is never started, for a legacy verb, a native verb and the `hook` raw-argv verb alike, and
+// wrapper on PATH is never started, for a native verb and the `hook` raw-argv verb alike, and
 // no release or payload has to be named.
 #[cfg(unix)]
 #[test]
@@ -365,8 +340,8 @@ fn test_every_help_form_starts_no_node() {
         &["--help", "--json"],
         &["-h", "--json"],
         &["--help", "dispatch", "decide", "--json"],
-        &["rebuild", "--help"],
-        &["rebuild", "-h", "--json"],
+        &["hook", "--help"],
+        &["hook", "-h", "--json"],
         &["dispatch", "decide", "--help", "--json"],
         &["config", "--help"],
         &["config", "show", "-h", "--json"],
@@ -398,45 +373,6 @@ fn test_every_help_form_starts_no_node() {
         let starts = fs::read_to_string(&spy_log).unwrap_or_default();
         assert!(starts.is_empty(), "{args:?} started node: {starts}");
     }
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-// Unix only: the spy is a `sh` wrapper script and symlinks need no privilege.
-#[cfg(unix)]
-#[test]
-fn test_one_node_child_process_spy() {
-    let manifest_path = ensure_dev_manifest();
-    let root = repo_root();
-
-    // Create a temporary directory containing a spy `node` wrapper script.
-    let (temp_dir, spy_log, modified_path) = node_spy_dir("fgos_test_spy");
-
-    let output = host_command()
-        .args(["approve"])
-        .env("PATH", modified_path)
-        .env("FGOS_ACTIVE_RELEASE_PATH", &root)
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .output()
-        .expect("failed to execute fgos");
-
-    // The payload refuses `approve` with no id; what is proved is that it ran once.
-    assert_eq!(output.status.code(), Some(4));
-
-    // Read spy log: must contain exactly one invocation of the `node` wrapper.
-    let log_content = fs::read_to_string(&spy_log).unwrap_or_default();
-    let invocations: Vec<&str> = log_content
-        .lines()
-        .filter(|l| l.starts_with("SPY_PID:"))
-        .collect();
-
-    assert_eq!(
-        invocations.len(),
-        1,
-        "expected exactly one node child process per legacy invocation, got: {:?}",
-        invocations
-    );
-
-    // Clean up temporary directory.
     let _ = fs::remove_dir_all(&temp_dir);
 }
 
@@ -714,31 +650,84 @@ fn test_native_gate_bypass_zero_node_child_process_spy() {
 #[cfg(unix)]
 fn gate_check_project(base: &Path) -> PathBuf {
     let project = base.join("project");
-    fs::create_dir_all(project.join(".fgos").join("cache")).unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    fs::create_dir_all(&project).unwrap();
     fs::create_dir_all(base.join("home")).unwrap();
-    fs::write(
-        project.join(".fgos").join("config.yaml"),
-        "gateBypass:\n  level: standard\n",
-    )
-    .unwrap();
-    let state = serde_json::json!({
-        "viewSchemaVersion": 7,
-        "work": { "tsk-gate": { "id": "tsk-gate", "title": "Add a config toggle", "description": "small ui tweak", "size": "light" } },
-    });
-    fs::write(
-        project.join(".fgos").join("cache").join("state.json"),
-        state.to_string(),
-    )
-    .unwrap();
+    git(&["init", "-q", "-b", "work"]);
+    git(&["config", "fgos.machineid", "m-test"]);
     fs::write(
         project.join("CONTEXT.md"),
         "## Outstanding questions\nNone\n",
     )
     .unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "init"]);
+    fs::create_dir_all(project.join(".fgos")).unwrap();
+    fs::write(
+        project.join(".fgos").join("config.yaml"),
+        "gateBypass:\n  level: standard\n",
+    )
+    .unwrap();
+    // The coding domain's compiled registry, as a project that keeps its own domains has it: the row opens there.
+    fs::create_dir_all(project.join("domains/coding")).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding/compiled.json"),
+        project.join("domains/coding/compiled.json"),
+    )
+    .unwrap();
+    let locks = project.join(".git/fgos/events/locks");
+    fs::create_dir_all(&locks).unwrap();
+    fs::create_dir_all(base.join("state")).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        for dir in [base.join("state"), project.join(".git/fgos"), locks] {
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+    fgos_identity::machine::mint_here(&base.join("state")).unwrap();
+    fs::write(
+        base.join("row.md"),
+        "---\nid: tsk-gate\ntitle: Add a config toggle\nstatus: proposed\npriority: P2\narea: platform\ncreated: 2026-12-16\n---\n\n# Why\n\nsmall ui tweak\n\n# Done when\n\nd\n",
+    )
+    .unwrap();
+    let row = gate_check_command(base)
+        .args([
+            "backlog",
+            "import",
+            base.join("row.md").to_str().unwrap(),
+            "--json",
+        ])
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(row.status.success(), "the row is recorded: {row:?}");
     project
 }
 
-// `fgos gate check` is answered by the host: the item from the Work cache, the level from the project config, the
+/// The host as `fgos gate check` runs in [`gate_check_project`]: its home, state root and session.
+fn gate_check_command(base: &Path) -> Command {
+    let mut command = host_command();
+    command
+        .env("HOME", base.join("home"))
+        .env("FGOS_STATE_ROOT", base.join("state"))
+        .env("FGOS_SESSION_ID", "00000000-0000-4000-8000-0000000000aa")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    command
+}
+
+// `fgos gate check` is answered by the host: the item from the work-item record, the level from the project config, the
 // decision from the human gate door; a `node` wrapper on PATH is never started.
 #[cfg(unix)]
 #[test]
@@ -746,11 +735,10 @@ fn gate_check_answers_natively_with_no_node_child() {
     let (spy_dir, spy_log, path) = node_spy_dir("fgos_test_gate_check_spy");
     let project = gate_check_project(&spy_dir);
     let check = |extra: &[&str]| {
-        host_command()
+        gate_check_command(&spy_dir)
             .args(["gate", "check", "tsk-gate", "--json"])
             .args(extra)
             .current_dir(&project)
-            .env("HOME", spy_dir.join("home"))
             .env("PATH", &path)
             .output()
             .expect("failed to execute fgos")
@@ -762,9 +750,13 @@ fn gate_check_answers_natively_with_no_node_child() {
         "stderr={}",
         String::from_utf8_lossy(&context.stderr)
     );
+    // A backlog row carries no size, so no level covers it and the context gate asks a person.
     let parsed: serde_json::Value = serde_json::from_slice(&context.stdout).unwrap();
-    assert_eq!(parsed["data"]["decision"], "auto");
-    assert_eq!(parsed["data"]["reasons"], serde_json::json!([]));
+    assert_eq!(parsed["data"]["decision"], "ask");
+    assert_eq!(
+        parsed["data"]["reasons"],
+        serde_json::json!(["size-not-covered"])
+    );
 
     let plan = check(&[
         "--gate",
@@ -781,7 +773,7 @@ fn gate_check_answers_natively_with_no_node_child() {
     assert_eq!(parsed["data"]["decision"], "ask");
     assert_eq!(
         parsed["data"]["reasons"],
-        serde_json::json!(["cost-not-reversible"])
+        serde_json::json!(["size-not-covered", "cost-not-reversible"])
     );
 
     let starts = fs::read_to_string(&spy_log).unwrap_or_default();
@@ -845,11 +837,10 @@ fn gate_check_refuses_an_unknown_item_or_gate_and_missing_inputs() {
         ),
     ];
     for (args, message) in rows {
-        let output = host_command()
+        let output = gate_check_command(&base)
             .args(["gate", "check"])
             .args(*args)
             .current_dir(&project)
-            .env("HOME", base.join("home"))
             .output()
             .expect("failed to execute fgos");
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -909,48 +900,6 @@ fn gateway_status_and_stop_of_a_fresh_project_start_no_node_and_answer_not_runni
     let _ = fs::remove_dir_all(&spy_dir);
 }
 
-#[test]
-fn test_legacy_exec_invocation_record_sink() {
-    let manifest_path = ensure_dev_manifest();
-    let root = repo_root();
-
-    let record_file =
-        std::env::temp_dir().join(format!("fgos_test_rec_{}.jsonl", std::process::id()));
-    let _ = fs::remove_file(&record_file);
-
-    let output = host_command()
-        .args(["hook", "no-such-kind"])
-        .env("FGOS_ACTIVE_RELEASE_PATH", &root)
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .env("FGOS_INVOCATION_RECORD_PATH", &record_file)
-        .output()
-        .expect("failed to execute fgos");
-
-    // A hook kind the host does not name reaches the payload, which refuses it before any store admission: the
-    // record carries the child's own exit.
-    assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Unknown hook kind \"no-such-kind\""));
-
-    let content = fs::read_to_string(&record_file).expect("invocation record file must exist");
-    let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
-    assert_eq!(
-        lines.len(),
-        1,
-        "exactly one invocation record must be written"
-    );
-
-    let parsed: serde_json::Value =
-        serde_json::from_str(lines[0]).expect("record must be valid JSON");
-    assert_eq!(parsed["host_kind"], "cli");
-    assert_eq!(parsed["operation_id"], "cli.legacy.hook");
-    assert_eq!(parsed["provider_id"], "legacy-node");
-    assert_eq!(parsed["terminal_state"], "semantic-failed");
-    assert_eq!(parsed["terminal_error"], "process exited with code 1");
-    assert_eq!(parsed["dispatched"], true);
-
-    let _ = fs::remove_file(&record_file);
-}
-
 /// Regression for red-team's HIGH finding: a leading unlisted option must
 /// not be silently skipped while searching for "the real" selector -- R1
 /// says the first positional token is always the selector, dash-prefixed
@@ -977,176 +926,12 @@ fn test_leading_unlisted_option_does_not_bypass_selector_validation() {
     );
 }
 
-/// Regression for red-team's HIGH finding: an absolute `legacyNode.entry`
-/// (or `root`) in the manifest must not escape `FGOS_ACTIVE_RELEASE_PATH`.
-/// `Path::join` replaces its base entirely when the joined component is
-/// itself absolute, so a naive join would silently execute a payload
-/// outside the active release.
+/// The host verifies the active release before a verb reads its payload: a content payload release is accepted, and a
+/// manifest that does not describe the tree beside it is refused, naming why, before the verb runs. One wiring proof
+/// for the verifier door; each refusal is owned by the distribution crate's tests (`verify.rs`, `release_files.rs`,
+/// `schema_golden.rs`, `canonical.rs`).
 #[test]
-fn test_absolute_manifest_entry_is_rejected() {
-    let temp_dir = std::env::temp_dir().join(format!("fgos_test_escape_{}", std::process::id()));
-    let release_root = temp_dir.join("release");
-    let outside_dir = temp_dir.join("outside");
-    fs::create_dir_all(&release_root).unwrap();
-    fs::create_dir_all(&outside_dir).unwrap();
-
-    let marker = outside_dir.join("executed.marker");
-    let _ = fs::remove_file(&marker);
-    let outside_script = outside_dir.join("outside.mjs");
-    fs::write(
-        &outside_script,
-        format!(
-            "import fs from 'node:fs';\nfs.writeFileSync({:?}, 'executed');\nprocess.exit(37);\n",
-            marker.to_string_lossy()
-        ),
-    )
-    .unwrap();
-
-    let manifest_path = temp_dir.join("manifest.json");
-    let mut manifest = valid_dev_manifest();
-    manifest["components"]["legacyNode"]["root"] = serde_json::json!("payload");
-    manifest["components"]["legacyNode"]["entry"] =
-        serde_json::json!(outside_script.to_string_lossy());
-    manifest["components"]["legacyNode"]["digest"] = serde_json::json!("sha256:test");
-    fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
-
-    let output = host_command()
-        .arg("rebuild")
-        .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .output()
-        .expect("failed to execute fgos");
-
-    assert_ne!(
-        output.status.code(),
-        Some(37),
-        "the outside-release script must never actually execute"
-    );
-    assert!(
-        !marker.exists(),
-        "the outside-release script must never run, but its marker file was created"
-    );
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("must be relative") || stderr.contains("escapes"),
-        "stderr must report the confinement rejection, got: {}",
-        stderr
-    );
-
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-#[test]
-fn test_manifest_without_components_legacy_node_is_rejected() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "fgos_test_missing_legacy_node_{}",
-        std::process::id()
-    ));
-    let release_root = temp_dir.join("release");
-    fs::create_dir_all(&release_root).unwrap();
-
-    let manifest_path = temp_dir.join("manifest.json");
-    let manifest = serde_json::json!({
-        "schemaVersion": 1,
-        "root": ".",
-        "entry": "bin/fgos.mjs",
-    });
-    fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
-
-    let output = host_command()
-        .arg("rebuild")
-        .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .output()
-        .expect("failed to execute fgos");
-
-    assert_ne!(output.status.code(), Some(0));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("failed to parse manifest"),
-        "stderr must report manifest rejection, got: {}",
-        stderr
-    );
-}
-
-#[test]
-fn test_host_manifest_v1_invariants_are_rejected() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "fgos_test_manifest_v1_invariants_{}",
-        std::process::id()
-    ));
-    let release_root = temp_dir.join("release");
-    fs::create_dir_all(&release_root).unwrap();
-    let manifest_path = temp_dir.join("manifest.json");
-
-    let mut schema_version_3 = valid_dev_manifest();
-    schema_version_3["schemaVersion"] = serde_json::json!(3);
-    let mut node_payload_in_version_2 = valid_dev_manifest();
-    node_payload_in_version_2["schemaVersion"] = serde_json::json!(2);
-    let mut entry_repeats_root = valid_dev_manifest();
-    entry_repeats_root["components"]["legacyNode"]["root"] = serde_json::json!("payload");
-    entry_repeats_root["components"]["legacyNode"]["entry"] =
-        serde_json::json!("payload/bin/fgos.mjs");
-    let mut migrations = valid_dev_manifest();
-    migrations["components"]["legacyNode"]["root"] = serde_json::json!("payload");
-    migrations["stateSchemas"]["migrations"] = serde_json::json!(["2-to-1"]);
-
-    let invalid_cases = [
-        (
-            schema_version_3,
-            "manifest schemaVersion is unsupported; expected 1 or 2",
-        ),
-        (
-            node_payload_in_version_2,
-            "manifest components.legacyNode belongs to schemaVersion 1; schemaVersion 2 carries components.payload",
-        ),
-        (
-            entry_repeats_root,
-            "manifest components.legacyNode.entry must be relative to components.legacyNode.root, not repeat it",
-        ),
-        (
-            migrations,
-            "manifest stateSchemas.migrations is reserved in V1 and must be empty",
-        ),
-    ];
-
-    for (manifest, expected_stderr) in invalid_cases {
-        fs::write(
-            &manifest_path,
-            serde_json::to_string_pretty(&manifest).unwrap(),
-        )
-        .unwrap();
-
-        let output = host_command()
-            .arg("rebuild")
-            .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
-            .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-            .output()
-            .expect("failed to execute fgos");
-
-        assert_ne!(output.status.code(), Some(0));
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            stderr.contains(expected_stderr),
-            "stderr must report {expected_stderr:?}, got: {}",
-            stderr
-        );
-    }
-}
-
-/// A release whose manifest carries a content payload and no Node entry: the host verifies it, and a verb that
-/// still lives in the Node payload is refused by name instead of looking for a script the release does not ship.
-#[test]
-fn a_content_payload_release_is_verified_and_refuses_a_legacy_verb_by_name() {
+fn the_host_verifies_the_release_before_a_verb_reads_its_payload_and_names_each_refusal() {
     let temp_dir = std::env::temp_dir().join(format!(
         "fgos_test_content_payload_release_{}",
         std::process::id()
@@ -1156,13 +941,15 @@ fn a_content_payload_release_is_verified_and_refuses_a_legacy_verb_by_name() {
     let content = release_root.join("share").join("fgos").join("notes.txt");
     fs::create_dir_all(content.parent().unwrap()).unwrap();
     fs::write(&content, "shipped content\n").unwrap();
+    let project = temp_dir.join("project");
+    fs::create_dir_all(&project).unwrap();
+    git_init(&project);
 
     let mut manifest = serde_json::json!({
         "schemaVersion": 2,
         "artifactDigest": "sha256:pending",
         "entries": { "fgos": "bin/fgos" },
         "components": { "payload": { "root": "share/fgos", "digest": "sha256:pending" } },
-        "requires": {},
         "target": { "os": "linux", "arch": "x64" },
         "files": [{
             "path": "share/fgos/notes.txt",
@@ -1190,551 +977,76 @@ fn a_content_payload_release_is_verified_and_refuses_a_legacy_verb_by_name() {
             serde_json::to_string_pretty(manifest).unwrap(),
         )
         .unwrap();
-        let output = host_command()
-            .arg("rebuild")
+        host_command()
+            .args(["agents", "list", "--json"])
+            .current_dir(&project)
             .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
             .output()
-            .expect("failed to execute fgos");
+            .expect("failed to execute fgos")
+    };
+    let refused = |manifest: &serde_json::Value| {
+        let output = run(manifest);
         assert_ne!(output.status.code(), Some(0));
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
 
-    let stderr = run(&manifest);
-    assert!(
-        stderr.contains("ships a content payload with no Node entry"),
-        "a verified content payload release must refuse the legacy lane by name, got: {stderr}"
+    let output = run(&manifest);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "a content payload release is accepted: {}",
+        String::from_utf8_lossy(&output.stderr)
     );
 
-    manifest["components"]["payload"]["digest"] = serde_json::json!(
+    let mut wrong_payload = manifest.clone();
+    wrong_payload["components"]["payload"]["digest"] = serde_json::json!(
         "sha256:0000000000000000000000000000000000000000000000000000000000000000"
     );
-    seal(&mut manifest);
-    let stderr = run(&manifest);
+    seal(&mut wrong_payload);
+    let stderr = refused(&wrong_payload);
     assert!(
         stderr.contains("manifest components.payload.digest mismatch"),
-        "a content payload whose digest does not bind its files must be refused, got: {stderr}"
+        "a payload digest that does not bind its files is refused, got: {stderr}"
     );
 
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-#[test]
-fn test_host_rejects_partial_manifest_missing_required_v1_fields() {
-    let temp_dir =
-        std::env::temp_dir().join(format!("fgos_test_partial_manifest_{}", std::process::id()));
-    let release_root = temp_dir.join("release");
-    fs::create_dir_all(&release_root).unwrap();
-    let manifest_path = temp_dir.join("manifest.json");
-    let mut manifest = valid_dev_manifest();
-    manifest.as_object_mut().unwrap().remove("artifactDigest");
-
-    fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
-
-    let output = host_command()
-        .arg("rebuild")
-        .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .output()
-        .expect("failed to execute fgos");
-
-    assert_ne!(output.status.code(), Some(0));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("missing field `artifactDigest`"),
-        "stderr must report the missing required V1 field, got: {}",
-        stderr
-    );
-}
-
-fn run_host_list(release_root: &Path, manifest_path: &Path) -> std::process::Output {
-    host_command()
-        .arg("rebuild")
-        .arg("--json")
-        .env("FGOS_ACTIVE_RELEASE_PATH", release_root)
-        .env("FGOS_ACTIVE_MANIFEST_PATH", manifest_path)
-        .output()
-        .expect("failed to execute fgos")
-}
-
-#[test]
-fn test_host_rejects_tampered_native_addon_byte() {
-    let temp_dir =
-        std::env::temp_dir().join(format!("fgos_test_addon_tamper_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&temp_dir);
-    let release_root = temp_dir.join("release");
-    fs::create_dir_all(release_root.join("bin")).unwrap();
-    fs::create_dir_all(release_root.join("native")).unwrap();
-    fs::copy(
-        repo_root().join("bin").join("fgos.mjs"),
-        release_root.join("bin").join("fgos.mjs"),
-    )
-    .unwrap();
-    fs::write(
-        release_root.join("native").join("fgos.node"),
-        b"tampered addon",
-    )
-    .unwrap();
-    let declared = format!("{:x}", Sha256::digest(b"addon bytes"));
-    let mut manifest = valid_dev_manifest();
-    manifest["components"]["nativeAddon"] = serde_json::json!({
-        "capabilities": ["git-wal-v1"],
-        "path": "native/fgos.node",
-        "digest": declared,
-        "target": "linux-x64",
-        "napiVersion": 8,
-        "crateChecksums": fgos_distribution::manifest::native_addon_crate_checksums(),
-    });
-    manifest["files"]
-        .as_array_mut()
-        .unwrap()
-        .push(serde_json::json!({
-            "path": "native/fgos.node",
-            "kind": "file",
-            "digest": format!("sha256:{declared}"),
-            "mode": "644",
-            "class": "immutable-runtime",
-        }));
-    manifest.as_object_mut().unwrap().remove("artifactDigest");
-    let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
-    manifest["artifactDigest"] =
-        serde_json::json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
-    let manifest_path = temp_dir.join("manifest.json");
-    fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
-
-    let output = run_host_list(&release_root, &manifest_path);
-
-    assert_ne!(output.status.code(), Some(0));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("file digest mismatch for native/fgos.node"),
-        "stderr must report the addon digest refusal, got: {}",
-        stderr
-    );
-
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-#[test]
-fn test_host_rejects_full_manifest_with_mismatched_file_digest() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "fgos_test_manifest_file_digest_mismatch_{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&temp_dir);
-    let release_root = temp_dir.join("release");
-    fs::create_dir_all(release_root.join("bin")).unwrap();
-    fs::copy(
-        repo_root().join("bin").join("fgos.mjs"),
-        release_root.join("bin").join("fgos.mjs"),
-    )
-    .unwrap();
-    let manifest_path = temp_dir.join("manifest.json");
-    let mut manifest = valid_dev_manifest();
-    manifest["files"] = serde_json::json!([
-        {
-            "path": "bin/fgos.mjs",
-            "kind": "file",
-            "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
-            "mode": "755",
-            "class": "legacy-node"
-        }
-    ]);
-    let mut without_digest = manifest.clone();
-    without_digest
-        .as_object_mut()
-        .unwrap()
-        .remove("artifactDigest");
-    let canonical = fgos_distribution::verify::to_canonical_json(&without_digest);
-    manifest["artifactDigest"] =
-        serde_json::json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
-
-    fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
-
-    let output = run_host_list(&release_root, &manifest_path);
-
-    assert_ne!(output.status.code(), Some(0));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("file digest mismatch for bin/fgos.mjs"),
-        "stderr must report file digest refusal, got: {}",
-        stderr
-    );
-    assert!(
-        !stderr.contains("manifest components.legacyNode.digest mismatch"),
-        "failure must not conflate with legacyNode.digest mismatch"
-    );
-
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-#[test]
-fn test_host_rejects_full_manifest_with_legacy_node_digest_only_mismatch() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "fgos_test_manifest_legacy_node_digest_mismatch_{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&temp_dir);
-    let release_root = temp_dir.join("release");
-    fs::create_dir_all(release_root.join("bin")).unwrap();
-    fs::copy(
-        repo_root().join("bin").join("fgos.mjs"),
-        release_root.join("bin").join("fgos.mjs"),
-    )
-    .unwrap();
-    let manifest_path = temp_dir.join("manifest.json");
-    let mut manifest = valid_dev_manifest();
-    // files[0].digest is correct and matches the file on disk.
-    // Only components.legacyNode.digest is mismatched.
-    manifest["components"]["legacyNode"]["digest"] = serde_json::json!(
+    let mut wrong_file = manifest.clone();
+    wrong_file["files"][0]["digest"] = serde_json::json!(
         "sha256:0000000000000000000000000000000000000000000000000000000000000000"
     );
-    let mut without_digest = manifest.clone();
-    without_digest
-        .as_object_mut()
-        .unwrap()
-        .remove("artifactDigest");
-    let canonical = fgos_distribution::verify::to_canonical_json(&without_digest);
-    manifest["artifactDigest"] =
-        serde_json::json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
-
-    fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
-
-    let output = host_command()
-        .arg("rebuild")
-        .arg("--json")
-        .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .output()
-        .expect("failed to execute fgos");
-
-    assert_ne!(output.status.code(), Some(0));
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    seal(&mut wrong_file);
+    let stderr = refused(&wrong_file);
     assert!(
-        stderr.contains("manifest components.legacyNode.digest mismatch"),
-        "stderr must report legacyNode.digest refusal, got: {}",
-        stderr
-    );
-    assert!(
-        !stderr.contains("file digest mismatch"),
-        "failure must not conflate with file digest mismatch"
-    );
-    assert!(
-        !stderr.contains("manifest verification failed"),
-        "failure must not conflate with artifactDigest mismatch"
+        stderr.contains("file digest mismatch for share/fgos/notes.txt"),
+        "a file whose bytes differ from its row is refused, got: {stderr}"
     );
 
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-#[test]
-fn test_host_rejects_full_manifest_with_mismatched_artifact_digest() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "fgos_test_manifest_artifact_digest_mismatch_{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&temp_dir);
-    let release_root = temp_dir.join("release");
-    fs::create_dir_all(release_root.join("bin")).unwrap();
-    fs::copy(
-        repo_root().join("bin").join("fgos.mjs"),
-        release_root.join("bin").join("fgos.mjs"),
-    )
-    .unwrap();
-    let manifest_path = temp_dir.join("manifest.json");
-    let mut manifest = valid_dev_manifest();
-    // files[] and components.legacyNode are valid, but artifactDigest is corrupted.
-    manifest["artifactDigest"] = serde_json::json!(
+    let mut wrong_artifact = manifest.clone();
+    wrong_artifact["artifactDigest"] = serde_json::json!(
         "sha256:0000000000000000000000000000000000000000000000000000000000000000"
     );
-
-    fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
-
-    let output = host_command()
-        .arg("rebuild")
-        .arg("--json")
-        .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .output()
-        .expect("failed to execute fgos");
-
-    assert_ne!(output.status.code(), Some(0));
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stderr = refused(&wrong_artifact);
     assert!(
         stderr.contains("manifest verification failed: manifest digest mismatch"),
-        "stderr must report artifactDigest refusal, got: {}",
-        stderr
-    );
-    assert!(
-        !stderr.contains("file digest mismatch"),
-        "failure must not conflate with file digest mismatch"
-    );
-    assert!(
-        !stderr.contains("manifest components.legacyNode.digest mismatch"),
-        "failure must not conflate with legacyNode.digest mismatch"
+        "a manifest whose artifactDigest is not its own is refused, got: {stderr}"
     );
 
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-#[test]
-fn test_host_rejects_full_manifest_with_path_traversal_before_launch() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "fgos_test_manifest_path_traversal_{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&temp_dir);
-    let release_root = temp_dir.join("release");
-    fs::create_dir_all(release_root.join("bin")).unwrap();
-    fs::copy(
-        repo_root().join("bin").join("fgos.mjs"),
-        release_root.join("bin").join("fgos.mjs"),
-    )
-    .unwrap();
-
-    let outside_file = temp_dir.join("outside.txt");
-    fs::write(&outside_file, b"outside content").unwrap();
-    let outside_digest = format!("sha256:{:x}", Sha256::digest(b"outside content"));
-
-    let manifest_path = temp_dir.join("manifest.json");
-    let mut manifest = valid_dev_manifest();
-    manifest["files"] = serde_json::json!([
-        {
-            "path": "../outside.txt",
-            "kind": "file",
-            "digest": outside_digest,
-            "mode": "644",
-            "class": "immutable-runtime"
-        },
-        {
-            "path": "bin/fgos.mjs",
-            "kind": "file",
-            "digest": sha256_file(repo_root().join("bin").join("fgos.mjs")),
-            "mode": "755",
-            "class": "legacy-node"
-        }
-    ]);
-    let mut without_digest = manifest.clone();
-    without_digest
-        .as_object_mut()
-        .unwrap()
-        .remove("artifactDigest");
-    let canonical = fgos_distribution::verify::to_canonical_json(&without_digest);
-    manifest["artifactDigest"] =
-        serde_json::json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
-
-    fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
-
-    let invocation_record_path = temp_dir.join("invocations.jsonl");
-
-    let output = host_command()
-        .arg("rebuild")
-        .arg("--json")
-        .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .env("FGOS_INVOCATION_RECORD_PATH", &invocation_record_path)
-        .output()
-        .expect("failed to execute fgos");
-
-    assert_ne!(output.status.code(), Some(0));
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let mut absolute_root = manifest.clone();
+    absolute_root["components"]["payload"]["root"] =
+        serde_json::json!(release_root.join("share/fgos").to_string_lossy());
+    seal(&mut absolute_root);
+    let stderr = refused(&absolute_root);
     assert!(
-        stderr.contains("path traversal refused in release manifest: ../outside.txt"),
-        "stderr must report path traversal refusal, got: {}",
-        stderr
+        stderr.contains("components.payload.root must be relative"),
+        "a payload root outside the release is refused, got: {stderr}"
     );
 
-    // Confirm rejected before legacy Node launch
-    let records_content = fs::read_to_string(&invocation_record_path).unwrap();
+    let mut unsealed = manifest.clone();
+    unsealed.as_object_mut().unwrap().remove("artifactDigest");
+    let stderr = refused(&unsealed);
     assert!(
-        records_content.contains("\"dispatched\":false"),
-        "invocation must not have been dispatched to Node"
-    );
-    assert!(
-        records_content.contains("\"terminal_state\":\"admission-refused\""),
-        "invocation record must record admission-refused"
-    );
-
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-// Unix only: creating a symlink needs a privilege a Windows runner may lack.
-#[cfg(unix)]
-#[test]
-fn test_host_rejects_manifest_with_in_root_directory_symlink() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "fgos_test_manifest_in_root_dir_symlink_{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&temp_dir);
-    let release_root = temp_dir.join("release");
-    fs::create_dir_all(release_root.join("bin")).unwrap();
-    let fgos_mjs_path = release_root.join("bin").join("fgos.mjs");
-    fs::copy(repo_root().join("bin").join("fgos.mjs"), &fgos_mjs_path).unwrap();
-
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(release_root.join("bin"), release_root.join("link")).unwrap();
-
-    let digest = sha256_file(fgos_mjs_path);
-    let manifest_path = temp_dir.join("manifest.json");
-    let mut manifest = valid_dev_manifest();
-    manifest["files"] = serde_json::json!([
-        {
-            "path": "link/fgos.mjs",
-            "kind": "file",
-            "digest": digest,
-            "mode": "755",
-            "class": "legacy-node"
-        }
-    ]);
-    let mut without_digest = manifest.clone();
-    without_digest
-        .as_object_mut()
-        .unwrap()
-        .remove("artifactDigest");
-    let canonical = fgos_distribution::verify::to_canonical_json(&without_digest);
-    manifest["artifactDigest"] =
-        serde_json::json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
-
-    fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
-
-    let invocation_record_path = temp_dir.join("invocations.jsonl");
-
-    let output = host_command()
-        .arg("rebuild")
-        .arg("--json")
-        .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .env("FGOS_INVOCATION_RECORD_PATH", &invocation_record_path)
-        .output()
-        .expect("failed to execute fgos");
-
-    assert_ne!(output.status.code(), Some(0));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("symlink refused in release files on disk: link/fgos.mjs"),
-        "stderr must report symlink refusal for directory symlink component, got: {}",
-        stderr
-    );
-
-    let records_content = fs::read_to_string(&invocation_record_path).unwrap();
-    assert!(
-        records_content.contains("\"dispatched\":false"),
-        "invocation must not have been dispatched to Node"
-    );
-    assert!(
-        records_content.contains("\"terminal_state\":\"admission-refused\""),
-        "invocation record must record admission-refused"
-    );
-
-    let _ = fs::remove_dir_all(&temp_dir);
-}
-
-// Unix only: creating a symlink needs a privilege a Windows runner may lack.
-#[cfg(unix)]
-#[test]
-fn test_host_rejects_manifest_with_unlisted_payload_symlink() {
-    let temp_dir = std::env::temp_dir().join(format!(
-        "fgos_test_manifest_unlisted_payload_symlink_{}",
-        std::process::id()
-    ));
-    let _ = fs::remove_dir_all(&temp_dir);
-    let release_root = temp_dir.join("release");
-    fs::create_dir_all(release_root.join("bin")).unwrap();
-    let real_mjs = release_root.join("bin").join("real_fgos.mjs");
-    fs::copy(repo_root().join("bin").join("fgos.mjs"), &real_mjs).unwrap();
-
-    let sym_mjs = release_root.join("bin").join("sym_fgos.mjs");
-    #[cfg(unix)]
-    std::os::unix::fs::symlink(&real_mjs, &sym_mjs).unwrap();
-
-    let digest = sha256_file(real_mjs.clone());
-    let manifest_path = temp_dir.join("manifest.json");
-    let mut manifest = valid_dev_manifest();
-    manifest["components"]["legacyNode"] = serde_json::json!({
-        "root": ".",
-        "entry": "bin/sym_fgos.mjs",
-        "digest": digest,
-    });
-    manifest["files"] = serde_json::json!([
-        {
-            "path": "bin/real_fgos.mjs",
-            "kind": "file",
-            "digest": digest,
-            "mode": "755",
-            "class": "legacy-node"
-        }
-    ]);
-    let mut without_digest = manifest.clone();
-    without_digest
-        .as_object_mut()
-        .unwrap()
-        .remove("artifactDigest");
-    let canonical = fgos_distribution::verify::to_canonical_json(&without_digest);
-    manifest["artifactDigest"] =
-        serde_json::json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
-
-    fs::write(
-        &manifest_path,
-        serde_json::to_string_pretty(&manifest).unwrap(),
-    )
-    .unwrap();
-
-    let invocation_record_path = temp_dir.join("invocations.jsonl");
-
-    let output = host_command()
-        .arg("rebuild")
-        .arg("--json")
-        .env("FGOS_ACTIVE_RELEASE_PATH", &release_root)
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .env("FGOS_INVOCATION_RECORD_PATH", &invocation_record_path)
-        .output()
-        .expect("failed to execute fgos");
-
-    assert_ne!(output.status.code(), Some(0));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("symlink refused in release files on disk"),
-        "stderr must report symlink refusal for unlisted payload symlink, got: {}",
-        stderr
-    );
-
-    let records_content = fs::read_to_string(&invocation_record_path).unwrap();
-    assert!(
-        records_content.contains("\"dispatched\":false"),
-        "invocation must not have been dispatched to Node"
-    );
-    assert!(
-        records_content.contains("\"terminal_state\":\"admission-refused\""),
-        "invocation record must record admission-refused"
+        stderr.contains("missing field `artifactDigest`"),
+        "a manifest without its artifactDigest is refused, got: {stderr}"
     );
 
     let _ = fs::remove_dir_all(&temp_dir);
@@ -1880,19 +1192,6 @@ fn identity_reports_the_env_session() {
     assert_eq!(
         identity_data(&env_only),
         serde_json::json!({ "id": "thread-a", "source": "env", "machine": null, "session": null })
-    );
-}
-
-#[test]
-fn identity_runs_under_the_recursion_guard() {
-    let output = identity_command(&["--json"])
-        .env("FGOS_SESSION_ID", "guarded")
-        .env("FGOS_RUST_HOST_RECURSION_GUARD", "1")
-        .output()
-        .unwrap();
-    assert_eq!(
-        identity_data(&output),
-        serde_json::json!({ "id": "guarded", "source": "env", "machine": null, "session": null })
     );
 }
 
@@ -2881,57 +2180,6 @@ fn a_record_piped_into_metrics_record_is_read_back_by_a_query_piped_into_metrics
     assert_eq!(read["rows"][0]["aggs"]["sum:probe.size"], 4, "{read}");
 }
 
-/// The host resolves the state root once and pins it into the Node
-/// payload's environment as `FGOS_STATE_ROOT`; a root the caller already
-/// pinned is passed through untouched.
-#[cfg(unix)]
-#[test]
-fn host_pins_the_state_root_for_the_node_payload() {
-    use std::os::unix::fs::PermissionsExt;
-    let manifest_path = ensure_dev_manifest();
-    let dir = std::env::temp_dir().join(format!("fgos_test_state_root_{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
-    let seen = dir.join("seen.txt");
-    let fake_node = dir.join("node");
-    fs::write(
-        &fake_node,
-        format!(
-            "#!/bin/sh\nprintf '%s' \"$FGOS_STATE_ROOT\" > '{}'\n",
-            seen.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&fake_node, fs::Permissions::from_mode(0o755)).unwrap();
-    let path = format!(
-        "{}:{}",
-        dir.display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
-    let run = |pinned: Option<&str>| {
-        let mut cmd = host_command();
-        cmd.args(["rebuild"])
-            .env("PATH", &path)
-            .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
-            .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-            .env("FGOS_STATE_HOME", "/custom/state-home")
-            .env_remove("FGOS_STATE_ROOT");
-        if let Some(root) = pinned {
-            cmd.env("FGOS_STATE_ROOT", root);
-        }
-        let out = cmd.output().unwrap();
-        assert_eq!(
-            out.status.code(),
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        fs::read_to_string(&seen).unwrap()
-    };
-    assert_eq!(run(None), "/custom/state-home");
-    assert_eq!(run(Some("/already/pinned")), "/already/pinned");
-    let _ = fs::remove_dir_all(&dir);
-}
-
 // ---- `fgos config`: one wiring case per verb family; the behaviours are owned by the
 // `fgos-config` crate tests, these prove the verbs are routed, projected and exit as documented.
 
@@ -3626,8 +2874,7 @@ fn lock_fence_refuses_without_yes_then_ends_the_holder_and_starts_no_node() {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// `fgos doctor` in the host: the rows whose layers Node still owns are judged through the one Node rows bridge;
-// everything else (the report, `--strict`, `--pretty`, the refusals) is the host's own.
+// `fgos doctor` in the host: every row, the report, `--strict`, `--pretty` and the refusals are the host's own.
 // ---------------------------------------------------------------------------------------------------------
 
 /// A fresh, empty directory under the temp dir.
@@ -3696,10 +2943,6 @@ fn scripted_node(prefix: &str, body: &str) -> (PathBuf, String) {
     )
 }
 
-/// The one result line a finished bridge call ends with, as a shell command.
-#[cfg(unix)]
-const BRIDGE_END_LINE: &str = r#"printf '\036FGOS-DOCTOR-BRIDGE {"kind":"end","count":0}\n'"#;
-
 /// `fgos doctor <args>` in `cwd` with its own HOME and state root, against the checkout's dev release.
 // Only the Unix-only doctor cases use it.
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -3729,9 +2972,10 @@ fn doctor_in(
     command.output().expect("failed to execute fgos")
 }
 
+/// Every row is judged in the host: on a machine with no Node every row answers for itself and none names Node.
 #[cfg(unix)]
 #[test]
-fn doctor_without_node_fails_each_bridged_row_naming_node_once_and_the_host_rows_still_answer() {
+fn doctor_without_node_judges_every_row_in_the_host_and_names_no_node() {
     let project = fresh_dir("fgos_doctor_nonode");
     let path = path_without_node();
 
@@ -3747,48 +2991,14 @@ fn doctor_without_node_fails_each_bridged_row_naming_node_once_and_the_host_rows
     assert_eq!(data["ok"], false);
     let checks = data["checks"].as_array().unwrap();
     assert!(checks.len() > 100, "{}", checks.len());
-    // The rows the host judges itself (the registry's `inRust`) answer for themselves; every other row is the
-    // Node bridge's and fails naming Node.
-    let registry: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../packages/distribution/contracts/doctor-registry.v1.json"
-    ))
-    .unwrap();
-    let in_rust: Vec<&str> = registry["inRust"]["rows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|id| id.as_str().unwrap())
-        .collect();
-    for id in &in_rust {
-        let row = checks
-            .iter()
-            .find(|row| row["id"] == *id)
-            .unwrap_or_else(|| panic!("the report has no row {id}"));
+    for row in checks {
+        let message = row["message"].as_str().unwrap_or_default();
         assert!(
-            !row["message"]
-                .as_str()
-                .unwrap_or_default()
-                .starts_with("Node is not available"),
-            "a row the host judges names Node: {row}"
+            !message.contains("Node is not available") && !message.contains("no answer"),
+            "a row was not judged in the host: {row}"
         );
     }
-    for row in checks
-        .iter()
-        .filter(|row| !in_rust.contains(&row["id"].as_str().unwrap()))
-    {
-        assert_eq!(row["status"], "fail", "{row}");
-        assert_eq!(row["passed"], false);
-        assert!(row["fix"].is_null(), "{row}");
-        assert!(
-            row["message"]
-                .as_str()
-                .unwrap()
-                .starts_with("Node is not available"),
-            "{row}"
-        );
-    }
-    // Node is named once. Every other entry is the one repair command doctor names for this project's activation
-    // state: the fixture has no activation record, so the fence row advises `fgctl init` (`fgctl upgrade` has no
+    // The fixture has no activation record, so every repair doctor names is `fgctl init` (`fgctl upgrade` has no
     // release to move) and `fgos doctor --fix` cannot place the fence.
     let next: Vec<&str> = data["next"]
         .as_array()
@@ -3796,14 +3006,7 @@ fn doctor_without_node_fails_each_bridged_row_naming_node_once_and_the_host_rows
         .iter()
         .map(|entry| entry.as_str().unwrap())
         .collect();
-    let (named_node, others): (Vec<&str>, Vec<&str>) = next
-        .iter()
-        .partition(|entry| entry.contains("install Node 18 or newer"));
-    assert_eq!(named_node.len(), 1, "{next:?}");
-    assert!(
-        others.iter().all(|entry| *entry == "fgctl init"),
-        "{next:?}"
-    );
+    assert!(next.iter().all(|entry| *entry == "fgctl init"), "{next:?}");
 
     // `--strict` exits 1 when a row still fails; `--pretty` prints the text form instead of the envelope.
     let strict = doctor_in(&project, &path, &["--strict", "--json"], &[]);
@@ -3812,10 +3015,7 @@ fn doctor_without_node_fails_each_bridged_row_naming_node_once_and_the_host_rows
     assert_eq!(pretty.status.code(), Some(0));
     let text = String::from_utf8_lossy(&pretty.stdout);
     assert!(text.starts_with("fgos doctor\n"), "{text}");
-    assert!(
-        text.contains("\nNext:\n  install Node 18 or newer"),
-        "{text}"
-    );
+    assert!(text.contains("\nNext:\n  fgctl init"), "{text}");
     assert_eq!(
         fs::read_dir(&project).unwrap().count(),
         0,
@@ -3949,12 +3149,11 @@ fn doctor_execution_rows_judge_a_global_rigor_to_tier_as_refused() {
     let _ = fs::remove_dir_all(&home);
 }
 
-/// The rows of the Node-owned layers are one call of the rows bridge: one Node process for the whole run, however
-/// many rows it judges. (That a doctor run leaves a repository with no fgOS setup untouched and starts no events
-/// child is proved through the host by `test/setup/checks-doctor-config.test.mjs`.)
+/// A doctor run starts no Node, whatever is on `PATH`. (That a doctor run leaves a repository with no fgOS setup
+/// untouched and starts no events child is proved through the host by `test/setup/checks-doctor-config.test.mjs`.)
 #[cfg(unix)]
 #[test]
-fn doctor_starts_one_node_child_for_all_its_bridged_rows() {
+fn doctor_starts_no_node_child() {
     let project = fresh_dir("fgos_doctor_fresh");
     let (spy_dir, spy_log, path) = node_spy_dir("fgos_doctor_spy");
 
@@ -3971,142 +3170,11 @@ fn doctor_starts_one_node_child_for_all_its_bridged_rows() {
     let starts = fs::read_to_string(&spy_log).unwrap_or_default();
     assert_eq!(
         starts.lines().filter(|l| l.starts_with("SPY_PID:")).count(),
-        1,
-        "the rows of Node-owned layers are one bridge call: {starts}"
+        0,
+        "doctor started Node: {starts}"
     );
     let _ = fs::remove_dir_all(&project);
     let _ = fs::remove_dir_all(&spy_dir);
-}
-
-#[cfg(unix)]
-#[test]
-fn the_bridge_child_gets_a_fresh_guard_this_host_and_the_state_root_even_when_the_host_inherited_a_guard(
-) {
-    let dump = fresh_dir("fgos_doctor_env");
-    let seen = dump.join("env.txt");
-    let (spy_dir, path) = scripted_node(
-        "fgos_doctor_envnode",
-        &format!(
-            "cat >/dev/null\nenv | grep -E '^(FGOS_RUST_HOST_RECURSION_GUARD|FGOS_HOST_BIN|{state})=' > '{out}'\n{end}",
-            state = fgos_holder_lock::state_root::PINNED_ROOT_ENV,
-            out = seen.display(),
-            end = BRIDGE_END_LINE
-        ),
-    );
-    let project = fresh_dir("fgos_doctor_envproj");
-    // The parent carries a guard already: a legacy route would refuse here, the bridge is a bounded child and runs.
-    let output = doctor_in(
-        &project,
-        &path,
-        &["--json"],
-        &[("FGOS_RUST_HOST_RECURSION_GUARD", "1")],
-    );
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let env = fs::read_to_string(&seen).expect("the bridge child never started");
-    assert!(env.contains("FGOS_RUST_HOST_RECURSION_GUARD=1"), "{env}");
-    assert!(
-        env.contains(&format!("FGOS_HOST_BIN={}", fgos_bin().display())),
-        "{env}"
-    );
-    assert!(
-        env.contains(&format!(
-            "{}=",
-            fgos_holder_lock::state_root::PINNED_ROOT_ENV
-        )),
-        "{env}"
-    );
-    for dir in [dump, spy_dir, project] {
-        let _ = fs::remove_dir_all(&dir);
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn an_interrupt_of_the_host_ends_the_bridge_child_and_everything_it_started() {
-    let dump = fresh_dir("fgos_doctor_sigint");
-    let grandchild = dump.join("grandchild.pid");
-    let (spy_dir, path) = scripted_node(
-        "fgos_doctor_sigintnode",
-        &format!(
-            "cat >/dev/null\nsh -c 'echo $$ > \"{pid}\"; exec sleep 300'",
-            pid = grandchild.display()
-        ),
-    );
-    let project = fresh_dir("fgos_doctor_sigintproj");
-    let record = dump.join("invocation-record.jsonl");
-    let manifest_path = ensure_dev_manifest();
-    let mut host = host_command()
-        .args(["doctor", "--json"])
-        .current_dir(&project)
-        .env("PATH", &path)
-        .env("HOME", fresh_dir("fgos_doctor_sigint_home"))
-        .env("FGOS_STATE_ROOT", fresh_dir("fgos_doctor_sigint_state"))
-        .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .env("FGOS_INVOCATION_RECORD_PATH", &record)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .unwrap();
-    // The grandchild is ready once its pid is written and the shell has become `sleep`.
-    let started = std::time::Instant::now();
-    let pid: i32 = loop {
-        let pid = fs::read_to_string(&grandchild)
-            .ok()
-            .and_then(|text| text.trim().parse::<i32>().ok());
-        if let Some(pid) = pid {
-            let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-            if comm.trim() == "sleep" {
-                break pid;
-            }
-        }
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(30),
-            "the bridge child never started"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    };
-    assert_eq!(unsafe { libc::kill(host.id() as i32, libc::SIGINT) }, 0);
-    let ended = std::time::Instant::now();
-    loop {
-        if let Some(status) = host.try_wait().unwrap() {
-            // A signalled doctor ends as a signalled process does (128 + SIGINT), it does not print a report and go on.
-            assert_eq!(status.code(), Some(130), "{status}");
-            break;
-        }
-        assert!(
-            ended.elapsed() < std::time::Duration::from_secs(30),
-            "the host did not end after the interrupt"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    let written = fs::read_to_string(&record).unwrap_or_default();
-    assert!(
-        written.contains("doctor.run"),
-        "an interrupted doctor still writes its invocation record: {written:?}"
-    );
-    let alive = || {
-        let signalled = unsafe { libc::kill(pid, 0) } == 0;
-        signalled
-            && fs::read_to_string(format!("/proc/{pid}/stat"))
-                .map_or(true, |stat| !stat.contains(") Z "))
-    };
-    let ended = std::time::Instant::now();
-    while alive() {
-        assert!(
-            ended.elapsed() < std::time::Duration::from_secs(30),
-            "the grandchild of the bridge child outlived the interrupted host"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    for dir in [dump, spy_dir, project] {
-        let _ = fs::remove_dir_all(&dir);
-    }
 }
 
 #[test]
@@ -4418,21 +3486,21 @@ impl InitWorld {
     }
 }
 
-/// A Node that records the request the host sends it and answers with `answer` (a shell command).
+/// A Node that records what the host sends it on stdin, so a test can prove it was never started.
 #[cfg(unix)]
-fn bridge_node(prefix: &str, request: &Path, answer: &str) -> (PathBuf, String) {
-    scripted_node(prefix, &format!("cat > '{}'\n{answer}", request.display()))
+fn recording_node(prefix: &str, request: &Path) -> (PathBuf, String) {
+    scripted_node(prefix, &format!("cat > '{}'", request.display()))
 }
 
 #[cfg(target_os = "macos")]
 #[test]
-fn init_on_macos_installs_and_names_the_work_store_unsupported() {
+fn init_on_macos_installs_and_names_the_event_store_unsupported() {
     let world = InitWorld::new("fgos_init_macos");
     let request = world.base.join("request.json");
-    let (node_dir, path) = bridge_node("fgos_init_macos_node", &request, BRIDGE_END_LINE);
+    let (node_dir, path) = recording_node("fgos_init_macos_node", &request);
 
     let answer = world.data(&world.init(&path, &["--json"]));
-    assert_eq!(answer["workStore"], "unsupported-platform");
+    assert_eq!(answer["eventStore"], "unsupported-platform");
     for file in ["config.yaml", "coexistence.json"] {
         assert!(world.fgos_file(file).is_file(), "{file}");
     }
@@ -4441,34 +3509,30 @@ fn init_on_macos_installs_and_names_the_work_store_unsupported() {
     let _ = fs::remove_dir_all(node_dir);
 }
 
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
 #[cfg(target_os = "linux")]
 #[test]
-fn init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_the_work_store() {
+fn init_makes_the_machine_and_project_files_in_process_and_never_starts_node() {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_the_work_store: running under the fgOS gate");
+        eprintln!("skip: init_makes_the_machine_and_project_files_in_process_and_never_starts_node: running under the fgOS gate");
         return;
     }
     let world = InitWorld::new("fgos_init_fresh");
     let request = world.base.join("request.json");
-    let (node_dir, path) = bridge_node("fgos_init_node", &request, BRIDGE_END_LINE);
+    let (node_dir, path) = recording_node("fgos_init_node", &request);
 
     let first = world.data(&world.init(&path, &["--json"]));
     assert_eq!(first["dir"], world.project.join(".fgos").to_str().unwrap());
     assert_eq!(first["detectedHarnesses"], serde_json::json!([]));
     assert_eq!(first["config"]["project"]["created"], true);
     assert_eq!(first["config"]["global"]["created"], true);
-    assert!(first.get("workStore").is_none(), "{first}");
+    assert!(first.get("eventStore").is_none(), "{first}");
     for file in ["config.yaml", "coexistence.json"] {
         assert!(world.fgos_file(file).is_file(), "{file}");
     }
     assert!(world.state.join("machine-id").is_file());
     assert!(world.home.join(".fgos/config.yaml").is_file());
-    let asked: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&request).unwrap()).unwrap();
-    assert_eq!(asked["phase"], "work-store-init");
-    assert_eq!(asked["ids"], serde_json::json!([]));
-    assert_eq!(asked["dir"], world.project.to_str().unwrap());
+    // The Node on PATH records any request it gets: init sent none.
+    assert!(!request.exists(), "init started Node");
 
     let second = world.data(&world.init(&path, &[]));
     assert_eq!(second["config"]["project"]["created"], false);
@@ -4479,7 +3543,7 @@ fn init_makes_the_machine_and_project_files_in_process_and_asks_node_only_for_th
 
 /// After a fresh `init` the Git journal exists and is trusted, so the first doctor of the project finds the
 /// `git-operation-journal` row passing and has no Git fix to name.
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
+// Linux only: the Event Store, whose lock directories init prepares, exists there alone.
 #[cfg(target_os = "linux")]
 #[test]
 fn after_a_fresh_init_the_git_journal_row_passes_and_no_git_fix_is_named() {
@@ -4493,7 +3557,7 @@ fn after_a_fresh_init_the_git_journal_row_passes_and_no_git_fix_is_named() {
     )
     .unwrap();
     let request = world.base.join("request.json");
-    let (node_dir, path) = bridge_node("fgos_init_wal_node", &request, BRIDGE_END_LINE);
+    let (node_dir, path) = recording_node("fgos_init_wal_node", &request);
     let first = world.data(&world.init(&path, &["--json"]));
     assert!(first.get("gitWalWarning").is_none(), "{first}");
 
@@ -4533,7 +3597,7 @@ fn after_a_fresh_init_the_git_journal_row_passes_and_no_git_fix_is_named() {
 fn init_without_the_activation_fence_warns_and_names_fgctl() {
     let world = InitWorld::new("fgos_init_nofence");
     let request = world.base.join("request.json");
-    let (node_dir, path) = bridge_node("fgos_init_nofence_node", &request, BRIDGE_END_LINE);
+    let (node_dir, path) = recording_node("fgos_init_nofence_node", &request);
     let first = world.data(&world.init(&path, &["--json"]));
     let warning = first["gitWalWarning"].as_str().expect("a warning");
     assert!(
@@ -4574,10 +3638,7 @@ fn init_moves_an_older_releases_json_config_in_order_keeps_the_token_and_a_secon
         return;
     }
     let world = InitWorld::new("fgos_init_legacy");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_legacy_node",
-        &format!("cat >/dev/null\n{BRIDGE_END_LINE}"),
-    );
+    let (node_dir, path) = scripted_node("fgos_init_legacy_node", "cat >/dev/null");
     write_legacy_config(&world);
 
     let output = world.init(&path, &["--json"]);
@@ -4623,10 +3684,7 @@ fn init_moves_an_older_releases_json_config_in_order_keeps_the_token_and_a_secon
 #[test]
 fn init_never_replaces_a_private_token_that_differs_and_stops_before_the_later_steps() {
     let world = InitWorld::new("fgos_init_differs");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_differs_node",
-        &format!("cat >/dev/null\n{BRIDGE_END_LINE}"),
-    );
+    let (node_dir, path) = scripted_node("fgos_init_differs_node", "cat >/dev/null");
     write_legacy_config(&world);
     let private = world.home.join(".fgos/private");
     fs::create_dir_all(&private).unwrap();
@@ -4666,17 +3724,14 @@ fn init_never_replaces_a_private_token_that_differs_and_stops_before_the_later_s
     let _ = fs::remove_dir_all(&node_dir);
 }
 
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
+// Linux only: the Event Store, whose lock directories init prepares, exists there alone.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_refuses_it_by_name()
 {
     use std::os::unix::fs::PermissionsExt;
     let world = InitWorld::new("fgos_init_readonly");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_readonly_node",
-        &format!("cat >/dev/null\n{BRIDGE_END_LINE}"),
-    );
+    let (node_dir, path) = scripted_node("fgos_init_readonly_node", "cat >/dev/null");
     write_legacy_config(&world);
     let global = world.home.join(".fgos");
     fs::set_permissions(&global, fs::Permissions::from_mode(0o500)).unwrap();
@@ -4704,48 +3759,14 @@ fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_r
     let _ = fs::remove_dir_all(&node_dir);
 }
 
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 #[test]
-fn a_refusal_of_the_work_store_keeps_the_payloads_text_and_exit_category_and_the_later_steps_do_not_run(
-) {
-    let world = InitWorld::new("fgos_init_refused");
-    let (node_dir, path) = scripted_node(
-        "fgos_init_refused_node",
-        r#"cat >/dev/null
-printf '\036FGOS-DOCTOR-BRIDGE {"kind":"refusal","message":"lock-timeout: the project lock stayed held","category":"lock-timeout"}\n'
-exit 2"#,
-    );
-    let output = world.init(&path, &[]);
-    assert_eq!(output.status.code(), Some(7));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr).trim(),
-        "fgos: lock-timeout: the project lock stayed held"
-    );
-    assert!(output.stdout.is_empty());
-    assert!(
-        !world.fgos_file("coexistence.json").exists(),
-        "a later step ran"
-    );
-    assert!(
-        world.state.join("machine-id").is_file(),
-        "an earlier step did not"
-    );
-    let _ = fs::remove_dir_all(&world.base);
-    let _ = fs::remove_dir_all(&node_dir);
-}
-
-// The Work store step is Linux only; elsewhere init names it unsupported and the Node step never runs.
-#[cfg(target_os = "linux")]
-#[test]
-fn init_without_node_is_a_missing_precondition_after_the_steps_that_need_none() {
+fn init_without_node_on_path_runs_every_step() {
     let world = InitWorld::new("fgos_init_nonode");
     let output = world.init(&path_without_node(), &[]);
-    assert_eq!(output.status.code(), Some(2));
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("Node 18 or newer"), "{stderr}");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
     assert!(world.state.join("machine-id").is_file());
-    assert!(!world.fgos_file("coexistence.json").exists());
+    assert!(world.fgos_file("coexistence.json").is_file());
     let _ = fs::remove_dir_all(&world.base);
 }
 
@@ -4766,66 +3787,10 @@ fn init_without_a_home_is_a_missing_precondition_and_writes_nothing() {
     let _ = fs::remove_dir_all(&world.base);
 }
 
-/// Runs `fgos internal seat-binding <args>` with `stdin` and returns the exit code and the one JSON answer line.
-fn seat_binding_route(args: &[&str], stdin: &str) -> (Option<i32>, serde_json::Value) {
-    use std::io::Write;
-    use std::process::Stdio;
-    let mut child = host_command()
-        .args(["internal", "seat-binding"])
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to execute fgos");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(stdin.as_bytes())
-        .unwrap();
-    let output = child.wait_with_output().unwrap();
-    let text = String::from_utf8_lossy(&output.stdout);
-    let line = text.trim().lines().last().unwrap_or_default();
-    let answer = serde_json::from_str(line)
-        .unwrap_or_else(|err| panic!("the route answers one JSON line, got {text:?}: {err}"));
-    (output.status.code(), answer)
-}
-
-#[test]
-fn the_seat_binding_route_refuses_an_old_protocol_by_name_before_it_reads_the_operation() {
-    for args in [
-        &["bind", "--protocol", "1"][..],
-        &["nosuchop", "--protocol", "1"][..],
-    ] {
-        let (code, line) = seat_binding_route(args, r#"{"v":1,"input":{"protocol":1}}"#);
-        assert_eq!(code, Some(3), "{args:?}");
-        assert_eq!(line["result"], "error");
-        assert_eq!(line["code"], "host-version-mismatch");
-        assert_eq!(line["protocol"], 2);
-    }
-}
-
-#[test]
-fn the_seat_binding_route_answers_protocol_two_through_the_host_wiring() {
-    let (code, line) = seat_binding_route(&["digest", "--protocol", "2"], r#"{"v":2,"runner":{}}"#);
-    assert_eq!(code, Some(0));
-    assert_eq!(line["op"], "digest");
-    assert_eq!(line["result"], "ok");
-    assert_eq!(
-        line["digest"],
-        "sha256:405336c7ec05446658dd47649864dc7c4cf220d98732218da30efdbbad744d1c"
-    );
-    let (code, line) = seat_binding_route(&["ladder", "--protocol", "2"], r#"{"v":2}"#);
-    assert_eq!(code, Some(0));
-    assert_eq!(line["ladder"]["vocabulary"].as_array().unwrap().len(), 6);
-}
-
 // ---- fgos dispatch decide, dispatch explain, hook dispatch-decide and agents list ----------------------------------
 //
 // Execution's read door is served by the host: each verb answers with a failing `node` first on PATH that records
-// being started, so a Node child is a failure of the test. Only `decide --work` reaches Node (the Work layer's hint
-// is read through the Node rows bridge), and it says so when Node fails.
+// being started, so a Node child is a failure of the test.
 
 /// A git project with one commit, its own HOME (private `.fgos` directory) and state root, and the dev release of
 /// this checkout as the payload.
@@ -5046,7 +4011,7 @@ fn dispatch_decide_names_a_retired_pattern_key_with_its_place_and_what_replaced_
 
 #[cfg(unix)]
 #[test]
-fn dispatch_decide_work_names_the_bridge_cause_when_node_fails_and_nothing_else_needs_node() {
+fn dispatch_decide_answers_without_starting_node() {
     let world = ExecutionWorld::new("fgos_decide_work");
     let answered = ExecutionWorld::data(&world.run(&[
         "dispatch",
@@ -5058,23 +4023,6 @@ fn dispatch_decide_work_names_the_bridge_cause_when_node_fails_and_nothing_else_
     ]));
     assert_eq!(answered["mechanism"], "in-process");
     assert!(!world.node_started());
-    let work = world.run(&["dispatch", "decide", "--work", "tsk-1", "--stage", "plan"]);
-    assert_eq!(
-        work.status.code(),
-        Some(2),
-        "{}",
-        String::from_utf8_lossy(&work.stderr)
-    );
-    let stderr = String::from_utf8_lossy(&work.stderr);
-    assert!(
-        stderr.contains("--work needs the Work layer, which is read through Node")
-            && stderr.contains("the Node rows bridge failed"),
-        "{stderr}"
-    );
-    assert!(
-        world.node_started(),
-        "the Work hint is the one read that reaches Node"
-    );
 }
 
 #[cfg(unix)]
@@ -5325,31 +4273,6 @@ fn agents_list_reads_the_project_and_the_payload_tiers_and_starts_no_node() {
     let missing_sub = world.run(&["agents"]);
     assert_eq!(missing_sub.status.code(), Some(4));
     assert!(!world.node_started());
-}
-
-#[cfg(unix)]
-#[test]
-fn dispatch_decide_work_asks_the_work_layer_through_the_node_bridge_for_an_item_the_store_lacks() {
-    let world = ExecutionWorld::new("fgos_decide_work_node");
-    let real_path = std::env::var("PATH").unwrap_or_default();
-    let output = world
-        .command(&[
-            "dispatch",
-            "decide",
-            "--work",
-            "tsk-unknown",
-            "--stage",
-            "plan",
-            "--has-live-task-access",
-        ])
-        .env("PATH", real_path)
-        .output()
-        .expect("failed to execute fgos");
-    assert_eq!(output.status.code(), Some(4));
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "fgos: no work item \"tsk-unknown\" found -- cannot resolve its dispatch executor.\n"
-    );
 }
 
 // ---- the other `fgos dispatch` sub-commands: one wiring case each. What each answers is owned by
@@ -6343,186 +5266,6 @@ fn the_execution_route_launch_session_op_refuses_an_incomplete_request_and_answe
 
 /// A project with a stub executor serving `docs:write`, a linked worktree of it, and a `node` the case chooses on a
 /// `PATH` that holds no real agent CLI.
-/// Where the run cases stage the host and the addon, under the checkout's ignored `.fgos/runtime/`.
-#[cfg(unix)]
-const STAGING_DIR: &str = ".fgos/runtime/cli-tests-addon";
-
-/// How long a staged directory another test process touched stays: a run of `cli_tests` takes seconds, so a
-/// directory nobody touched for this long belongs to no running process.
-#[cfg(unix)]
-const STAGING_GRACE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
-
-/// The file a test process touches in each staged directory it uses.
-#[cfg(unix)]
-const STAGING_MARK: &str = ".in-use";
-
-/// Whether `name` is one of the harness's own staged directories: `host-<16 hex>` or `<16 hex>`.
-#[cfg(unix)]
-fn is_staging_name(name: &str) -> bool {
-    let key = name.strip_prefix("host-").unwrap_or(name);
-    key.len() == 16
-        && key
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-}
-
-/// Marks the staged directories this process uses, then removes the harness's other staged directories that no test
-/// process touched within the grace: a rebuilt host or addon would otherwise keep every old copy (a link keeps the
-/// replaced inode alive). Only names of the harness's own pattern, directly in its staging directory, are removed.
-#[cfg(unix)]
-fn prune_staging(kept: &[PathBuf]) {
-    let dir = fs::canonicalize(repo_root()).unwrap().join(STAGING_DIR);
-    for path in kept {
-        let _ = fs::write(path.join(STAGING_MARK), std::process::id().to_string());
-    }
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !is_staging_name(&name)
-            || kept.contains(&path)
-            || !entry.file_type().is_ok_and(|kind| kind.is_dir())
-        {
-            continue;
-        }
-        let touched = fs::metadata(path.join(STAGING_MARK))
-            .or_else(|_| fs::metadata(&path))
-            .and_then(|meta| meta.modified());
-        let stale = touched
-            .ok()
-            .and_then(|at| at.elapsed().ok())
-            .is_some_and(|age| age > STAGING_GRACE);
-        if stale {
-            let _ = fs::remove_dir_all(&path);
-        }
-    }
-}
-
-/// The host the run cases start, under the release root: the payload trusts a manifest only when its
-/// `entries.fgos` resolves to the host that started it, and only while that host lies inside the release root. A
-/// host built outside the checkout (a `CARGO_TARGET_DIR` elsewhere, as the full suite uses) is linked, or copied
-/// when the two sit on different file systems, into the staging directory. Staged once per test process; returns its
-/// path relative to the root and in full.
-#[cfg(unix)]
-fn staged_host() -> (String, PathBuf) {
-    static HOST: std::sync::OnceLock<(String, PathBuf)> = std::sync::OnceLock::new();
-    HOST.get_or_init(|| {
-        use std::os::unix::fs::MetadataExt;
-        let root = fs::canonicalize(repo_root()).unwrap();
-        let host = fs::canonicalize(fgos_bin()).unwrap();
-        if let Ok(inside) = host.strip_prefix(&root) {
-            return (inside.to_string_lossy().into_owned(), host);
-        }
-        let meta = fs::metadata(&host).unwrap();
-        let key = format!(
-            "{:x}",
-            Sha256::digest(
-                format!(
-                    "{}:{}:{}",
-                    host.display(),
-                    meta.len(),
-                    meta.mtime_nsec() + meta.mtime() * 1_000_000_000
-                )
-                .as_bytes()
-            )
-        );
-        let relative = format!("{STAGING_DIR}/host-{}/fgos", &key[..16]);
-        let staged = root.join(&relative);
-        if !staged.exists() {
-            fs::create_dir_all(staged.parent().unwrap()).unwrap();
-            let partial = staged.with_extension(format!("{}.tmp", std::process::id()));
-            let _ = fs::remove_file(&partial);
-            if fs::hard_link(&host, &partial).is_err() {
-                fs::copy(&host, &partial).unwrap();
-            }
-            fs::rename(&partial, &staged).unwrap();
-        }
-        (relative, staged)
-    })
-    .clone()
-}
-
-/// A dev release manifest that also ships this checkout's Node addon, for the runs whose Workflow admission peer is a
-/// real Node payload: the peer's case port reads the Execution Core helpers through the addon, and the payload loads
-/// the addon only from the release manifest it runs under. The addon is built once per test process (cargo reuses a
-/// fresh build) and copied under the checkout's ignored `.fgos/runtime/`, inside the release root the door requires.
-#[cfg(unix)]
-fn addon_dev_manifest() -> PathBuf {
-    static MANIFEST: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    MANIFEST
-        .get_or_init(|| {
-            let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-            let built = Command::new(cargo)
-                .args(["build", "-p", "fgos-node-addon"])
-                .current_dir(repo_root())
-                .status()
-                .expect("cargo must run to build the Node addon");
-            assert!(built.success(), "building fgos-node-addon failed");
-            let library = if cfg!(target_os = "macos") {
-                "libfgos_node_addon.dylib"
-            } else {
-                "libfgos_node_addon.so"
-            };
-            let bytes = fs::read(fgos_bin().parent().unwrap().join(library)).unwrap();
-            let digest = format!("{:x}", Sha256::digest(&bytes));
-            // Named by its digest: a rebuilt addon gets a new directory, an unchanged one is reused.
-            let relative = format!("{STAGING_DIR}/{}/fgos.node", &digest[..16]);
-            let staged = repo_root().join(&relative);
-            if !staged.exists() {
-                fs::create_dir_all(staged.parent().unwrap()).unwrap();
-                let partial = staged.with_extension(format!("{}.tmp", std::process::id()));
-                fs::write(&partial, &bytes).unwrap();
-                fs::rename(&partial, &staged).unwrap();
-            }
-            let arch = match std::env::consts::ARCH {
-                "x86_64" => "x64",
-                "aarch64" => "arm64",
-                other => other,
-            };
-            let platform = match std::env::consts::OS {
-                "macos" => "darwin",
-                other => other,
-            };
-            let mut manifest = valid_dev_manifest();
-            let (host_entry, host) = staged_host();
-            // Only directories this process staged are kept; a host inside the checkout keeps none of its own.
-            let mut kept = vec![fs::canonicalize(staged.parent().unwrap()).unwrap()];
-            if host_entry.starts_with(STAGING_DIR) {
-                kept.push(fs::canonicalize(host.parent().unwrap()).unwrap());
-            }
-            prune_staging(&kept);
-            manifest["entries"]["fgos"] = serde_json::json!(host_entry);
-            manifest["components"]["nativeAddon"] = serde_json::json!({
-                "capabilities": ["git-wal-v1"],
-                "path": relative,
-                "digest": digest,
-                "target": format!("{platform}-{arch}"),
-                "napiVersion": 8,
-                "crateChecksums": fgos_distribution::manifest::native_addon_crate_checksums(),
-            });
-            manifest["files"]
-                .as_array_mut()
-                .unwrap()
-                .push(serde_json::json!({
-                    "path": relative,
-                    "kind": "file",
-                    "digest": format!("sha256:{digest}"),
-                    "mode": "644",
-                    "class": "immutable-runtime",
-                }));
-            manifest.as_object_mut().unwrap().remove("artifactDigest");
-            let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
-            manifest["artifactDigest"] =
-                serde_json::json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
-            let path = fresh_dir("fgos_addon_manifest").join("manifest.json");
-            fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
-            path
-        })
-        .clone()
-}
-
 #[cfg(unix)]
 struct RunWorld {
     world: ExecutionWorld,
@@ -6548,8 +5291,6 @@ impl RunWorld {
             .collect::<Vec<_>>()
             .join(":");
         world.path = format!("{}:{agent_free}", node_dir.display());
-        world.manifest = DevManifest(addon_dev_manifest(), false);
-        world.host = staged_host().1;
         fs::write(
             world.home.join(".fgos/config.yaml"),
             "runner:\n  executors:\n    stub:\n      kind: agent\n      providerModel: stub\n      allowCrossProvider: true\n      invocations:\n        - id: stub-cli\n          via: cli\n          adapter: cli-spawn\n          command: /bin/true\n          args: [\"{prompt}\"]\n",
@@ -6932,32 +5673,6 @@ fn run_records_the_unit_flags_and_overrides_of_a_prompt_and_answers_the_run_enve
     assert_eq!(record["settlement"]["outcome"], data["outcome"]);
 }
 
-/// On Windows the host hands `fgos run` to the legacy payload whole, as it execs every legacy-cli verb: the
-/// invocation is the legacy lane's, never the host's unit run. Proven on native Windows CI only.
-#[cfg(windows)]
-#[test]
-fn on_windows_run_is_handed_to_the_legacy_payload() {
-    let manifest_path = ensure_dev_manifest();
-    let record_file = fresh_dir("fgos_run_windows_record").join("record.jsonl");
-    let output = host_command()
-        .args(["run", "--resume", "unit-run-no-such"])
-        .current_dir(fresh_dir("fgos_run_windows"))
-        .env("FGOS_ACTIVE_RELEASE_PATH", repo_root())
-        .env("FGOS_ACTIVE_MANIFEST_PATH", &manifest_path)
-        .env("FGOS_INVOCATION_RECORD_PATH", &record_file)
-        .output()
-        .expect("failed to execute fgos");
-    let content = fs::read_to_string(&record_file).unwrap_or_else(|_| {
-        panic!(
-            "no invocation record: {}",
-            String::from_utf8_lossy(&output.stderr)
-        )
-    });
-    let record: serde_json::Value = serde_json::from_str(content.lines().next().unwrap()).unwrap();
-    assert_eq!(record["operation_id"], "cli.legacy.run");
-    assert_eq!(record["provider_id"], "legacy-node");
-}
-
 /// The Git fixture of the Git crate's land tests, for the one doctor case that needs a pending chain.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod pending_chain {
@@ -7032,8 +5747,17 @@ mod pending_chain {
     }
 }
 
-/// A staged release on disk, with the manifest beside it that makes it one: a payload that proves it ran, and a
-/// second declared file so the stamp covers more than the entry.
+/// A staged release on disk, with the manifest beside it that makes it one: a content payload of two declared files,
+/// one of them a shipped agent definition, so a verb that read the payload says so.
+/// The agent definition the staged release ships, its text and the name `agents list` prints for it.
+#[cfg(unix)]
+const STAMPED_AGENT: &str = "payload/core/agents/stamped-agent.yaml";
+#[cfg(unix)]
+const STAMPED_AGENT_NAME: &str = "stamped-agent";
+#[cfg(unix)]
+const STAMPED_AGENT_TEXT: &str =
+    "name: stamped-agent\nversion: 0.1.0\ndescription: served from a stamped release\n";
+
 #[cfg(unix)]
 struct StagedRelease {
     root: PathBuf,
@@ -7061,16 +5785,14 @@ impl StagedRelease {
                 .as_nanos()
         ));
         let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(root.join("payload")).unwrap();
-        fs::write(
-            root.join("payload/fgos.mjs"),
-            b"console.log('stamped payload served');\n",
-        )
-        .unwrap();
+        fs::create_dir_all(root.join("payload/core/agents")).unwrap();
+        fs::write(root.join(STAMPED_AGENT), STAMPED_AGENT_TEXT).unwrap();
         fs::write(root.join("payload/data.txt"), b"declared data\n").unwrap();
-        let entry = sha256_file(root.join("payload/fgos.mjs"));
+        fs::create_dir_all(root.join("project")).unwrap();
+        git_init(&root.join("project"));
+        let agent = sha256_file(root.join(STAMPED_AGENT));
         let data = sha256_file(root.join("payload/data.txt"));
-        let manifest = Self::manifest(&entry, &data);
+        let manifest = Self::manifest(&agent, &data);
         let manifest_path = root.join("manifest.json");
         fs::write(&manifest_path, manifest.to_string()).unwrap();
         Self {
@@ -7080,33 +5802,39 @@ impl StagedRelease {
         }
     }
 
-    fn manifest(entry: &str, data: &str) -> serde_json::Value {
+    fn manifest(agent: &str, data: &str) -> serde_json::Value {
         let mut manifest = serde_json::json!({
-            "schemaVersion": 1,
-            "entries": { "fgos": "payload/fgos.mjs" },
+            "schemaVersion": 2,
+            "artifactDigest": "sha256:pending",
+            "entries": { "fgos": "bin/fgos" },
             "components": {
-                "legacyNode": { "root": ".", "entry": "payload/fgos.mjs", "digest": entry },
+                "payload": { "root": "payload", "digest": "sha256:pending" },
             },
-            "requires": { "node": ">=18" },
             "target": { "os": "linux", "arch": "x64" },
             "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
             "files": [
+                {
+                    "path": STAMPED_AGENT,
+                    "kind": "file",
+                    "digest": agent,
+                    "mode": "644",
+                    "class": "immutable-workshop-source",
+                },
                 {
                     "path": "payload/data.txt",
                     "kind": "file",
                     "digest": data,
                     "mode": "644",
-                    "class": "legacy-node",
-                },
-                {
-                    "path": "payload/fgos.mjs",
-                    "kind": "file",
-                    "digest": entry,
-                    "mode": "755",
-                    "class": "legacy-node",
+                    "class": "immutable-runtime",
                 },
             ],
         });
+        let parsed: fgos_distribution::manifest::ReleaseManifest =
+            serde_json::from_value(manifest.clone()).unwrap();
+        manifest["components"]["payload"]["digest"] = serde_json::json!(
+            fgos_distribution::verify::content_payload_digest(&parsed, "payload").unwrap()
+        );
+        manifest.as_object_mut().unwrap().remove("artifactDigest");
         let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
         manifest["artifactDigest"] =
             serde_json::json!(format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())));
@@ -7125,9 +5853,7 @@ impl StagedRelease {
     /// file: the only thing that can then tell a stat check from a hash is whether the bytes get read.
     fn redeclare_data_digest(&mut self, digest: &str) {
         self.manifest = Self::manifest(
-            self.manifest["components"]["legacyNode"]["digest"]
-                .as_str()
-                .unwrap(),
+            self.manifest["files"][0]["digest"].as_str().unwrap(),
             digest,
         );
         fs::write(&self.manifest_path, self.manifest.to_string()).unwrap();
@@ -7168,10 +5894,12 @@ impl StagedRelease {
         .unwrap();
     }
 
-    /// One payload verb through the host, bound to this release as activation binds it.
+    /// One verb that reads the payload (`agents list`), through the host, bound to this release as activation binds
+    /// it.
     fn host(&self) -> std::process::Output {
         host_command()
-            .args(["rebuild"])
+            .args(["agents", "list", "--json"])
+            .current_dir(self.root.join("project"))
             .env("FGOS_ACTIVE_RELEASE_PATH", &self.root)
             .env("FGOS_ACTIVE_MANIFEST_PATH", &self.manifest_path)
             .output()
@@ -7181,7 +5909,7 @@ impl StagedRelease {
 
 /// An intact activated release serves a payload verb by stat check. The stamp names the manifest as it stands now,
 /// while that manifest declares a data-file digest its bytes do not have: only a call that trusted the stamp's stats
-/// can serve this release, so the served payload is the proof no file was read. What a stamp guarantees is that the
+/// can serve this release, so the listed agent is the proof no file was read. What a stamp guarantees is that the
 /// declared files are unchanged since the last full verification, and not that those bytes are the ones the manifest
 /// means — a writer of the release directory could already re-seal the manifest itself.
 #[cfg(unix)]
@@ -7203,7 +5931,7 @@ fn an_intact_activated_release_serves_a_payload_verb_by_stat_check() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        String::from_utf8_lossy(&output.stdout).contains("stamped payload served"),
+        String::from_utf8_lossy(&output.stdout).contains(STAMPED_AGENT_NAME),
         "stdout: {}",
         String::from_utf8_lossy(&output.stdout)
     );
@@ -7244,8 +5972,8 @@ fn a_declared_file_whose_bytes_changed_is_refused_even_with_a_stamp_present() {
         "stderr: {stderr}"
     );
     assert!(
-        !String::from_utf8_lossy(&output.stdout).contains("stamped payload served"),
-        "the payload never ran"
+        !String::from_utf8_lossy(&output.stdout).contains(STAMPED_AGENT_NAME),
+        "the verb never read the payload"
     );
 }
 
@@ -7269,7 +5997,7 @@ fn a_host_that_hashes_a_release_writes_no_stamp() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        String::from_utf8_lossy(&output.stdout).contains("stamped payload served"),
+        String::from_utf8_lossy(&output.stdout).contains(STAMPED_AGENT_NAME),
         "stdout: {}",
         String::from_utf8_lossy(&output.stdout)
     );

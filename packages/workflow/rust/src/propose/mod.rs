@@ -24,7 +24,7 @@ use frame::{propose_frame, PatternCatalog};
 use validate::{validate_proposal, RepoReads, Stat};
 
 /// The guide a proposal runs when the caller names none.
-pub const DEFAULT_GUIDE: &str = "coding/feature";
+pub const DEFAULT_GUIDE: &str = "coding/deliver";
 
 /// A refusal by name: the code a caller branches on and the sentence a person reads.
 #[derive(Debug, Clone, PartialEq, Eq)]

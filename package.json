@@ -3,18 +3,22 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=18"
-  },
-  "bin": {
-    "fgos": "bin/fgos.mjs"
-  },
   "files": [
-    "bin",
-    "src",
     "scripts",
     "core",
-    "domains",
+    "domains/coding/AGENTS.md",
+    "domains/coding/compiled.json",
+    "domains/coding/instructions",
+    "domains/coding/observe",
+    "domains/coding/pack.yaml",
+    "domains/coding/registry.yaml",
+    "domains/coding/skills",
+    "domains/coding/slice-kinds.yaml",
+    "domains/coding/specs",
+    "domains/coding/task-specs",
+    "domains/coding/workflows",
+    "domains/council",
+    "domains/marketing",
     "packages/convention/contracts/convention.rules.v1.json",
     "packages/seat-binding/contracts/seat-binding.tier-ladder.v1.json",
     "packages/config/contracts/doctor-rows.v1.json",
@@ -40,7 +44,6 @@
     "packages/human-gate/contracts/human-gate-event-streams.v1.json",
     "packages/human-gate/contracts/refusals.v1.json",
     "packages/work-item/contracts/work-item-event-streams.v1.json",
-    "packages/git/contracts/mutation-census.v1.json",
     "packages/semantic-search/third-party",
     "packages/agent-context-engine/pkm"
   ],
@@ -52,7 +55,6 @@
     "setup:hooks": "node scripts/install-git-hooks.mjs",
     "fgos:dev": "node scripts/run-rust-dev-host.mjs",
     "ort:static": "node scripts/ort-static.mjs ensure",
-    "cli": "node bin/fgos.mjs",
     "build:skills": "node scripts/build-skill-wrappers.mjs",
     "check:before-merge": "npm run build:skills && node scripts/check-decision-citation-drift.mjs --skills-dir plugins/fgOS/skills && node scripts/check-backlog-reconciliation.mjs",
     "build:domains": "node scripts/build-domain-registry.mjs"

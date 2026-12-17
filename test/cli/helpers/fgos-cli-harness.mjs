@@ -1,82 +1,31 @@
+// fgos-cli-harness.mjs -- bộ đồ nghề dùng chung của các file test CLI. Không có
+// test nào ở đây: chỉ import, hằng số và helper mà các file test bên cạnh dùng
+// chung. __dirname được định nghĩa lùi một cấp để trỏ về test/cli/.
 import { initializeWorkRepository } from '../../helpers/work-store-release.mjs';
-import { appendWorkEvent } from '../../helpers/work-event-fixture.mjs';
-import { leaveOpenWorkEvent } from '../../helpers/open-work-event.mjs';
-// fgos-cli-harness.mjs -- bộ đồ nghề dùng chung của các file test CLI, tách
-// nguyên văn ra khỏi test/cli/fgos.test.mjs khi file đó được chẻ nhỏ (tsk-3um).
-// Không có test nào ở đây: chỉ import, hằng số và helper mà các file test bên
-// cạnh dùng chung.
-//
-// Hai thứ đổi, vì module này nằm sâu hơn file gốc đúng một thư mục:
-//   - specifier của các dòng import lùi thêm một cấp; ESM giải chúng theo vị
-//     trí FILE, nên chúng phải đổi;
-//   - __dirname lại được định nghĩa lùi ngược một cấp, để trỏ về test/cli/ như
-//     cũ; nhờ vậy mọi path.resolve(__dirname, ...) trong helper giữ nguyên
-//     từng chữ. Sửa từng đường dẫn thay vì sửa __dirname sẽ bỏ sót những chỗ
-//     không viết dưới dạng chuỗi import -- REAL_REPO_ROOT là một ví dụ thật.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { addOutcome, recordFriction, addDiscovery, moveWork, moveStep, addWork, editWork, listWork, readRawEvents, StoreError, rebuild, initStore } from '../../../src/state/store.mjs';
-import { EXIT_CODES } from '../../../src/cli/exit-codes.mjs';
-import { releaseClaim } from '../../../src/state/runtime-coordination.mjs';
-import { claimWork } from '../../../src/runner/claim-port.mjs';
-import { resolveFgosFile, FGOS_FILE } from '../../../src/convention/fgos-file-registry.mjs';
-import { invokeHost } from '../../../src/native/host-bin.mjs';
-import { cliEntryFor, spawnFgos } from '../../helpers/cli-entry.mjs';
+import { spawnFgos } from '../../helpers/cli-entry.mjs';
 import { initFixtureRepo, activateGitFixture } from '../../helpers/git-fixture.mjs';
-import { projectConfigPath, readProjectConfig, writeProjectConfig } from '../../helpers/config-fixture.mjs';
+import { projectConfigPath, writeProjectConfig } from '../../helpers/config-fixture.mjs';
 
-// The CLI under test, resolved by absolute path so it works regardless of
-// the spawned process's cwd (which every test below points at a fresh
-// mkdtemp dir — never the repo's own `.fgos/`).
+// The CLI under test, resolved by absolute path so it works regardless of the spawned process's cwd (which every
+// test points at a fresh mkdtemp dir, never the repo's own `.fgos/`).
 const __dirname = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const FGOS = path.resolve(__dirname, '../../bin/fgos.mjs');
 
-// TFC-D02/D03 (test-suite-feedback-cost P00): resolveWriterIdentity
-// (session-identity.mjs) resolves a writer identity per PROCESS: a CLI
-// child spawned via run() below always agreed with every OTHER run()-spawned
-// child in the same test (they all inherit the same process.env), but
-// whether a spawned child agreed with a fixture that writes IN-PROCESS (e.g.
-// moveToDurableDoingForTest below, which appends through the Work gate
-// directly, no subprocess involved) depended on the invoking
-// shell: under an agent session, both sides read the identical
-// CLAUDE_CODE_SESSION_ID string and collapsed onto ONE shared writer log
-// (an in-process write landing in the same per-writer sequence a later
-// spawned call also writes to); under an ordinary shell, session-identity's
-// pid-walk fallback resolves differently for a spawned child (one process
-// hop deeper) than for the in-process caller, keeping them apart. Fixtures
-// combining both styles (R4) hardcode the ordinary-shell shape (in-process
-// write isolated from subsequent spawned writes). Pinning one fixed,
-// test-only, charset-valid session id on every run()-spawned child's own
-// env — never on process.env itself, so an in-process call keeps resolving
-// however the real environment/pid-walk would — reproduces that same
-// isolation deterministically regardless of the invoking shell: spawned
-// children keep agreeing with each other (same pinned id), while an
-// in-process call can never coincidentally collide with this literal
-// string. A caller's own extraEnv.FGOS_SESSION_ID (e.g. the multi-actor
-// return/post-merge tests) still overrides it (R2), applied after.
+// One fixed, test-only session id on every spawned child's own env (never on process.env), so every call of one
+// test resolves the same writer whatever shell runs the suite. A caller's own extraEnv.FGOS_SESSION_ID still wins.
 const DEFAULT_CLI_SESSION_ID = 'fgos-cli-harness-test';
 
-// A fresh scratch dir with no `.fgos/` at all — never auto-inited. Only
-// the handful of tests that specifically exercise pre-init/first-init
-// behavior (the `init` verb's own tests, and tsk-4fu-2's new
-// `store require` guard tests) should use this directly; every
-// other test wants `tmpCwd()` below.
+// A fresh scratch dir with no `.fgos/` at all. Only tests of pre-init or first-init behaviour use it directly.
 function rawTmpCwd() {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-cli-')));
 }
 
-// tsk-4fu-2: `fgos init` is no longer implicit — every `store require`
-// verb (command-registry.mjs) now refuses when `.fgos/` doesn't exist yet,
-// instead of silently auto-vivifying it. This suite's ~340 call sites all
-// want a ready-to-use store, not a test of that guard itself, so `tmpCwd()`
-// bootstraps it once here rather than needing an explicit `run(cwd,
-// ['init'])` at every site. `fgos init` is idempotent (store.mjs's own
-// `initStore` docstring), so the handful of tests that still call `init`
-// explicitly afterward are unaffected — a harmless no-op second call.
+// A repository `fgos init` has run in, through the real CLI.
 function tmpCwd() {
   const cwd = rawTmpCwd();
   initializeWorkRepository(cwd);
@@ -85,23 +34,15 @@ function tmpCwd() {
   return cwd;
 }
 
-// A fixture repository has no remote to publish Work events to, so it says so the way a real local-only project
-// does: `eventStore.sync.intervalSec: 0` turns the publish timer off. Without it every fresh fixture's first command
-// starts a detached `fgos events sync` child whose fetch has nowhere to go. The trigger itself is proven in
+// A fixture repository has no remote to publish events to, so it says so the way a real local-only project does:
+// `eventStore.sync.intervalSec: 0` turns the publish timer off. The trigger itself is proven in
 // test/event-store/triggers.test.mjs; a test that wants publishing writes its own project config.
 function configureLocalOnlyStore(cwd) {
   if (!fs.existsSync(projectConfigPath(cwd))) writeProjectConfig(cwd, { eventStore: { sync: { intervalSec: 0 } } });
 }
 
-function initFgosFixtureInProcess(cwd) {
-  const dir = initializeWorkRepository(cwd);
-  initStore(dir);
-  configureLocalOnlyStore(cwd);
-  return cwd;
-}
-
-// A fresh store, copied from one store this process initialized once: the same files as initializing it here
-// (initStore writes no path of its own root), for a fraction of the cost.
+// A fresh store, copied from one this process initialized once through the CLI: the same `.fgos/` files for a
+// fraction of the cost (init writes no path that names its own root).
 function tmpCwdFast() {
   return tmpCwdFromTemplate();
 }
@@ -109,12 +50,7 @@ function tmpCwdFast() {
 let fgosTemplateDir = null;
 
 function fgosTemplateSourceDir() {
-  if (fgosTemplateDir) {
-    return fgosTemplateDir;
-  }
-  const templateRoot = rawTmpCwd();
-  initFgosFixtureInProcess(templateRoot);
-  fgosTemplateDir = path.join(templateRoot, '.fgos');
+  if (!fgosTemplateDir) fgosTemplateDir = path.join(tmpCwd(), '.fgos');
   return fgosTemplateDir;
 }
 
@@ -126,30 +62,12 @@ function tmpCwdFromTemplate() {
 }
 
 function run(cwd, args, extraEnv = {}) {
-  const opts = { cwd, encoding: 'utf8' };
-  // Every spawned child gets the pinned test-only FGOS_SESSION_ID by
-  // default (R1/R3: every other inherited env value passes through
-  // unchanged via the `...process.env` spread), and an explicit
-  // extraEnv.FGOS_SESSION_ID from the caller still wins (R2) since it is
-  // spread last.
-  opts.env = { ...process.env, FGOS_SESSION_ID: DEFAULT_CLI_SESSION_ID, ...extraEnv };
-  return spawnFgos(FGOS, args, opts);
+  const env = { ...process.env, FGOS_SESSION_ID: DEFAULT_CLI_SESSION_ID, ...extraEnv };
+  return spawnFgos(args, { cwd, encoding: 'utf8', env });
 }
 
-function logPath(cwd) {
-  return path.join(cwd, '.fgos', 'events.jsonl');
-}
-
-function viewPath(cwd) {
-  return resolveFgosFile(path.join(cwd, '.fgos'), FGOS_FILE.STATE);
-}
-
-// Every verb's success path now prints a single fgos.v1 envelope
-// {contract, generated_at, data_hash, data} (the dispatcher choke-point in
-// main() wraps every verb's raw structured return value exactly once). This
-// helper asserts the envelope shape once per call site and hands back the
-// verb's own structured `data` payload, so each test below only needs to
-// assert the fields it actually cares about.
+// Every verb's success path prints one fgos.v1 envelope {contract, generated_at, data_hash, data}. This asserts the
+// envelope shape once per call site and hands back the verb's own `data`.
 function envelopeData(stdout) {
   const envelope = JSON.parse(stdout);
   assert.deepEqual(Object.keys(envelope).sort(), ['contract', 'data', 'data_hash', 'generated_at']);
@@ -159,169 +77,19 @@ function envelopeData(stdout) {
   return envelope.data;
 }
 
-// Damages the open Event Store file the way bit rot or a hand edit would: one recorded event no longer matches its hash.
-// A command seals what it left open when it ends and publishes once per interval, so the file may already be sealed:
-// leave one fresh event open, and keep the commands that follow from sealing it (publishing is explicit-only, and a
-// fresh event is not due), so the damaged file is what they find.
-function corruptEventStore(cwd) {
-  configureLocalOnlyStore(cwd);
-  leaveOpenWorkEvent(cwd, { ageSec: 0 });
-  const active = path.join(cwd, '.git', 'fgos', 'events', 'project', 'active.jsonl');
-  fs.writeFileSync(active, fs.readFileSync(active, 'utf8').replace('"payload":{', '"payload":{"tampered":true,'));
-  return active;
-}
-
-// Every raw event of the Event Store, so a "N more events since before" or "find the event with type X" check
-// does not depend on where the store keeps them.
-function eventLines(cwd) {
-  return readRawEvents(path.join(cwd, '.fgos')).map(event => JSON.stringify(event));
-}
-
-// Effective view (durable status overlaid with any active runtime claim,
-// D4) -- the vast majority of callers want this: it reflects a claimed
-// item as 'doing' whether or not claim-time wrote that durably.
-function stateView(cwd) {
-  const view = listWork(path.join(cwd, '.fgos'));
-  if (view && !view.frictions) {
-    view.frictions = new Proxy({}, {
-      get(target, prop) {
-        if (typeof prop === 'string') {
-          try {
-            const data = invokeHost(['friction', 'show', `work:${prop}`], { dir: cwd });
-            const list = data?.records || [];
-            return list.length > 0 ? list : undefined;
-          } catch {
-            return undefined;
-          }
-        }
-        return undefined;
-      }
-    });
-  }
-  return view;
-}
-
-// tsk-40m (docs/platform/proposals/doing-coordination-redesign.md): `todo -> doing`
-// is retired from status-fsm.mjs's TRANSITIONS table -- nothing durably
-// writes INTO `doing` anymore. Most fixtures needing an effective-'doing'
-// item should claim through `take`/`pick` instead (a real runtime claim) --
-// but those need a real git repo (they compute a real HEAD) and leak a
-// claim if the caller never settles it through settleClaim. This is for
-// the remaining case: a plain `tmpCwd()` (no git) test that just needs a
-// durably-'doing' item as a precondition for a later moveWork(...,
-// expectedStatus: 'doing') chain -- a raw event write, bypassing
-// transitionWork's own edge validation, same technique
-// test/state/store.test.mjs's own moveToDurableDoingForTest uses.
-function moveToDurableDoingForTest(cwd, id, from = 'todo', extra = {}) {
-  const dir = path.join(cwd, '.fgos');
-  appendWorkEvent(dir, { type: 'work.move', payload: { id, from, to: 'doing', ...extra } }, dir);
-  rebuild(dir);
-}
-
-// Simulates the claim-lock §3b release (tsk-40m D5: durable doing retired
-// -- releasing a mid-work claim while the branch/worktree survive is now a
-// pure runtime-claim release, no durable move). Fixture-only helper: real
-// callers release through settleClaim (return/reject/verify-fail-park),
-// never a bare release with no durable transition. The claim may have been
-// taken by a CLI child process, whose writer id can differ from this test
-// process's, so the release goes through the named admin path.
-function releaseClaimFor(cwd, id) {
-  releaseClaim(path.join(cwd, '.fgos'), { id, adminReason: 'test-fixture:claim-lock-release' });
-}
-
-// Raw persisted cache file, byte-for-byte -- distinct from stateView()
-// above. Only a stale-cache/rebuild/revision test wants this: it never
-// reflects an active runtime claim (claims are never persisted to
-// state.json, D1/D4), and it carries the revision-hash `writeView`
-// stamps into the file at write time (never present on the pure
-// in-memory fold `stateView()` returns).
-function rawPersistedView(cwd) {
-  return JSON.parse(fs.readFileSync(viewPath(cwd), 'utf8'));
-}
-
-// Setup that is not the behaviour under test runs in this process, through the same store door the verb writes
-// through, and answers the way `run()` does: a refused write is a non-zero status and its message, not a throw.
-function inProcess(write) {
-  try {
-    write();
-    return { status: 0, stdout: '', stderr: '' };
-  } catch (err) {
-    if (!(err instanceof StoreError)) throw err;
-    return { status: EXIT_CODES[err.category] ?? 1, stdout: '', stderr: err.message };
-  }
-}
-
-// A Work item written in this process through the store door: no CLI child (and its detached seal child) for a
-// fixture step.
-function addOk(cwd, id, extra = {}) {
-  return inProcess(() => addWork(path.join(cwd, '.fgos'), {
-    id,
-    title: extra.title ?? `Title ${id}`,
-    kind: extra.kind ?? 'task',
-    status: 'todo',
-    deps: extra.deps ?? [],
-    risk: extra.risk ?? 'light',
-    refs: [],
-    verify: extra.verify ?? 'npm test',
-    description: extra.description ?? 'tsk-535 fixture description.',
-    workflowStep: extra.workflowStep ?? 'executing',
-    ...(extra.domain !== undefined ? { domain: extra.domain } : {}),
-    ...(extra.domainFields !== undefined ? { domainFields: extra.domainFields } : {}),
-    ...(extra.footprint !== undefined ? { footprint: extra.footprint.split(',').map((entry) => entry.trim()).filter(Boolean) } : {}),
-    ...(extra.docsRef !== undefined ? { docsRef: extra.docsRef } : {}),
-  }));
-}
-
-// A move a fixture needs, through the use case `fgos move` calls.
-function moveOk(cwd, id, to, options = {}) {
-  return inProcess(() => moveWork(path.join(cwd, '.fgos'), { id, to, role: 'human', ...options }));
-}
-
-// A claim made in this process under `session` (when given), the writer identity a later `run()` child must share to
-// settle it: settling checks the writer that acquired the claim. Scoped to the one call; process.env is restored after.
-async function claimAs(session, claim) {
-  if (session === undefined) return claim();
-  const previous = process.env.FGOS_SESSION_ID;
-  process.env.FGOS_SESSION_ID = session;
-  try {
-    return await claim();
-  } finally {
-    if (previous === undefined) delete process.env.FGOS_SESSION_ID;
-    else process.env.FGOS_SESSION_ID = previous;
-  }
-}
-
-// A take a fixture needs, through the claim `fgos take` makes for an explicit id on the main checkout.
-function takeOk(cwd, id, { session } = {}) {
-  return claimAs(session, () => claimWork(path.join(cwd, '.fgos'), { id, actor: 'human', isolate: false, repoRoot: cwd }));
-}
-
-// Git-backed cwd (stage-decompose S2-pull): `take`/`return` operate on the
-// real host repo directly (never a worktree) — a real HEAD, a real working
-// tree, and real commits are the whole point of D1's "mirror the runner's
-// own proposed contract" design. Every other verb in this file never needs
-// git at all, so this helper is scoped to only the take/return tests below.
-//
-// `.fgos/state.json` is gitignored (same convention this very repo's own
-// .gitignore declares: "state.json is a derived view") — `.fgos/events.jsonl`
-// is the truth log and IS committed, so "commit your work" for `return`
-// means the real files AND the log entries `take`/`add` already appended.
 function initGitCwd() {
-  const cwd = tmpCwd();
-  return initFixtureRepo(cwd);
+  return initFixtureRepo(tmpCwd());
 }
 
 function initGitCwdFast() {
-  const cwd = tmpCwdFast();
-  return initFixtureRepo(cwd);
+  return initFixtureRepo(tmpCwdFast());
 }
 
 function gitHead(cwd) {
   return execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
 }
 
-// Same shape as initGitCwd, but stops before the commit step — a real git
-// repo with no resolvable HEAD, for the str86 gitHeadless notice tests.
+// A real git repo with no resolvable HEAD, for the gitHeadless notice tests.
 function initHeadlessGitCwd() {
   const cwd = tmpCwd();
   execFileSync('git', ['init', '-q'], { cwd });
@@ -334,36 +102,15 @@ function initHeadlessGitCwdFast() {
   return cwd;
 }
 
-// Same shape as initGitCwd, but `fgos` (and its `.fgos/`) lives one level
-// BELOW the real git top-level — mirrors the STR60 dogfood-fixture layout
-// (`repo/dogfood-fixture/.fgos/`, real top-level at `repo/`) that exposed
-// both the path-prefix bug (git reports `.fgos/` status lines relative to
-// the real top-level, e.g. "workspace/.fgos/...") and the scope bug
-// (return's cleanliness check must not scan the whole real repo). Returns
-// both the subdirectory `cwd` tests should run `fgos` from, and `topLevel`
-// so a test can plant a dirty file OUTSIDE cwd's own subtree.
-function initGitCwdInSubdir(subdirName = 'workspace') {
-  const topLevel = tmpCwdFast();
-  initFixtureRepo(topLevel);
-  const cwd = path.join(topLevel, subdirName);
-  fs.mkdirSync(cwd, { recursive: true });
-  return { cwd, topLevel };
-}
-
-// Commits the produced file AND whatever `.fgos/events.jsonl` deltas are
-// pending (`git add -A`) — mirrors what a real "commit your work" step looks
-// like against a repo where the truth log rides alongside the code.
+// Commits the file and whatever else is pending (`git add -A`).
 function commitFile(cwd, filename, content = 'work\n') {
   fs.writeFileSync(path.join(cwd, filename), content);
   execFileSync('git', ['add', '-A'], { cwd });
   execFileSync('git', ['commit', '-q', '-m', `work: ${filename}`], { cwd });
 }
 
-// tsk-56t: a real `.fgos`-inited main checkout plus a linked worktree of it
-// with no `.fgos/` at all — mirrors what `createWorktree` (worktree.mjs,
-// ADR0020) actually produces. Returns both roots: `main` is where the real
-// store lives, `wt` is the `.fgos/`-less cwd a worktree-resident session
-// would actually run commands from.
+// A `.fgos`-inited main checkout plus a linked worktree of it with no `.fgos/` at all (ADR0020). `main` is where the
+// real store lives, `wt` is the `.fgos/`-less cwd a worktree-resident session runs commands from.
 function tmpLinkedWorktree() {
   const main = tmpCwdFast();
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: main });
@@ -379,621 +126,37 @@ function tmpLinkedWorktree() {
   return { main, wt };
 }
 
-// tsk-1wn D1: `docs-index` used to derive its scan/write root from raw
-// process.cwd(), independent of --dir -- a worktree-resident session
-// running it as instructed (bare `fgos docs-index --dir <main>`) would
-// silently scan and write the WORKTREE's own docs/ tree instead of the
-// real shared one. These pin repoRoot to track --dir like every other
-// verb.
+// Where `docs-index` writes its manifest under the root it scans (which tracks --dir).
 function docsIndexManifestPath(root) {
   return path.join(root, 'docs', 'enduser-docs-index.json');
 }
 
-
-// tsk-34y: these `add` flag-value rejections shared one invariant -- an
-// otherwise-valid `add` invocation with one flag given a bad or bare value
-// is rejected as validation (exit 4) and appends no event. Each row below
-// used to be its own hand-written test (see D1, docs/history/
-// test-suite-dry-consolidation/CONTEXT.md); merging keeps every edge case
-// while dropping the repeated shape.
-const ADD_BAD_FLAG_CASES = [
-  ['a --size outside the SIZES domain', ['--size', 'extreme']],
-  ['a bare --size (no value)', ['--size']],
-  ['a retired --tier flag', ['--tier', 'heavy']],
-  ['an unrecognized --domain value', ['--domain', 'bogus']],
-  ['a bare --domain (no value)', ['--domain']],
-  ['a --stage outside the domain\'s own stage enum', ['--step', 'assembling']],
-  ['a bare --stage (no value)', ['--step']],
-  ['an empty --discovered-from ""', ['--discovered-from', '']],
-  ['a bare --discovered-from (no value)', ['--discovered-from']],
-  ['an empty --docs-ref ""', ['--docs-ref', '']],
-  ['a bare --docs-ref (no value)', ['--docs-ref']],
-];
-
-// --- tsk-580: `edit --verify-from-children`/`--verify-from-targets` ---
-// docs/history/tsk-580/CONTEXT.md (D1-D3) + plan.md's feasibility matrix:
-// auto-generate the item's own `verify` as a resolved-status jq check
-// against its direct children (`parent`-tree) or its `targets`
-// (targets), instead of the two close-out how-to docs' hand-written jq.
-
-// A real git worktree wrapping a real fgOS store at the main checkout --
-// proves the `--dir` baked into a generated command resolves to the MAIN
-// checkout even when `fgos edit` itself runs from inside a linked
-// worktree, the exact scenario `resolveRepoRoot`'s `git rev-parse
-// --show-toplevel` gets wrong (it would return the worktree's own path
-// instead) -- see CONTEXT.md's corrected scout note.
-function initGitCwdWithWorktree() {
-  const cwd = initGitCwd();
-  const worktreePath = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-wt-')));
-  fs.rmSync(worktreePath, { recursive: true, force: true });
-  execFileSync('git', ['worktree', 'add', '-b', `wt-${path.basename(worktreePath)}`, worktreePath], { cwd });
-  return { cwd, worktreePath };
-}
-
-// tsk-1ia: the `--verify-from-*` generated command bakes in `node
-// <repo-root>/bin/fgos.mjs` (same assumption the pre-existing close-out
-// how-to docs' own hand-written examples already make) -- true for this
-// repo's own dogfooded checkout, but not for a throwaway git repo created
-// only as a disposable fgOS data store. Symlinking `bin`/`src` from the
-// REAL repo this test file itself lives in lets a generated verify
-// command actually be executed end-to-end against a throwaway fixture,
-// without that unrelated, pre-existing repo-root/bin-path assumption
-// (out of scope for this item -- tracked separately under distribution-
-// vision.md's "aware 3 context" milestone) getting in the way.
-const REAL_REPO_ROOT = path.resolve(__dirname, '../..');
-function linkFgosBinInto(cwd) {
-  fs.symlinkSync(path.join(REAL_REPO_ROOT, 'bin'), path.join(cwd, 'bin'), 'dir');
-  fs.symlinkSync(path.join(REAL_REPO_ROOT, 'src'), path.join(cwd, 'src'), 'dir');
-}
-
-// --- D5 proposed: new edges + --reason on `move` (phase-2-routing-3) ---
-
-function toProposed(cwd, id) {
-  addOk(cwd, id);
-  // tsk-40m (docs/platform/proposals/doing-coordination-redesign.md): `todo -> doing`
-  // is retired from status-fsm.mjs's TRANSITIONS table -- durable 'doing' is
-  // never written at all anymore. This fixture never wanted a real claim
-  // (no branch, no headAtTake) -- it goes straight `todo -> awaiting-
-  // approval` via the direct edge the redesign added for exactly this shape.
-  return moveOk(cwd, id, 'awaiting-approval');
-}
-
-// Walk awaiting-approval -> delivered -> retrospective -> cleanup -> done via
-// the real CLI (work-item-status-delivered-retrospective-cleanup D1/D2/D10)
-// — done's one remaining door in. Assumes `id` is already at status
-// awaiting-approval (e.g. via toProposed). Returns the final move's result.
-function toDoneViaChain(cwd, id) {
-  moveOk(cwd, id, 'delivered');
-  moveOk(cwd, id, 'retrospective');
-  moveOk(cwd, id, 'cleanup');
-  return moveOk(cwd, id, 'done');
-}
-
-// tsk-3vo D2/D3/D5: omitting --timeout on return/approve/catchup used to
-// mean an unbounded verify, silently diverging from the runner loop's own
-// runGoalCheck call (which always passes config.timeoutMs). It now falls
-// back to the runner config's own timeoutMs instead -- --no-timeout is the
-// only way left to actually opt into unbounded. `hang.mjs` (same style as
-// goal-check.test.mjs's own timeout test) sleeps 1.5s, well past the 200ms
-// config timeout below, so a fallback that fires kills it and a real
-// --no-timeout override does not.
-function writeShortRunnerConfig(cwd, timeoutMs) {
-  // The keys this test reads, with the short timeout under test; the standard supplies the rest.
-  const cfg = {
-    executor: { command: process.execPath, args: ['{prompt}'] },
-    modelPolicies: { claude: { nano: 'haiku', standard: 'sonnet', frontier: 'opus' } },
-    defaults: { tier: 'standard' }, patterns: { seatBinding: { schema: 1 } },
-    timeoutMs,
-    parallel: { maxRoots: 4, maxLeavesPerRoot: 4 },
-  };
-  fs.mkdirSync(path.join(cwd, '.fgos'), { recursive: true });
-  writeProjectConfig(cwd, { runner: cfg });
-}
-
-function writeHangScript(cwd, ms) {
-  const scriptPath = path.join(cwd, 'hang.mjs');
-  fs.writeFileSync(scriptPath, `const until = Date.now() + ${ms}; while (Date.now() < until) { /* busy-wait */ }`);
-  return scriptPath;
-}
-
-// --- pr-lifecycle S1-gate: review/approve/reject (pr-lifecycle-2) ---------
-//
-// Cổng duyệt PR nội bộ (D1/D4): `review` is a pure read over whichever diff
-// source classifySource resolves; `approve` merges (runner item) or
-// re-verifies on main (pull/legacy item) and only then closes to `done`;
-// `reject` is a pure FSM move that never touches git. `initGitCwdMain` pins
-// the trunk branch name to "main" (the shared `initGitCwd` above leaves it
-// at whatever the local git default happens to be) because merge.mjs's
-// runner-source diff/merge is written against the literal trunk name "main"
-// (per plan.md's locked Approach) — only the runner-source tests below need
-// it; pull/legacy tests reuse the existing `initGitCwd`/`tmpCwd` helpers
-// since their approve path never references a branch name at all.
-
-function initGitCwdMain() {
-  const cwd = tmpCwd();
-  return initFixtureRepo(cwd, { branch: 'main' });
-}
-
-function initGitCwdMainFast() {
-  const cwd = tmpCwdFast();
-  return initFixtureRepo(cwd, { branch: 'main' });
-}
-
-function gitAtCwd(cwd, args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' });
-}
-
-/** A tiny local package (tsk-2vd) — an absolute `file:` dependency resolves
- * entirely offline, no registry/network hit, so the return-with-a-real-
- * dependency test stays fast and deterministic. */
-function mkLocalDependency() {
-  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-cli-test-localdep-')));
-  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'fgos-test-localdep', version: '1.0.0' }));
-  fs.writeFileSync(path.join(dir, 'index.js'), 'module.exports = {};\n');
-  return dir;
-}
-
-// `.fgos/events.jsonl` is tracked-but-uncommitted the moment any fgos verb
-// appends to it (same convention `commitFile` above already relies on for
-// take/return) — approve's runner path refuses a dirty main tree, so every
-// test that reaches a real merge must fold pending event-log changes into a
-// real commit first, exactly like a human would commit their own state
-// bookkeeping alongside code.
-function commitPending(cwd, message) {
-  execFileSync('git', ['add', '-A'], { cwd });
-  // Events live in the Event Store, so a verb may leave nothing to commit.
-  if (!execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' }).trim()) return;
-  execFileSync('git', ['commit', '-q', '-m', message], { cwd });
-}
-
-// Advance a proposed runner/pull item through the compound-learn stage (D3)
-// and fold the resulting stage event into main's commit, so the tree stays
-// clean and `approve` can close it to done. Mirrors the state a real
-// compound-learn transition leaves behind for a git-backed proposed item.
-// Folds pending .fgos/ state (deps/claim/propose events) into a real git
-// commit before approve's own clean-tree gate — the compound-learn stage
-// (and its `compound` verb) is retired (work-item-status-delivered-
-// retrospective-cleanup D11), so this no longer advances any stage, only
-// commits. Some callers' setup (e.g. makeRunnerProposedItem) already
-// commits its own pending state, leaving nothing dirty here — `git commit`
-// with nothing staged exits nonzero, so skip when the tree is already
-// clean instead of always committing unconditionally.
-function commitPendingBeforeApprove(cwd, id) {
-  const status = execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' });
-  if (status.trim() === '') return;
-  commitPending(cwd, `state: propose ${id}`);
-}
-
-// Simulates what the real runner (loop.mjs/worktree.mjs) leaves behind for a
-// runner-source proposed item: a live `fgw/<id>` branch carrying a real
-// commit, with the item's own status independently moved to `proposed`
-// through the normal doing -> awaiting-approval edge — these CLI tests never invoke
-// the real runner, only the git/state shape it produces.
-async function makeRunnerProposedItem(cwd, id, extra = {}) {
-  addOk(cwd, id, extra);
-  // tsk-40m: `take` writes no durable move (claim time is a runtime-only
-  // claim), but claimWork still durably appends a predicted work.outcome --
-  // flush both that and the earlier work.add to main's own HEAD BEFORE
-  // branching, or they'd ride along onto fgw/<id>'s own worker commit below
-  // instead of staying on main.
-  await takeOk(cwd, id);
-  commitPending(cwd, `state: claim ${id}`);
-
-  gitAtCwd(cwd, ['checkout', '-b', `fgw/${id}`]);
-  fs.writeFileSync(path.join(cwd, `${id}-produced.txt`), 'ok\n');
-  gitAtCwd(cwd, ['add', '-A']);
-  gitAtCwd(cwd, ['commit', '-q', '-m', `worker output for ${id}`]);
-  gitAtCwd(cwd, ['checkout', 'main']);
-
-  // The raw `move` below never goes through settleClaim, so the runtime
-  // claim `take` made above would otherwise leak and keep masking the
-  // item's real durable status behind an effective 'doing' overlay forever
-  // -- release it explicitly right after, same as every other fixture here
-  // that settles via a raw move instead of the real return/reject door.
-  moveOk(cwd, id, 'awaiting-approval');
-  releaseClaimFor(cwd, id);
-  commitPending(cwd, `state: propose ${id}`);
-}
-
-// Simulates what a real fan-out-parallel dispatch (D3, cell
-// fan-out-parallel-9) leaves behind for a LEAF item under the per-root
-// branch tree: a durable `fgw/<rootId>` integration branch (created early,
-// ref only, per D17) and the leaf's own `fgw/<leafId>` branch forked from
-// that root branch's TIP, carrying a real commit — with the leaf item's own
-// status independently moved to `proposed` and `parent: rootId` set
-// directly through store.mjs's addWork (the CLI's `add` verb has no
-// --parent flag; only plan.mjs writes it in production). The root
-// item itself is added but never dispatched through the CLI — only its
-// existence (for `resolveRoot` to resolve against) and its branch matter to
-// these tests.
-//
-// `opts.rootDivergesFromMain`: commits a file on `fgw/<rootId>` BEFORE the
-// leaf forks from it, so a test can prove a leaf's diff/merge target is
-// really the root branch (and not main) by asserting the root-only content
-// is absent/present as the trunk in play dictates.
-async function makeRunnerProposedLeafItem(cwd, rootId, leafId, extra = {}) {
-  const dir = path.join(cwd, '.fgos');
-  addWork(dir, { id: rootId, title: `Title ${rootId}`, kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true' });
-  // Commit the root's own work.add event onto MAIN before any branch
-  // switching — `.fgos/events.jsonl` is git-tracked in this fixture (same
-  // convention every take/return/approve test here already relies on), so
-  // leaving it uncommitted-but-existing here would let a later `checkout`
-  // + `git add -A` on a different branch sweep it up and lose it from
-  // main's own log.
-  commitPending(cwd, `state: add ${rootId}`);
-  gitAtCwd(cwd, ['branch', `fgw/${rootId}`, 'main']);
-
-  if (extra.rootDivergesFromMain) {
-    gitAtCwd(cwd, ['checkout', `fgw/${rootId}`]);
-    fs.writeFileSync(path.join(cwd, 'root-only.txt'), 'root\n');
-    gitAtCwd(cwd, ['add', 'root-only.txt']);
-    gitAtCwd(cwd, ['commit', '-q', '-m', 'root diverges from main']);
-    gitAtCwd(cwd, ['checkout', 'main']);
-  }
-
-  addWork(dir, {
-    id: leafId,
-    title: extra.title ?? `Title ${leafId}`,
-    kind: 'task',
-    status: 'todo',
-    deps: [],
-    risk: 'light',
-    refs: [],
-    verify: extra.verify ?? 'npm test',
-    parent: rootId,
-  });
-  // tsk-40m: `take` writes no durable move, but claimWork still durably
-  // appends a predicted work.outcome -- flush both that and the leaf's own
-  // work.add to main's own HEAD before branching, same reasoning as the
-  // root's own work.add above.
-  await takeOk(cwd, leafId);
-  commitPending(cwd, `state: claim ${leafId}`);
-
-  gitAtCwd(cwd, ['checkout', '-b', `fgw/${leafId}`, `fgw/${rootId}`]);
-  fs.writeFileSync(path.join(cwd, `${leafId}-produced.txt`), 'ok\n');
-  gitAtCwd(cwd, ['add', '-A']);
-  gitAtCwd(cwd, ['commit', '-q', '-m', `worker output for ${leafId}`]);
-  gitAtCwd(cwd, ['checkout', 'main']);
-
-  // The raw move below never goes through settleClaim -- release the
-  // runtime claim explicitly right after, or it leaks and keeps masking
-  // the item's real durable status behind an effective 'doing' overlay.
-  moveOk(cwd, leafId, 'awaiting-approval');
-  releaseClaimFor(cwd, leafId);
-  commitPending(cwd, `state: propose ${leafId}`);
-}
-
-// --- approve Iron Law gate (self-improve-loop P13 Slice 3, D16/D17) --------
-//
-// A runner-sourced diff that touches a self-modifying-capable module
-// (a path of the project's `ironLaw: true` riskPaths class) must not merge without the approver
-// consciously passing --acknowledge-iron-law. The check is generic to every
-// runner-sourced proposal (D16), scoped inside the runner-source block before
-// the leaf/root split, and refuses BEFORE any git mutation (D17). An ordinary
-// diff (no module/keyword match) is entirely unaffected — the backward-
-// compatibility guarantee proven by every pr-gate scenario above.
-
-// The Iron Law applies to the paths of a `riskPaths` class with
-// `ironLaw: true` in the project's own config, as this repository's
-// `.fgos/config.yaml` declares its self-modifying modules. A fixture that
-// exercises the law declares `src/runner/**` the same way, committed so the
-// main tree stays clean for approve. The class is `medium`, so these merges
-// test the Iron Law alone: only a `high` diff asks for merge consent, whose
-// cases test/verbs/merge/approve.test.mjs owns.
-function declareIronLawPaths(cwd, patterns = ['src/runner/**']) {
-  writeProjectConfig(cwd, {
-    ...readProjectConfig(cwd),
-    riskPaths: { classes: { 'iron-law': { risk: 'medium', ironLaw: true, patterns } } },
-  });
-  commitPending(cwd, 'config: Iron Law paths');
-}
-
-// Like makeRunnerProposedItem, but the branch's real commit lands its file at
-// `relPath` (relative to cwd) — used to make the branch diff touch (or not
-// touch) a path of the fixture's Iron Law class (`declareIronLawPaths`).
-async function makeRunnerProposedItemTouching(cwd, id, relPath, extra = {}) {
-  declareIronLawPaths(cwd);
-  addOk(cwd, id, extra);
-  // tsk-40m: `take` writes no durable move, but claimWork still durably
-  // appends a predicted work.outcome -- flush both that and the earlier
-  // work.add to main's own HEAD before branching.
-  await takeOk(cwd, id);
-  commitPending(cwd, `state: claim ${id}`);
-
-  gitAtCwd(cwd, ['checkout', '-b', `fgw/${id}`]);
-  const abs = path.join(cwd, relPath);
-  fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.writeFileSync(abs, 'export const produced = true;\n');
-  gitAtCwd(cwd, ['add', '-A']);
-  gitAtCwd(cwd, ['commit', '-q', '-m', `worker output for ${id}`]);
-  gitAtCwd(cwd, ['checkout', 'main']);
-
-  // The raw move below never goes through settleClaim -- release the
-  // runtime claim explicitly right after, same reasoning as
-  // makeRunnerProposedItem/makeRunnerProposedLeafItem above.
-  moveOk(cwd, id, 'awaiting-approval');
-  releaseClaimFor(cwd, id);
-  commitPending(cwd, `state: propose ${id}`);
-}
-
-// --- sync-root (tsk-50i, docs/history/tsk-3bn-merge-conductor-harness-v2/) -
-//
-// Merges fgw/<root-id>'s current tip into its real target (main, or
-// fgw/<parentId> for a nested root) WITHOUT changing the root item's own
-// status/stage — unlike approve, which always advances an item's FSM
-// status. Reuses mergeRunnerItem's exact lock/verify path (constraint #1
-// from fgos-validating's feasibility gate).
-
-// Simulates a root whose branch has already advanced past main (a leaf's
-// work already landed on fgw/<rootId>, e.g. via approve's own leaf-into-root
-// path) — the exact drift shape tsk-3bn's own origin incident reproduced.
-// The root item's own status stays 'doing' throughout (a root mid-flight,
-// not yet closed) — sync-root must never touch it.
-async function makeDriftedRoot(cwd, rootId, opts = {}) {
-  const dir = path.join(cwd, '.fgos');
-  addWork(dir, { id: rootId, title: `Title ${rootId}`, kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: opts.verify ?? 'true', ...(opts.parent ? { parent: opts.parent } : {}) });
-  commitPending(cwd, `state: add ${rootId}`);
-  // tsk-40m: claim time writes no durable event anymore -- nothing to
-  // commit for the claim itself; the item stays effectively 'doing' via
-  // the runtime claim for as long as this fixture never settles it.
-  await takeOk(cwd, rootId);
-
-  gitAtCwd(cwd, ['checkout', '-b', `fgw/${rootId}`]);
-  fs.writeFileSync(path.join(cwd, `${rootId}-produced.txt`), 'ok\n');
-  gitAtCwd(cwd, ['add', `${rootId}-produced.txt`]);
-  gitAtCwd(cwd, ['commit', '-q', '-m', `leaf work merged into fgw/${rootId}`]);
-  gitAtCwd(cwd, ['checkout', 'main']);
-}
-
-// --- close-out drift guard (tsk-62y, docs/history/
-//     tsk-3bn-merge-conductor-harness-v2/) ----------------------------------
-//
-// tsk-3bn's own origin incident: closing a milestone (a `targets`-bearing
-// item) while one of its targets' resolved root branch had drifted ahead of
-// main from a later leaf merge — nothing warned or blocked it. This guard
-// runs inside `approve`, before any git mutation, whenever the item being
-// approved carries a non-empty `targets` array.
-
-function makeMilestone(cwd, id, targets) {
-  const dir = path.join(cwd, '.fgos');
-  addWork(dir, { id, title: `Title ${id}`, kind: 'task', status: 'todo', deps: [], risk: 'light', refs: [], verify: 'true', targets });
-  // tsk-40m: no real claim needed here (no branch) -- straight
-  // `todo -> awaiting-approval` via the direct edge, same as toProposed.
-  moveOk(cwd, id, 'awaiting-approval');
-  commitPending(cwd, `state: propose ${id}`);
-}
-
-// --- `review`/`approve` --github (github-adapter D1/D3/D5) -------------------
-//
-// Every "gh" invoked here is a short-lived fake node script (shebang + chmod
-// 0o755) injected into the spawned fgos.mjs subprocess via FGOS_GH_COMMAND —
-// a JS-level opts object cannot cross the spawnSync process boundary that the
-// `run()` helper puts between the test and the CLI, so the environment
-// variable is the only viable injection channel. No real `gh` binary is ever
-// invoked and no network call is ever made.
-
-function writeFakeGh(dir, name, body) {
-  const scriptPath = path.join(dir, name);
-  fs.writeFileSync(scriptPath, `#!/usr/bin/env node\n${body}\n`);
-  fs.chmodSync(scriptPath, 0o755);
-  return scriptPath;
-}
-
-// Logs each invocation's argv to `logPath`, then for `pr create` prints the
-// real observed gh URL shape (S1 ANSWER1) and exits 0.
-function writeCreateFake(dir, logPath, prNumber) {
-  return writeFakeGh(dir, 'gh-create.cjs',
-    `const fs = require('fs');
-fs.appendFileSync(${JSON.stringify(logPath)}, process.argv.slice(2).join(' ') + '\\n');
-process.stdout.write('https://github.com/vantt/forgent/pull/${prNumber}\\n');
-process.exit(0);`);
-}
-
-// `pr view` prints a settled MERGEABLE view (no poll needed); `pr merge`
-// exits 0 — a clean two-step merge.
-function writeMergeSuccessFake(dir) {
-  return writeFakeGh(dir, 'gh-merge-ok.cjs',
-    `const args = process.argv.slice(2);
-if (args[1] === 'view') {
-  process.stdout.write(JSON.stringify({ state: 'OPEN', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', mergedAt: null, closed: false, closedAt: null }));
-  process.exit(0);
-}
-process.exit(0);`);
-}
-
-// Exits 1 with S1's real auth-failure stderr on ANY call.
-function writeAuthFailFake(dir) {
-  return writeFakeGh(dir, 'gh-auth-fail.cjs',
-    `process.stderr.write('HTTP 401: Bad credentials (https://api.github.com/graphql)\\n');
-process.exit(1);`);
-}
-
-// Writes a marker file on ANY invocation — a probe used to prove the gh path
-// was NEVER reached (assert the marker is absent) when a gate rejects first.
-function writeMarkerFake(dir, markerPath) {
-  return writeFakeGh(dir, 'gh-marker.cjs',
-    `const fs = require('fs');
-fs.writeFileSync(${JSON.stringify(markerPath)}, 'called');
-process.exit(0);`);
-}
-
-// A `pr view` fake for the read-only status check: logs each invocation's argv
-// to `logPath` (so a test can count invocations and prove pollTimeoutMs:0
-// collapses the poll loop to a single read even when `mergeable` is "UNKNOWN"),
-// then prints the given PR-status fields as JSON. `review --github --pr` only
-// ever calls `gh pr view`, so the JSON is emitted unconditionally.
-function writeViewFake(dir, name, logPath, fields) {
-  return writeFakeGh(dir, name,
-    `const fs = require('fs');
-fs.appendFileSync(${JSON.stringify(logPath)}, process.argv.slice(2).join(' ') + '\\n');
-process.stdout.write(${JSON.stringify(JSON.stringify(fields))});
-process.exit(0);`);
-}
-
-// Adds a plain filesystem bare repo as `origin` on the main checkout — no
-// network, no real GitHub. `git push` against it is a normal fast local op,
-// so `review --github`'s push step works against a real remote.
-function addBareOrigin(cwd) {
-  const bare = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-cli-origin-')));
-  execFileSync('git', ['init', '-q', '--bare', bare]);
-  execFileSync('git', ['remote', 'add', 'origin', bare], { cwd });
-  return bare;
-}
-
-// A legacy proposed item (no fgw/<id> branch, no headAtTake/headAtReturn) —
-// classifySource resolves it to 'legacy', the non-runner case the --github
-// source gate must reject.
-function makeLegacyProposedItem(cwd, id) {
-  addOk(cwd, id);
-  // tsk-40m: never claimed at all (no branch, no headAtTake) -- straight
-  // `todo -> awaiting-approval` via the direct edge, same as toProposed above.
-  moveOk(cwd, id, 'awaiting-approval');
-}
-
-// --- coexistence: harness marker detection + territory manifest -----------
-// (install-coexistence D2/D4/D6 — see packages/distribution/rust/src/coexistence.rs)
-
+// The territory manifest init writes (install-coexistence; packages/distribution/rust/src/coexistence.rs).
 function coexistPath(cwd) {
   return path.join(cwd, '.fgos', 'coexistence.json');
 }
 
-// --- take/return: nguồn nhánh (human-rounds D2) — a second door for a
-// `blocked` item that already carries a live `fgw/<id>` branch (parked by
-// the runner after too many visits, or a rejected proposal whose branch
-// survives): `take` claims it via the existing blocked -> doing edge
-// (status-fsm.mjs:69), discriminated by `branchHeadAtTake` — the BRANCH's own HEAD,
-// never the main-based `headAtTake`; `return` verifies on the branch itself,
-// in a disposable DETACHED worktree, and never inspects or touches the
-// human's own main checkout (D2: "tree người là việc của người"). ----------
-
-// Leaves behind exactly what a real parked runner branch looks like: item at
-// `blocked`, a live `fgw/<id>` branch one commit ahead of main, the human's
-// own main tree/HEAD completely undisturbed — mirrors
-// `makeRunnerProposedItem`'s "simulate what the runner leaves behind"
-// discipline, but the item never reaches `proposed`; it stays `blocked`,
-// the D2 starting point.
-function makeBlockedBranchItem(cwd, id, extra = {}) {
-  addOk(cwd, id, extra);
-  // Commit the add BEFORE branching off (mirrors makeRunnerProposedItem's
-  // own ordering above) — otherwise the pending events.jsonl delta rides
-  // along into the branch's own commit and is lost from main the moment
-  // `checkout main` restores main's own (add-less) tracked state.
-  commitPending(cwd, `state: add ${id}`);
-
-  gitAtCwd(cwd, ['checkout', '-b', `fgw/${id}`]);
-  fs.writeFileSync(path.join(cwd, `${id}-attempt.txt`), 'worker attempt\n');
-  gitAtCwd(cwd, ['add', '-A']);
-  gitAtCwd(cwd, ['commit', '-q', '-m', `worker attempt for ${id}`]);
-  gitAtCwd(cwd, ['checkout', 'main']);
-  moveOk(cwd, id, 'blocked');
-  commitPending(cwd, `state: park ${id}`);
-}
-
-// --- approve ad-hoc worktree guard (P44) ----------------------------------
-//
-// A plain `git worktree add` run by hand: approve would merge/verify against
-// that worktree's checkout while still reporting the item `done`, a silent
-// false verification. The guard must catch ANY linked worktree structurally —
-// main-vs-linked, not registered-vs-not.
-//
-// Uses initGitCwdMain (the REAL fgos convention: `.fgos/events.jsonl` tracked
-// and committed, only `.fgos/state.json` gitignored) — a plain `git worktree
-// add` only ever checks out tracked content, so the ad-hoc worktree must have a
-// genuinely committed events log to see the item at all (mirroring what a
-// real ad-hoc worktree of this repo would have on disk).
-
-function addAdHocWorktree(cwd, branch) {
-  const worktreePath = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-adhoc-wt-')));
-  fs.rmdirSync(worktreePath); // git worktree add requires the path not exist yet
-  execFileSync('git', ['worktree', 'add', '-b', branch, worktreePath, 'HEAD'], { cwd });
-  return worktreePath;
-}
-
-function removeAdHocWorktree(cwd, worktreePath) {
-  execFileSync('git', ['worktree', 'remove', '--force', worktreePath], { cwd });
-}
-
-// --- retrospective / cleanup (work-item-status-delivered-retrospective- ---
-// --- cleanup D7/D8/D9) ------------------------------------------------
-
-function writeCleanupTtlConfig(cwd, ttlDays) {
-  fs.mkdirSync(path.join(cwd, '.fgos'), { recursive: true });
-  writeProjectConfig(cwd, { cleanup: { ttlDays } });
-}
 export {
-  ADD_BAD_FLAG_CASES,
-  DEFAULT_CLI_SESSION_ID as CLI_SESSION_ID,
-  FGOS,
-  REAL_REPO_ROOT,
-  StoreError,
-  addAdHocWorktree,
-  addBareOrigin,
-  addDiscovery,
-  recordFriction,
-  addOk,
-  takeOk,
-  moveOk,
-  addOutcome,
-  addWork,
   assert,
   coexistPath,
   commitFile,
-  commitPending,
-  commitPendingBeforeApprove,
   docsIndexManifestPath,
-  editWork,
   envelopeData,
-  eventLines,
-  corruptEventStore,
   execFileSync,
   fileURLToPath,
   fs,
-  gitAtCwd,
   gitHead,
   initGitCwd,
   initGitCwdFast,
-  initGitCwdInSubdir,
-  initGitCwdMain,
-  initGitCwdMainFast,
-  initGitCwdWithWorktree,
   initHeadlessGitCwd,
   initHeadlessGitCwdFast,
-  linkFgosBinInto,
-  logPath,
-  makeBlockedBranchItem,
-  makeDriftedRoot,
-  makeLegacyProposedItem,
-  makeMilestone,
-  makeRunnerProposedItem,
-  makeRunnerProposedItemTouching,
-  makeRunnerProposedLeafItem,
-  mkLocalDependency,
-  moveStep,
-  moveToDurableDoingForTest,
-  moveWork,
   os,
   path,
   rawTmpCwd,
-  removeAdHocWorktree,
   run,
-  cliEntryFor,
-  rawPersistedView,
   spawnSync,
-  stateView,
   tmpCwd,
   tmpCwdFast,
   tmpCwdFromTemplate,
   tmpLinkedWorktree,
-  toDoneViaChain,
-  toProposed,
-  viewPath,
-  writeAuthFailFake,
-  writeCleanupTtlConfig,
-  writeCreateFake,
-  writeFakeGh,
-  writeHangScript,
-  writeMarkerFake,
-  writeMergeSuccessFake,
-  writeShortRunnerConfig,
-  writeViewFake,
 };

@@ -1,7 +1,6 @@
 {
   "agents": {
     "selector": "agents",
-    "route_kind": "native",
     "operation_id": "agents.list",
     "owner_path": "packages/execution/rust",
     "compatibility_tests": [
@@ -18,71 +17,8 @@
     },
     "store": "none"
   },
-  "approve": {
-    "selector": "approve",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "lands_work": true
-  },
-  "authority": {
-    "selector": "authority",
-    "route_kind": "native",
-    "operation_id": "authority.locate",
-    "owner_path": "packages/component-authority/rust",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "subcommands": true,
-    "subcommand_flags": {
-      "check": [
-        "dir",
-        "json",
-        "help",
-        "all",
-        "record",
-        "diff",
-        "plan",
-        "input"
-      ],
-      "declare": [
-        "dir",
-        "json",
-        "help",
-        "kind",
-        "row",
-        "approved-by",
-        "update"
-      ],
-      "locate": [
-        "dir",
-        "json",
-        "help",
-        "sentence",
-        "limit"
-      ],
-      "model": [
-        "dir",
-        "json",
-        "help"
-      ],
-      "render": [
-        "dir",
-        "json",
-        "help",
-        "check",
-        "preview-holder"
-      ]
-    },
-    "store": "none"
-  },
   "backlog": {
     "selector": "backlog",
-    "route_kind": "native",
     "operation_id": "backlog.read",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -175,7 +111,6 @@
   },
   "can-i": {
     "selector": "can-i",
-    "route_kind": "native",
     "operation_id": "can-i.decide",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -188,9 +123,17 @@
     ],
     "store": "none"
   },
+  "coding": {
+    "selector": "coding",
+    "pack": "coding",
+    "owner_path": "domains/coding/pack.yaml",
+    "compatibility_tests": [
+      "apps/fgos/tests/pack_route.rs"
+    ],
+    "store": "none"
+  },
   "config": {
     "selector": "config",
-    "route_kind": "native",
     "operation_id": "config.read",
     "owner_path": "packages/config/rust",
     "compatibility_tests": [
@@ -270,7 +213,6 @@
   },
   "convention": {
     "selector": "convention",
-    "route_kind": "native",
     "operation_id": "convention.query",
     "owner_path": "packages/convention/rust",
     "compatibility_tests": [
@@ -315,7 +257,6 @@
   },
   "decision-index": {
     "selector": "decision-index",
-    "route_kind": "native",
     "operation_id": "knowledge.index",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -331,7 +272,6 @@
   },
   "dispatch": {
     "selector": "dispatch",
-    "route_kind": "native",
     "operation_id": "dispatch.decide",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -345,8 +285,6 @@
         "help",
         "executor-id",
         "for",
-        "work",
-        "stage",
         "assignment",
         "has-live-task-access",
         "needs-soul",
@@ -450,7 +388,6 @@
   },
   "doc": {
     "selector": "doc",
-    "route_kind": "native",
     "operation_id": "doc.locate",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -531,7 +468,6 @@
   },
   "docs-index": {
     "selector": "docs-index",
-    "route_kind": "native",
     "operation_id": "knowledge.index",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -546,7 +482,6 @@
   },
   "doctor": {
     "selector": "doctor",
-    "route_kind": "native",
     "operation_id": "doctor.run",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -566,7 +501,6 @@
   },
   "events": {
     "selector": "events",
-    "route_kind": "native",
     "operation_id": "event-store.status",
     "owner_path": "packages/event-store/rust",
     "compatibility_tests": [
@@ -616,7 +550,6 @@
   },
   "friction": {
     "selector": "friction",
-    "route_kind": "native",
     "operation_id": "observe.friction",
     "owner_path": "packages/observe/rust",
     "compatibility_tests": [
@@ -696,7 +629,6 @@
   },
   "gate": {
     "selector": "gate",
-    "route_kind": "native",
     "operation_id": "gate.read",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -762,7 +694,6 @@
   },
   "gate-bypass": {
     "selector": "gate-bypass",
-    "route_kind": "native",
     "operation_id": "gate.level.show",
     "owner_path": "packages/human-gate/rust",
     "compatibility_tests": [
@@ -777,7 +708,6 @@
   },
   "gateway": {
     "selector": "gateway",
-    "route_kind": "native",
     "operation_id": "gateway.status",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -809,7 +739,6 @@
   },
   "git": {
     "selector": "git",
-    "route_kind": "native",
     "operation_id": "git.status",
     "owner_path": "packages/git/rust",
     "compatibility_tests": [
@@ -839,26 +768,14 @@
   },
   "hook": {
     "selector": "hook",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
+    "owner_path": "apps/fgos/src/routing.rs",
     "compatibility_tests": [
       "test/rust-host/command-routes.test.mjs"
-    ],
-    "native_subcommands": [
-      "decision-question",
-      "dispatch-decide",
-      "mailbox",
-      "mailbox-sync",
-      "main-checkout-delete-guard",
-      "questions",
-      "session-rotation"
     ],
     "store": "none"
   },
   "identity": {
     "selector": "identity",
-    "route_kind": "native",
     "operation_id": "identity.writer",
     "owner_path": "packages/identity/rust",
     "compatibility_tests": [
@@ -929,7 +846,6 @@
   },
   "init": {
     "selector": "init",
-    "route_kind": "native",
     "operation_id": "init.run",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -944,7 +860,6 @@
   },
   "knowledge": {
     "selector": "knowledge",
-    "route_kind": "native",
     "operation_id": "knowledge.write",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -985,7 +900,6 @@
   },
   "land": {
     "selector": "land",
-    "route_kind": "native",
     "operation_id": "land.run",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1013,7 +927,6 @@
   },
   "lock": {
     "selector": "lock",
-    "route_kind": "native",
     "operation_id": "holder-lock.fence",
     "owner_path": "packages/holder-lock/rust",
     "compatibility_tests": [
@@ -1038,7 +951,6 @@
   },
   "lock-status": {
     "selector": "lock-status",
-    "route_kind": "native",
     "operation_id": "holder-lock.status",
     "owner_path": "packages/holder-lock/rust",
     "compatibility_tests": [
@@ -1053,7 +965,6 @@
   },
   "mailbox": {
     "selector": "mailbox",
-    "route_kind": "native",
     "operation_id": "mailbox.inbox",
     "owner_path": "packages/mailbox/rust",
     "compatibility_tests": [
@@ -1094,7 +1005,6 @@
   },
   "main-checkout-reset": {
     "selector": "main-checkout-reset",
-    "route_kind": "native",
     "operation_id": "git.main-checkout-reset",
     "owner_path": "packages/git/rust",
     "compatibility_tests": [
@@ -1109,25 +1019,8 @@
     ],
     "store": "none"
   },
-  "merge": {
-    "selector": "merge",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": [
-      "next"
-    ],
-    "lands_work": [
-      "next"
-    ]
-  },
   "metrics": {
     "selector": "metrics",
-    "route_kind": "native",
     "operation_id": "observe.metrics",
     "owner_path": "packages/observe/rust",
     "compatibility_tests": [
@@ -1259,7 +1152,6 @@
   },
   "migrate": {
     "selector": "migrate",
-    "route_kind": "native",
     "operation_id": "migrate.portfolio",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1278,7 +1170,6 @@
   },
   "plan-lint": {
     "selector": "plan-lint",
-    "route_kind": "native",
     "operation_id": "execution.plan-lint",
     "owner_path": "packages/execution/rust",
     "compatibility_tests": [
@@ -1296,7 +1187,6 @@
   },
   "questions": {
     "selector": "questions",
-    "route_kind": "native",
     "operation_id": "questions.read",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1357,20 +1247,8 @@
       "cancel"
     ]
   },
-  "rebuild": {
-    "selector": "rebuild",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "mutates_store": true
-  },
   "release": {
     "selector": "release",
-    "route_kind": "native",
     "operation_id": "release.run",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1387,7 +1265,6 @@
   },
   "request": {
     "selector": "request",
-    "route_kind": "native",
     "operation_id": "run-supervisor.request-result",
     "owner_path": "packages/run-supervisor/rust",
     "compatibility_tests": [
@@ -1407,7 +1284,6 @@
   },
   "resource-check": {
     "selector": "resource-check",
-    "route_kind": "native",
     "operation_id": "resource-check.run",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1426,7 +1302,6 @@
   },
   "resync-worktree": {
     "selector": "resync-worktree",
-    "route_kind": "native",
     "operation_id": "worktree.resync",
     "owner_path": "packages/execution/checkout",
     "compatibility_tests": [
@@ -1443,7 +1318,6 @@
   },
   "run": {
     "selector": "run",
-    "route_kind": "native",
     "operation_id": "run.unit",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1484,7 +1358,6 @@
   },
   "search-space": {
     "selector": "search-space",
-    "route_kind": "native",
     "operation_id": "search-space.lifecycle",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1525,7 +1398,6 @@
   },
   "session": {
     "selector": "session",
-    "route_kind": "native",
     "operation_id": "supervisor.read",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1600,7 +1472,6 @@
   },
   "slots": {
     "selector": "slots",
-    "route_kind": "native",
     "operation_id": "slots.read",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1615,7 +1486,6 @@
   },
   "supervisor": {
     "selector": "supervisor",
-    "route_kind": "native",
     "operation_id": "supervisor.read",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1691,20 +1561,8 @@
       "fast-lane"
     ]
   },
-  "sync-root": {
-    "selector": "sync-root",
-    "route_kind": "legacy-cli",
-    "legacy_payload": "legacy-node",
-    "owner_path": "src/cli/command-registry.mjs",
-    "compatibility_tests": [
-      "test/rust-host/command-routes.test.mjs"
-    ],
-    "store": "require",
-    "lands_work": true
-  },
   "topic": {
     "selector": "topic",
-    "route_kind": "native",
     "operation_id": "knowledge.write",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1735,7 +1593,6 @@
   },
   "uninstall": {
     "selector": "uninstall",
-    "route_kind": "native",
     "operation_id": "uninstall.run",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1752,7 +1609,6 @@
   },
   "version": {
     "selector": "version",
-    "route_kind": "native",
     "operation_id": "distribution.build.show",
     "owner_path": "packages/distribution/rust",
     "compatibility_tests": [
@@ -1768,7 +1624,6 @@
   },
   "watcher": {
     "selector": "watcher",
-    "route_kind": "native",
     "operation_id": "watcher.tick",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1799,7 +1654,6 @@
   },
   "wire-agents": {
     "selector": "wire-agents",
-    "route_kind": "native",
     "operation_id": "wire-agents.run",
     "owner_path": "apps/fgos",
     "compatibility_tests": [
@@ -1815,7 +1669,6 @@
   },
   "workflow": {
     "selector": "workflow",
-    "route_kind": "native",
     "operation_id": "workflow.read",
     "owner_path": "packages/workflow/rust",
     "compatibility_tests": [
@@ -1927,7 +1780,6 @@
   },
   "worktree": {
     "selector": "worktree",
-    "route_kind": "native",
     "operation_id": "worktree.create",
     "owner_path": "packages/execution/checkout",
     "compatibility_tests": [

@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawnSync, spawn, execFileSync } from 'node:child_process';
 import { REPO_ROOT, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
 import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
-import { holdLock } from './fgctl-lock-holder.mjs';
+import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { activated, pinInitTimers, useReleaseFixture, useInitializedWorkspace, FGCTL_BIN, fixture, releaseDirName, runFgctl, runShim, waitForProcess, withoutActiveRelease, removeStateHome } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
@@ -58,7 +58,7 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
   assert.equal(activation.workStateId, rootJson.workStateId);
   assert.equal(activation.previousArtifactDigest, null);
   assert.equal(activation.shimVersion, '1');
-  assert.ok(activation.resolvedDependencies?.node, 'resolvedDependencies.node must be present');
+  assert.deepEqual(activation.resolvedDependencies, {}, 'a release that ships no Node resolves no Node');
   assert.equal(activation.activatedBy?.tool, 'fgctl');
 
   // 6. Tracked .fgos/distribution.json was created with pin shape (R3)
@@ -101,33 +101,13 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
     path.normalize(path.join(fs.realpathSync.native(tempProj), '.fgos', 'local', 'work-state', rootJson.workStateId))
   );
   assert.equal(path.normalize(versionEnv.data.machineReleaseStore), path.normalize(tempState));
-  assert.equal(versionEnv.data.schemaVersion, 1);
-  assert.ok(versionEnv.data.components?.legacyNode, 'components.legacyNode must be present');
-  assert.equal(versionEnv.data.components.legacyNode.entry, 'bin/fgos.mjs');
-
-  // 9. merge list --json through the shim answers, and node bin/fgos.mjs refuses the same read
-  const shimReadyRes = runShim(shimFgos, ['merge', 'list', '--json'], {
-    cwd: tempProj,
-    env: { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: tempState, HOME: tempHome },
-    encoding: 'utf8',
-  });
-  assert.equal(shimReadyRes.status, 0, `shim merge list --json must exit 0: ${shimReadyRes.stderr}`);
-
-  // The checkout's own `node bin/fgos.mjs` is the npm channel: it ships no native addon, and Work reads the Event
-  // Store through it, so it refuses by name and points at fgctl. Only the shim (the activated release) answers.
-  // boundary: the claim is about the npm channel entry as a process (it refuses without the addon); only a real child observes it.
-  const nodeReadyRes = spawnSync('node', [path.resolve(REPO_ROOT, 'bin/fgos.mjs'), 'merge', 'list', '--json'], {
-    cwd: tempProj,
-    env: { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: tempState, HOME: tempHome },
-    encoding: 'utf8',
-  });
-  assert.notEqual(nodeReadyRes.status, 0, 'a Work read through the addon-less npm channel must refuse');
-  assert.match(nodeReadyRes.stderr, /git-addon-unavailable: addon not shipped on this channel: onboard this project with `fgctl init`/);
-  assert.equal(JSON.parse(shimReadyRes.stdout.trim()).contract, 'fgos.v1');
+  assert.equal(versionEnv.data.schemaVersion, 2, "the release manifest is schema version 2");
+  assert.equal(versionEnv.data.components?.payload?.root, 'share/fgos', 'the release names its one content payload');
+  assert.equal(versionEnv.data.components.legacyNode, undefined);
 
   // 10. Re-running init at the same digest is idempotent (R9) and skips stage_release entirely: a real process
   // holding the release store's install.lock through the kernel lock does not stop it.
-  const holder = await holdLock('install', { lockRoot: path.join(tempState, 'locks') });
+  const holder = await holdLockInChild('install', { lockRoot: path.join(tempState, 'locks') });
   let rerunRes;
   try {
     rerunRes = runFgctl(['init', '--from', fixture.releaseDir], {
@@ -136,7 +116,7 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
       env: { HOME: tempHome },
     });
   } finally {
-    await holder.kill();
+    holder.child.kill('SIGKILL'); await holder.exited;
   }
   assert.equal(rerunRes.status, 0, `idempotent re-run must exit 0 and not touch install.lock: ${rerunRes.stderr}`);
 
@@ -148,7 +128,7 @@ test('R11 & R1-R8, R10: fgctl init in a fresh git project publishes shims, root.
   );
 });
 
-test('main checkout held through the kernel lock refuses init; once the Node holder dies it passes, and a leftover v1 .fgos/main-checkout.lock file is never read', async () => {
+test('main checkout held through the kernel lock refuses init; once the holder dies it passes, and a leftover v1 .fgos/main-checkout.lock file is never read', async () => {
   const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-v3lock-home-'));
   const tempState = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-v3lock-state-'));
   const tempProj = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-v3lock-proj-'));
@@ -163,14 +143,14 @@ test('main checkout held through the kernel lock refuses init; once the Node hol
     // A v1 record naming a live process: the old reader refused on it. Init decides on the kernel lock alone, in
     // both directions.
     fs.writeFileSync(path.join(fgosDir, 'main-checkout.lock'), JSON.stringify({ pid: process.pid, ts: Date.now() }));
-    const holder = await holdLock('main-checkout', { fgosDir });
+    const holder = await holdLockInChild('main-checkout', { fgosDir });
     try {
       const refused = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });
-      assert.notEqual(refused.status, 0, 'a Node holder of the main checkout must refuse fgctl init');
+      assert.notEqual(refused.status, 0, 'a holder of the main checkout must refuse fgctl init');
       assert.match(refused.stderr, /lock-held: main checkout is held \(kernel lock\)/);
       assert.ok(!fs.existsSync(path.join(fgosDir, 'installation')), 'a refused init creates no installation directory');
     } finally {
-      await holder.kill();
+      holder.child.kill('SIGKILL'); await holder.exited;
     }
 
     const res = runFgctl(['init', '--from', fixture.releaseDir], { cwd: tempProj, stateHome: tempState, env: { HOME: tempHome } });

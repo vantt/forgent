@@ -227,6 +227,17 @@ pub(crate) fn topic_of_dir(name: &str) -> &str {
     }
 }
 
+/// Whether a plan of `plans` names the discussion in directory `dir` in its `source`: by its directory, or by its
+/// topic under any root. A named discussion is planned; it needs no planner.
+pub fn named_by_plan(dir: &str, plans: &[crate::portfolio::Plan]) -> bool {
+    let topic = topic_of_dir(dir);
+    plans.iter().any(|p| {
+        p.source
+            .iter()
+            .any(|s| discussion_dir(s) == Some(dir) || source_topic(s) == Some(topic))
+    })
+}
+
 /// The discussion directory a plan's `source` entry names (`plans/discussions/<dir>/...`).
 pub fn discussion_dir(source: &str) -> Option<&str> {
     let mut parts = source.split('/');

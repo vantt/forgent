@@ -8,7 +8,6 @@ import { activateGitFixture } from '../../helpers/git-fixture.mjs';
 import { capabilityServedBy, machineHome, writeProjectConfig, readProjectConfig } from '../../helpers/config-fixture.mjs';
 import { fgosProcess } from '../../helpers/cli-entry.mjs';
 
-export const BIN_FGOS = path.resolve('bin/fgos.mjs');
 const AGENT = path.resolve('test/run-supervisor/fixtures/direct-agent.mjs');
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -129,7 +128,7 @@ export function createProject({ agent = {}, runner = {}, dispatch = null, timeou
 
 /** `fgos run --unit <file>` as a real child process. */
 export function startRun(project, unitFile, { cwd = project.repoDir, args = [] } = {}) {
-  const call = fgosProcess(BIN_FGOS, ['run', '--unit', unitFile, '--dir', project.repoDir, ...args], project.env);
+  const call = fgosProcess(['run', '--unit', unitFile, '--dir', project.repoDir, ...args], project.env);
   const child = spawn(call.command, call.args, { cwd, env: call.env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';

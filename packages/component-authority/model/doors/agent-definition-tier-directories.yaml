@@ -9,9 +9,7 @@ patterns:
   - \bagentsDir\b
   - join\((?![^)]*\.claude)[^)]*,\s*['"]agents['"]\s*[,)]
 allowed:
-  - path: src/runner/agent-definitions.mjs
-    count: 10
-  - path: src/convention/domain-dirs.mjs
+  - path: scripts/lib/domain-dirs.mjs
     count: 2
     reason: defines the domain layout (a domain's agents/ folder) that the door reads
   - path: packages/execution/rust/src/agents.rs
@@ -21,5 +19,5 @@ allowed:
     count: 5
     reason: the host adapter reads the tier directories beneath the project and the payload and hands the files to the listing in the execution crate
 debt: []
-retiredBy: "S7: src/runner/agent-definitions.mjs retires when its last importers (the session head start, the agent roster and scripts/project-agents.mjs) read the tiers through the host"
-reason: one module knows the tier directories and their order
+retiredBy: "lasting: scripts/lib/domain-dirs.mjs is repository tooling that compiles the domains and names their layout; every reader of the tiers asks the host (`fgos agents list`)"
+reason: one module knows the tier directories and their order, the host's

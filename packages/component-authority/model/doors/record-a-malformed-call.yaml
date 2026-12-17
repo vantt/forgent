@@ -1,4 +1,4 @@
-job: record a malformed call (twin)
+job: record a malformed call
 kind: door
 severity: low
 patterns:
@@ -10,12 +10,5 @@ patterns:
 allowed:
   - path: packages/observe/rust/src/invocation_fault.rs
     count: 3
-  - path: src/observe/invocation-fault-log.mjs
-    count: 3
-  - path: src/observe/capped-jsonl-log.mjs
-    count: 1
-  - path: src/convention/fgos-file-registry.mjs
-    count: 1
 debt: []
-retiredBy: "S7: the Node twin retires with the last Node verb"
-reason: "the fault record has a Rust writer for the host and a Node writer for the Node CLI, which must also record a missing host; one vector file (test/rust-host/fixtures/invocation-fault-vectors.json) is read by both. The capped append has the same two owners (two other Node callers: approve-fault-log moves with S7, and provider-capacity stays with the mailbox lane re-measure). Both writers redact `message` against the argv; the same vector file (`messageRedaction`) holds the rows"
+reason: "the fault record has one writer, the host's (fgos_observe::invocation_fault), which reads its argv shape, redaction and log path rows from test/rust-host/fixtures/invocation-fault-vectors.json. A second writer names the log file or spells an argv-shape or capped-append helper"

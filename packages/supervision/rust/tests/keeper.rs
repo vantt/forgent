@@ -764,7 +764,7 @@ impl Portfolio for Fake {
                 created: "2026-11-26".into(),
                 blocked_by: vec![],
                 footprint: vec!["src/a".into()],
-                source: vec![],
+                source: vec!["p-a".into()],
                 lead: None,
                 host: None,
                 lane: None,
@@ -777,6 +777,24 @@ impl Portfolio for Fake {
 impl Admission for Fake {
     fn machine(&self) -> Result<String, String> {
         Ok("m1".to_owned())
+    }
+    fn goal_limits(&self) -> Result<fgos_supervision::pull_notice::GoalLimits, String> {
+        Ok(fgos_supervision::pull_notice::GoalLimits {
+            min_active: 0,
+            review_days: 30,
+        })
+    }
+    fn work(&self, _: &[Plan]) -> Result<fgos_supervision::pull_order::Work, String> {
+        // `plan-a` names the committed item `p-a` (ceiling `execute`).
+        let item = serde_json::from_value(serde_json::json!({
+            "id": "p-a", "title": "a", "domain": "coding", "work_type": "feature", "priority": "P1",
+            "area": "work", "status": "todo", "status_category": "todo", "created": "2026-11-26",
+            "ceiling": "execute", "links": {},
+        }))
+        .unwrap();
+        let mut work = fgos_supervision::pull_order::Work::default();
+        work.view.items.insert("p-a".to_owned(), item);
+        Ok(work)
     }
     fn capacity(&self) -> Result<Capacity, String> {
         Ok(Capacity {
@@ -793,6 +811,15 @@ impl Admission for Fake {
 impl Drain for Fake {
     fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
         Ok(self.events.borrow().clone())
+    }
+    fn raise(
+        &self,
+        events: Vec<RaisedEvent>,
+    ) -> Result<Vec<fgos_supervision::queue::Raised>, QueueError> {
+        Ok(events
+            .iter()
+            .map(|_| fgos_supervision::queue::Raised::New)
+            .collect())
     }
     fn mark_handled(&self, _: &[String], _: &str) -> Result<usize, QueueError> {
         Ok(0)
@@ -935,7 +962,7 @@ fn the_wake_door_admits_then_runs_keeper_ports_and_only_then_considers_superviso
         *f.calls.borrow(),
         [
             "admit",
-            "start-lead",
+            // Admission starts no lead (DB6 cut 1): the keeper's plans source starts it after admission.
             "snapshot",
             "history",
             "record",

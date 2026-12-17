@@ -182,7 +182,7 @@ fn a_ledger_that_ends_without_its_newline_or_skips_a_seq_is_refused_by_name() {
 fn records_list_each_open_activity_and_name_a_closed_case_once() {
     let p = project();
     assert_eq!(
-        workflow_records(&p.root).unwrap(),
+        workflow_records(&p.root, None).unwrap(),
         json!({ "records": [], "closedItems": [] })
     );
     write_ledger(&p.root, "wf-open", &conductor("wf-open"), "");
@@ -192,14 +192,14 @@ fn records_list_each_open_activity_and_name_a_closed_case_once() {
     );
     write_ledger(&p.root, "wf-closed", &closed, "");
     assert_eq!(
-        workflow_records(&p.root).unwrap(),
+        workflow_records(&p.root, None).unwrap(),
         json!({
             "records": [{ "item": "wf-open", "step": "left", "needs": { "kind": "capability", "ref": "review", "maxRounds": 4 } }],
             "closedItems": ["wf-closed"],
         })
     );
     write_ledger(&p.root, "wf-torn", &conductor("wf-torn"), "{");
-    let err = workflow_records(&p.root).unwrap_err();
+    let err = workflow_records(&p.root, None).unwrap_err();
     assert!(err.0.contains("without its newline"), "{err}");
 }
 
@@ -368,4 +368,201 @@ fn seat_providers_list_who_ran_each_seat_the_account_it_was_pinned_to_and_where_
     assert_eq!(rows[5]["seat"], "panelist-1");
     assert_eq!(rows[5]["family"], Value::Null);
     assert_eq!(seat_providers(&json!({})), Vec::<Value>::new());
+}
+
+// ---- the seam: one item's next workflow from the route table (DB3, DB5) -------------------------------------------
+
+mod seam {
+    use std::path::PathBuf;
+
+    use fgos_workflow::definition::{route_table, workflow_catalog, CatalogEntry};
+    use fgos_workflow::records::{ItemFacts, Next, NEXT_WORKFLOW};
+
+    /// The record the seam makes for an item, `None` for none (stopped or nothing to choose).
+    fn records_of_item(
+        facts: &ItemFacts,
+        routes: &Value,
+        catalog: &[CatalogEntry],
+    ) -> Option<Value> {
+        match fgos_workflow::records::records_of_item(facts, routes, catalog) {
+            Next::Record(record) => Some(record),
+            _ => None,
+        }
+    }
+    use serde_json::{json, Value};
+
+    fn root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
+    }
+
+    fn shipped() -> (Vec<CatalogEntry>, Value) {
+        let root = root();
+        let catalog = workflow_catalog(Some(&root), &root, None).unwrap();
+        let routes = route_table(&root.join("domains/coding"), &catalog).unwrap();
+        (catalog, routes)
+    }
+
+    fn facts(work_type: &str, artifact: &str, status: &str, ceiling: Option<&str>) -> ItemFacts {
+        ItemFacts {
+            item: "x".into(),
+            work_type: work_type.into(),
+            artifact: artifact.into(),
+            status: status.into(),
+            ceiling: ceiling.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn one_route_to_a_role_run_workflow_names_its_role_and_round_cap() {
+        let (catalog, routes) = shipped();
+        let planner = records_of_item(
+            &facts("feature", "discussion", "settled", None),
+            &routes,
+            &catalog,
+        );
+        assert_eq!(
+            planner,
+            Some(
+                json!({ "item": "x", "step": "coding/plan", "needs": { "kind": "role", "ref": "planner", "maxRounds": 1 } })
+            )
+        );
+        let lead = records_of_item(&facts("feature", "plan", "ready", None), &routes, &catalog);
+        assert_eq!(
+            lead,
+            Some(
+                json!({ "item": "x", "step": "coding/deliver", "needs": { "kind": "role", "ref": "lead" } })
+            ),
+            "the lead has no round cap of its own"
+        );
+    }
+
+    #[test]
+    fn a_case_run_workflow_several_routes_or_a_finished_hop_without_a_row_ask_for_judgement() {
+        let (catalog, routes) = shipped();
+        let at = |artifact: &str, status: &str| {
+            records_of_item(&facts("feature", artifact, status, None), &routes, &catalog)
+        };
+        assert_eq!(
+            at("item", "init"),
+            Some(json!({ "item": "x", "step": "coding/discover" })),
+            "no door opens a case for an item"
+        );
+        assert_eq!(
+            at("plan", "done"),
+            Some(json!({ "item": "x", "step": NEXT_WORKFLOW })),
+            "retro, cleanup or none"
+        );
+        assert_eq!(
+            at("learning", "recorded"),
+            Some(json!({ "item": "x", "step": NEXT_WORKFLOW }))
+        );
+        let mut no_row = routes.clone();
+        no_row["*"].as_object_mut().unwrap().remove("plan:ready");
+        assert_eq!(
+            records_of_item(&facts("feature", "plan", "ready", None), &no_row, &catalog),
+            Some(json!({ "item": "x", "step": NEXT_WORKFLOW })),
+            "a hop ended and no row says what comes next: judgement, never a guess"
+        );
+        assert_eq!(
+            at("plan", "running"),
+            None,
+            "inside a hop nothing is chosen"
+        );
+    }
+
+    #[test]
+    fn a_workflow_past_the_ceiling_is_never_entered_and_makes_no_record() {
+        let (catalog, routes) = shipped();
+        let at = |ceiling: &str| {
+            records_of_item(
+                &facts("feature", "discussion", "settled", Some(ceiling)),
+                &routes,
+                &catalog,
+            )
+        };
+        assert_eq!(
+            at("exploring"),
+            None,
+            "coding/plan enters stage plan, past an exploring ceiling"
+        );
+        assert_eq!(
+            fgos_workflow::records::records_of_item(
+                &facts("feature", "discussion", "settled", Some("exploring")),
+                &routes,
+                &catalog
+            ),
+            Next::StoppedAtCeiling,
+            "no error and no question: the item is shown stopped at its ceiling"
+        );
+        assert!(at("plan").is_some(), "the ceiling is inclusive");
+        assert!(
+            at("not-a-stage").is_some(),
+            "an unknown word is not a ceiling"
+        );
+        assert_eq!(
+            records_of_item(
+                &facts("feature", "plan", "done", Some("execute")),
+                &routes,
+                &catalog
+            ),
+            None,
+            "every listed route past the ceiling: nothing to choose"
+        );
+    }
+
+    #[test]
+    fn the_project_records_carry_each_seam_item_after_the_case_records() {
+        use fgos_workflow::records::{workflow_records, Seam};
+        let (catalog, routes) = shipped();
+        let tmp = tempfile::tempdir().unwrap();
+        let mut capped = facts("feature", "discussion", "settled", Some("discover"));
+        capped.item = "y".into();
+        let items = [
+            facts("feature", "plan", "ready", None),
+            facts("feature", "plan", "running", None),
+            capped,
+        ];
+        let seam = Seam {
+            items: &items,
+            routes: &routes,
+            catalog: &catalog,
+        };
+        let answer = workflow_records(tmp.path(), Some(&seam)).unwrap();
+        assert_eq!(
+            answer,
+            json!({ "records": [{ "item": "x", "step": "coding/deliver", "needs": { "kind": "role", "ref": "lead" } }], "closedItems": [], "stoppedAtCeiling": ["y"] })
+        );
+    }
+
+    #[test]
+    fn new_items_an_output_puts_out_are_never_chained_into_and_a_bug_row_wins_over_any() {
+        let (catalog, mut routes) = shipped();
+        assert_eq!(
+            records_of_item(
+                &facts("feature", "items", "discoveredFrom", None),
+                &routes,
+                &catalog
+            ),
+            None
+        );
+        routes["bug"]["discussion:settled"] = json!({ "should": ["coding/shape"], "reason": "r", "mayInstead": [], "listedRoutesOnly": false });
+        assert_eq!(
+            records_of_item(
+                &facts("bug", "discussion", "settled", None),
+                &routes,
+                &catalog
+            )
+            .unwrap()["step"],
+            json!("coding/shape")
+        );
+        assert_eq!(
+            records_of_item(
+                &facts("feature", "discussion", "settled", None),
+                &routes,
+                &catalog
+            )
+            .unwrap()["step"],
+            json!("coding/plan")
+        );
+    }
 }

@@ -1,5 +1,14 @@
 # Phase 6 — Host route, exec, help
 
+**Re-plan 261217.** There is no legacy spawn code left to extract: `legacy_exec.rs` is only the payload locator
+(harden 5q). `child_exec.rs` is dropped; `pack_exec.rs` owns the small spawn (`FGOS_HOST_BIN`, the pinned state root,
+stdio inherited, exit code passed through); there is no recursion guard to set. The route table has no `route_kind`:
+the `coding` row is recognised by its `pack` field (and no `operation_id`). The pack lane builds a descriptor with
+selector `coding <verb>` and per-sub flags from `pack.yaml`, and runs the same `Doors::enter`/`leave`; `check_call`
+takes the served sub-commands from such a descriptor's flag table when the selector has no `NATIVE_SUBCOMMANDS` row.
+Added: `wiring/knowledge_views.rs` (`fgos decision-index`) asks the pack `coding authority model --json` through
+`pack_exec` for scope holders and keeps paths as written when the pack is not shipped.
+
 Wave 2: starts after Plan 1 lands and after rebasing onto that main; needs phases 1 and 3 merged. Shares the
 `apps/fgos` compile unit with phase 7 (disjoint files; compiled together, see plan.md).
 <!-- Updated: Red Team 2026-12-15 - doors on the pack lane, loader before internal dispatch, verified manifest, env door, cli_projector, Windows (RT-2,9,10,11,13,14) -->

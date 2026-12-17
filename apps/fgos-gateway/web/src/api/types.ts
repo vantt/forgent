@@ -29,25 +29,6 @@ export interface ErrorEnvelope {
   exitCode?: number
 }
 
-// components.schemas.WorkItem (fgos-gateway-api-v1.yaml:630-652).
-export interface WorkItem {
-  id: string
-  title: string
-  description?: string
-  kind: string
-  status: string
-  workflowStep?: string
-  size?: string
-  rigor?: string
-  risk?: string
-  domain?: string
-  parent?: string | null
-  deps?: string[]
-  footprint?: string[]
-  verify?: string
-  docsRef?: string | null
-}
-
 // components.schemas.Session (fgos-gateway-api-v1.yaml:654-661).
 export interface Session {
   sessionId: string
@@ -100,13 +81,6 @@ export interface StoreQuestionRow {
   answerCommand?: string
 }
 
-export interface WorkAskRow {
-  ref: string
-  title?: string
-  question: string
-  answerDoor: string
-}
-
 export interface WorkGateRow {
   ref: string
   question: string
@@ -115,8 +89,7 @@ export interface WorkGateRow {
 
 export interface QuestionsWork {
   gates?: WorkGateRow[]
-  asks?: WorkAskRow[]
-  // Set when the Work layer could not be read; the store questions still list.
+  // Set when the gates could not be read; the store questions still list.
   unavailable?: string
 }
 

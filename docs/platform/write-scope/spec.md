@@ -136,7 +136,7 @@ or recorded as debt.
 
 | # | Meaning | Where | What it does | Fate |
 |---|---|---|---|---|
-| 1 | Equal strings only | `footprintOverlapAmong`, `src/state/graph-metrics.mjs:599` | `lib` and `lib/a.mjs` do not collide; globs compared as strings. Not sound | Replaced by the chosen meaning in the Work adapter (door plan) |
+| 1 | Equal strings only | `footprintOverlapAmong`, `src/state/graph-metrics.mjs:599` (deleted in c59e306753) | `lib` and `lib/a.mjs` do not collide; globs compared as strings. Not sound | Replaced by the chosen meaning in the Work adapter (door plan) |
 | 2 | Containment, character cut | `overlaps`, `scripts/plan-contract-check.mjs:34`; `overlaps`, `packages/supervision/rust/src/portfolio.rs:200` | Cuts the entry at the first `*` character, not at a segment, and does not canonicalize: `lib/fo*` becomes `lib/fo`, which does not contain `lib/foo.mjs`; `./src` is not `lib`. Not sound. Both readers also delete every `*` before the rule sees it (`portfolio.rs:318`, `plan-contract-check.mjs:42`) | Replaced (door plan) |
 | 3 | Containment, segment cut | `fgos_write_scope::overlaps`; `scopes_overlap` | The chosen meaning | **Chosen** |
 | 4 | Regex glob | `pathsOverlap`, the retired Node plan lint (deleted; `fgos plan-lint` answers natively now) | Tests one entry as a regex against the other's text: `lib/a*` and `lib/*b` come out disjoint although `lib/ab` matches both. Not sound | Replaced (door plan) |
@@ -238,8 +238,8 @@ patterns match only definitions of the rule (`export function pathsOverlap`, `fo
 - A trie, a measurement gate, or a JavaScript colliding-pairs function.
 - Reading the file system, resolving symlinks, or folding case or Unicode.
 - A policy about which collisions are acceptable.
-- Replacing `globsMeet` or the path-matching copies in `src/runner/merge.mjs:163` and
-  `src/runner/frozen-judge.mjs:52`; both are recorded follow-ups. (removed in `6943966d04`)
+- Replacing `globsMeet` or the path-matching copies in `src/runner/merge.mjs:163` (deleted in 4b667b497c) and
+  `src/runner/frozen-judge.mjs:52` (deleted before 468c61e7a6); both are recorded follow-ups.
 
 ## 11. Lịch sử quyết định
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // plan-contract-check.mjs -- the mechanical check of the plan contract
 // (core/skills/_shared/plan-contract.md). It reads plan frontmatter only through the
-// YAML door (src/config/yaml.mjs) and never edits a plan. Footprint overlap, order and cycles are judged by one
+// YAML door (scripts/lib/yaml.mjs) and never edits a plan. Footprint overlap, order and cycles are judged by one
 // door, the host's `fgos resource-check` (a plan's phases with `--plan`, every plan with `--portfolio`): a
 // blocking finding is an error, an overlap between active plans stays a warning. No host, no judgement: the
 // check fails by name and never falls back to a rule of its own.
@@ -15,13 +15,12 @@
 // Exit codes: 0 clean, 1 contract error, 2 usage or unreadable input.
 import fs from 'node:fs';
 import path from 'node:path';
-import { cutFrontmatter, readFrontmatter } from '../src/config/yaml.mjs';
-import { readConfig } from '../src/config/facade.mjs';
+import { cutFrontmatter, readFrontmatter } from './lib/yaml.mjs';
 import { isMainModule } from './lib/is-main-module.mjs';
 import { ensureAddonForScript } from './lib/git-addon-stage.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { nativeDoor } from '../src/native/door.mjs';
-import { invokeHost, resolveHostBin } from '../src/native/host-bin.mjs';
+import { nativeDoor } from './lib/native-door.mjs';
+import { invokeHost, resolveHostBin } from './lib/host-bin.mjs';
 
 // The YAML door and the write-scope package both answer through the native addon; a checkout stages its own.
 ensureAddonForScript();
@@ -418,7 +417,7 @@ function phaseSizeWarnings(body, status, dir) {
 }
 
 /**
- * Where the check gets the component authority model: the host's `fgos authority model --json`, never a model
+ * Where the check gets the component authority model: the host's `fgos coding authority model --json`, never a model
  * file (only the Rust crate reads the model). The answer is `{ authority: 'inactive' }` where the project has no
  * model, else the model itself. Read once per process; a test replaces `read`.
  */
@@ -426,20 +425,20 @@ export const AUTHORITY = {
   cache: undefined,
   read() {
     if (this.cache === undefined) {
-      try { this.cache = { model: invokeHost(['authority', 'model', '--json']) }; } catch (err) { this.cache = { error: err }; }
+      try { this.cache = { model: invokeHost(['coding', 'authority', 'model', '--json']) }; } catch (err) { this.cache = { error: err }; }
     }
     if (this.cache.error) throw this.cache.error;
     return this.cache.model;
   },
   /**
-   * One `fgos authority check --plan --input - --json` over the placement rows of a plan: the report document
+   * One `fgos coding authority check --plan --input - --json` over the placement rows of a plan: the report document
    * (`{ ok, violations, problems, ... }`). A failing check exits 1 and still prints its report, so the report is
    * read from stdout whatever the exit status; a host that prints none is an error. A test replaces `checkPlan`.
    */
   checkPlan(rows) {
     const hostBin = resolveHostBin();
     if (!hostBin) throw new Error('Rust host binary unavailable');
-    const args = ['authority', 'check', '--plan', '--input', '-', '--json', '--dir', process.cwd()];
+    const args = ['coding', 'authority', 'check', '--plan', '--input', '-', '--json', '--dir', process.cwd()];
     let stdout;
     try {
       stdout = execFileSync(hostBin, args, { input: JSON.stringify(rows), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024, timeout: 60000 });
@@ -618,7 +617,7 @@ function authorityMapLines(body) {
 /**
  * The Authority-map rule for a `draft` or `ready` plan (plan-contract.md §3): the section exists, each row of its
  * table names a row of the model or a `declare: <kind> <id>` line, and a line that says `overlaps` carries
- * `survivor:`; a row whose Note carries `at: <path>` is placed by the host (`fgos authority check --plan`). Skipped where the project has no model, and for plans created before AUTHORITY_MAP_REQUIRED_FROM.
+ * `survivor:`; a row whose Note carries `at: <path>` is placed by the host (`fgos coding authority check --plan`). Skipped where the project has no model, and for plans created before AUTHORITY_MAP_REQUIRED_FROM.
  */
 function checkAuthorityMap(body, errors) {
   let model;
@@ -680,7 +679,7 @@ function placementRows(tableRows, model) {
   return out;
 }
 
-/** Errors for the rows `fgos authority check --plan` refused, each naming the Authority-map row it came from. */
+/** Errors for the rows `fgos coding authority check --plan` refused, each naming the Authority-map row it came from. */
 function checkPlacements(rows, errors) {
   let report;
   try { report = AUTHORITY.checkPlan(rows.map((r) => r.row)); } catch (e) { errors.push(`cannot check the authority placement: ${e.message}`); return; }
@@ -692,7 +691,7 @@ function checkPlacements(rows, errors) {
 }
 
 /**
- * Where the check reads `verify.regenerate.files`, once per process through the one config door (`src/config/facade.mjs`).
+ * Where the check reads `verify.regenerate.files`, once per process through the host's config door (`fgos config show`).
  * A test replaces `read` and calls `reset` around its case.
  */
 export const VERIFY_CONFIG = {
@@ -700,7 +699,7 @@ export const VERIFY_CONFIG = {
   read(projectRoot = process.cwd()) {
     if (this.cache === undefined) {
       try {
-        const files = readConfig({ projectRoot, sections: ['verify'] }).value.verify?.regenerate?.files ?? [];
+        const files = invokeHost(['config', 'show', '--path', 'verify.regenerate.files', '--json'], { dir: projectRoot }).value ?? [];
         this.cache = { files: Array.isArray(files) ? files : [] };
       } catch (err) {
         this.cache = { error: err };

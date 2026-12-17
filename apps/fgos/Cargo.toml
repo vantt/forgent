@@ -14,7 +14,6 @@ fgos-work-state = { path = "../../packages/work-state/rust" }
 fgos-human-gate = { path = "../../packages/human-gate/rust" }
 fgos-observe = { path = "../../packages/observe/rust" }
 fgos-convention = { path = "../../packages/convention/rust" }
-fgos-component-authority = { path = "../../packages/component-authority/rust" }
 fgos-identity = { path = "../../packages/identity/rust" }
 fgos-event-store = { path = "../../packages/event-store/rust" }
 fgos-canonical-json = { path = "../../packages/canonical-json/rust" }
@@ -87,10 +86,6 @@ windows-sys = { workspace = true }
 [[test]]
 name = "all"
 path = "tests/all.rs"
-
-# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
-[[test]]
-name = "authority"
 
 # sets process-global env (`std::env::set_var`)
 [[test]]

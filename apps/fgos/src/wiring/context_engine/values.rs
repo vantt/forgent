@@ -27,7 +27,7 @@ pub struct LiveValues {
     stage: Vec<String>,
 }
 
-fn names_in(dir: &Path, want_dirs: bool) -> Vec<String> {
+pub(super) fn names_in(dir: &Path, want_dirs: bool) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };

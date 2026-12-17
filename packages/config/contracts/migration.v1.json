@@ -14,6 +14,11 @@
       "commit": "f050d2bef2"
     },
     {
+      "path": "eventStore.rebuild",
+      "reason": "The event store stopped reading the rebuild limit when the Node Work store and its rebuild were deleted.",
+      "commit": "c59e306753"
+    },
+    {
       "path": "land",
       "reason": "Land runs no gate and no regenerate step: land.gates is gone and land.regenerate moved whole to verify.regenerate (move it with fgos config set).",
       "plan": "261215-1220-land-trunk-transaction-only"

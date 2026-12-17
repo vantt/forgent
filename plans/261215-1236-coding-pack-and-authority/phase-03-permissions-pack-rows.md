@@ -1,5 +1,7 @@
 # Phase 3 — Permissions read pack rows
 
+**Re-plan 261217.** Unchanged in substance; line numbers re-read on main.
+
 Wave 1. Depends on phase 1 (`fgos_host_runtime::packs` types; session-host already depends on host-runtime).
 
 ## Context links

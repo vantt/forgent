@@ -5,7 +5,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { releaseTargetForHost } from './release-targets.mjs';
 
@@ -47,19 +46,6 @@ export function nativeAddonLibraryName(platform = process.platform) {
   return platform === 'win32' ? 'fgos_node_addon.dll' : platform === 'darwin' ? 'libfgos_node_addon.dylib' : 'libfgos_node_addon.so';
 }
 
-/**
- * Removes the build-host provenance a linked ELF library carries, so two machines that build the same commit with
- * the same pinned compiler produce the same bytes. The `.comment` section lists, one string each, every compiler
- * and linker that touched an input: the system gcc's crt objects add `GCC: (Ubuntu 11.4.0-1ubuntu1~22.04.N)`, and N
- * moves with every runner image update, so an unchanged source tree digested differently across runner images.
- * The section is not loaded at run time. Other platforms carry no such section; a Linux build without `objcopy`
- * (binutils, which linking with gcc already needs) fails here rather than ship bytes that differ by machine.
- */
-export function normalizeNativeAddon(file, platform = process.platform) {
-  if (platform !== 'linux') return;
-  execFileSync('objcopy', ['--remove-section=.comment', file], { stdio: ['ignore', 'inherit', 'inherit'] });
-}
-
 /** ABI provenance shared by release staging and the development host. */
 export function nativeAddonComponent(file, relativePath, repoRoot = REPO_ROOT) {
   const target = releaseTargetForHost();
@@ -86,4 +72,18 @@ export function nativeAddonComponent(file, relativePath, repoRoot = REPO_ROOT) {
 export function computeArtifactDigest(manifestWithoutDigest) {
   const serialized = canonicalJson(manifestWithoutDigest);
   return 'sha256:' + crypto.createHash('sha256').update(serialized).digest('hex');
+}
+
+/**
+ * The content payload digest (contract section 10): the canonical JSON of the `{ path, digest, mode }` of every
+ * files[] row under `root`, in the rows' canonical path order (a root of `.` covers every row). The Rust verifier recomputes it
+ * (`verify::content_payload_digest`), so the two agree on every release this builds.
+ */
+export function contentPayloadDigest(fileEntries, root) {
+  // A root of `.` covers every row, as the verifier's does.
+  const prefix = root === '.' ? '' : `${root}/`;
+  const rows = fileEntries
+    .filter((file) => file.path.startsWith(prefix))
+    .map(({ path: rel, digest, mode }) => ({ path: rel, digest, mode }));
+  return 'sha256:' + crypto.createHash('sha256').update(canonicalJson(rows)).digest('hex');
 }

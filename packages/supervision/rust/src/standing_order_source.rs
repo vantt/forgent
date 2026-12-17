@@ -9,8 +9,8 @@
 //! planner can bind to. The first step that is not planned is the next step: it starts the planner of its first
 //! bindable reference, or, when it has none, is held for judgement (the keeper raises it once; no work is invented).
 //!
-//! The record has the shape of [`crate::sources::Discussions`] (the planner start goes through the same claim door), so
-//! a settled discussion that both sources name is one record. The cap is the tighter of `maxLeads` and two, counted as
+//! The record has the shape of the workflow seam's planner record (step `plan`, role `head:planner-<name>`; the
+//! planner start goes through the same claim door), so a settled discussion that both sources name is one record. The cap is the tighter of `maxLeads` and two, counted as
 //! the lead load plus the live planners; a live planner for the item starts nothing.
 
 use crate::{

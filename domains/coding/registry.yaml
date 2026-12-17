@@ -104,5 +104,18 @@ classification:
 
 workerContract: .agents/skills/_shared/coding-worker-contract.md
 
-defaultWorkflow: feature
-workflowFor: {}
+defaultWorkflow: discover
+# The route table of an item's chain (DB3): keyed by the item's work type (`*` for any), then by the artifact and
+# status the item's latest artifact is in. Each row is a decision in the guide vocabulary, routing to a workflow of
+# this domain or `none`. The workflow kernel reads and validates it; the scheduling projection picks one item's next
+# workflow from it. A bug plans through the `bug` variants inside coding/plan.
+workflowFor:
+  "*":
+    "item:init": { should: coding/discover, reason: one machine pass judges whether the request is clear }
+    "discussion:open": { should: coding/shape, reason: the owner settles what the machine pass could not }
+    "discussion:settled": { should: coding/plan, reason: locked decisions are planned before anything is built }
+    "plan:ready": { should: coding/deliver, reason: a ready plan runs under its lead once admitted }
+    "plan:done": { should: coding/retro, reason: a lesson nobody writes down is met again, mayInstead: [coding/cleanup, none] }
+    "learning:recorded": { should: coding/cleanup, reason: the delivered worktrees and branches go once the lesson is kept, mayInstead: [none] }
+  bug:
+    "discussion:settled": { should: coding/plan, reason: a bug is planned with its cause shown before the edit }

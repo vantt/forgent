@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use fgos_agent_context_engine::store::{nearest_rows, EmbedderChoice, RowFile, StoreHome};
-use fgos_component_authority::{locate, MatchKind, Model};
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -35,6 +34,17 @@ pub const ITEM_STATUSES: &[&str] = &[
     "dropped",
     "wontfix",
 ];
+
+/// Whether a row file may show `status`: a row status, or a layer-a status of the platform vocabulary. The store
+/// renders a row with the layer-b name it was set to (`fgos backlog set --status todo` shows `status: todo`); a
+/// domain with no layer b uses the layer-a names as b, and the coding domain's layer b declares them too.
+pub fn is_row_status(status: &str) -> bool {
+    ITEM_STATUSES.contains(&status)
+        || fgos_work_item::model::vocabulary::vocabulary()
+            .layer_a_statuses
+            .contains_key(status)
+}
+
 pub const ITEM_PRIORITIES: &[&str] = &["P0", "P1", "P2", "P3"];
 pub const ITEM_BODY_SECTIONS: &[&str] = &["Why", "Done when", "Notes"];
 
@@ -72,68 +82,9 @@ impl From<io::Error> for PortfolioRefusal {
     }
 }
 
-/// The one word an open row's `area` may say when no component owns the code the row changes.
+/// The default `area` label of a row that names none. `area` is a free label; for a code row the coding pack's
+/// `fgos coding authority locate "<sentence>"` suggests a component.
 pub const UNPLACED_AREA: &str = "unplaced";
-
-/// The component model of the project at `repo_root`, or `None` when the project keeps none: a project with no
-/// model has no component to name, so its rows' areas are free text.
-fn load_area_model(repo_root: &Path) -> Result<Option<Model>, String> {
-    let dir = super::authority_model_dir::model_dir(repo_root)?;
-    Model::load_dir_if_present(&dir).map_err(|e| e.to_string())
-}
-
-/// Whether `area` is the id, the canonical name or an alias of one component of `model`.
-fn area_names_component(model: &Model, area: &str) -> bool {
-    model
-        .components
-        .iter()
-        .any(|c| c.id == area || c.canonical == area || c.aliases.iter().any(|alias| alias == area))
-}
-
-/// The refusal text's pointer to the ids nearest the word that names no component.
-fn nearest_components_hint(model: &Model, area: &str) -> String {
-    let near: Vec<String> = locate(model, area)
-        .into_iter()
-        .filter(|m| m.kind == MatchKind::Component)
-        .take(3)
-        .map(|m| m.id)
-        .collect();
-    if near.is_empty() {
-        format!("use a component id (`fgos authority locate`) or '{UNPLACED_AREA}'")
-    } else {
-        format!(
-            "nearest component ids: {}; or use '{UNPLACED_AREA}'",
-            near.join(", ")
-        )
-    }
-}
-
-/// The refusal for a new row whose `area` names no component of the project's model; `None` when it does, or when
-/// the project keeps no model.
-fn area_refusal(root: &Path, area: &str) -> Option<AddRefusal> {
-    if area == UNPLACED_AREA {
-        return None;
-    }
-    let model = match load_area_model(root) {
-        Ok(Some(model)) => model,
-        Ok(None) => return None,
-        Err(error) => {
-            return Some(AddRefusal::new(
-                "area-model-unreadable",
-                format!("the component model cannot be loaded to check area '{area}': {error}"),
-            ))
-        }
-    };
-    (!area_names_component(&model, area)).then(|| {
-        AddRefusal::new(
-            "area-not-a-component",
-            format!(
-                "area '{area}' is not a component id or alias; {}",
-                nearest_components_hint(&model, area)
-            ),
-        )
-    })
-}
 
 /// A parsed backlog item.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -350,7 +301,7 @@ pub fn read_backlog_item(rel_path: &Path, text: &str) -> Result<BacklogItem, Por
     let status = scalar("status").ok_or_else(|| {
         PortfolioRefusal::KeyMissing(format!("{path_str}: missing required key 'status'"))
     })?;
-    if !ITEM_STATUSES.contains(&status.as_str()) {
+    if !is_row_status(&status) {
         return Err(PortfolioRefusal::StatusUnknown(format!(
             "{path_str}: unknown status '{status}'"
         )));
@@ -787,18 +738,7 @@ pub fn generate_backlog_index_for_commit(
         })
         .cloned()
         .collect();
-    let dropped_ids: std::collections::HashSet<&str> = report
-        .items
-        .iter()
-        .filter(|it| !counts(&it.rel_path))
-        .map(|it| it.id.as_str())
-        .collect();
-    let mut refused: Vec<_> = report
-        .refused_items
-        .iter()
-        .filter(|r| !(r.rule == "area-not-a-component" && dropped_ids.contains(r.item.as_str())))
-        .cloned()
-        .collect();
+    let mut refused: Vec<_> = report.refused_items.clone();
     let mut seen = std::collections::HashSet::new();
     for it in &items {
         if !seen.insert(it.id.as_str()) {
@@ -1216,42 +1156,6 @@ pub fn check_portfolio(
         }
     }
 
-    // 3b. An open row names its component, or says it has none yet
-    match load_area_model(repo_root) {
-        Ok(Some(model)) => {
-            let mut unplaced = Vec::new();
-            for it in items.iter().filter(|it| it.status == "proposed") {
-                if it.area == UNPLACED_AREA {
-                    unplaced.push(it.id.as_str());
-                } else if !area_names_component(&model, &it.area) {
-                    refused_items.push(fgos_supervision::portfolio::RefusedItem {
-                        item: it.id.clone(),
-                        rule: "area-not-a-component".to_owned(),
-                    });
-                    errors.push(format!(
-                        "{}: area-not-a-component: backlog item '{}' has area '{}'; {}",
-                        it.rel_path.display(),
-                        it.id,
-                        it.area,
-                        nearest_components_hint(&model, &it.area)
-                    ));
-                }
-            }
-            if !unplaced.is_empty() {
-                unplaced.sort_unstable();
-                warnings.push(format!(
-                    "unplaced: {} open backlog rows name no component: {}",
-                    unplaced.len(),
-                    unplaced.join(", ")
-                ));
-            }
-        }
-        Ok(None) => {}
-        Err(why) => warnings.push(format!(
-            "area-model-unreadable: the component model could not be read, so open rows' areas were not checked: {why}"
-        )),
-    }
-
     // 4. Citation integrity: referenced ids must exist
     let item_ids: std::collections::HashSet<&str> = items.iter().map(|it| it.id.as_str()).collect();
     let disc_ids: std::collections::HashSet<&str> =
@@ -1540,7 +1444,6 @@ impl AddRefusal {
                 | "priority-unknown"
                 | "status-unknown"
                 | "frontmatter-invalid"
-                | "area-not-a-component"
         )
     }
 }
@@ -1904,25 +1807,6 @@ pub fn open_rows(root: &Path, except: &str) -> Result<Vec<RowFile>, String> {
     Ok(rows)
 }
 
-/// The `(id, area)` of every backlog row whose status is not `done` or `dropped`, sorted.
-pub fn open_row_areas(root: &Path) -> Result<Vec<(String, String)>, String> {
-    let mut rows: Vec<(String, String)> = tracked_rows(root)?
-        .into_iter()
-        .filter(|item| !matches!(item.status.as_str(), "done" | "dropped"))
-        .map(|item| (item.id, item.area))
-        .collect();
-    rows.sort();
-    Ok(rows)
-}
-
-/// The ids of every tracked backlog row, whatever its status.
-pub fn backlog_row_ids(root: &Path) -> Result<std::collections::BTreeSet<String>, String> {
-    Ok(tracked_rows(root)?
-        .into_iter()
-        .map(|item| item.id)
-        .collect())
-}
-
 /// The open rows nearest in meaning to the row `rel_path` whose file text is `text` (not written anywhere): the row
 /// at or above the refusal threshold of the search space `rows` (if any), plus up to three non-refusing rows from
 /// the advice floor up, best first; `Err` with the reason when the search cannot run. Rows recorded but not yet
@@ -1983,9 +1867,6 @@ pub fn add_backlog_row(
             "priority-owner-only",
             "P0 is the owner's: only the secretary, relaying the owner, opens a P0 row",
         ));
-    }
-    if let Some(refusal) = area_refusal(root, &row.area) {
-        return Err(refusal);
     }
     let (title, priority, area) = (row.title.clone(), row.priority.clone(), row.area.clone());
     let created = render_new_item(

@@ -683,7 +683,7 @@ agent.
 Bằng chứng thiệt hại cụ thể của lẫn lộn này: `tsk-1js` — Iron Law's
 `MODULE_RULES` (src/evolve/iron-law.mjs, đã xoá 2026-12-15; nay là lớp `riskPaths` `ironLaw: true` do từng project tự khai) tự mô tả là "self-modifying-
 capable module list" nhưng hard-code chỉ nhận diện path của chính fgOS
-(`src/runner/`, `bin/fgos.mjs`, ...) và bị áp UNIVERSAL cho mọi repo fgOS
+(`src/runner/` (deleted after b9912669cd), `bin/fgos.mjs` (deleted after 352bc104c0), ...) và bị áp UNIVERSAL cho mọi repo fgOS
 vận hành — 4 ca thực nghiệm (Next.js/Python/Go/Rails) đều `required: false`
 sai khi chạy trên host project, tức gate an toàn báo "đã kiểm" trong khi
 không kiểm gì liên quan tới repo đó.
@@ -719,7 +719,7 @@ cho một trục khác.
 Ranh giới được nhận diện bằng một config key `mission` khai báo MỘT LẦN
 lúc `fgos init`/`fgos setup` (đã gỡ trong 12f8a187a) (đường chính deterministic), đăng ký qua
 registry sẵn có của fgOS (`registerConfigDefault`/`registerCheck`,
-`src/setup/registrations.mjs`) — đúng cửa `AGENTS.md`'s "Install/setup/
+`src/setup/registrations.mjs` (deleted after bebe5a70f5)) — đúng cửa `AGENTS.md`'s "Install/setup/
 doctor gate" đã bắt buộc cho mọi config default mới. `fgos doctor` báo khi
 chưa khai báo, không im lặng. Khi chưa khai báo, fgOS tự suy luận tối
 thiểu (self-infer) — phương án TỆ NHẤT CHẤP NHẬN ĐƯỢC, không phải trung
@@ -810,7 +810,7 @@ ranh giới nào giữa chúng, riêng phần config + 7 hàm `validate*Shape` �
 chiếm 794 dòng (36%). Không có luật thì phiên sau lại "additive" tiếp, và
 mỗi lần additive là một lần tùm lum thêm.
 
-Bằng chứng thứ hai, độc lập: `bin/fgos.mjs` 4201 dòng — CLAUDE.md của
+Bằng chứng thứ hai, độc lập: `bin/fgos.mjs` (deleted after 352bc104c0) 4201 dòng — CLAUDE.md của
 chính repo đã ghi nhận GitNexus không index nổi file này (tsk-38h: zero
 indexed `Function` symbols ngay sau một lần reindex sạch). Sự tùm lum đã
 đủ nặng để làm hỏng chính công cụ đọc-hiểu code của dự án.

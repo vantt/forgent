@@ -5,11 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnFgos } from './cli-entry.mjs';
 
-const FGOS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../bin/fgos.mjs');
 
 function read(args, { repoRoot, cwd } = {}) {
   const root = repoRoot ?? cwd ?? process.cwd();
-  const result = spawnFgos(FGOS, ['workflow', ...args, '--json', '--dir', root], { cwd: cwd ?? root, encoding: 'utf8' });
+  const result = spawnFgos(['workflow', ...args, '--json', '--dir', root], { cwd: cwd ?? root, encoding: 'utf8' });
   if (result.status === 0) return JSON.parse(result.stdout).data;
   const message = (result.stderr || result.stdout).trim().replace(/^fgos: /, '');
   const error = new Error(message);

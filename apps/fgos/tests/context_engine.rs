@@ -123,12 +123,14 @@ fn compile_writes_the_verified_set_and_the_index_view_for_a_clean_project() {
     assert!(!project.join(".fgos/runtime/context-engine").exists());
 }
 
+/// The refusal is one the host's own sources raise: since an owner is the directory a unit sits in, the host can no
+/// longer raise `rule-owner-unknown` (the crate's vectors own it with a fixed registry).
 #[test]
 fn a_refused_fixture_fails_check_with_its_code_and_compile_writes_nothing() {
     let project = temp_project();
     write_unit(
         &project,
-        &vector("refusals/rule-owner-unknown.json"),
+        &vector("refusals/rule-when-value-invalid.json"),
         "core/instructions/example-rule.md",
     );
 
@@ -142,7 +144,7 @@ fn a_refused_fixture_fails_check_with_its_code_and_compile_writes_nothing() {
         .iter()
         .filter_map(|r| r["code"].as_str())
         .collect();
-    assert!(codes.contains(&"rule-owner-unknown"), "{answer}");
+    assert!(codes.contains(&"rule-when-value-invalid"), "{answer}");
 
     let (code, _) = door("compile", &request(&project));
     assert_ne!(code, 0);

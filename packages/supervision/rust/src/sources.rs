@@ -71,6 +71,9 @@ impl Source for Plans<'_> {
 pub struct WorkflowCases {
     pub records: Vec<Record>,
     pub closed_items: Vec<String>,
+    /// Items the seam held at their ceiling: shown, never started.
+    #[serde(default)]
+    pub stopped_at_ceiling: Vec<String>,
 }
 impl Source for WorkflowCases {
     fn records(&self) -> Result<Vec<Record>, SourceError> {
@@ -113,53 +116,6 @@ impl Source for Questions<'_> {
     }
     fn closed(&self, _: &str) -> bool {
         false
-    }
-}
-
-/// The standing record of a settled discussion: computed each tick from the trunk's settled
-/// discussions (`settled`, directory names) and the portfolio, so a dropped one-shot event still
-/// yields exactly one planner start. A plan whose `source` names the discussion closes it.
-pub struct Discussions<'a> {
-    pub settled: &'a [String],
-    pub plans: &'a [Plan],
-    pub project_handle: &'a str,
-}
-impl Discussions<'_> {
-    fn named(&self, dir: &str) -> bool {
-        let topic = crate::discussion_source::topic_of_dir(dir);
-        self.plans.iter().any(|p| {
-            p.source.iter().any(|s| {
-                crate::discussion_source::discussion_dir(s) == Some(dir)
-                    || crate::discussion_source::source_topic(s) == Some(topic)
-            })
-        })
-    }
-}
-impl Source for Discussions<'_> {
-    fn records(&self) -> Result<Vec<Record>, SourceError> {
-        Ok(self
-            .settled
-            .iter()
-            .filter(|dir| !self.named(dir))
-            .map(|dir| Record {
-                item: dir.clone(),
-                step: "plan".into(),
-                waiting_on: None,
-                needs: Some(Need {
-                    kind: NeedKind::Role,
-                    reference: format!(
-                        "head:planner-{}",
-                        crate::portfolio::head_name(self.project_handle, dir)
-                    ),
-                    // One planner round: a planner that ends without landing a plan is judged, not restarted.
-                    max_rounds: Some(1),
-                }),
-                outcome: None,
-            })
-            .collect())
-    }
-    fn closed(&self, item: &str) -> bool {
-        self.named(item)
     }
 }
 

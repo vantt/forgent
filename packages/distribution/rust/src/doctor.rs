@@ -2,7 +2,7 @@
 //!
 //! Contract: `docs/platform/packaging-distribution/contracts/setup-doctor-registry.md` section 3. The registry
 //! (`packages/distribution/contracts/doctor-registry.v1.json`) lists every row and every fix in run order with
-//! its description, its owner (`rust:<component>` or `bridge:<step>`) and the rows a fix repairs; the rows of the
+//! its description, its owner (`rust:<component>`) and the rows a fix repairs; the rows of the
 //! config crate stay in that crate's contract and enter as one group. This module owns what is the same for every
 //! row: the status of a result, a failing row's `fix`, `ok` and `next`, the order fixes run in, `--strict`, the
 //! JSON report and its `--pretty` form. It judges nothing: each row is judged by the owner the registry names,
@@ -127,46 +127,24 @@ pub trait RowOwner {
     /// Judges the rows `ids` (registry order) against `root`, after the fixes ran; one outcome per id, in order.
     /// An owner builds the facts its rows share once per call.
     fn judge_rows(&self, root: &Path, ids: &[&str]) -> Vec<RowOutcome>;
-    /// The signal that interrupted the run, once one did: the engine stops after the call it is in.
-    fn interrupted(&self) -> Option<i32> {
-        None
-    }
 }
 
-/// The two kinds of owner the registry names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum OwnerKind {
-    /// Judged in process by a Rust component (`rust:<component>`).
-    Native,
-    /// Judged by the Node rows bridge (`bridge:<step>`), until the step that owns the layer moves the row.
-    Bridge,
-}
-
-/// An owner label of the registry, `rust:<component>` or `bridge:<step>`.
+/// An owner label of the registry, `rust:<component>`: the Rust component that judges the row or runs the fix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Owner {
-    pub kind: OwnerKind,
-    /// The component (native) or the step that removes the row from the bridge (bridged).
-    pub label: String,
+    pub component: String,
 }
 
 impl Owner {
     pub fn parse(text: &str) -> Result<Self, String> {
-        let (kind, label) = match text.split_once(':') {
-            Some(("rust", label)) => (OwnerKind::Native, label),
-            Some(("bridge", label)) => (OwnerKind::Bridge, label),
-            _ => {
-                return Err(format!(
-                    "owner \"{text}\" is neither rust:<component> nor bridge:<step>"
-                ))
-            }
+        let Some(("rust", component)) = text.split_once(':') else {
+            return Err(format!("owner \"{text}\" is not rust:<component>"));
         };
-        if label.is_empty() {
+        if component.is_empty() {
             return Err(format!("owner \"{text}\" names nothing after the colon"));
         }
         Ok(Self {
-            kind,
-            label: label.to_owned(),
+            component: component.to_owned(),
         })
     }
 }
@@ -229,10 +207,6 @@ pub struct RegistryFix {
 pub struct Registry {
     pub rows: Vec<RegistryRow>,
     pub fixes: Vec<RegistryFix>,
-    /// The row and fix ids a Rust owner judges or runs today: a subset of what the registry gives to Rust. Every
-    /// other entry, whoever the registry names, goes through the bridge until its port lands and lists it here.
-    pub in_rust_rows: Vec<String>,
-    pub in_rust_fixes: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -242,16 +216,6 @@ struct RawRegistry {
     groups: HashMap<String, RawGroup>,
     rows: Vec<RawEntry>,
     fixes: Vec<RawEntry>,
-    #[serde(default, rename = "inRust")]
-    in_rust: RawInRust,
-}
-
-#[derive(Deserialize, Default)]
-struct RawInRust {
-    #[serde(default)]
-    rows: Vec<String>,
-    #[serde(default)]
-    fixes: Vec<String>,
 }
 
 /// A set of rows and fixes that another contract lists (the config crate's `doctor-rows.v1.json`): the ids the
@@ -420,50 +384,7 @@ impl Registry {
                 ));
             }
         }
-        for (kind, listed, entries) in [
-            (
-                "row",
-                &raw.in_rust.rows,
-                rows.iter().map(|r| (&r.id, &r.owner)).collect::<Vec<_>>(),
-            ),
-            (
-                "fix",
-                &raw.in_rust.fixes,
-                fixes.iter().map(|f| (&f.id, &f.owner)).collect::<Vec<_>>(),
-            ),
-        ] {
-            for id in listed {
-                match entries.iter().find(|(entry, _)| *entry == id) {
-                    Some((_, owner)) if owner.kind == OwnerKind::Native => {}
-                    Some(_) => return Err(format!("doctor registry: {kind} {id} is judged in Rust but the registry gives it to the bridge")),
-                    None => return Err(format!("doctor registry: inRust names {kind} {id}, which is not in the registry")),
-                }
-            }
-        }
-        Ok(Self {
-            rows,
-            fixes,
-            in_rust_rows: raw.in_rust.rows,
-            in_rust_fixes: raw.in_rust.fixes,
-        })
-    }
-
-    /// The ids of the rows an owner kind judges, in registry order.
-    pub fn row_ids(&self, kind: OwnerKind) -> Vec<&str> {
-        self.rows
-            .iter()
-            .filter(|row| row.owner.kind == kind)
-            .map(|row| row.id.as_str())
-            .collect()
-    }
-
-    /// The ids of the fixes an owner kind runs, in registry order.
-    pub fn fix_ids(&self, kind: OwnerKind) -> Vec<&str> {
-        self.fixes
-            .iter()
-            .filter(|fix| fix.owner.kind == kind)
-            .map(|fix| fix.id.as_str())
-            .collect()
+        Ok(Self { rows, fixes })
     }
 }
 
@@ -542,9 +463,6 @@ pub struct Report {
     pub fixed: Option<Vec<FixResult>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checks: Option<Vec<ReportRow>>,
-    /// The signal that stopped the run before it finished; never part of the report on the wire.
-    #[serde(skip)]
-    pub interrupted: Option<i32>,
 }
 
 /// One row of the report.
@@ -649,61 +567,13 @@ impl Report {
     }
 }
 
-/// The owners the engine asks.
-pub struct Owners<'a> {
-    pub native: &'a dyn RowOwner,
-    pub bridge: &'a dyn RowOwner,
-}
-
-impl Owners<'_> {
-    fn of(&self, kind: OwnerKind) -> &dyn RowOwner {
-        match kind {
-            OwnerKind::Native => self.native,
-            OwnerKind::Bridge => self.bridge,
-        }
-    }
-
-    /// Who judges a row today: the Rust owner the registry names once it has the judge, else the bridge, whose
-    /// Node body stays until the phase that moves the row deletes it.
-    fn interrupted(&self) -> Option<i32> {
-        self.native
-            .interrupted()
-            .or_else(|| self.bridge.interrupted())
-    }
-
-    fn kind_of_row(&self, registry: &Registry, entry: &RegistryRow) -> OwnerKind {
-        if registry.in_rust_rows.contains(&entry.id) {
-            OwnerKind::Native
-        } else {
-            OwnerKind::Bridge
-        }
-    }
-
-    /// Who runs a fix today, by the same rule.
-    fn kind_of_fix(&self, registry: &Registry, entry: &RegistryFix) -> OwnerKind {
-        if registry.in_rust_fixes.contains(&entry.id) {
-            OwnerKind::Native
-        } else {
-            OwnerKind::Bridge
-        }
-    }
-}
-
-/// One doctor run. With `fix`, every fix runs first in exact registry order (a run of consecutive fixes of one
-/// owner is one call to it, never reordered), then every row is judged, one call per owner, and the answers are
-/// put back in registry order. A row an owner could not judge fails with the cause and no fix; the cause is
-/// added once to `next`.
-pub fn run(registry: &Registry, owners: &Owners, root: &Path, options: Options) -> Report {
+/// One doctor run. With `fix`, every fix runs first in exact registry order (one call to the owner, which runs them
+/// one at a time), then every row is judged in one call and the answers are put back in registry order. A row the
+/// owner could not judge fails with the cause and no fix; the cause is added once to `next`.
+pub fn run(registry: &Registry, owner: &dyn RowOwner, root: &Path, options: Options) -> Report {
     let fixed = options
         .fix
-        .then(|| run_fixes(registry, owners, root, &options.only));
-    if let Some(signal) = owners.interrupted() {
-        return Report {
-            fixed,
-            interrupted: Some(signal),
-            ..Report::default()
-        };
-    }
+        .then(|| run_fixes(registry, owner, root, &options.only));
     // With `--fix --only`, only the rows the named fixes repair are judged.
     let named_repairs: std::collections::HashSet<&str> = registry
         .fixes
@@ -718,31 +588,18 @@ pub fn run(registry: &Registry, owners: &Owners, root: &Path, options: Options) 
             !options.fix || options.only.is_empty() || named_repairs.contains(entry.id.as_str())
         })
         .collect();
-    let kinds: Vec<OwnerKind> = selected
-        .iter()
-        .map(|entry| owners.kind_of_row(registry, entry))
-        .collect();
-    let mut judged: HashMap<OwnerKind, std::vec::IntoIter<RowOutcome>> = HashMap::new();
-    // The bridge answers first: what its Node reports (its version) is a fact a native row judges.
-    for kind in [OwnerKind::Bridge, OwnerKind::Native] {
-        let ids: Vec<&str> = selected
-            .iter()
-            .zip(&kinds)
-            .filter(|(_, row_kind)| **row_kind == kind)
-            .map(|(entry, _)| entry.id.as_str())
-            .collect();
-        if ids.is_empty() {
-            continue;
-        }
-        let mut outcomes = owners.of(kind).judge_rows(root, &ids);
-        outcomes.truncate(ids.len());
-        while outcomes.len() < ids.len() {
-            outcomes.push(RowOutcome::Unavailable {
-                message: "the owner of this row gave no answer".to_owned(),
-                next: "run fgos doctor again".to_owned(),
-            });
-        }
-        judged.insert(kind, outcomes.into_iter());
+    let ids: Vec<&str> = selected.iter().map(|entry| entry.id.as_str()).collect();
+    let mut outcomes = if ids.is_empty() {
+        Vec::new()
+    } else {
+        owner.judge_rows(root, &ids)
+    };
+    outcomes.truncate(ids.len());
+    while outcomes.len() < ids.len() {
+        outcomes.push(RowOutcome::Unavailable {
+            message: "the owner of this row gave no answer".to_owned(),
+            next: "run fgos doctor again".to_owned(),
+        });
     }
     let repaired: std::collections::HashSet<&str> = registry
         .fixes
@@ -752,11 +609,7 @@ pub fn run(registry: &Registry, owners: &Owners, root: &Path, options: Options) 
     let unactivated = fgos_host_runtime::activation::ready_activation(root).is_none();
     let mut rows = Vec::with_capacity(selected.len());
     let mut next: Vec<String> = Vec::new();
-    for (entry, kind) in selected.iter().zip(&kinds) {
-        let outcome = judged
-            .get_mut(kind)
-            .and_then(Iterator::next)
-            .expect("every row of an owner kind was asked for and answered");
+    for (entry, outcome) in selected.iter().zip(outcomes) {
         match outcome {
             RowOutcome::Judged(result) => {
                 let status = result.level();
@@ -817,43 +670,35 @@ pub fn run(registry: &Registry, owners: &Owners, root: &Path, options: Options) 
         next: Some(next),
         fixed,
         checks: Some(rows),
-        interrupted: owners.interrupted(),
     }
 }
 
-/// Every fix (only the ones in `only` when it is not empty), in exact registry order; consecutive fixes of one
-/// owner are one call.
-fn run_fixes(registry: &Registry, owners: &Owners, root: &Path, only: &[String]) -> Vec<FixResult> {
-    let fixes: Vec<&RegistryFix> = registry
+/// Every fix (only the ones in `only` when it is not empty), in exact registry order, as one call.
+fn run_fixes(
+    registry: &Registry,
+    owner: &dyn RowOwner,
+    root: &Path,
+    only: &[String],
+) -> Vec<FixResult> {
+    let ids: Vec<&str> = registry
         .fixes
         .iter()
         .filter(|fix| only.is_empty() || only.contains(&fix.id))
+        .map(|fix| fix.id.as_str())
         .collect();
-    let mut results = Vec::with_capacity(fixes.len());
-    let mut at = 0;
-    while at < fixes.len() {
-        let kind = owners.kind_of_fix(registry, fixes[at]);
-        let end = fixes[at..]
-            .iter()
-            .position(|fix| owners.kind_of_fix(registry, fix) != kind)
-            .map_or(fixes.len(), |len| at + len);
-        let ids: Vec<&str> = fixes[at..end].iter().map(|fix| fix.id.as_str()).collect();
-        let mut done = owners.of(kind).run_fixes(root, &ids);
-        done.truncate(ids.len());
-        for id in &ids[done.len()..] {
-            done.push(FixResult::done(
-                id,
-                false,
-                "the owner of this fix gave no answer",
-            ));
-        }
-        results.extend(done);
-        if owners.interrupted().is_some() {
-            break;
-        }
-        at = end;
+    if ids.is_empty() {
+        return Vec::new();
     }
-    results
+    let mut done = owner.run_fixes(root, &ids);
+    done.truncate(ids.len());
+    for id in &ids[done.len()..] {
+        done.push(FixResult::done(
+            id,
+            false,
+            "the owner of this fix gave no answer",
+        ));
+    }
+    done
 }
 
 /// The colours of the `--pretty` form: on only for a terminal without `NO_COLOR` (any non-empty value).
@@ -925,21 +770,20 @@ mod tests {
 
     const REGISTRY: &str = r#"{
       "version": 1,
-      "groups": { "config": { "owner": "bridge:S5", "scope": "release", "idMap": { "config-machine-files": "gateway-token-configured" },
+      "groups": { "config": { "owner": "rust:config", "scope": "release", "idMap": { "config-machine-files": "gateway-token-configured" },
         "fixIdMap": { "create-machine-files": "gateway-token-configured" }, "fixIdPrefix": "config-",
         "descriptionOverrides": { "config-machine-files": "the gateway token file exists" } } },
-      "inRust": { "rows": ["alpha", "gamma"], "fixes": ["fix-alpha"] },
       "rows": [
         { "id": "alpha", "description": "alpha is fine", "owner": "rust:identity", "scope": "release" },
-        { "id": "beta", "description": "beta is fine", "owner": "bridge:S7", "scope": "release" },
-        { "id": "ptr", "description": "read-only pointer: a count", "owner": "bridge:S7", "scope": "release", "pointer": true },
+        { "id": "beta", "description": "beta is fine", "owner": "rust:work-item", "scope": "release" },
+        { "id": "ptr", "description": "read-only pointer: a count", "owner": "rust:work-item", "scope": "release", "pointer": true },
         { "group": "config" },
         { "id": "gamma", "description": "gamma is fine", "owner": "rust:git", "scope": "release" }
       ],
       "fixes": [
-        { "id": "fix-beta", "owner": "bridge:S7", "repairs": ["beta"] },
+        { "id": "fix-beta", "owner": "rust:work-item", "repairs": ["beta"] },
         { "id": "fix-alpha", "owner": "rust:identity", "repairs": ["alpha"] },
-        { "id": "fix-beta-too", "owner": "bridge:S7", "repairs": ["beta"] },
+        { "id": "fix-beta-too", "owner": "rust:work-item", "repairs": ["beta"] },
         { "group": "config" }
       ]
     }"#;
@@ -962,17 +806,12 @@ mod tests {
     }
 
     impl Scripted {
-        /// An in-process owner with an adapter for the rows the test registry gives to Rust.
+        /// An owner that judges every row it is asked for: from the table, else as fine.
         fn new(rows: Vec<(&'static str, RowOutcome)>) -> Self {
             Self {
                 calls: RefCell::new(Vec::new()),
                 rows: rows.into_iter().collect(),
             }
-        }
-
-        /// The bridge: it takes whatever it is asked for.
-        fn bridge(rows: Vec<(&'static str, RowOutcome)>) -> Self {
-            Self::new(rows)
         }
     }
 
@@ -1090,7 +929,11 @@ mod tests {
         let odd = REGISTRY.replace("rust:git", "elsewhere:git");
         assert!(Registry::parse(&odd, &[("config", CONFIG)])
             .unwrap_err()
-            .contains("neither rust:<component> nor bridge:<step>"));
+            .contains("is not rust:<component>"));
+        let bridged = REGISTRY.replace("rust:git", "bridge:S7");
+        assert!(Registry::parse(&bridged, &[("config", CONFIG)])
+            .unwrap_err()
+            .contains("\"bridge:S7\" is not rust:<component>"));
         assert!(Registry::parse(REGISTRY, &[])
             .unwrap_err()
             .contains("no contract was given for group config"));
@@ -1127,8 +970,8 @@ mod tests {
 
     #[test]
     fn a_run_reports_ok_next_and_the_fix_of_each_failing_row_in_registry_order() {
-        let native = Scripted::new(vec![("gamma", judged(false, "gamma is broken"))]);
-        let bridge = Scripted::bridge(vec![
+        let owner = Scripted::new(vec![
+            ("gamma", judged(false, "gamma is broken")),
             ("beta", judged(false, "beta is broken")),
             (
                 "config-doc-drift",
@@ -1153,15 +996,7 @@ mod tests {
             r#"{"status":"ready"}"#,
         )
         .unwrap();
-        let report = run(
-            &registry(),
-            &Owners {
-                native: &native,
-                bridge: &bridge,
-            },
-            &root,
-            Options::default(),
-        );
+        let report = run(&registry(), &owner, &root, Options::default());
         assert_eq!(report.ok, Some(false));
         assert_eq!(
             report.next.unwrap(),
@@ -1196,27 +1031,14 @@ mod tests {
             Some(FixField::Nobody(())),
             "no fix repairs gamma"
         );
-        assert_eq!(
-            bridge.calls.borrow().len(),
-            1,
-            "every bridged row is one call"
-        );
+        assert_eq!(owner.calls.borrow().len(), 1, "every row is one call");
     }
 
     #[test]
     fn in_a_project_with_no_activation_a_failing_row_says_activation_comes_first_not_fix() {
-        let native = Scripted::new(vec![]);
-        let bridge = Scripted::bridge(vec![("beta", judged(false, "beta is broken"))]);
+        let owner = Scripted::new(vec![("beta", judged(false, "beta is broken"))]);
         let root = crate::test_scratch::scratch("doctor-unactivated");
-        let report = run(
-            &registry(),
-            &Owners {
-                native: &native,
-                bridge: &bridge,
-            },
-            &root,
-            Options::default(),
-        );
+        let report = run(&registry(), &owner, &root, Options::default());
         assert_eq!(report.next.unwrap(), vec![ACTIVATE_COMMAND.to_owned()]);
         let rows = report.checks.unwrap();
         let beta = rows
@@ -1232,45 +1054,37 @@ mod tests {
             r#"{
               "version": 1,
               "rows": [
-                { "id": "delta", "description": "delta is fine", "owner": "bridge:S7", "scope": "release" },
-                { "id": "epsilon", "description": "epsilon is fine", "owner": "bridge:S7", "scope": "release" }
+                { "id": "delta", "description": "delta is fine", "owner": "rust:git", "scope": "release" },
+                { "id": "epsilon", "description": "epsilon is fine", "owner": "rust:git", "scope": "release" }
               ],
-              "fixes": [ { "id": "delta", "owner": "bridge:S7" } ]
+              "fixes": [ { "id": "delta", "owner": "rust:git" } ]
             }"#,
             &[],
         )
         .unwrap();
         assert_eq!(registry.fixes[0].repairs, ["delta"]);
-        let native = Scripted::new(vec![]);
-        let bridge = Scripted::bridge(vec![]);
+        let owner = Scripted::new(vec![]);
         let report = run(
             &registry,
-            &Owners {
-                native: &native,
-                bridge: &bridge,
-            },
+            &owner,
             Path::new("/p"),
             Options {
                 fix: true,
                 only: vec!["delta".into()],
             },
         );
-        assert_eq!(*bridge.calls.borrow(), ["fix delta", "judge delta"]);
+        assert_eq!(*owner.calls.borrow(), ["fix delta", "judge delta"]);
         let rows = report.checks.unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].id.as_deref(), Some("delta"));
     }
 
     #[test]
-    fn fixes_run_in_exact_registry_order_one_call_per_run_of_one_owner() {
-        let native = Scripted::new(vec![]);
-        let bridge = Scripted::bridge(vec![]);
+    fn fixes_run_first_in_exact_registry_order_as_one_call_and_the_rows_are_judged_after() {
+        let owner = Scripted::new(vec![]);
         let report = run(
             &registry(),
-            &Owners {
-                native: &native,
-                bridge: &bridge,
-            },
+            &owner,
             Path::new("/p"),
             Options {
                 fix: true,
@@ -1295,160 +1109,56 @@ mod tests {
             ]
         );
         assert_eq!(
-            bridge
-                .calls
-                .borrow()
-                .iter()
-                .filter(|c| c.starts_with("fix"))
-                .cloned()
-                .collect::<Vec<_>>(),
+            *owner.calls.borrow(),
             [
-                "fix fix-beta",
-                "fix fix-beta-too,config-refresh-docs,gateway-token-configured"
+                "fix fix-beta,fix-alpha,fix-beta-too,config-refresh-docs,gateway-token-configured",
+                "judge alpha,beta,ptr,config-doc-drift,gateway-token-configured,gamma"
             ]
         );
-        assert_eq!(
-            native
-                .calls
-                .borrow()
-                .iter()
-                .filter(|c| c.starts_with("fix"))
-                .count(),
-            1
-        );
-    }
-
-    #[test]
-    fn a_row_the_registry_gives_to_rust_goes_to_the_bridge_until_the_registry_lists_it_as_judged_in_rust(
-    ) {
-        // The native owner has no adapter for anything: every row and fix goes to the bridge, whatever the registry
-        // names, so a row is never dropped from a report while its Rust judge is still to come.
-        let native = Scripted::new(vec![]);
-        let bridge = Scripted::bridge(vec![]);
-        let without_adapters = REGISTRY.replace(
-            r#""inRust": { "rows": ["alpha", "gamma"], "fixes": ["fix-alpha"] },"#,
-            "",
-        );
-        let report = run(
-            &Registry::parse(&without_adapters, &[("config", CONFIG)]).unwrap(),
-            &Owners {
-                native: &native,
-                bridge: &bridge,
-            },
-            Path::new("/p"),
-            Options {
-                fix: true,
-                ..Options::default()
-            },
-        );
-        assert_eq!(report.checks.unwrap().len(), 6);
-        assert!(native.calls.borrow().is_empty());
-        assert_eq!(
-            bridge
-                .calls
-                .borrow()
-                .iter()
-                .filter(|c| c.starts_with("judge"))
-                .count(),
-            1
-        );
-        assert_eq!(
-            bridge
-                .calls
-                .borrow()
-                .iter()
-                .filter(|c| c.starts_with("fix"))
-                .count(),
-            1,
-            "consecutive fixes of one owner are one call"
-        );
-    }
-
-    #[test]
-    fn rows_are_judged_after_the_fixes_ran() {
-        let native = Scripted::new(vec![]);
-        let bridge = Scripted::bridge(vec![]);
-        run(
-            &registry(),
-            &Owners {
-                native: &native,
-                bridge: &bridge,
-            },
-            Path::new("/p"),
-            Options {
-                fix: true,
-                ..Options::default()
-            },
-        );
-        let bridge_calls = bridge.calls.borrow();
-        let last_fix = bridge_calls
-            .iter()
-            .rposition(|c| c.starts_with("fix"))
-            .unwrap();
-        let judge = bridge_calls
-            .iter()
-            .position(|c| c.starts_with("judge"))
-            .unwrap();
-        assert!(last_fix < judge);
     }
 
     #[test]
     fn an_owner_that_cannot_judge_fails_each_of_its_rows_with_the_cause_and_names_it_once_in_next()
     {
         let cause = RowOutcome::Unavailable {
-            message: "Node is not available".into(),
-            next: "install Node 18 or newer, then run fgos doctor again".into(),
+            message: "the store is not readable".into(),
+            next: "fix the store, then run fgos doctor again".into(),
         };
-        let native = Scripted::new(vec![]);
-        let bridge = Scripted::bridge(vec![
+        let owner = Scripted::new(vec![
             ("beta", cause.clone()),
             ("ptr", cause.clone()),
             ("config-doc-drift", cause.clone()),
             ("gateway-token-configured", cause),
         ]);
-        let report = run(
-            &registry(),
-            &Owners {
-                native: &native,
-                bridge: &bridge,
-            },
-            Path::new("/p"),
-            Options::default(),
-        );
+        let report = run(&registry(), &owner, Path::new("/p"), Options::default());
         assert_eq!(report.ok, Some(false));
         assert_eq!(
             report.next.unwrap(),
-            vec!["install Node 18 or newer, then run fgos doctor again".to_owned()]
+            vec!["fix the store, then run fgos doctor again".to_owned()]
         );
         let rows = report.checks.unwrap();
         assert_eq!(rows[1].status.as_deref(), Some("fail"));
-        assert_eq!(rows[1].message.as_deref(), Some("Node is not available"));
+        assert_eq!(
+            rows[1].message.as_deref(),
+            Some("the store is not readable")
+        );
         assert_eq!(rows[1].fix, Some(FixField::Nobody(())));
         assert_eq!(
             rows[0].status.as_deref(),
             Some("ok"),
-            "native rows are judged regardless"
+            "the other rows are judged regardless"
         );
     }
 
     #[test]
     fn only_runs_just_the_named_fixes_in_registry_order_and_refuses_what_it_cannot_honour() {
-        let native = Scripted::new(vec![]);
-        let bridge = Scripted::bridge(vec![]);
+        let owner = Scripted::new(vec![]);
         let only = Options {
             fix: true,
             only: vec!["gateway-token-configured".into(), "fix-alpha".into()],
         };
         assert_eq!(only.check(&registry()), Ok(()));
-        let report = run(
-            &registry(),
-            &Owners {
-                native: &native,
-                bridge: &bridge,
-            },
-            Path::new("/p"),
-            only,
-        );
+        let report = run(&registry(), &owner, Path::new("/p"), only);
         let fixed: Vec<&str> = report
             .fixed
             .as_ref()
@@ -1468,43 +1178,18 @@ mod tests {
             ["alpha", "gateway-token-configured"],
             "only the rows the named fixes repair are judged, in registry order"
         );
-        assert_eq!(*native.calls.borrow(), ["fix fix-alpha", "judge alpha"]);
         assert_eq!(
-            *bridge.calls.borrow(),
+            *owner.calls.borrow(),
             [
-                "fix gateway-token-configured",
-                "judge gateway-token-configured"
+                "fix fix-alpha,gateway-token-configured",
+                "judge alpha,gateway-token-configured"
             ]
         );
-        // Naming only a native fix never calls the bridge to judge.
-        let native_only = Scripted::new(vec![]);
-        let bridge_idle = Scripted::bridge(vec![]);
-        run(
-            &registry(),
-            &Owners {
-                native: &native_only,
-                bridge: &bridge_idle,
-            },
-            Path::new("/p"),
-            Options {
-                fix: true,
-                only: vec!["fix-alpha".into()],
-            },
-        );
-        assert_eq!(
-            *native_only.calls.borrow(),
-            ["fix fix-alpha", "judge alpha"]
-        );
-        assert!(bridge_idle.calls.borrow().is_empty());
         // A fix whose repaired row has another id judges that row, not nothing.
-        let native_none = Scripted::new(vec![]);
-        let bridge_beta = Scripted::bridge(vec![]);
+        let beta = Scripted::new(vec![]);
         let report = run(
             &registry(),
-            &Owners {
-                native: &native_none,
-                bridge: &bridge_beta,
-            },
+            &beta,
             Path::new("/p"),
             Options {
                 fix: true,
@@ -1518,8 +1203,7 @@ mod tests {
             .filter_map(|row| row.id)
             .collect();
         assert_eq!(ids, ["beta"]);
-        assert_eq!(*bridge_beta.calls.borrow(), ["fix fix-beta", "judge beta"]);
-        assert!(native_none.calls.borrow().is_empty());
+        assert_eq!(*beta.calls.borrow(), ["fix fix-beta", "judge beta"]);
         let unknown = Options {
             fix: true,
             only: vec!["no-such-fix".into()],
@@ -1540,14 +1224,10 @@ mod tests {
 
     #[test]
     fn the_report_serialises_in_the_documented_key_order_and_omits_what_a_row_does_not_say() {
-        let native = Scripted::new(vec![("gamma", judged(false, "x"))]);
-        let bridge = Scripted::bridge(vec![]);
+        let owner = Scripted::new(vec![("gamma", judged(false, "x"))]);
         let report = run(
             &registry(),
-            &Owners {
-                native: &native,
-                bridge: &bridge,
-            },
+            &owner,
             Path::new("/p"),
             Options {
                 fix: true,
@@ -1588,17 +1268,8 @@ mod tests {
             message: "no answer".into(),
             next: "retry".into(),
         };
-        let native = Scripted::new(vec![("gamma", slow), ("alpha", unjudged)]);
-        let bridge = Scripted::bridge(vec![]);
-        let report = run(
-            &registry(),
-            &Owners {
-                native: &native,
-                bridge: &bridge,
-            },
-            Path::new("/p"),
-            Options::default(),
-        );
+        let owner = Scripted::new(vec![("gamma", slow), ("alpha", unjudged)]);
+        let report = run(&registry(), &owner, Path::new("/p"), Options::default());
         let rows = report.checks.unwrap();
         let elapsed = |id: &str| {
             let row = rows
@@ -1703,7 +1374,6 @@ mod tests {
                     ..ReportRow::default()
                 },
             ]),
-            ..Report::default()
         };
         let text = render_pretty(&report, Palette { enabled: false });
         assert_eq!(

@@ -6,13 +6,16 @@ priority: P1
 blockedBy:
   - 261125-2137-domain-agnostic-item-component
   - 261205-1429-workflow-chaining-by-declared-artifacts
-base: 8b1fd65318fba307874e309758fcf526b996fc03
+base: f8070aa28752c9706f9e8bd0ad1726dcf5c7b892
 footprint:
   - plans/261205-2218-work-pull-one-order-for-preparation-and-admission/**
   - packages/supervision/rust/**
   - packages/supervision/contracts/**
   - apps/fgos/src/wiring/resource_check.rs
+  - apps/fgos/src/wiring/supervision.rs
+  - apps/fgos/tests/supervision_verbs.rs
   - packages/host-runtime/contracts/command-manifest.json
+  - packages/host-runtime/contracts/command-routes.json
   - Cargo.lock
   - scripts/plan-contract-check.mjs
   - test/scripts/plan-contract-check.test.mjs
@@ -23,29 +26,12 @@ footprint:
   - .claude/skills/**
   - core/config-standard/supervisor.yaml
   - core/config-schema/supervisor.schema.yaml
-  - src/state/frontier.mjs
-  - src/state/priority-formula.mjs
-  - src/state/impact.mjs
-  - src/state/graph-harness.mjs
-  - src/state/store.mjs
-  - src/intake/plan.mjs
-  - src/intake/discovery.mjs
-  - test/state/**
-  - test/intake/**
-  - test/node-files-baseline.txt
   - docs/platform/supervision/spec.md
   - docs/platform/resource-referee/spec.md
   - docs/decisions/index.md
   - changelog.d/*
-  - packages/resource-referee/rust/src/catalog.rs
-  - packages/resource-referee/rust/src/ruleset.rs
-  - packages/resource-referee/rust/tests/referee.rs
+  - packages/resource-referee/rust/**
   - packages/resource-referee/contracts/resource-referee.v1.json
-  - src/cli/command-registry.mjs
-  - packages/host-runtime/contracts/command-routes.json
-  - packages/resource-referee/rust/src/verdict.rs
-  - packages/resource-referee/rust/src/lib.rs
-  - apps/fgos/src/wiring/supervision.rs
 source:
   - plans/discussions/ds-ipvis4jkpc-work-pull/DISCUSSION.md
   - p-xz3rns7o52
@@ -78,7 +64,39 @@ deduplicated owner notice when the owner's order fights the graph or a flow-bloc
 batched question when the goal list is unhealthy (D18). Cross-plan conflicts have one door: one shared
 function in `supervision` turns the portfolio into referee units. Admission, `fgos resource-check
 --portfolio` and `scripts/plan-contract-check.mjs` all reach the same verdict through it (D3, D4, D15).
-`frontier.mjs`, `priority-formula.mjs` and `rankImpact` are retired.
+`frontier.mjs`, `priority-formula.mjs` and `rankImpact` are retired (done by harden-next-round, see the re-plan).
+
+## Re-plan 2026-12-17 (base f8070aa287)
+
+Re-planned on main after harden-next-round (all Node payload deleted, Work layer deleted) and plan
+`261205-1429-workflow-chaining-by-declared-artifacts` (the seam, cut 1: admission starts no lead, the keeper starts it;
+`sources::Discussions` deleted) landed. Facts checked against main:
+
+| Phase | Verdict | Evidence |
+|---|---|---|
+| 1-3 | done, unchanged | `73430a3daa`, `3ad8597c6f` and the phase reports |
+| 4 | still needed, no longer held | set A is done: `fgos-work-item` has the view and the queries (`goals`, `top_unblock`, `what_if`, item `ceiling`, `goal`, `priority`, `links.depends_on`). Supervision (T8, use-case) depends on `fgos-work-item` (T8, domain): inward, same tier. |
+| 5 | still needed, footprint grows | `order()` and the `originFloor` key are still on main, and the wiring reads them too (`apps/fgos/src/wiring/supervision.rs` `origin_floor`, `HostPortfolio::read_with_refusals`). No live item carries a `ceiling` today (checked 2026-12-17 on the items the active plans name), so the cutover also sets ceiling `execute` on each resolved item that has none (D17's intent: every plan admittable today stays so). |
+| 6 | still needed, retargeted onto the seam | Workflow chaining feeds the seam ready plans and settled discussions only and leaves "bare items, open discussions" to this plan (its deviation 4). The keeper starts records in record order under `caps.starts`, read after admission, so the preparation pull is: feed the seam in pull order, gated by ceiling `plan`. |
+| 7 | **done by harden-next-round** | `src/` and `bin/` are gone: `ff458fddbb` deleted `priority-formula.mjs`, `c59e306753` (harden 5m) deleted `frontier.mjs` and `impact.mjs` with their tests. Criterion 8's checks hold on main; nothing is left to do. |
+| 8, 9 | still needed | retargeted to what phases 4-6 build. |
+
+Decided in the re-plan (reported, not asked):
+
+- **Fast-lane plans keep their door.** A `lane: fast` plan is admitted by the owner-invoked `fgos supervisor fast-lane`
+  door; the ceiling hold applies to the wake's admission of normal plans only. The owner's call is the commitment.
+- **Notices go through the supervision queue, the questions through the supervisor.** The wake runs in the watcher
+  process, which has no head Identity to ask as. Synthesising an asker would be a new trust boundary, so the wake
+  raises one deduplicated `owner-notice` event per condition (stable id, so a condition is raised once), and the
+  supervisor skill turns each into one five-part `fgos questions ask` with ref `work:<item>#<gate>` (skipping a ref that
+  already has an open question). Jumps are raised as `pull-jump` events that the watcher closes itself (recorded,
+  never asked), like the capacity kinds.
+- **Goal-list limits are config.** "Active goals below N" and "the review date expired" need N and a period; neither
+  exists. Two keys are added to the supervisor config standard: `goalListMinActive` (default 1) and
+  `goalListReviewDays` (default 30).
+- **A flow-blocker waiting across wakes** is a ready plan whose item is a flow-blocker or P0 and that admission holds
+  for room. The first wake records a closed `pull-jump` event `waiting`; a later wake that finds it already raised
+  raises the owner notice.
 
 ## Acceptance criteria
 
@@ -107,12 +125,15 @@ function in `supervision` turns the portfolio into referee units. Admission, `fg
 8. [core] `src/state/frontier.mjs`, `src/state/priority-formula.mjs` and `rankImpact` are deleted. Each
    retired test names its new owner in the phase report, and a `changelog.d/` entry says so. Check:
    `ls src/state/frontier.mjs src/state/priority-formula.mjs` fails and
-   `rg -n "rankImpact" src bin scripts` is empty (phase 7).
-9. [core] `npm test` and `cargo test --workspace` pass on the integrated tree, through
-   `fgos release check --worktree <path>` (phase 9).
+   `rg -n "rankImpact" src bin scripts` is empty. Done by harden-next-round (`ff458fddbb`, `c59e306753`); phase 7
+   only re-runs the check.
+9. [core] No new red against the branch point (D-ADR0086): the plan's own tests and the affected tests, plus
+   `npm test`, `cargo test --workspace`, clippy and fmt on the integrated tree (phase 9).
 10. [core] At cutover, every plan in `draft`, `ready` or running resolves to an item, so no plan that runs
     today stops for lack of one (D17). Check: `reports/cutover-admittable-before.txt` and
-    `reports/cutover-admittable-after.txt` are identical (phase 5).
+    `reports/cutover-admittable-after.txt` are identical (phase 5). The cutover writes (`fgos backlog add`, `fgos
+    backlog set --ceiling execute`) are host steps the landing session runs before phase 5 lands; the after file is
+    written then.
 11. [core] An item linked as a blocker of running or landing work, or of an open incident, is pulled before
     every goal-ordered item with no owner action, and the pull reports why it jumped (D19). Check: the
     flow-blocker cases in `packages/supervision/rust/tests/pull_order.rs` (phase 4).
@@ -121,7 +142,7 @@ function in `supervision` turns the portfolio into referee units. Admission, `fg
 13. [core] In each of three cases the pull raises one deduplicated reminder and never silently overrides the
     owner's goal list: the owner's order puts an item ahead of something it depends on; a P0 is pulled while a
     flow-blocker waits; a flow-blocker waits unpulled across wakes (D19). Check: the reminder cases in
-    `tests/wake.rs` (phase 6).
+    `tests/wake.rs` (phase 6). The reminder is an `owner-notice` queue event the supervisor asks from (re-plan).
 
 All thirteen are `[core]`, as the owner confirmed on 2026-12-05 (rounds 7 and 9).
 
@@ -158,21 +179,18 @@ All thirteen are `[core]`, as the owner confirmed on 2026-12-05 (rounds 7 and 9)
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Portfolio verdict through the referee, one door](phase-01-portfolio-verdict.md) | - | packages/supervision/rust/src/portfolio_verdict.rs, packages/supervision/rust/src/lib.rs, packages/supervision/rust/Cargo.toml, packages/supervision/rust/tests/portfolio_verdict.rs, apps/fgos/src/wiring/resource_check.rs, packages/host-runtime/contracts/command-manifest.json, Cargo.lock, `packages/resource-referee/rust/src/catalog.rs`, `packages/resource-referee/rust/src/ruleset.rs`, `packages/resource-referee/rust/tests/referee.rs`, `packages/resource-referee/contracts/resource-referee.v1.json`, `docs/platform/resource-referee/spec.md`, `src/cli/command-registry.mjs`, `packages/host-runtime/contracts/command-routes.json`, `packages/resource-referee/rust/src/verdict.rs`, `packages/resource-referee/rust/src/lib.rs` | 1 | done |
+| 1 | [Portfolio verdict through the referee, one door](phase-01-portfolio-verdict.md) | - | packages/supervision/rust/src/portfolio_verdict.rs, packages/supervision/rust/src/lib.rs, packages/supervision/rust/Cargo.toml, packages/supervision/rust/tests/portfolio_verdict.rs, apps/fgos/src/wiring/resource_check.rs, packages/host-runtime/contracts/command-manifest.json, Cargo.lock, `packages/resource-referee/rust/src/catalog.rs`, `packages/resource-referee/rust/src/ruleset.rs`, `packages/resource-referee/rust/tests/referee.rs`, `packages/resource-referee/contracts/resource-referee.v1.json`, `docs/platform/resource-referee/spec.md`, `packages/host-runtime/contracts/command-routes.json`, `packages/resource-referee/rust/src/verdict.rs`, `packages/resource-referee/rust/src/lib.rs` | 1 | done |
 | 2 | [Plan contract check and planner rule use the portfolio verdict](phase-02-plan-check-through-verdict.md) | 1 | scripts/plan-contract-check.mjs, test/scripts/plan-contract-check.test.mjs, core/skills/_shared/plan-contract.md, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, `apps/fgos/src/wiring/resource_check.rs`, `packages/supervision/rust/tests/fixtures/portfolio/**`, `packages/supervision/rust/tests/portfolio_verdict.rs` | 2 | done |
 | 3 | [Admission holds on the verdict's named findings](phase-03-admission-uses-verdict.md) | 1 | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/portfolio.rs, plans/261205-2218-work-pull-one-order-for-preparation-and-admission/reports/verdict-vs-today.md, `apps/fgos/src/wiring/supervision.rs`, `packages/supervision/rust/src/supervisor.rs` | 2 | done |
-| 4 | [Pull order, one function](phase-04-pull-order.md) | - | packages/supervision/rust/src/pull_order.rs, packages/supervision/rust/src/lib.rs, packages/supervision/rust/Cargo.toml, packages/supervision/rust/tests/pull_order.rs, Cargo.lock | 2 | ready |
-| 5 | [Admission by ceiling and the one order; cutover items](phase-05-admission-ceiling-and-order.md) | 3, 4 | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/portfolio.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, plans/261205-2218-work-pull-one-order-for-preparation-and-admission/reports/cutover-*, changelog.d/261205-2218-admission-by-item-ceiling-and-pull-order.md | 3 | ready |
-| 6 | [Preparation pull, goal-list question and reminders](phase-06-preparation-pull.md) | 5 | packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/pull_notice.rs, packages/supervision/rust/src/lib.rs, packages/supervision/rust/tests/wake.rs, changelog.d/261205-2218-preparation-pull.md | 4 | ready |
-| 7 | [Retire the Node order modules](phase-07-retire-node-order.md) | - | src/state/frontier.mjs, src/state/priority-formula.mjs, src/state/impact.mjs, src/state/graph-harness.mjs, src/state/store.mjs, src/intake/plan.mjs, src/intake/discovery.mjs, test/state/**, test/intake/**, test/node-files-baseline.txt, changelog.d/261205-2218-retire-node-priority-and-frontier-order.md | 1 | ready |
-| 8 | [Docs, supervisor skill and decision history](phase-08-docs-and-decisions.md) | 2, 6, 7 | docs/platform/supervision/spec.md, docs/platform/resource-referee/spec.md, docs/decisions/index.md, core/skills/fgos-supervisor/**, .agents/skills/fgos-supervisor/**, plugins/fgOS/skills/fgos-supervisor/**, .claude/skills/fgos-supervisor/** | 5 | ready |
-| 9 | [Integration](phase-09-integration.md) | 8 | plans/261205-2218-work-pull-one-order-for-preparation-and-admission/reports/integration.md | 6 | ready |
+| 4 | [Pull order, one function](phase-04-pull-order.md) | - | packages/supervision/rust/src/pull_order.rs, packages/supervision/rust/src/lib.rs, packages/supervision/rust/Cargo.toml, packages/supervision/rust/tests/pull_order.rs, packages/supervision/rust/tests/all.rs, Cargo.lock | 3 | ready |
+| 5 | [Admission by ceiling and the one order; cutover items](phase-05-admission-ceiling-and-order.md) | 3, 4 | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/portfolio.rs, apps/fgos/src/wiring/supervision.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, plans/261205-2218-work-pull-one-order-for-preparation-and-admission/reports/cutover-*, changelog.d/261205-2218-admission-by-item-ceiling-and-pull-order.md | 4 | ready |
+| 6 | [Preparation pull, goal-list question and reminders](phase-06-preparation-pull.md) | 5 | packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/pull_notice.rs, packages/supervision/rust/src/lib.rs, packages/supervision/rust/tests/wake.rs, apps/fgos/src/wiring/supervision.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, changelog.d/261205-2218-preparation-pull.md | 5 | ready |
+| 7 | [Retire the Node order modules](phase-07-retire-node-order.md) | - | plans/261205-2218-work-pull-one-order-for-preparation-and-admission/phase-07-retire-node-order.md | 1 | done |
+| 8 | [Docs, supervisor skill and decision history](phase-08-docs-and-decisions.md) | 6 | docs/platform/supervision/spec.md, docs/platform/resource-referee/spec.md, docs/decisions/index.md, core/skills/fgos-supervisor/**, .agents/skills/fgos-supervisor/**, plugins/fgOS/skills/fgos-supervisor/**, .claude/skills/fgos-supervisor/** | 6 | ready |
+| 9 | [Integration](phase-09-integration.md) | 8 | plans/261205-2218-work-pull-one-order-for-preparation-and-admission/reports/integration.md | 7 | ready |
 
-**Parked phases.** Phases 4 and 5 read `ceiling`, goals and item keys through set A's crate, so they park on
-`261125-2137-domain-agnostic-item-component`. Phase 6 starts preparation heads through set B's seam (the
-keeper starting heads from `workflow-cases` records, set B phase 7), and phase 7 deletes modules whose last
-callers set B's cut 2 removes, so both park on `261205-1429-workflow-chaining-by-declared-artifacts`. Phases 8
-and 9 follow them. Phases 1-3 touch neither record nor seam and run now.
+**Waits.** None since the re-plan: set A (`261125-2137`) and set B (`261205-1429`) are done on main. Phases 4-6
+share `wake.rs`, `lib.rs` and the wiring, so they run one after another in one worktree.
 
 **Checks run (2026-12-05).** `node scripts/plan-contract-check.mjs --plan` printed `ok`. `fgos resource-check --plan`
 returned `accept (9 units, 0 findings)`, and every collision it lists is between phases in different waves.
@@ -192,7 +210,8 @@ paths shared inside the plan are `packages/supervision/rust/src/lib.rs`, `Cargo.
 |---|---|---|
 | reality check of each phase branch before land | fgos release check --worktree <phase-worktree> | lead |
 | land each phase branch | fgos land --worktree <phase-worktree> | lead |
-| mint one item per active plan that resolves to none (phase 5, at cutover) | fgos backlog add --input plans/261205-2218-work-pull-one-order-for-preparation-and-admission/reports/cutover-items.json | lead |
+| mint one item per active plan that resolves to none (phase 5, at cutover, before phase 5 lands) | fgos backlog add --input plans/261205-2218-work-pull-one-order-for-preparation-and-admission/reports/cutover-items.json | lead |
+| set ceiling execute on each resolved item without one, and on each minted item (phase 5, at cutover, before phase 5 lands) | fgos backlog set <id> --ceiling execute (one per id listed in reports/cutover-items.json) | lead |
 | lift a parked phase when its lifter plan is done on main | fgos land --paths plans/261205-2218-work-pull-one-order-for-preparation-and-admission/plan.md | lead |
 | full gate on the integrated tree | fgos release check --worktree <integration-worktree> | lead |
 

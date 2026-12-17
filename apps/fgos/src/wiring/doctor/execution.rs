@@ -1,6 +1,5 @@
 //! The execution doctor rows: what the runner config and the machine it names say about readiness. Every row is
-//! judged and worded by `fgos_execution::checks` except `seat-binding-route`, which asks this binary's own route
-//! and is judged here. This file only reads: the effective config through the config door, the machine, the files,
+//! judged and worded by `fgos_execution::checks`. This file only reads: the effective config through the config door, the machine, the files,
 //! the account stores, the agent tiers and the prompt templates through the real doors, and hands the results to
 //! the judgement.
 //!
@@ -12,7 +11,7 @@
 use super::{judged, project_root_refusal, Rows};
 use crate::wiring::dispatch_decide::HostWorkspace;
 use crate::wiring::process_env;
-use crate::wiring::seat_binding::{self, HostMachine, HostProbe};
+use crate::wiring::seat_binding::{HostMachine, HostProbe};
 use fgos_distribution::doctor::FixResult;
 use fgos_distribution::doctor::{timed, RowOutcome};
 use fgos_execution::accounts::provider_account_inventory;
@@ -60,7 +59,6 @@ pub const ROWS: &[&str] = &[
     "provider-capacity-state",
     "confined-pane-accounts",
     "operation-prompt-templates-valid",
-    "seat-binding-route",
     "models-served-by-cli",
     "runner-patterns-config",
 ];
@@ -386,7 +384,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                     Err(cause) => judged(
                         false,
                         format!(
-                            "the legacy payload cannot be resolved, so the tiers a project's agent definitions replace are unknown: {cause}"
+                            "the payload cannot be resolved, so the tiers a project's agent definitions replace are unknown: {cause}"
                         ),
                     ),
                 },
@@ -406,7 +404,6 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                     root,
                     crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf()),
                 )),
-                "seat-binding-route" => row(seat_binding_route()),
                 "models-served-by-cli" => models_served_row(&config, &env),
                 "runner-patterns-config" => patterns::row(root),
                 other => unreachable!("execution group asked for row {other}"),
@@ -567,47 +564,6 @@ fn prompt_templates_row(root: &Path, package_root: PathBuf) -> CheckResult {
     }
 }
 
-/// The host answers `ladder` on the seat-binding route at the protocol the client speaks. The host is this very
-/// binary, so the route is asked in process.
-fn seat_binding_route() -> CheckResult {
-    let exe = std::env::current_exe()
-        .map_or_else(|_| "fgos".to_owned(), |path| path.display().to_string());
-    let protocol = seat_binding::PROTOCOL;
-    let (code, answer) = seat_binding::run(
-        &[
-            "ladder".to_owned(),
-            "--protocol".to_owned(),
-            protocol.to_string(),
-        ],
-        &json!({ "v": protocol }).to_string(),
-    );
-    if code != 0 || answer.get("result").and_then(Value::as_str) != Some("ok") {
-        let code_name = answer
-            .get("code")
-            .and_then(Value::as_str)
-            .unwrap_or("error");
-        let message = answer
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        return CheckResult {
-            passed: false,
-            message: format!("{exe} -> {code_name}: {message}"),
-        };
-    }
-    let tiers = answer
-        .pointer("/ladder/vocabulary")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    CheckResult {
-        passed: true,
-        message: format!(
-            "{exe} (host in reach) answers ladder at protocol {protocol}, hostVersion {}, {tiers} tiers",
-            answer.get("hostVersion").and_then(Value::as_str).unwrap_or_default()
-        ),
-    }
-}
-
 #[cfg(test)]
 mod row_tests {
     use super::*;
@@ -665,17 +621,6 @@ mod row_tests {
         for dir in [package, plain, project] {
             let _ = std::fs::remove_dir_all(dir);
         }
-    }
-
-    #[test]
-    fn the_seat_binding_route_answers_ladder_at_its_protocol() {
-        let result = seat_binding_route();
-        assert!(result.passed, "{}", result.message);
-        assert!(
-            result.message.contains("protocol 2, hostVersion"),
-            "{}",
-            result.message
-        );
     }
 }
 

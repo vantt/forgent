@@ -6,8 +6,10 @@ supervisor:
   maxLeads: 4
   # @fgos:doc Lead slots reserved for fast-lane plans (lane: fast, rendered by fgos supervisor fast-lane): a ready fast plan is admitted while fewer running fast plans hold the reserve, even at maxLeads, and a fast plan within the reserve does not count against maxLeads (owner question q-3lkrlgheaa, option A). 0 turns the reserve off. In plans. Minimum: 0. Default: 1.
   fastLaneLeads: 1
-  # @fgos:doc Origin-month floor of the admission order (the 2026-11-30 10:05 standing order): ready plans whose origin month is at or after it are admitted before older ones whatever their priority; within each group the usual order applies. The month is the plan directory's yymm prefix, or the yymm of `created` when the directory has none. Format: four digits, yymm, as a string or an unquoted number. Minimum: 1000. Maximum: 9999. Default: 2611.
-  originFloor: "2611"
+  # @fgos:doc Fewest active goals the owner's goal list should hold (ds-3in4yb5thk D5): when fewer are active, the wake's pull raises one owner-notice event (ref work:goal-list#pull-goal-list) for the supervisor to ask from, and goes on through the goal-less slot. 0 turns the check off. In goals. Minimum: 0. Default: 1.
+  goalListMinActive: 1
+  # @fgos:doc Days after which an active goal's reviewed date counts as expired: the wake's pull then raises the goal-list owner notice (the same one event as goalListMinActive). In days. Minimum: 1. Default: 30.
+  goalListReviewDays: 30
   # @fgos:doc Free-memory floor in MiB (MemAvailable of the machine): below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor; the counts (maxLeads, workerSlots.ceiling) stay upper bounds. 0 sets no floor; a machine that cannot read its memory is never held. Minimum: 0. Default: 1024.
   memoryFreeFloorMb: 1024
   # @fgos:doc Free-disk floor in GiB on the filesystem holding the project: below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held. Minimum: 0. Default: 2.

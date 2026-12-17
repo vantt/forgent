@@ -21,8 +21,8 @@ earlier hand-transcription is a common, quiet cause.
 
 ## Step 4: Commit, then check Iron Law evidence
 
-The Iron Law gate's own file-set computation (`changedFiles`,
-`src/runner/merge.mjs`) diffs `trunk...branch` — COMMITTED history only,
+The Iron Law gate's own file-set computation (the land door's diff,
+`fgos land`) diffs `trunk...branch` — COMMITTED history only,
 the exact same committed-ref shape the merge-time gate diffs (the trigger must reuse the real classifier against
 the real diff, never an early-prediction heuristic). Running this check
 before committing the implementation is a false negative, not a skip —

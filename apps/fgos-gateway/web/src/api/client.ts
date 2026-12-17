@@ -10,7 +10,6 @@ import type {
   RollupData,
   Session,
   SessionSlotsData,
-  WorkItem,
 } from './types'
 
 // Area spec R1 / item scope: base URL and token are constructor
@@ -88,9 +87,6 @@ export function createApiClient(config: ApiClientConfig) {
     // POST /questions/{id}/answer (fgos-gateway-api-v1.yaml)
     answerQuestion: (id: string, body: AnswerQuestionBody) =>
       request<{ id: string; state: string }>(config, `/questions/${encodeURIComponent(id)}/answer`, jsonBody(body)),
-
-    // POST /work/{id}/approve (fgos-gateway-api-v1.yaml:302-312)
-    approveWork: (id: string) => request<WorkItem>(config, `/work/${encodeURIComponent(id)}/approve`, { method: 'POST' }),
 
     // GET /ready -- `fgos backlog query ready`: the ids of the rows ready to start.
     listReady: () => request<ListReadyData>(config, '/ready'),

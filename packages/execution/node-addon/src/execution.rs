@@ -1,7 +1,7 @@
 //! The `execution` namespace: the Node door to the Execution Core helpers a layer above the Execution tier calls
 //! (the Workflow, setup, the session host, the runner loop). Every entry takes one request object and answers one
 //! JSON value. A refusal is a `napi::Error` whose message is the JSON of a `run-unit` error document (`tag`,
-//! `errorClass`, `code`, `message`, `phase`, `fields`), which `src/native/execution-door.mjs` rethrows as the class
+//! `errorClass`, `code`, `message`, `phase`, `fields`), which a Node caller rethrows as the class
 //! Node threw (`RunnerConfigError`, ...). What each answer means lives in `fgos-execution` (the pure rules and the
 //! unit-run reads of the disk, over the run supervisor's `lease` part); this file marshals. The addon never links
 //! `fgos-execution-engine` (its supervisor, terminal and secret stores stay out of the Node process).

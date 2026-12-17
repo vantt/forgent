@@ -1,59 +1,14 @@
 //! CLI presenter for `apps/fgos`.
 //!
 //! Formats native kernel outcomes and errors for presentation to stdout/stderr.
-//! Emits exactly one `fgos.v1` envelope matching `src/state/envelope.mjs` semantics.
+//! Emits exactly one `fgos.v1` envelope (`fgos_host_runtime::envelope`, shared with the domain pack binaries); the
+//! vectors under `test/rust-host/vectors/envelope/` pin its bytes, proven here with the host's `serde_json` features.
 
 use crate::cli_projector::ProjectError;
 use crate::invocation_doors::Ended;
+use fgos_host_runtime::envelope::wrap_envelope;
 use fgos_host_runtime::{CategorisedRefusal, ProviderError, ProviderOutcome};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::io::Write;
-use std::time::SystemTime;
-
-/// The fgos.v1 envelope wrapping semantic data.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct FgosV1Envelope<T> {
-    pub contract: String,
-    pub generated_at: String,
-    pub data_hash: String,
-    pub data: T,
-}
-
-/// Formats a SystemTime into ISO 8601 UTC string (YYYY-MM-DDTHH:mm:ss.sssZ).
-pub fn format_iso8601(time: SystemTime) -> String {
-    fgos_host_runtime::civil_time::format_system_time_utc(time)
-}
-
-/// Computes the sha256 hex digest of a compact JSON string.
-pub fn compute_data_hash(compact_json: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(compact_json.as_bytes());
-    format!("{:x}", hasher.finalize())
-}
-
-/// Wraps data into an `fgos.v1` envelope, pretty-printed with 2 spaces and trailing newline.
-pub fn wrap_envelope<T: Serialize>(
-    data: &T,
-    generated_at: Option<String>,
-) -> Result<String, String> {
-    let compact_json = serde_json::to_string(data)
-        .map_err(|e| format!("failed to serialize data to compact JSON: {}", e))?;
-    let data_hash = compute_data_hash(&compact_json);
-    let gen_at = generated_at.unwrap_or_else(|| format_iso8601(SystemTime::now()));
-
-    let envelope = FgosV1Envelope {
-        contract: "fgos.v1".to_string(),
-        generated_at: gen_at,
-        data_hash,
-        data,
-    };
-
-    let mut pretty_json = serde_json::to_string_pretty(&envelope)
-        .map_err(|e| format!("failed to serialize envelope to pretty JSON: {}", e))?;
-    pretty_json.push('\n');
-    Ok(pretty_json)
-}
 
 /// Presents a provider invocation failure on stderr and returns the process exit code.
 pub fn present_error(err: &ProviderError) -> i32 {
@@ -260,16 +215,6 @@ pub fn present_outcome(outcome: &ProviderOutcome, json: bool) -> i32 {
                                     .unwrap_or(serde_json::Value::Null),
                             );
                             map.insert(
-                                "legacyNode".to_string(),
-                                serde_json::to_value(
-                                    runtime
-                                        .components
-                                        .as_ref()
-                                        .and_then(|c| c.legacy_node.as_ref()),
-                                )
-                                .unwrap_or(serde_json::Value::Null),
-                            );
-                            map.insert(
                                 "host".to_string(),
                                 serde_json::Value::String(runtime.host.clone()),
                             );
@@ -314,6 +259,8 @@ pub fn present_outcome(outcome: &ProviderOutcome, json: bool) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fgos_host_runtime::envelope::{compute_data_hash, format_iso8601};
+    use std::time::SystemTime;
 
     #[test]
     fn test_format_iso8601() {
@@ -346,48 +293,74 @@ mod tests {
             && b[23] == b'Z'
     }
 
-    #[test]
-    fn test_envelope_version_vector() {
-        let vector_str = include_str!("../../../test/rust-host/vectors/envelope/version.json");
-        let vector: serde_json::Value =
-            serde_json::from_str(vector_str).expect("version vector must parse");
-
-        let data = &vector["data"];
-        let expected_compact = vector["compact_hash_input"].as_str().unwrap();
-        let expected_hash = vector["data_hash"].as_str().unwrap();
-        let expected_gen_at = vector["envelope"]["generated_at"].as_str().unwrap();
-        let expected_envelope_bytes = vector["envelope_bytes"].as_str().unwrap();
-
-        let compact = serde_json::to_string(data).unwrap();
-        assert_eq!(compact, expected_compact);
-
-        let hash = compute_data_hash(&compact);
-        assert_eq!(hash, expected_hash);
-
-        let wrapped = wrap_envelope(data, Some(expected_gen_at.to_string())).unwrap();
-        assert_eq!(wrapped, expected_envelope_bytes);
-    }
+    /// The committed `fgos.v1` envelope vectors: each is exactly what the presenter prints for its data.
+    const ENVELOPE_VECTORS: [&str; 2] = [
+        include_str!("../../../test/rust-host/vectors/envelope/version.json"),
+        include_str!("../../../test/rust-host/vectors/envelope/list.json"),
+    ];
 
     #[test]
-    fn test_envelope_list_vector() {
-        let vector_str = include_str!("../../../test/rust-host/vectors/envelope/list.json");
-        let vector: serde_json::Value =
-            serde_json::from_str(vector_str).expect("list vector must parse");
-
-        let data = &vector["data"];
-        let expected_compact = vector["compact_hash_input"].as_str().unwrap();
-        let expected_hash = vector["data_hash"].as_str().unwrap();
-        let expected_gen_at = vector["envelope"]["generated_at"].as_str().unwrap();
-        let expected_envelope_bytes = vector["envelope_bytes"].as_str().unwrap();
-
-        let compact = serde_json::to_string(data).unwrap();
-        assert_eq!(compact, expected_compact);
-
-        let hash = compute_data_hash(&compact);
-        assert_eq!(hash, expected_hash);
-
-        let wrapped = wrap_envelope(data, Some(expected_gen_at.to_string())).unwrap();
-        assert_eq!(wrapped, expected_envelope_bytes);
+    fn every_envelope_vector_is_what_the_presenter_prints_for_its_data() {
+        for text in ENVELOPE_VECTORS {
+            let vector: serde_json::Value = serde_json::from_str(text).expect("a vector parses");
+            let name = vector["name"].as_str().unwrap();
+            let data = &vector["data"];
+            // The hash input is the compact JSON of the data, on one line; the hash is its sha256 hex.
+            let compact = serde_json::to_string(data).unwrap();
+            assert_eq!(compact, vector["compact_hash_input"], "{name}");
+            assert!(!compact.contains('\n'), "{name}");
+            let hash = compute_data_hash(&compact);
+            assert_eq!(hash, vector["data_hash"], "{name}");
+            assert_eq!(hash.len(), 64, "{name}");
+            assert!(
+                hash.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                "{name}"
+            );
+            assert_ne!(compute_data_hash(&format!("{compact} ")), hash, "{name}");
+            // The envelope: four keys in contract order, the data unchanged, two-space pretty with one LF at the end.
+            let generated_at = vector["envelope"]["generated_at"].as_str().unwrap();
+            let printed = wrap_envelope(data, Some(generated_at.to_string())).unwrap();
+            assert_eq!(printed, vector["envelope_bytes"], "{name}");
+            let parsed: serde_json::Value = serde_json::from_str(&printed).unwrap();
+            let keys: Vec<&str> = parsed
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            assert_eq!(
+                keys,
+                ["contract", "generated_at", "data_hash", "data"],
+                "{name}"
+            );
+            assert_eq!(parsed["contract"], "fgos.v1", "{name}");
+            assert_eq!(&parsed["data"], data, "{name}");
+            assert!(
+                printed.ends_with("}\n") && !printed.ends_with("\n\n") && !printed.contains('\r'),
+                "{name}"
+            );
+            assert!(
+                !printed.contains('\t') && printed.contains("\n  \"data_hash\": "),
+                "{name}"
+            );
+            assert_eq!(vector["has_trailing_newline"], true, "{name}");
+            assert_eq!(vector["exit_code"], 0, "{name}");
+            // The time is a shape, never a fixed string: the vector's and a live one both have it.
+            for stamp in [generated_at.to_string(), format_iso8601(SystemTime::now())] {
+                assert!(regex_lite_like_check(&stamp), "{name}: {stamp}");
+                let year: u32 = stamp[..4].parse().unwrap();
+                let predicate = &vector["timestamp_predicate"];
+                assert!(
+                    year as u64 >= predicate["min_year"].as_u64().unwrap(),
+                    "{name}: {stamp}"
+                );
+                assert!(
+                    year as u64 <= predicate["max_year"].as_u64().unwrap(),
+                    "{name}: {stamp}"
+                );
+            }
+        }
     }
 
     #[test]

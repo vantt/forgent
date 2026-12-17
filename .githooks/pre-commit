@@ -26,11 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { resolveActiveHostBin, routeEnv } from '../src/native/host-bin-path.mjs';
-import { invokeHost } from '../src/native/host-bin.mjs';
-import { checkBorrowedDescription, resolveLock, LOCK_FD_ENV, LOCK_JOB_ENV } from '../src/holder-lock/index.mjs';
-import { runLockRouteSync, lockTransport, ROUTE_CALL_TIMEOUT_MS } from '../src/holder-lock/driver.mjs';
-import { readBeacon, judgeBeacon, writeBeacon, DEFAULT_BEACON_WINDOW_MS } from '../src/runner/main-checkout-activity.mjs';
+import { invokeHost, resolveActiveHostBin, routeEnv } from '../scripts/lib/host-bin.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -103,8 +99,11 @@ function rootFileRefusal(committingToplevel) {
     : null;
 }
 
-// DEFAULT_BEACON_WINDOW_MS is the activity window this hook writes into its
-// beacon (overridable via FGOS_MAIN_CHECKOUT_LOCK_TTL_MS).
+// The activity window this hook writes into its beacon (overridable via
+// FGOS_MAIN_CHECKOUT_LOCK_TTL_MS): long enough to cover a commit burst, short
+// enough not to hold other sessions off after a pause.
+const DEFAULT_BEACON_WINDOW_MS = 20 * 1000;
+
 function resolveTtlMs() {
   const raw = process.env.FGOS_MAIN_CHECKOUT_LOCK_TTL_MS;
   if (raw === undefined) return DEFAULT_BEACON_WINDOW_MS;
@@ -122,6 +121,49 @@ function hostStdout(bin, args, cwd, { input, timeoutMs = HOST_CALL_TIMEOUT_MS } 
   return execFileSync(bin, args, {
     env: routeEnv(), cwd, encoding: 'utf8', stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], input, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024, windowsHide: true,
   });
+}
+
+// The holder-lock routes this hook asks (`fgos internal lock-fd`, protocol 2): one JSON line each.
+const LOCK_PROTOCOL = 2;
+const LOCK_FD_ENV = 'FGOS_LOCK_FD';
+const LOCK_JOB_ENV = 'FGOS_LOCK_JOB';
+const LOCK_FD_SLOT = 3;
+const ROUTE_CALL_TIMEOUT_MS = 2000;
+
+/** One `lock-fd` route call: its answer line; `fd`, when given, is handed to the route at slot 3. A route that cannot
+ * run, hangs past `timeoutMs`, prints no protocol line or answers `error` throws with the route's own words. */
+function lockRoute(bin, args, { fd, env = routeEnv() } = {}) {
+  const res = spawnSync(bin, ['internal', 'lock-fd', '--protocol', String(LOCK_PROTOCOL), ...args], {
+    env, encoding: 'utf8', stdio: fd === undefined ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe', fd],
+    timeout: ROUTE_CALL_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 64 * 1024, windowsHide: true,
+  });
+  if (res.error) throw new Error(`${bin} lock-fd ${args[0]}: ${res.error.code === 'ETIMEDOUT' ? 'timed out' : res.error.message}`);
+  const text = String(res.stdout ?? '').split('\n').find((candidate) => candidate.trim() !== '');
+  let line;
+  try { line = JSON.parse(text); } catch { line = null; }
+  if (line?.protocol !== LOCK_PROTOCOL) {
+    throw new Error(`${bin} lock-fd ${args[0]} gave no protocol ${LOCK_PROTOCOL} answer (exit ${res.status}): ${String(res.stderr || text || '').trim().slice(0, 300)}`);
+  }
+  if (line.result === 'error') throw new Error(`${bin} lock-fd ${args[0]}: ${line.code}: ${line.message}`);
+  return line;
+}
+
+/** Whether this process runs under the description (or, on Windows, the job) of the holder of `lockPath`: git
+ * inherited it from fgOS's own commit. A stale variable or an unusable host is not a borrower. */
+function isBorrower(lockPath, bin) {
+  const windows = process.platform === 'win32';
+  const raw = process.env[windows ? LOCK_JOB_ENV : LOCK_FD_ENV];
+  const match = typeof raw === 'string' ? (windows ? /^([^:]+):(.+)$/ : /^([^:]+):(\d+)$/).exec(raw) : null;
+  if (!match || !bin) return false;
+  try {
+    const line = windows
+      ? lockRoute(bin, ['--borrowed-check', lockPath], { env: routeEnv() })
+      // The route sees the inherited description at its own slot 3, whatever number this process gave it.
+      : lockRoute(bin, ['--borrowed-check', lockPath], { fd: Number(match[2]), env: routeEnv({ ...process.env, [LOCK_FD_ENV]: `${match[1]}:${LOCK_FD_SLOT}` }) });
+    return line.result === 'borrower';
+  } catch {
+    return false;
+  }
 }
 
 function identityData(bin, args, cwd) {
@@ -153,14 +195,10 @@ function identityData(bin, args, cwd) {
 // inside a release), so the commit proceeds with a warning; any other failure
 // refuses (fail-closed).
 function mainLockVerdict(fgosDir, bin) {
-  const lockPath = resolveLock('main-checkout', { fgosDir }).v3Path;
-  if (process.env[LOCK_FD_ENV] || process.env[LOCK_JOB_ENV]) {
-    try {
-      if (checkBorrowedDescription(lockPath, { fgosDir }).result === 'borrower') return { kind: 'borrower' };
-    } catch {
-      // A stale variable (slot 3 not open) or an unusable host: not a borrower; the probe below decides.
-    }
-  }
+  // The `main-checkout` row of packages/holder-lock/contracts/lock-registry.v1.json.
+  const lockPath = path.resolve(fgosDir, 'locks', 'main-checkout.lock');
+  // A stale variable (slot 3 not open) or an unusable host is not a borrower; the probe below decides.
+  if (isBorrower(lockPath, bin)) return { kind: 'borrower' };
   if (!bin) {
     process.stderr.write('warning: the main-checkout lock could not be checked (no fgos host binary found); continuing.\n');
     return { kind: 'free' };
@@ -174,9 +212,9 @@ function mainLockVerdict(fgosDir, bin) {
   }
   try {
     // Windows cannot hand a descriptor to a route: the route opens the lock file itself and takes the same shared try.
-    const { result, detail } = lockTransport() === 'hold'
-      ? runLockRouteSync({ bin, args: ['--shared-try-path', lockPath], timeoutMs: ROUTE_CALL_TIMEOUT_MS })
-      : runLockRouteSync({ bin, args: ['--shared-try'], fd, timeoutMs: ROUTE_CALL_TIMEOUT_MS });
+    const { result, detail } = process.platform === 'win32'
+      ? lockRoute(bin, ['--shared-try-path', lockPath])
+      : lockRoute(bin, ['--shared-try'], { fd });
     if (result === 'free' || result === 'held') return { kind: result };
     return { kind: 'error', message: `the lock route answered ${JSON.stringify(result)}${detail ? `: ${detail}` : ''}` };
   } catch (err) {
@@ -227,7 +265,7 @@ function hookRunsAtHome(repoRoot, actualToplevel) {
 // STAGED-FGOS-DELETION (tsk-56u): refuses any commit that stages a
 // deletion under `.fgos/` -- the git-tracked runner state a linked
 // worktree never carries in its own working tree (ADR0020:
-// `src/runner/worktree.mjs`'s `createWorktree` always `fs.rmSync`'s the
+// a worktree created for a claim drops the
 // checked-out `.fgos/` right after `git worktree add`, without ever
 // `git rm`-ing it from the index -- the working tree loses the files but
 // the index still has them). A bare `git add -A` inside that worktree
@@ -370,8 +408,7 @@ function addedEventPathRefusal(cwd) {
 // carry the OLD content of every other tracked file along with it,
 // reverting them (this happened for real: commit 2cb6519e).
 //
-// Read-only, never mutates -- matches src/runner/worktree.mjs's own
-// `lastSyncedCommit`/`resyncClaimWorktree` pattern (reflog, not `rev-parse
+// Read-only, never mutates -- reads the reflog (not `rev-parse
 // HEAD`, which lies once an external `git branch -f` has moved the branch
 // ref out from under a symbolic HEAD). Runs UNCONDITIONALLY, same as
 // `stagedFgosDeletions` below where it exists -- scoped to `fgw/*`
@@ -851,7 +888,8 @@ async function main() {
     return;
   }
 
-  // Commit-activity beacon (main-checkout-activity.mjs): a different
+  // Commit-activity beacon (packages/holder-lock/contracts/main-checkout-activity.v1.json),
+  // judged and written by the host (`lock-fd --beacon-judge-write`): a different
   // session's commit inside its window is refused; the same session, an
   // elapsed window or no beacon passes. A corrupt beacon is only a hint and
   // fails open. This file never takes the main-checkout mutex, so a
@@ -869,23 +907,21 @@ async function main() {
     refuse(`commit refused: cannot resolve the writer identity (host-error): ${hostBin} identity failed: ${String(err?.stderr ?? err?.message ?? err).trim().slice(0, 500)}`);
     return;
   }
-  const now = Date.now();
-  const verdict = judgeBeacon(readBeacon(fgosDir), writer.id, now);
-  if (verdict.decision === 'refuse') {
-    refuse(`commit refused: another session committed in this checkout ${Math.round(verdict.ageMs / 1000)}s ago and appears to be actively working here (its activity window ends in ${Math.ceil(verdict.remainingMs / 1000)}s).`);
+  // Judged and written last, after every refusal above, so a refused commit
+  // never leaves a beacon behind. Git may still fail the commit after this
+  // hook; the beacon then stays lit for its window and only delays other writers.
+  // A host without the beacon modes refuses (fail-closed): activate a current release.
+  let verdict;
+  try {
+    verdict = lockRoute(hostBin, ['--beacon-judge-write', fgosDir, '--writer', String(writer.id), '--writer-source', writer.source, '--window-ms', String(resolveTtlMs())]);
+  } catch (err) {
+    refuse(`commit refused: the main-checkout activity beacon could not be judged (${String(err?.message ?? err).split('\n')[0].slice(0, 300)}) -- refusing to commit, per fail-closed policy. A host that does not know --beacon-judge-write predates it: activate a current release.`);
     return;
   }
-  if (verdict.reason === 'corrupt') {
-    process.stderr.write('warning: the main-checkout activity beacon could not be read; overwriting it.\n');
-  }
-
-  // Written last, after every refusal above, so a refused commit never
-  // leaves a beacon behind. Git may still fail the commit after this hook;
-  // the beacon then stays lit for its window and only delays other writers.
-  try {
-    writeBeacon(fgosDir, { writer, windowMs: resolveTtlMs(), now });
-  } catch (error) {
-    process.stderr.write(`warning: could not write the main-checkout activity beacon (${error.message}).\n`);
+  for (const warning of verdict.warnings ?? []) process.stderr.write(`warning: main-checkout activity beacon: ${warning}\n`);
+  if (verdict.result === 'refuse') {
+    refuse(`commit refused: another session committed in this checkout ${Math.round(verdict.ageMs / 1000)}s ago and appears to be actively working here (its activity window ends in ${Math.ceil(verdict.remainingMs / 1000)}s).`);
+    return;
   }
 
   process.exit(0);

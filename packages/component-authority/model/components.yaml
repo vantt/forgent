@@ -12,10 +12,17 @@
     - layering check
   meaning: "Defines the single structural model of layers, components, doors, contracts, and file-to-component mappings, and runs the architecture gate: its layering check can check and rate the foundation architecture against the layering rules at plan review, land and release."
   summary: "Maintains the single structural model of components, layerings, doors, contracts, and path ownership."
-  hexagon: kernel
-  stack: T1-identity
+  hexagon: domain
+  stack: T7-domain
   orchestration-ring: none
   paths:
+    - domains/coding/rust/src/authority/
+    - domains/coding/rust/tests/authority_check_edges.rs
+    - domains/coding/rust/tests/authority_check_rules.rs
+    - domains/coding/rust/tests/authority_check_score.rs
+    - domains/coding/rust/tests/authority_check_verb.rs
+    - domains/coding/rust/tests/authority_model_checks.rs
+    - domains/coding/rust/tests/authority_verb.rs
     - packages/component-authority/
     - docs/platform/component-authority/
   exceptions: []
@@ -23,6 +30,7 @@
     - "who owns what: components, subcomponents, doors, contract index, file-to-component mappings"
     - single structural model at packages/component-authority/model/
     - locate and declare doors for structural registration
+    - "the `fgos coding authority` verb of the coding pack: locate, model, declare, render and check"
   mustNotOwn:
     - contract contents (owned by providing components)
     - runtime agent confinement (owned by Agent Confinement Authority)
@@ -46,19 +54,11 @@
   stack: T9-surface
   orchestration-ring: surface
   paths:
-    - src/setup/
     - packages/distribution/
     - install.sh
     - scripts/install.ps1
     - scripts/fgos-shell-integration.sh
     - docs/platform/packaging-distribution/
-  exceptions:
-    - path: src/setup/doctor-bridge.mjs
-      reason: the one script the Rust host starts to run the doctor rows Node still owns; it sequences check bodies and reports their results, so it is a use case behind the host door
-      hexagon: use-case
-    - path: src/setup/registrations.mjs
-      reason: the doctor check and fix registry; it sequences the registered check and fix bodies for doctor, so it is a use case
-      hexagon: use-case
   owns:
     - "packaging, release artifacts, and distribution"
     - doctor readiness registry and check execution
@@ -88,48 +88,9 @@
   stack: T9-surface
   orchestration-ring: surface
   paths:
-    - bin/
-    - src/cli/
-    - src/verbs/
     - apps/fgos/
     - apps/fgctl/
-  exceptions:
-    - path: src/cli/command-registry.mjs
-      hexagon: kernel
-      reason: "the single source of truth for the CLI's machine-readable verb manifest; plain data that every CLI layer reads"
-    - path: src/cli/exit-codes.mjs
-      hexagon: kernel
-      stack: T0-native
-      orchestration-ring: none
-      reason: "table of exit-code constants; it plays no orchestration role, so it sits at none and every ring may read it"
-    - path: src/cli/flag-check.mjs
-      hexagon: kernel
-      reason: "rejects a flag the command registry does not declare for the verb being run; pure data in, message out"
-    - path: src/cli/parse-args.mjs
-      hexagon: kernel
-      stack: T0-native
-      reason: "the CLI's argv parser; it has no dependency, so it sits at the native tier with the kernel"
-    - path: src/cli/verb-exit.mjs
-      hexagon: use-case
-      reason: "the exit code a verb's own result asks for, read from Execution's outcome table"
-    - path: src/verbs/events/
-      hexagon: use-case
-      reason: "the events verbs sequence event-store reads and rebuilds for the CLI, so they are use cases rather than entry points"
-    - path: src/verbs/events/context.mjs
-      hexagon: use-case
-      reason: "builds the events verbs' context from the event-store facts, config and prepared store"
-    - path: src/verbs/merge/approve.mjs
-      hexagon: use-case
-      reason: "the merge approve verb: lands a runner item's branch into its target through Land, or re-runs a pull-door item's own verify on the current tree"
-    - path: src/verbs/merge/iron-law-level.mjs
-      hexagon: use-case
-      reason: "the merge iron-law level judgement: reads the ask or warn level and records the skip at warn, shared by the merge verbs that gate on the Iron Law"
-    - path: src/verbs/merge/merge.mjs
-      hexagon: use-case
-      reason: "the merge list and merge next verbs: a pure read that ranks which proposed items are ready to merge now"
-    - path: src/verbs/merge/sync-root.mjs
-      hexagon: use-case
-      reason: "the merge sync-root verb: merges a root's branch tip into its real target without touching the root item's status"
+  exceptions: []
   owns:
     - CLI/API/plugin/gateway/Herdr/webhook/chat entrypoints
     - "auth, envelopes, visibility"
@@ -153,13 +114,12 @@
     - cấu hình
     - configuration-system
     - effective-config
-  meaning: "Configuration authority: project and global config, schema and facade."
+  meaning: "Configuration authority: project and global config and schema."
   summary: "Resolves project and global configuration files against schemas into effective configuration snapshots."
   hexagon: infra
   stack: T1-identity
   orchestration-ring: none
   paths:
-    - src/config/
     - packages/config/rust/
     - packages/config/
   exceptions:
@@ -168,14 +128,12 @@
       stack: T2-workspace
   owns:
     - "configuration files, schemas, and effective config snapshot"
-    - config facade src/config/facade.mjs
   mustNotOwn:
     - secrets storage
     - lock implementations
     - yaml parsing
   spec: docs/platform/config/spec.md
   status: live
-  reason: src/config/facade.mjs still exists at HEAD.
 - id: convention
   canonical: convention
   aliases:
@@ -188,16 +146,8 @@
   stack: T1-identity
   orchestration-ring: none
   paths:
-    - src/convention/
     - packages/convention/rust/
     - packages/convention/
-  exceptions:
-    - path: src/convention/domain-dirs.mjs
-      hexagon: infra
-      reason: walks domains/ and reads compiled domain files through node:fs, so it is an adapter inside the domain-ranked convention component; old Node owned by p-rdl2guk75f
-    - path: src/convention/fgos-file-registry.mjs
-      hexagon: kernel
-      reason: "pure path.join/path.basename over the well-known .fgos file names, no fs or git; a leaf every tier reads, so it stays kernel inside the domain-layer convention component (placement: p-3kjg52xfaa)"
   owns:
     - artifact placement rules
     - path conventions and slugs
@@ -219,14 +169,10 @@
   stack: T3-event
   orchestration-ring: none
   paths:
-    - src/event-store/
     - packages/event-store/rust/
     - packages/event-store/
     - docs/platform/event-store/
-  exceptions:
-    - path: src/event-store/seal-coalescing.mjs
-      hexagon: kernel
-      reason: pure rule over seal requests with no import and no I/O, inside the infra-ranked event-store component; old Node owned by p-rdl2guk75f
+  exceptions: []
   owns:
     - "event sealing, refs/fgos/* publication"
     - event streams and causal ordering
@@ -247,7 +193,6 @@
   stack: T2-workspace
   orchestration-ring: none
   paths:
-    - src/git/
     - packages/git/rust/
     - packages/git/
     - scripts/git-one-door-scan.mjs
@@ -262,10 +207,7 @@
     - event stream interpretation
   spec: docs/platform/git/spec.md
   status: live
-  exceptions:
-    - path: src/git/git-paths.mjs
-      hexagon: kernel
-      reason: "pure parser of the path lists git prints, no process or file access; kernel inside the infra git component (placement: p-3kjg52xfaa)"
+  exceptions: []
 - id: holder-lock
   canonical: holder-lock
   aliases:
@@ -278,7 +220,6 @@
   stack: T1-identity
   orchestration-ring: none
   paths:
-    - src/holder-lock/
     - packages/holder-lock/rust/
     - packages/holder-lock/
   owns:
@@ -302,7 +243,6 @@
   stack: T1-identity
   orchestration-ring: none
   paths:
-    - src/identity/
     - packages/identity/rust/
     - packages/identity/
   exceptions:
@@ -334,7 +274,6 @@
   stack: T3-event
   orchestration-ring: none
   paths:
-    - src/observe/
     - packages/observe/rust/
     - packages/observe/
     - docs/platform/observe/
@@ -401,7 +340,6 @@
   stack: T5-execution
   orchestration-ring: dispatcher
   paths:
-    - src/seat-binding/
     - packages/seat-binding/rust/
     - packages/seat-binding/
   exceptions: []
@@ -484,22 +422,9 @@
   stack: T6-workflow
   orchestration-ring: driver
   paths:
-    - src/workflow/
     - packages/workflow/
     - docs/platform/workflow/
-  exceptions:
-    - path: src/workflow/definition.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: Workflow definition contract and schema validator, pure validation that imports no state or runner code and is read by the domain registry; it plays no orchestration role, so it sits at none and every ring may read it
-    - path: src/workflow/guide-schema.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: the one guide model of a Workflow definition, pure functions of plain data that import nothing and are read by the workflow definition; it plays no orchestration role, so it sits at none and every ring may read it
-    - path: src/workflow/steps.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: workflow step table; it plays no orchestration role, so it sits at none and every ring may read it
+  exceptions: []
   owns:
     - workflow guide and case ledger
     - admission port implementation
@@ -524,10 +449,7 @@
   hexagon: domain
   stack: T8-delivery
   orchestration-ring: launcher
-  # src/state/ stays while Work's item store retires: its unrelated stores are backlog row p-ldv3buicjb's;
-  # the rest is the frozen Work store, deleted by the last of sets A, B, C.
   paths:
-    - src/state/
     - packages/work-state/
     - packages/work-item/
     - docs/platform/work-state/
@@ -535,33 +457,6 @@
   exceptions:
     - path: scripts/check-decision-citation-drift.mjs
       reason: repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect
-      hexagon: infra
-    - path: src/state/drift-status.mjs
-      reason: read-only drift checks over item branches that inspect git directly, so it reaches an infra adapter
-      hexagon: infra
-    - path: src/state/store.mjs
-      reason: "Work's single mutation door: it catches up its consumer gate, locks, folds the stream tail and acknowledges staged writes through the event-store and lock adapters"
-      hexagon: infra
-    - path: src/state/event-log.mjs
-      reason: the error type the state layer raises; zero-dependency, Node builtins only, no I/O of its own
-      hexagon: kernel
-    - path: src/state/hot-lock.mjs
-      reason: the hot mutex of the state store, backed by the holder-lock contract; it takes a real lock on disk, so it is an infra adapter
-      hexagon: infra
-    - path: src/state/consumer-event-gate.mjs
-      reason: the shared read-check-append gate over the Event Store that consumers fold through; it reads and appends events, so it is an infra adapter
-      hexagon: infra
-    - path: src/state/work-event-store.mjs
-      reason: "Work's consumer policy over the Event Store: it prepares the work stream cache and replays through the event-store adapter"
-      hexagon: infra
-    - path: src/state/work.mjs
-      reason: schema and validation of the single flat work item entity; it keeps the kernel layering position because domain files import it, but it reads the file system (node:fs) to check that a referenced path exists, so the kernel tag is a known gap, not a claim of purity
-      hexagon: kernel
-    - path: src/state/envelope.mjs
-      reason: fgos.v1 output envelope; pure, with no filesystem, no network and no knowledge of .fgos
-      hexagon: kernel
-    - path: src/state/runtime-coordination.mjs
-      reason: runtime claim overlay state for active claims; it reads and writes claim files and resolves the writer identity directly, so it reaches infra adapters
       hexagon: infra
     - path: packages/work-state/rust/src/lib.rs
       reason: resolves the project root and legacy files on disk with std::fs, so it reaches the file system as an adapter
@@ -572,9 +467,6 @@
     - path: packages/work-state/rust/src/event_reader.rs
       reason: reads the event store layout with std::fs, a reader adapter over the event store
       hexagon: infra
-    - path: src/state/knowledge-registry.mjs
-      reason: knowledge registry reader; it plays no orchestration role, so it sits at none and every ring may read it
-      orchestration-ring: none
   owns:
     - "work item identity, status, and stage"
     - "structured item facts as Event Store events"
@@ -583,7 +475,7 @@
     - "human gates on an item"
     - "plan and discussion claim facts and the `fgos backlog claim` verb"
     - "the checkpoint: reverse load, render and landing of its own files (`fgos backlog checkpoint`)"
-    - "the frozen Work store (read-only until the item-record plans delete it)"
+    - "the read-only Work observation source over the project stream's Work events"
   mustNotOwn:
     - "Work's frozen runner claim and return"
     - Work lifecycle verbs
@@ -701,50 +593,6 @@
     - identity minting
   spec: docs/platform/session-host/spec.md
   status: live
-- id: learning-docs-registry
-  canonical: learning-docs-registry
-  aliases:
-    - sổ đăng ký tri thức
-    - enduser-docs-authoring
-    - decision-kind:enduser-docs-authoring
-    - soạn thảo tài liệu người dùng cuối
-    - soạn tài liệu người dùng cuối
-    - enduser-docs-author
-    - enduser-docs-index
-    - decision-kind:enduser-docs-index
-    - đánh chỉ mục tài liệu người dùng cuối
-    - chỉ mục tài liệu người dùng cuối
-    - enduser-docs-tag-index
-    - Knowledge, Learning, And Documentation Registry
-    - Learning, Knowledge, And Documentation Registry
-    - agent memory system
-  meaning: "Retrospective knowledge capture, doc registry, Diataxis index, and evolve signals. In agent-harness terms it is the memory system for learned knowledge: agents store it and recall it across sessions, while the event store keeps the log beneath it."
-  summary: "Indexes end-user documentation, tracks retrospective knowledge captures, and generates decision and doc projections."
-  hexagon: domain
-  stack: T9-surface
-  orchestration-ring: surface
-  paths:
-    - src/report/
-  exceptions:
-    - path: src/report/knowledge-resolver.mjs
-      stack: T8-delivery
-      orchestration-ring: none
-      reason: "resolves knowledge entries for callers and plays no orchestration role, so it sits at none and every ring may call it; it stays in src/report/ because its callers are there, and moving it would add a Node file path to the baseline"
-  owns:
-    - knowledge registry and resolution
-    - retrospective learning and doc indexing
-    - retrospective knowledge capture
-    - "doc slot/topic registry, projections, traces"
-    - end-user docs index
-    - learning outputs
-  mustNotOwn:
-    - work lifecycle mutation
-    - run execution truth
-    - Agent Coordination runtime
-    - RunResult confidence
-  spec: docs/platform/work-state/contracts/knowledge-registry.md
-  status: live
-  reason: Dedicated area spec does not exist yet; authority currently sits in contract docs/platform/work-state/contracts/knowledge-registry.md.
 - id: process
   canonical: process
   aliases:
@@ -756,12 +604,8 @@
   stack: T0-native
   orchestration-ring: none
   paths:
-    - src/native/
     - packages/process/rust/
-  exceptions:
-    - path: src/native/dispatch-depth.mjs
-      hexagon: kernel
-      reason: "reads how deep in a chain of dispatches this process runs without loading anything, so bin/fgos.mjs can ask it on every verb; pure, no I/O"
+  exceptions: []
   owns:
     - process liveness judgement
     - process signalling and process domain facts
@@ -771,7 +615,6 @@
     - terminal control
   spec: docs/platform/process/spec.md
   status: live
-  reason: "The claim \"never kills by bare pid\" is false at HEAD: src/holder-lock/index.mjs sweepProcessGroup sends kill(-pgid) / process.kill at :442; the debt lives in doors/process-control-signal.json."
 - id: platform-foundations
   canonical: platform-foundations
   aliases:
@@ -783,16 +626,7 @@
   hexagon: kernel
   stack: T0-native
   orchestration-ring: none
-  paths:
-    - src/util/normalize-path.mjs
-    - src/util/refuse-symlink.mjs
-    - src/util/slug.mjs
-    - src/util/store-error.mjs
-    - src/util/unique-tmp-tag.mjs
-  exceptions:
-    - path: src/util/refuse-symlink.mjs
-      reason: refuses a path that is a symlink by inspecting it with the filesystem (file work); it does this work itself, so it is an adapter
-      hexagon: infra
+  paths: []
   owns:
     - pure foundation utilities
     - common path and text helpers
@@ -801,7 +635,8 @@
     - lifecycle writes
     - direct process control
   spec: docs/platform/platform-foundations.md
-  status: live
+  status: designed
+  reason: Its Node helpers under src/ were deleted by harden-next-round; the laws stay in the spec and a Rust home for the shared helpers is named debt p-iumxmviudu.
 - id: execution-core
   canonical: execution-core
   aliases:
@@ -811,61 +646,28 @@
     - fgos-run-door
     - Dispatch And Execution Engine
     - agent execution engine
+    - dispatch-transport
+    - điều phối
+    - "Dispatch Transport & Confinement"
   meaning: "Single authority for how a Unit runs (mechanism, posture, gates) through run door. In agent-harness terms it is the execution engine around the agent CLI: the one door to run an agent unit, drive its attempt and settle its result."
   summary: "Drives single-unit execution runs, seat rounds, admission settlement, and posture enforcement through the run door."
   hexagon: infra
   stack: T5-execution
   orchestration-ring: dispatcher
   paths:
-    - src/runner/execution/
     - packages/execution/engine/
     - packages/execution/rust/
     - packages/execution/
   exceptions:
-    - path: src/runner/execution/legacy-seat-read.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: "reader of the legacy seat record used by the outcome vocabulary; it plays no orchestration role, so it sits at none and every ring may read it"
     - path: packages/execution/node-addon/src/lib.rs
       hexagon: entry
       reason: "napi-rs module root that exposes the native crates to Node callers; it is the boundary file where Node calls enter native code, so it is an entry point"
-    - path: src/runner/execution/outcome.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: "outcome vocabulary read by the workflow definition; it plays no orchestration role, so it sits at none and every ring may read it"
   owns:
     - unit run execution loop
     - run admission and settlement
     - posture enforcement
     - Run creation
     - in-process Run mechanism
-  mustNotOwn:
-    - seat ranking
-    - work lifecycle
-    - git merge
-    - Semantic operation choice
-    - evidence confidence
-    - coding merge/approval
-  spec: docs/platform/runner/spec.md
-  status: live
-- id: dispatch-transport
-  canonical: dispatch-transport
-  aliases:
-    - điều phối
-    - "Dispatch Transport & Confinement"
-  meaning: "Supervised attempt dispatch, execution planning, isolation request, and executor adapters."
-  summary: "Builds dispatch plans, requests agent confinement, and launches supervised executor attempts."
-  hexagon: infra
-  stack: T5-execution
-  orchestration-ring: dispatcher
-  paths:
-    - src/runner/dispatch/
-  exceptions:
-    - path: src/runner/dispatch/run-timeout.mjs
-      hexagon: kernel
-      orchestration-ring: none
-      reason: "run timeout constants read by the workflow definition; they play no orchestration role, so they sit at none and every ring may read them"
-  owns:
     - dispatch planning and launch
     - executor adapter invocation
     - confinement request assembly
@@ -873,9 +675,9 @@
     - governance/egress
     - "launch, timeout, cancellation, retry attempt metadata"
   mustNotOwn:
-    - work lifecycle
-    - unit run settlement
     - seat ranking
+    - work lifecycle
+    - git merge
     - Semantic operation choice
     - evidence confidence
     - coding merge/approval
@@ -889,77 +691,18 @@
     - vận hành runner
     - runner-orchestration-paths
     - execution-runner-top
-    - work-driver
   meaning: "Top-level runner orchestration, paths, locks, rigor, and agent definitions."
-  summary: "Orchestrates ready-work selection, stage routing, work dispatch, worktree management, and merge landing."
+  summary: "Orchestrates runner paths, repo locks, rigor rules and agent definitions, and invokes the dispatch surfaces."
   hexagon: use-case
   stack: T8-delivery
   orchestration-ring: launcher
   paths:
-    - src/runner/
     - docs/platform/runner/
-  exceptions:
-    - path: src/runner/paths.mjs
-      hexagon: infra
-      stack: T2-workspace
-      orchestration-ring: none
-      reason: resolves repository and .fgos paths through filesystem and git adapters
-    - path: src/runner/operation-capability.mjs
-      hexagon: domain
-      stack: T0-native
-      reason: derives the dispatch capability of a canonical operation; a leaf module shared by coordination binding and assignment policy, so it sits at the native tier
-    - path: src/runner/rigor.mjs
-      hexagon: kernel
-      stack: T0-native
-      orchestration-ring: none
-      reason: canonical demand-side rigor scale constants imported by kernel modules (work.mjs, capability-config.mjs); rigor scale constants; they play no orchestration role, so they sit at none and every ring may read them
-    - path: src/runner/capability-config.mjs
-      hexagon: kernel
-      stack: T0-native
-      orchestration-ring: none
-      reason: reads capability configuration; it plays no orchestration role, so it sits at none and every ring may call it
-    - path: src/runner/stray-writes.mjs
-      stack: T2-workspace
-      reason: collects evidence of work done outside the workspace a dispatch handed its worker; it inspects the filesystem and git directly, so it stands at the workspace tier
-    - path: src/runner/agent-definitions.mjs
-      stack: T5-execution
-      orchestration-ring: none
-      reason: reads agent definitions for dispatch; it stands at the execution tier (stack T5-execution) and plays no orchestration role, so ring none
-    - path: src/runner/iron-law-gate.mjs
-      hexagon: infra
-      reason: "the iron-law risk and merge-consent gate; it calls the human-gate door adapter src/native/human-gate-door.mjs directly, so it reaches an infra adapter; removed by p-wqd7c2tfii"
-    - path: src/runner/github-adapter.mjs
-      hexagon: infra
-      reason: external adapter invoking GitHub CLI and API operations for PR merges
-    - path: src/runner/worktree.mjs
-      hexagon: infra
-      stack: T2-workspace
-      orchestration-ring: none
-      reason: git worktree and branch adapter for isolated runner claims and merges
-    - path: src/runner/goal-check.mjs
-      stack: T1-identity
-      reason: "the goal-check primitive: runs the item's own verify command through a shell in a given directory; it stands at the identity tier"
-    - path: src/runner/repo-locks.mjs
-      stack: T2-workspace
-      reason: the one door to the runner's repo locks, the main checkout mutex; it takes real locks on the repository, so it stands at the workspace tier
-    - path: src/runner/anti-loop.mjs
-      hexagon: domain
-      reason: anti-loop guard counting execute-phase visits and tracking consecutive goal-check misses per item
-    - path: src/runner/main-checkout-activity.mjs
-      hexagon: infra
-      reason: the someone-just-committed beacon the pre-commit hook leaves on the main checkout; it reads and writes a file there (file work); it does this work itself, so it is an adapter
-    - path: src/runner/worker-log.mjs
-      hexagon: infra
-      reason: the sole writer of .fgos/logs; it appends worker dispatch logs to disk (file work); it does this work itself, so it is an adapter
   owns:
     - runner paths and repo locks
     - agent definitions and rigor rules
-    - Ready-work selection
-    - automation loop policy
-    - declared Stage Operation choice
     - cross-flow routing
     - park/halt behavior
-    - recovery/anti-loop around Work execution
     - invoking lifecycle verbs and dispatch surfaces
   mustNotOwn:
     - work lifecycle
@@ -1109,6 +852,21 @@
     - doc locate
     - locate port
     - locate crate
+    - learning-docs-registry
+    - sổ đăng ký tri thức
+    - enduser-docs-authoring
+    - decision-kind:enduser-docs-authoring
+    - soạn thảo tài liệu người dùng cuối
+    - soạn tài liệu người dùng cuối
+    - enduser-docs-author
+    - enduser-docs-index
+    - decision-kind:enduser-docs-index
+    - đánh chỉ mục tài liệu người dùng cuối
+    - chỉ mục tài liệu người dùng cuối
+    - enduser-docs-tag-index
+    - Knowledge, Learning, And Documentation Registry
+    - Learning, Knowledge, And Documentation Registry
+    - agent memory system
   meaning: Defines how maintained documentation is placed in axes so writers find before create.
   summary: "Finds maintained documentation by hybrid search plus exact scan through fgos doc locate; its search door is semantic-search (space doc-locate)."
   hexagon: domain
@@ -1123,6 +881,12 @@
     - locate port (packages/documentation/rust); its search runs through semantic-search, space doc-locate
     - fgos doc locate sub-verb (wiring apps/fgos/src/wiring/doc_locate.rs)
     - Observe kind fgos.doc.locate (packages/documentation/rust/observe-kinds.json)
+    - knowledge registry and resolution
+    - retrospective learning and doc indexing
+    - retrospective knowledge capture
+    - "doc slot/topic registry, projections, traces"
+    - end-user docs index
+    - learning outputs
   mustNotOwn:
     - convention placement
     - doc checks
@@ -1467,9 +1231,8 @@
   stack: T7-domain
   orchestration-ring: none
   paths:
-    - src/state/domain-registry.mjs
     - scripts/build-domain-registry.mjs
-    - src/state/domain-compile.mjs
+    - scripts/lib/domain-dirs.mjs
   exceptions: []
   owns:
     - "runtime definition registry, domain and workflow loader, workflow definition validation"
@@ -1511,6 +1274,55 @@
     - direct executor launch
     - final confidence outside Run Result Evaluator
   spec: docs/platform/component-boundary.md
+  status: live
+- id: coding-pack
+  parent: coding-domain
+  canonical: coding-pack
+  aliases:
+    - fgos-coding
+    - coding domain pack
+    - gói miền lập trình
+  meaning: "The coding domain pack: its manifest declares the verbs the host routes as `fgos coding <verb>`, and its binary fgos-coding runs them."
+  summary: "Declares the coding pack's verbs and runs them in the fgos-coding binary the release ships."
+  hexagon: entry
+  stack: T7-domain
+  orchestration-ring: none
+  paths:
+    - domains/coding/pack.yaml
+    - domains/coding/rust/
+    - domains/coding/rust/src/authority/mod.rs
+    - domains/coding/rust/src/authority/verb.rs
+  exceptions: []
+  owns:
+    - "the pack manifest domains/coding/pack.yaml: verbs, sub-verbs, flags and permission rows"
+    - "the fgos-coding binary: argument checks against the manifest, project root, and the call into each verb"
+  mustNotOwn:
+    - "routing a verb to a pack (owned by host-surface: apps/fgos/src/pack_exec.rs)"
+    - "the component authority model and its rules (owned by component-authority)"
+  spec: docs/platform/component-authority/spec.md
+  status: live
+- id: component-authority-adapters
+  parent: component-authority
+  canonical: component-authority-adapters
+  aliases:
+    - authority adapters
+  meaning: "The adapters of the component authority verb: the checkout's tracked files and commit trees, the backlog row files, the model directory, the score measure in the event store, and the owner answers asked of the host."
+  summary: "Reads the checkout, the backlog rows, the model directory, the score store and the host's answers for the authority verb."
+  hexagon: infra
+  stack: T7-domain
+  orchestration-ring: none
+  paths:
+    - domains/coding/rust/src/authority/git.rs
+    - domains/coding/rust/src/authority/model_dir.rs
+    - domains/coding/rust/src/authority/rows.rs
+    - domains/coding/rust/src/authority/score.rs
+    - domains/coding/rust/src/host.rs
+  exceptions: []
+  owns:
+    - "the ports' implementations the authority verb wires: checkout, backlog rows, model directory, score store, host approvals"
+  mustNotOwn:
+    - "the model and its rules (owned by component-authority)"
+  spec: docs/platform/component-authority/spec.md
   status: live
 - id: group-thinking
   canonical: group-thinking

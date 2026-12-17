@@ -5,10 +5,13 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { nativeAddonLibraryName, hashFile, computeArtifactDigest } from './release-artifact.mjs';
-import { devHostEnv, devHostManifest } from './dev-host-manifest.mjs';
-import { loadNativeAddon } from '../../src/native/door.mjs';
+import { nativeAddonLibraryName, hashFile, computeArtifactDigest, contentPayloadDigest } from './release-artifact.mjs';
+import { DEV_ADDON_FILE, devAddonDescriptor, devHostEnv, devHostManifest, readDevAddon, withDevAddon } from './dev-host-manifest.mjs';
+import { loadNativeAddon } from './native-door.mjs';
 import { ensureOrtStatic } from '../ort-static.mjs';
+
+/** The domain packs a test host stages beside itself (binary `fgos-<pack>`, `entries.packs`). */
+const DOMAIN_PACKS = ['coding'];
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -84,13 +87,12 @@ function intactGitAddon(cwd, digest, load = false) {
   try {
     if (fs.readFileSync(path.join(directory, GIT_ADDON_SOURCE_DIGEST_FILE), 'utf8') !== digest) return undefined;
     const value = JSON.parse(fs.readFileSync(manifest, 'utf8'));
-    const addon = path.join(cwd, value.components.nativeAddon.path);
-    if (load) loadNativeAddon({ descriptor: { manifest: value, releaseRoot: cwd } });
-    else if (hashFile(addon).slice(7) !== value.components.nativeAddon.digest) return undefined;
+    const descriptor = readDevAddon(manifest);
+    const addon = path.join(cwd, descriptor.path);
+    if (load) loadNativeAddon({ descriptor: { manifest: withDevAddon(value, descriptor), releaseRoot: cwd } });
+    else if (hashFile(addon).slice(7) !== descriptor.digest) return undefined;
     const hostBin = path.join(cwd, value.entries.fgos);
     if (!fs.existsSync(hostBin)) return undefined;
-    // bin/fgos.mjs is part of the manifest; a stale digest rebuilds it.
-    if (value.components.legacyNode.digest !== hashFile(path.join(cwd, 'bin/fgos.mjs'))) return undefined;
     return { manifest, hostBin, addon };
   } catch {
     return undefined;
@@ -155,11 +157,25 @@ export function ensureGitAddon(env = process.env, cwd = REPO_ROOT, locked = true
     fs.mkdirSync(privateDir);
     fs.writeFileSync(path.join(privateDir, 'fgos.node'), addonBytes);
     fs.writeFileSync(path.join(privateDir, hostName), hostBytes, { mode: 0o755 });
-    // The complete release manifest of the staged host, the same shape `npm run fgos:dev` writes; the
-    // host's legacy route and the Node addon loader both read it through the one variable pair. It is
-    // built over the private files, then its paths are renamed to the directory it is published as.
-    const built = devHostManifest({ checkoutRoot: cwd, fgosBin: path.join(privateDir, hostName), addonFile: path.join(privateDir, 'fgos.node') });
-    fs.writeFileSync(path.join(privateDir, 'manifest.json'), `${JSON.stringify(republishedManifest(built, cwd, privateDir, addonDir), null, 2)}\n`);
+    // The domain packs built beside the host: the host runs them for `fgos <pack> ...`.
+    const packBins = {};
+    for (const pack of DOMAIN_PACKS) {
+      const name = `fgos-${pack}${process.platform === 'win32' ? '.exe' : ''}`;
+      const built = path.join(path.dirname(sourceHost), name);
+      if (!fs.existsSync(built)) continue;
+      packBins[pack] = path.join(privateDir, name);
+      fs.writeFileSync(packBins[pack], fs.readFileSync(built), { mode: 0o755 });
+    }
+    // The complete release manifest of the staged host, the same shape `npm run fgos:dev` writes, and the addon
+    // descriptor beside it; the host and the Node addon loader both read them through the one variable pair. They
+    // are built over the private files, then their paths are renamed to the directory they are published as.
+    const fgosBin = path.join(privateDir, hostName);
+    const addonFile = path.join(privateDir, 'fgos.node');
+    const built = devHostManifest({ checkoutRoot: cwd, fgosBin, addonFile, packBins });
+    const descriptor = devAddonDescriptor({ checkoutRoot: cwd, addonFile });
+    const move = movedPath(cwd, privateDir, addonDir);
+    fs.writeFileSync(path.join(privateDir, 'manifest.json'), `${JSON.stringify(republishedManifest(built, move), null, 2)}\n`);
+    fs.writeFileSync(path.join(privateDir, DEV_ADDON_FILE), `${JSON.stringify({ ...descriptor, path: move(descriptor.path) }, null, 2)}\n`);
     fs.writeFileSync(path.join(privateDir, GIT_ADDON_SOURCE_DIGEST_FILE), digest);
     publishAddonDirectory(privateDir, addonDir, () => intactGitAddon(cwd, digest));
   } finally {
@@ -173,15 +189,20 @@ export function ensureGitAddon(env = process.env, cwd = REPO_ROOT, locked = true
   return { addon, manifest, hostBin, cargoEnv };
 }
 
-/** The manifest over files staged in `fromDir`, rewritten to name the same files inside `toDir` and re-digested. */
-function republishedManifest(manifest, cwd, fromDir, toDir) {
+/** The rename of a checkout-relative path inside `fromDir` to the same file inside `toDir`. */
+function movedPath(cwd, fromDir, toDir) {
   const from = path.relative(cwd, fromDir).split(path.sep).join('/');
   const to = path.relative(cwd, toDir).split(path.sep).join('/');
-  const move = (file) => (file.startsWith(`${from}/`) ? `${to}${file.slice(from.length)}` : file);
+  return (file) => (file.startsWith(`${from}/`) ? `${to}${file.slice(from.length)}` : file);
+}
+
+/** The manifest over staged files, rewritten by `move` to name them where they are published and re-digested. */
+function republishedManifest(manifest, move) {
   const { artifactDigest, ...rest } = manifest;
   rest.entries = { ...rest.entries, fgos: move(rest.entries.fgos) };
-  rest.components = { ...rest.components, nativeAddon: { ...rest.components.nativeAddon, path: move(rest.components.nativeAddon.path) } };
+  if (rest.entries.packs) rest.entries.packs = Object.fromEntries(Object.entries(rest.entries.packs).map(([pack, file]) => [pack, move(file)]));
   rest.files = rest.files.map(f => ({ ...f, path: move(f.path) })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  rest.components = { ...rest.components, payload: { ...rest.components.payload, digest: contentPayloadDigest(rest.files, rest.components.payload.root) } };
   return { ...rest, artifactDigest: computeArtifactDigest(rest) };
 }
 
@@ -243,15 +264,16 @@ function inheritedGitAddon(env, cwd) {
     const value = JSON.parse(fs.readFileSync(manifest, 'utf8'));
     const releaseRoot = env.FGOS_ACTIVE_RELEASE_PATH || path.dirname(manifest);
     const hostBin = path.resolve(releaseRoot, value.entries.fgos);
-    if (!value.components?.nativeAddon?.path || !fs.existsSync(hostBin)) return undefined;
-    return { manifest, hostBin, addon: path.resolve(releaseRoot, value.components.nativeAddon.path) };
+    const addon = readDevAddon(manifest)?.path;
+    if (!addon || !fs.existsSync(hostBin)) return undefined;
+    return { manifest, hostBin, addon: path.resolve(releaseRoot, addon) };
   } catch {
     return undefined;
   }
 }
 
 /**
- * Whether the inherited FGOS_ACTIVE_MANIFEST_PATH names a release whose Node payload is this checkout. The
+ * Whether the inherited FGOS_ACTIVE_MANIFEST_PATH names a release whose payload is this checkout. The
  * release root is FGOS_ACTIVE_RELEASE_PATH (the manifest's directory when unset); an activated release
  * elsewhere cannot serve this checkout, and an unreadable or malformed manifest serves nothing.
  */
@@ -259,7 +281,7 @@ function inheritedManifestServes(env, cwd) {
   const manifestPath = env.FGOS_ACTIVE_MANIFEST_PATH;
   if (!manifestPath) return false;
   try {
-    const root = JSON.parse(fs.readFileSync(manifestPath, 'utf8')).components.legacyNode.root;
+    const root = JSON.parse(fs.readFileSync(manifestPath, 'utf8')).components.payload.root;
     if (typeof root !== 'string') return false;
     const releaseRoot = env.FGOS_ACTIVE_RELEASE_PATH || path.dirname(manifestPath);
     return fs.realpathSync(path.resolve(releaseRoot, root)) === fs.realpathSync(cwd);
@@ -330,7 +352,8 @@ export function ensureHostBin(env = process.env, cwd = REPO_ROOT) {
   }
 
   // stderr is captured, echoed after the build, and carried on the error like cargoBuildAddon does.
-  const run = spawnSync('cargo', ['build', '-p', 'fgos'], {
+  // The domain packs build with the host: a test of `fgos <pack> ...` runs the pack the host stages beside it.
+  const run = spawnSync('cargo', ['build', '-p', 'fgos', ...DOMAIN_PACKS.flatMap((pack) => ['-p', `fgos-${pack}`])], {
     cwd,
     env: { ...env, CARGO_TARGET_DIR: targetDir, ...ensureOrtStatic(env) },
     stdio: ['inherit', 'inherit', 'pipe'],

@@ -27,7 +27,10 @@ function mkTempDir(prefix) {
 // No test in this file needs a real HOME -- one shared isolated dir
 // for the whole file is enough.
 const isolatedHome = mkTempDir('fgos-shell-integration-home-');
-const SHELL_ENV = { ...process.env, HOME: isolatedHome };
+// The installed `fgos` every test reaches unless it sets its own PATH: it prints its marker and its argv as JSON.
+const installedDir = mkTempDir('fgos-shell-integration-installed-');
+fs.writeFileSync(path.join(installedDir, 'fgos'), `#!${process.execPath}\nconsole.log('FGOS_MARKER', JSON.stringify(process.argv.slice(2)));\n`, { mode: 0o755 });
+const SHELL_ENV = { ...process.env, HOME: isolatedHome, PATH: `${installedDir}${path.delimiter}${process.env.PATH}` };
 
 function writeBinCache(home, globalFgosPath) {
   const dir = path.join(home, '.fgos', 'runtime');
@@ -35,19 +38,12 @@ function writeBinCache(home, globalFgosPath) {
   fs.writeFileSync(path.join(dir, 'bin-cache.json'), `${JSON.stringify({ globalFgosPath })}\n`);
 }
 
-function writeBinStub(repoRoot, name, marker) {
-  const binDir = path.join(repoRoot, 'bin');
-  fs.mkdirSync(binDir, { recursive: true });
-  const stub = `#!/usr/bin/env node\nconsole.log(${JSON.stringify(marker)}, JSON.stringify(process.argv.slice(2)));\n`;
-  fs.writeFileSync(path.join(binDir, `${name}.mjs`), stub);
-}
-
-function setupRepo() {
-  const repoRoot = mkTempDir('fgos-shell-integration-');
+function setupRepo(prefix = 'fgos-shell-integration-') {
+  const repoRoot = mkTempDir(prefix);
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoRoot });
   execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repoRoot });
-  writeBinStub(repoRoot, 'fgos', 'FGOS_MARKER');
+  fs.writeFileSync(path.join(repoRoot, 'placeholder.txt'), '');
   execFileSync('git', ['add', '-A'], { cwd: repoRoot });
   execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: repoRoot });
   return repoRoot;
@@ -82,18 +78,7 @@ function writePathStub(dir, name, marker) {
   return stubPath;
 }
 
-function setupRepoWithoutBin(prefix) {
-  const repoRoot = mkTempDir(prefix);
-  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repoRoot });
-  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoRoot });
-  execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repoRoot });
-  fs.writeFileSync(path.join(repoRoot, 'placeholder.txt'), '');
-  execFileSync('git', ['add', '-A'], { cwd: repoRoot });
-  execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: repoRoot });
-  return repoRoot;
-}
-
-test('fgos resolves and invokes bin/fgos.mjs from the repo root', () => {
+test('fgos runs the installed fgos from the repo root', () => {
   const repoRoot = setupRepo();
 
   const out = runBash(repoRoot, `source "${scriptPath}"; fgos --x`);
@@ -133,21 +118,16 @@ test('fgos still resolves and invokes correctly even when a leading-underscore h
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
-test('from inside a linked worktree, fgos resolves to the MAIN checkout bin/fgos.mjs, not the worktree-local copy', () => {
+test('from inside a linked worktree, fgos names the MAIN checkout as its --dir, not the worktree', () => {
   const repoRoot = setupRepo();
   const worktreeRoot = mkTempDir('fgos-shell-integration-wt-');
   fs.rmSync(worktreeRoot, { recursive: true, force: true });
   execFileSync('git', ['worktree', 'add', '-q', worktreeRoot, '-b', 'wt-branch'], { cwd: repoRoot });
 
-  // Overwrite the worktree's own (uncommitted) copy of bin/fgos.mjs with a
-  // different marker, so a pass only if the shell function actually
-  // resolved the common dir to the main checkout's bin/fgos.mjs.
-  writeBinStub(worktreeRoot, 'fgos', 'WORKTREE_LOCAL_MARKER');
-
   const out = runBash(worktreeRoot, `source "${scriptPath}"; fgos --z`);
 
   assert.match(out, /FGOS_MARKER/);
-  assert.doesNotMatch(out, /WORKTREE_LOCAL_MARKER/);
+  assert.deepEqual(JSON.parse(out.slice(out.indexOf('['))), ['--z', '--dir', fs.realpathSync(repoRoot)]);
 
   execFileSync('git', ['worktree', 'remove', '--force', worktreeRoot], { cwd: repoRoot });
   fs.rmSync(repoRoot, { recursive: true, force: true });
@@ -196,43 +176,10 @@ test('fgos returns non-zero and prints an error to stderr outside any git repo',
   fs.rmSync(noGitDir, { recursive: true, force: true });
 });
 
-// ─── tsk-2qc-1 D2/D3: tier 2 (project-local node_modules/.bin/fgos) and
-// tier 3's bin cache (runtime/bin-cache.json), extending this file's
-// pre-existing tier-1/tier-3-PATH coverage to all 3 tiers.
+// ─── tsk-2qc-1 D2/D4: the installed step reads the bin cache (runtime/bin-cache.json) first.
 
-test('fgos resolves tier 2 (project-local node_modules/.bin/fgos) when the resolved root has no bin/fgos.mjs and no PATH install exists', () => {
-  const repoRoot = setupRepoWithoutBin('fgos-shell-integration-tier2-');
-  writePathStub(path.join(repoRoot, 'node_modules', '.bin'), 'fgos', 'PROJECT_LOCAL_FGOS_MARKER');
-
-  const out = execFileSync('bash', ['-c', `source "${scriptPath}"; fgos --w`], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    env: { ...SHELL_ENV, PATH: minimalSystemPath() },
-  });
-
-  assert.match(out, /PROJECT_LOCAL_FGOS_MARKER/);
-  assert.match(out, /--w/);
-  fs.rmSync(repoRoot, { recursive: true, force: true });
-});
-
-test('fgos tier 2 walks up from a nested cwd to find node_modules/.bin/fgos at the repo root', () => {
-  const repoRoot = setupRepoWithoutBin('fgos-shell-integration-tier2-nested-');
-  writePathStub(path.join(repoRoot, 'node_modules', '.bin'), 'fgos', 'PROJECT_LOCAL_FGOS_MARKER');
-  const nested = path.join(repoRoot, 'a', 'b', 'c');
-  fs.mkdirSync(nested, { recursive: true });
-
-  const out = execFileSync('bash', ['-c', `source "${scriptPath}"; fgos --w`], {
-    cwd: nested,
-    encoding: 'utf8',
-    env: { ...SHELL_ENV, PATH: minimalSystemPath() },
-  });
-
-  assert.match(out, /PROJECT_LOCAL_FGOS_MARKER/);
-  fs.rmSync(repoRoot, { recursive: true, force: true });
-});
-
-test('fgos resolves tier 3 from the bin cache (runtime/bin-cache.json) without shelling out to a live PATH lookup', () => {
-  const repoRoot = setupRepoWithoutBin('fgos-shell-integration-tier3-cache-');
+test('fgos resolves the installed fgos from the bin cache (runtime/bin-cache.json) without shelling out to a live PATH lookup', () => {
+  const repoRoot = setupRepo('fgos-shell-integration-tier3-cache-');
   const cachedBinDir = mkTempDir('fgos-shell-integration-cached-bin-');
   const cachedBinPath = writePathStub(cachedBinDir, 'fgos', 'CACHED_GLOBAL_FGOS_MARKER');
   const cacheHome = mkTempDir('fgos-shell-integration-cache-home-');
@@ -254,7 +201,7 @@ test('fgos resolves tier 3 from the bin cache (runtime/bin-cache.json) without s
 });
 
 test('fgos self-heals past a stale bin cache entry (cached path no longer exists on disk) by falling back to a live PATH probe', () => {
-  const repoRoot = setupRepoWithoutBin('fgos-shell-integration-tier3-stale-cache-');
+  const repoRoot = setupRepo('fgos-shell-integration-tier3-stale-cache-');
   const cacheHome = mkTempDir('fgos-shell-integration-stale-cache-home-');
   writeBinCache(cacheHome, '/nonexistent/stale-fgos-path');
   const pathStubDir = mkTempDir('fgos-shell-integration-pathstub-');
@@ -272,8 +219,8 @@ test('fgos self-heals past a stale bin cache entry (cached path no longer exists
   fs.rmSync(pathStubDir, { recursive: true, force: true });
 });
 
-test('fgos falls back to a real PATH install when the resolved root has no bin/fgos.mjs', () => {
-  const repoRoot = setupRepoWithoutBin('fgos-shell-integration-no-bin-');
+test('fgos falls back to a real PATH install when no activation answers', () => {
+  const repoRoot = setupRepo('fgos-shell-integration-no-bin-');
   const pathStubDir = mkTempDir('fgos-shell-integration-pathstub-');
   writePathStub(pathStubDir, 'fgos', 'PATH_FGOS_MARKER');
 
@@ -287,7 +234,7 @@ test('fgos falls back to a real PATH install when the resolved root has no bin/f
 });
 
 test('fgos falls back to a real PATH install under zsh, not just bash (regression: `type -P` is bash-only and silently breaks this branch under zsh)', () => {
-  const repoRoot = setupRepoWithoutBin('fgos-shell-integration-no-bin-');
+  const repoRoot = setupRepo('fgos-shell-integration-no-bin-');
   const pathStubDir = mkTempDir('fgos-shell-integration-pathstub-');
   writePathStub(pathStubDir, 'fgos', 'PATH_FGOS_MARKER');
 
@@ -300,8 +247,8 @@ test('fgos falls back to a real PATH install under zsh, not just bash (regressio
   fs.rmSync(pathStubDir, { recursive: true, force: true });
 });
 
-test('fgos prints a clear error, not a raw Node stack, when the resolved root has no bin/fgos.mjs and no PATH install exists', () => {
-  const repoRoot = setupRepoWithoutBin('fgos-shell-integration-no-bin-no-path-');
+test('fgos prints a clear error when no activation answers and no PATH install exists', () => {
+  const repoRoot = setupRepo('fgos-shell-integration-no-bin-no-path-');
   const bashDir = path.dirname(execFileSync('which', ['bash']).toString().trim());
   const gitDir = path.dirname(execFileSync('which', ['git']).toString().trim());
   const minimalPath = [...new Set([bashDir, gitDir])].join(':');
@@ -313,8 +260,7 @@ test('fgos prints a clear error, not a raw Node stack, when the resolved root ha
   });
 
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /no bin\/fgos\.mjs/);
-  assert.doesNotMatch(result.stderr, /Cannot find module/);
+  assert.match(result.stderr, /no activated release for .* and no fgos install on PATH \(install with fgctl\)/);
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
@@ -354,7 +300,7 @@ test('fgos runs the release the machine store holds for the activation and refus
   fs.writeFileSync(shimPath, '#!/usr/bin/env bash\necho "SHIM_MARKER" "$@"\n');
   fs.chmodSync(shimPath, 0o755);
 
-  // No activation: the committed shim is refused and the checkout entry answers.
+  // No activation: the committed shim is refused and the installed fgos answers.
   const refused = runBash(repoRoot, `source "${scriptPath}"; fgos --x`);
   assert.match(refused, /FGOS_MARKER/);
   assert.doesNotMatch(refused, /SHIM_MARKER/);

@@ -6,15 +6,22 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { validateWorkflow } from '../../src/workflow/definition.mjs';
-import { runDirOf } from '../../src/native/execution-door.mjs';
+import { nativeDoor } from '../../scripts/lib/native-door.mjs';
 import { makeFixtureDir } from './fixture-dir.mjs';
 import { statusWorkflow } from './workflow-status.mjs';
 
+/** A case's run directory, as the Execution crate names it. */
+const runDirOf = (mainRoot, caseId) => nativeDoor().execution.runDirOf({ mainRoot, caseId });
+
 export const FRAME = Object.freeze({ dispatches: 8, mutatingDispatches: 4, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: 'standard' });
 
-/** A guide with a diagnostic milestone, two delivery milestones, a consent milestone and both kinds of decision point. */
-export const conductorWorkflow = (extra = {}) => validateWorkflow(conductorDefinition(extra));
+/**
+ * A guide with a diagnostic milestone, two delivery milestones, a consent milestone and both kinds of decision point:
+ * `conductorDefinition()` as the definition loader normalises it, frozen in
+ * test/fixtures/workflow/conductor-case-fixture.normalised.json when the Node loader was retired (harden 5n). The
+ * normalisation itself is proved by packages/workflow/rust/tests/definition.rs.
+ */
+const conductorWorkflow = () => JSON.parse(fs.readFileSync(new URL('../fixtures/workflow/conductor-case-fixture.normalised.json', import.meta.url), 'utf8'));
 
 /** The guide's definition as a project registers it (a file under `core/workflows/`). */
 export function conductorDefinition(extra = {}) {

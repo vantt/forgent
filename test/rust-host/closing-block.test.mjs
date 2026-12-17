@@ -1,86 +1,21 @@
 // What `fgctl init`, `upgrade` and `repair` print and exit with once the activation is done: the closing block built
-// from `fgos doctor --json`. The doctor is the host's; the rows of the Node-owned layers come from the payload's
-// rows bridge, which one release copy answers with canned rows, so the block's wiring (stdout, exit code,
-// transaction record) is proven independently of the machine running the test; the block's wording has its own unit
-// tests beside `closing_block`.
+// from `fgos doctor --json`. The doctor is the host's, judged over a project this file sets up so that every row it
+// reads passes, fails or names a fix on purpose; the block's wording has its own unit tests beside `closing_block`.
 import '../helpers/process-tmp-root.mjs';
-import { test, before, after } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { computeArtifactDigest, hashFile } from '../../scripts/lib/release-artifact.mjs';
 import { gatewayTokenPath } from '../helpers/config-fixture.mjs';
 import { useReleaseFixture, useInitializedWorkspace, fixture, runFgctl, runFgctlRaw, removeStateHome } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
 
-// What the bridge answers per row id; every row it is not told about passes. Only rows the registry still bridges
-// (owner `bridge:*`) reach it, so the canned ids are bridged rows. The registry decides the level of a row and the
-// fix of a failing one: a fail of a row a registered fix repairs names `fgos doctor --fix`.
-const CANNED = {
-  ok: {},
-  pending: { 'root-drift': { passed: true, message: 'warning: drifted', fixCommand: 'fgos doctor --fix' } },
-  failing: {
-    'domain-registry-compiled': { passed: false, message: 'the registry is not compiled' },
-  },
-};
-
-/** The payload's rows bridge of a release copy, replaced by one that answers from `CANNED_DOCTOR` and logs each call. */
-const CANNED_BRIDGE = `import fs from 'node:fs';
-const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-if (process.env.CALL_LOG) fs.appendFileSync(process.env.CALL_LOG, 'doctor ' + input.phase + '\\n');
-const canned = JSON.parse(process.env.CANNED_DOCTOR ?? '{}');
-const write = (kind, body) => fs.writeSync(1, '\\u001eFGOS-DOCTOR-BRIDGE ' + JSON.stringify({ kind, ...body }) + '\\n');
-for (const id of input.ids) {
-  if (input.phase === 'fix') write('fix', { id, changed: false, message: 'canned' });
-  else write('row', { id, ...(canned[id] ?? { passed: true, message: 'fine' }) });
-}
-write('end', { count: input.ids.length });
-`;
-
-/** A copy of the fixture release whose rows bridge answers the canned rows, and whose payload logs its own calls. */
-function releaseWithCannedDoctor() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-closing-rel-'));
-  fs.cpSync(fixture.releaseDir, dir, { recursive: true });
-  const payload = path.join(dir, 'libexec', 'legacy-node');
-  const mjs = path.join(payload, 'bin', 'fgos.mjs');
-  const original = fs.readFileSync(mjs, 'utf8');
-  const lineEnd = original.indexOf('\n');
-  const injection = `if (process.env.CALL_LOG) (await import('node:fs')).appendFileSync(process.env.CALL_LOG, process.argv.slice(2).join(' ') + '\\n');\n`;
-  fs.writeFileSync(mjs, original.slice(0, lineEnd + 1) + injection + original.slice(lineEnd + 1));
-  const bridge = path.join(payload, 'src', 'setup', 'doctor-bridge.mjs');
-  fs.writeFileSync(bridge, CANNED_BRIDGE);
-  const manifestPath = path.join(dir, 'manifest.json');
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const digest = hashFile(mjs);
-  for (const f of manifest.files) {
-    if (f.path === 'libexec/legacy-node/bin/fgos.mjs') {
-      f.digest = digest;
-      f.size = fs.statSync(mjs).size;
-    }
-    if (f.path === 'libexec/legacy-node/src/setup/doctor-bridge.mjs') {
-      f.digest = hashFile(bridge);
-      f.size = fs.statSync(bridge).size;
-    }
-  }
-  manifest.components.legacyNode.digest = digest;
-  delete manifest.artifactDigest;
-  manifest.artifactDigest = computeArtifactDigest(manifest);
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
-  return { dir, digest: manifest.artifactDigest };
-}
-
-// One canned copy for the file: init copies it into each case's own state home and never writes into it.
-let release = null;
-before(() => {
-  release = releaseWithCannedDoctor();
-});
-after(() => {
-  if (release) fs.rmSync(release.dir, { recursive: true, force: true });
-});
+// Init copies the fixture release into each case's own state home and never writes into it.
+const release = { get dir() { return fixture.releaseDir; }, get digest() { return fixture.digest; } };
 
 function withProject(fn) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-closing-home-'));
@@ -142,18 +77,16 @@ const transactionStatus = (state) => {
   return JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')).status;
 };
 
-// The tail steps only: the payload also logs the hook calls that `doctor --fix` makes, and the bridge each of its calls.
-// The bridge runs each stretch of fixes it still owns as one call, and the host runs the others itself, so a doctor
-// that fixes calls it once per stretch: consecutive `doctor fix` entries are one step here.
-const calls = (log) => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [])
-  .filter((c) => /^(init|doctor)\b/.test(c))
-  .filter((call, at, all) => !(call === 'doctor fix' && all[at - 1] === 'doctor fix'));
+// The doctor runs of a tail, read from the host's invocation records (`FGOS_INVOCATION_RECORD_PATH`): one
+// `doctor.run` record per `fgos doctor` call, `--fix` included.
+const doctorRuns = (records) => (fs.existsSync(records) ? fs.readFileSync(records, 'utf8').trim().split('\n') : [])
+  .filter((line) => line && JSON.parse(line).operation_id === 'doctor.run').length;
 
 test('init ends on Ready and one runnable next step, exits 0 and completes the transaction when doctor is ok; a clean doctor ends the tail after init and one doctor run, and a rerun of the active release says nothing to do', () => {
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
-    const log = path.join(home, 'calls.log');
-    const env = { ...machineEnv(home), PATH, CANNED_DOCTOR: JSON.stringify(CANNED.ok), CALL_LOG: log };
+    const log = path.join(home, 'records.jsonl');
+    const env = { ...machineEnv(home), PATH, FGOS_INVOCATION_RECORD_PATH: log };
     const first = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
     assert.equal(first.status, 0, first.stderr);
     const lines = first.stdout.trim().split('\n');
@@ -162,14 +95,14 @@ test('init ends on Ready and one runnable next step, exits 0 and completes the t
     assert.equal(lines.length, 2);
     assert.equal(transactionStatus(state), 'complete');
     // `init` creates the Git journal, so a fresh project's first doctor is clean: init, then one doctor run.
-    assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check'], 'init always runs (it asks the bridge for the Work store)');
+    assert.equal(doctorRuns(log), 1, 'a clean doctor ends the tail after one doctor run');
     fs.rmSync(log);
 
     for (const args of [['init', '--from', release.dir], ['upgrade', '--from', release.dir]]) {
       const again = runFgctlRaw(args, { cwd: proj, stateHome: state, env });
       assert.equal(again.status, 0, `${args[0]}: ${again.stderr}`);
       assert.match(again.stdout, /^nothing to do: fgOS (.+ )?already active, doctor ok\nNext: .*fgos run "<prompt>"\n$/, args[0]);
-      assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check'], `${args[0]} runs init and one doctor`);
+      assert.equal(doctorRuns(log), 1, `${args[0]} runs init and one doctor`);
       fs.rmSync(log);
     }
     assert.equal(transactionStatus(state), 'complete');
@@ -177,33 +110,39 @@ test('init ends on Ready and one runnable next step, exits 0 and completes the t
     const repaired = runFgctlRaw(['repair'], { cwd: proj, stateHome: state, env });
     assert.equal(repaired.status, 0, repaired.stderr);
     assert.match(repaired.stdout, /^Ready: fgOS (.+ )?active /, 'repair re-publishes, so it is never a no-op');
-    assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check']);
+    assert.equal(doctorRuns(log), 1);
   });
 });
 
-test('a doctor that still names a fix runs doctor --fix (its fixes, then its rows) and a second doctor before the closing block', () => {
+test('a doctor that still names a fix runs doctor --fix and a second doctor before the closing block', () => {
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
-    const log = path.join(home, 'calls.log');
-    const env = { ...machineEnv(home), PATH, CANNED_DOCTOR: JSON.stringify(CANNED.pending), CALL_LOG: log };
+    const log = path.join(home, 'records.jsonl');
+    const env = { ...machineEnv(home), PATH, FGOS_INVOCATION_RECORD_PATH: log };
+    // A missing gateway token fails a row its registered fix repairs: the first doctor names `fgos doctor --fix`.
+    const token = gatewayTokenPath(path.join(home, '.fgos'));
     assert.equal(runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env }).status, 0);
     fs.rmSync(log);
+    fs.rmSync(token);
     const again = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stdout, /^Ready: already up to date at /);
-    // No fix is bridged any more, so the --fix run reaches the bridge only for its rows: three row judgments, the
-    // first doctor's, the --fix run's and the second doctor's.
-    assert.deepEqual(calls(log), ['doctor work-store-init', 'doctor check', 'doctor check', 'doctor check']);
+    assert.ok(fs.existsSync(token), 'doctor --fix wrote the token');
+    // The first doctor, the --fix run and the second doctor.
+    assert.equal(doctorRuns(log), 3);
   });
 });
 
 test('init lists each failing check with its fix, exits 2 (precondition) and marks the transaction degraded when doctor is not ok', () => {
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
-    const env = { ...machineEnv(home), PATH, CANNED_DOCTOR: JSON.stringify(CANNED.failing) };
+    // A project that ships fgOS's own pre-commit guard with core.hooksPath unwired fails a release row no fix repairs.
+    fs.mkdirSync(path.join(proj, '.githooks'));
+    fs.writeFileSync(path.join(proj, '.githooks', 'pre-commit'), '#!/bin/sh\n# str65-worktree-isolation-enforcement\nexit 0\n', { mode: 0o755 });
+    const env = { ...machineEnv(home), PATH };
     const res = runFgctlRaw(['init', '--from', release.dir], { cwd: proj, stateHome: state, env });
     assert.equal(res.status, 2, 'precondition, the exit-code table\'s code for a ready-later release');
-    assert.equal(res.stdout, '1 check needs you:\n  1. domain-registry-compiled: the registry is not compiled\n');
+    assert.match(res.stdout, /^1 check needs you:\n  1\. main-checkout-hook-wired: core\.hooksPath not wired to \.githooks/);
     assert.match(res.stderr, /not ready/);
     assert.equal(transactionStatus(state), 'ready-degraded');
     assert.ok(fs.existsSync(path.join(proj, '.fgos', 'installation', 'activation.json')), 'the release stays activated');

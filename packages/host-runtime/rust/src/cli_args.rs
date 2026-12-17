@@ -1,10 +1,10 @@
-//! The CLI argument parser, the Rust twin of `src/cli/parse-args.mjs`.
+//! The CLI argument parser, the one reader of an `fgos` call.
 //!
-//! Both read a call the same way: `--name value` takes the next token unless it starts with `--`, a bare
+//! It reads a call this way: `--name value` takes the next token unless it starts with `--`, a bare
 //! `--name` is `true`, everything else is positional in order. There is no `--name=value` form and no short
-//! flag; `-h` is a positional here, as in Node. A repeated flag keeps its last use, except the repeatable
-//! flags, which collect every use. The rows of `test/rust-host/fixtures/parse-args-vectors.json` are the shared
-//! contract; Node reads the same file in `test/cli/parse-args-vectors.test.mjs`.
+//! flag; `-h` is a positional here. A repeated flag keeps its last use, except the repeatable
+//! flags, which collect every use. The rows of `test/rust-host/fixtures/parse-args-vectors.json` are the
+//! contract, read by this module's tests.
 
 use std::ffi::OsString;
 
@@ -27,7 +27,7 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-/// Flags given more than once collect every use into a list (`REPEATABLE_FLAGS` in `parse-args.mjs`).
+/// Flags given more than once collect every use into a list.
 pub const REPEATABLE_FLAGS: [&str; 2] = ["context-ref", "param"];
 
 /// One use of a flag: bare, or with a value.
@@ -161,6 +161,128 @@ fn record(
         flags[at].1 = FlagValue::One(scalar);
     } else {
         flags.push((key.to_owned(), FlagValue::One(scalar)));
+    }
+}
+
+/// The flags every verb accepts, besides its own; the unknown-flag text never lists them among a verb's own.
+pub const GLOBAL_FLAGS: [&str; 3] = ["dir", "json", "help"];
+
+/// One call read once: the tokens after the verb, with the shared argument parser.
+pub struct Call {
+    first: Option<String>,
+    parsed: ParsedArgs,
+    /// The flags before a bare `--`: what follows it is positional for the native verbs' own parsers.
+    flags_scope: ParsedArgs,
+    /// The tokens after the first bare `--`: arguments, never flags.
+    after_separator: Vec<String>,
+    /// The tokens after the verb.
+    tokens: Vec<String>,
+}
+
+impl Call {
+    /// `cli_args[0]` is the verb; everything after it is the call. Tokens are decoded the way Node receives them.
+    pub fn new(cli_args: &[OsString]) -> Self {
+        let tokens: Vec<OsString> = cli_args
+            .iter()
+            .skip(1)
+            .map(|a| OsString::from(a.to_string_lossy().into_owned()))
+            .collect();
+        let before_separator = tokens
+            .iter()
+            .position(|t| t == "--")
+            .unwrap_or(tokens.len());
+        let parse = |tokens: &[OsString]| parse_args(tokens).unwrap_or_default();
+        let text = |tokens: &[OsString]| -> Vec<String> {
+            tokens
+                .iter()
+                .map(|t| t.to_string_lossy().into_owned())
+                .collect()
+        };
+        Self {
+            first: tokens.first().map(|t| t.to_string_lossy().into_owned()),
+            parsed: parse(&tokens),
+            flags_scope: parse(&tokens[..before_separator]),
+            after_separator: text(tokens.get(before_separator + 1..).unwrap_or_default()),
+            tokens: text(&tokens),
+        }
+    }
+
+    /// The call as the registry's declarations read it.
+    pub fn parsed(&self) -> &ParsedArgs {
+        &self.parsed
+    }
+
+    /// The flags and positionals before a bare `--`.
+    pub fn flags(&self) -> &ParsedArgs {
+        &self.flags_scope
+    }
+
+    /// The first token after the verb, whatever it is.
+    pub fn first(&self) -> Option<&str> {
+        self.first.as_deref()
+    }
+
+    /// The sub-command word of a verb: the first positional of the shared parser.
+    pub fn sub_word(&self) -> Option<&str> {
+        self.parsed.positional.first().map(String::as_str)
+    }
+
+    /// The arguments of a verb after its sub-command: the positionals before a bare `--`, then everything after it.
+    pub fn arguments(&self) -> Vec<String> {
+        self.flags_scope
+            .positional
+            .iter()
+            .skip(1)
+            .chain(&self.after_separator)
+            .cloned()
+            .collect()
+    }
+
+    /// The tokens after the verb with the sub-command taken out: what a verb's own flags and arguments are read from.
+    pub fn without_sub(&self) -> Vec<String> {
+        let sub_at = self.parsed.first_positional_at;
+        self.tokens
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| Some(*at) != sub_at)
+            .map(|(_, token)| token.clone())
+            .collect()
+    }
+
+    /// The project the call is aimed at, as `--dir` names it. A bare `--dir` is the empty path, which the root door
+    /// refuses, as the Node CLI does.
+    pub fn named_dir(&self) -> Option<String> {
+        match self.flags_scope.flag("dir")? {
+            FlagValue::One(FlagScalar::Str(path)) => Some(path.clone()),
+            FlagValue::One(FlagScalar::Bool) | FlagValue::Many(_) => Some(String::new()),
+        }
+    }
+
+    /// The value of a flag that takes one: absent is `None`, a bare use is refused.
+    pub fn value(&self, name: &str) -> Result<Option<String>, String> {
+        match self.flags_scope.flag(name) {
+            None => Ok(None),
+            Some(FlagValue::One(FlagScalar::Str(text))) => Ok(Some(text.clone())),
+            Some(_) => Err(format!("--{name} requires a value")),
+        }
+    }
+
+    /// Whether a flag that takes no value is given: a use that took the next token as a value is refused, since
+    /// that token is a word of the call, not the flag's.
+    pub fn switch(&self, name: &str) -> Result<bool, String> {
+        match self.flags_scope.flag(name) {
+            None => Ok(false),
+            Some(FlagValue::One(FlagScalar::Bool)) => Ok(true),
+            Some(_) => Err(format!("--{name} takes no value")),
+        }
+    }
+
+    /// The first flag, in the order the Node CLI lists them, that is neither in `allowed` nor one every verb takes.
+    pub fn flag_outside(&self, allowed: &[&str]) -> Option<&str> {
+        self.flags_scope
+            .names_in_node_order()
+            .into_iter()
+            .find(|name| !allowed.contains(name) && !GLOBAL_FLAGS.contains(name))
     }
 }
 

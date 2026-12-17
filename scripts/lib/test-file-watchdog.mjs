@@ -24,8 +24,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { worktreeRegistrationsUnder } from './git-dir-layout.mjs';
 import { pruneGoneCheckouts } from './git-ports.mjs';
-import { judge, observe, scan, signalByIdentity } from '../../src/native/process-identity.mjs';
-import { stopProcessesInside } from '../../src/native/stop-processes-inside.mjs';
+import { judge, observe, scan, signalByIdentity, stopProcessesInside } from './native-door.mjs';
 
 // ps prints whole seconds from a clock sampled per process, so a child may
 // read a little older than its parent; the ceiling applies when the parent is

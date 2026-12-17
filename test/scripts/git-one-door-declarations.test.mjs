@@ -203,8 +203,7 @@ test('configured declarations refuse escaping program parameters even with a kno
 });
 
 // This is the indexed-config shape behind the five retiring configured declarations. No other
-// declaration test proves their provenance independently of an owner-supplied class label. The
-// reader is not named `readConfig`: that name is the config door, which the scan trusts by name.
+// declaration test proves their provenance independently of an owner-supplied class label.
 test('indexed returned configuration proves the program without trusting an escaping outer caller', (t) => {
   const f = fixture(t);
   const source = `import { execFileSync } from 'node:child_process';

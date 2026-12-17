@@ -151,13 +151,13 @@
     {
       "id": "git-addon-unavailable",
       "section": "12",
-      "owner": "the Node door (src/native/door.mjs)",
+      "owner": "the Node door (scripts/lib/native-door.mjs)",
       "meaning": "The native addon is shipped but cannot be used (missing or unsafe path, target or ABI mismatch); the door names it, this crate never sees it."
     },
     {
       "id": "git-addon-not-shipped",
       "section": "12",
-      "owner": "the Node door (src/native/door.mjs)",
+      "owner": "the Node door (scripts/lib/native-door.mjs)",
       "meaning": "No native addon is shipped on this channel; the door names it, this crate never sees it."
     }
   ]

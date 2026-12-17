@@ -12,9 +12,6 @@
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
-#[path = "../src/wiring/authority_model_dir.rs"]
-mod authority_model_dir;
-#[allow(dead_code)]
 #[path = "../src/wiring/backlog_checkpoint.rs"]
 mod backlog_checkpoint;
 #[allow(dead_code)]
@@ -23,9 +20,6 @@ mod backlog_door;
 #[allow(dead_code)]
 #[path = "../src/wiring/backlog_host.rs"]
 mod backlog_host;
-#[allow(dead_code)]
-#[path = "../src/wiring/event_store_clone.rs"]
-mod event_store_clone;
 #[allow(dead_code)]
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;

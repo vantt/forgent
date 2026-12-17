@@ -171,7 +171,7 @@ export async function createTerminalProject({ name = 'tp', confined = false } = 
         capability: 'docs:write',
         writes: [],
       }));
-      const call = fgosProcess(path.resolve('bin/fgos.mjs'), ['run', '--unit', unitFile, '--dir', repoDir], { ...project.env(), HERDR_ENV: '1', ...extraEnv });
+      const call = fgosProcess(['run', '--unit', unitFile, '--dir', repoDir], { ...project.env(), HERDR_ENV: '1', ...extraEnv });
       const child = spawn(call.command, call.args, { cwd: repoDir, env: call.env, stdio: ['ignore', 'pipe', 'pipe'] });
       let stdout = '';
       let stderr = '';
@@ -225,7 +225,7 @@ export async function createTerminalProject({ name = 'tp', confined = false } = 
       });
       const unitFile = path.join(repoDir, 'unit.json');
       fs.writeFileSync(unitFile, JSON.stringify({ id: 'u-1', objective: 'Inspect the docs', capability: 'docs:write', writes: [], ...unit }));
-      const call = fgosProcess(path.resolve('bin/fgos.mjs'), ['run', '--unit', unitFile, '--dir', repoDir, ...(worktree ? ['--worktree', worktree] : []), ...(caseRef ? ['--case', caseRef.caseId, '--activity', caseRef.activity] : [])], { ...project.env(), HERDR_ENV: '1' });
+      const call = fgosProcess(['run', '--unit', unitFile, '--dir', repoDir, ...(worktree ? ['--worktree', worktree] : []), ...(caseRef ? ['--case', caseRef.caseId, '--activity', caseRef.activity] : [])], { ...project.env(), HERDR_ENV: '1' });
       const child = spawn(call.command, call.args, { cwd: repoDir, env: call.env, stdio: ['ignore', 'pipe', 'pipe'] });
       let stdout = '';
       let stderr = '';

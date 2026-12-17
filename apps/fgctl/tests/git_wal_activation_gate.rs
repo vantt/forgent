@@ -39,13 +39,6 @@ const HOST_ENTRIES: &[&str] = if cfg!(windows) {
 } else {
     &["bin/fgos"]
 };
-/// The addon target the release manifest invariant expects for this OS: its
-/// rule is private to the distribution crate (`windows` releases name `win32-x64`).
-const ADDON_TARGET: &str = if cfg!(windows) {
-    "win32-x64"
-} else {
-    "linux-x64"
-};
 /// The Git door trusts only owner-only state directories; Windows has no mode bits to set.
 fn owner_only(path: &Path) {
     #[cfg(unix)]
@@ -85,23 +78,16 @@ fn windows_host() -> Vec<u8> {
     })
     .clone()
 }
-fn assert_addon_next_step(stderr: &str) {
-    let script = if cfg!(windows) {
-        "install.ps1"
-    } else {
-        "install.sh"
-    };
-    assert!(stderr.contains("git-addon-missing"), "{stderr}");
-    assert!(
-        stderr.contains(&format!("install script ({script}) for tag v0.1.0-fixture")),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("restore the global and project config files"),
-        "{stderr}"
-    );
-}
+/// A staged release as this build writes it: schema version 2, one content payload, nothing of Node.
 fn candidate(root: &Path, wal: bool) {
+    stage_candidate(root, wal, 2);
+}
+/// A staged release as one built before the content payload: schema version 1, a Node payload and the native addon
+/// it loaded. `fgctl` must still verify and reactivate one, so a rollback to an older release keeps working.
+fn candidate_v1(root: &Path, wal: bool) {
+    stage_candidate(root, wal, 1);
+}
+fn stage_candidate(root: &Path, wal: bool, version: u32) {
     // The tail's last call, `doctor --json`, must answer with a doctor result.
     #[cfg(unix)]
     let host: Vec<u8> = b"#!/bin/sh\ncase \"$*\" in *--json*) echo '{\"data\":{\"ok\":true,\"next\":[],\"checks\":[]}}';; esac\nexit 0\n".to_vec();
@@ -111,9 +97,7 @@ fn candidate(root: &Path, wal: bool) {
     #[cfg(windows)]
     let host: Vec<u8> = windows_host();
     let host = host.as_slice();
-    let legacy = b"console.log('fixture');\n";
     fs::create_dir_all(root.join("bin")).unwrap();
-    fs::create_dir_all(root.join("libexec/legacy-node/bin")).unwrap();
     for entry in HOST_ENTRIES {
         fs::write(root.join(entry), host).unwrap();
         #[cfg(unix)]
@@ -122,13 +106,37 @@ fn candidate(root: &Path, wal: bool) {
             fs::set_permissions(root.join(entry), fs::Permissions::from_mode(0o755)).unwrap();
         }
     }
-    fs::write(root.join("libexec/legacy-node/bin/fgos.mjs"), legacy).unwrap();
-    let mut m = serde_json::json!({"schemaVersion":1,"entries":{"fgos":HOST_ENTRY},"releaseVersion":"v0.1.0-fixture","capabilities":if wal { vec!["git-wal-v1"] } else { vec![] },"components":{"legacyNode":{"root":"libexec/legacy-node","entry":"bin/fgos.mjs","digest":hash(legacy)}},"requires":{},"stateSchemas":{"read":["1"],"write":["1"],"migrations":[]},"target":{"os":OS,"arch":"x64"},"files":HOST_ENTRIES.iter().map(|entry| serde_json::json!({"path":entry,"kind":"file","digest":hash(host),"mode":"755","class":"immutable-entry"})).chain([serde_json::json!({"path":"libexec/legacy-node/bin/fgos.mjs","kind":"file","digest":hash(legacy),"mode":"644","class":"immutable-runtime"})]).collect::<Vec<_>>()});
-    let addon = b"fixture native addon";
-    fs::create_dir_all(root.join("native")).unwrap();
-    fs::write(root.join("native/fgos.node"), addon).unwrap();
-    m["components"]["nativeAddon"] = serde_json::json!({"path":"native/fgos.node","digest":format!("{:x}",Sha256::digest(addon)),"target":ADDON_TARGET,"napiVersion":8,"capabilities":["git-wal-v1"],"crateChecksums":fgos_distribution::manifest::native_addon_crate_checksums()});
-    m["files"].as_array_mut().unwrap().push(serde_json::json!({"path":"native/fgos.node","kind":"file","digest":hash(addon),"mode":"644","class":"immutable-runtime"}));
+    let (payload, payload_file): (&[u8], &str) = if version == 1 {
+        (
+            b"console.log('fixture');\n",
+            "libexec/legacy-node/bin/fgos.mjs",
+        )
+    } else {
+        (b"# shipped content\n", "share/fgos/core/README.md")
+    };
+    fs::create_dir_all(root.join(payload_file).parent().unwrap()).unwrap();
+    fs::write(root.join(payload_file), payload).unwrap();
+    let mut m = serde_json::json!({"schemaVersion":version,"entries":{"fgos":HOST_ENTRY},"releaseVersion":"v0.1.0-fixture","capabilities":if wal { vec!["git-wal-v1"] } else { vec![] },"components":{},"requires":{},"stateSchemas":{"read":["1"],"write":["1"],"migrations":[]},"target":{"os":OS,"arch":"x64"},"files":HOST_ENTRIES.iter().map(|entry| serde_json::json!({"path":entry,"kind":"file","digest":hash(host),"mode":"755","class":"immutable-entry"})).chain([serde_json::json!({"path":payload_file,"kind":"file","digest":hash(payload),"mode":"644","class":"immutable-runtime"})]).collect::<Vec<_>>()});
+    if version == 1 {
+        m["components"]["legacyNode"] = serde_json::json!({"root":"libexec/legacy-node","entry":"bin/fgos.mjs","digest":hash(payload)});
+        m["requires"]["node"] = serde_json::json!(">=18");
+        // An older release's addon entry is read as it stands: its bytes are proved by their `files[]` row.
+        let addon = b"fixture native addon";
+        fs::create_dir_all(root.join("native")).unwrap();
+        fs::write(root.join("native/fgos.node"), addon).unwrap();
+        m["components"]["nativeAddon"] = serde_json::json!({"path":"native/fgos.node","digest":format!("{:x}",Sha256::digest(addon)),"target":"linux-x64","napiVersion":8,"capabilities":["git-wal-v1"],"crateChecksums":{}});
+        m["files"].as_array_mut().unwrap().push(serde_json::json!({"path":"native/fgos.node","kind":"file","digest":hash(addon),"mode":"644","class":"immutable-runtime"}));
+    } else {
+        m["components"]["payload"] =
+            serde_json::json!({"root":"share/fgos","digest":"sha256:pending"});
+        m["artifactDigest"] = serde_json::json!("sha256:pending");
+        let parsed = fgos_distribution::manifest::parse_manifest_str(&m.to_string()).unwrap();
+        m["components"]["payload"]["digest"] =
+            fgos_distribution::verify::content_payload_digest(&parsed, "share/fgos")
+                .unwrap()
+                .into();
+    }
+    m.as_object_mut().unwrap().remove("artifactDigest");
     let path = root.join("manifest.json");
     fs::write(&path, serde_json::to_vec(&m).unwrap()).unwrap();
     m["artifactDigest"] = fgos_distribution::verify::recompute_artifact_digest(&path)
@@ -495,9 +503,12 @@ fn the_shell_that_launched_the_upgrade_does_not_block_it() {
     fs::remove_dir_all(root).unwrap();
 }
 
+/// Schema version 2 is read by this `fgctl` in both directions of an upgrade: it activates a version 2 release
+/// over an older version 1 one, and `fgctl repair` rolls back to that version 1 release.
 #[test]
-fn addon_admission_names_missing_payload_or_capability_and_preserves_activation() {
-    let root = std::env::temp_dir().join(format!("fgctl-addon-m10-{}", std::process::id()));
+fn an_upgrade_to_a_version_2_release_rolls_back_to_the_version_1_release_before_it() {
+    let root = std::env::temp_dir().join(format!("fgctl-manifest-v2-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     let ws = root.join("ws");
     fs::create_dir_all(&ws).unwrap();
@@ -511,78 +522,33 @@ fn addon_admission_names_missing_payload_or_capability_and_preserves_activation(
     fs::create_dir_all(&state).unwrap();
     // The Git driver refuses a state root that is group or world writable, whatever the umask.
     owner_only(&state);
-    let good = root.join("good");
-    candidate(&good, false);
-    success(controller(&ws, &state, "init", &good));
-    let activation = ws.join(".fgos/installation/activation.json");
-    let before = fs::read(&activation).unwrap();
-    for missing in [true, false] {
-        let bad = root.join(if missing { "missing" } else { "capability" });
-        // A Windows release is only required to carry the addon when it claims git-wal-v1.
-        candidate(&bad, true);
-        let manifest = bad.join("manifest.json");
-        let mut m: serde_json::Value =
-            serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
-        if missing {
-            m["components"]
-                .as_object_mut()
-                .unwrap()
-                .remove("nativeAddon");
-        } else {
-            m["components"]["nativeAddon"]["capabilities"] = serde_json::json!([]);
-        }
-        m.as_object_mut().unwrap().remove("artifactDigest");
-        fs::write(&manifest, serde_json::to_vec(&m).unwrap()).unwrap();
-        m["artifactDigest"] = fgos_distribution::verify::recompute_artifact_digest(&manifest)
+    let digest = |release: &Path| -> String {
+        let m: serde_json::Value =
+            serde_json::from_slice(&fs::read(release.join("manifest.json")).unwrap()).unwrap();
+        m["artifactDigest"].as_str().unwrap().to_owned()
+    };
+    let active = || -> serde_json::Value {
+        serde_json::from_slice(&fs::read(ws.join(".fgos/installation/activation.json")).unwrap())
             .unwrap()
-            .into();
-        fs::write(&manifest, serde_json::to_vec(&m).unwrap()).unwrap();
-        for verb in ["init", "upgrade"] {
-            let fresh = root.join(if missing {
-                "fresh-missing"
-            } else {
-                "fresh-capability"
-            });
-            fs::create_dir_all(&fresh).unwrap();
-            assert!(Command::new("git")
-                .args(["init", "-q"])
-                .arg(&fresh)
-                .status()
-                .unwrap()
-                .success());
-            let out = controller(
-                if verb == "init" { &fresh } else { &ws },
-                &state,
-                verb,
-                &bad,
-            );
-            assert!(!out.status.success());
-            assert_addon_next_step(&String::from_utf8_lossy(&out.stderr));
-            assert_eq!(fs::read(&activation).unwrap(), before);
-        }
-        success(controller(&ws, &state, "stage", &bad));
-        let mut rollback_binding: serde_json::Value = serde_json::from_slice(&before).unwrap();
-        rollback_binding["previousArtifactDigest"] = m["artifactDigest"].clone();
-        fs::write(&activation, serde_json::to_vec(&rollback_binding).unwrap()).unwrap();
-        let rollback_before = fs::read(&activation).unwrap();
-        let repair = Command::new(env!("CARGO_BIN_EXE_fgctl"))
-            .arg("repair")
-            .current_dir(&ws)
-            .env("FGOS_STATE_ROOT", &state)
-            .output()
-            .unwrap();
-        assert!(!repair.status.success());
-        assert_addon_next_step(&String::from_utf8_lossy(&repair.stderr));
-        assert_eq!(fs::read(&activation).unwrap(), rollback_before);
-        fs::write(&activation, &before).unwrap();
-        let mut parsed: fgos_distribution::manifest::ReleaseManifest =
-            serde_json::from_value(m).unwrap();
-        parsed.target.os = "windows".into();
-        parsed.target.arch = "x64".into();
-        parsed.components.native_addon = None;
-        assert!(fgos_distribution::verify::require_git_addon(&parsed).is_err());
-        parsed.capabilities.clear();
-        assert!(fgos_distribution::verify::require_git_addon(&parsed).is_ok());
-    }
+    };
+    let old = root.join("old");
+    candidate_v1(&old, false);
+    success(controller(&ws, &state, "init", &old));
+    assert_eq!(active()["artifactDigest"], digest(&old));
+
+    let new = root.join("new");
+    candidate(&new, false);
+    success(controller(&ws, &state, "upgrade", &new));
+    assert_eq!(active()["artifactDigest"], digest(&new));
+    assert_eq!(active()["previousArtifactDigest"], digest(&old));
+
+    let repair = Command::new(env!("CARGO_BIN_EXE_fgctl"))
+        .arg("repair")
+        .current_dir(&ws)
+        .env("FGOS_STATE_ROOT", &state)
+        .output()
+        .unwrap();
+    success(repair);
+    assert_eq!(active()["artifactDigest"], digest(&old));
     fs::remove_dir_all(root).unwrap();
 }

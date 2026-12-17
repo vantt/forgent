@@ -114,7 +114,7 @@ caller, never a heuristic of the package.
   because every node has one input position no two nodes tie. Nothing is ever refused for an exclusion: a
   conflicting node waits, as `computeSchedule` does today.
 - **Critical path.** The first strict maximum wins, over nodes in input order and, for one node, over its
-  dependencies in edge input order (the rule of `src/state/graph-metrics.mjs:152`).
+  dependencies in edge input order (the rule of `src/state/graph-metrics.mjs:152` (deleted in c59e306753)).
 - **Groups.** Ordered by the input position of the first member; members in input order.
 
 ## 6. Refusals and results
@@ -127,7 +127,7 @@ caller, never a heuristic of the package.
 A cycle is a result, not a refusal: it is the thing the caller asked to know about. When one exists,
 `layers`, `deferrals` and `criticalPath` are null because an order does not exist; the cycles are the
 answer. Dangling references are results for the same reason: Work already has the live gap of an edge to an
-id that is not an item (`src/state/dep-graph.mjs`), and a refusal there would hide every other fact.
+id that is not an item (`src/state/dep-graph.mjs` (deleted in c59e306753)), and a refusal there would hide every other fact.
 
 ## 7. Limits
 
@@ -149,21 +149,21 @@ that cannot be named is possible.
 
 `graph` is below the door and below the Work adapter and imports nothing from either (design principle 2).
 The door plan adds src/state/graph-adapter.mjs (a new file, not yet in the tree) in the `domain` layer, which reaches the package through the
-kernel door `src/native/door.mjs` and maps Work items to this input.
+kernel door `src/native/door.mjs` (deleted after a28dd8a668) and maps Work items to this input.
 
 The ordering and cycle code in the repository today, and what this plan does with it:
 
 | Copy | Where | Fate |
 |---|---|---|
-| `connectedComponents`, `criticalPath`, `detectCycles`, `computeSchedule`, `longestChain` | `src/state/graph-metrics.mjs` | Exports survive as the Work adapter surface (plan decision 18); bodies call this package in the door plan. `longestChain` is deleted so one critical-path rule remains |
-| `findDepCycle`, `findUnifiedCycle`, `buildUnifiedEdges` | `src/state/dep-graph.mjs` | The edge builder stays Work's; the cycle search is not replaced in these plans |
+| `connectedComponents`, `criticalPath`, `detectCycles`, `computeSchedule`, `longestChain` | `src/state/graph-metrics.mjs` (deleted in c59e306753) | Exports survive as the Work adapter surface (plan decision 18); bodies call this package in the door plan. `longestChain` is deleted so one critical-path rule remains |
+| `findDepCycle`, `findUnifiedCycle`, `buildUnifiedEdges` | `src/state/dep-graph.mjs` (deleted in c59e306753) | The edge builder stays Work's; the cycle search is not replaced in these plans |
 | Unit dependency cycle | `packages/execution/rust/src/plan_lint.rs` (`cycles`) | Moved with plan-lint into the Execution crate |
 | Kahn ordering | `packages/agent-context-engine/rust/src/compose.rs` (rule composer, Kahn order) | Not a target of the graph component; recorded follow-up |
-| `dependencyOrder` | `src/workflow/steps.mjs:12` | Not a target; recorded follow-up |
+| `dependencyOrder` | `src/workflow/steps.mjs:12` (deleted after e7cb13c089) | Not a target; recorded follow-up |
 | Event ordering | `packages/event-store/rust/src/order.rs` | Not a target; event store stability comes first |
 
-**Intended differences from `src/state/graph-metrics.mjs`** (each is listed by name in the phase-4 port of
-`test/state/graph-metrics.test.mjs`):
+**Intended differences from `src/state/graph-metrics.mjs` (deleted in c59e306753)** (each is listed by name in the phase-4 port of
+`test/state/graph-metrics.test.mjs` (deleted in c59e306753)):
 
 1. **One canonical cycle path per component.** `detectCycles` returns each component as a vertex set in
    Tarjan pop order and a self-edge as `[id]`; it never names a path.
@@ -175,7 +175,7 @@ The ordering and cycle code in the repository today, and what this plan does wit
    parent-child edges; the Work adapter passes none of the extra kinds, so its groups are unchanged.
 6. **No recursion.** `detectCycles` and `longestChain` recurse; the crate is iterative.
 
-**How `graph` differs from the Work verb `fgos graph`.** The verb (`src/cli/command-registry.mjs:1103`, (removed in `ff458fddbb`)
+**How `graph` differs from the Work verb `fgos graph` (retired before 468c61e7a6).** The verb (`src/cli/command-registry.mjs:1103`,
 `packages/host-runtime/contracts/command-routes.json:622`) reads Work state and prints Work's metrics; this
 is a library with no state. Neither calls the other. The component is named `graph` in the packages
 directory and in the crate (`fgos-graph`) and is never exposed as a verb of that name (plan decision 26).
@@ -197,7 +197,7 @@ directory and in the crate (`fgos-graph`) and is never exposed as a verb of that
 | plan decision 9 | "Layer" is the neutral word; the planner adapter maps it to "wave" | section 2 |
 | plan decision 16 | Node reaches the package in process through the native addon | section 8 |
 | plan decision 18 | The export names of `graph-metrics.mjs` survive as the Work adapter surface; one critical-path rule | section 8 |
-| plan decision 26 | The package keeps the name `graph`; it is not a verb and differs from `fgos graph` | section 8 (removed in `ff458fddbb`) |
+| plan decision 26 | The package keeps the name `graph`; it is not a verb and differs from `fgos graph` (retired before 468c61e7a6) | section 8 |
 | plan decision 27 | One canonical shortest cycle per component, with members, induced edges and `cycle_through(id)`; all cycles are not enumerated | section 4 |
 | phase 1 | The edge-kind registry has three ordering kinds and one non-ordering kind; limits were fixed from measured maxima | sections 3, 7 |
 | phase 4 | The crate `fgos-graph` implements the contract with serde and serde_json only. Input is read from a decoded JSON value so unknown fields and shape errors are refused by name; text that is not JSON is refused as `input-not-object`; a field of the wrong container type (`edges`, `exclusions`, `priority` not a list) is refused with that field's own refusal code (`edge-malformed`, `exclusion-malformed`, `priority-unknown-id`); an edge or exclusion end that is empty is malformed, over-long is `id-too-long`, absent from the nodes is dangling. Strongly connected components use an iterative Tarjan; `cycle_through` restricts its backward search to what is reachable from the chosen id, so each call costs O(V+E) (adjacency of the whole graph, then a search of what is reachable). Induced edges per component are built in one pass over the edges, and exclusion layering stamps each placed node's partners with the layer rather than rescanning partners per deferral. Text input is read through a small duplicate-key-refusing reader built on serde_json (no new crate), so a repeated object key is refused as `duplicate-key`; a decoded value has none. The step kind of a cycle is the first declared edge between the two nodes. Layer nodes are listed in placement (priority) order. A deferral entry exists for every node placed after its earliest layer; its `reasons` name only the layers in which the node was ready and held out by an exclusion, and are empty when a dependency's deferral alone delayed it. Intended differences 1 to 6 each have a named test (`intended_difference_N_...`). The seeded layering test checks placement by priority and every deferral reason against a direct simulation | sections 4, 5, 6, 8 |

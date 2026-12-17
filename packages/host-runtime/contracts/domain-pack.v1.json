@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "domain-pack.v1",
+  "title": "Domain pack manifest (domains/<name>/pack.yaml)",
+  "description": "A domain pack is a binary the release ships beside fgos (entries.packs.<name> of the release manifest) and the host runs for every call `fgos <name> <verb> ...`. The host reads this manifest from the running payload for the pack lane (unknown verb, sub-command or flag refused before the pack runs), for help (`fgos --help <name> ...`) and for the head permission table; the pack binary embeds the same file to parse its own flags. The one reader is fgos_host_runtime::packs, which enforces every rule here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "name", "version", "binary", "verbs"],
+  "properties": {
+    "contract": { "const": "domain-pack.v1" },
+    "name": {
+      "description": "The pack's name: the directory under domains/, the route selector and the first word of every permission row.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "version": { "type": "string" },
+    "binary": {
+      "description": "The binary's name without a platform suffix; the release entry's basename without .exe equals it.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "verbs": {
+      "description": "One entry per verb, in the shape of a command-manifest.json entry: name, invoke, description, parameters, examples, subcommands (each with description, parameters and examples) and guide (changes, prerequisites, exitCodes, next). A sub-command's flags are the keys of its parameters.properties.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name", "invoke", "description"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+          "invoke": { "type": "string" },
+          "description": { "type": "string" },
+          "parameters": { "type": "object" },
+          "examples": { "type": "array", "items": { "type": "string" } },
+          "subcommands": {
+            "type": "object",
+            "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" }
+          },
+          "guide": { "type": "object" }
+        }
+      }
+    },
+    "permissions": {
+      "description": "Head permission rows the pack adds, by persona (a persona of packages/session-host/contracts/head-permissions.v1.json). A pack row is always forwarded to the supervisor; it may not equal, extend or shadow a compiled row.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["prefix", "decision"],
+          "properties": {
+            "prefix": {
+              "description": "At least two words separated by one space; the first is the pack's name.",
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*( [^ ]+)+$"
+            },
+            "decision": { "enum": ["allow", "ask", "deny"] },
+            "read": { "type": "boolean" },
+            "refuseFlags": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    }
+  }
+}

@@ -6,7 +6,7 @@ use fgos_supervision::{
         Record, Snapshot,
     },
     portfolio::{head_name, planner_claim, read_plan, Plan, PlannerClaim, ROW_INPUT},
-    sources::{collect_records, Discussions, Resolver, Source},
+    sources::{collect_records, Resolver, Source},
     standing_order_source::*,
     wake::run_keeper,
 };
@@ -225,15 +225,8 @@ fn a_planner_started_earlier_in_the_same_keeper_pass_counts_toward_the_cap() {
     let mut w = World::new();
     w.max_leads = 4;
     w.lead_load = 1;
-    let settled_other = "ds-1111111111-other".to_owned();
-    let discussions = Discussions {
-        settled: std::slice::from_ref(&settled_other),
-        plans: &w.plans,
-        project_handle: "demo",
-    };
-    let disc_records = discussions.records().unwrap();
-    assert_eq!(disc_records.len(), 1);
-    let earlier_planner = disc_records[0].needs.as_ref().unwrap().reference.clone();
+    // The planner the workflow seam starts for another settled discussion earlier in the same pass.
+    let earlier_planner = format!("head:planner-{}", head_name("demo", "ds-1111111111-other"));
 
     // Counting the planner emitted/started earlier in the same pass reaches the cap of 2.
     w.live_planners = vec![earlier_planner.clone()];

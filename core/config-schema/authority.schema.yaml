@@ -1,6 +1,6 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: urn:fgos:config-schema:authority:v1
-$comment: "owner: component-authority"
+$comment: "owner: component-authority\nRead by the coding pack (`fgos coding authority`, domains/coding/rust)."
 description: "Where a project keeps its component authority model."
 type: object
 properties:

@@ -235,7 +235,7 @@ pub fn read_corpus(
                 refusals.push(
                     Refusal::new(
                         RefusalCode::OwnerUnknown,
-                        format!("the {kind} directory \"{name}\" is not a {kind} of the authority model"),
+                        format!("the {kind} directory \"{name}\" is not core or a components/ or domains/ directory"),
                     )
                     .with_source(format!("{group}/{name}")),
                 );

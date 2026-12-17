@@ -42,29 +42,18 @@ fn digest(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
 }
 
-/// The legacy payload of the release: one script that appends the arguments it was run with to `calls.log`, so a
-/// verb that reached Node would be seen with its argv; the host serves every verb these tests call itself.
-const RECORDING_ENTRY: &str = r#"
-import fs from 'node:fs';
-fs.appendFileSync(process.env.SUPERVISION_CALLS, JSON.stringify(process.argv.slice(2)) + '\n');
-process.stdout.write('{"started":true}\n');
-"#;
-
+/// A release with no Node: one content payload over the whole release tree, which declares no files, so its digest
+/// is that of the empty row list (contract release-manifest section 10).
 fn release(root: &Path) {
     let dir = root.join("release");
-    fs::create_dir_all(dir.join("bin")).unwrap();
-    fs::write(dir.join("bin/fgos.mjs"), RECORDING_ENTRY).unwrap();
-    let entry = RECORDING_ENTRY.as_bytes();
+    fs::create_dir_all(&dir).unwrap();
     let mut manifest = serde_json::json!({
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "entries": { "fgos": "target/debug/fgos" },
-        "components": { "legacyNode": { "root": ".", "entry": "bin/fgos.mjs", "digest": digest(entry) } },
-        "requires": { "node": ">=18" },
+        "components": { "payload": { "root": ".", "digest": digest(b"[]") } },
         "target": { "os": "linux", "arch": "x64" },
         "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
-        "files": [serde_json::json!({
-            "path": "bin/fgos.mjs", "kind": "file", "digest": digest(entry), "mode": "755", "class": "legacy-node",
-        })],
+        "files": [],
     });
     let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
     manifest["artifactDigest"] = serde_json::json!(digest(canonical.as_bytes()));
@@ -232,7 +221,6 @@ impl Scene {
             .env("FGOS_STATE_ROOT", self.root.join("state"))
             .env("FGOS_SESSION_ID", SESSION)
             .env("FGOS_ACTIVE_RELEASE_PATH", self.root.join("release"))
-            .env("SUPERVISION_CALLS", self.root.join("calls.log"))
             .envs(self.vars.borrow().iter().map(|(k, v)| (k, v)))
             .args(args)
             .stdin(Stdio::null());
@@ -321,15 +309,6 @@ impl Scene {
         started.sort();
         started
     }
-
-    /// The argv lines the recording payload saw.
-    fn payload_calls(&self) -> Vec<Value> {
-        fs::read_to_string(self.root.join("calls.log"))
-            .unwrap_or_default()
-            .lines()
-            .map(|l| serde_json::from_str(l).unwrap())
-            .collect()
-    }
 }
 
 impl Drop for Scene {
@@ -348,7 +327,9 @@ fn text(out: &Output) -> String {
 
 /// The config of a project whose watcher runs the one local definition, takes no action on a raised row, and ticks
 /// in full on every call (the idle interval is the shortest the schema allows).
-const WATCHER_CONFIG: &str = "# @fgos:v1\nwatcher:\n  idleIntervalSec: 1\n  definitions:\n    - defs/discussion-settled.query.json\n  defaultAction: none\nland:\n  gates:\n    - run: \"true\"\n";
+// The scenes keep no goal list, so the goal-list reminder is off (`goalListMinActive: 0`): its event would wake the
+// supervisor in every scene. The reminder's owning proof is the wake tests of the supervision crate.
+const WATCHER_CONFIG: &str = "# @fgos:v1\nwatcher:\n  idleIntervalSec: 1\n  definitions:\n    - defs/discussion-settled.query.json\n  defaultAction: none\nsupervisor:\n  goalListMinActive: 0\nland:\n  gates:\n    - run: \"true\"\n";
 
 /// The machine config that switches the watcher on.
 const WATCHER_ON: &str = "# @fgos:v1\nwatcher:\n  enabled: true\n";
@@ -453,8 +434,8 @@ fn a_full_tick_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
     let off = Scene::new(
         "defaults-off",
         &WATCHER_CONFIG.replace(
-            "  defaultAction: none\nland:",
-            "  defaultAction: none\n  questionDefaultAfterMinutes: 0\nland:",
+            "  defaultAction: none\nsupervisor:",
+            "  defaultAction: none\n  questionDefaultAfterMinutes: 0\nsupervisor:",
         ),
     );
     let on = Scene::new("defaults-on", WATCHER_CONFIG);
@@ -801,7 +782,8 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
     let _heads = scene.serve_heads();
     seed_ready_plan(&scene);
     let origin_tip = git(&scene.root.join("remote.git"), &["rev-parse", "main"]);
-    // Admission runs even without an event; only the supervisor has nothing to wake for.
+    // Admission runs even without an event; only the supervisor has nothing to wake for. Admission starts no lead: the
+    // keeper's pass of the same wake starts the admitted plan's lead.
     let idle = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(idle["outcome"], "nothing-unhandled", "{idle}");
     let lead = "head-lead-demo-260101-0000-demo-1".to_owned();
@@ -824,27 +806,49 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
     assert_eq!(report["wakes"], 1, "{report}");
     let supervisor = |gen: u32| format!("head-supervisor-demo-{gen}");
     assert_eq!(scene.head_starts(), vec![lead.clone(), supervisor(1)]);
+    // From here only the supervisor's starts are this test's: a lead this scene's heads leave not live is the keeper's
+    // to restart (the plans source's proof in packages/supervision/rust/tests/sources.rs).
+    let supervisor_starts = || {
+        scene
+            .head_starts()
+            .into_iter()
+            .filter(|h| h.starts_with("head-supervisor-"))
+            .collect::<Vec<_>>()
+    };
     // A wake inside the start window leaves that start alone, though the supervisor it started is not live (yet, or
     // any more: here it is stopped).
     let stopped = scene.data(&["session", "stop", "supervisor", "--name", "demo", "--json"]);
     assert_eq!(stopped["stopped"], true, "{stopped}");
     let again = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(again["outcome"], "starting", "{again}");
-    assert_eq!(scene.head_starts(), vec![lead.clone(), supervisor(1)]);
+    assert_eq!(supervisor_starts(), vec![supervisor(1)]);
 
     // With the last start long past and no live supervisor, the wake door starts one.
     fs::remove_file(scene.project().join(".fgos/runtime/supervision/wake.json")).unwrap();
     let woke = scene.data(&["supervisor", "wake", "--json"]);
     assert_eq!(woke["outcome"], "started", "{woke}");
-    assert_eq!(
-        scene.head_starts(),
-        vec![lead, supervisor(1), supervisor(2)]
-    );
+    assert_eq!(supervisor_starts(), vec![supervisor(1), supervisor(2)]);
 }
 
 /// Puts `PLAN` in this clone's record as `ready`. A plan's status is a fact of the record: whatever its `plan.md` says,
 /// admission reads the record, so a fixture that wants an admissible plan writes it there.
 fn seed_ready_plan(scene: &Scene) {
+    // The owner's commitment (D14, D17): a row whose ceiling reaches `execute` names the plan.
+    let item = add_backlog_row(scene, "Committed work");
+    // The domain registry `add` needs rides the seed's commit, so the checkout stays clean.
+    git(
+        &scene.project(),
+        &["add", "-f", "domains/coding/compiled.json"],
+    );
+    git(&scene.project(), &["commit", "-q", "-m", "coding domain"]);
+    scene.data(&["backlog", "set", &item, "--ceiling", "execute"]);
+    scene.data(&[
+        "backlog",
+        "link",
+        &item,
+        "--source",
+        &format!("plans/{PLAN}/plan.md"),
+    ]);
     scene.data(&[
         "backlog",
         "set",
@@ -986,31 +990,6 @@ fn add_backlog_row(scene: &Scene, title: &str) -> String {
     id
 }
 
-/// The repository's own authority model, copied untracked into `scene` at `model/` (which `authority.modelDir` names).
-fn seed_authority_model(scene: &Scene) {
-    fn copy(from: &Path, to: &Path) {
-        fs::create_dir_all(to).unwrap();
-        for entry in fs::read_dir(from).unwrap() {
-            let entry = entry.unwrap();
-            let target = to.join(entry.file_name());
-            if entry.file_type().unwrap().is_dir() {
-                copy(&entry.path(), &target);
-            } else {
-                fs::copy(entry.path(), target).unwrap();
-            }
-        }
-    }
-    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    copy(
-        &repo.join("packages/component-authority/model"),
-        &scene.project().join("model"),
-    );
-    let exclude = scene.project().join(".git/info/exclude");
-    let mut text = fs::read_to_string(&exclude).unwrap();
-    text.push_str("model/\n");
-    fs::write(exclude, text).unwrap();
-}
-
 // No other test proves the fast-lane verb's wiring: it is new (plan 261213-0816-fast-lane-and-unblocking,
 // criterion 2). The renderer, the refusals and the slot rule are owned by the supervision crate's tests.
 #[test]
@@ -1019,12 +998,12 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         eprintln!("skip: fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the_plan_ready: running under the fgOS gate");
         return;
     }
-    let config = format!(
-        "{WATCHER_CONFIG}supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\nauthority:\n  modelDir: model\n"
+    let config = WATCHER_CONFIG.replace(
+        "supervisor:\n",
+        "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n",
     );
     let scene = Scene::new("fast-lane", &config);
     let _heads = scene.serve_heads();
-    seed_authority_model(&scene);
     // A normal plan holds the one maxLeads slot: only the fast-lane reserve is free.
     scene.data(&[
         "backlog",
@@ -1768,7 +1747,10 @@ fn a_land_below_the_disk_floor_is_refused_capacity_held_and_makes_no_candidate()
         eprintln!("skip: a_land_below_the_disk_floor_is_refused_capacity_held_and_makes_no_candidate: running under the fgOS gate");
         return;
     }
-    let config = format!("{WATCHER_CONFIG}supervisor:\n  diskFreeFloorGb: 100000000\n");
+    let config = WATCHER_CONFIG.replace(
+        "supervisor:\n",
+        "supervisor:\n  diskFreeFloorGb: 100000000\n",
+    );
     let scene = Scene::new("land-floor", &config);
     let project = scene.project();
     git(&project, &["checkout", "-q", "-b", "topic"]);
@@ -2390,7 +2372,6 @@ fn a_confined_queue_read_and_a_multi_id_handled_go_through_the_request_socket() 
     );
     let printed: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(printed["events"][0]["id"], "e1");
-    assert!(scene.payload_calls().is_empty());
 
     std::fs::remove_file(&socket).unwrap();
     let server = fake_socket(
@@ -2467,8 +2448,6 @@ fn a_confined_refusal_keeps_the_sockets_code_and_session_stop_is_asked_the_same_
         request["args"],
         serde_json::json!({"persona": "lead", "name": "demo-x"})
     );
-    // The Node payload never ran: the confined call did not reach it.
-    assert!(scene.payload_calls().is_empty());
 }
 
 #[test]
@@ -2722,10 +2701,6 @@ fn session_read_resolves_its_target_through_identity_before_it_reaches_the_termi
     let read = scene.run(&["session", "read", "lead:S6A", "--lines", "20", "--json"]);
     assert!(!read.status.success(), "{}", text(&read));
     assert!(text(&read).contains("terminal-refused"), "{}", text(&read));
-    assert!(
-        scene.payload_calls().is_empty(),
-        "the host serves session read itself"
-    );
 }
 
 #[test]
@@ -3060,7 +3035,6 @@ fn a_confined_head_sends_the_coordination_verbs_through_the_request_socket() {
         record["args"]["records"][0]["kind"],
         "fgos.coordination.act"
     );
-    assert!(scene.payload_calls().is_empty());
 }
 
 /// The doctor row `id` of a `doctor --json` run, with the engine's level and message.

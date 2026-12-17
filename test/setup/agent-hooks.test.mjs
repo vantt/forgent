@@ -10,9 +10,10 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
-import { invokeHost } from '../../src/native/host-bin.mjs';
-import { projectShimPath } from '../../src/native/host-bin-path.mjs';
-import { mintAttemptWriterId } from '../../src/identity/session-identity.mjs';
+import { invokeHost } from '../../scripts/lib/host-bin.mjs';
+import { nativeDoor } from '../../scripts/lib/native-door.mjs';
+
+const projectShimPath = (root) => path.join(root, '.fgos', 'installation', 'bin', 'fgos');
 
 const FIX_ID = {
   claude: 'dispatch-decide-hook-wired',
@@ -328,7 +329,7 @@ test('the extension stays inert for a runner worker and never writes the process
 test('the generated extension treats exactly the minted attempt prefix as a runner worker', () => {
   // The extension runs in the agent process and cannot ask the crate; its literal must equal the crate's prefix.
   const attemptId = 'probe-1';
-  const prefix = mintAttemptWriterId(attemptId).slice(0, -attemptId.length);
+  const prefix = nativeDoor().sessionIdentity.mintAttempt(attemptId).slice(0, -attemptId.length);
   const repoRoot = mkTempDir('agent-hooks-attempt-prefix-');
   writeMailboxOptIn(repoRoot, true);
   installThroughHost(repoRoot, 'pi');

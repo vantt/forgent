@@ -116,14 +116,15 @@ Source independence is stronger than hiding sibling runs: old comparisons can st
 
 Distinguish two levels and name the one you achieved. **Read-audited**: raw tool calls show no seat read the other arm's output or prior results. **Sandbox-isolated**: no seat *could* read them, because every seat's confinement masks every repository that holds outputs, evidence or prior scores (not only the owning project's run trees). The completed reference comparison is read-audited only: only one seat masked the evidence repository, and a coordinator file holding one arm's position summary was readable when the other arm launched. Also check what the source packet already concludes: a packet that quotes a decision settled after the historical run changes the evidence condition, even when the question text is byte-identical.
 
-Run from the target project using the fgOS source entry, with a configured
-judge executor and explicit separate project root and scratch cwd:
+Run from the target project using its installed `fgos` (installed through
+fgctl), with a configured judge executor and explicit separate project root
+and scratch cwd:
 
 ```bash
-node /home/vantt/projects/forgentX/bin/fgos.mjs dispatch decide "$judge_executor" \
+fgos dispatch decide "$judge_executor" \
   --dir "$project_root"
 cd "$scratch"
-node /home/vantt/projects/forgentX/bin/fgos.mjs run "$(cat "$judge_input")" \
+fgos run "$(cat "$judge_input")" \
   --dir "$project_root" --capability review \
   --override "{\"executor\":\"$judge_executor\",\"invocation\":\"$judge_invocation\"}" --json
 ```

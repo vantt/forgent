@@ -9,9 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readConfig } from '../../src/config/facade.mjs';
-import { plainConfig, writeProjectConfig } from './config-fixture.mjs';
-import { parseYaml } from '../../src/config/yaml.mjs';
+import { plainConfig, readEffectiveConfig, writeProjectConfig } from './config-fixture.mjs';
+import { parseYaml } from '../../scripts/lib/yaml.mjs';
 
 const FROZEN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'committed-config.yaml');
 
@@ -30,7 +29,7 @@ let runner = null;
 export function committedRunnerConfig() {
   if (!runner) {
     const dir = committedConfigDir();
-    runner = readConfig({ projectRoot: dir, globalDir: path.join(process.env.HOME, '.fgos'), sections: ['runner'] }).value.runner;
+    runner = readEffectiveConfig(dir, 'runner');
   }
   return structuredClone(runner);
 }

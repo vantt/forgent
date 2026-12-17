@@ -543,7 +543,7 @@ strings do not get renamed in historical decisions. The generated
 `docs/decisions/index.md` remains at its retained path.
 
 <!-- generated:component-authority:governance-holder-table -->
-<!-- rendered from packages/component-authority/model/ by `fgos authority render`; edit the model, never this block -->
+<!-- rendered from packages/component-authority/model/ by `fgos coding authority render`; edit the model, never this block -->
 
 | Scope (id and ASCII aliases) | Read first | Narrative home |
 | --- | --- | --- |
@@ -554,18 +554,19 @@ strings do not get renamed in historical decisions. The generated
 | agent-start-context<br>start-context<br>start-text composer<br>agent context manager | `docs/platform/agent-start-context/spec.md` | `docs/platform/agent-start-context/spec.md` |
 | canonical-json<br>rfc-8785-bytes<br>canonical-json-encoding | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | coding-domain<br>Coding Domain Component<br>agent planning module | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
+| coding-pack<br>fgos-coding<br>coding domain pack | `docs/platform/component-authority/spec.md` | `docs/platform/component-authority/spec.md` |
 | component-authority<br>ownership-registry<br>authority-ledger<br>decision-kind:component-authority<br>architecture-map<br>architecture gate<br>layering check | `docs/platform/component-authority/spec.md` | `docs/platform/component-authority/spec.md` |
+| component-authority-adapters<br>authority adapters | `docs/platform/component-authority/spec.md` | `docs/platform/component-authority/spec.md` |
 | config<br>configuration-system<br>effective-config | `docs/platform/config/spec.md` | `docs/platform/config/spec.md` |
 | containment-port<br>process-domain-port<br>attempt-containment-port | `docs/platform/process/spec.md` | `docs/platform/process/spec.md` |
 | convention<br>path-convention<br>artifact-convention | `docs/platform/convention/spec.md` | `docs/platform/convention/spec.md` |
-| dispatch-transport<br>Dispatch Transport & Confinement | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
-| document-identity<br>document-identity-axes<br>locate-before-write-search<br>doc locate<br>locate port<br>locate crate | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
+| document-identity<br>document-identity-axes<br>locate-before-write-search<br>doc locate<br>locate port<br>locate crate<br>learning-docs-registry<br>enduser-docs-authoring<br>decision-kind:enduser-docs-authoring<br>enduser-docs-author<br>enduser-docs-index<br>decision-kind:enduser-docs-index<br>enduser-docs-tag-index<br>Knowledge, Learning, And Documentation Registry<br>Learning, Knowledge, And Documentation Registry<br>agent memory system | `docs/platform/documentation/subcomponents/document-identity/spec.md` | `docs/platform/documentation/subcomponents/document-identity/spec.md` |
 | documentation<br>platform-documentation-tree<br>maintained-docs-corpus | `docs/platform/documentation/spec.md` | `docs/platform/documentation/spec.md` |
 | domain-components<br>Domain Components And Extension Layer | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | domain-registry-loader<br>Domain Registry And Definition Loader | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | durable-file<br>atomic file write<br>durable-atomic-file<br>atomic-write-door | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | event-store<br>event-store-core<br>git-event-streams | `docs/platform/event-store/spec.md` | `docs/platform/event-store/spec.md` |
-| execution-core<br>execution-engine-unit<br>unit-run-posture<br>fgos-run-door<br>Dispatch And Execution Engine<br>agent execution engine | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
+| execution-core<br>execution-engine-unit<br>unit-run-posture<br>fgos-run-door<br>Dispatch And Execution Engine<br>agent execution engine<br>dispatch-transport<br>Dispatch Transport & Confinement | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
 | executor-model<br>executor-registry-model<br>executor-derived-facts<br>agent tool registry | `docs/platform/runner/contracts/executor-model.md` | `docs/platform/runner/contracts/executor-model.md` |
 | fgos-gateway<br>fgos Gateway<br>herdr-web-dashboard<br>ui-spec | `docs/platform/herdr-web-dashboard/spec.md` | `docs/platform/herdr-web-dashboard/spec.md` |
 | git<br>git-foundation<br>typed-git-operations | `docs/platform/git/spec.md` | `docs/platform/git/spec.md` |
@@ -579,7 +580,6 @@ strings do not get renamed in historical decisions. The generated
 | identity<br>writer-identity<br>machine-identity-mint | `docs/platform/identity/spec.md` | `docs/platform/identity/spec.md` |
 | land<br>land door<br>fgos land<br>trunk transaction | `docs/platform/land/spec.md` | `docs/platform/land/spec.md` |
 | launch-gate<br>agent-launch-gate<br>gate-process-root | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
-| learning-docs-registry<br>enduser-docs-authoring<br>decision-kind:enduser-docs-authoring<br>enduser-docs-author<br>enduser-docs-index<br>decision-kind:enduser-docs-index<br>enduser-docs-tag-index<br>Knowledge, Learning, And Documentation Registry<br>Learning, Knowledge, And Documentation Registry<br>agent memory system | `docs/platform/work-state/contracts/knowledge-registry.md` | `docs/platform/work-state/contracts/knowledge-registry.md` |
 | observe<br>decision-kind:observe<br>observability-telemetry<br>friction-repository<br>scorecard-metrics<br>agent feedback loop | `docs/platform/observe/spec.md` | `docs/platform/observe/decisions/` |
 | packaging-distribution<br>decision-kind:packaging-distribution<br>distribution<br>setup-doctor-distribution<br>release-distribution<br>Setup, Doctor, And Distribution Health | `docs/platform/packaging-distribution/spec.md` | `docs/platform/packaging-distribution/decisions/` |
 | platform-foundations<br>platform-foundations-laws<br>core-platform-laws | `docs/platform/platform-foundations.md` | `docs/platform/platform-foundations.md` |
@@ -588,7 +588,7 @@ strings do not get renamed in historical decisions. The generated
 | resource-referee<br>unit-resource-referee<br>resource-claim-referee | `docs/platform/resource-referee/spec.md` | `docs/platform/resource-referee/spec.md` |
 | run-result<br>Run Result Evaluator | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
 | run-supervisor<br>attempt-supervisor<br>supervisor-process | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
-| runner<br>decision-kind:runner<br>runner-orchestration-paths<br>execution-runner-top<br>work-driver | `docs/platform/runner/spec.md` | `docs/platform/runner/decisions/` |
+| runner<br>decision-kind:runner<br>runner-orchestration-paths<br>execution-runner-top | `docs/platform/runner/spec.md` | `docs/platform/runner/decisions/` |
 | seat-binding<br>agent-seat-ranking<br>seat-tier-ladder<br>agent model interface | `docs/platform/seat-binding/spec.md` | `docs/platform/seat-binding/spec.md` |
 | secrets<br>credentials-secrets-vault<br>secret-token-store | `docs/platform/secrets/spec.md` | `docs/platform/secrets/spec.md` |
 | semantic-search<br>search space<br>search-space<br>search spaces<br>pkm<br>pkm link<br>semantic index | `docs/platform/semantic-search/spec.md` | `docs/platform/semantic-search/spec.md` |

@@ -420,21 +420,18 @@ fn question_of(request: &GateRequest) -> Result<Value, CategorisedRefusal> {
     Ok(question)
 }
 
-/// The item `id` of the Work view the project's main checkout holds, or `None`.
+/// The row `id` of the work-item record the project's clone holds, or `None` (also when the record cannot be read).
 fn work_item(root: &Path, id: &str) -> Option<Value> {
-    let main = fgos_git::main_checkout_root(root)
+    super::backlog_host::row(root, "human-gate-reader", id)
         .ok()
         .flatten()
-        .unwrap_or_else(|| root.to_path_buf());
-    let state = fgos_work_state::WorkSource::read_state_json(&main)?;
-    state["work"].get(id).cloned()
 }
 
 fn unknown_item(sub: &str, id: &str) -> CategorisedRefusal {
     validation(sub, format!("no work item \"{id}\" (work-item-unknown)"))
 }
 
-/// A `work:` subject must name an item the Work view holds.
+/// A `work:` subject must name a row the work-item record holds.
 fn check_work_ref(root: &Path, subject: &Subject, sub: &str) -> Result<(), CategorisedRefusal> {
     if let Some(rest) = subject.reference.strip_prefix("work:") {
         let id = rest.split('#').next().unwrap_or(rest);

@@ -1,4 +1,7 @@
-// tsk-5z0: a malformed `fgos` call leaves a record naming the call site.
+// tsk-5z0: a malformed `fgos` call leaves a record naming the call site. The calls here run through the native host,
+// the one writer of the record (apps/fgos/src/invocation_doors.rs over packages/observe/rust/src/invocation_fault.rs,
+// whose unit tests own the record's shape, key order, argv shape, redaction, log path, cap and file mode against
+// test/rust-host/fixtures/invocation-fault-vectors.json); this file is the wiring proof of a whole call.
 //
 // Two properties matter more than the recording itself and are asserted
 // throughout: a verb's own refusal is NOT a malformed call and must stay
@@ -15,19 +18,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { StoreError, withFaultClass } from '../../src/util/store-error.mjs';
-import { argvShape, recordInvocationFault, redactMessage, resolveFaultLogPath } from '../../src/observe/invocation-fault-log.mjs';
-import { appendFaultRecord, FAULT_LOG_MAX_BYTES } from '../../src/observe/capped-jsonl-log.mjs';
-import { recordApprovePostSuccessFault } from '../../src/observe/approve-fault-log.mjs';
-import { spawnFgos } from '../helpers/cli-entry.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
-const FGOS = path.join(REPO_ROOT, 'bin', 'fgos.mjs');
 const FAULT_LOG = 'invocation-faults.jsonl';
+const HOST = process.env.FGOS_HOST_BIN;
+assert.ok(HOST, 'the native host records the faults: run this file through node scripts/run-tests.mjs <file>');
 
+// Every call, an unknown verb included, goes to the host: the payload entry records nothing.
 function run(cwd, args) {
-  return spawnFgos(FGOS, args, { cwd, encoding: 'utf8' });
+  return spawnSync(HOST, args, { cwd, encoding: 'utf8' });
 }
 
 function rawTmpCwd() {
@@ -92,47 +92,6 @@ test('an unknown verb is recorded with its argv, cwd and writer identity', () =>
   assert.match(records[0].message, /unknown verb/);
 });
 
-test('a bare --dir (nothing to resolve a store from) is recorded as an input fault', () => {
-  const cwd = tmpGitCwd();
-  const result = run(cwd, ['rebuild', '--dir']);
-
-  assert.equal(result.status, 4);
-  const records = faultRecords(cwd);
-  assert.equal(records.length, 1);
-  assert.equal(records[0].faultClass, 'dir-invalid');
-});
-
-test('an unknown flag is recorded as an unknown-flag fault', () => {
-  const cwd = tmpGitCwd();
-  const result = run(cwd, ['rebuild', '--no-such-flag']);
-
-  assert.equal(result.status, 4);
-  const records = faultRecords(cwd);
-  assert.equal(records.length, 1, `expected exactly one record, got: ${JSON.stringify(records)}`);
-  assert.equal(records[0].faultClass, 'unknown-flag');
-});
-
-test('withFaultClass marks an error that names no class, keeps one that has it, and marks nothing for a null class', async () => {
-  const plain = new Error('x');
-  assert.throws(() => withFaultClass('arg-parse', () => { throw plain; }), (err) => err === plain && err.faultClass === 'arg-parse');
-  const named = new StoreError('validation', 'y', { faultClass: 'store-missing' });
-  assert.throws(() => withFaultClass('dir-invalid', () => { throw named; }), (err) => err.faultClass === 'store-missing');
-  const unmarked = new Error('z');
-  assert.throws(() => withFaultClass(null, () => { throw unmarked; }), (err) => err.faultClass === undefined);
-  await assert.rejects(withFaultClass('unknown-verb', async () => { throw new Error('late'); }), (err) => err.faultClass === 'unknown-verb');
-  assert.equal(withFaultClass('arg-parse', () => 7), 7);
-  assert.throws(() => withFaultClass('arg-parse', () => { throw 'a string'; }), (err) => err === 'a string');
-});
-
-test("a verb's own refusal is not a malformed call and is never recorded", () => {
-  const cwd = tmpGitCwd();
-  const result = run(cwd, ['approve', 'no-such-item']);
-
-  assert.equal(result.status, 4, `expected the refusal to still be a refusal: ${result.stderr}`);
-  assert.deepEqual(faultRecords(cwd), [], 'a correct refusal must leave no fault record');
-  assert.doesNotMatch(result.stderr, /invocation fault recorded/);
-});
-
 test('a malformed worktree call exits 4 as a validation refusal, never 1, and is not recorded', () => {
   const cwd = tmpGitCwd();
   for (const args of [['worktree', 'frobnicate'], ['worktree', 'create'], ['worktree', 'remove', 'a', 'b']]) {
@@ -172,10 +131,10 @@ test('a fault from a linked worktree records into the main checkout, never into 
   const { main, wt } = tmpLinkedWorktree();
   assert.ok(!fs.existsSync(path.join(wt, '.fgos')));
 
-  const result = run(wt, ['rebuild']);
+  const result = run(wt, ['nosuchverb']);
 
   assert.equal(result.status, 4);
-  assert.match(result.stderr, /\.fgos\/ not found/, 'the existing refusal must be unchanged');
+  assert.match(result.stderr, /unknown verb/, 'the existing refusal must be unchanged');
   assert.ok(
     !fs.existsSync(path.join(wt, '.fgos')),
     'recording must never create .fgos/ in a worktree (ADR0020)',
@@ -183,17 +142,8 @@ test('a fault from a linked worktree records into the main checkout, never into 
 
   const records = faultRecords(main);
   assert.equal(records.length, 1, 'the record belongs in the one real store');
-  assert.equal(records[0].faultClass, 'store-missing');
+  assert.equal(records[0].faultClass, 'unknown-verb');
   assert.equal(records[0].cwd, fs.realpathSync(wt), 'the record must name where the bad call came from');
-});
-
-test('outside a git repo with no store, nothing is recorded and no store is created', () => {
-  const cwd = rawTmpCwd();
-  const result = run(cwd, ['rebuild']);
-
-  assert.equal(result.status, 4);
-  assert.match(result.stderr, /\.fgos\/ not found/);
-  assert.ok(!fs.existsSync(path.join(cwd, '.fgos')), 'a refused verb must not create .fgos/');
 });
 
 test('concurrent faults append whole lines, never a torn one', () => {
@@ -202,7 +152,7 @@ test('concurrent faults append whole lines, never a torn one', () => {
     ['nosuchverb', '--one'],
     ['nosuchverb', '--two'],
     ['nosuchverb', '--three'],
-  ].map((args) => spawnFgos(FGOS, args, { cwd, encoding: 'utf8' }));
+  ].map((args) => run(cwd, args));
 
   for (const r of runs) assert.equal(r.status, 4);
   const records = faultRecords(cwd); // parses every line — a torn line throws here
@@ -223,93 +173,4 @@ test('the fault log is gitignored in this repo — recorded argv must never be c
     0,
     `.fgos/logs/${FAULT_LOG} must be gitignored: the records carry the raw argv of the bad call`,
   );
-});
-
-// The vector file is the contract both writers keep: the Rust writer reads it too
-// (packages/observe/rust/src/invocation_fault.rs). A row this writer fails is fixed in the writer.
-const VECTORS = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'test', 'rust-host', 'fixtures', 'invocation-fault-vectors.json'), 'utf8'));
-
-test('a recorded call keeps the verb, sub-verb and flag names and only the length of every value', () => {
-  for (const row of VECTORS.argvShape) {
-    assert.deepEqual(argvShape(row.argv, { sub: row.sub ?? undefined }), row.expectedArgvShape, row.name);
-  }
-  assert.deepEqual(argvShape(undefined), [], 'a call without an argv array has no shape');
-});
-
-test('a flag value quoted in the message keeps only its length, as the vector rows say', () => {
-  for (const row of VECTORS.messageRedaction) {
-    assert.equal(redactMessage(row.message, row.argv, undefined), row.expectedMessage, row.name);
-  }
-});
-
-test('the fault log goes where the vector rows say: the resolved store, else the main checkout store, else nowhere', () => {
-  for (const row of VECTORS.pathChoice) {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-fault-path-')));
-    const { repository, stores, linkedWorktree } = row.layout;
-    if (repository) {
-      // The fixture helper plants a store, which would hide the "main checkout has no store" row.
-      const main = path.join(root, repository);
-      fs.mkdirSync(main);
-      execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: main });
-      if (linkedWorktree) {
-        execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'seed'], { cwd: main });
-        execFileSync('git', ['worktree', 'add', '-q', '-b', 'fault-path-vector', path.join(root, linkedWorktree)], { cwd: main });
-      }
-    } else {
-      fs.mkdirSync(path.join(root, 'plain'));
-    }
-    for (const store of stores) fs.mkdirSync(path.join(root, store, '.fgos'), { recursive: true });
-    const fgosDir = row.call.fgosDir === null ? undefined : path.join(root, row.call.fgosDir);
-    const expected = row.expected === null ? null : path.join(root, row.expected);
-    assert.equal(resolveFaultLogPath(fgosDir, path.join(root, row.call.cwd)), expected, row.name);
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('a fault record keeps the key order the vector file names', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-fault-keys-'));
-  fs.mkdirSync(path.join(root, '.fgos'));
-  const logPath = recordInvocationFault({ fgosDir: path.join(root, '.fgos'), cwd: root, verb: 'work', faultClass: 'arg-parse', message: 'bad call', argv: ['work'] });
-  assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(logPath, 'utf8'))), VECTORS.recordKeyOrder);
-  fs.rmSync(root, { recursive: true, force: true });
-});
-
-test('a secret passed to a bad call never reaches the fault log file, which is private to its owner', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-fault-shape-'));
-  const secret = 'sk-live-0123456789abcdef';
-  fs.mkdirSync(path.join(root, '.fgos'));
-  const logPath = recordInvocationFault({
-    fgosDir: path.join(root, '.fgos'), cwd: root, verb: 'work', sub: 'add', faultClass: 'arg-parse', message: 'bad call', argv: ['work', 'add', '--api-key', secret],
-  });
-  assert.ok(logPath);
-  const text = fs.readFileSync(logPath, 'utf8');
-  assert.ok(!text.includes(secret));
-  assert.deepEqual(JSON.parse(text).argv, ['work', 'add', '--api-key', `<${secret.length}>`]);
-  assert.equal(fs.statSync(logPath).mode & 0o777, 0o600);
-  fs.rmSync(root, { recursive: true, force: true });
-});
-
-test('a fault log past its size cap drops its oldest half, keeps the newest records whole and stays 0600', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-fault-cap-'));
-  const logPath = path.join(root, 'logs', 'faults.jsonl');
-  const filler = 'x'.repeat(1000);
-  const total = Math.ceil(FAULT_LOG_MAX_BYTES / 1000) + 10;
-  for (let n = 0; n < total; n += 1) appendFaultRecord(logPath, { n, filler });
-  const before = fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line).n);
-  assert.ok(before.length < total, 'the cap dropped records while the log grew');
-  assert.equal(before.at(-1), total - 1, 'the newest record is kept');
-  assert.deepEqual(before, [...before].sort((a, b) => a - b), 'what is kept keeps its order');
-  assert.ok(fs.statSync(logPath).size <= FAULT_LOG_MAX_BYTES + 2000);
-  assert.equal(fs.statSync(logPath).mode & 0o777, 0o600);
-  fs.rmSync(root, { recursive: true, force: true });
-});
-
-test('the approve post-success fault log shares the private, capped file rules', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-fault-approve-'));
-  fs.mkdirSync(path.join(root, '.fgos'));
-  const logPath = recordApprovePostSuccessFault(path.join(root, '.fgos'), { id: 'item-1', phase: 'post-merge', detail: 'lock busy' });
-  assert.ok(logPath);
-  assert.equal(JSON.parse(fs.readFileSync(logPath, 'utf8')).id, 'item-1');
-  assert.equal(fs.statSync(logPath).mode & 0o777, 0o600);
-  fs.rmSync(root, { recursive: true, force: true });
 });

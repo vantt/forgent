@@ -178,6 +178,23 @@ fn each_input_that_cannot_be_handed_over_names_its_reason() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A seat id becomes a path segment, so a seat that would step out of the unit run, or encode a slash, is refused
+/// by name and never reaches another directory (moved from the retired Node seam test `test/convention/seat-id.test.mjs`).
+#[test]
+fn a_seat_segment_cannot_reach_outside_the_unit_run_directory() {
+    let root = scratch("seat-segment");
+    settle(&root, "unit-run-a", "panelist-1", "1", Some("one\n"));
+    for seat in ["../unit-run-a", "a%2Fb", "..", "runs"] {
+        let refusal = refused(
+            &root,
+            json!([format!("unit-run:unit-run-a/{seat}")]),
+            json!({}),
+        );
+        assert!(!refusal.is_empty(), "{seat}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn anonymized_inputs_are_byte_copies_and_a_refused_one_leaves_no_directory() {
     let root = scratch("anonymize");

@@ -17,9 +17,6 @@
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
-#[path = "../src/wiring/authority_model_dir.rs"]
-mod authority_model_dir;
-#[allow(dead_code)]
 #[path = "../src/wiring/backlog_checkpoint.rs"]
 mod backlog_checkpoint;
 #[allow(dead_code)]
@@ -28,9 +25,6 @@ mod backlog_door;
 #[allow(dead_code)]
 #[path = "../src/wiring/backlog_host.rs"]
 mod backlog_host;
-#[allow(dead_code)]
-#[path = "../src/wiring/event_store_clone.rs"]
-mod event_store_clone;
 #[allow(dead_code)]
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
@@ -1424,6 +1418,79 @@ mod load {
         };
     }
 
+    /// The load over `committing` with the scene's committed files as the tip, written nowhere.
+    fn load_over(scene: &Scene, committing: &[String]) -> Checkpoint {
+        let committed = scene.committed.borrow().clone();
+        let base = |p: &str| Ok(committed.get(p).cloned());
+        let caller = fixture_caller();
+        scene
+            .with_door(|_, env| {
+                load_of(
+                    env,
+                    &CheckpointRequest {
+                        root: &scene.main,
+                        committing,
+                        pending: &[],
+                        closing: &[],
+                        judged: &[],
+                        caller: &caller,
+                        base: &base,
+                        reverse_only: false,
+                    },
+                )
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_row_closed_on_another_machine_moves_to_the_archive_once() {
+        // Why no existing test owns it: the archive move was only proven for a row this machine rendered. A row closed
+        // on another machine reaches this one with no ledger entry and its file still open; its stale status read as a
+        // refused hand edit from `wontfix`, the file was skipped and the archive copy written beside it (duplicate id).
+        let scene = rendered_row("closed-elsewhere");
+        set_status(&scene, "wontfix");
+        fs::remove_file(scene.main.join(".fgos/cache/work-render.json")).unwrap();
+        let answer = scene.land(&[]).unwrap();
+        assert!(answer.skipped.is_empty(), "{:?}", answer.skipped);
+        assert!(answer
+            .files
+            .iter()
+            .any(|f| f.path == PATH && f.bytes.is_none()));
+        assert!(!scene.main.join(PATH).exists());
+        assert!(scene.read(ARCHIVED).contains("status: wontfix"));
+        assert_eq!(scene.item().status, "wontfix", "the store keeps its value");
+        assert!(scene.asked.borrow().is_empty(), "nothing was asked");
+    }
+
+    #[test]
+    fn a_skipped_file_of_a_closed_row_is_not_moved_to_the_archive() {
+        // Why no existing test owns it: a skip kept the open file but the archive move still wrote its twin.
+        let scene = rendered_row("skipped-not-moved");
+        set_status(&scene, "wontfix");
+        let edited = scene
+            .read(PATH)
+            .lines()
+            .filter(|l| !l.starts_with("title:"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        scene.write(PATH, &edited);
+        let answer = load_over(&scene, &[PATH.to_owned()]);
+        assert!(
+            answer.skipped.iter().any(|s| s.path == PATH),
+            "{:?}",
+            answer.skipped
+        );
+        assert!(
+            answer
+                .files
+                .iter()
+                .all(|f| f.path != PATH && f.path != ARCHIVED),
+            "{:?}",
+            answer.files.iter().map(|f| &f.path).collect::<Vec<_>>()
+        );
+    }
+
     #[test]
     fn empty_ledger_classifies_hand_edit_already_on_tip_instead_of_overwriting_it() {
         let scene = rendered_row("empty-ledger-tip");
@@ -2305,6 +2372,62 @@ mod verb {
                     &["show", &format!("{}:{new_path}", out.main_sha)]
                 )
                 .contains("Added via door"));
+            },
+        );
+    }
+
+    // The keep-open proofs land `status: todo` only where the store renders the index; none goes through the real
+    // index generator, whose row reader refused the name the store rendered (`checkpoint-row-invalid`).
+    #[test]
+    fn a_pending_row_set_todo_checkpoints_through_the_real_index() {
+        run_in_child(
+            "verb::a_pending_row_set_todo_checkpoints_through_the_real_index",
+            || {
+                let scene = RepoScene::new("pending-todo");
+                // One pre-store tracked row ensures `checkpoint_index` defers to the real `portfolio::backlog_index`.
+                let existing = "plans/backlog/p-aaaaaaaaaa-existing.md";
+                fs::write(
+                    scene.project.join(existing),
+                    item_text("p-aaaaaaaaaa", "Existing"),
+                )
+                .unwrap();
+                git(&scene.project, &["add", existing]);
+                git(&scene.project, &["commit", "-qm", "pre-store row"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+
+                let row_path = scene.add_row("p-bcdefghijk", "Set to todo", "set-to-todo");
+                let call = DoorCall {
+                    sub: "set".into(),
+                    positional: vec!["p-bcdefghijk".into()],
+                    status: Some("todo".into()),
+                    ..Default::default()
+                };
+                backlog_host::run_call(&scene.project, RepoScene::shipped, &call, &scene.caller())
+                    .unwrap();
+                let item = &scene.view().items["p-bcdefghijk"];
+                assert_eq!(
+                    (item.status.as_str(), item.status_b.as_deref()),
+                    ("todo", Some("todo"))
+                );
+
+                let out = scene
+                    .checkpoint()
+                    .expect("the checkpoint lands the todo row");
+                let row = git(
+                    &scene.project,
+                    &["show", &format!("{}:{row_path}", out.main_sha)],
+                );
+                assert!(row.contains("status: todo\n"), "{row}");
+                let index = git(
+                    &scene.project,
+                    &["show", &format!("{}:plans/backlog.md", out.main_sha)],
+                );
+                assert!(
+                    index
+                        .lines()
+                        .any(|l| l.contains("p-bcdefghijk") && l.contains("| todo |")),
+                    "{index}"
+                );
             },
         );
     }

@@ -439,13 +439,25 @@ pub fn read_artifacts(
 /// The ids of every row the work-item record of the clone `dir` is in holds, in one fold of the stream; none when
 /// `dir` is in no repository. For a reader outside the door that only asks whether an id names a row.
 pub fn row_ids(dir: &Path, reader: &str) -> Result<BTreeSet<String>, Refusal> {
+    Ok(view(dir, reader)?.items.into_keys().collect())
+}
+
+/// The whole view of the work-item record of the clone `dir` is in, in one fold of the stream; the empty view when
+/// `dir` is in no repository. For a reader outside the door that reads many rows at once (the supervision's pull).
+pub fn view(dir: &Path, reader: &str) -> Result<View, Refusal> {
     let Some(log) = StoreItemLog::open_if_present(dir, reader)? else {
-        return Ok(BTreeSet::new());
+        return Ok(View::default());
     };
-    Ok(View::fold_converging(log.read_since(0)?)
+    Ok(View::fold_converging(log.read_since(0)?))
+}
+
+/// The facts of row `id` in the work-item record of the clone `dir` is in, as the record folds them; `None` when it
+/// holds no such row or `dir` is in no repository. For a reader outside the door that reads one row.
+pub fn row(dir: &Path, reader: &str, id: &str) -> Result<Option<Value>, Refusal> {
+    Ok(view(dir, reader)?
         .items
-        .into_keys()
-        .collect())
+        .get(id)
+        .map(|item| serde_json::to_value(item).unwrap_or(Value::Null)))
 }
 
 /// The id a rendered item file names in its frontmatter.

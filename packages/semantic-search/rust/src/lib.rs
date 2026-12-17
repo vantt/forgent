@@ -69,15 +69,15 @@
 //! | `row_thresholds(rule_profile)` | the refusal threshold is the `rows` space's own: [`Session::threshold`]; the advise floor stays the owner's |
 //! | `nearest_rows(..)` | [`open`], [`Session::ensure_ready`], [`Session::query`]`(Ask::Note(candidate_path), limit)`; drop the candidate from the hits |
 //!
-//! ## Owner of `authority` (`apps/fgos/src/wiring/authority.rs`, for crate `fgos-component-authority`)
+//! ## Owner of `authority` (`domains/coding/rust/src/authority/verb.rs`, the coding pack)
 //!
 //! The space declares `granularity: unit`: [`Session::query`] answers one hit per entry of the model's component
 //! list, and [`Hit::unit`] is the entry's `id`. Hand in `corpus: Corpus::Mirror(&[MirrorFile { path:`
 //! [`packs::AUTHORITY_CORPUS_FILE`]`, bytes }])` with the bytes of the model's `components.yaml`, `profile:`
 //! [`packs::AUTHORITY_PROFILE`] and `packs: &[Pack { file_name: `[`packs::AUTHORITY_PACK_FILE`]`, text:
 //! `[`packs::AUTHORITY_PACK`]` }]`; wait with [`Session::ensure_ready`], ask [`Ask::Text`], and drop every hit
-//! whose `unit` is `None` (a match outside every entry). `fgos-component-authority` itself links neither this
-//! crate nor the engine: the host hands it the unit ids in rank order.
+//! whose `unit` is `None` (a match outside every entry). The model code (`fgos_coding::authority`) uses neither this
+//! crate nor the engine: the pack's verb hands it the unit ids in rank order.
 //!
 //! ## A later space
 //!

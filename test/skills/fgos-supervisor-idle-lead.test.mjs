@@ -11,13 +11,17 @@ const flat = skill.replace(/\s+/g, ' ');
 
 // These rules are skill text; the existing replacement proof does not cover admission or the first idle check.
 // Publishing status and the claim (lead, host, base) before the lead starts is owned in code by
-// `ready_plans_are_published_then_started_in_order_under_the_cap_without_a_supervisor`
+// `ready_plans_are_published_in_order_under_the_cap_and_admission_starts_no_lead`
 // (packages/supervision/rust/tests/wake.rs); the skill keeps judgement only.
 test('the skill leaves admission and caps to the wake door and keeps judgement only', () => {
   const section = flat.slice(flat.indexOf('## Admission judgement only'), flat.indexOf('## Running plans'));
   assert.ok(section.length > 0, 'the admission judgement section is missing');
-  assert.match(section, /The wake door admits ready plans in portfolio order, enforces `supervisor\.maxLeads` and the lane ceiling/);
-  assert.match(section, /writes `status: running` and the claim \(`lead`, `host`, `base`\) through the work-item door, then starts the lead/);
+  assert.match(section, /The wake door admits a ready plan only when an item it answers carries a `ceiling` of `execute` or later/);
+  assert.match(section, /in the one pull order \(P0, flow-blocker, goal-less slot, goal order, age; P1-P3 do not rank\), enforces `supervisor\.maxLeads` and the lane ceiling/);
+  // The pull's reminders are asked by the supervisor, once per ref; the pull never waits (D18, D19).
+  assert.match(section, /An `owner-notice` event is the pull asking the owner/);
+  assert.match(section, /Skip it when an open question already carries that ref/);
+  assert.match(section, /writes `status: running` and the claim \(`lead`, `host`, `base`\) through the work-item door; it starts no lead\. The keeper starts the lead of a `running` plan/);
   assert.match(section, /Never repeat admission or bypass a hold here/);
 });
 

@@ -161,7 +161,10 @@ fn read_agent(tier: &str, file: &AgentFile) -> Agent {
         );
     };
     let read = read_definition(bytes, &file.rel);
-    let problems = shape_problem(&file.name, &read).into_iter().collect();
+    let problems = shape_problem(&file.name, &read)
+        .or_else(|| listing_problem(&file.name, &read))
+        .into_iter()
+        .collect();
     let warnings = render_warnings(read.data.as_ref());
     base(fold_spaces(&read.description), problems, warnings)
 }
@@ -239,6 +242,23 @@ pub fn shape_problem(name: &str, read: &Definition) -> Option<String> {
         return Some("must declare a non-empty description".to_string());
     }
     None
+}
+
+/// What the listing judges beyond the shape a seat needs: the file stem is a Convention agent-name and a declared
+/// `rigor` is on the scale. A run does not refuse a persona for either; the listing (and the projection of the
+/// repository's own agent files, which reads it) does.
+fn listing_problem(name: &str, read: &Definition) -> Option<String> {
+    if !crate::runner_check::persona_name_is_valid(name) {
+        return Some(format!("file stem \"{name}\" is not a valid agent-name"));
+    }
+    let rigor = get(read.data.as_deref().unwrap_or_default(), "rigor")?;
+    let text = scalar_text(rigor).unwrap_or_default();
+    (!crate::unit::RIGOR_VALUES.contains(&text.as_str())).then(|| {
+        format!(
+            "rigor \"{text}\" is not one of {}",
+            crate::unit::RIGOR_VALUES.join("/")
+        )
+    })
 }
 
 /// Values in the rendered sections that the renderer would silently drop because they are not text: a mapping
@@ -416,6 +436,37 @@ mod tests {
             vec!["cannot be read".to_string()]
         );
         assert_eq!(listing.agents[0].description, "");
+    }
+
+    #[test]
+    fn a_rigor_off_the_scale_is_a_listing_problem() {
+        let text = |name: &str, rigor: &str| {
+            Content::Bytes(format!("name: {name}\ndescription: d\nrigor: {rigor}\n").into_bytes())
+        };
+        let tier = TierFiles {
+            tier: "workspace".into(),
+            label: "fgos/agents".into(),
+            files: vec![
+                file("ok", text("ok", "high")),
+                file("off", text("off", "extreme")),
+            ],
+            ignored: vec![],
+        };
+        let listing = list(&[tier], None);
+        let problems = |name: &str| {
+            listing
+                .agents
+                .iter()
+                .find(|a| a.name == name)
+                .unwrap()
+                .problems
+                .clone()
+        };
+        assert!(problems("ok").is_empty(), "{:?}", problems("ok"));
+        assert_eq!(
+            problems("off"),
+            vec!["rigor \"extreme\" is not one of low/standard/high/critical".to_string()]
+        );
     }
 
     #[test]

@@ -5,19 +5,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fixture } from './land-fixture.mjs';
-import { createGitSafeRestore } from '../../src/git/index.mjs';
-import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
+import { createGitPort } from '../../scripts/lib/git-ports.mjs';
+import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 for (const linked of [false, true]) test(`SafeRestore preserves binary, staged/unstaged, untracked, symlink and mode state under ${linked ? 'producer custody' : 'main 50'}`, () => {
   const f = fixture(); let lease;
   try {
     const repo = linked ? path.join(f.temp, 'producer') : f.repo;
     if (linked) {
       f.git('worktree', 'add', '-qb', 'producer', repo);
-      lease = acquireSync(createLockScope(), 'dispatch-cwd', { fgosDir: path.join(f.repo, '.fgos'), cwd: repo });
+      lease = acquireHere('dispatch-cwd', { fgosDir: path.join(f.repo, '.fgos'), cwd: repo });
       assert.equal(lease.result, 'acquired');
     }
     const git = (...args) => execFileSync('git', ['-C', repo, ...args]);
-    const port = createGitSafeRestore({ ...f.options, repoPath: repo }, f.loader);
+    const port = createGitPort('SafeRestore', { ...f.options, repoPath: repo }, f.loader);
     const held = linked ? [lease.handle] : [];
     const request = { expectedHead: f.request.target, target: f.request.source, reason: 'carry local producer delta', reapplyLocalDelta: true };
     fs.writeFileSync(path.join(repo, 'b'), Buffer.from([0, 1, 255])); git('add', 'b');
@@ -45,7 +45,7 @@ for (const linked of [false, true]) test(`SafeRestore preserves binary, staged/u
 test('SafeRestore refuses stale HEAD, backward ancestry, native residue and unsafe config without changing bytes', () => {
   const f = fixture();
   try {
-    const port = createGitSafeRestore(f.options, f.loader);
+    const port = createGitPort('SafeRestore', f.options, f.loader);
     const request = { expectedHead: f.request.target, target: f.request.source, reason: 'restore' };
     assert.throws(() => port.preview({ request: { ...request, expectedHead: f.request.source } }), /head-mismatch/);
     fs.writeFileSync(path.join(f.repo, '.git/index.lock'), 'external');
@@ -70,7 +70,7 @@ test('SafeRestore snapshots an ignored incoming collision and refuses to guess a
     f.git('checkout', '-q', 'trunk');
     fs.writeFileSync(path.join(f.repo, '.git/info/exclude'), 'collision\n');
     const bytes = Buffer.from([0, 255, 42]); fs.writeFileSync(path.join(f.repo, 'collision'), bytes);
-    const port = createGitSafeRestore(f.options, f.loader);
+    const port = createGitPort('SafeRestore', f.options, f.loader);
     const request = { expectedHead: f.request.target, target, reason: 'explicit snapshot-backed replacement', reapplyLocalDelta: true };
     assert.throws(() => port.apply({ request, operationId: 'collision-reapply' }), /untracked-target-collision/);
     assert.deepEqual(fs.readFileSync(path.join(f.repo, 'collision')), bytes);

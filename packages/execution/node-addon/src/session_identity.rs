@@ -1,8 +1,7 @@
 //! Writer identity marshaling: the rule and the attempt-id contract live in `fgos-identity`.
 use crate::{check, error};
 use fgos_identity::{
-    launcher_env, mint_attempt_writer_id, random, resolve_current, InvalidAttemptId, RandomKind,
-    ENV_ORDER,
+    launcher_env, mint_attempt_writer_id, resolve_current, InvalidAttemptId, ENV_ORDER,
 };
 use napi::Result;
 use napi_derive::napi;
@@ -59,47 +58,4 @@ pub fn launcher_env_for(writer_id: String, parent: Option<String>) -> Result<Val
     let answer = launcher_env(&writer_id, parent.as_deref())
         .map_err(|_| error("empty-writer-id: the agent's writer id must not be empty"))?;
     Ok(json!({ "set": answer.set, "unset": answer.unset }))
-}
-
-/// A new random id: `tsk-<10 base32>` for `work`, `p-<10 base32>` for `backlog`. A sequence kind is not random and
-/// is claimed through `fgos identity mint`; any other kind fails with a message that starts with `invalid-kind`.
-#[napi(namespace = "sessionIdentity", js_name = "mintRandom")]
-pub fn mint_random(kind: String) -> Result<String> {
-    check()?;
-    let kind = match kind.as_str() {
-        "work" => RandomKind::Work,
-        "backlog" => RandomKind::Backlog,
-        _ => return Err(error("invalid-kind: only work and backlog ids are random")),
-    };
-    random(kind).map_err(error)
-}
-
-/// Mints this machine's id once under `state_root` (`<hostname slug>-<6 base32>`) and never replaces an existing one:
-/// `{ changed, machineId, message }`. A malformed existing id fails with a message that starts with `existing identity is invalid`.
-#[napi(namespace = "sessionIdentity", js_name = "mintMachineId")]
-pub fn mint_machine_id(state_root: String, hostname: String) -> Result<Value> {
-    check()?;
-    let (changed, machine_id) =
-        fgos_identity::machine::mint(Path::new(&state_root), &hostname).map_err(error)?;
-    let message = if changed {
-        "machine id minted once"
-    } else {
-        "machine id already exists"
-    };
-    Ok(json!({ "changed": changed, "machineId": machine_id, "message": message }))
-}
-
-/// Mints this machine's signing key once under `state_root` and never replaces an existing one:
-/// `{ changed, fingerprint, message }`. A refusal fails with a message that starts with its reason (`ssh-keygen-missing`, ...).
-#[napi(namespace = "sessionIdentity", js_name = "mintMachineKey")]
-pub fn mint_machine_key(state_root: String) -> Result<Value> {
-    check()?;
-    let (changed, fingerprint) = fgos_identity::signing::mint_key(Path::new(&state_root))
-        .map_err(|r| error(format!("{}: {}", r.reason, r.detail)))?;
-    let message = if changed {
-        "machine key minted once"
-    } else {
-        "machine key already exists"
-    };
-    Ok(json!({ "changed": changed, "fingerprint": fingerprint, "message": message }))
 }

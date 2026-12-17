@@ -13,8 +13,6 @@ on:
       - 'packages/identity/**'
       - 'apps/fgos/**'
       - 'apps/fgctl/**'
-      - 'src/holder-lock/**'
-      - 'test/holder-lock/**'
       - '.github/workflows/holder-lock-cross-platform.yml'
   workflow_dispatch:
 
@@ -62,21 +60,6 @@ jobs:
 
       - name: Rust tests
         run: cargo test -p fgos-process -p fgos-holder-lock -p fgos-distribution -p fgos-identity -p fgos -p fgctl --no-fail-fast
-
-      - name: Build the host binary
-        run: cargo build -p fgos
-
-      # Some of these tests count the helper processes of the whole machine, so
-      # the files run one at a time. A failing test still fails the step.
-      - name: Node Windows facade tests
-        run: |
-          host=target/debug/fgos
-          if [ "$RUNNER_OS" = "Windows" ]; then host="$host.exe"; fi
-          if compgen -G 'test/holder-lock/windows-*.test.mjs' >/dev/null; then
-            FGOS_HOST_BIN="$PWD/$host" node --test --test-concurrency=1 test/holder-lock/windows-*.test.mjs
-          else
-            echo "no Windows facade tests yet"
-          fi
 
       - name: Report whether the step runs inside a job
         if: runner.os == 'Windows'

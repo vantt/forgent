@@ -1,6 +1,6 @@
 {
   "contract": { "id": "execution-routes", "version": 1 },
-  "description": "The long or effectful Execution operations a Node caller above the Execution tier reaches through src/native/execution-door.mjs (executionOp, runUnitInHost, launchSessionInHost): one host process per call, `fgos internal execution <op> --protocol 1`. Implemented by apps/fgos/src/wiring/execution_routes.rs.",
+  "description": "The long or effectful Execution operations a Node caller above the Execution tier reaches over the host: one host process per call, `fgos internal execution <op> --protocol 1`. Implemented by apps/fgos/src/wiring/execution_routes.rs.",
   "invocation": {
     "argv": ["internal", "execution", "<op>", "--protocol", "1"],
     "request": "The first line of stdin: one JSON object, the op's payload.",

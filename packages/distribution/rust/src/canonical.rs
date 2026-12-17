@@ -128,6 +128,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                packs: Default::default(),
             },
             components: crate::manifest::ComponentsInfo {
                 native_addon: None,

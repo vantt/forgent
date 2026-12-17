@@ -162,9 +162,8 @@ Known gaps against this direction:
   error and help text.
 - The decision-question shape checker lives in the questions component
   (`packages/questions/rust/src/free_text.rs`), which the native
-  `fgos hook decision-question` guard calls; the Node copy in
-  `src/state/decision-question.mjs` serves only the Work layer's `fgos ask` (removed in `3c685f853b`)
-  validator and goes with it.
+  `fgos hook decision-question` guard calls; it is the only copy since the
+  Node one left with the Work layer's `fgos ask` validator (deleted in 3c685f853b) (harden 5l).
 - Question batching (point 7) has no code yet.
 - The hard-independent panel arbiter is a small parameter change from
   `preferIndependentOf` to `independentOf` in

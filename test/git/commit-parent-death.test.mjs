@@ -8,10 +8,13 @@ import { pathToFileURL } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
-import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
-import { createGitScopedCommit, createGitSync } from '../../src/git/index.mjs';
+import { takeLockHere } from '../helpers/hold-lock-in-child.mjs';
+import { createGitPort } from '../../scripts/lib/git-ports.mjs';
+import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 const built = ensureGitAddon();
-const loader = { descriptor: { manifest: JSON.parse(fs.readFileSync(built.manifest)), releaseRoot: root } };
+const loader = { descriptor: { manifest: readStagedManifest(built.manifest), releaseRoot: root } };
+// The custody lock in this process, or null while another description holds it.
+const tryTake = params => { try { return takeLockHere('dispatch-cwd', params); } catch (error) { if (error.code === 'lock-not-acquired') return null; throw error; } };
 const pause = () => new Promise(resolve => setTimeout(resolve, 10));
 async function until(check, label) {
   const deadline = Date.now() + 15000;
@@ -36,16 +39,16 @@ for (const mode of ['commit', 'sync']) for (const rejected of [false,true]) {
     const request = { writes: ['a'], message: 'crash commit' };
     const worker = spawn(process.execPath, ['--input-type=module', '-e', `
       import fs from 'node:fs';
-      import {acquireSync,createLockScope} from ${JSON.stringify(pathToFileURL(path.join(root, 'src/holder-lock/index.mjs')).href)};
-      import {createGitScopedCommit,createGitSync} from ${JSON.stringify(pathToFileURL(path.join(root, 'src/git/index.mjs')).href)};
-      const h=acquireSync(createLockScope(),'dispatch-cwd',${JSON.stringify(params)}).handle;
+      import {takeLockHere} from ${JSON.stringify(pathToFileURL(path.join(root, 'test/helpers/hold-lock-in-child.mjs')).href)};
+      import {createGitPort} from ${JSON.stringify(pathToFileURL(path.join(root, 'scripts/lib/git-ports.mjs')).href)};
+      const h=takeLockHere('dispatch-cwd',${JSON.stringify(params)});
       const config=${JSON.stringify(config)}, loader=${JSON.stringify(loader)};
       if (${JSON.stringify(mode)}==='commit') {
-        const port=createGitScopedCommit(config,loader),baseline=port.preflight({},[h]);
+        const port=createGitPort('ScopedCommit',config,loader),baseline=port.preflight({},[h]);
         fs.writeFileSync(${JSON.stringify(path.join(temp, 'baseline.json'))},JSON.stringify(baseline));
         fs.writeFileSync(${JSON.stringify(path.join(linked, 'a'))},'producer');
         port.commit({operationId:'death',baseline,request:${JSON.stringify(request)}},[h]);
-      } else createGitSync(config,loader).start({operationId:'death',target:${JSON.stringify(target)},message:'crash sync'},[h]);
+      } else createGitPort('Sync',config,loader).start({operationId:'death',target:${JSON.stringify(target)},message:'crash sync'},[h]);
       h.release();
     `], { cwd: temp, env: cleanEnv, stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';worker.stderr.on('data', bytes => { stderr += bytes; });
@@ -53,38 +56,33 @@ for (const mode of ['commit', 'sync']) for (const rejected of [false,true]) {
     let holder;
     try {
       await until(() => fs.existsSync(ready), `hook barrier was not reached: ${stderr}`);
-      assert.equal(acquireSync(createLockScope(), 'dispatch-cwd', params).result, 'held');
+      assert.equal(tryTake(params), null);
       worker.kill('SIGKILL');await exited;
-      assert.equal(acquireSync(createLockScope(), 'dispatch-cwd', params).result, 'held', 'Git/hook must retain custody after controller death');
+      assert.equal(tryTake(params), null, 'Git/hook must retain custody after controller death');
       fs.writeFileSync(go, 'continue');
-      await until(() => {
-        const answer = acquireSync(createLockScope(), 'dispatch-cwd', params);
-        if (answer.result !== 'acquired') return false;
-        holder = answer.handle;return true;
-      }, 'Git did not release custody');
+      await until(() => (holder = tryTake(params)) !== null, 'Git did not release custody');
       const observed = git(linked, 'rev-parse', 'HEAD');if(rejected)assert.equal(observed,head);else assert.notEqual(observed, head);
       if (mode === 'commit') {
         const baseline = JSON.parse(fs.readFileSync(path.join(temp, 'baseline.json')));
-        const port = createGitScopedCommit(config, loader);
+        const port = createGitPort('ScopedCommit', config, loader);
         assert.throws(() => port.commit({ operationId: 'death', baseline, request }, [holder]), /commit-attempt-recovery-required/);
         // The worker process was SIGKILLed: custody is free once the controller lets go, and the port's own recovery
         // settles the chain without replaying it. Another writer's dead-writer settlement is proved in Rust.
         holder.release();
-        const free = acquireSync(createLockScope(), 'dispatch-cwd', params);
-        assert.equal(free.result, 'acquired');
-        holder = free.handle;
+        holder = tryTake(params);
+        assert.notEqual(holder, null);
         const outcome=port.recover({operationId:'death'},[holder]);
         if(rejected)assert.equal(outcome.cause,'commit-effect-unknown');
         else {assert.equal(outcome.observed, observed);assert.equal(port.commit({operationId:'death',baseline,request},[holder]).oid,observed);}
       } else {
-        const port = createGitSync(config, loader);
+        const port = createGitPort('Sync', config, loader);
         const result=port.continue({operationId:'death'},[holder]);
         if(rejected){assert.equal(result.state,'rejected-open');port.abort({operationId:'death'},[holder]);}
         else assert.equal(result.commit.oid, observed);
       }
       assert.equal(git(linked, 'rev-parse', 'HEAD'), observed);
       git(repo,'config','core.hooksPath','/dev/null');
-      const fresh=createGitScopedCommit(config,loader);
+      const fresh=createGitPort('ScopedCommit',config,loader);
       const baseline=fresh.preflight({},[holder]);fs.writeFileSync(path.join(linked,'fresh'),'fresh after crash');
       assert.equal(fresh.commit({operationId:'fresh',baseline,request:{...request,writes:['fresh']}},[holder]).status,'committed');
     } finally {

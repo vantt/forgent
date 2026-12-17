@@ -27,4 +27,4 @@ allowed:
     count: 2
     reason: derives the executor facts every seat composition reads, from the executor-model contract
 debt: []
-reason: one seat composition, in Rust (packages/execution/rust/src/bind.rs) over the ranking of packages/seat-binding/rust; Node callers ask the host route through src/seat-binding/client.mjs and re-derive nothing. The names are the composition steps and the single call of the ranking function; a second composition under the same names, or a second caller of the ranking function, fails here
+reason: one seat composition, in Rust (packages/execution/rust/src/bind.rs) over the ranking of packages/seat-binding/rust; no Node file binds a seat. The names are the composition steps and the single call of the ranking function; a second composition under the same names, or a second caller of the ranking function, fails here

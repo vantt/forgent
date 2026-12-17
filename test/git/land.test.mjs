@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { acquireSync, createLockScope } from '../../src/holder-lock/index.mjs';
+import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 import { fixture, evidence } from './land-fixture.mjs';
-import { createGitLand } from '../../src/git/land.mjs';
+import { createGitPort } from '../../scripts/lib/git-ports.mjs';
 import { writeRawProjectConfig, readRawProjectConfig } from '../helpers/config-fixture.mjs';
 test('Land binds actual consumer verification and returns an established receipt after an external ABA', async () => {
   const f = fixture(); try {
@@ -37,9 +37,8 @@ test('the same destination stays excluded across consumer verification', async (
     const p = f.port(); await p.prepare({ operationId: 'first', request: f.request });
     await assert.rejects(async () => f.port().prepare({ operationId: 'second', request: f.request }), /merge-slot-busy/);
     // Lower locks are free throughout the consumer phase.
-    const scope = createLockScope();
-    const admin = acquireSync(scope, 'worktree-admin', { fgosDir: path.join(f.repo, '.fgos') }); assert.equal(admin.result, 'acquired');
-    const main = acquireSync(scope, 'main-checkout', { fgosDir: path.join(f.repo, '.fgos') }); assert.equal(main.result, 'acquired'); main.handle.release(); admin.handle.release();
+    const admin = acquireHere('worktree-admin', { fgosDir: path.join(f.repo, '.fgos') });
+    const main = acquireHere('main-checkout', { fgosDir: path.join(f.repo, '.fgos') }); main.handle.release(); admin.handle.release();
   } finally { f.close(); }
 });
 test('ignored incoming collisions preserve bytes and block before CAS', async () => {
@@ -136,7 +135,7 @@ test('terminal replay bypasses a busy destination slot', async () => {
 
 test('Land refuses a caller-owned merge slot before creating a candidate or moving either tip', async () => {
   const f = fixture();
-  const acquired = acquireSync(createLockScope('legacy-land-caller'), 'merge-slot', {
+  const acquired = acquireHere('merge-slot', {
     fgosDir: path.join(f.repo, '.fgos'), ref: encodeURIComponent('trunk'),
   });
   assert.equal(acquired.result, 'acquired');
@@ -154,7 +153,7 @@ test('Land refuses an ephemeral checkout as its repository handle before creatin
   try {
     const ephemeral = path.join(f.temp, 'legacy-merge-checkout');
     f.git('worktree', 'add', '-q', '--detach', ephemeral, f.request.target);
-    const p = createGitLand({ ...f.options, repoPath: ephemeral }, f.loader);
+    const p = createGitPort('Land', { ...f.options, repoPath: ephemeral }, f.loader);
     try {
       await assert.rejects(async () => p.prepare({ operationId: 'ephemeral-caller', request: f.request }), /land-main-handle-required/);
       assert.equal(f.git('rev-parse', 'trunk'), f.request.target);
@@ -181,14 +180,14 @@ test('an uncovered conflict is aborted even when another path has declared resol
 
 test('prepare waits only for its own full destination slot and pins the target after admission', async () => {
   const f = fixture();
-  const holderModule = pathToFileURL(path.resolve('src/holder-lock/index.mjs')).href;
+  const holderModule = pathToFileURL(path.resolve('test/helpers/hold-lock-in-child.mjs')).href;
   const script = String.raw`
-    import { acquireSync, createLockScope } from ${JSON.stringify(holderModule)};
+    import { acquireHere } from ${JSON.stringify(holderModule)};
     import { execFileSync } from 'node:child_process';
     import fs from 'node:fs';
     import path from 'node:path';
     const repo = process.argv[1];
-    const acquired = acquireSync(createLockScope('land-wait-holder'), 'merge-slot', {
+    const acquired = acquireHere('merge-slot', {
       fgosDir: path.join(repo, '.fgos'), ref: encodeURIComponent('refs/heads/trunk'),
     });
     if (acquired.result !== 'acquired') throw new Error('holder admission failed');
@@ -273,8 +272,7 @@ test('a second call or a close while a Land waits is answered by name and leaves
 });
 test('a Land that waits refuses to do so while the caller lends held locks', async () => {
   const f = fixture(); try {
-    const scope = createLockScope();
-    const held = acquireSync(scope, 'dispatch-cwd', { fgosDir: path.join(f.repo, '.fgos'), cwd: f.repo }); assert.equal(held.result, 'acquired');
+    const held = acquireHere('dispatch-cwd', { fgosDir: path.join(f.repo, '.fgos'), cwd: f.repo });
     try { await assert.rejects(async () => f.port().prepare({ operationId: 'wait-with-held', request: f.request, waitMs: 100 }, [held.handle]), /land-wait-with-held-locks/); }
     finally { held.handle.release(); }
   } finally { f.close(); }

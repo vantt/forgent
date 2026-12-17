@@ -40,11 +40,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   try {
     const route = explainCommandRoute(selector);
     console.log(`selector: ${route.selector}`);
-    console.log(`route_kind: ${route.route_kind}`);
-    if (route.route_kind === 'native') {
-      console.log(`operation_id: ${route.operation_id}`);
-    } else if (route.route_kind === 'legacy-cli') {
-      console.log(`legacy_payload: ${route.legacy_payload}`);
+    // Every verb names its native operation except `hook`, whose kinds the host runs before the composition root,
+    // and a domain pack, whose verbs run in the pack's own binary.
+    if (route.pack) {
+      console.log(`pack: ${route.pack} (verbs, sub-commands and flags in domains/${route.pack}/pack.yaml)`);
+    } else {
+      console.log(`operation_id: ${route.operation_id ?? '(hook kinds, run before the composition root)'}`);
     }
     console.log(`owner_path: ${route.owner_path}`);
     console.log(`compatibility_tests: ${route.compatibility_tests.join(', ')}`);

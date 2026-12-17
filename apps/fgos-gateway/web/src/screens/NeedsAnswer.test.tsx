@@ -101,10 +101,9 @@ const handLetteredRow = {
 }
 
 const list = {
-  needsYou: 3,
+  needsYou: 2,
   questions: [storeRow],
   work: {
-    asks: [{ ref: 'work:tsk-4id', title: 'Task detail pairing', question: 'which?', answerDoor: 'fgos answer tsk-4id' }],
     gates: [{ ref: 'workflow:r1#s1', question: 'approve?', answerDoor: 'fgos workflow answer r1 s1' }],
   },
 }
@@ -135,23 +134,22 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('NeedsAnswer (S04: store questions, ask items and gates from /v1/questions)', () => {
+describe('NeedsAnswer (S04: store questions and gates from /v1/questions)', () => {
   it('ST-EMPTY-QUESTIONS: reads as the good outcome when nothing is waiting', async () => {
-    stubGateway(undefined, { needsYou: 0, questions: [], work: { asks: [], gates: [] } })
+    stubGateway(undefined, { needsYou: 0, questions: [], work: { gates: [] } })
     renderScreen()
     await waitFor(() => expect(screen.getByTestId('empty-questions').textContent).toBe('Nothing is waiting on you.'))
   })
 
-  it('shows all three groups once each, with the needs-you count', async () => {
+  it('shows both groups once each, with the needs-you count', async () => {
     stubGateway()
     renderScreen()
     await waitFor(() => expect(screen.getByTestId('row-q-abc')).toBeTruthy())
-    expect(screen.getAllByTestId(/^row-/)).toHaveLength(3)
+    expect(screen.getAllByTestId(/^row-/)).toHaveLength(2)
     expect(screen.getByTestId('tag-q-abc').textContent).toBe('QUESTION')
-    expect(screen.getByTestId('tag-tsk-4id').textContent).toBe('ASK')
     expect(screen.getByTestId('tag-workflow:r1#s1').textContent).toBe('GATE')
     expect(screen.getByTestId('door-workflow:r1#s1').textContent).toBe('fgos workflow answer r1 s1')
-    expect(screen.getByText('Needs answer · 3')).toBeTruthy()
+    expect(screen.getByText('Needs answer · 2')).toBeTruthy()
     // The recommended option's label is the bare letter `B`, which carries no hand letter, under the letter of the
     // place it holds on screen.
     expect(screen.getByTestId('recommended-q-abc').textContent).toContain('Recommended: A. B')

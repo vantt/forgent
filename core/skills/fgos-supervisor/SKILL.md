@@ -69,10 +69,25 @@ taken at all: raise `fgos supervisor raise --kind coordination-help --ref <plan 
 
 ## Admission judgement only
 
-The wake door admits ready plans in portfolio order, enforces `supervisor.maxLeads` and the lane ceiling, writes
-`status: running` and the claim (`lead`, `host`, `base`) through the work-item door, then starts the lead. Known live leads waiting on open
+The wake door admits a ready plan only when an item it answers carries a `ceiling` of `execute` or later (otherwise
+`held-no-ceiling` or `held-ceiling:<stage>`; a `lane: fast` plan is exempt), in the one pull order (P0, flow-blocker,
+goal-less slot, goal order, age; P1-P3 do not rank), enforces `supervisor.maxLeads` and the lane ceiling, writes
+`status: running` and the claim (`lead`, `host`, `base`) through the work-item door; it starts no lead. The keeper
+starts the lead of a `running` plan on its next pass (the workflow seam names `coding/deliver` for a ready plan and
+waits for that admission). Known live leads waiting on open
 owner questions keep the existing slot exemption; unknown Identity never means a free slot. Capacity-only events
-(`lane-freed`, `plan-priority-changed`) and `plan-became-ready` are handled in code when no judgement is needed. Never repeat admission or bypass a hold here.
+(`lane-freed`, `plan-priority-changed`), `plan-became-ready` and `pull-jump` are handled in code when no judgement is needed. Never repeat admission or bypass a hold here. A held-no-ceiling plan is the owner's commitment to make, never yours: do not set a ceiling.
+
+The keeper also prepares committed items in the same pull order (ceiling `plan` or later, no plan yet): a settled
+discussion goes to its planner, an open one to its shaper, a bare item to discovery. A `pull-jump` event (work taken
+ahead of the goal order) is a decided report: the watcher closes it, and you only mention it in your wake report.
+
+**Owner reminders.** An `owner-notice` event is the pull asking the owner (the goal list, a P0 over a waiting
+flow-blocker, a goal order that fights the graph, a flow-blocker waiting across wakes). Its `subject` is the ref and its
+`reason` the fact. Skip it when an open question already carries that ref (`fgos questions list --json`); otherwise ask
+once in the five-part decision form through `fgos questions ask` with the event's `subject` as the question's `ref`,
+then mark the event handled. The pull never
+waits for the answer and you never edit the goal list or a ceiling yourself.
 
 `fgos supervisor plans --json` is the read view (`admissible`, `headName`, `leadLive` or `leadUnnamed`, `leadsLive`,
 `leadsWaiting`, `maxLeads`, `overlaps`). The read view lists `overlaps` as advice; the supervisor admits regardless
@@ -106,7 +121,7 @@ one plan it names when that plan's status is `draft`; any other status or no mat
 `fgos session list` first and start none when a planner for that plan is already live.
 
 You never write `plans/standing-orders.md`, never open a plan or a plan draft, and never start a plan's lead: the order
-chooses the step, the planner writes the plan, and the wake door admits it and starts its lead.
+chooses the step, the planner writes the plan, the wake door admits it, and the keeper starts its lead.
 
 ## Running plans
 
@@ -196,7 +211,8 @@ the recipe is project data (`release.*` config), and the window runs it. Read th
 ## Settled discussion
 
 You do not start planners for settled discussions on your own account. A settled discussion with no plan naming it is a
-standing record the keeper computes each tick from the trunk, and the keeper starts its one planner; a
+standing record the keeper computes each tick from the trunk: the workflow seam routes `discussion:settled` to
+`coding/plan`, and the keeper starts its one planner (one round; a second is raised as `round-cap`); a
 `discussion-settled` event in the queue is only a report, closed with `fgos supervisor handled`. The keeper also starts the planner of the standing order's next unplanned step (above). The wake close step stops a planner, when idle,
 once its plan has landed as `draft` or `ready`; stop it by hand only if the step left it (it was busy at the wake).
 

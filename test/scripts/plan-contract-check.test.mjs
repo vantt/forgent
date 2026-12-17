@@ -35,7 +35,7 @@ import {
 const SCRIPT = fileURLToPath(new URL('../../scripts/plan-contract-check.mjs', import.meta.url));
 const SHA = 'a'.repeat(40);
 
-// The model comes from the host (`fgos authority model --json`); these cases answer for it. Unless a case says
+// The model comes from the host (`fgos coding authority model --json`); these cases answer for it. Unless a case says
 // otherwise the project has no model, so the Authority-map rule is skipped and the cases below it test their own rules.
 AUTHORITY.read = () => ({ authority: 'inactive' });
 
@@ -575,7 +575,7 @@ test('an overlap line in the Authority map must carry a survivor', () => {
   assert.deepEqual(mapErrors(MODEL, prose), []);
 });
 
-// The host judges placements (`fgos authority check --plan`, owned by the component-authority crate's tests); these
+// The host judges placements (`fgos coding authority check --plan`, owned by the coding pack's tests); these
 // cases answer for it at the AUTHORITY.checkPlan seam and prove what the script sends and how it reports a refusal.
 const withPlacementCheck = (answer, fn) => {
   const before = AUTHORITY.checkPlan;
@@ -649,7 +649,7 @@ test('a plan created before the Authority-map rule is not checked for a map', ()
 
 test('the script gets the model from the host verb and opens no model file', () => {
   const source = fs.readFileSync(SCRIPT, 'utf8');
-  assert.ok(source.includes("invokeHost(['authority', 'model', '--json'])"));
+  assert.ok(source.includes("invokeHost(['coding', 'authority', 'model', '--json'])"));
   assert.ok(!/component-authority\/model/.test(source));
 });
 

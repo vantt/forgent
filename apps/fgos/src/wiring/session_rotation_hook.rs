@@ -1,5 +1,5 @@
 //! `fgos hook session-rotation --event <stop|session-start>`: the rotation hook of a head session, served natively
-//! before the composition root (the route table's `native_subcommands` of `hook`).
+//! before the composition root (a `HookKind` of `apps/fgos/src/routing.rs`).
 //!
 //! The hook only measures, decides and asks. Identity moves roles and the rotation executor rotates; the hook
 //! reaches them through the head request socket of its own supervisor (`session answered` for a successor's first

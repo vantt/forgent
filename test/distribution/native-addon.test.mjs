@@ -7,11 +7,9 @@ import path from 'node:path';
 import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {ensureHostBin, ensureGitAddon as buildAddon, gitAddonDirectory, gitAddonSourceDigest, GIT_ADDON_SOURCE_DIGEST_FILE, GIT_ADDON_KEEP_MS} from '../../scripts/lib/git-addon-stage.mjs';
 import {archiveDirectory, ARCHIVE_SHA256} from '../../scripts/ort-static.mjs';
-import {devHostManifest} from '../../scripts/lib/dev-host-manifest.mjs';
-import {pathToFileURL} from 'node:url';
+import {DEV_ADDON_FILE, readDevAddon, writeDevHostRelease} from '../../scripts/lib/dev-host-manifest.mjs';
 import {ensureGitAddon, root} from '../helpers/git-addon.mjs';
-import { buildRustDistribution } from '../../scripts/build-rust-distribution.mjs';
-import { nativeAddonLibraryName, nativeAddonComponent, computeArtifactDigest, gitCapabilitiesForHost } from '../../scripts/lib/release-artifact.mjs';
+import { nativeAddonLibraryName, gitCapabilitiesForHost } from '../../scripts/lib/release-artifact.mjs';
 const built = ensureGitAddon();
 
 // A verified ort archive in the machine folder `env` names, so a script's ensureOrtStatic never downloads it.
@@ -26,78 +24,7 @@ function seedVerifiedOrtCache(env) {
 }
 
 test('test addon descriptor uses the release capability producer', () => {
-  const manifest = JSON.parse(fs.readFileSync(built.manifest));
-  assert.deepEqual(manifest.components.nativeAddon.capabilities, gitCapabilitiesForHost());
-});
-
-test('release staging carries a real combined addon resolved from its release manifest', () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-release-addon-'));
-  const oldTarget = process.env.CARGO_TARGET_DIR;
-  try {
-    const repo = path.join(temp, 'repo');
-    fs.mkdirSync(path.join(repo, 'bin'), {recursive: true});
-    fs.writeFileSync(path.join(repo, 'bin/fgos.mjs'), 'console.log("fixture");');
-    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({type: 'module', files: ['bin', 'src']}));
-    // The loader reaches the holder-lock facade through its handover import, so the payload carries the whole source tree.
-    fs.cpSync(path.join(root, 'src'), path.join(repo, 'src'), {recursive: true});
-    fs.copyFileSync(path.join(root, 'Cargo.lock'), path.join(repo, 'Cargo.lock'));
-    const output = path.join(temp, 'cargo');
-    fs.mkdirSync(path.join(output, 'release'), {recursive: true});
-    const host = path.join(output, 'release', process.platform === 'win32' ? 'fgos.exe' : 'fgos');
-    // The builder asks this host for the source payload (`fgos internal source-payload`), so it is the suite's real host.
-    fs.copyFileSync(process.env.FGOS_HOST_BIN, host);
-    fs.writeFileSync(path.join(output, 'release', process.platform === 'win32' ? 'fgctl.exe' : 'fgctl'), 'fixture fgctl');
-    fs.copyFileSync(built.addon, path.join(output, 'release', nativeAddonLibraryName()));
-    process.env.CARGO_TARGET_DIR = output;
-    const release = path.join(temp, 'release');
-    const result = buildRustDistribution({repoRoot: repo, outDir: release, buildAddon: () => {}});
-    const manifest = JSON.parse(fs.readFileSync(result.manifestPath));
-    const addon = manifest.components.nativeAddon;
-    assert.equal(addon.napiVersion, 8);
-    assert.deepEqual(addon.capabilities, gitCapabilitiesForHost());
-    assert.equal(addon.target, `${process.platform}-${process.arch}`);
-    assert.equal(Object.keys(addon.crateChecksums).length, 3);
-    assert.deepEqual(manifest.capabilities, gitCapabilitiesForHost());
-    assert.equal(manifest.files.find(f => f.path === addon.path).digest, `sha256:${addon.digest}`);
-    const {artifactDigest, ...payload} = manifest;
-    assert.equal(artifactDigest, computeArtifactDigest(payload));
-    const loader = pathToFileURL(path.join(release, 'libexec/legacy-node/src/git/native.mjs')).href;
-    const probe = `import {loadNativeAddon} from ${JSON.stringify(loader)}; console.log(loadNativeAddon({hostBin:${JSON.stringify(path.join(release, 'bin/fgos'))}}).versions().napi);`;
-    assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', probe], {cwd: os.tmpdir(), encoding: 'utf8'}).trim(), '8');
-    const storeProbe = `import {loadNativeAddon} from ${JSON.stringify(loader)}; const native = loadNativeAddon({hostBin:${JSON.stringify(path.join(release, 'bin/fgos'))}});
-      console.log(['resolveEventStore', 'openStore', 'eventStoreFacts', 'maintainEventStore', 'eventStoreBranchKey'].every(name => typeof native[name] === 'function')
-        && ['read', 'append', 'admitWrites', 'promote', 'maintenance', 'status', 'legacyLayout'].every(name => typeof native.EventStore?.prototype?.[name] === 'function'));`;
-    assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', storeProbe], {cwd: os.tmpdir(), encoding: 'utf8'}).trim(), 'true', 'the staged release carries the Event Store exports');
-    fs.writeFileSync(path.join(repo, 'Cargo.lock'), '');
-    assert.throws(() => nativeAddonComponent(built.addon, 'native/fgos.node', repo), /three locked napi/);
-    fs.rmSync(path.join(output, 'release', nativeAddonLibraryName()));
-    assert.throws(() => buildRustDistribution({repoRoot: repo, outDir: path.join(temp, 'missing'), buildAddon: () => {}}), /Compiled native addon not found/);
-    // A build that fails after bin/ is staged leaves nothing behind: an absent out dir stays absent, an empty one stays
-    // empty, and a non-empty one is refused untouched.
-    fs.copyFileSync(built.addon, path.join(output, 'release', nativeAddonLibraryName()));
-    fs.writeFileSync(path.join(repo, 'Cargo.lock'), fs.readFileSync(path.join(root, 'Cargo.lock')));
-    fs.rmSync(path.join(repo, 'package.json'));
-    const absent = path.join(temp, 'failed-absent');
-    assert.throws(() => buildRustDistribution({repoRoot: repo, outDir: absent, buildAddon: () => {}}));
-    assert.equal(fs.existsSync(absent), false, 'a failed build leaves no staging directory');
-    const empty = path.join(temp, 'failed-empty');
-    fs.mkdirSync(empty);
-    assert.throws(() => buildRustDistribution({repoRoot: repo, outDir: empty, buildAddon: () => {}}));
-    assert.deepEqual(fs.readdirSync(empty), [], 'a failed build empties a pre-created out dir again');
-    // The directory the failed build emptied is as good as virgin: the next attempt stages into it.
-    fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({type: 'module', files: ['bin', 'src']}));
-    assert.ok(buildRustDistribution({repoRoot: repo, outDir: empty, buildAddon: () => {}}).fileCount > 0, 'a second stage into the emptied directory succeeds');
-    fs.rmSync(path.join(repo, 'package.json'));
-    const occupied = path.join(temp, 'failed-occupied');
-    fs.mkdirSync(occupied);
-    fs.writeFileSync(path.join(occupied, 'keep'), 'mine');
-    assert.throws(() => buildRustDistribution({repoRoot: repo, outDir: occupied, buildAddon: () => {}}), /non-empty/);
-    assert.deepEqual(fs.readdirSync(occupied), ['keep']);
-  } finally {
-    if (oldTarget === undefined) delete process.env.CARGO_TARGET_DIR;
-    else process.env.CARGO_TARGET_DIR = oldTarget;
-    fs.rmSync(temp, {recursive: true, force: true});
-  }
+  assert.deepEqual(readDevAddon(built.manifest).capabilities, gitCapabilitiesForHost());
 });
 
 test('addon test builder respects Cargo target/home and defaults to the normal output directory', {skip: process.platform === 'win32'}, () => {
@@ -110,7 +37,7 @@ test('addon test builder respects Cargo target/home and defaults to the normal o
     // Source fingerprints use the actual source tree; symlinks are only test inputs.
     fs.symlinkSync(path.join(root, 'packages'), path.join(repo, 'packages'), 'dir');
     fs.symlinkSync(path.join(root, 'apps'), path.join(repo, 'apps'), 'dir');
-    fs.symlinkSync(path.join(root, 'bin'), path.join(repo, 'bin'), 'dir');
+    fs.symlinkSync(path.join(root, 'domains'), path.join(repo, 'domains'), 'dir');
     const builder = path.join(temp, 'cargo');
     fs.writeFileSync(builder, `#!${process.execPath}
 const fs = require('node:fs'), path = require('node:path');
@@ -160,7 +87,7 @@ fs.copyFileSync(process.env.HOST_TEST_BYTES,path.join(output,'fgos'));
       for (const file of ['Cargo.toml', 'Cargo.lock']) fs.copyFileSync(path.join(repo, file), path.join(sibling, file));
       fs.symlinkSync(path.join(root, 'packages'), path.join(sibling, 'packages'), 'dir');
       fs.symlinkSync(path.join(root, 'apps'), path.join(sibling, 'apps'), 'dir');
-      fs.symlinkSync(path.join(root, 'bin'), path.join(sibling, 'bin'), 'dir');
+      fs.symlinkSync(path.join(root, 'domains'), path.join(sibling, 'domains'), 'dir');
       fs.symlinkSync(path.join(repo, '.fgos'), path.join(sibling, '.fgos'), 'dir');
       const siblingResult = buildAddon({ ...env }, sibling);
       assert.notEqual(fs.realpathSync(siblingResult.manifest), fs.realpathSync(result.manifest), 'shared .fgos keeps distinct checkout manifests');
@@ -186,41 +113,6 @@ test('the staged addon digest covers every workspace member, the host sources in
   } finally { fs.rmSync(repo, {recursive: true, force: true}); }
 });
 
-test('development host carries and loads the addon from its per-invocation manifest', {skip: process.platform === 'win32'}, () => {
-  const host = ensureHostBin(process.env, root);
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-dev-addon-'));
-  try {
-    const repo = path.join(temp, 'checkout');
-    fs.cpSync(path.join(root, 'src'), path.join(repo, 'src'), {recursive: true});
-    // The dev-host door and the libraries it imports.
-    for (const file of ['scripts/run-rust-dev-host.mjs', 'scripts/lib/dev-host-manifest.mjs', 'scripts/lib/git-addon-stage.mjs', 'scripts/ort-static.mjs', 'scripts/lib/release-artifact.mjs', 'scripts/lib/release-targets.mjs', 'Cargo.lock']) {
-      fs.mkdirSync(path.dirname(path.join(repo, file)), {recursive: true});
-      fs.copyFileSync(path.join(root, file), path.join(repo, file));
-    }
-    fs.writeFileSync(path.join(repo, 'package.json'), '{"type":"module"}');
-    fs.mkdirSync(path.join(repo, 'bin'));
-    fs.writeFileSync(path.join(repo, 'bin/fgos.mjs'), `import fs from 'node:fs'; import {loadNativeAddon} from '../src/git/native.mjs'; const m=JSON.parse(fs.readFileSync(process.env.FGOS_ACTIVE_MANIFEST_PATH)); console.log(JSON.stringify({versions:loadNativeAddon().versions(),component:m.components.nativeAddon,files:m.files}));`);
-    const ortCache = path.join(temp, 'cache');
-    seedVerifiedOrtCache({XDG_CACHE_HOME: ortCache});
-    const cargo = path.join(temp, 'cargo');
-    fs.writeFileSync(cargo, `#!${process.execPath}
-const fs=require('node:fs'),path=require('node:path');
-const output=path.join(process.env.CARGO_TARGET_DIR,'debug');fs.mkdirSync(output,{recursive:true});
-fs.copyFileSync(process.env.DEV_ADDON_HOST,path.join(output,'fgos'));fs.chmodSync(path.join(output,'fgos'),0o755);
-fs.copyFileSync(process.env.DEV_ADDON_BYTES,path.join(output,${JSON.stringify(nativeAddonLibraryName())}));
-`, {mode: 0o755});
-    const output = execFileSync(process.execPath, [path.join(repo, 'scripts/run-rust-dev-host.mjs'), 'hook', 'no-such-kind'], {
-      cwd: temp, encoding: 'utf8', env: {...process.env, PATH: `${temp}${path.delimiter}${process.env.PATH}`, INIT_CWD: temp, XDG_CACHE_HOME: ortCache, CARGO_TARGET_DIR: path.join(temp, 'output'), DEV_ADDON_HOST: host, DEV_ADDON_BYTES: built.addon},
-    });
-    const result = JSON.parse(output);
-    assert.equal(result.versions.napi, 8);
-    assert.equal(result.component.napiVersion, 8);
-    assert.deepEqual(result.component.capabilities, gitCapabilitiesForHost());
-    assert.equal(result.files.find(f => f.path === result.component.path).digest, `sha256:${result.component.digest}`);
-    assert.deepEqual(fs.readdirSync(path.join(repo, '.fgos/runtime/dev-host')), []);
-  } finally { fs.rmSync(temp, {recursive: true, force: true}); }
-});
-
 test('only registered Linux and Windows releases advertise C5 and fence-backed Git WAL capability', () => {
   assert.deepEqual(gitCapabilitiesForHost('linux', 'x64'), ['git-wal-v1']);
   assert.deepEqual(gitCapabilitiesForHost('win32', 'x64'), ['git-wal-v1']);
@@ -239,7 +131,7 @@ test('a script reuses a fresh staged addon without cargo and names a stale one i
     fs.copyFileSync(path.join(root, 'Cargo.lock'), path.join(repo, 'Cargo.lock'));
     fs.symlinkSync(path.join(root, 'packages'), path.join(repo, 'packages'), 'dir');
     fs.symlinkSync(path.join(root, 'apps'), path.join(repo, 'apps'), 'dir');
-    fs.symlinkSync(path.join(root, 'bin'), path.join(repo, 'bin'), 'dir');
+    fs.symlinkSync(path.join(root, 'domains'), path.join(repo, 'domains'), 'dir');
     fs.symlinkSync(path.join(root, 'scripts'), path.join(repo, 'scripts'), 'dir');
     fs.symlinkSync(path.join(root, 'src'), path.join(repo, 'src'), 'dir');
 
@@ -264,8 +156,7 @@ process.exit(101);
     fs.copyFileSync(built.hostBin, hostBin);
     fs.chmodSync(hostBin, 0o755);
     const manifest = path.join(addonDir, 'manifest.json');
-    const manifestContent = `${JSON.stringify(devHostManifest({checkoutRoot: repo, fgosBin: hostBin, addonFile: addon}), null, 2)}\n`;
-    fs.writeFileSync(manifest, manifestContent);
+    writeDevHostRelease(manifest, {checkoutRoot: repo, fgosBin: hostBin, addonFile: addon});
     const digestFile = path.join(addonDir, GIT_ADDON_SOURCE_DIGEST_FILE);
     fs.writeFileSync(digestFile, gitAddonSourceDigest(repo));
 
@@ -325,7 +216,7 @@ if (process.argv[1] === 'fresh' || process.argv[1] === 'inherited') {
     const foreign = path.join(temp, 'foreign-release');
     fs.mkdirSync(path.join(foreign, 'payload'), {recursive: true});
     const foreignManifest = path.join(foreign, 'manifest.json');
-    fs.writeFileSync(foreignManifest, JSON.stringify({components: {legacyNode: {root: 'payload'}}}));
+    fs.writeFileSync(foreignManifest, JSON.stringify({schemaVersion: 2, components: {payload: {root: 'payload'}}}));
     const foreignOut = JSON.parse(runProbe('inherited', {PROBE_HOST_BIN: path.join(foreign, 'fgos'), PROBE_RELEASE_PATH: foreign, PROBE_MANIFEST_PATH: foreignManifest}));
     assert.equal(foreignOut.FGOS_HOST_BIN, hostBin);
     assert.equal(foreignOut.FGOS_ACTIVE_RELEASE_PATH, repo);
@@ -384,7 +275,6 @@ function stubCheckout(temp, {cargoBody}) {
   fs.writeFileSync(path.join(repo, 'Cargo.toml'), '[workspace]\nmembers = [\n    "apps/fgos",\n]\n');
   fs.copyFileSync(path.join(root, 'Cargo.lock'), path.join(repo, 'Cargo.lock'));
   fs.writeFileSync(path.join(repo, 'apps/fgos/src/main.rs'), 'fn main() {}\n');
-  fs.symlinkSync(path.join(root, 'bin'), path.join(repo, 'bin'), 'dir');
   fs.symlinkSync(path.join(root, 'src'), path.join(repo, 'src'), 'dir');
   fs.symlinkSync(path.join(root, 'scripts'), path.join(repo, 'scripts'), 'dir');
   fs.writeFileSync(path.join(temp, 'cargo'), `#!${process.execPath}\n${cargoBody}\n`, {mode: 0o755});
@@ -460,7 +350,7 @@ test('a published digest directory is never rewritten: a second stage of the sam
     const {repo, env} = stubCheckout(temp, {cargoBody: copyingCargo});
     const first = buildAddon({...env}, repo);
     const publishedDir = path.dirname(first.addon);
-    const files = ['fgos.node', 'manifest.json', GIT_ADDON_SOURCE_DIGEST_FILE, path.basename(first.hostBin)];
+    const files = ['fgos.node', 'manifest.json', DEV_ADDON_FILE, GIT_ADDON_SOURCE_DIGEST_FILE, path.basename(first.hostBin)];
     const identity = () => files.map(name => {
       const st = fs.statSync(path.join(publishedDir, name), {bigint: true});
       return `${name}:${st.ino}:${st.mtimeNs}`;

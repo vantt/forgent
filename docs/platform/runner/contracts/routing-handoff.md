@@ -30,7 +30,7 @@ runtime mới (chỉ prose + bảng).
 ## Khung prompt 4 phần
 
 Mỗi lần dispatch, runner dựng prompt cho worker từ đúng bốn phần cố định
-(nguồn: `src/runner/work-compat.mjs`'s `buildPrompt`, per D3) — thứ tự và tiêu
+(nguồn: `src/runner/work-compat.mjs` (deleted in c59e306753)'s `buildPrompt`, per D3) — thứ tự và tiêu
 đề là contract, test đã pin sự hiện diện của cả bốn:
 
 1. **Goal** — tiêu đề + kind của work item, lấy nguyên từ item, không diễn
@@ -52,9 +52,9 @@ runner đọc bảng này để biết vào từ đâu — không có một đi�
 
 | Vai trò tương lai | Đọc gì trước | Vào ở đâu | Không được làm |
 |---|---|---|---|
-| Skill khởi tạo backlog (đề xuất work item mới) | `docs/platform/work-state/spec.md#3-work-item-data-dictionary` (schema work) | `fgos add` — CLI, một cửa ghi | Không tự ghi nhật ký sự kiện (Event Store) (removed in `471aa547aa`) |
-| Skill giám sát vòng runner (dashboard/report) | `fgos list` / `fgos ready` (đọc, không ghi, per request-class D1) | Đọc `state.json` hoặc gọi `ready` | Không suy luận frontier bằng danh sách tay — luôn derive (RUL5 (platform-foundations)) (removed in `ff458fddbb`) |
-| Skill duyệt đề xuất (review `proposed` → `done`) | Nhánh `fgw/<id>` + báo cáo worker | `fgos move <id> --to done --expect proposed` | Không tự động merge khi review chưa chạy (per D4 — người/vòng review quyết) (removed in `0cc9002e66`) |
+| Skill khởi tạo backlog (đề xuất work item mới) | `docs/platform/work-state/spec.md#3-work-item-data-dictionary` (schema work) | `fgos add` (retired before 468c61e7a6) — CLI, một cửa ghi | Không tự ghi nhật ký sự kiện (Event Store) |
+| Skill giám sát vòng runner (dashboard/report) | `fgos list` (retired before 468c61e7a6) / `fgos ready` (đọc, không ghi, per request-class D1) | Đọc `state.json` hoặc gọi `ready` | Không suy luận frontier bằng danh sách tay — luôn derive (RUL5 (platform-foundations)) |
+| Skill duyệt đề xuất (review `proposed` → `done`) | Nhánh `fgw/<id>` + báo cáo worker | `fgos move <id> --to done --expect proposed` (retired before 468c61e7a6) | Không tự động merge khi review chưa chạy (per D4 — người/vòng review quyết) |
 | Worker kế tiếp trong chain con (agent nối tiếp) | Chính work item đã dispatch (title/kind/refs/verify) | Nhận đúng bốn phần prompt ở trên, không phần nào khác | Không tự gọi `fgos`; không giả định trạng thái ngoài những gì prompt nói |
 | Executor mới (đổi agent CLI, ví dụ `codex exec`) | config `runner` section (`fgos config explain runner.executor`) — `executor.command`/`args`, template `{prompt}`/`{model}` | Sửa config, không sửa `dispatch.mjs` | Không nối chuỗi prompt vào một lệnh shell (luôn argv, `shell: false`) |
 
@@ -115,6 +115,6 @@ Kênh agent-tới-agent thứ hai: **Agent Mailbox** (`docs/platform/agent-mailb
 
 ## Tham chiếu
 
-`src/runner/work-compat.mjs` (prompt) · `src/runner/dispatch/` (trust invariant) · `src/runner/worktree.mjs`
+`src/runner/work-compat.mjs` (deleted in c59e306753) (prompt) · `src/runner/dispatch/` (trust invariant) · `src/runner/worktree.mjs` (deleted after b9912669cd)
 (same-user trust invariant) · `docs/platform/platform-foundations.md` L4 (`14ebeea9`)
 · `docs/platform/runner/decisions/h-36d872fbb0e5.md#d-adr0005-runner-cô-lập-worker` (ADR-0005 Runner & cô lập worker, D3/D4).

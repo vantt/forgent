@@ -8,7 +8,7 @@ lookup (kinds, frame, checks, question, commands). Run it with stdin closed.
 ## The slice list
 
 A JSON file passed with `--slices`, with `--plan <path>` naming the plan and
-`--guide <id>` (default `coding/feature`), `--worktree` and `--branch` to override the
+`--guide <id>` (default `coding/deliver`), `--worktree` and `--branch` to override the
 case worktree (`../<slug>-worktree`, `case/<slug>`).
 
 | Field | Meaning |
@@ -75,5 +75,5 @@ everything is the owner's own decision, not a proposal.
 | `capability-tool-unserved` | A slice names a tool ability (a capability a `kind: tool` executor lists in `for`) whose tool is not present. Install the tool, or pick another capability from `../../_shared/capability-catalog.md`. |
 | `rigor-below-floor`, `slice-rigor-below-table`, `slice-raise-invalid`, `slice-raise-needs-reason` | A rigor may only be raised, with a reason, to a value of `low`, `standard`, `high`, `critical`. |
 | `gate-command-missing` | Declare `capabilities.code:implement.verify` in the runner config; the final gate runs only that command. |
-| `guide-activity-missing` | The guide lacks an activity the commands need; use `coding/feature` or ask. |
+| `guide-activity-missing` | The guide lacks an activity the commands need; use `coding/deliver` or ask. |
 | `code-slice-below-standard`, `pattern-unresolved`, `launch-bound-unknown`, `frame-defaults-missing`, `slice-writes-missing`, `slice-table-invalid` | The catalog, the table or the guide is inconsistent with the proposal. This is a blocker for the owner, not something to patch around. |
