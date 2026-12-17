@@ -1634,6 +1634,12 @@ fn an_advance_holder_killed_after_it_took_the_lock_does_not_block_the_next_advan
 
 /// workflow-runner-lock-status.test.mjs: "reading status while another process advances never makes the advance see
 /// the lock held".
+// Where the OS cannot list a lock's holders (Windows has no API for byte-range lock holders), a status read falls
+// back to a try-lock probe, which takes the lock for an instant; the guarantee this test proves needs the listing.
+#[cfg_attr(
+    windows,
+    ignore = "windows cannot list byte-range lock holders, so a status read probes by try-lock and briefly holds it"
+)]
 #[test]
 fn reading_the_advance_status_never_makes_an_advance_see_the_lock_held() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1644,7 +1650,15 @@ fn reading_the_advance_status_never_makes_an_advance_see_the_lock_held() {
     let events = events_of(root, "wf-gate");
     let state = project_workflow_state(&events);
     let stop = std::sync::atomic::AtomicBool::new(false);
+    // Stops the reader when this loop ends by a panic too, so a failed assertion fails the test, not hangs it.
+    struct StopOnDrop<'a>(&'a std::sync::atomic::AtomicBool);
+    impl Drop for StopOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
     let (reads, takes) = std::thread::scope(|s| {
+        let _stop_reader = StopOnDrop(&stop);
         let reader = s.spawn(|| {
             let mut reads = 0;
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
