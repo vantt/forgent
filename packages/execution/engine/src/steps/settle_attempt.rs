@@ -14,7 +14,9 @@ use serde_json::{json, Value};
 use crate::run_result::claim::CLAIM_FRICTION_FIELD_MAX;
 use crate::run_result::read_settled_result;
 use crate::settlement::evidence::snapshots_of;
-use crate::settlement::ports::{FrictionSink, ProviderFaultSink, SettlementGit};
+use crate::settlement::ports::{
+    DiscoveredWorkSink, DiscoverySource, FrictionSink, ProviderFaultSink, SettlementGit,
+};
 use crate::settlement::{settle_run_outcome, SettleInput, SettlementPorts};
 use crate::transport::provider_adapter::{collect_model_warnings, ModelCheck};
 
@@ -35,17 +37,23 @@ pub struct StepPorts<'a> {
     pub git: &'a dyn SettlementGit,
     pub faults: &'a dyn ProviderFaultSink,
     pub friction: &'a dyn FrictionSink,
+    pub discovered: &'a dyn DiscoveredWorkSink,
     pub pane: &'a dyn PaneScreen,
     pub finalizer: &'a dyn AttemptHomeFinalizer,
 }
 
 /// The tail of a capture file the agent can write: never through a link, never past the cap.
 fn read_tail(file: &Path) -> String {
+    read_tail_within(file, CAPTURE_TAIL_BYTES)
+}
+
+/// The last `cap` bytes of a file the agent can write, never read through a link.
+fn read_tail_within(file: &Path, cap: u64) -> String {
     let Ok((mut open, opened)) = crate::confinement::cleanup::open_agent_file(file) else {
         return String::new();
     };
     let size = opened.len();
-    let length = size.min(CAPTURE_TAIL_BYTES);
+    let length = size.min(cap);
     if open.seek(SeekFrom::Start(size - length)).is_err() {
         return String::new();
     }
@@ -423,7 +431,8 @@ fn unit_plan_of(
     Some((dir, phase))
 }
 
-struct FrictionContext<'a> {
+/// What the side channels of a settled run (worker frictions, discovered work) know about it.
+struct SettledRun<'a> {
     agent_claim: Option<&'a Value>,
     root: &'a Path,
     run_dir: &'a Path,
@@ -437,7 +446,7 @@ struct FrictionContext<'a> {
 /// Unit's plan and phase. It runs after the outcome is settled and never changes it: a refused or malformed entry
 /// is warned and skipped, entries past the deadline are dropped with a warning; settlement has already cut the
 /// list to the claim limit.
-fn record_claim_frictions(sink: &dyn FrictionSink, ctx: &FrictionContext<'_>) {
+fn record_claim_frictions(sink: &dyn FrictionSink, ctx: &SettledRun<'_>) {
     use fgos_observe::friction::{parse_subject, FrictionInput};
     use fgos_observe::record::types::SubjectRef;
 
@@ -537,6 +546,78 @@ fn record_claim_frictions(sink: &dyn FrictionSink, ctx: &FrictionContext<'_>) {
         // The host refused this entry's values; the rest still record.
         if let Err(message) = sink.record(ctx.root, input) {
             warn(format!("entry {} refused: {message}", index + 1));
+        }
+    }
+}
+
+/// The most bytes of each text the discovered-work channel reads: the end of the output, where a report sits.
+const DISCOVERED_TEXT_BYTES: u64 = 1024 * 1024;
+
+/// Hand the `fgos-discovered` blocks of a settled run to the discovered-work port (RUL45): once per settle, after the
+/// outcome is written, from the run's `stdout.log` and the report files it left. The blocks are capped and deduped by
+/// title here; every answer is a warning line carrying only the sanitised title, and nothing changes the result.
+fn capture_discovered_work(
+    sink: &dyn DiscoveredWorkSink,
+    ctx: &SettledRun<'_>,
+    run_result: &Value,
+) {
+    use crate::run_result::discovered::{blocks_to_capture, log_title, DISCOVERY_CAP};
+
+    let mut texts = vec![read_tail_within(
+        &ctx.run_dir.join("stdout.log"),
+        DISCOVERED_TEXT_BYTES,
+    )];
+    // The artifacts settlement accepted, relative to the repository; the claim's JSON carries no report text.
+    let report_of = |artifact: &Value| match artifact {
+        Value::String(path) => Some(path.clone()).filter(|p| !p.ends_with(".json")),
+        Value::Object(entry) => (entry.get("kind") == Some(&json!("agent-report"))
+            && entry.get("valid") == Some(&json!(true)))
+        .then(|| {
+            entry
+                .get("path")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .flatten(),
+        _ => None,
+    };
+    for path in run_result
+        .get("evidence")
+        .and_then(|e| e.get("artifacts"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(report_of)
+    {
+        texts.push(read_tail_within(
+            &ctx.root.join(path),
+            DISCOVERED_TEXT_BYTES,
+        ));
+    }
+    let (blocks, dropped) = blocks_to_capture(texts.iter().map(String::as_str));
+    if blocks.is_empty() {
+        return;
+    }
+    let warn = |message: String| eprintln!("fgos: warning: discovered work {message}");
+    if dropped > 0 {
+        warn(format!(
+            "of run {}: {dropped} blocks past the cap of {DISCOVERY_CAP} dropped",
+            ctx.run_id
+        ));
+    }
+    let source = DiscoverySource {
+        run_id: ctx.run_id.to_string(),
+        work_id: ctx.work_id.filter(|w| !w.is_empty()).map(str::to_string),
+        plan_dir: unit_plan_of(ctx.run_dir, ctx.assignment_id, ctx.unit_run_id).map(|(d, _)| d),
+    };
+    for block in &blocks {
+        match sink.capture(ctx.root, &source, block) {
+            Ok(id) => warn(format!("\"{}\" recorded as {id}", log_title(&block.title))),
+            Err(why) => warn(format!(
+                "\"{}\" skipped: {}",
+                log_title(&block.title),
+                log_title(&why)
+            )),
         }
     }
 }
@@ -779,28 +860,27 @@ pub fn settle_attempt(run_dir: &Path, envelope: &Value, ports: &StepPorts<'_>) -
             ))
         }
     };
-    // After the outcome is committed, so recording can only add a friction, never move the result.
-    record_claim_frictions(
-        ports.friction,
-        &FrictionContext {
-            agent_claim: settled.run_result.get("agentClaim"),
-            root: &repo_root,
-            run_dir,
-            assignment_id: run_meta
-                .get("assignmentId")
-                .and_then(Value::as_str)
-                .or_else(|| assignment.get("assignmentId").and_then(Value::as_str)),
-            run_id,
-            unit_run_id: envelope
-                .get("unitRunId")
-                .and_then(Value::as_str)
-                .or_else(|| assignment.get("unitRunId").and_then(Value::as_str)),
-            work_id: run_meta
-                .get("workId")
-                .and_then(Value::as_str)
-                .or_else(|| assignment.get("workId").and_then(Value::as_str)),
-        },
-    );
+    // After the outcome is committed, so recording can only add a friction or a row, never move the result.
+    let side_context = SettledRun {
+        agent_claim: settled.run_result.get("agentClaim"),
+        root: &repo_root,
+        run_dir,
+        assignment_id: run_meta
+            .get("assignmentId")
+            .and_then(Value::as_str)
+            .or_else(|| assignment.get("assignmentId").and_then(Value::as_str)),
+        run_id,
+        unit_run_id: envelope
+            .get("unitRunId")
+            .and_then(Value::as_str)
+            .or_else(|| assignment.get("unitRunId").and_then(Value::as_str)),
+        work_id: run_meta
+            .get("workId")
+            .and_then(Value::as_str)
+            .or_else(|| assignment.get("workId").and_then(Value::as_str)),
+    };
+    record_claim_frictions(ports.friction, &side_context);
+    capture_discovered_work(ports.discovered, &side_context, &settled.run_result);
     Ok(StepOutcome::Done(
         json!({"settled": "now", "runId": run_id, "status": "settled"}),
     ))

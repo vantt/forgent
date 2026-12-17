@@ -190,7 +190,7 @@ pub fn frontmatter_entries(file: &str, bytes: &[u8]) -> Result<Vec<(String, Valu
 }
 
 /// A frontmatter list of strings; an absent or null key is empty.
-fn string_list(entries: &[(String, Value)], key: &str) -> Result<Vec<String>, String> {
+pub fn string_list(entries: &[(String, Value)], key: &str) -> Result<Vec<String>, String> {
     match entries.iter().find(|(k, _)| k == key).map(|(_, v)| v) {
         Some(Value::Seq(items)) => items
             .iter()

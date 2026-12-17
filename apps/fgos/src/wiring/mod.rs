@@ -11,6 +11,7 @@ pub mod can_i;
 pub mod context_engine;
 pub mod decision_question_hook;
 pub mod delete_guard_hook;
+pub mod discovered_work;
 pub mod dispatch_decide;
 pub mod dispatch_subs;
 pub mod doc_locate;

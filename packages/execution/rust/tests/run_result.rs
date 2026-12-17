@@ -570,3 +570,65 @@ fn pre_existing_dirt_the_run_cannot_judge_is_refused_by_name_never_inconclusive(
     .unwrap();
     assert_eq!(verdict.code.as_deref(), Some("pre-existing-dirt-vanished"));
 }
+
+// ---- the discovered-work channel (RUL45) ----
+
+/// A malformed body, a block with no title, a non-object body and an unclosed fence yield no block and no error; the
+/// fence line may carry more words; a title is trimmed and the optional fields are read when they are strings.
+#[test]
+fn discovered_blocks_are_parsed_fail_safe() {
+    use fgos_execution::run_result::discovered::{parse_discovered_blocks, DiscoveredBlock};
+    let text = "x\n```fgos-discovered extra\n{\"title\": \"  A  \", \"description\": \"d\", \"priority\": 7}\n```\n\
+        ```fgos-discovered\nnot json\n```\n```fgos-discovered\n{\"title\": \"\"}\n```\n\
+        ```fgos-discovered\n[1]\n```\n```fgos-discovered\n{\"title\": \"B\", \"priority\": \"P1\"}\n```\n\
+        ```fgos-discovered\n{\"title\": \"never closed\"}\n";
+    assert_eq!(
+        parse_discovered_blocks(text),
+        vec![
+            DiscoveredBlock {
+                title: "A".into(),
+                description: Some("d".into()),
+                priority: None
+            },
+            DiscoveredBlock {
+                title: "B".into(),
+                description: None,
+                priority: Some("P1".into())
+            },
+        ]
+    );
+    assert!(parse_discovered_blocks("").is_empty());
+}
+
+/// One run acts on at most the cap, counting the rest; the same title (case and whitespace aside) across its texts is
+/// one block.
+#[test]
+fn discovered_blocks_are_capped_and_deduped_by_title_across_a_runs_texts() {
+    use fgos_execution::run_result::discovered::{blocks_to_capture, DISCOVERY_CAP};
+    let block = |t: &str| format!("```fgos-discovered\n{{\"title\": \"{t}\"}}\n```\n");
+    let many: String = (0..DISCOVERY_CAP + 3)
+        .map(|n| block(&format!("item {n}")))
+        .collect();
+    let report = format!("{}{}", block("ITEM   0"), block("extra"));
+    let (kept, dropped) = blocks_to_capture([many.as_str(), report.as_str()]);
+    assert_eq!(kept.len(), DISCOVERY_CAP);
+    assert_eq!(
+        dropped, 4,
+        "3 past the cap in the output and 1 in the report"
+    );
+    assert_eq!(kept[0].title, "item 0");
+}
+
+/// A title in a log line is one line, clamped: an untrusted title cannot forge a second log line.
+#[test]
+fn a_discovered_title_is_collapsed_and_clamped_before_it_reaches_a_log_line() {
+    use fgos_execution::run_result::discovered::log_title;
+    assert_eq!(
+        log_title("a\n\nfgos: forged line\tx"),
+        "a fgos: forged line x"
+    );
+    let long = "y".repeat(500);
+    let logged = log_title(&long);
+    assert_eq!(logged.chars().count(), 121);
+    assert!(logged.ends_with('…'));
+}

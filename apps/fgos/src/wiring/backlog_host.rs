@@ -20,7 +20,10 @@ use super::backlog_door::{
     refusal_text, CompiledRegistry, Door, GitClaims, NewRow, SetItem, SystemClock, WriteOpts,
 };
 use super::identity_log::{StoreLog, StoreLogDoor};
-use super::portfolio::{citing_of, AddCaller, AddRefusal, DoorCall, NewBacklogRow};
+use super::portfolio::{
+    citing_of, model_search, AddCaller, AddRefusal, BacklogAddEnv, DoorCall, NewBacklogRow,
+    RowSearch,
+};
 use fgos_work_item::render::index::closing_plan;
 use fgos_work_item::render::{render_item_over, DEFAULT_DOMAIN};
 
@@ -179,10 +182,26 @@ pub fn record_row(
                 work_type: ADD_WORK_TYPE.to_owned(),
                 path: row.path.clone(),
                 prose: row.prose.clone(),
+                discovered_from: row.discovered_from.clone(),
             },
             &WriteOpts::default(),
         )
     })
+}
+
+/// What the backlog add use case reaches on this machine: the record's write lock, this recorder, and the
+/// near-duplicate search over the machine's embedding model. `fgos backlog add` and the discovered-work port share it.
+pub fn add_env(payload_root: fn() -> Result<PathBuf, String>) -> BacklogAddEnv {
+    BacklogAddEnv {
+        hold: std::sync::Arc::new(hold_write),
+        record: std::sync::Arc::new(move |root, row, caller| {
+            record_row(root, payload_root, row, caller)
+        }),
+        near: model_search(RowSearch {
+            model_dir: fgos_holder_lock::state_root::model_root(),
+            embedder: fgos_agent_context_engine::store::EmbedderChoice::Model,
+        }),
+    }
 }
 
 /// How long a write waits for another session's write to finish.

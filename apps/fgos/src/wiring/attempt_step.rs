@@ -11,7 +11,9 @@ use fgos_execution_engine::settlement::{AccountsFaultSink, GitDoor, ObserveFrict
 use fgos_execution_engine::steps::{run_attempt_step, StepPorts, EXIT_ERROR};
 use fgos_run_supervisor::route::report;
 
+use crate::wiring::discovered_work::WorkItemDiscoveries;
 use crate::wiring::unit_run_host::settlement::{HostHomes, HostPaneScreen};
+use crate::wiring::{backlog_host, portfolio};
 
 /// Run `step_id` of the verified attempt in `run_dir`: print its one result line (step-receipt stepProcess) and
 /// return its exit code. The step runner starts the route with only `steps[].env`, which names the state root.
@@ -29,10 +31,16 @@ pub fn run_step(step_id: &str, run_dir: &Path) -> i32 {
             return EXIT_ERROR;
         }
     };
+    let discovered = WorkItemDiscoveries {
+        env: backlog_host::add_env(crate::active_payload_root),
+        caller: portfolio::resolve_caller,
+        today: portfolio::today_utc,
+    };
     let ports = StepPorts {
         git: &git,
         faults: &AccountsFaultSink::machine(),
         friction: &ObserveFrictionSink,
+        discovered: &discovered,
         pane: &HostPaneScreen,
         finalizer: &HostHomes,
     };

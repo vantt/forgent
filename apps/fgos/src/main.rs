@@ -630,16 +630,7 @@ fn main() {
         service.register_provider(Arc::new(
             wiring::portfolio::BacklogProvider::for_descriptor(
                 descriptor,
-                wiring::portfolio::BacklogAddEnv {
-                    hold: Arc::new(wiring::backlog_host::hold_write),
-                    record: Arc::new(|root, row, caller| {
-                        wiring::backlog_host::record_row(root, active_payload_root, row, caller)
-                    }),
-                    near: wiring::portfolio::model_search(wiring::portfolio::RowSearch {
-                        model_dir: fgos_holder_lock::state_root::model_root(),
-                        embedder: fgos_agent_context_engine::store::EmbedderChoice::Model,
-                    }),
-                },
+                wiring::backlog_host::add_env(active_payload_root),
             )
             .with_door(Arc::new(|root, call, caller| {
                 // The checkpoint takes the merge slot before the record lock, so it is not a door call.

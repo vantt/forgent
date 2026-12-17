@@ -3180,7 +3180,9 @@ mod run_loop {
         claim: Option<Value>,
         receipt_reason: Option<&str>,
     ) -> Value {
-        use fgos_execution_engine::settlement::{AccountsFaultSink, FrictionSink, GitDoor};
+        use fgos_execution_engine::settlement::{
+            AccountsFaultSink, DiscoveredWorkSink, DiscoverySource, FrictionSink, GitDoor,
+        };
         use fgos_execution_engine::steps::{
             settle_attempt, AttemptHomeFinalizer, FinalizedHome, HomeState, PaneScreen, StepError,
             StepOutcome, StepPorts,
@@ -3189,6 +3191,17 @@ mod run_loop {
             acquire_run_control, build_run_control_holder, AcquireOptions, AcquireOutcome,
         };
 
+        struct NoDiscoveries;
+        impl DiscoveredWorkSink for NoDiscoveries {
+            fn capture(
+                &self,
+                _: &Path,
+                _: &DiscoverySource,
+                _: &fgos_execution::run_result::discovered::DiscoveredBlock,
+            ) -> Result<String, String> {
+                Err("no door".into())
+            }
+        }
         struct NoFriction;
         impl FrictionSink for NoFriction {
             fn record(
@@ -3360,6 +3373,7 @@ mod run_loop {
             git: &door,
             faults: &faults,
             friction: &NoFriction,
+            discovered: &NoDiscoveries,
             pane: &NoPane,
             finalizer: &NoHomes,
         };

@@ -28,12 +28,14 @@
 - id: CTR003
   canonical: CTR003
   aliases: []
-  meaning: "orchestrator ↔ worker: dispatch: việc + verify đòi hỏi + proof khi về; trust boundary của worker: sandbox = nhánh `fgw/` cô lập (worktree) + vay 3 field RUN_CONTRACT khi fan-out (`forbidden_paths`, `required_outputs`, `result_json_schema`); kênh báo-cáo-không-ghi (record ADR0013 (worker report-not-write discovered channel)): worker CÓ THỂ phát khối `fgos-discovered` (dữ liệu thuần) để nêu việc mới phát hiện — vẫn không gọi `fgos`/ghi `.fgos/`; RUNNER đọc và tự tạo item `discoveredFrom` (runner vẫn một-cửa-ghi)"
+  meaning: "orchestrator ↔ worker: dispatch: việc + verify đòi hỏi + proof khi về; trust boundary của worker: sandbox = nhánh `fgw/` cô lập (worktree) + vay 3 field RUN_CONTRACT khi fan-out (`forbidden_paths`, `required_outputs`, `result_json_schema`); kênh báo-cáo-không-ghi (record ADR0013 (worker report-not-write discovered channel)): worker CÓ THỂ phát khối `fgos-discovered` (dữ liệu thuần) để nêu việc mới phát hiện — vẫn không gọi `fgos`/ghi `.fgos/`; bước settle của lượt chạy đọc khối một lần (RUL45: trần 20, chống trùng theo item nguồn + tên việc, không tin) và tạo item `discoveredFrom` qua cửa work-item (`add_discovered_row`), không bao giờ do worker ghi"
   provider: runner
   consumers:
     - host-surface
   evidence:
     - packages/execution/engine/src/assignment_runner/
+    - packages/execution/engine/src/steps/settle_attempt.rs
+    - apps/fgos/src/wiring/discovered_work.rs
   status: live
   path: packages/execution/engine/src/assignment_runner/
   reason: architecture-map maturity was partial; schema allows live|designed|planned only so status is live.

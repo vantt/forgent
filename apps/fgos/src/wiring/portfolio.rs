@@ -1403,9 +1403,9 @@ pub const WRITE_DESCRIPTOR: ProviderDescriptor = backlog_descriptor(
 );
 
 /// Longest title, in characters.
-const TITLE_MAX_CHARS: usize = 200;
+pub const TITLE_MAX_CHARS: usize = 200;
 /// Longest section, in bytes after trimming.
-const SECTION_MAX_BYTES: usize = 8 * 1024;
+pub const SECTION_MAX_BYTES: usize = 8 * 1024;
 /// Longest rendered row file, in bytes.
 const FILE_MAX_BYTES: usize = 24 * 1024;
 /// Longest input read: the title and the three sections at their caps, with room for the JSON around them.
@@ -1592,6 +1592,8 @@ pub struct NewBacklogRow {
     pub path: String,
     /// The text of the row file.
     pub prose: String,
+    /// The item whose run reported this row (RUL45), recorded as its `discoveredFrom` link.
+    pub discovered_from: Option<String>,
 }
 
 /// Records one new row through the backlog door (one `created` event and a pending portfolio file); answers what
@@ -1860,6 +1862,31 @@ pub fn add_backlog_row(
     env: &BacklogAddEnv,
     today: &str,
 ) -> Result<serde_json::Value, AddRefusal> {
+    add_row(root, input, None, caller, env, today)
+}
+
+/// [`add_backlog_row`] for a row a worker's run reported (RUL45): the same checks and door, and the row records
+/// `discovered_from` as its `discoveredFrom` link. The door refuses `discovered-already-captured` when a row of the
+/// same source already carries the same title (case and whitespace aside).
+pub fn add_discovered_row(
+    root: &Path,
+    input: &[u8],
+    discovered_from: &str,
+    caller: impl FnOnce() -> Result<AddCaller, AddRefusal>,
+    env: &BacklogAddEnv,
+    today: &str,
+) -> Result<serde_json::Value, AddRefusal> {
+    add_row(root, input, Some(discovered_from), caller, env, today)
+}
+
+fn add_row(
+    root: &Path,
+    input: &[u8],
+    discovered_from: Option<&str>,
+    caller: impl FnOnce() -> Result<AddCaller, AddRefusal>,
+    env: &BacklogAddEnv,
+    today: &str,
+) -> Result<serde_json::Value, AddRefusal> {
     let row = read_row_text(input)?;
     let caller = caller()?;
     if row.priority == "P0" && caller.persona != OWNER_PERSONA {
@@ -1931,6 +1958,7 @@ pub fn add_backlog_row(
             area,
             path,
             prose: created.content.clone(),
+            discovered_from: discovered_from.map(str::to_owned),
         },
         &caller,
     )?;

@@ -20,7 +20,8 @@ use fgos_work_item::model::checks::{
 };
 use fgos_work_item::model::event::{
     ArtifactClaimReleased, ArtifactClaimSet, ArtifactStatusSet, CeilingSet, Created, Envelope,
-    Event, FactsSet, GoalListSet, Imported, LayerCSet, LinkChange, StageSet, StatusSet, Writer,
+    Event, FactsSet, GoalListSet, Imported, LayerCSet, LinkChange, Links, StageSet, StatusSet,
+    Writer,
 };
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::stage::{check_ceiling, derive_stage, is_last_stage, StageInput};
@@ -83,6 +84,17 @@ pub struct NewRow {
     pub work_type: String,
     pub path: String,
     pub prose: String,
+    /// The item whose run reported this row (RUL45): written as the row's `discoveredFrom` link in its `created` event.
+    pub discovered_from: Option<String>,
+}
+
+/// The key two discovered rows of one source are the same work by: the title, whitespace collapsed, lowercased.
+fn discovered_title_key(title: &str) -> String {
+    title
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
 }
 
 pub struct Door<'a> {
@@ -224,6 +236,19 @@ impl Door<'_> {
             return Err(Refusal::new("item-exists").with("id", row.id.clone()));
         }
         check_classification(self.registry, &row.domain, &row.work_type, None)?;
+        if let Some(source) = &row.discovered_from {
+            check_item_exists(&view, source)?;
+            // Under the record lock, so two settles of one source never both record the same work.
+            let key = discovered_title_key(&row.title);
+            if let Some((id, _)) = view.items.iter().find(|(_, item)| {
+                item.links.discovered_from.as_deref() == Some(source.as_str())
+                    && discovered_title_key(&item.title) == key
+            }) {
+                return Err(Refusal::new("discovered-already-captured")
+                    .with("id", id.clone())
+                    .with("source", source.clone()));
+            }
+        }
         let spec = self.registry.domain(&row.domain).unwrap_or_default();
         let status = spec
             .a_of_b("proposed")
@@ -270,7 +295,10 @@ impl Door<'_> {
             park_reason: None,
             not_before: None,
             waiting_on: None,
-            links: None,
+            links: row.discovered_from.as_ref().map(|source| Links {
+                discovered_from: Some(source.clone()),
+                ..Links::default()
+            }),
             origin: None,
             created: now.get(..10).unwrap_or(&now).to_owned(),
             created_by: Some(format!(

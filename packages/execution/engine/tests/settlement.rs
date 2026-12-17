@@ -11,8 +11,8 @@ use fgos_execution_engine::settlement::evidence::find_mutated_dirty_before_files
 use fgos_execution_engine::settlement::{
     classify_evidence_to_outcome_facts, compute_changed_files, declare_report,
     is_substantive_report_text, settle_refused_lease, settle_run_outcome, AccountsFaultSink,
-    EvidenceInput, FaultRecordInput, FrictionSink, GitDoor, LeaseRefusal, ProviderFaultSink,
-    RefusedLease, SettleInput, SettlementGit, SettlementPorts,
+    DiscoveredWorkSink, DiscoverySource, EvidenceInput, FaultRecordInput, FrictionSink, GitDoor,
+    LeaseRefusal, ProviderFaultSink, RefusedLease, SettleInput, SettlementGit, SettlementPorts,
 };
 use fgos_execution_engine::steps::{
     cleanup_trust, finalize_home, find_worker_claim, provider_stop_of,
@@ -124,6 +124,25 @@ impl FrictionSink for Frictions {
             .unwrap()
             .push(format!("{}:{}", input.layer, input.error_class));
         Ok(())
+    }
+}
+/// Every block handed to the port, with its source; the first title is answered as already captured.
+#[derive(Default)]
+struct Discoveries(std::sync::Mutex<Vec<(DiscoverySource, String)>>);
+impl DiscoveredWorkSink for Discoveries {
+    fn capture(
+        &self,
+        _: &Path,
+        source: &DiscoverySource,
+        block: &fgos_execution::run_result::discovered::DiscoveredBlock,
+    ) -> Result<String, String> {
+        let mut seen = self.0.lock().unwrap();
+        seen.push((source.clone(), block.title.clone()));
+        if seen.len() == 1 {
+            Err("already captured".into())
+        } else {
+            Ok(format!("p-{}", seen.len()))
+        }
     }
 }
 struct NoPane;
@@ -767,6 +786,7 @@ fn settle_attempt_settles_once_and_finds_its_receipt_on_a_second_run() {
         git: &NoGit,
         faults: &NoFaults,
         friction: &friction,
+        discovered: &Discoveries::default(),
         pane: &NoPane,
         finalizer: &NoHomes,
     };
@@ -817,6 +837,7 @@ fn settle_attempt_takes_its_run_control_token_from_the_side_file_else_only_from_
         git: &NoGit,
         faults: &NoFaults,
         friction: &friction,
+        discovered: &Discoveries::default(),
         pane: &NoPane,
         finalizer: &NoHomes,
     };
@@ -888,6 +909,7 @@ fn a_worker_friction_is_recorded_after_the_outcome_and_never_moves_it() {
         git: &NoGit,
         faults: &NoFaults,
         friction: &friction,
+        discovered: &Discoveries::default(),
         pane: &NoPane,
         finalizer: &NoHomes,
     };
@@ -904,6 +926,44 @@ fn a_worker_friction_is_recorded_after_the_outcome_and_never_moves_it() {
     );
 }
 
+/// RUL45: the settle step hands each `fgos-discovered` block of the run's output to the port once, after the outcome
+/// is written, deduped by title, with the run's work id as its source; a skip or a malformed block never moves the
+/// outcome. No other test drives the discovered-work channel through settlement.
+#[test]
+fn discovered_blocks_go_to_the_port_once_after_the_outcome_and_never_move_it() {
+    let discoveries = Discoveries::default();
+    let friction = Frictions::default();
+    let ports = StepPorts {
+        git: &NoGit,
+        faults: &NoFaults,
+        friction: &friction,
+        discovered: &discoveries,
+        pane: &NoPane,
+        finalizer: &NoHomes,
+    };
+    let claim = json!({"contract": {"id": "agent-result-claim", "version": 2}, "status": "done", "summary": "s"});
+    let case = json!({"receipt": {"outcome": "exited", "outboxResult": "result-1.json", "gateExit": {"exitCode": 0, "exitedAt": "2026-11-19T00:00:00.000Z"}},
+        "outbox": {"result-1.json": claim}, "runMeta": {"runId": "run_d_01", "assignmentId": "asgn_d", "workId": "w-1", "executorId": "claude", "status": "running"}});
+    let (run_dir, envelope, _) = attempt_fixture(&case);
+    let fence = "```fgos-discovered";
+    std::fs::write(
+        run_dir.join("cap-out.log"),
+        format!("done\n{fence}\n{{\"title\": \"Fix the cache\"}}\n```\n{fence}\nnot json\n```\n{fence}\n{{\"title\": \"fix  the CACHE\"}}\n```\n{fence}\n{{\"title\": \"Add a probe\"}}\n```\n"),
+    )
+    .unwrap();
+    let first = step_json(settle_attempt(&run_dir, &envelope, &ports));
+    assert_eq!(first["detail"]["settled"], "now");
+    let seen = discoveries.0.lock().unwrap().clone();
+    let titles: Vec<&str> = seen.iter().map(|(_, t)| t.as_str()).collect();
+    assert_eq!(titles, ["Fix the cache", "Add a probe"]);
+    assert_eq!(seen[0].0.work_id.as_deref(), Some("w-1"));
+    assert_eq!(seen[0].0.run_id, "run_d_01");
+    assert!(run_dir.join("result.json").exists());
+    // A second settle finds the receipt and captures nothing again.
+    step_json(settle_attempt(&run_dir, &envelope, &ports));
+    assert_eq!(discoveries.0.lock().unwrap().len(), 2);
+}
+
 #[test]
 fn the_entry_answers_one_line_and_the_exit_code_the_host_route_expects() {
     let friction = Frictions::default();
@@ -911,6 +971,7 @@ fn the_entry_answers_one_line_and_the_exit_code_the_host_route_expects() {
         git: &NoGit,
         faults: &NoFaults,
         friction: &friction,
+        discovered: &Discoveries::default(),
         pane: &NoPane,
         finalizer: &NoHomes,
     };
@@ -1767,6 +1828,7 @@ fn an_output_limit_stop_settles_with_the_limit_named_as_its_cause() {
         git: &NoGit,
         faults: &NoFaults,
         friction: &friction,
+        discovered: &Discoveries::default(),
         pane: &NoPane,
         finalizer: &NoHomes,
     };

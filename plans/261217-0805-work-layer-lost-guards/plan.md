@@ -12,6 +12,8 @@ footprint:
   - packages/execution/engine/src/settlement/**
   - packages/execution/engine/src/steps/**
   - packages/execution/engine/src/assignment/brief.rs
+  - packages/execution/contracts/assignment/brief.json
+  - packages/execution/contracts/assignment/prompt.json
   - packages/execution/engine/tests/**
   - packages/workflow/rust/src/admission/port.rs
   - packages/workflow/rust/src/digests.rs
@@ -23,11 +25,14 @@ footprint:
   - apps/fgos/src/wiring/portfolio.rs
   - apps/fgos/src/wiring/backlog_door.rs
   - apps/fgos/src/wiring/backlog_host.rs
+  - apps/fgos/src/main.rs
+  - packages/supervision/rust/src/plan_guard.rs
   - apps/fgos/tests/backlog_add.rs
   - apps/fgos/tests/backlog_door.rs
   - apps/fgos/tests/backlog_checkpoint.rs
   - packages/component-authority/model/contracts.yaml
   - packages/git/contracts/mutation-census.v1.json
+  - docs/platform/architecture-map.md
   - docs/platform/runner/subcomponents/h-6979005beaf7/spec.md
   - docs/platform/workflow/spec.md
   - changelog.d/261217-work-layer-lost-guards.md
@@ -77,12 +82,12 @@ operation to result-kind mapping (`packages/execution/rust/src/declared_stamp.rs
 
 ## Acceptance criteria
 
-1. [core] Parsing, capping and title sanitising of `fgos-discovered` blocks: `cargo test -p fgos-execution --test run_result discovered`.
+1. [core] Parsing, capping and title sanitising of `fgos-discovered` blocks: `cargo test -p fgos-execution --test all discovered`.
 2. [core] The settle step hands each block to the discovered-work port once, after the outcome is written, with the
    run's source (work id or plan): `cargo test -p fgos-execution-engine --test settlement discovered`.
 3. [core] The host's port records a row with `discoveredFrom` through the backlog door, skips a repeated title from
    the same source, and skips a run with no single source item: `cargo test -p fgos --test backlog_add discovered`.
-4. [core] Evidence shape rules for review and validate claims: `cargo test -p fgos-execution --test run_result evidence`.
+4. [core] Evidence shape rules for review and validate claims: `cargo test -p fgos-execution --test all evidence`.
 5. [core] A case settle of a thin review or validate run marks its verdict receipts not passed and refuses the
    produced milestone: `cargo test -p fgos-workflow --test admission evidence`.
 6. [core] A validate-plan milestone carries the plan file as its subject; editing `plan.md` makes it stale and the
@@ -121,7 +126,7 @@ operation to result-kind mapping (`packages/execution/rust/src/declared_stamp.rs
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Capture worker-discovered work at settle](phase-01-discovered-work.md) | - | packages/execution/rust/src/run_result/discovered.rs, packages/execution/rust/src/run_result/mod.rs, packages/execution/rust/tests/run_result.rs, packages/execution/engine/src/settlement/**, packages/execution/engine/src/steps/**, packages/execution/engine/src/assignment/brief.rs, packages/execution/engine/tests/**, apps/fgos/src/wiring/discovered_work.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/attempt_step.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_checkpoint.rs, packages/component-authority/model/contracts.yaml, docs/platform/runner/subcomponents/h-6979005beaf7/spec.md | 1 | draft |
+| 1 | [Capture worker-discovered work at settle](phase-01-discovered-work.md) | - | packages/execution/rust/src/run_result/discovered.rs, packages/execution/rust/src/run_result/mod.rs, packages/execution/rust/tests/run_result.rs, packages/execution/engine/src/settlement/**, packages/execution/engine/src/steps/**, packages/execution/engine/src/assignment/brief.rs, packages/execution/contracts/assignment/brief.json, packages/execution/contracts/assignment/prompt.json, packages/execution/engine/tests/**, apps/fgos/src/wiring/discovered_work.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/attempt_step.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/main.rs, packages/supervision/rust/src/plan_guard.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_checkpoint.rs, packages/component-authority/model/contracts.yaml, docs/platform/architecture-map.md, packages/git/contracts/mutation-census.v1.json, docs/platform/runner/subcomponents/h-6979005beaf7/spec.md | 1 | draft |
 | 2 | [Evidence shape of review and validate receipts](phase-02-receipt-evidence-shape.md) | 1 | packages/execution/rust/src/run_result/evidence.rs, packages/execution/rust/src/declared_stamp.rs, packages/workflow/rust/src/admission/port.rs, packages/workflow/rust/tests/admission.rs, docs/platform/workflow/spec.md | 2 | draft |
 | 3 | [Pin a validate verdict to the plan.md digest](phase-03-plan-digest-pin.md) | 2 | packages/workflow/rust/src/admission/port.rs, packages/workflow/rust/src/digests.rs, packages/workflow/rust/src/projection.rs, packages/workflow/rust/tests/admission.rs, docs/platform/workflow/spec.md | 3 | draft |
 | 4 | [Integration](phase-04-integration.md) | 3 | changelog.d/261217-work-layer-lost-guards.md, packages/git/contracts/mutation-census.v1.json, plans/261217-0805-work-layer-lost-guards/reports/** | 4 | draft |

@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use super::{js_space, js_str, present};
 use crate::run_result::claim::render_agent_result_claim_instructions;
+use crate::run_result::discovered::DISCOVERED_REPORT_INSTRUCTION;
 
 /// Where one round's artifacts live, all absolute: a worker's cwd is its own worktree and has no relationship to
 /// the run directory.
@@ -115,8 +116,12 @@ pub fn deadline_text(
 pub use crate::run_result::claim::claim_context_of;
 
 /// The claim instructions for an assignment: the one place they are rendered, shared by the prompt and the brief.
+/// The claim's rules are followed by the one line naming the discovered-work channel (RUL45).
 pub fn claim_instructions_of(assignment: &Value) -> String {
-    render_agent_result_claim_instructions(&claim_context_of(assignment))
+    format!(
+        "{}\n{DISCOVERED_REPORT_INSTRUCTION}",
+        render_agent_result_claim_instructions(&claim_context_of(assignment))
+    )
 }
 
 fn is_blank(c: char) -> bool {

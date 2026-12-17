@@ -302,6 +302,7 @@ fn row(id: &str) -> NewRow {
         work_type: "task".into(),
         path: format!("plans/backlog/{id}-a-row.md"),
         prose: "# Why\n\nbecause\n".into(),
+        discovered_from: None,
     }
 }
 
@@ -1239,6 +1240,7 @@ fn a_read_verb_folds_the_stream_once_so_show_starts_no_more_git_children_than_qu
         area: "supervision".into(),
         path: "plans/backlog/p-aaaaaaaaaa-a-row.md".into(),
         prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+        discovered_from: None,
     };
     backlog_host::record_row(&scene.project, shipped, &new_row, &caller).unwrap();
 
@@ -1330,6 +1332,7 @@ fn show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_impor
         area: "supervision".into(),
         path: "plans/backlog/p-aaaaaaaaaa-a-row.md".into(),
         prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+        discovered_from: None,
     };
     backlog_host::record_row(&scene.project, shipped, &new_row, &caller).unwrap();
 
@@ -1406,6 +1409,7 @@ fn show_reports_corrupt_render_ledger_without_overwriting_it() {
             work_type: "task".into(),
             path: "plans/backlog/p-bbbbbbbbbb-row.md".into(),
             prose: "# Why\n\nbecause\n".into(),
+            discovered_from: None,
         },
         &WriteOpts::default(),
     )
@@ -1696,6 +1700,7 @@ fn the_host_closes_a_row_through_the_plan_files_of_the_checkout_and_refuses_with
         area: "supervision".into(),
         path: "plans/backlog/p-dddddddddd-a-row.md".into(),
         prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+        discovered_from: None,
     };
     backlog_host::record_row(&scene.project, shipped_payload_root, &new_row, &caller).unwrap();
     let set_done = portfolio::DoorCall {
@@ -1815,6 +1820,7 @@ fn the_host_reads_the_closing_plan_from_the_main_checkout_not_a_linked_worktree(
             area: "supervision".into(),
             path: format!("plans/backlog/{id}-row-{slug}.md"),
             prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+            discovered_from: None,
         };
         backlog_host::record_row(&scene.project, shipped_payload_root, &row, &caller).unwrap();
     }
@@ -1904,6 +1910,7 @@ fn a_project_without_its_own_registry_still_reads_the_shipped_one() {
         area: "supervision".into(),
         path: "plans/backlog/p-cccccccccc-a-row.md".into(),
         prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+        discovered_from: None,
     };
 
     // The add names `coding`/`task`, which only the shipped registry classifies here: the door answers the row.

@@ -21,6 +21,6 @@ pub use pipeline::{
     SettlementPorts,
 };
 pub use ports::{
-    AccountsFaultSink, FaultRecordInput, FrictionSink, GitDoor, ObserveFrictionSink,
-    ProviderFaultSink, SettlementGit,
+    AccountsFaultSink, DiscoveredWorkSink, DiscoverySource, FaultRecordInput, FrictionSink,
+    GitDoor, ObserveFrictionSink, ProviderFaultSink, SettlementGit,
 };

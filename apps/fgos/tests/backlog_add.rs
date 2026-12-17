@@ -4,7 +4,8 @@
 //! identity crate, and the socket a confined head reaches the verb through by
 //! `packages/run-supervisor/rust/tests/head_request.rs`. This file owns what the verb does with a row: the caps and
 //! their refusal codes, the near-duplicate check, the one `created` event and pending file it records with no
-//! commit, and the `createdBy` it records.
+//! commit, and the `createdBy` it records; and the discovered-work port's use of it (`wiring/discovered_work.rs`):
+//! the source item it resolves, the `discoveredFrom` link and the refusal of work already captured (RUL45).
 #![cfg(target_os = "linux")]
 
 #[allow(dead_code)]
@@ -13,6 +14,9 @@ mod backlog_door;
 #[allow(dead_code)]
 #[path = "../src/wiring/backlog_host.rs"]
 mod backlog_host;
+#[allow(dead_code)]
+#[path = "../src/wiring/discovered_work.rs"]
+mod discovered_work;
 #[allow(dead_code)]
 #[path = "../src/wiring/identity_log.rs"]
 mod identity_log;
@@ -1080,4 +1084,120 @@ fn the_door_verbs_read_their_flags_into_one_call_and_refuse_a_wrong_call() {
     ] {
         assert!(call(wrong).is_err(), "{wrong:?} should be refused");
     }
+}
+
+// ---- discovered work (RUL45): the settle step's port over this door ----
+
+fn discovering_caller() -> Result<AddCaller, AddRefusal> {
+    Ok(AddCaller {
+        persona: "agent".to_owned(),
+        handle: "worker".to_owned(),
+        writer: "att-own".to_owned(),
+        machine: "m-test".to_owned(),
+        is_agent: false,
+    })
+}
+
+fn today() -> String {
+    TODAY.to_owned()
+}
+
+fn block(title: &str) -> fgos_execution_engine::run_result::discovered::DiscoveredBlock {
+    fgos_execution_engine::run_result::discovered::DiscoveredBlock {
+        title: title.to_owned(),
+        description: Some("Found while doing other work.".to_owned()),
+        priority: Some("P0".to_owned()),
+    }
+}
+
+fn source(
+    work_id: Option<&str>,
+    plan_dir: Option<&str>,
+) -> fgos_execution_engine::settlement::DiscoverySource {
+    fgos_execution_engine::settlement::DiscoverySource {
+        run_id: "run-1".to_owned(),
+        work_id: work_id.map(str::to_owned),
+        plan_dir: plan_dir.map(str::to_owned),
+    }
+}
+
+/// A reported block becomes a row discovered from the run's item, in one `created` event that carries the link, the
+/// source's area and a P2 priority (a P0 ask is not the worker's to make); the same title from the same source again,
+/// case and spacing aside, is refused by the door; a run with no single source item records nothing.
+#[test]
+fn discovered_work_is_recorded_from_its_source_item_once_through_the_door() {
+    use discovered_work::WorkItemDiscoveries;
+    use fgos_execution_engine::settlement::DiscoveredWorkSink;
+    let scene = Scene::new("discovered").with_near(Arc::new(|_, _, _, _| Ok(RowNear::default())));
+    let from = scene.add(&row("Source row"), "shaper").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let port = WorkItemDiscoveries {
+        env: scene.env.clone(),
+        caller: discovering_caller,
+        today,
+    };
+    let id = port
+        .capture(
+            &scene.project,
+            &source(Some(&from), None),
+            &block("Fix the\ncache"),
+        )
+        .unwrap();
+    let view = backlog_host::view(&scene.project, "reader").unwrap();
+    let item = &view.items[&id];
+    assert_eq!(item.links.discovered_from.as_deref(), Some(from.as_str()));
+    assert_eq!(
+        (
+            item.title.as_str(),
+            item.area.as_str(),
+            item.priority.as_str()
+        ),
+        ("Fix the cache", "supervision", "P2")
+    );
+    let created = scene
+        .events()
+        .into_iter()
+        .find(|e| e["id"] == id.as_str())
+        .unwrap();
+    assert_eq!(created["links"]["discoveredFrom"], from.as_str());
+
+    let again = port
+        .capture(
+            &scene.project,
+            &source(Some(&from), None),
+            &block("fix  the CACHE"),
+        )
+        .unwrap_err();
+    assert!(again.starts_with("discovered-already-captured"), "{again}");
+    let none = port
+        .capture(
+            &scene.project,
+            &source(Some("p-nosuchrow0"), None),
+            &block("Other"),
+        )
+        .unwrap_err();
+    assert!(none.starts_with("no source item"), "{none}");
+
+    // A plan's source rows name the item when exactly one of them is an item.
+    let plan = scene.project.join("plans/261217-0000-p");
+    fs::create_dir_all(&plan).unwrap();
+    fs::write(
+        plan.join("plan.md"),
+        format!("---\ntitle: p\nsource:\n  - plans/discussions/x.md\n  - {from}\n---\n"),
+    )
+    .unwrap();
+    let by_plan = port
+        .capture(
+            &scene.project,
+            &source(None, Some("261217-0000-p")),
+            &block("Add a probe"),
+        )
+        .unwrap();
+    let view = backlog_host::view(&scene.project, "reader").unwrap();
+    assert_eq!(
+        view.items[&by_plan].links.discovered_from.as_deref(),
+        Some(from.as_str())
+    );
 }

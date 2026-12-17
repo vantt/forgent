@@ -49,6 +49,27 @@ pub trait FrictionSink {
     ) -> Result<(), String>;
 }
 
+/// The run a discovered block came from, as settlement knows it: the host resolves the source item from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoverySource {
+    pub run_id: String,
+    /// The Work item the run served, when its assignment names one.
+    pub work_id: Option<String>,
+    /// The plan directory (`plans/<dir>`'s name) the run's Unit serves, when it names one.
+    pub plan_dir: Option<String>,
+}
+
+/// Where a worker's discovered work is recorded (RUL45): the work-item door, through the host. Each block is one call;
+/// `Ok` names the row recorded, `Err` why the block was skipped (already captured, no source item, refused).
+pub trait DiscoveredWorkSink {
+    fn capture(
+        &self,
+        root: &Path,
+        source: &DiscoverySource,
+        block: &crate::run_result::discovered::DiscoveredBlock,
+    ) -> Result<String, String>;
+}
+
 fn is_store_path(path: &str) -> bool {
     path == ".fgos" || path.starts_with(".fgos/")
 }

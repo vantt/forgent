@@ -329,6 +329,7 @@ mod load {
                         work_type: "task".into(),
                         path: PATH.into(),
                         prose: row_file(),
+                        discovered_from: None,
                     },
                     &WriteOpts::default(),
                 )
@@ -1820,6 +1821,7 @@ mod load {
                         work_type: "task".into(),
                         path: path.clone(),
                         prose: format!("---\nid: {id}\ntitle: Row {i}\n---\n\n# Why\n\nbecause\n"),
+                        discovered_from: None,
                     },
                     &WriteOpts::default(),
                 )
@@ -2143,6 +2145,7 @@ mod verb {
                 area: "supervision".into(),
                 path: path.clone(),
                 prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
+                discovered_from: None,
             };
             backlog_host::record_row(&self.project, Self::shipped, &row, &self.caller()).unwrap();
             path

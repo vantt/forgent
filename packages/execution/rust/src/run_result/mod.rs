@@ -6,6 +6,7 @@
 
 pub mod attribution;
 pub mod claim;
+pub mod discovered;
 mod js;
 pub mod reader;
 pub mod vocabulary;
