@@ -1,5 +1,6 @@
 //! `fgos-coding <verb> [<sub>] ...`: the coding pack's binary, run by the host's pack lane for `fgos coding ...` with
-//! the argv after `coding`, the project as `--dir` and the host's binary as `FGOS_HOST_BIN`.
+//! the argv after `coding`, the project as `--dir` and the host's binary as `FGOS_HOST_BIN`. `authority` is read
+//! here; `test` and `verify` in [`cli::run_pack_verb`].
 //!
 //! What it prints is what the host printed when the verb was native: a `check`'s own text, or the `fgos.v1`
 //! envelope of the answer; a failure of the call is `fgos: error: invocation failed: <detail>` with exit 1, and a
@@ -29,6 +30,9 @@ fn run(args: &[OsString]) -> i32 {
     if let Some(message) = cli::refusal(&manifest, args) {
         eprintln!("fgos: {message}");
         return exit_codes::validation();
+    }
+    if args[0] != "authority" {
+        return cli::run_pack_verb(args, project_root(args));
     }
     let stdin = match reads_stdin(args).then(read_stdin).transpose() {
         Ok(stdin) => stdin.flatten(),

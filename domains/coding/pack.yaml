@@ -139,4 +139,118 @@ verbs:
   touchesState: false
   externalEffect: true
   paginated: false
+- name: test
+  invoke: fgos coding test <plan [--base <ref>] [--defer-over <s>]|run [--base <ref>] [--only node|rust] [--defer-over <s>] [--record] [-- <runner args>]|refresh [-- <runner args>]|report>
+  description: 'Select and run the tests a change can reach. plan answers which test files the dependency map ties to the changed paths (each with its reason), which heavy ones wait for the full run, and which Rust crates the change reaches; a base that does not resolve, no change at all or no map answers the whole suite. run runs the project''s declared Node runner over the chosen files (the runner arguments after -- pass unchanged) and cargo test over the reached crates, inside the machine-wide full-suite queue when the job is suite-sized, and runs at most ten failing files once more (a pass then is green but flaky). refresh runs the whole suite recording what each test file reads and rebuilds the map; report summarises the recorded runs.'
+  parameters:
+    type: object
+    properties:
+      sub:
+        type: string
+        description: Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.
+        enum:
+        - plan
+        - run
+        - refresh
+        - report
+    positional:
+    - sub
+    required:
+    - sub
+  examples:
+  - fgos coding test plan --base origin/main
+  - fgos coding test run --base origin/main -- --test-concurrency=4
+  - fgos coding test refresh
+  - fgos coding test report --json
+  subcommands:
+    plan:
+      description: 'Print what a change selects against the base: the changed paths, each selected test file with its reason, the heavy files deferred, and the Rust crates reached; --json answers the same in an envelope.'
+      parameters:
+        type: object
+        properties:
+          base:
+            type: string
+            description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main).'
+          defer-over:
+            type: number
+            description: Defer a test file selected only through a dependency whose CPU weight is at least this many seconds (default 20).
+        required: []
+      examples:
+      - fgos coding test plan --base origin/main --json
+    run:
+      description: Run the plan. The Node runner gets the chosen files then the arguments after --; cargo test gets the reached crates. --record also records what each chosen file reads and replaces the map entries of the files that passed.
+      parameters:
+        type: object
+        properties:
+          base:
+            type: string
+            description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main).'
+          only:
+            type: string
+            description: Run only the node or the rust side.
+            enum:
+            - node
+            - rust
+          defer-over:
+            type: number
+            description: Defer a test file selected only through a dependency whose CPU weight is at least this many seconds (default 20).
+          record:
+            type: boolean
+            description: Record what each chosen file reads and update the map entries of the files that passed.
+        required: []
+      examples:
+      - fgos coding test run --base origin/main
+      - fgos coding test run --only node -- --test-name-pattern=parser
+    refresh:
+      description: Run the whole Node suite with every file recording what it reads, audit the old map against the record, and rebuild the map at HEAD. Waits for the machine-wide full-suite queue.
+      parameters:
+        type: object
+        properties: {}
+        required: []
+      examples:
+      - fgos coding test refresh
+    report:
+      description: 'Summarise the recorded runs: how often the whole suite ran and why, wall time per run, the selected share of the suite and the heavy files deferred.'
+      parameters:
+        type: object
+        properties: {}
+        required: []
+      examples:
+      - fgos coding test report --json
+  guide:
+    changes: plan and report write nothing. run and refresh write the run metrics line and, when recording, the dependency map under the main checkout's .fgos/runtime; the test runner and cargo write what they write.
+    prerequisites: The project declares its Node runner in verify.tests.node.run when it has Node test files (else run refuses node-runner-undeclared), and verify.tests.rust.artifacts in a Cargo workspace before recording (else artifacts-undeclared).
+    exitCodes:
+    - 0 answered, or every test run passed (a file that passed only on its rerun counts as passed)
+    - '1 a test failed (or the exit of the runner or cargo); 128+n when signal n ended the run'
+    - '4 refused: unknown sub-command or option, or a bad flag value'
+    - '2 refused by code: settings-invalid, node-runner-undeclared, artifacts-undeclared, no-tests, queue-unavailable'
+    next: Run the deferred heavy files in the full run; refresh the map when report shows many unmapped files.
+  touchesState: false
+  externalEffect: true
+  paginated: false
+- name: verify
+  invoke: fgos coding verify [--base <ref>]
+  description: 'Run the project''s declared checks (verify.checks) in this worktree, in order, with no shell, stopping at the first that fails, and record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence.'
+  parameters:
+    type: object
+    properties:
+      base:
+        type: string
+        description: 'The base the change is judged against (default: FGOS_RELEASE_BASE, then main).'
+    required: []
+  examples:
+  - fgos coding verify --base origin/main --json
+  guide:
+    changes: Writes one evidence file under the main checkout's .fgos/runtime/coding/verify/<tree>/; the checks write what they write.
+    prerequisites: The project declares verify.checks; the worktree is clean (committed).
+    exitCodes:
+    - 0 every check passed; the evidence records passed
+    - 1 a check failed; the evidence records failed
+    - '4 refused: unknown option'
+    - '2 refused by code: verify-checks-undeclared, verify-base-unresolvable, verify-tree-dirty, verify-tree-changed, verify-nested, verify-interrupted, verify-evidence-unwritable, settings-invalid'
+    next: Land the branch when the evidence records passed for its tree.
+  touchesState: false
+  externalEffect: true
+  paginated: false
 permissions: {}

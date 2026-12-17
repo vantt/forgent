@@ -47,3 +47,187 @@ pub fn refusal(manifest: &PackManifest, args: &[OsString]) -> Option<String> {
         )
     })
 }
+
+/// The base a change is judged against: `--base`, else the release base the closing gate sets
+/// (`FGOS_RELEASE_BASE`), else `main`.
+pub fn base_of(flag: Option<String>, release_base: Option<String>) -> String {
+    flag.or(release_base.filter(|b| !b.is_empty()))
+        .unwrap_or_else(|| "main".to_owned())
+}
+
+/// `fgos coding test <plan|run|refresh|report>` and `fgos coding verify`: read the call, run it, print its answer
+/// and give its exit. A refusal by code prints `fgos: error: <code>: <detail>` with the `precondition` exit; a bad
+/// flag value prints the usage refusal with the `validation` exit.
+pub fn run_pack_verb(args: &[OsString], root: Result<std::path::PathBuf, String>) -> i32 {
+    use fgos_host_runtime::exit_codes;
+    let call = Call::new(args);
+    let outcome = (|| -> Result<i32, Failure> {
+        let base = base_of(
+            call.value("base").map_err(Failure::Usage)?,
+            std::env::var("FGOS_RELEASE_BASE").ok(),
+        );
+        let json = call.switch("json").map_err(Failure::Usage)?;
+        let root = root.map_err(Failure::Unexpected)?;
+        let main = crate::authority::model_dir::main_checkout(&root).map_err(Failure::Unexpected)?;
+        match (args[0].to_string_lossy().as_ref(), call.sub_word()) {
+            ("verify", _) => verify_verb(&root, &main, &base, json),
+            ("test", Some("report")) => {
+                let (text, summary) = crate::test::run::report(&main);
+                print_answer(json, &summary, &text)
+            }
+            ("test", Some(sub)) => test_verb(&call, sub, &root, &main, base, json),
+            _ => Err(Failure::Usage("test requires a sub-command".to_owned())),
+        }
+    })();
+    match outcome {
+        Ok(code) => code,
+        Err(Failure::Usage(message)) => {
+            eprintln!("fgos: error: {message}");
+            exit_codes::validation()
+        }
+        Err(Failure::Refused(refusal)) => {
+            eprintln!("fgos: error: {}: {}", refusal.code, refusal.detail);
+            exit_codes::precondition()
+        }
+        Err(Failure::Unexpected(message)) => {
+            eprintln!("fgos: error: {message}");
+            exit_codes::unexpected()
+        }
+    }
+}
+
+enum Failure {
+    Usage(String),
+    Refused(crate::test::run::Refusal),
+    Unexpected(String),
+}
+
+fn settings_refusal(detail: String) -> Failure {
+    Failure::Refused(crate::test::run::Refusal {
+        code: "settings-invalid",
+        detail,
+    })
+}
+
+fn print_answer(json: bool, data: &serde_json::Value, text: &str) -> Result<i32, Failure> {
+    use std::io::Write;
+    let printed = if json {
+        fgos_host_runtime::envelope::wrap_envelope(data, None).map_err(Failure::Unexpected)?
+    } else {
+        text.to_owned()
+    };
+    let mut stdout = std::io::stdout().lock();
+    let _ = stdout.write_all(printed.as_bytes());
+    let _ = stdout.flush();
+    Ok(0)
+}
+
+fn test_verb(
+    call: &Call,
+    sub: &str,
+    root: &std::path::Path,
+    main: &std::path::Path,
+    base: String,
+    json: bool,
+) -> Result<i32, Failure> {
+    use crate::test::{cargo, depmap, node, plan, run, select};
+    let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
+    let all_tests = node::discover_tests(root, &settings.node_files);
+    // The runner's arguments are the tokens after `--`, passed unchanged; nothing else is positional.
+    let before = call.flags().positional.len().saturating_sub(1);
+    if before > 0 {
+        return Err(Failure::Usage(format!(
+            "test {sub} takes runner arguments only after --"
+        )));
+    }
+    let rest = call.arguments();
+    let graph = |root: &std::path::Path| cargo::workspace_crates(root);
+    let ports = run::RunPorts {
+        spawn: &run::spawn_child,
+        queue: &run::full_suite_queue,
+        root: root.to_path_buf(),
+        main: main.to_path_buf(),
+    };
+    let caught = || fgos_process::interrupt::catch();
+    if sub == "refresh" {
+        let _caught = caught();
+        return run::refresh(&rest, &all_tests, &settings, &ports, &graph).map_err(Failure::Refused);
+    }
+    let defer_over = match call.value("defer-over").map_err(Failure::Usage)? {
+        None => select::DEFER_OVER_SECONDS,
+        Some(raw) => raw
+            .parse::<f64>()
+            .ok()
+            .filter(|s| s.is_finite() && *s >= 0.0)
+            .ok_or_else(|| Failure::Usage(format!("--defer-over takes seconds, got \"{raw}\"")))?,
+    };
+    let weights = crate::settings::weights(main, &settings).map_err(settings_refusal)?;
+    let outcome = plan::plan(&plan::PlanInput {
+        root,
+        base: &base,
+        defer_over,
+        all_tests,
+        weights: &weights,
+        map_path: main.join(depmap::DEP_MAP_PATH),
+        graph: &graph,
+    });
+    if sub == "plan" {
+        return print_answer(json, &outcome.to_json(), &plan::render_text(&outcome));
+    }
+    let only = call.value("only").map_err(Failure::Usage)?;
+    if let Some(only) = only.as_deref().filter(|o| *o != "node" && *o != "rust") {
+        return Err(Failure::Usage(format!("--only takes node or rust, got \"{only}\"")));
+    }
+    let args = run::RunArgs {
+        base,
+        only,
+        record: call.switch("record").map_err(Failure::Usage)?,
+        rest,
+    };
+    let _caught = caught();
+    run::run(&outcome, &args, &settings, &ports).map_err(Failure::Refused)
+}
+
+fn verify_verb(
+    root: &std::path::Path,
+    main: &std::path::Path,
+    base: &str,
+    json: bool,
+) -> Result<i32, Failure> {
+    use crate::verify::{render_text, verify, VerifyInput, VerifyPorts, DEPTH_ENV};
+    let checks = crate::settings::verify_checks(root).map_err(settings_refusal)?;
+    let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
+    let tests_digest = crate::settings::tests_digest(&settings);
+    let now = || fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
+    let _caught = fgos_process::interrupt::catch();
+    let verified = verify(
+        &VerifyInput {
+            root,
+            main,
+            base,
+            checks: &checks,
+            tests_digest: &tests_digest,
+        },
+        &VerifyPorts {
+            spawn: &crate::test::run::spawn_child,
+            now: &now,
+            nested: std::env::var_os(DEPTH_ENV).is_some(),
+        },
+    )
+    .map_err(Failure::Refused)?;
+    print_answer(json, &verified.evidence, &render_text(&verified))?;
+    Ok(if verified.evidence["passed"] == true { 0 } else { 1 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base_of;
+
+    #[test]
+    fn the_base_defaults_to_the_release_base_then_main_and_an_explicit_base_wins() {
+        assert_eq!(base_of(None, None), "main");
+        assert_eq!(base_of(None, Some(String::new())), "main");
+        assert_eq!(base_of(None, Some("origin/main".into())), "origin/main");
+        assert_eq!(base_of(Some("HEAD~1".into()), Some("origin/main".into())), "HEAD~1");
+    }
+}

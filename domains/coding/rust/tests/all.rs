@@ -36,3 +36,6 @@ mod test_run;
 
 #[path = "verify.rs"]
 mod verify;
+
+#[path = "test_verbs.rs"]
+mod test_verbs;
