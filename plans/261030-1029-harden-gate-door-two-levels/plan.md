@@ -11,6 +11,7 @@ lead: head:supervisor-forgent
 host: fg-server2-jdp2bv
 base: 74d843425c42e9e361b11d35f8459b65debba8d1
 source:
+  - p-vwx3tyruhf
   - plans/261021-1118-harden-low-layers-bottom-up/plan.md (owner decisions 55 and 56)
   - plans/reports/brainstorm-261029-1743-harden-gate-two-levels-shape.md
   - plans/reports/research-261029-1740-harden-gate-two-levels-facts.md

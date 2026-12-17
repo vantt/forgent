@@ -8,6 +8,7 @@ created: 2026-10-21
 revised: 2026-12-14
 blockedBy: []
 source:
+  - p-juhjtvai27
   - plans/261021-1656-convention-second-wave/plan.md (draft of 2026-10-21, b2763b5e48)
   - archive/plans/261006-1415-fgos-convention-component/plan.md
 footprint:
