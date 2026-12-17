@@ -1,7 +1,8 @@
 ---
 id: p-kf4qq3kn5x
 title: Land plan-file guard judges any pack's plan model, not plans/<name>/plan.md and plan-v1 only
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: coding-pack
 workType: task

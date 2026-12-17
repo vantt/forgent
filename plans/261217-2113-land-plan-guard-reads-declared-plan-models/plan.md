@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The land plan-file guard reads its plan model from the domain pack that declares it"
-status: draft
+status: done
 priority: P3
 blockedBy:
   - 261217-2108-plan-contract-one-coding-verb
