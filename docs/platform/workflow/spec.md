@@ -860,7 +860,7 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - **Decided:** (a) a review or validate verdict without its evidence shape is no receipt (RUL-WF-43), checked at the
   case port's settle beside the `verify-receipt` rule, with the Node rules reused, not a second checker; (b) a
   validate verdict is pinned to the digest of the plan it judged (RUL-WF-44); (c) worker-discovered work is captured
-  again at the settle step of a run (RUL45, [runner subcomponent spec](../runner/subcomponents/h-6979005beaf7/spec.md)).
+  again at the settle step of a run (RUL45 (worker-discovered work reports), [runner subcomponent spec](../runner/subcomponents/h-6979005beaf7/spec.md)).
 - **Accepted remainder:** the check is shape only (a ref is not resolved against a branch); the coding `deliver`
   workflow still lists `review-cites-diff-and-verify` under `unenforced`, which its owner removes when the coding
   pack lands.

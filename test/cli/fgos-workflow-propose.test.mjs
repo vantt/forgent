@@ -21,8 +21,20 @@ seedFileLocalBwrapRegistry();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '../..');
 
+// The report carries the evidence shape a validate-plan verdict needs (RUL-WF-43): the six reality-gate dimensions,
+// each scored with a citation; the fixture plan names no medium+ risk.
+const REPORT = [
+  '# Report',
+  'The request is clear enough to plan from; no decision is open.',
+  '- Mode fit: PASS plans/p/plan.md',
+  '- Repo fit: PASS git status',
+  '- Assumptions: PASS plans/p/plan.md',
+  '- Smaller path: PASS plans/p/plan.md',
+  '- Proof surface: PASS node --version',
+  '- Impact-analysis posture: PASS fgos dispatch decide',
+].join('\\n');
 const WORKER_BODY = `
-  fs.writeFileSync(path.join(runDir, 'report-1.md'), '# Report\\nThe request is clear enough to plan from; no decision is open.\\n');
+  fs.writeFileSync(path.join(runDir, 'report-1.md'), '${REPORT}\\n');
   fs.writeFileSync(path.join(runDir, 'result-1.json'), JSON.stringify({ status: 'done', summary: 'Clear' }));
 `;
 

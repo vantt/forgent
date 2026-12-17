@@ -171,6 +171,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
         match name {
             "add" => paths.extend([
                 (PORTFOLIO, "add_backlog_row"),
+                (PORTFOLIO, "add_row"),
                 (PORTFOLIO, "read_row_text"),
                 (PORTFOLIO, "read_request_input"),
                 (PORTFOLIO, "format_backlog_item"),
