@@ -618,7 +618,7 @@ impl<'a> Checker<'a> {
         let missing: Vec<&str> = vocabulary
             .table_columns
             .iter()
-            .filter(|c| !header.contains(c))
+            .filter(|c| !vocabulary.optional_columns.contains(c) && !header.contains(c))
             .map(String::as_str)
             .collect();
         if !missing.is_empty() {
@@ -641,7 +641,9 @@ impl<'a> Checker<'a> {
             } else if !ids.insert(id.clone()) {
                 errors.push(shape(format!("phase id {id} appears twice")));
             }
-            if !valid_wave(&plain(column(&header, row, "wave"))) {
+            // An empty wave is computed by the referee; a written one is an integer from 1.
+            let wave = plain(column(&header, row, "wave"));
+            if !wave.is_empty() && !valid_wave(&wave) {
                 errors.push(shape(format!("phase {id}: wave must be an integer from 1")));
             }
             if !has_entries(column(&header, row, "footprint")) {

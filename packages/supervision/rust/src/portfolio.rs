@@ -57,7 +57,10 @@ pub struct Vocabulary {
     /// The statuses a phase row may carry: the plan statuses plus `parked`.
     pub phase_statuses: Vec<String>,
     pub priorities: Vec<String>,
+    /// The known phase-table columns.
     pub table_columns: Vec<String>,
+    /// The known columns a table may omit (`wave`): every other known column is required.
+    pub optional_columns: Vec<String>,
     pub head_name_max: usize,
     pub head_name_project_prefix: usize,
     pub head_name_hash_chars: usize,
@@ -93,6 +96,7 @@ pub fn vocabulary() -> &'static Vocabulary {
             phase_statuses: list("phaseStatuses"),
             priorities: list("priorities"),
             table_columns: list("tableColumns"),
+            optional_columns: list("optionalColumns"),
             head_name_max: number("max"),
             head_name_project_prefix: number("projectPrefix"),
             head_name_hash_chars: number("hashChars"),
@@ -207,8 +211,9 @@ pub struct Phase {
     pub title: String,
     pub depends_on: Vec<String>,
     pub footprint: Vec<String>,
-    /// An integer from 1.
-    pub wave: u32,
+    /// An integer from 1, or `None` for an empty cell or a table without the column: the referee then computes
+    /// the phase's wave from dependencies and footprints.
+    pub wave: Option<u32>,
     pub status: String,
     /// The phase file named by a link in the title cell, relative to the plan directory.
     pub file: Option<String>,
@@ -1396,10 +1401,11 @@ fn read_phase_table(dir: &str, body: &str) -> Result<Vec<Phase>, PlanRefusal> {
         }
     };
     let header = header_of(lines[i]);
-    if let Some(name) = vocabulary()
+    let vocabulary = vocabulary();
+    if let Some(name) = vocabulary
         .table_columns
         .iter()
-        .find(|c| !header.contains(c))
+        .find(|c| !vocabulary.optional_columns.contains(c) && !header.contains(c))
     {
         return Err(PlanRefusal::ColumnMissing(format!("{dir}: column {name}")));
     }
@@ -1424,7 +1430,8 @@ fn read_phase_table(dir: &str, body: &str) -> Result<Vec<Phase>, PlanRefusal> {
         }
         let wave_text = plain(&cell(row, "wave"));
         let wave = match wave_text.parse::<u32>() {
-            Ok(w) if w >= 1 => w,
+            _ if wave_text.is_empty() => None,
+            Ok(w) if w >= 1 => Some(w),
             _ => {
                 return Err(PlanRefusal::WaveInvalid(format!(
                     "{dir}: phase {id:?} wave {wave_text:?}"

@@ -9,6 +9,7 @@ use fgos_supervision::portfolio::{
     head_name, name_tag, plan_on_record, plan_overlaps, planner_claim, read_plan, supervisor_name,
     widened_text, ArtifactFacts, ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT,
 };
+use fgos_supervision::portfolio_verdict::{evaluate_units, plan_policy, units_of_phases};
 
 /// A fake work-item record: artifact facts and row statuses in memory, claims taken and refused by script.
 #[derive(Default)]
@@ -708,7 +709,59 @@ fn the_reader_keeps_every_star_in_a_footprint_cell() {
     let body = format!("{HEAD}| 1 | a | - | [src/**](x.md) | 2 | todo |\n");
     let plan = read_plan("p", &text_with("", &body)).unwrap();
     assert_eq!(plan.phases[0].footprint, ["src/**"]);
-    assert_eq!(plan.phases[0].wave, 2);
+    assert_eq!(plan.phases[0].wave, Some(2));
+}
+
+/// The referee's answer over one plan text's phases, under the shipped plan policy.
+fn plan_verdict(body: &str) -> serde_json::Value {
+    let plan = read_plan("p", &text_with("", body)).unwrap();
+    let (ruleset, policy) = plan_policy();
+    evaluate_units(&units_of_phases(&plan), &ruleset, &policy).unwrap()
+}
+
+fn finding_codes(answer: &serde_json::Value) -> Vec<String> {
+    answer["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| f["code"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+#[test]
+fn a_table_without_waves_is_judged_on_its_computed_waves_and_a_mixed_one_is_refused_by_layer_missing(
+) {
+    // No wave column, then empty wave cells: 1 and 2 are independent but share a path, 3 depends on 1.
+    let no_column = "| ID | Title | DependsOn | Footprint | Status |\n|---|---|---|---|---|\n\
+        | 1 | a | - | src/a.rs | todo |\n| 2 | b | - | src/a.rs | todo |\n| 3 | c | 1 | src/c.rs | todo |\n";
+    let empty_cells = format!(
+        "{HEAD}| 1 | a | - | src/a.rs |  | todo |\n| 2 | b | - | src/a.rs |  | todo |\n| 3 | c | 1 | src/c.rs |  | todo |\n"
+    );
+    for body in [no_column, empty_cells.as_str()] {
+        let plan = read_plan("p", &text_with("", body)).unwrap();
+        assert!(plan.phases.iter().all(|p| p.wave.is_none()));
+        let answer = plan_verdict(body);
+        assert_eq!(answer["verdict"], "accept", "{answer}");
+        let layers: Vec<Vec<String>> = answer["graph"]["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| serde_json::from_value(l["nodes"].clone()).unwrap())
+            .collect();
+        let layer_of = |id: &str| layers.iter().position(|l| l.iter().any(|n| n == id));
+        assert_ne!(layer_of("1"), layer_of("2"), "{layers:?}");
+        assert!(layer_of("3") > layer_of("1"), "{layers:?}");
+    }
+    // A written wave is still checked: one that breaks a dependency fails.
+    let broken =
+        format!("{HEAD}| 1 | a | - | src/a.rs | 1 | todo |\n| 2 | b | 1 | src/b.rs | 1 | todo |\n");
+    assert!(finding_codes(&plan_verdict(&broken)).contains(&"layer-order-violation".to_owned()));
+    // All or none: a table that mixes written and empty waves is refused by name.
+    let mixed =
+        format!("{HEAD}| 1 | a | - | src/a.rs | 1 | todo |\n| 2 | b | 1 | src/b.rs |  | todo |\n");
+    let answer = plan_verdict(&mixed);
+    assert_eq!(answer["verdict"], "reject", "{answer}");
+    assert!(finding_codes(&answer).contains(&"layer-missing".to_owned()));
 }
 
 #[test]
@@ -723,9 +776,9 @@ fn a_ready_plan_whose_phase_table_is_unsound_is_refused_by_name() {
         "{HEAD}| 1 | a | - | x/ | 1 | todo |\n\ntext\n\n{HEAD}| 2 | a | - | y/ | 1 | todo |\n"
     );
     assert_eq!(refusal("", &two), "phase-table-ambiguous");
-    let no_wave = "| ID | Title | DependsOn | Footprint | Status |\n|---|---|---|---|---|\n| 1 | a | - | x/ | todo |\n";
-    assert_eq!(refusal("", no_wave), "phase-table-column-missing");
-    for wave in ["0", "x", "", "1.5", "-1"] {
+    let no_status = "| ID | Title | DependsOn | Footprint | Wave |\n|---|---|---|---|---|\n| 1 | a | - | x/ | 1 |\n";
+    assert_eq!(refusal("", no_status), "phase-table-column-missing");
+    for wave in ["0", "x", "1.5", "-1"] {
         let body = format!("{HEAD}| 1 | a | - | x/ | {wave} | todo |\n");
         assert_eq!(refusal("", &body), "phase-wave-invalid", "wave {wave:?}");
     }

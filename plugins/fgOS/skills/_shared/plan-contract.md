@@ -141,7 +141,7 @@ A `lane: fast` plan carries the same sections as a normal plan but enforces stri
 Phases are the unit of parallel work. Write the plan so as many phases as possible can run
 at once.
 
-The phase table has exactly these columns (order free):
+The phase table has these columns (order free); `wave` is optional, all or none per table:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
@@ -161,7 +161,11 @@ The phase table has exactly these columns (order free):
   project without fgOS applies the overlap rule by hand, as stated above.
 - **Waves**: a phase's wave is later than the wave of everything it depends on. Every phase
   whose dependencies are met starts at once; layers stay serial (a lower layer is merged into
-  the plan branch before the one above it starts).
+  the plan branch before the one above it starts). The wave is derivable, so a table may leave
+  every wave cell empty or drop the column: `fgos resource-check --plan <plan dir>` then prints the
+  computed waves (dependencies first, a footprint overlap pushes a phase to the next wave), and a
+  lead runs the phases by those. A table that writes some waves and leaves others empty is refused
+  (`layer-missing`).
 - **Plan branch**: a plan integrates on one plan branch, `<plan slug>/plan`, in one plan-branch worktree
   `<plan dir name>-plan`. Sequential phases run in that worktree, one commit per phase. Parallel phases of a wave
   run in their own worktree and branch `<plan slug>/p<NN>`, forked from the plan branch tip; each merges back into the

@@ -18,6 +18,8 @@ pub struct Vocabulary {
     pub phase_statuses: Vec<String>,
     pub priorities: Vec<String>,
     pub table_columns: Vec<String>,
+    /// The known columns a table may omit (`wave`).
+    pub optional_columns: Vec<String>,
     pub lanes: Vec<String>,
     pub fast_lane: FastLaneLimits,
 }

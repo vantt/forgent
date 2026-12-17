@@ -1304,7 +1304,7 @@ fn plan_with_phases(status: &str, phase_statuses: &[&str]) -> fgos_supervision::
                 title: format!("phase {}", i + 1),
                 depends_on: vec![],
                 footprint: vec![],
-                wave: 1,
+                wave: Some(1),
                 status: (*s).into(),
                 file: None,
                 parked: None,

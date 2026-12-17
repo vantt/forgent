@@ -600,11 +600,55 @@ fn an_invalid_footprint_entry_fails_a_ready_or_running_plan_only() {
 }
 
 #[test]
+fn a_table_without_waves_is_sent_to_the_referee_and_a_mixed_one_fails_by_the_referees_layer_missing(
+) {
+    let stub = Stub::default();
+    let no_column = plan(&[])
+        .replace("| wave ", "")
+        .replace("| 1 | ready |", "| ready |");
+    assert_eq!(errors_with(&stub, &no_column), Vec::<String>::new());
+    let empty = plan_with(
+        &[],
+        &[
+            "| 1 | a | - | `src/a/` |  | ready |",
+            "| 2 | b | - | `src/b/` |  | ready |",
+        ],
+        SECTIONS,
+    );
+    assert_eq!(errors_with(&stub, &empty), Vec::<String>::new());
+    assert_eq!(
+        stub.called("plan").len(),
+        2,
+        "both tables are judged by the referee"
+    );
+    let mixed = Stub {
+        plan: Ok(reject(vec![blocking(
+            "layer-missing",
+            &["2"],
+            "other units declare layers; this one does not",
+        )])),
+        ..Stub::default()
+    };
+    let text = plan_with(
+        &[],
+        &[
+            "| 1 | a | - | `src/a/` | 1 | ready |",
+            "| 2 | b | - | `src/b/` |  | ready |",
+        ],
+        SECTIONS,
+    );
+    assert_eq!(
+        errors_with(&mixed, &text),
+        vec!["phases: layer-missing (2): other units declare layers; this one does not"]
+    );
+}
+
+#[test]
 fn a_malformed_phase_table_is_refused_at_every_status_and_a_missing_one_only_when_ready_or_running()
 {
     assert!(has(
-        &errors_of(&plan(&[]).replace("| wave ", "")),
-        "phase table lacks columns: wave"
+        &errors_of(&plan(&[]).replace("| status ", "")),
+        "phase table lacks columns: status"
     ));
     assert!(errors_of(&plan_with(
         &[],
@@ -625,7 +669,7 @@ fn a_malformed_phase_table_is_refused_at_every_status_and_a_missing_one_only_whe
         SECTIONS
     )
     .contains(&"phase id 1 appears twice".to_owned()));
-    for wave in ["0", "1.5", "x", "-1", ""] {
+    for wave in ["0", "1.5", "x", "-1"] {
         assert!(
             draft(
                 &[&format!("| 1 | t | - | `a/` | {wave} | draft |")],

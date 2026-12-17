@@ -329,7 +329,8 @@ pub fn plan_policy() -> (Value, Value) {
     )
 }
 
-/// The units of one plan: one per phase, its footprint entries as `path` claims, its wave as the declared layer.
+/// The units of one plan: one per phase, its footprint entries as `path` claims, its wave (if written) as the
+/// declared layer. A plan without waves declares no layer, so the graph's layers are its computed waves.
 /// A finished phase is still a node (a `dependsOn` on it is not dangling) but claims nothing.
 pub fn units_of_phases(plan: &Plan) -> Vec<Unit> {
     plan.phases
@@ -354,7 +355,7 @@ pub fn units_of_phases(plan: &Plan) -> Vec<Unit> {
                 },
                 read_only: ended,
                 depends_on: phase.depends_on.clone(),
-                layer: Some(u64::from(phase.wave)),
+                layer: phase.wave.map(u64::from),
             }
         })
         .collect()
@@ -516,7 +517,7 @@ mod tests {
             title: id.into(),
             depends_on: Vec::new(),
             footprint: footprint.iter().map(|f| (*f).to_owned()).collect(),
-            wave,
+            wave: Some(wave),
             status: status.into(),
             file: None,
             parked: None,
