@@ -4,6 +4,7 @@ title: "`fgos-cook` and `fgos workflow propose` never run the plan-contract chec
 status: proposed
 priority: P2
 area: workflow
+ceiling: execute
 created: 2026-11-21
 ---
 

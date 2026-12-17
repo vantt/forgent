@@ -4,6 +4,7 @@ title: "Verification and eval system for the fgOS harness: discuss how to apply 
 status: proposed
 priority: P2
 area: unplaced
+ceiling: execute
 created: 2026-12-01
 createdBy: secretary:fgos-25mg@fg-server2
 ---

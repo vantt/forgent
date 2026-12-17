@@ -1,7 +1,7 @@
 ---
 title: "Coding pack: test selection in Rust (`fgos coding test`) and `fgos coding verify`"
 description: "Port the generic core of scripts/test-affected.mjs into the fgos-coding pack crate behind cargo and Node adapters, add `fgos coding verify` that runs the project's declared checks and records evidence keyed by tree hash, move every caller and delete the Node selector."
-status: draft
+status: done
 priority: P1
 effort: 16h
 branch: plan/coding-pack-verify-impl

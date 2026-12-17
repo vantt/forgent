@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Bring back three Work-layer guards the Node runner had: discovered work, receipt evidence shape, plan digest pin"
-status: draft
+status: done
 priority: P2
 blockedBy: []
 footprint:

@@ -1,7 +1,7 @@
 ---
 title: "Coding pack (fgos-coding) and component-authority moved into it"
 description: "Add the coding domain pack (domains/coding/pack.yaml + binary fgos-coding, its own workspace member), route `fgos coding <verb>` to it through one prefix route, and move component-authority whole into it so `fgos` no longer compiles it."
-status: draft
+status: done
 priority: P1
 effort: 18h
 branch: plan/coding-pack-impl
