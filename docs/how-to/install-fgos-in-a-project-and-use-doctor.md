@@ -420,7 +420,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `executor-confinement` | no executor declares "permissionMode": "bypass" without privateHome, isolatedSession and ownWorktree all true | none registered |
 | `invocation-git-write-grants` | warns when an executor or invocation still grants git add/git commit to a worker through --allowedTools (the runner commits; workers hold no git write grant) | none registered |
 | `rust-host-binary-present` | the active release's entries.fgos binary and every domain pack binary of entries.packs exist and are executable (a missing pack names its pack; digests are the release verification's) | none registered |
-| `rust-host-target-supported` | current OS and architecture is an approved target for the fgos rust host (x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc) | none registered |
+| `rust-host-target-supported` | current OS and architecture is an approved target for the fgos rust host (x86_64-unknown-linux-gnu, x86_64-pc-windows-msvc, aarch64-apple-darwin) | none registered |
 | `payload-present` | the active release's one payload root (components.payload.root, or a version 1 release's components.legacyNode.root) is a directory inside the release | none registered |
 | `active-release-matches-checkout` | activated content payload matches this source checkout working tree (not Rust freshness) | none registered |
 | `activation-matches-pin` | the active release is the one the committed .fgos/distribution.json pin names (warns when it differs) | none registered |

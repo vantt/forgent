@@ -157,7 +157,7 @@ fn an_oversized_checksums_file_is_refused() {
 fn unsupported_target_is_refused_before_any_download() {
     let endpoint = DownloadEndpoint {
         asset_base_url: Some("file:///nonexistent".to_string()),
-        target: Some("aarch64-apple-darwin".to_string()),
+        target: Some("x86_64-apple-darwin".to_string()),
     };
     let err = fetch_release(&endpoint, Some("v1")).unwrap_err();
     assert!(matches!(err, FetchError::UnsupportedTarget { .. }), "{err}");
