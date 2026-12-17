@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Convention second wave: the repo-root allowlist moves into the convention rules"
 description: "Move the repository-root file allowlist out of .githooks/pre-commit into convention.rules.v1.json as placement rules, and have the hook ask the convention host (one classify call) about each newly staged root file. Re-measured 2026-12-14 against main 74d843425c: the other families of the 2026-10-21 draft are already covered or have no real problem."
-status: draft
+status: done
 priority: P3
 created: 2026-10-21
 revised: 2026-12-14

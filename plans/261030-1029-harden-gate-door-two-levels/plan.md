@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Human gates in two levels: one Rust gate door decides, Work only shows"
 description: "Move gate-bypass and gate-check into a Rust human-gate component, give it an Event Store log, ask and answer through the owner-question store, enforce grants at every guarded step, decide risk from facts, and retire self-declared approvals and the risk-keyword gates."
-status: draft
+status: done
 priority: P2
 created: 2026-10-30
 revised: 2026-12-14
