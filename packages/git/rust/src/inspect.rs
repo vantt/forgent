@@ -1616,13 +1616,22 @@ impl GitDriver {
             Policy::Inspect,
         )?)
     }
-    /// The paths the index tracks, repository-relative bytes in index order.
+    /// The paths the index tracks, repository-relative bytes in index order, one page at a time.
     pub fn tracked_paths(
         &self,
         repo: &RepoHandle,
         cursor: Option<InspectCursor>,
         max: usize,
     ) -> Result<InspectPage<Vec<u8>>> {
+        let (entries, bytes) = self.ls_files_cached(repo)?;
+        page(entries, &bytes, cursor, max)
+    }
+    /// Every path the index tracks, repository-relative bytes in index order, from one read.
+    pub fn all_tracked_paths(&self, repo: &RepoHandle) -> Result<Vec<Vec<u8>>> {
+        Ok(self.ls_files_cached(repo)?.0)
+    }
+    /// The one `ls-files --cached` reader: the tracked paths and the raw bytes they came from.
+    fn ls_files_cached(&self, repo: &RepoHandle) -> Result<(Vec<Vec<u8>>, Vec<u8>)> {
         let bytes = self.checked(
             repo,
             &["ls-files", "-z", "--cached", "--full-name"],
@@ -1638,7 +1647,7 @@ impl GitDriver {
                 }
             })
             .collect::<Result<Vec<_>>>()?;
-        page(entries, &bytes, cursor, max)
+        Ok((entries, bytes))
     }
     /// The tracked paths whose index entry carries the skip-worktree bit (`ls-files -v` tag `S`, or
     /// `s` when also marked assume-unchanged), in `tracked_paths` order. Git reads the index, not the

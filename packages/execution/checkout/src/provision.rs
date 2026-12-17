@@ -378,21 +378,10 @@ pub fn provision(
 }
 const CARGO_CONFIG: &str = ".cargo/config.toml";
 
-/// Whether the repository tracks `rel`, read through the Git port page by page.
+/// Whether the repository tracks `rel`, read through the Git port.
 fn is_tracked(driver: &GitDriver, repo: &RepoHandle, rel: &str) -> Result<bool> {
-    let mut cursor = None;
-    loop {
-        let page = driver
-            .tracked_paths(repo, cursor, 4096)
-            .map_err(Error::git)?;
-        if page.entries.iter().any(|p| p.as_slice() == rel.as_bytes()) {
-            return Ok(true);
-        }
-        match page.next_cursor {
-            Some(next) => cursor = Some(next),
-            None => return Ok(false),
-        }
-    }
+    let tracked = driver.all_tracked_paths(repo).map_err(Error::git)?;
+    Ok(tracked.iter().any(|p| p.as_slice() == rel.as_bytes()))
 }
 
 /// Make cargo builds in `worktree` use the one seat target of the main checkout, so no worktree grows a target of its

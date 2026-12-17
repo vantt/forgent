@@ -59,20 +59,11 @@ impl Checkout {
 
     /// The paths the index tracks.
     pub fn tracked(&self) -> Result<Vec<String>, String> {
-        let mut out = Vec::new();
-        let mut cursor = None;
-        for _ in 0..MAX_PAGES {
-            let page = self
-                .driver
-                .tracked_paths(&self.repo, cursor, PAGE)
-                .map_err(|e| e.cause)?;
-            out.extend(page.entries.iter().map(|p| text(p)));
-            if page.complete {
-                return Ok(out);
-            }
-            cursor = page.next_cursor;
-        }
-        Err("the checkout tracks too many paths to read".to_owned())
+        let tracked = self
+            .driver
+            .all_tracked_paths(&self.repo)
+            .map_err(|e| e.cause)?;
+        Ok(tracked.iter().map(|p| text(p)).collect())
     }
 
     /// The files (blobs) of the tree at `commit`.

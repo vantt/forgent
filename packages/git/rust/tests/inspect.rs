@@ -1334,6 +1334,47 @@ fn a_driver_for_a_detached_child_never_creates_a_gone_state_root() {
     let _ = fs::remove_dir_all(&root);
 }
 
+// Callers that need every tracked path read them in one call instead of looping over pages; no
+// other test compares the whole list with the paged one.
+#[test]
+fn all_tracked_paths_returns_the_same_list_as_every_page_of_tracked_paths_joined() {
+    use std::os::unix::fs::PermissionsExt;
+    let root =
+        std::env::temp_dir().join(format!("fgos-inspect-all-tracked-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir(&root).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    git(&root, &["init", "-q", "repo"]);
+    let repo_path = root.join("repo");
+    fs::create_dir(repo_path.join("dir")).unwrap();
+    for name in ["a", "dir/b", "dir/c", "d", "e"] {
+        fs::write(repo_path.join(name), name).unwrap();
+    }
+    git(&repo_path, &["add", "."]);
+    let driver = GitDriver::new(&root).unwrap();
+    let repo = match driver.resolve_repo(&repo_path, &repo_path).unwrap() {
+        ResolveRepo::Repository(r) => r,
+        _ => panic!(),
+    };
+    let mut paged = vec![];
+    let mut cursor = None;
+    loop {
+        let page = driver.tracked_paths(&repo, cursor, 2).unwrap();
+        paged.extend(page.entries);
+        if page.complete {
+            break;
+        }
+        cursor = page.next_cursor;
+    }
+    let all = driver.all_tracked_paths(&repo).unwrap();
+    assert_eq!(all, paged);
+    assert_eq!(
+        all,
+        ["a", "d", "dir/b", "dir/c", "e"].map(|p| p.as_bytes().to_vec())
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn skip_worktree_paths_lists_only_tracked_paths_whose_index_entry_is_skip_worktree() {
     use std::os::unix::fs::PermissionsExt;

@@ -130,28 +130,19 @@ fn prune_settled_runs(assignments_root: &Path, keep_unit_run_id: Option<&str>) -
 /// (a missing one included, since what it cited is unknown): the caller then keeps every run. Entries that are
 /// not regular files (submodules, symlinks) hold no citation and are skipped.
 fn tracked_plan_texts(project_root: &Path) -> Option<Vec<String>> {
-    use fgos_git::{GitDriver, InspectCursor};
-    const PAGE: usize = 4096;
-    let (driver, repo) = GitDriver::open_at(project_root).ok()??;
+    let (driver, repo) = fgos_git::GitDriver::open_at(project_root).ok()??;
     let mut texts = Vec::new();
-    let mut cursor: Option<InspectCursor> = None;
-    loop {
-        let page = driver.tracked_paths(&repo, cursor, PAGE).ok()?;
-        for path in page.entries {
-            if !path.starts_with(b"plans/") {
-                continue;
-            }
-            let file = project_root.join(std::str::from_utf8(&path).ok()?);
-            if !std::fs::symlink_metadata(&file).ok()?.is_file() {
-                continue;
-            }
-            texts.push(String::from_utf8_lossy(&std::fs::read(&file).ok()?).into_owned());
+    for path in driver.all_tracked_paths(&repo).ok()? {
+        if !path.starts_with(b"plans/") {
+            continue;
         }
-        match page.next_cursor {
-            Some(next) => cursor = Some(next),
-            None => return Some(texts),
+        let file = project_root.join(std::str::from_utf8(&path).ok()?);
+        if !std::fs::symlink_metadata(&file).ok()?.is_file() {
+            continue;
         }
+        texts.push(String::from_utf8_lossy(&std::fs::read(&file).ok()?).into_owned());
     }
+    Some(texts)
 }
 
 /// Take the right to run this interval's pass: the stamp is created exclusively, so of two passes starting

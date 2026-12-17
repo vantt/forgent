@@ -276,17 +276,8 @@ pub fn project_file_tracked(project_root: &Path) -> Result<bool, Refusal> {
         .iter()
         .map(|n| prefix.join(n).to_string_lossy().into_owned().into_bytes())
         .collect();
-    let mut cursor = None;
-    loop {
-        let page = driver.tracked_paths(&repo, cursor, 4096).map_err(git)?;
-        if page.entries.iter().any(|p| names.contains(p)) {
-            return Ok(true);
-        }
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            return Ok(false);
-        }
-    }
+    let tracked = driver.all_tracked_paths(&repo).map_err(git)?;
+    Ok(tracked.iter().any(|p| names.contains(p)))
 }
 
 fn optional_path(path: &Option<String>) -> Result<Vec<Segment>, Refusal> {

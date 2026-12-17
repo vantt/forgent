@@ -169,15 +169,8 @@ fn read_pages(
             files.insert(under.to_owned());
         }
     };
+    driver.all_tracked_paths(repo)?.iter().for_each(|p| add(p));
     let mut cursor: Option<InspectCursor> = None;
-    loop {
-        let page = driver.tracked_paths(repo, cursor, 4096)?;
-        page.entries.iter().for_each(|p| add(p));
-        cursor = page.next_cursor;
-        if cursor.is_none() {
-            break;
-        }
-    }
     loop {
         let page = driver.status(
             repo,

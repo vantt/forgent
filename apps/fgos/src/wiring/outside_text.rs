@@ -261,22 +261,13 @@ fn tracked_set(root: &Path) -> Result<Option<BTreeSet<String>>, String> {
     let Some((driver, repo)) = fgos_git::GitDriver::open_at(root).map_err(|e| e.cause)? else {
         return Ok(None);
     };
-    let mut tracked = BTreeSet::new();
-    let mut cursor = None;
-    loop {
-        let page = driver
-            .tracked_paths(&repo, cursor, 4096)
-            .map_err(|e| e.cause)?;
-        tracked.extend(
-            page.entries
-                .iter()
-                .map(|p| String::from_utf8_lossy(p).into_owned()),
-        );
-        if page.complete {
-            return Ok(Some(tracked));
-        }
-        cursor = page.next_cursor;
-    }
+    let tracked = driver.all_tracked_paths(&repo).map_err(|e| e.cause)?;
+    Ok(Some(
+        tracked
+            .iter()
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect(),
+    ))
 }
 
 fn is_tracked(tracked: Option<&BTreeSet<String>>, path: &str) -> bool {

@@ -866,22 +866,11 @@ fn tracked_files(root: &Path) -> Result<Vec<String>, MigrateError> {
     let (driver, repo) = GitDriver::open_at(root)
         .map_err(|e| git_error(&e))?
         .ok_or_else(|| MigrateError::Io("git-driver: checkout not opened".into()))?;
-    let mut out = Vec::new();
-    let mut cursor = None;
-    loop {
-        let page = driver
-            .tracked_paths(&repo, cursor, 4096)
-            .map_err(|e| git_error(&e))?;
-        out.extend(
-            page.entries
-                .iter()
-                .map(|name| String::from_utf8_lossy(name).into_owned()),
-        );
-        if page.complete {
-            return Ok(out);
-        }
-        cursor = page.next_cursor;
-    }
+    let tracked = driver.all_tracked_paths(&repo).map_err(|e| git_error(&e))?;
+    Ok(tracked
+        .iter()
+        .map(|name| String::from_utf8_lossy(name).into_owned())
+        .collect())
 }
 
 fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {

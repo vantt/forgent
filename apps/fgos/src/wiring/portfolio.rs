@@ -789,34 +789,19 @@ pub(super) fn backlog_item_name(path: &str) -> Option<&str> {
         .filter(|name| name.ends_with(".md") && !name.contains('/'))
 }
 
-const TRACKED_PAGE: usize = 4096;
-const MAX_TRACKED_PAGES: usize = 25;
-
 /// The backlog item paths the index of the checkout `repo` tracks, read through the Git door; the
 /// `tracked` argument of `generate_backlog_index_for_commit`. The error is the Git door's cause.
 pub(super) fn tracked_item_paths(
     driver: &fgos_git::GitDriver,
     repo: &fgos_git::RepoHandle,
 ) -> Result<std::collections::HashSet<String>, String> {
-    let mut tracked = std::collections::HashSet::new();
-    let mut cursor = None;
-    for _ in 0..MAX_TRACKED_PAGES {
-        let page = driver
-            .tracked_paths(repo, cursor, TRACKED_PAGE)
-            .map_err(|e| e.cause)?;
-        tracked.extend(
-            page.entries
-                .iter()
-                .filter_map(|p| std::str::from_utf8(p).ok())
-                .filter(|p| backlog_item_name(p).is_some())
-                .map(str::to_owned),
-        );
-        if page.complete {
-            return Ok(tracked);
-        }
-        cursor = page.next_cursor;
-    }
-    Err("the checkout tracks too many paths to read".to_owned())
+    let tracked = driver.all_tracked_paths(repo).map_err(|e| e.cause)?;
+    Ok(tracked
+        .iter()
+        .filter_map(|p| std::str::from_utf8(p).ok())
+        .filter(|p| backlog_item_name(p).is_some())
+        .map(str::to_owned)
+        .collect())
 }
 
 /// Prefix of the index builder's detail when a committed row itself is invalid (a duplicate id, a bad field).
