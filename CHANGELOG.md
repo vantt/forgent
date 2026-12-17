@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.42] - 2026-12-17
+
+- Added: a coach head runs the learning loop: the watcher raises `coach-due` when one unsettled friction signature reaches `coach.signatureThreshold` records, or when friction stays unsettled for `coach.floorDays` with no coach run, and the supervisor starts one coach (`fgos session start coach`). The coach reads ready observe views under `core/coach/observe/definitions/` (versioned `<view>.v<n>`), the owner's past answers and rule and memory citation counts (`fgos.transcript.citation`), picks at most `coach.maxSignatures` problems ranked by the goal they hurt, writes one report, proposes at most `coach.maxProposals` new versions (never in-place edits) and never writes the backlog.
+- Added: config section `coach` with `signatureThreshold` (3), `floorDays` (7), `minGapHours` (24), `maxSignatures` (3), `maxProposals` (3), `transcriptScanMaxBytes` (50 MiB) and `maxTranscriptsPerRun` (20).
+- Added: `fgos friction record --private-detail` keeps a friction's detail in `.fgos/observe/private/<writerId>.jsonl`, a local store that ignores itself in git in every project; the record carries only `fgos.friction.detail_ref`, and `fgos friction show` reads the text back. Unsettled friction is queryable as kind `fgos.friction.unsettled`.
+- Added: the owner-reaction hook (`fgos hook owner-reaction`, Claude Code UserPromptSubmit) records one friction of layer `owner-communication` when an owner prompt matches a reaction signal, with the owner's words in the private detail store only; projects get the hook through `fgos doctor --fix`.
+- Changed: a plan's phase table may leave every `wave` cell empty or drop the column; `fgos coding plan check` accepts it and `fgos resource-check --plan` prints the computed waves (dependencies first, a footprint overlap pushes a phase to the next wave). A table that writes some waves and leaves others empty is refused with `layer-missing`.
+- Added: `fgos supervisor records [--item <id>] [--json]` lists the scheduling records the keeper reads from every registered source, each with the keeper's latest decision on it (action, reason, time), and names a source that cannot be read `source-unavailable`; it records nothing and starts nothing. The gateway serves the same document at `GET /v1/scheduling-records`.
+- Changed: `fgos workflow propose --plan` first runs the plan check of the pack that covers the plan (for a coding plan, `fgos coding plan check`): a plan that breaks its contract is refused `plan-contract-broken`, naming each broken rule, and a passing plan's Outcome and Non-goals text goes into the proposal as `intent` and into the owner's question. `fgos coding plan check --json` answers each plan's `intent: { outcome, nonGoals }`.
+
 ## [v0.2.0-rc.41] - 2026-12-17
 
 - Added: `fgos coding plan check` judges plans against the plan contract, the fast-lane rules included: named plan files or directories, the plans a branch changed (`--diff <base>`, which starts nothing when no plan file changed) or every plan (`--all`). Any project that runs fgOS can call it.

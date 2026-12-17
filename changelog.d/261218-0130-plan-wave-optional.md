@@ -1,1 +1,0 @@
-- Changed: a plan's phase table may leave every `wave` cell empty or drop the column; `fgos coding plan check` accepts it and `fgos resource-check --plan` prints the computed waves (dependencies first, a footprint overlap pushes a phase to the next wave). A table that writes some waves and leaves others empty is refused with `layer-missing`.
