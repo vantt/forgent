@@ -254,7 +254,12 @@ test('stateRootFromEnv agrees with every shared state-root vector the Rust door 
     const got = stateRootFromEnv({ ...vector.env });
     // The recorded roots are POSIX spellings; Windows joins them with its own separator.
     if (vector.expect.stateRoot !== undefined) assert.equal(process.platform === 'win32' ? got.replaceAll('\\', '/') : got, vector.expect.stateRoot, vector.name);
-    else assert.deepEqual(got.split(path.sep), vector.expect.stateRootComponents, vector.name);
+    else {
+      // The first component is a base path as the platform writes it (drive prefix and separators included); the
+      // rest are single names, as the Rust door's own check reads the vector.
+      const [base, ...names] = vector.expect.stateRootComponents;
+      assert.equal(got, path.join(base, ...names), vector.name);
+    }
   }
 });
 
