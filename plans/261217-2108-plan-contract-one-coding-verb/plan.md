@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The plan contract check is one coding-pack verb, and a plan that breaks it cannot become ready"
-status: draft
+status: done
 priority: P2
 blockedBy: []
 base: 4c9488729f4fddf177525637d22f6394f258af3b
