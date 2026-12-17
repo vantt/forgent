@@ -38,8 +38,8 @@
         "--waiting-on": { "type": "string", "description": "What the item waits on." }
       },
       "required": [],
-      "answer": { "target": "item id or artifact address", "versions": ["accepted event keys in write order; last is the current version"] },
-      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "nothing-to-set", "lock-busy"]
+      "answer": { "target": "item id or artifact address", "versions": ["accepted event keys in write order; last is the current version"], "planCheck": "not-shipped, only on a plan set ready under a release that ships no coding pack to check it" },
+      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "nothing-to-set", "lock-busy", "plan-contract-failed"]
     },
     {
       "verb": "link",

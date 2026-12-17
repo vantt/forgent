@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 use std::sync::OnceLock;
 
 use fgos_identity::shared::EntryLog;
@@ -159,6 +160,113 @@ impl Registry for ProjectRegistry {
         self.own
             .domain(domain)
             .or_else(|| self.shipped().and_then(|r| r.domain(domain)))
+    }
+}
+
+/// How the host asks the coding pack the active release ships: `coding <args...> --dir <dir> --json`, `stdin` on its
+/// standard input when given, answering what it printed and its exit status; `None` when the release ships none.
+pub type AskCoding = fn(&[&str], Option<&[u8]>, &Path) -> Result<Option<Output>, String>;
+
+static ASK_CODING: OnceLock<AskCoding> = OnceLock::new();
+
+/// Installs the asker of the coding pack (`pack_exec::capture`); the host calls it first thing in `main`. A second
+/// call is ignored. A process that installs none (a test binary that joins this file) asks no pack, as under a
+/// release that ships none.
+pub fn install_coding_pack(ask: AskCoding) {
+    let _ = ASK_CODING.set(ask);
+}
+
+/// The coding pack's verdict on a plan (`coding plan check`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanCheck {
+    /// The active release ships no coding pack: nothing was checked.
+    NotShipped,
+    Passed,
+    /// The message of every error its report names.
+    Failed(Vec<String>),
+}
+
+/// Asks `coding plan check <args...>` of the main checkout `main`: exit 0 passes, a report whose `ok` is false fails
+/// with its errors, and any other answer (a pack that could not start, a usage refusal, no report) is `Err` with what
+/// the pack said, never a pass.
+pub fn plan_check(args: &[&str], stdin: Option<&[u8]>, main: &Path) -> Result<PlanCheck, String> {
+    let Some(ask) = ASK_CODING.get() else {
+        return Ok(PlanCheck::NotShipped);
+    };
+    let argv: Vec<&str> = ["plan", "check"]
+        .into_iter()
+        .chain(args.iter().copied())
+        .collect();
+    let Some(output) = ask(&argv, stdin, main)? else {
+        return Ok(PlanCheck::NotShipped);
+    };
+    if output.status.success() {
+        return Ok(PlanCheck::Passed);
+    }
+    let report = serde_json::from_slice::<Value>(&output.stdout)
+        .ok()
+        .map(|envelope| envelope["data"].clone())
+        .filter(|data| data["ok"] == Value::Bool(false) && data["plans"].is_array());
+    let Some(report) = report else {
+        return Err(format!(
+            "fgos coding plan check: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    };
+    let errors = report["plans"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|plan| plan["errors"].as_array().into_iter().flatten())
+        .map(|error| {
+            error["message"]
+                .as_str()
+                .or_else(|| error["code"].as_str())
+                .unwrap_or_default()
+                .to_owned()
+        })
+        .collect();
+    Ok(PlanCheck::Failed(errors))
+}
+
+/// How many error messages a `plan-contract-failed` refusal names before it counts the rest.
+const NAMED_ERRORS: usize = 5;
+
+/// `set plan:<dir> --status ready` asks the coding pack to judge the main checkout's plan as `ready` (the record holds
+/// the status, so its file may still say `draft`), before the write lock opens: a plan that fails, or a pack that
+/// cannot answer, is refused `plan-contract-failed` and nothing is written. Any other call, a phase address
+/// (`plan:<dir>#phase-<id>`) included, asks nothing (`None`).
+fn check_ready(root: &Path, call: &DoorCall) -> Result<Option<PlanCheck>, AddRefusal> {
+    let first = call
+        .positional
+        .first()
+        .map(String::as_str)
+        .unwrap_or_default();
+    let dir = match first.strip_prefix("plan:") {
+        Some(dir) if call.sub == "set" && call.status.as_deref() == Some("ready") => dir,
+        _ => return Ok(None),
+    };
+    if dir.contains('#') {
+        return Ok(None);
+    }
+    let refused = |detail: String| AddRefusal {
+        code: "plan-contract-failed".to_owned(),
+        detail,
+    };
+    let main = main_root(root);
+    let plan = main.join("plans").join(dir);
+    match plan_check(&[&plan.to_string_lossy(), "--as", "ready"], None, &main).map_err(refused)? {
+        PlanCheck::Failed(errors) => {
+            let mut detail = format!(
+                "plans/{dir} fails the plan contract: {}",
+                errors[..errors.len().min(NAMED_ERRORS)].join("; ")
+            );
+            if errors.len() > NAMED_ERRORS {
+                detail.push_str(&format!(" (and {} more)", errors.len() - NAMED_ERRORS));
+            }
+            Err(refused(detail))
+        }
+        checked => Ok(Some(checked)),
     }
 }
 
@@ -574,7 +682,8 @@ fn serve_call(
         .map(String::as_str)
         .unwrap_or_default();
     let write = !matches!(call.sub.as_str(), "show" | "query");
-    with_door(
+    let checked = check_ready(root, call)?;
+    let mut answer = with_door(
         root,
         payload_root,
         caller,
@@ -675,5 +784,9 @@ fn serve_call(
                 other => Err(Refusal::new("unknown-subcommand").with("detail", other.to_owned())),
             }
         },
-    )
+    )?;
+    if let (Some(PlanCheck::NotShipped), Value::Object(map)) = (checked, &mut answer) {
+        map.insert("planCheck".to_owned(), Value::from("not-shipped"));
+    }
+    Ok(answer)
 }

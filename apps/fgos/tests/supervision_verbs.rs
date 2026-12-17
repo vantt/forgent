@@ -42,19 +42,68 @@ fn digest(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
 }
 
-/// A release with no Node: one content payload over the whole release tree, which declares no files, so its digest
-/// is that of the empty row list (contract release-manifest section 10).
-fn release(root: &Path) {
+/// A stub coding pack: writes each argument on a line of `argv` and its standard input to `stdin`, prints the test's
+/// `answer` and exits with the test's `code`, both files beside the release.
+const STUB_PACK: &str = r#"#!/bin/sh
+out="$(dirname "$0")/.."
+: > "$out/argv"
+for a in "$@"; do printf '%s\n' "$a" >> "$out/argv"; done
+cat > "$out/stdin"
+cat "$out/answer"
+exit "$(cat "$out/code")"
+"#;
+
+const PACK_YAML: &str = "contract: domain-pack.v1\nname: coding\nversion: 9.9.9\nbinary: fgos-coding\nverbs:\n- name: plan\n  invoke: fgos coding plan check\n  description: A fixture verb.\n";
+
+/// A release with no Node: one content payload over the whole release tree, which declares no files (contract
+/// release-manifest section 10), or, when `ships_pack`, only the stub coding pack.
+fn release(root: &Path, ships_pack: bool) {
     let dir = root.join("release");
     fs::create_dir_all(&dir).unwrap();
+    let mut entries = serde_json::json!({ "fgos": "target/debug/fgos" });
+    let mut files = Vec::new();
+    if ships_pack {
+        fs::create_dir_all(dir.join("domains/coding")).unwrap();
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        fs::write(dir.join("domains/coding/pack.yaml"), PACK_YAML).unwrap();
+        fs::write(dir.join("bin/fgos-coding"), STUB_PACK).unwrap();
+        fs::set_permissions(
+            dir.join("bin/fgos-coding"),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        for (path, bytes, mode, class) in [
+            (
+                "domains/coding/pack.yaml",
+                PACK_YAML,
+                "644",
+                "immutable-doc",
+            ),
+            ("bin/fgos-coding", STUB_PACK, "755", "native-host"),
+        ] {
+            files.push(serde_json::json!({
+                "path": path,
+                "kind": "file",
+                "digest": digest(bytes.as_bytes()),
+                "mode": mode,
+                "class": class,
+            }));
+        }
+        entries["packs"] = serde_json::json!({ "coding": "bin/fgos-coding" });
+    }
     let mut manifest = serde_json::json!({
         "schemaVersion": 2,
-        "entries": { "fgos": "target/debug/fgos" },
-        "components": { "payload": { "root": ".", "digest": digest(b"[]") } },
+        "artifactDigest": "sha256:pending",
+        "entries": entries,
+        "components": { "payload": { "root": ".", "digest": "sha256:pending" } },
         "target": { "os": "linux", "arch": "x64" },
         "stateSchemas": { "read": ["2"], "write": ["2"], "migrations": [] },
-        "files": [],
+        "files": files,
     });
+    let parsed = fgos_distribution::manifest::parse_manifest_str(&manifest.to_string()).unwrap();
+    manifest["components"]["payload"]["digest"] =
+        serde_json::json!(fgos_distribution::verify::content_payload_digest(&parsed, ".").unwrap());
+    manifest.as_object_mut().unwrap().remove("artifactDigest");
     let canonical = fgos_distribution::verify::to_canonical_json(&manifest);
     manifest["artifactDigest"] = serde_json::json!(digest(canonical.as_bytes()));
     fs::write(
@@ -124,7 +173,7 @@ impl Scene {
             Self::seed(&project);
         }
         Self::fixture(&root, &project, config);
-        release(&root);
+        release(&root, false);
         Self {
             root,
             vars: Default::default(),
@@ -2211,9 +2260,13 @@ fn a_widen_that_puts_one_path_in_two_unfinished_phases_of_one_wave_is_refused_an
     assert_eq!(footprint["pending"], serde_json::json!([]), "{footprint}");
 }
 
+// The rule is the coding pack's (`domains/coding/rust/tests/plan_check.rs`); this proves the wiring: the widen door
+// hands the pack the widened plan.md and refuses with its first message.
 #[test]
-fn supervisor_widen_on_a_fast_plan_refuses_fast_lane_not_small_without_pending_or_plan_edit() {
+fn supervisor_widen_on_a_fast_plan_refuses_with_the_coding_packs_first_message_without_pending_or_plan_edit(
+) {
     let scene = Scene::new("widen-fast-not-small", WATCHER_CONFIG);
+    release(&scene.root, true);
     let project = scene.project();
     let plan_path = project.join(format!("plans/{PLAN}/plan.md"));
     let content = format!(
@@ -2242,44 +2295,73 @@ lead: lead:S6A\n\
 | 1 | one | - | `plans/{PLAN}/**` | 1 | ready |\n"
     );
     fs::write(&plan_path, &content).unwrap();
-    fs::create_dir_all(project.join("src/some_dir")).unwrap();
-    fs::write(project.join("src/some_dir/inner.rs"), "// existing dir\n").unwrap();
-    fs::write(project.join("Makefile"), "all:\n\techo ok\n").unwrap();
     git(&project, &["add", "-f", "."]);
     git(&project, &["commit", "-q", "-m", "fast plan running"]);
     git(&project, &["push", "-q", "origin", "main"]);
     let commits_before = git(&project, &["rev-list", "--count", "main"]);
+    let answer = |code: i32, errors: &[&str]| {
+        let errors: Vec<Value> = errors
+            .iter()
+            .map(|m| serde_json::json!({ "code": "fast-lane-not-small", "message": m }))
+            .collect();
+        let data = serde_json::json!({ "ok": errors.is_empty(), "plans": [{ "dir": PLAN, "errors": errors }] });
+        let release = scene.root.join("release");
+        fs::write(
+            release.join("answer"),
+            serde_json::json!({ "data": data }).to_string(),
+        )
+        .unwrap();
+        fs::write(release.join("code"), code.to_string()).unwrap();
+    };
+    let widen = |path: &str| {
+        scene
+            .command(&[
+                "supervisor",
+                "widen",
+                PLAN,
+                "--phase",
+                "1",
+                "--path",
+                path,
+                "--criterion",
+                "1",
+                "--json",
+            ])
+            .output()
+            .unwrap()
+    };
 
-    for bad_paths in [
-        vec![".fgos/config.yaml"],
-        vec!["src/some_dir"],
-        vec!["src/missing_dir"],
-        vec![
-            "src/a.rs", "src/b.rs", "src/c.rs", "src/d.rs", "src/e.rs", "src/f.rs", "src/g.rs",
-        ],
-    ] {
-        let mut args = vec!["supervisor", "widen", PLAN, "--phase", "1"];
-        for path in &bad_paths {
-            args.push("--path");
-            args.push(path);
-        }
-        args.extend(["--criterion", "1", "--json"]);
-        let out = scene.command(&args).output().unwrap();
-        assert!(!out.status.success(), "{bad_paths:?}: {}", text(&out));
-        assert!(
-            text(&out).contains("fast-lane-not-small"),
-            "{bad_paths:?}: {}",
-            text(&out)
-        );
-    }
-
+    answer(1, &["7 code paths (maxFiles is 6)", "second rule"]);
+    let out = widen("src/g.rs");
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(
+        text(&out).contains("fast-lane-not-small: 7 code paths (maxFiles is 6)"),
+        "{}",
+        text(&out)
+    );
+    let stub = |name: &str| fs::read_to_string(scene.root.join("release").join(name)).unwrap();
+    let plan_dir = project.join(format!("plans/{PLAN}"));
+    assert_eq!(
+        stub("argv").lines().collect::<Vec<_>>(),
+        [
+            "plan",
+            "check",
+            plan_dir.to_str().unwrap(),
+            "--only",
+            "fast-lane",
+            "--input",
+            "-",
+            "--dir",
+            project.to_str().unwrap(),
+            "--json",
+        ]
+    );
+    assert!(
+        stub("stdin").contains("src/g.rs"),
+        "the pack judges the widened plan.md"
+    );
     let footprint = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
     assert_eq!(footprint["pending"], serde_json::json!([]), "{footprint}");
-    assert_eq!(
-        footprint["footprint"],
-        serde_json::json!([format!("plans/{PLAN}/**")]),
-        "{footprint}"
-    );
     assert_eq!(
         git(&project, &["rev-list", "--count", "main"]),
         commits_before
@@ -2290,20 +2372,11 @@ lead: lead:S6A\n\
         "plan.md must remain unchanged"
     );
 
-    // An existing extensionless file is accepted as a concrete file.
-    let ok = scene.data(&[
-        "supervisor",
-        "widen",
-        PLAN,
-        "--phase",
-        "1",
-        "--path",
-        "Makefile",
-        "--criterion",
-        "1",
-        "--json",
-    ]);
-    assert_eq!(ok["added"], serde_json::json!(["Makefile"]), "{ok}");
+    answer(0, &[]);
+    let out = widen("Makefile");
+    assert!(out.status.success(), "{}", text(&out));
+    let ok: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(ok["data"]["added"], serde_json::json!(["Makefile"]), "{ok}");
 }
 
 /// A fake request socket: answers the first request with `reply` and returns the request it read.

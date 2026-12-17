@@ -43,6 +43,8 @@ mod mailbox_sync_child;
 mod migrate_portfolio;
 #[path = "outside_text.rs"]
 mod outside_text;
+#[path = "pack_release.rs"]
+mod pack_release;
 #[path = "pack_route.rs"]
 mod pack_route;
 #[path = "plan_lint.rs"]

@@ -563,47 +563,35 @@ struct Rendered {
     skipped: Vec<SkippedFile>,
 }
 
-/// What the project root holds at a repo-relative code path.
-fn path_kind(project_root: &Path, entry: &str) -> plans::PathKind {
-    if entry.is_empty()
-        || entry.starts_with('/')
-        || entry.contains(['\\', '\0'])
-        || entry.split('/').any(|seg| seg == "..")
-    {
-        return plans::PathKind::Missing;
-    }
-    match std::fs::metadata(project_root.join(entry)) {
-        Ok(meta) if meta.is_dir() => plans::PathKind::Dir,
-        Ok(_) => plans::PathKind::File,
-        Err(_) => plans::PathKind::Missing,
-    }
-}
-
 /// The one judge of a widen against its plan's own rules, used by the widen door and by the checkpoint: a fast-lane
-/// plan must stay small (`fast-lane-not-small`), and no unfinished phase may gain a blocking finding of the resource
-/// referee that `before` did not have (`widen-breaks-plan`). It lives here because the checkpoint is its lowest
-/// caller and cannot see the supervision wiring above it.
+/// plan must stay small (`fast-lane-not-small`, the coding pack's rule, asked over `after_text`, the widened
+/// `plan.md`), and no unfinished phase may gain a blocking finding of the resource referee that `before` did not have
+/// (`widen-breaks-plan`). It lives here because the checkpoint is its lowest caller and cannot see the supervision
+/// wiring above it. The pack's fast-lane check makes no host call, so the checkpoint may ask it under the record's
+/// write lock; a pack that cannot answer refuses the widen, and a release that ships none checks nothing.
 pub fn widen_refusal(
     main: &Path,
     before: &plans::Plan,
     after: &plans::Plan,
+    after_text: &str,
 ) -> Option<plans::WidenRefusal> {
     if after.is_fast() {
-        // The generated files a branch regenerates before land (`verify.regenerate.files`); unset or unreadable is
-        // none, which only judges the footprint stricter.
-        let generated: Vec<String> =
-            fgos_config::provider::effective_value(main, "verify.regenerate.files")
-                .ok()
-                .flatten()
-                .and_then(|v| v.as_array().cloned())
-                .unwrap_or_default()
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect();
-        if let Some(rule) =
-            plans::fast_lane_not_small(after, &generated, &|entry| path_kind(main, entry))
-        {
-            return Some(plans::WidenRefusal::FastLaneNotSmall(rule));
+        let dir = main.join("plans").join(&after.dir);
+        let args = [
+            &*dir.to_string_lossy(),
+            "--only",
+            "fast-lane",
+            "--input",
+            "-",
+        ];
+        match super::backlog_host::plan_check(&args, Some(after_text.as_bytes()), main) {
+            Ok(super::backlog_host::PlanCheck::Failed(errors)) => {
+                return Some(plans::WidenRefusal::FastLaneNotSmall(
+                    errors.into_iter().next().unwrap_or_default(),
+                ));
+            }
+            Ok(_) => {}
+            Err(why) => return Some(plans::WidenRefusal::RereadFailed(why)),
         }
     }
     match fgos_supervision::portfolio_verdict::new_blocking_findings(before, after) {
@@ -650,7 +638,7 @@ fn render(
                 read_plan(&plan.dir, &current),
                 read_plan(&plan.dir, &one.text),
             ) {
-                (Ok(before), Ok(after)) => widen_refusal(root, &before, &after),
+                (Ok(before), Ok(after)) => widen_refusal(root, &before, &after, &one.text),
                 _ => None,
             };
             if let Some(why) = broken {

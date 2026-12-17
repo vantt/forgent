@@ -4986,11 +4986,36 @@ mod driver {
         );
     }
 
+    /// A coding pack whose fast-lane check fails a plan.md that names `.fgos/config.yaml` and passes any other: the
+    /// rule is the pack's (`domains/coding/rust/tests/plan_check.rs`), the checkpoint only asks it.
+    fn fast_lane_refusing_config(
+        args: &[&str],
+        stdin: Option<&[u8]>,
+        _: &Path,
+    ) -> Result<Option<std::process::Output>, String> {
+        use std::os::unix::process::ExitStatusExt;
+        let fails = args.contains(&"fast-lane")
+            && String::from_utf8_lossy(stdin.unwrap_or_default()).contains(".fgos/config.yaml");
+        let errors = if fails {
+            serde_json::json!([{ "code": "fast-lane-not-small", "message": ".fgos/config.yaml matches a guarded path" }])
+        } else {
+            serde_json::json!([])
+        };
+        let report =
+            serde_json::json!({ "data": { "ok": !fails, "plans": [{ "errors": errors }] } });
+        Ok(Some(std::process::Output {
+            status: std::process::ExitStatus::from_raw(if fails { 1 << 8 } else { 0 }),
+            stdout: report.to_string().into_bytes(),
+            stderr: Vec::new(),
+        }))
+    }
+
     #[test]
     fn a_widen_that_breaks_a_closed_fast_plan_is_dropped_and_named_beside_the_valid_one() {
         scene_in_child(
             "a_widen_that_breaks_a_closed_fast_plan_is_dropped_and_named_beside_the_valid_one",
             |scene| {
+                super::backlog_host::install_coding_pack(fast_lane_refusing_config);
                 fs::create_dir_all(scene.project.join(format!("plans/{DEMO}"))).unwrap();
                 fs::write(
                     scene.project.join(PLAN_PATH),

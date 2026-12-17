@@ -236,13 +236,19 @@ pub(super) fn docs_index(request: &KnowledgeRequest) -> Result<VerbAnswer, Categ
 /// that carries its name. The model is the coding pack's answer; a release that ships no coding pack, or a project
 /// with no model, lists no component.
 fn narrative_holders(root: &Path) -> Result<impl Fn(&str) -> Option<String>, CategorisedRefusal> {
-    let model = match crate::pack_exec::capture("coding", &["authority", "model"], root)
+    let model = match crate::pack_exec::capture("coding", &["authority", "model"], None, root)
         .map_err(unexpected)?
     {
-        Some(stdout) => {
-            let envelope: Value = serde_json::from_slice(&stdout)
+        Some(output) if output.status.success() => {
+            let envelope: Value = serde_json::from_slice(&output.stdout)
                 .map_err(|e| unexpected(format!("fgos coding authority model: {e}")))?;
             envelope["data"].clone()
+        }
+        Some(output) => {
+            return Err(unexpected(format!(
+                "fgos coding authority model: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )))
         }
         None => Value::Null,
     };

@@ -5099,9 +5099,12 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
             .map_err(|why| refused(why.code(), why))?,
         &record,
     );
-    if let Some(why) =
-        super::backlog_checkpoint::widen_refusal(&main, &standing_plan, &candidate_plan)
-    {
+    if let Some(why) = super::backlog_checkpoint::widen_refusal(
+        &main,
+        &standing_plan,
+        &candidate_plan,
+        candidate_text,
+    ) {
         return Err(refused(why.code(), why));
     }
     // The widened candidate replaces its own entry, and the verdict is focused on it; its collision advice

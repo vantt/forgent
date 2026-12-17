@@ -59,9 +59,9 @@
     },
     {
       "path": "apps/fgos/src/pack_exec.rs",
-      "siteId": "capture:3bb7ea1dc27830ec1345aa9edba5d0e9e55fa6f53b00d1f2de90c9dae4a84f2e",
+      "siteId": "capture:642fa81093e7c7531f3baae719154dc3fa961366f4d219735b1d6adfe1d31656",
       "class": "configured-binary",
-      "reason": "the domain pack binary the verified release manifest names in entries.packs, run for one read-only verb whose JSON the host reads (coding authority model); it is never git",
+      "reason": "the domain pack binary the verified release manifest names in entries.packs, run for a read-only verb whose JSON the host reads (coding authority model, coding plan check); it is never git",
       "retireWhen": "the scanner's Rust path resolves a binary read from the release manifest's entries.packs"
     },
     {

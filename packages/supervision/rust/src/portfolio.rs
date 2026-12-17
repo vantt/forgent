@@ -63,17 +63,6 @@ pub struct Vocabulary {
     pub head_name_hash_chars: usize,
     /// The `lane` values a plan may carry (`fast`).
     pub lanes: Vec<String>,
-    /// The smallness rules of a `lane: fast` plan.
-    pub fast_lane: FastLane,
-}
-
-/// The smallness rules of a `lane: fast` plan (`fastLane` in the vocabulary): the plan check and the widen door read
-/// the same data.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FastLane {
-    pub max_phases: usize,
-    pub max_files: usize,
-    pub guarded: Vec<String>,
 }
 
 /// The vocabulary embedded in this crate.
@@ -108,20 +97,6 @@ pub fn vocabulary() -> &'static Vocabulary {
             head_name_project_prefix: number("projectPrefix"),
             head_name_hash_chars: number("hashChars"),
             lanes: list("lanes"),
-            fast_lane: FastLane {
-                max_phases: json["fastLane"]["maxPhases"]
-                    .as_u64()
-                    .expect("fastLane.maxPhases is a number") as usize,
-                max_files: json["fastLane"]["maxFiles"]
-                    .as_u64()
-                    .expect("fastLane.maxFiles is a number") as usize,
-                guarded: json["fastLane"]["guarded"]
-                    .as_array()
-                    .expect("fastLane.guarded is an array")
-                    .iter()
-                    .map(|v| v.as_str().expect("guarded globs are strings").to_owned())
-                    .collect(),
-            },
         }
     })
 }
@@ -1006,97 +981,6 @@ fn widen_text<S: AsRef<str>>(
         unchanged,
         criterion_text,
     })
-}
-
-/// What the project root holds at a repo-relative code path, read by the caller so `portfolio` stays pure over
-/// text (no filesystem).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PathKind {
-    File,
-    Dir,
-    Missing,
-}
-
-/// The first smallness rule of `fastLane` (vocabulary) a `lane: fast` plan breaks, worded for
-/// `fast-lane-not-small: <rule>`; `None` for a plan without `lane: fast` or one that is small. Code paths are the
-/// footprint entries outside the plan's own `plans/<dir>/` and outside `generated` (`verify.regenerate.files`); a
-/// formatter glob there (`<dir>/**/*.rs`) rewrites hand-written sources, so it exempts none. A code path must name
-/// a concrete file (never a glob, an existing directory, or a missing path whose last segment has no dot). The plan
-/// check (`scripts/plan-contract-check.mjs`) applies the same rules to the plan file.
-pub fn fast_lane_not_small(
-    plan: &Plan,
-    generated: &[String],
-    path_kind: &dyn Fn(&str) -> PathKind,
-) -> Option<String> {
-    if !plan.is_fast() {
-        return None;
-    }
-    let rules = &vocabulary().fast_lane;
-    if plan.phases.len() > rules.max_phases {
-        return Some(format!(
-            "{} phases (maxPhases is {})",
-            plan.phases.len(),
-            rules.max_phases
-        ));
-    }
-    let own = format!("plans/{}", plan.dir);
-    let generated: Vec<String> = generated
-        .iter()
-        .filter(|g| !g.ends_with("/**/*.rs"))
-        .cloned()
-        .collect();
-    let matches = |path: &str, scope: &[String]| {
-        fgos_write_scope::matches(path.as_bytes(), scope).unwrap_or(false)
-    };
-    let matches_guarded = |path: &str, scope: &[String]| {
-        fgos_write_scope::matches_including_store(path.as_bytes(), scope).unwrap_or(false)
-    };
-    let mut code = 0;
-    for raw in &plan.footprint {
-        let entry = match fgos_write_scope::canonicalize(raw) {
-            Ok(entry) => entry,
-            Err(why) => return Some(format!("{raw} is not a valid footprint entry: {why}")),
-        };
-        if entry == own || entry.starts_with(&format!("{own}/")) {
-            continue;
-        }
-        if entry == "plans" || entry.starts_with("plans/") {
-            return Some(format!("{raw} is a plans/ path outside {own}/"));
-        }
-        let glob = entry.contains('*');
-        if generated.iter().any(|g| g == &entry) || (!glob && matches(&entry, &generated)) {
-            continue;
-        }
-        if glob {
-            return Some(format!("{raw} is a glob code path"));
-        }
-        if matches_guarded(&entry, &rules.guarded) {
-            return Some(format!("{raw} matches a guarded path"));
-        }
-        if raw.trim().ends_with('/') {
-            return Some(format!(
-                "{raw} is a directory (code paths must name concrete files)"
-            ));
-        }
-        match path_kind(&entry) {
-            PathKind::Dir => {
-                return Some(format!(
-                    "{raw} is a directory (code paths must name concrete files)"
-                ));
-            }
-            PathKind::File => {}
-            PathKind::Missing => {
-                let last = entry.rsplit('/').next().unwrap_or(&entry);
-                if last == "." || last == ".." || !last.contains('.') {
-                    return Some(format!(
-                        "{raw} has no extension and does not exist (code paths must name concrete files)"
-                    ));
-                }
-            }
-        }
-        code += 1;
-    }
-    (code > rules.max_files).then(|| format!("{code} code paths (maxFiles is {})", rules.max_files))
 }
 
 /// A plan's effective footprint: the `plan.md` footprint plus the paths of its pending widens that the footprint

@@ -180,6 +180,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (STAGE, "not_derivable"),
             ]),
             "set" => paths.extend([
+                (HOST, "check_ready"),
                 (DOOR, "set_artifact"),
                 (ARTIFACT, "check_artifact_status"),
                 (CHECKS, "check_item_exists"),

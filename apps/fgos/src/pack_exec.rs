@@ -17,8 +17,9 @@ use fgos_host_runtime::packs::{self, PackManifest, PackRefusal};
 use fgos_session_host::permissions::PackRows;
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 /// A shipped pack: its binary and its manifest.
 pub struct Shipped {
@@ -187,30 +188,40 @@ pub fn run(route: &CommandRouteDescriptor, pack: &str, cli_args: &[OsString]) ->
     ended.code
 }
 
-/// What `<pack> <args...> --dir <dir> --json` printed on stdout, for a host verb that reads a pack's answer;
-/// `None` when the active release ships no such pack. A pack that fails is `Err` with what it said.
-pub fn capture(pack: &str, args: &[&str], dir: &Path) -> Result<Option<Vec<u8>>, String> {
+/// What `<pack> <args...> --dir <dir> --json` answered, `stdin` written to its standard input when given: its exit
+/// status, stdout and stderr, so a host verb reads the report of a pack that answered "no" too. `None` when the
+/// active release ships no such pack; a pack that could not be started is `Err`.
+pub fn capture(
+    pack: &str,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+    dir: &Path,
+) -> Result<Option<Output>, String> {
     let shipped = match shipped(pack) {
         Ok(shipped) => shipped,
         Err(refusal) if refusal.code == "pack-not-shipped" => return Ok(None),
         Err(refusal) => return Err(refusal.to_string()),
     };
-    let output = host_child(&shipped.binary)
+    let started = |error: std::io::Error| format!("{}: {error}", shipped.binary.display());
+    let mut child = host_child(&shipped.binary)
         .args(args)
         .arg("--dir")
         .arg(dir)
         .arg("--json")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|error| format!("{}: {error}", shipped.binary.display()))?;
-    if !output.status.success() {
-        return Err(format!(
-            "fgos {pack} {}: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(started)?;
+    if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
+        // A pack that ends before it reads its input answers through its exit status; the pipe closes on drop.
+        let _ = pipe.write_all(bytes);
     }
-    Ok(Some(output.stdout))
+    child.wait_with_output().map(Some).map_err(started)
 }
 
 /// A child process of this host: the pack calls back into this host (`FGOS_HOST_BIN`) and reads the same state root.
