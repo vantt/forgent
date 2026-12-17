@@ -234,6 +234,57 @@ paths:
         default:
           $ref: '#/components/responses/Error'
 
+  /scheduling-records:
+    get:
+      operationId: listSchedulingRecords
+      tags: [frontier]
+      summary: The keeper's scheduling records with its latest decision on each (wraps `fgos supervisor records --json`)
+      description: |
+        Read-only: the records of every registered scheduling source, read the way the keeper reads them, each with
+        the keeper's newest decision on it, and each source as `read` or `source-unavailable`. Nothing is recorded or
+        started. This gateway adds no verb to act on a record: an outside UI acts through the existing routes,
+        `POST /questions/{id}/answer` to answer the owner question a record waits on.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Envelope'
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          records:
+                            type: array
+                            description: One record per open step (`packages/supervision/contracts/scheduling-record.v1.json`).
+                            items:
+                              type: object
+                              properties:
+                                item: { type: string }
+                                step: { type: string }
+                                waitingOn: { type: object }
+                                needs: { type: object }
+                                outcome: { type: string }
+                                decision:
+                                  type: object
+                                  description: The keeper's newest decision on this item and step; absent when it has made none.
+                                  properties:
+                                    action: { type: object, description: "`kind` is start, wake, hold or raise." }
+                                    reason: { type: string }
+                                    at: { type: string, format: date-time }
+                          sources:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                name: { type: string }
+                                state: { type: string, enum: [read, source-unavailable] }
+        default:
+          $ref: '#/components/responses/Error'
+
   /sessions:
     post:
       operationId: startSession

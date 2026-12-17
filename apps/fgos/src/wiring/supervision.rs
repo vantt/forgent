@@ -56,6 +56,7 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "widen",
     "footprint",
     "fast-lane",
+    "records",
 ];
 /// The sub-commands of `fgos session`, every one served by the host itself.
 pub const SESSION_SUBCOMMANDS: &[&str] = &[
@@ -132,6 +133,10 @@ pub enum Verb {
     Footprint(String),
     /// `supervisor fast-lane <row>`: render the row as a one-phase `lane: fast` plan and admit it.
     FastLane(String),
+    /// `supervisor records [--item <id>]`: the keeper's scheduling records with its latest decision on each.
+    Records {
+        item: Option<String>,
+    },
     Slots,
     Tune(TuneCommand),
     /// `session list`: live, sleeping and retired heads (`head_session::list`).
@@ -203,6 +208,7 @@ impl SupervisionRequest {
             | Verb::Queue
             | Verb::Done
             | Verb::Footprint(_)
+            | Verb::Records { .. }
             | Verb::SessionList
             | Verb::SessionRead { .. } => SUPERVISOR_READ_OPERATION_ID,
             Verb::Slots => SLOTS_OPERATION_ID,
@@ -307,6 +313,9 @@ pub fn project_request(
             Some("plans") => Verb::Plans,
             Some("queue") => Verb::Queue,
             Some("done") => Verb::Done,
+            Some("records") => Verb::Records {
+                item: call.value("item").map_err(validation)?,
+            },
             Some("footprint") => {
                 let args = call.arguments();
                 match args.as_slice() {
@@ -3440,6 +3449,8 @@ struct KeeperHistory {
 }
 struct KeeperHistorySnapshot {
     decisions: Vec<keeper::Decision>,
+    /// The newest decision on each item and step, with the instant its event was recorded.
+    latest: BTreeMap<keeper::Key, (keeper::Decision, String)>,
     cover: BTreeMap<String, u64>,
     starts: BTreeMap<keeper::Key, u64>,
     latest_event: Option<String>,
@@ -3459,6 +3470,7 @@ impl KeeperHistory {
             return Err("keeper-history-incomplete".into());
         }
         let mut decisions = vec![];
+        let mut latest = BTreeMap::new();
         let mut starts = BTreeMap::new();
         for event in result
             .sequence
@@ -3475,13 +3487,19 @@ impl KeeperHistory {
                     .and_modify(|last: &mut u64| *last = (*last).max(at))
                     .or_insert(at);
             }
-            decisions.push(keeper::Decision {
+            let decision = keeper::Decision {
                 reason: keeper::base_reason(&decision.reason).to_owned(),
                 ..decision
-            });
+            };
+            latest.insert(
+                (decision.item.clone(), decision.step.clone()),
+                (decision.clone(), event.ts.clone()),
+            );
+            decisions.push(decision);
         }
         Ok(KeeperHistorySnapshot {
             decisions,
+            latest,
             starts,
             latest_event: result
                 .sequence
@@ -4258,15 +4276,19 @@ fn seam_step(role: &str) -> &str {
 /// project's head for the item (`head:<role>-<name>`). A lead waits for admission: `admit_ready` decides whether a
 /// ready plan may run, and once it is `running` the plans source starts its lead, so the seam never starts a lead for
 /// an unadmitted plan and never a second one.
+/// `report` raises the preparation jumps; the keeper's own pass reports them, a read-only reader does not.
 fn keeper_workflow_cases(
     root: &Path,
     handle: &str,
     plans: &[Plan],
+    report: bool,
 ) -> Result<sources::WorkflowCases, sources::SourceError> {
     let (routes, catalog) = coding_routes(root).map_err(sources::SourceError)?;
     let work = work_facts(root, plans).map_err(sources::SourceError)?;
     let pull = preparation_pull(root, plans, &work);
-    report_preparation_jumps(root, plans, &work, &pull);
+    if report {
+        report_preparation_jumps(root, plans, &work, &pull);
+    }
     let items = seam_items(plans, &work, &pull);
     let seam = fgos_workflow::records::Seam {
         items: &items,
@@ -4342,9 +4364,14 @@ struct KeeperSnapshot<'a> {
     /// The plans read from the trunk tip during this snapshot, reused by `tend_heads`.
     plans: RefCell<Vec<Plan>>,
 }
-impl keeper::Snapshot for KeeperSnapshot<'_> {
-    fn read(&self) -> Result<(Vec<keeper::Input>, keeper::Caps), String> {
-        use keeper::History;
+impl KeeperSnapshot<'_> {
+    /// The records of every registered source through the one `collect_records` call, the source names and the
+    /// keeper history it was judged against. It records no decision and starts nothing; `report` lets a source
+    /// raise what it reports on the keeper's pass (preparation jumps), and a read-only reader passes `false`.
+    fn collect(
+        &self,
+        report: bool,
+    ) -> Result<(sources::Collected, Vec<String>, KeeperHistorySnapshot), String> {
         let past = self.history.snapshot()?;
         let players = KeeperPlayers {
             root: self.root.clone(),
@@ -4352,7 +4379,7 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             host: host_binary(),
             lead_claims: Cell::new(0),
             planner_claims: Cell::new(0),
-            starts: past.starts,
+            starts: past.starts.clone(),
         };
         let plans = HostPortfolio {
             root: self.root.clone(),
@@ -4390,7 +4417,9 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             // Workflow's own read of every case and the seam's next workflow of each ready plan and settled
             // discussion, in process; unreadable is not empty.
             match (&settled, plans.as_ref()) {
-                (Ok((handle, _)), Ok(plans)) => keeper_workflow_cases(&self.root, handle, plans),
+                (Ok((handle, _)), Ok(plans)) => {
+                    keeper_workflow_cases(&self.root, handle, plans, report)
+                }
                 (Err(e), _) => Err(e.clone()),
                 (_, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
             }
@@ -4493,6 +4522,14 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
             .free_lanes
             .saturating_sub(self.started.borrow().len());
         let result = sources::collect_records(&registered, &players, remaining, now_secs())?;
+        Ok((result, names, past))
+    }
+}
+
+impl keeper::Snapshot for KeeperSnapshot<'_> {
+    fn read(&self) -> Result<(Vec<keeper::Input>, keeper::Caps), String> {
+        use keeper::History;
+        let (result, names, past) = self.collect(true)?;
         *self.read.borrow_mut() = result.inputs.clone();
         for decision in
             sources::source_status_decisions(&names, &result.unavailable, &past.decisions)
@@ -6136,6 +6173,53 @@ fn refuse_done_while_release_runs(
     }
 }
 
+/// `supervisor records`: what the keeper reads, through the same snapshot it decides on, each record with the
+/// keeper's newest decision on it (action, reason, recorded at) and each source as `read` or `source-unavailable`.
+/// Read-only: no decision is recorded and nothing is started.
+fn run_records(root: &Path, item: Option<&str>) -> Result<Value, CategorisedRefusal> {
+    let history = KeeperHistory {
+        root: root.to_path_buf(),
+    };
+    let started = RefCell::new(BTreeSet::new());
+    let snapshot = KeeperSnapshot {
+        root: root.to_path_buf(),
+        history: &history,
+        started: &started,
+        read: RefCell::new(Vec::new()),
+        plans: RefCell::new(Vec::new()),
+    };
+    let (collected, names, past) = snapshot
+        .collect(false)
+        .map_err(|e| refused("records-unreadable", e))?;
+    let records: Vec<Value> = collected
+        .inputs
+        .iter()
+        .filter(|input| item.is_none_or(|id| input.record.item == id))
+        .map(|input| {
+            let mut record = serde_json::to_value(&input.record).unwrap_or_default();
+            if let Some((decision, at)) = past.latest.get(&input.record.key()) {
+                record["decision"] = json!({
+                    "action": decision.action,
+                    "reason": decision.reason,
+                    "at": at,
+                });
+            }
+            record
+        })
+        .collect();
+    let sources: Vec<Value> = names
+        .iter()
+        .map(|name| {
+            let failed = collected.unavailable.iter().any(|d| d.item == *name);
+            json!({
+                "name": name,
+                "state": if failed { "source-unavailable" } else { "read" },
+            })
+        })
+        .collect();
+    Ok(json!({ "records": records, "sources": sources }))
+}
+
 /// Runs one request and shapes the answer.
 pub fn answer(
     request: &SupervisionRequest,
@@ -6456,6 +6540,39 @@ pub fn answer(
                 })
                 .unwrap_or_default();
             Ok(done(data, text))
+        }
+        Verb::Records { item } => {
+            let data = run_records(root, item.as_deref())?;
+            let mut lines: Vec<String> = data["records"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|r| {
+                    let decision = &r["decision"];
+                    format!(
+                        "{} {} {} {}",
+                        r["item"].as_str().unwrap_or_default(),
+                        r["step"].as_str().unwrap_or_default(),
+                        decision["action"]["kind"].as_str().unwrap_or("undecided"),
+                        decision["reason"].as_str().unwrap_or_default()
+                    )
+                })
+                .collect();
+            lines.extend(
+                data["sources"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|s| s["state"] != "read")
+                    .map(|s| {
+                        format!(
+                            "source {}: {}",
+                            s["name"].as_str().unwrap_or_default(),
+                            s["state"].as_str().unwrap_or_default()
+                        )
+                    }),
+            );
+            Ok(done(data, lines.join("\n")))
         }
         Verb::Slots => {
             let data = run_slots(root);

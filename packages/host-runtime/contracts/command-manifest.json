@@ -2166,8 +2166,8 @@
     },
     {
       "name": "supervisor",
-      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane>",
-      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
+      "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane|records>",
+      "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free; `records` lists the keeper's scheduling records with its latest decision on each. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2183,7 +2183,8 @@
               "done",
               "footprint",
               "widen",
-              "fast-lane"
+              "fast-lane",
+              "records"
             ]
           }
         },
@@ -2386,6 +2387,23 @@
           },
           "examples": [
             "fgos supervisor fast-lane p-abcdef2345 --json"
+          ]
+        },
+        "records": {
+          "description": "Read-only: the scheduling records of every registered source (`watcher.schedulingSources`), read the way the keeper reads them, each with the keeper's latest decision on it (action, reason and the time it was recorded), and each source as `read` or `source-unavailable`. Records no decision and starts nothing.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string",
+                "description": "Only the records of this item (a plan directory, a case or a discussion id)."
+              }
+            },
+            "required": []
+          },
+          "examples": [
+            "fgos supervisor records --json",
+            "fgos supervisor records --item 261125-1125-orchestration-skeleton-players --json"
           ]
         }
       },

@@ -3405,3 +3405,105 @@ fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended
     assert_eq!(second_events.len(), 1, "{second_queue}");
     assert_eq!(second_events[0]["id"], first_id);
 }
+
+// The records read port is new (plan 261125-1125-orchestration-skeleton-players, phase 8): no other test reads the
+// keeper's records outside its own pass. Which records each source projects is owned by the supervision crate's source
+// tests; this proves the verb shows them through the keeper's own read, with its latest decisions, and records nothing.
+#[test]
+fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_source_as_unavailable()
+{
+    let config = WATCHER_CONFIG.replace(
+        "  defaultAction: none\n",
+        "  defaultAction: none\n  schedulingSources: [plans, standing-orders, absent]\n",
+    ) + "  maxLeads: 3\n";
+    let scene = Scene::new("records", &config);
+    let project = scene.project();
+    // Source `plans`: the seed plan runs here under its lead. Source `standing-orders`: the newest order names the
+    // settled discussion, and a lane is free. Source `absent` is no source, so it cannot be read.
+    let machine = fgos_identity::machine::read(&scene.root.join("state")).unwrap();
+    let plan = project.join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&plan).unwrap();
+    fs::write(
+        &plan,
+        body.replace(
+            "status: ready\n",
+            &format!("status: running\nlead: lead:S1\nhost: {machine}\n"),
+        ),
+    )
+    .unwrap();
+    fs::write(
+        project.join("plans/standing-orders.md"),
+        "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(
+        &project,
+        &["commit", "-q", "-m", "start plan and record the order"],
+    );
+    git(&project, &["push", "-q", "origin", "main"]);
+    scene.data(&[
+        "backlog",
+        "set",
+        "discussion:ds-aaaaaaaaaa-demo",
+        "--status",
+        "settled",
+    ]);
+    let keys = |data: &Value| -> Vec<(String, String)> {
+        data["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["item"].as_str().unwrap().to_owned(),
+                    r["step"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let expected = vec![
+        (PLAN.to_owned(), "lead".to_owned()),
+        ("ds-aaaaaaaaaa-demo".to_owned(), "plan".to_owned()),
+    ];
+    let sources = serde_json::json!([
+        {"name": "plans", "state": "read"},
+        {"name": "standing-orders", "state": "read"},
+        {"name": "absent", "state": "source-unavailable"},
+    ]);
+
+    // Before the keeper decided anything: the records, no decision, and the read records no keeper event (the
+    // keeper's own pass would record the unavailable source).
+    let before = scene.data(&["supervisor", "records", "--json"]);
+    assert_eq!(keys(&before), expected, "{before}");
+    assert!(
+        before["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r.get("decision").is_none()),
+        "{before}"
+    );
+    assert_eq!(before["sources"], sources, "{before}");
+    assert_eq!(git_events(&scene, "supervision.keeper-hold"), 0);
+
+    // After one keeper pass each record carries the keeper's latest decision on it.
+    scene.data(&["supervisor", "wake", "--json"]);
+    let after = scene.data(&["supervisor", "records", "--json"]);
+    assert_eq!(keys(&after), expected, "{after}");
+    let decision = |i: usize| &after["records"][i]["decision"];
+    assert_eq!(decision(0)["action"]["kind"], "hold", "{after}");
+    assert_eq!(decision(0)["reason"], "identity-unknown", "{after}");
+    assert_eq!(decision(1)["action"]["kind"], "start", "{after}");
+    assert_eq!(decision(1)["reason"], "actionable", "{after}");
+    assert!(
+        decision(1)["at"].as_str().unwrap().ends_with('Z'),
+        "{after}"
+    );
+    assert_eq!(after["sources"], sources, "{after}");
+    // The keeper's pass recorded its holds where the read above found none.
+    assert!(git_events(&scene, "supervision.keeper-hold") > 0);
+
+    let one = scene.data(&["supervisor", "records", "--item", PLAN, "--json"]);
+    assert_eq!(keys(&one), expected[..1], "{one}");
+}

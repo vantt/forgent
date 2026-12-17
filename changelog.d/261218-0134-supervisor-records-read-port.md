@@ -1,0 +1,1 @@
+- Added: `fgos supervisor records [--item <id>] [--json]` lists the scheduling records the keeper reads from every registered source, each with the keeper's latest decision on it (action, reason, time), and names a source that cannot be read `source-unavailable`; it records nothing and starts nothing. The gateway serves the same document at `GET /v1/scheduling-records`.

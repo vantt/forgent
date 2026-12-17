@@ -1535,6 +1535,12 @@
         "reason",
         "next"
       ],
+      "records": [
+        "dir",
+        "json",
+        "help",
+        "item"
+      ],
       "wake": [
         "dir",
         "json",

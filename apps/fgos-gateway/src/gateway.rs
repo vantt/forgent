@@ -680,6 +680,14 @@ async fn get_graph(State(state): State<AppState>) -> Result<Json<Value>, Gateway
     Ok(Json(data))
 }
 
+/// `GET /v1/scheduling-records`: the keeper's scheduling records with its latest decision on each
+/// (`fgos supervisor records`).
+async fn get_scheduling_records(State(state): State<AppState>) -> Result<Json<Value>, GatewayError> {
+    let args = vec!["supervisor".to_string(), "records".to_string(), "--json".to_string()];
+    let data = run_verb_blocking(state.gateway, args).await?;
+    Ok(Json(data))
+}
+
 /// The three `/v1/sessions*` routes stay in the contract but answer a refusal: the per-session worktree verb
 /// they wrapped was retired, and they return when the gateway is rebuilt on `fgos session` (head sessions).
 /// No verb runs and no body is read; auth and the in-flight limit still apply as on every route.
@@ -796,6 +804,7 @@ fn build_router_with_cap(gateway: Arc<dyn VerbGateway>, config: GatewayConfig, r
         .route("/ready", get(get_ready))
         .route("/rollup/{id}", get(get_rollup))
         .route("/graph", get(get_graph))
+        .route("/scheduling-records", get(get_scheduling_records))
         .route("/sessions", post(post_sessions))
         .route("/sessions/{sessionId}", delete(delete_session))
         .route("/sessions/{sessionId}/slots", get(get_session_slots))
@@ -1731,6 +1740,20 @@ mod tests {
         let calls = capturing.captured.lock().unwrap();
         assert_eq!(calls[0], ["questions", "list", "--json"]);
         assert_eq!(calls[1], ["questions", "show", "q-abc", "--json"]);
+    }
+
+    #[tokio::test]
+    async fn scheduling_records_returns_the_document_of_the_supervisor_records_verb() {
+        let document = json!({"data": {"records": [], "sources": [{"name": "plans", "state": "read"}]}});
+        let capturing = Arc::new(CapturingGateway { captured: std::sync::Mutex::new(Vec::new()), response: document.clone() });
+        let gateway: Arc<dyn VerbGateway> = capturing.clone();
+        let app = build_router(gateway, test_config(), PathBuf::from("/tmp"));
+
+        let response = question_request(app, "GET", "/v1/scheduling-records", None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), document);
+        assert_eq!(capturing.captured.lock().unwrap()[0], ["supervisor", "records", "--json"]);
     }
 
     #[tokio::test]
