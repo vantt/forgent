@@ -19,4 +19,4 @@ Each non-admissible plan row in fgos supervisor plans (text and --json) carries 
 
 # Notes
 
-Idea from plans/261205-2218-work-pull-one-order-for-preparation-and-admission/reports/closing-261217-0350-work-pull.md. RUL104 feature idea: owner chose B (build) on the plan's ideas 2026-12-17 for the guards set; this one stays a proposed row for the owner to order.
+Idea from plans/261205-2218-work-pull-one-order-for-preparation-and-admission/reports/closing-261217-0350-work-pull.md. A feature idea under RUL104 (better, not bigger: a new feature is built only after the owner chooses it), so it stays proposed for the owner to order.

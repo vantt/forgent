@@ -14,7 +14,7 @@ createdBy: agent:claude-aiwa@fg-server
 
 # Why
 
-Admission now reads the owner's commitment from the item a plan answers (ds-ipvis4jkpc D14, D17); plan 261117-0831-mail-frame-reword-remeasure answered no open item at the cutover, so this item keeps it admittable as it was.
+Admission now reads the owner's commitment from the item a plan answers (ds-ipvis4jkpc: a ready plan is admitted only when the item it answers has a stage ceiling of Execute or later, and at the cutover every active plan got such an item through its source chain); plan 261117-0831-mail-frame-reword-remeasure answered no open item at the cutover, so this item keeps it admittable as it was.
 
 # Done when
 
