@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.38] - 2026-12-17
+
+- Added: `fgos coding <verb>` runs the coding domain pack, a binary (`fgos-coding`) the release ships beside `fgos` and names in `entries.packs`; `fgos --help coding` lists its verbs from `domains/coding/pack.yaml`, and the host refuses a verb, sub-verb or flag the pack does not declare, or a release that ships no pack (`pack-not-shipped`). The doctor row `rust-host-binary-present` also checks each pack binary.
+- Changed: the component authority verb is `fgos coding authority` (`locate`, `model`, `declare`, `render`, `check`), formerly `fgos authority`; a backlog row's `area` is a free label, and `fgos coding authority locate "<sentence>"` suggests the owning component for a code row. The fast lane refuses a row with no area (`row-area-missing`).
+- Removed: `fgos authority`; the refusals `area-not-a-component`, `area-model-unreadable` and `row-area-not-a-component`; the open-row count (`openRows`) of the authority score.
+- Added: `fgos coding test plan|run|refresh|report` select and run the tests a change can reach (the Rust port of the test selector: dependency map, importer graph, Rust crate reach, heavy-file deferral, the machine-wide full-suite queue, one rerun of at most ten failing files), and `fgos coding verify` runs the project's declared checks and records evidence keyed by the tree they ran on. New config keys `verify.checks` and `verify.tests.*` (the Node runner, test file globs, weights file and Rust artifact table), read only from the trusted main checkout.
+- Changed: the release checks, the Definition of Done and the coding doctrine run `fgos coding test run` and `fgos coding verify` instead of the Node test selector.
+- Removed: `scripts/test-affected.mjs` and `scripts/lib/test-deps.mjs`; use `fgos coding test plan|run|refresh|report`.
+- Added: work a worker names in a fenced `fgos-discovered` block of its report or output becomes a backlog row discovered from the item its run served, once per run, at most 20 per run, deduplicated by source item and title, recorded through the work-item door (the Node runner's channel, back on the Rust settle step).
+- Changed: a `review-item` verdict whose claim names no candidate diff and verify result, or a `validate-plan` verdict whose claim and report skip a reality-gate dimension or a medium+ risk of the plan, is no receipt: the milestone it would produce is refused `receipt-evidence-missing`.
+- Changed: a `validate-plan` verdict is pinned to the digest of the `plan.md` it judged; editing the plan afterwards makes the milestone stale, and work that needs it is refused `entry-milestone-stale` until the plan is validated again.
+
 ## [v0.2.0-rc.37] - 2026-12-16
 
 - Changed: coding runs as six short workflows, `coding/discover`, `coding/shape`, `coding/plan`, `coding/deliver`, `coding/retro` and `coding/cleanup`, each declaring the artifact it takes in (`input`), what it puts out (`output`) and who runs it (`runner`). `coding/feature` and `coding/bugfix` are removed: a bug reads the `bug` variant of `coding/plan`'s planning decision and purpose. `fgos workflow propose` and `fgos workflow start` take `coding/deliver` as the conductor guide (the default of `--guide`).
