@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A coach head the supervisor starts, reading ready observe views, transcripts and memory, with private detail kept off git"
-status: draft
+status: done
 priority: P2
 blockedBy:
   - 261125-1125-orchestration-skeleton-players
