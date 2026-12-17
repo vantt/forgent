@@ -6,16 +6,18 @@
 //! the pack unchanged), this host as `FGOS_HOST_BIN` and the state root pinned; stdio is inherited and the pack's
 //! exit status is the call's.
 //!
-//! The same manifests feed the head permission table (`load_pack_rows`), the help door (`help.rs`) and the land door's
-//! generated files (`shipped_all`).
+//! The same manifests feed the head permission table (`load_pack_rows`), the help door (`help.rs`), the land door's
+//! generated files (`shipped_all`), and the declared plan models (`plan_models`) the plan-file guard and the plan
+//! content check (`ask_plan_check`) read.
 
 use crate::invocation_doors::{self, Ended};
 use crate::legacy_exec::resolve_payload;
 use crate::routing::{self, Call, CommandRouteDescriptor};
 use fgos_host_runtime::child_env::HOST_BIN_VAR;
 use fgos_host_runtime::exit_codes;
-use fgos_host_runtime::packs::{self, PackManifest, PackRefusal};
+use fgos_host_runtime::packs::{self, PackManifest, PackRefusal, PlanModelDecl};
 use fgos_session_host::permissions::PackRows;
+use fgos_supervision::plan_guard::PlanModel;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Write;
@@ -80,6 +82,81 @@ pub fn shipped_all() -> Vec<(String, Result<Shipped, PackRefusal>)> {
         .keys()
         .map(|name| (name.clone(), shipped(name)))
         .collect()
+}
+
+/// The plan models the shipped packs declare (`planModel`), each with the pack that declares it, read from one
+/// [`shipped_all`] walk. An invalid pack is refused with its own code, as the land door's generated-files read refuses
+/// it; no verified release, no pack, or no pack with a model is none. Two models whose globs can name the same file
+/// are refused `pack-manifest-invalid`, naming both packs: the guard would otherwise depend on pack order.
+pub fn plan_models(
+    shipped: &[(String, Result<Shipped, PackRefusal>)],
+) -> Result<Vec<(String, PlanModelDecl)>, PackRefusal> {
+    let mut models: Vec<(String, PlanModelDecl)> = Vec::new();
+    for (name, pack) in shipped {
+        let pack = pack.as_ref().map_err(Clone::clone)?;
+        let Some(model) = &pack.manifest.plan_model else {
+            continue;
+        };
+        let segments = |glob: &str| glob.split('/').map(str::to_owned).collect::<Vec<_>>();
+        if let Some((other, theirs)) = models.iter().find(|(_, theirs)| {
+            fgos_write_scope::globs_meet(&segments(&theirs.files), &segments(&model.files))
+        }) {
+            return Err(PackRefusal {
+                code: "pack-manifest-invalid",
+                detail: format!(
+                    "the plan models of packs '{other}' ({}) and '{name}' ({}) can name the same file",
+                    theirs.files, model.files
+                ),
+            });
+        }
+        models.push((name.clone(), model.clone()));
+    }
+    Ok(models)
+}
+
+/// The plan-file guard's view of declared models: their glob and `contract:` id.
+pub fn guard_models(models: &[(String, PlanModelDecl)]) -> Vec<PlanModel> {
+    models
+        .iter()
+        .map(|(_, model)| PlanModel {
+            contract: model.contract.clone(),
+            files: model.files.clone(),
+        })
+        .collect()
+}
+
+/// Runs the check verb of the plan model that covers `plan_file` (repository-relative, `plans/<dir>/plan.md` for the
+/// coding pack) as `<pack> <check...> <args...> --dir <dir> --json`, `stdin` written to it when given, answering as
+/// [`capture`]. `None` when no shipped pack declares a model covering the file; an invalid pack is `Err`.
+pub fn ask_plan_check(
+    plan_file: &str,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+    dir: &Path,
+) -> Result<Option<Output>, String> {
+    let shipped = shipped_all();
+    let models = plan_models(&shipped).map_err(|refusal| refusal.to_string())?;
+    let Some(at) = guard_models(&models)
+        .iter()
+        .position(|model| model.covers(plan_file))
+    else {
+        return Ok(None);
+    };
+    let (pack, model) = &models[at];
+    let Some(Ok(pack_shipped)) = shipped
+        .iter()
+        .find(|(name, _)| name == pack)
+        .map(|(_, pack)| pack.as_ref())
+    else {
+        return Ok(None);
+    };
+    let argv: Vec<&str> = model
+        .check
+        .iter()
+        .map(String::as_str)
+        .chain(args.iter().copied())
+        .collect();
+    capture_shipped(pack_shipped, &argv, stdin, dir).map(Some)
 }
 
 /// The head permission rows of every pack the active release ships, one result per pack, for
@@ -207,11 +284,20 @@ pub fn capture(
     stdin: Option<&[u8]>,
     dir: &Path,
 ) -> Result<Option<Output>, String> {
-    let shipped = match shipped(pack) {
-        Ok(shipped) => shipped,
-        Err(refusal) if refusal.code == "pack-not-shipped" => return Ok(None),
-        Err(refusal) => return Err(refusal.to_string()),
-    };
+    match shipped(pack) {
+        Ok(shipped) => capture_shipped(&shipped, args, stdin, dir).map(Some),
+        Err(refusal) if refusal.code == "pack-not-shipped" => Ok(None),
+        Err(refusal) => Err(refusal.to_string()),
+    }
+}
+
+/// [`capture`] of a pack already read.
+fn capture_shipped(
+    shipped: &Shipped,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+    dir: &Path,
+) -> Result<Output, String> {
     let started = |error: std::io::Error| format!("{}: {error}", shipped.binary.display());
     let mut child = host_child(&shipped.binary)
         .args(args)
@@ -231,7 +317,7 @@ pub fn capture(
         // A pack that ends before it reads its input answers through its exit status; the pipe closes on drop.
         let _ = pipe.write_all(bytes);
     }
-    child.wait_with_output().map(Some).map_err(started)
+    child.wait_with_output().map_err(started)
 }
 
 /// A child process of this host: the pack calls back into this host (`FGOS_HOST_BIN`) and reads the same state root.

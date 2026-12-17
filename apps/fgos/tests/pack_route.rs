@@ -86,11 +86,11 @@ fn a_pack_not_shipped_or_a_verb_sub_or_flag_the_pack_does_not_declare_is_refused
     for (args, said) in [
         (
             vec!["coding"],
-            "coding requires a subcommand. Available: authority, verify",
+            "coding requires a subcommand. Available: authority, plan, verify",
         ),
         (
             vec!["coding", "nope"],
-            "unknown coding subcommand \"nope\". Available: authority, verify",
+            "unknown coding subcommand \"nope\". Available: authority, plan, verify",
         ),
         (
             vec!["coding", "authority", "nope"],

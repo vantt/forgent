@@ -1,7 +1,7 @@
 //! A domain pack's manifest, `domains/<name>/pack.yaml` (contract `domain-pack.v1`,
 //! `packages/host-runtime/contracts/domain-pack.v1.json`): the pack's binary, its verbs in the verb manifest's entry
-//! shape (help text, sub-commands and their flags), the head permission rows it adds and the config key that lists the
-//! files it regenerates before land. Every shape rule lives here, once: the host reads it for the pack lane, help, the
+//! shape (help text, sub-commands and their flags), the head permission rows it adds, the config key that lists the
+//! files it regenerates before land and its plan model (which files are its plans and which verb checks them). Every shape rule lives here, once: the host reads it for the pack lane, help, the
 //! permission table and the land door, the pack binary reads its own embedded copy to parse its flags. Fail closed: a manifest that breaks a rule is refused by name, never partly used.
 
 use crate::cli_args::GLOBAL_FLAGS;
@@ -33,6 +33,20 @@ pub struct PackManifest {
     /// The config path whose value lists the files and globs the domain regenerates before land
     /// (`verify.regenerate.files` for the coding pack); `None` when the pack regenerates nothing.
     pub generated_files: Option<String>,
+    /// The pack's plan model (`planModel`): which files are its plans, the `contract:` id they carry and the verb
+    /// that checks their content; `None` when the pack has no plans.
+    pub plan_model: Option<PlanModelDecl>,
+}
+
+/// A pack's declared plan model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanModelDecl {
+    /// The id a plan's frontmatter `contract:` carries.
+    pub contract: String,
+    /// One repository-relative path glob whose first segment is literal.
+    pub files: String,
+    /// The words of the pack's check verb: a verb the pack declares, then its sub-command if it has one.
+    pub check: Vec<String>,
 }
 
 /// Why a manifest is refused: a stable code and the reason in words.
@@ -105,6 +119,7 @@ pub fn parse(text: &str, name: &str, personas: &[&str]) -> Result<PackManifest, 
             "verbs",
             "permissions",
             "generatedFiles",
+            "planModel",
         ]
         .contains(&key.as_str())
         {
@@ -204,13 +219,74 @@ pub fn parse(text: &str, name: &str, personas: &[&str]) -> Result<PackManifest, 
         Some(Value::String(path)) if !path.trim().is_empty() => Some(path.clone()),
         Some(_) => return Err(invalid("'generatedFiles' must be a non-empty config path")),
     };
-    Ok(PackManifest {
+    let mut manifest = PackManifest {
         name: declared,
         version,
         binary,
         verbs,
         permissions,
         generated_files,
+        plan_model: None,
+    };
+    manifest.plan_model = match doc.get("planModel") {
+        None => None,
+        Some(model) => Some(plan_model(&manifest, model)?),
+    };
+    Ok(manifest)
+}
+
+/// The `planModel` mapping: exactly `contract`, `files` and `check`, each a non-empty string. `files` is a
+/// repository-relative glob (no `..`, no backslash, `**` only as a whole segment) whose first segment is literal, so
+/// a pack cannot claim the whole tree; `check` names a verb of this pack and, when that verb has sub-commands, one of
+/// them.
+fn plan_model(manifest: &PackManifest, model: &Value) -> Result<PlanModelDecl, PackRefusal> {
+    let bad = |why: String| invalid(format!("'planModel' {why}"));
+    let Value::Object(model) = model else {
+        return Err(bad("must be a mapping of contract, files and check".into()));
+    };
+    if let Some(key) = model
+        .keys()
+        .find(|key| !["contract", "files", "check"].contains(&key.as_str()))
+    {
+        return Err(bad(format!("has an unknown key '{key}'")));
+    }
+    let text = |key: &str| match model.get(key) {
+        Some(Value::String(text)) if !text.trim().is_empty() && text.trim() == text => {
+            Ok(text.clone())
+        }
+        _ => Err(bad(format!("'{key}' must be a non-empty string"))),
+    };
+    let (contract, files, check) = (text("contract")?, text("files")?, text("check")?);
+    let segments: Vec<&str> = files.split('/').collect();
+    let wild = |segment: &str| segment.contains(['*', '?', '[', '{']);
+    if files.starts_with('/')
+        || files.contains(['\\', '\0'])
+        || segments
+            .iter()
+            .any(|s| s.is_empty() || *s == "." || *s == ".." || (s.contains("**") && *s != "**"))
+        || wild(segments[0])
+    {
+        return Err(bad(format!(
+            "files '{files}' must be a repository-relative glob whose first segment is literal"
+        )));
+    }
+    let check: Vec<String> = check.split(' ').map(str::to_owned).collect();
+    let fits = match check.as_slice() {
+        [verb] => manifest.entry(verb).is_some() && manifest.subs(verb).is_empty(),
+        [verb, sub] => manifest.has(verb, sub),
+        _ => false,
+    };
+    if !fits {
+        return Err(bad(format!(
+            "check '{}' must name a verb of pack '{}' and its sub-command, if it has any",
+            check.join(" "),
+            manifest.name
+        )));
+    }
+    Ok(PlanModelDecl {
+        contract,
+        files,
+        check,
     })
 }
 

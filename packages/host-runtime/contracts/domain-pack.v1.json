@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "domain-pack.v1",
   "title": "Domain pack manifest (domains/<name>/pack.yaml)",
-  "description": "A domain pack is a binary the release ships beside fgos (entries.packs.<name> of the release manifest) and the host runs for every call `fgos <name> <verb> ...`. The host reads this manifest from the running payload for the pack lane (unknown verb, sub-command or flag refused before the pack runs), for help (`fgos --help <name> ...`), for the head permission table and for the land door (`generatedFiles`); the pack binary embeds the same file to parse its own flags. The one reader is fgos_host_runtime::packs, which enforces every rule here.",
+  "description": "A domain pack is a binary the release ships beside fgos (entries.packs.<name> of the release manifest) and the host runs for every call `fgos <name> <verb> ...`. The host reads this manifest from the running payload for the pack lane (unknown verb, sub-command or flag refused before the pack runs), for help (`fgos --help <name> ...`), for the head permission table, for the land door (`generatedFiles`) and for the plan-file guard and the plan content check (`planModel`); the pack binary embeds the same file to parse its own flags. The one reader is fgos_host_runtime::packs, which enforces every rule here.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "name", "version", "binary", "verbs"],
@@ -44,6 +44,29 @@
       "description": "Optional. A config path (for the coding pack `verify.regenerate.files`) whose value lists the files and globs the domain regenerates before land. The land door joins the lists of every shipped pack and counts a generated file both sides changed as no base overlap; it starts no pack process. An empty or non-string value is refused as pack-manifest-invalid.",
       "type": "string",
       "minLength": 1
+    },
+    "planModel": {
+      "description": "Optional. The pack's plan model: which files are its plans and how they are checked. The land's plan-file guard judges a file only when a shipped pack's `files` glob covers it (a file no model covers is not checked), and a covered plan whose trunk frontmatter carries `contract: <contract>` keeps that marker; the envelope keys the guard reads (status, footprint, host and the claim lines lead, planner, host, base) are the platform's, not the pack's. Before a plan turns ready the host runs `fgos <pack> <check...> <plan dir> --as ready --dir <main> --json`, and before the checkpoint widens a fast plan `fgos <pack> <check...> <plan dir> --only fast-lane --input - --dir <main> --json` with the plan text on stdin; exit 0 is a pass, exit 1 with a JSON report a refusal. Two shipped packs whose `files` globs can name one file are refused as pack-manifest-invalid, naming both. A missing, extra or malformed field is refused as pack-manifest-invalid.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contract", "files", "check"],
+      "properties": {
+        "contract": {
+          "description": "The id a plan of this model carries in its frontmatter `contract:` line (for the coding pack `plan-v1`).",
+          "type": "string",
+          "minLength": 1
+        },
+        "files": {
+          "description": "One repository-relative path glob (`*` within a segment, `**` as a whole segment) whose first segment is literal, so a pack cannot claim the whole tree (for the coding pack `plans/*/plan.md`).",
+          "type": "string",
+          "pattern": "^[^/*?\\[{][^/*?\\[{]*(/[^/]+)*$"
+        },
+        "check": {
+          "description": "The pack's verb that checks a plan's content, and its sub-command when the verb has sub-commands (for the coding pack `plan check`).",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*( [a-z][a-z0-9-]*)?$"
+        }
+      }
     },
     "permissions": {
       "description": "Head permission rows the pack adds, by persona (a persona of packages/session-host/contracts/head-permissions.v1.json). A pack row is always forwarded to the supervisor; it may not equal, extend or shadow a compiled row.",

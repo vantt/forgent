@@ -49,8 +49,12 @@ only the trunk can answer: did the trunk move under the same paths.
 ### Must not own
 - Work item records and their renders (owned by Work item: `fgos backlog checkpoint` renders them and lands them through
   this door as a plain client).
-- Plan, backlog and discussion files. The plan-file guards (footprint, host, contract marker) are the head land frame's
-  (`fgos_run_supervisor::head_relay::land`, rules in `fgos_supervision::plan_guard`).
+- Plan, backlog and discussion files. The plan-file guards (footprint, host, contract marker, claim lines) are
+  supervision's (`fgos_supervision::plan_guard`), asked by the head land frame (`fgos_run_supervisor::head_relay::land`)
+  and by this door's consent step for a branch land. Which files are plans is not the door's either: each domain pack
+  declares its plan model in its `pack.yaml` (`planModel`: the file glob and the `contract:` id), and a file no shipped
+  pack's model covers is not checked at all. The envelope keys the guards read (`status`, `footprint`, `host`, the
+  claim lines `lead`, `planner`, `host`, `base`) are the platform's, fixed in `plan_guard`, never a pack's.
 - Verification: tests, gates, regenerate, plan contract (owned by the producing domain, coding-domain for code).
 - Git mutation primitives and the merge-slot lock (owned by Git and Holder-lock).
 - When to land and the reaction to a refusal (owned by Supervision and the lead's doctrine).
@@ -119,8 +123,12 @@ head land frame's; `land-question-ref-missing` and `pending-widen-unreadable` ar
 The land door runs no command, so there is no branch code run unconfined as the owner at land time. It reads the
 repository through the Git port and the merge-slot lock through Holder-lock, and it writes only the trunk (scoped
 commit, push, publish) and its attempt record. A confined head reaches it only through the head land frame, which
-checks the head's grant and the plan-file rules before any ticket. An unconfined `fgos land` typed by a person is not
-guarded by the plan-file rules.
+checks the head's grant and the plan-file rules before any ticket. An unconfined `fgos land` of a branch is held to
+the marker and claim rules at its consent step, under the plan models the shipped packs declare; the door reads those
+models from the same one walk over the shipped packs that gives it the generated files, and starts no pack process.
+A host with no verified release beside it (a bare `cargo build` binary) ships no pack, so it guards no plan file; an
+installed or `npm run fgos:dev` host always runs from a verified release. A shipped pack whose manifest is invalid, or
+two whose plan globs can name one file, refuse every land with the pack's own code (`pack-manifest-invalid`).
 
 ## 6. Lịch sử quyết định
 
@@ -140,6 +148,17 @@ guarded by the plan-file rules.
   and the door joins the lists of every shipped pack. A neutral config section was rejected: the config migration drops
   the retired `land` section, a new section needs a new protected path, and the key would have to change on every
   machine in step with its release; the manifest ships with the binary that reads it. Land still starts no process.
+- 2026-12-18 — The plan-file guard reads its plan model from the domain pack that declares it (plan
+  `261217-2113-land-plan-guard-reads-declared-plan-models`, row `p-kf4qq3kn5x`; owner answer to `q-dhuqnp3llv`,
+  first "wait for a second domain", reversed on 2026-12-17 to "build it now"). A pack's `planModel` names its plan
+  files (glob), their `contract:` id and its check verb; the guard no longer knows `plans/<name>/plan.md` or
+  `plan-v1`, and the host's ready and widen checks run the covering model's verb instead of naming `coding plan check`.
+  The glob, not the `contract:` value, decides what a plan is: the 113 plans with no marker keep the guard, and a new
+  file cannot leave the marker out to escape the claim rule. A file no model covers is not checked (the owner's
+  choice, over judging every markdown file). The envelope keys stay the platform's: a pack that renamed one would
+  switch the guard off unseen. Two packs whose globs meet are refused rather than picked by pack order. The checkpoint,
+  the portfolio and the observe sources still read `plans/<dir>/plan.md`; the first domain that needs another path
+  brings that work.
 - PS-3 of the supervision spec ("land merges and does not rebase") binds this door: it has no rebase port, by RUL104 (better not bigger: no new mechanism). It
   does not bind the agent, which refreshes its own branch with plain git in its worktree before calling land.
 - Earlier decisions about the door (PS-2 merge slot, PS-6 paths land, the push outcomes, the landed worktree's removal)

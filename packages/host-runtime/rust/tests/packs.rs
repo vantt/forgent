@@ -1,7 +1,7 @@
 //! The domain pack manifest reader (`fgos_host_runtime::packs`): the one place every shape rule of
 //! `domain-pack.v1` is enforced. New file: the module is new.
 
-use fgos_host_runtime::packs::{self, PackManifest};
+use fgos_host_runtime::packs::{self, PackManifest, PlanModelDecl};
 
 const PERSONAS: &[&str] = &["head", "lead", "planner"];
 
@@ -73,6 +73,21 @@ fn a_pack_manifest_loads_its_verbs_and_rows_and_each_malformed_one_is_refused_by
         generating.generated_files.as_deref(),
         Some("verify.regenerate.files")
     );
+    assert_eq!(manifest.plan_model, None);
+    let planning = packs::parse(
+        &format!("{GOOD}planModel:\n  contract: demo-v1\n  files: briefs/*/brief.md\n  check: tool run\n"),
+        "demo",
+        PERSONAS,
+    )
+    .unwrap();
+    assert_eq!(
+        planning.plan_model,
+        Some(PlanModelDecl {
+            contract: "demo-v1".into(),
+            files: "briefs/*/brief.md".into(),
+            check: vec!["tool".into(), "run".into()],
+        })
+    );
 
     // Missing file, and a name that is not a word is refused before it is joined to a path.
     assert_eq!(
@@ -123,6 +138,33 @@ fn a_pack_manifest_loads_its_verbs_and_rows_and_each_malformed_one_is_refused_by
             "pack-manifest-invalid",
             "{bad}"
         );
+    }
+    // A plan model is exactly contract, files and check; files is a repository-relative glob with a literal first
+    // segment; check names a verb of the pack and its sub-command.
+    let model = |contract: &str, files: &str, check: &str| {
+        format!("{GOOD}planModel:\n  contract: {contract}\n  files: {files}\n  check: {check}\n")
+    };
+    for bad in [
+        format!("{GOOD}planModel: plans/*/plan.md\n"),
+        format!("{GOOD}planModel:\n  contract: demo-v1\n  files: briefs/*/brief.md\n"),
+        format!(
+            "{}  extra: x\n",
+            model("demo-v1", "briefs/*/brief.md", "tool run")
+        ),
+        model("''", "briefs/*/brief.md", "tool run"),
+        model("[a]", "briefs/*/brief.md", "tool run"),
+        model("demo-v1", "'**/plan.md'", "tool run"),
+        model("demo-v1", "'*/plan.md'", "tool run"),
+        model("demo-v1", "/briefs/*/brief.md", "tool run"),
+        model("demo-v1", "briefs/../brief.md", "tool run"),
+        model("demo-v1", "briefs//brief.md", "tool run"),
+        model("demo-v1", "briefs/a**/brief.md", "tool run"),
+        model("demo-v1", "briefs/*/brief.md", "nope run"),
+        model("demo-v1", "briefs/*/brief.md", "tool"),
+        model("demo-v1", "briefs/*/brief.md", "tool nope"),
+        model("demo-v1", "briefs/*/brief.md", "'tool run more'"),
+    ] {
+        assert_eq!(refused(&bad), "pack-manifest-invalid", "{bad}");
     }
     assert_eq!(
         refused(&GOOD.replace(

@@ -1,13 +1,19 @@
 # The coding domain pack (contract packages/host-runtime/contracts/domain-pack.v1.json): `fgos coding <verb> ...`.
 # The host's pack lane reads its verbs, sub-commands and flags from here (doors and help), the head permission table
 # its `permissions` rows (none: a head runs these verbs in its own cage), the land door `generatedFiles` (the config key
-# that lists the files a branch regenerates before land), and the pack's binary embeds this file as its own flag table.
+# that lists the files a branch regenerates before land), the plan-file guard and the host's plan content check
+# `planModel` (which files are coding plans, the `contract:` id they carry and the verb that checks them), and the
+# pack's binary embeds this file as its own flag table.
 # Hand-edited data; `fgos --help coding authority` renders it.
 contract: domain-pack.v1
 name: coding
 version: 0.1.0
 binary: fgos-coding
 generatedFiles: verify.regenerate.files
+planModel:
+  contract: plan-v1
+  files: plans/*/plan.md
+  check: plan check
 verbs:
 - name: authority
   invoke: fgos coding authority <locate "<sentence>" [--limit N]|model|declare --kind component|door|contract --row <json|file> [--approved-by <q-id>] [--update]|render [--check] [--preview-holder <path>]|check --all [--record]|--diff <base>|--plan [--input <file|->]>

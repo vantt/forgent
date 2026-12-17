@@ -186,11 +186,20 @@ fn elapsed_ms(started: Instant) -> u64 {
 /// The generated-file globs of every shipped pack: the value of the config key its manifest names (`generatedFiles`),
 /// read through the config door at the main checkout, which takes the whole entry from the trusted root. A pack that
 /// names no key, an unset key, no shipped pack or no verified release adds none, which only makes the overlap check
-/// stricter; an invalid manifest or an unreadable value refuses the land.
-fn derived_files(main: &Path) -> Result<Vec<String>, CategorisedRefusal> {
+/// stricter; an invalid manifest or an unreadable value refuses the land. `shipped` is the land's one walk over the
+/// shipped packs.
+fn derived_files(
+    main: &Path,
+    shipped: &[(
+        String,
+        Result<crate::pack_exec::Shipped, fgos_host_runtime::packs::PackRefusal>,
+    )],
+) -> Result<Vec<String>, CategorisedRefusal> {
     let mut derived = Vec::new();
-    for (_, pack) in crate::pack_exec::shipped_all() {
-        let pack = pack.map_err(|refusal| refused(refusal.code, refusal.detail))?;
+    for (_, pack) in shipped {
+        let pack = pack
+            .as_ref()
+            .map_err(|refusal| refused(refusal.code, &refusal.detail))?;
         if let Some(key) = &pack.manifest.generated_files {
             derived.extend(config_globs(main, key)?);
         }
@@ -248,21 +257,27 @@ pub(crate) fn run_land(
     }
     let main = main_checkout(root)?;
     let mut command = command.clone();
-    command.derived = derived_files(&main)?;
+    // One walk over the shipped packs feeds the generated files and the declared plan models.
+    let shipped = crate::pack_exec::shipped_all();
+    command.derived = derived_files(&main, &shipped)?;
+    let plan_models = crate::pack_exec::plan_models(&shipped)
+        .map(|models| crate::pack_exec::guard_models(&models))
+        .map_err(|refusal| refused(refusal.code, refusal.detail))?;
     let (state, _) = fgos_holder_lock::state_root();
     let (driver, repo, grant) = open_trunk(&state, &main)?;
-    // The trunk boundary: the plan files the branch changes keep their marker and claim lines (the plan-file guard,
-    // the same port a head's land frame asks), then the Iron Law and the human gate door's merge consent, on the
-    // branch's own diff.
+    // The trunk boundary: the plan files the branch changes keep their marker and claim lines (the plan-file guard
+    // under the plan models the shipped packs declare, the same port a head's land frame asks), then the Iron Law
+    // and the human gate door's merge consent, on the branch's own diff.
     let consent = |change: &TrunkChange| {
         if change
             .writes
             .iter()
-            .any(|path| fgos_supervision::plan_guard::is_plan_file(path))
+            .any(|path| fgos_supervision::plan_guard::model_for(&plan_models, path).is_some())
         {
             super::head_relay::plan_file_change_at(
                 &driver,
                 &repo,
+                &plan_models,
                 &fgos_run_supervisor::head_relay::PlanFileLand::Branch {
                     branch: &change.branch,
                 },

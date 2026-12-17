@@ -1,6 +1,7 @@
 //! A fixture release that ships a stub coding pack, and the host verbs that read that pack: the backlog door checks a
-//! plan before it is set `ready` (`coding plan check --as ready`), and the land door reads the config key the pack's
-//! manifest names for its generated files (`generatedFiles`) without starting it. The stub's answer is the test's;
+//! plan before it is set `ready` with the check verb of the plan model the manifest declares (`planModel`, here
+//! `plan check`, asked `--as ready`), and the land door reads the config key the pack's manifest names for its
+//! generated files (`generatedFiles`) without starting it. The stub's answer is the test's;
 //! the rules the real pack applies are owned by `domains/coding/rust/tests/plan_check.rs`, the pack lane's own
 //! wiring by `pack_route.rs`, which builds its scene here.
 #![cfg(unix)]
@@ -47,6 +48,12 @@ verbs:
         type: object
         properties:
           all: { type: boolean, description: Everything. }
+- name: plan
+  invoke: fgos coding plan check <dir>
+  description: A fixture verb.
+  subcommands:
+    check:
+      description: Check.
 - name: verify
   invoke: fgos coding verify [--base <ref>]
   description: A fixture verb without sub-verbs.
@@ -59,7 +66,14 @@ permissions:
   - prefix: coding authority locate
     decision: allow
     read: true
+planModel:
+  contract: plan-v1
+  files: plans/*/plan.md
+  check: plan check
 "#;
+
+/// The repository's own coding pack manifest, for a release whose plan model must be the one the repository declares.
+pub(crate) const OWN_CODING_PACK: &str = include_str!("../../../domains/coding/pack.yaml");
 
 fn digest(bytes: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(bytes))
@@ -76,7 +90,7 @@ impl Scene {
     }
 
     /// As `new`, with `pack_yaml` as the release's coding pack manifest.
-    fn with_pack(ships_pack: bool, pack_yaml: &str) -> Self {
+    pub(crate) fn with_pack(ships_pack: bool, pack_yaml: &str) -> Self {
         let root = std::env::temp_dir().join(format!(
             "fgos-pack-release-{}-{}",
             std::process::id(),
@@ -154,6 +168,17 @@ impl Scene {
         self.root.join("project")
     }
 
+    /// The variables that make a host run from this scene's release.
+    pub(crate) fn release_vars(&self) -> [(&'static str, PathBuf); 2] {
+        [
+            ("FGOS_ACTIVE_RELEASE_PATH", self.root.join("release")),
+            (
+                "FGOS_ACTIVE_MANIFEST_PATH",
+                self.root.join("release/manifest.json"),
+            ),
+        ]
+    }
+
     pub(crate) fn host(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_fgos"))
             .args(args)
@@ -161,11 +186,7 @@ impl Scene {
             .env_remove("FGOS_CONFINED")
             .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .env_remove("FGOS_HEAD_PERSONA")
-            .env("FGOS_ACTIVE_RELEASE_PATH", self.root.join("release"))
-            .env(
-                "FGOS_ACTIVE_MANIFEST_PATH",
-                self.root.join("release/manifest.json"),
-            )
+            .envs(self.release_vars())
             .env("FGOS_STATE_ROOT", self.root.join("state"))
             .env("PACK_STUB_OUT", self.root.join("out"))
             .output()

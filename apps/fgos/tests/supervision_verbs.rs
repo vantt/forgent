@@ -53,33 +53,35 @@ cat "$out/answer"
 exit "$(cat "$out/code")"
 "#;
 
-const PACK_YAML: &str = "contract: domain-pack.v1\nname: coding\nversion: 9.9.9\nbinary: fgos-coding\nverbs:\n- name: plan\n  invoke: fgos coding plan check\n  description: A fixture verb.\n";
+const PACK_YAML: &str = "contract: domain-pack.v1\nname: coding\nversion: 9.9.9\nbinary: fgos-coding\nverbs:\n- name: plan\n  invoke: fgos coding plan check\n  description: A fixture verb.\n  subcommands:\n    check:\n      description: Check.\nplanModel:\n  contract: plan-v1\n  files: plans/*/plan.md\n  check: plan check\n";
+
+/// The repository's own coding pack manifest: the plan model the guard's wiring proofs run under.
+const OWN_CODING_PACK: &str = include_str!("../../../domains/coding/pack.yaml");
+
+/// The stub coding pack with `PACK_YAML` as its manifest.
+const STUB_CODING: &[(&str, &str)] = &[("coding", PACK_YAML)];
 
 /// A release with no Node: one content payload over the whole release tree, which declares no files (contract
-/// release-manifest section 10), or, when `ships_pack`, only the stub coding pack.
-fn release(root: &Path, ships_pack: bool) {
+/// release-manifest section 10), or only the packs `packs` names, each `(name, manifest)` with the stub as its binary.
+fn release(root: &Path, packs: &[(&str, &str)]) {
     let dir = root.join("release");
     fs::create_dir_all(&dir).unwrap();
     let mut entries = serde_json::json!({ "fgos": "target/debug/fgos" });
     let mut files = Vec::new();
-    if ships_pack {
-        fs::create_dir_all(dir.join("domains/coding")).unwrap();
+    let mut shipped = serde_json::Map::new();
+    for (name, manifest) in packs {
+        let (yaml, bin) = (
+            format!("domains/{name}/pack.yaml"),
+            format!("bin/fgos-{name}"),
+        );
+        fs::create_dir_all(dir.join(format!("domains/{name}"))).unwrap();
         fs::create_dir_all(dir.join("bin")).unwrap();
-        fs::write(dir.join("domains/coding/pack.yaml"), PACK_YAML).unwrap();
-        fs::write(dir.join("bin/fgos-coding"), STUB_PACK).unwrap();
-        fs::set_permissions(
-            dir.join("bin/fgos-coding"),
-            fs::Permissions::from_mode(0o755),
-        )
-        .unwrap();
+        fs::write(dir.join(&yaml), manifest).unwrap();
+        fs::write(dir.join(&bin), STUB_PACK).unwrap();
+        fs::set_permissions(dir.join(&bin), fs::Permissions::from_mode(0o755)).unwrap();
         for (path, bytes, mode, class) in [
-            (
-                "domains/coding/pack.yaml",
-                PACK_YAML,
-                "644",
-                "immutable-doc",
-            ),
-            ("bin/fgos-coding", STUB_PACK, "755", "native-host"),
+            (&yaml, *manifest, "644", "immutable-doc"),
+            (&bin, STUB_PACK, "755", "native-host"),
         ] {
             files.push(serde_json::json!({
                 "path": path,
@@ -89,7 +91,10 @@ fn release(root: &Path, ships_pack: bool) {
                 "class": class,
             }));
         }
-        entries["packs"] = serde_json::json!({ "coding": "bin/fgos-coding" });
+        shipped.insert((*name).to_owned(), serde_json::json!(bin));
+    }
+    if !shipped.is_empty() {
+        entries["packs"] = Value::Object(shipped);
     }
     let mut manifest = serde_json::json!({
         "schemaVersion": 2,
@@ -173,7 +178,7 @@ impl Scene {
             Self::seed(&project);
         }
         Self::fixture(&root, &project, config);
-        release(&root, false);
+        release(&root, &[]);
         Self {
             root,
             vars: Default::default(),
@@ -1597,7 +1602,8 @@ fn one_malformed_plan_is_named_and_does_not_hide_the_other_plans() {
 
 // The wiring proof of the plan-file guard on `fgos land` (its rules are owned by tests/plan_guard.rs and the port by
 // wiring/head_relay.rs): the claim lines left the land-time checkpoint, so a branch landed outside a head frame is
-// judged here or nowhere.
+// judged here or nowhere. The plan model is the one the repository's own coding pack declares, read from a release
+// that ships it; two shipped packs whose plan globs meet refuse the land with the pack's own code.
 #[test]
 fn a_branch_land_that_writes_a_plan_claim_line_is_refused_before_the_trunk_moves() {
     if fgos_identity::confined_by_os() == Some(true) {
@@ -1605,6 +1611,7 @@ fn a_branch_land_that_writes_a_plan_claim_line_is_refused_before_the_trunk_moves
         return;
     }
     let scene = Scene::new("land-claim", WATCHER_CONFIG);
+    release(&scene.root, &[("coding", OWN_CODING_PACK)]);
     let project = scene.project();
     let origin = || {
         git(
@@ -1633,6 +1640,22 @@ fn a_branch_land_that_writes_a_plan_claim_line_is_refused_before_the_trunk_moves
     let out = scene.run(&["land", "claims", "--json"]);
     assert!(!out.status.success(), "{}", text(&out));
     assert!(text(&out).contains("claim-not-held"), "{}", text(&out));
+    assert_eq!(origin(), before, "the trunk did not move");
+
+    // A second pack whose plan glob can name a coding plan file makes the guard depend on pack order: refused.
+    let other = "contract: domain-pack.v1\nname: other\nversion: 0.0.1\nbinary: fgos-other\nverbs:\n- name: brief\n  invoke: fgos other brief\n  description: A fixture verb.\nplanModel:\n  contract: brief-v1\n  files: plans/**\n  check: brief\n";
+    release(
+        &scene.root,
+        &[("coding", OWN_CODING_PACK), ("other", other)],
+    );
+    let out = scene.run(&["land", "claims", "--json"]);
+    assert!(!out.status.success(), "{}", text(&out));
+    let said = text(&out);
+    assert!(said.contains("pack-manifest-invalid"), "{said}");
+    assert!(
+        said.contains("'coding'") && said.contains("'other'"),
+        "{said}"
+    );
     assert_eq!(origin(), before, "the trunk did not move");
 }
 
@@ -2266,7 +2289,7 @@ fn a_widen_that_puts_one_path_in_two_unfinished_phases_of_one_wave_is_refused_an
 fn supervisor_widen_on_a_fast_plan_refuses_with_the_coding_packs_first_message_without_pending_or_plan_edit_and_says_when_no_pack_checked_it(
 ) {
     let scene = Scene::new("widen-fast-not-small", WATCHER_CONFIG);
-    release(&scene.root, true);
+    release(&scene.root, STUB_CODING);
     let project = scene.project();
     let plan_path = project.join(format!("plans/{PLAN}/plan.md"));
     let content = format!(
@@ -2380,7 +2403,7 @@ lead: lead:S6A\n\
     assert!(ok["data"].get("planCheck").is_none(), "{ok}");
 
     // A release that ships no coding pack checks nothing, and the answer says so.
-    release(&scene.root, false);
+    release(&scene.root, &[]);
     let out = widen("README.md");
     assert!(out.status.success(), "{}", text(&out));
     let unchecked: Value = serde_json::from_slice(&out.stdout).unwrap();

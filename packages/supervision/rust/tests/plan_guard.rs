@@ -1,8 +1,26 @@
 //! The plan-file guard's rules, as byte cases of `plan_file_change`: the owning proofs of the rules that moved out
-//! of the land door (footprint, host, marker) and the branch claim rule that left the land-time checkpoint. The head land frame's port that hands it the bytes is proven where
-//! the port lives.
+//! of the land door (footprint, host, marker) and the branch claim rule that left the land-time checkpoint, judged
+//! under the plan model the coding pack declares. The head land frame's port that hands it the bytes and the models
+//! is proven where the port lives.
 use fgos_supervision::plan_guard::{
-    frontmatter_entries, is_plan_file, plan_file_change, string_key_in, PlanFileRefusal, PlanRules,
+    frontmatter_entries, model_for, plan_file_change, string_key_in, PlanFileRefusal, PlanModel,
+    PlanRules,
+};
+
+/// The model `domains/coding/pack.yaml` declares.
+fn coding() -> Vec<PlanModel> {
+    vec![PlanModel {
+        contract: "plan-v1".into(),
+        files: "plans/*/plan.md".into(),
+    }]
+}
+
+/// Every rule on.
+const ALL: PlanRules = PlanRules {
+    footprint: true,
+    host: true,
+    marker: true,
+    claim: true,
 };
 
 const PLAN_PATH: &str = "plans/260101-0000-demo/plan.md";
@@ -38,6 +56,7 @@ fn plan_with_host(status: &str, host: Option<&str>) -> String {
 
 fn judge(trunk: Option<&str>, new: Option<&str>, rules: PlanRules) -> Result<(), PlanFileRefusal> {
     plan_file_change(
+        &coding(),
         PLAN_PATH,
         trunk.map(str::as_bytes),
         new.map(str::as_bytes),
@@ -168,6 +187,35 @@ fn dropping_the_plan_v1_marker_refuses_and_a_legacy_plan_without_it_passes() {
     let legacy_before = without_marker.replace("status: running", "status: pending");
     let legacy_after = without_marker.replace("status: running", "status: done");
     judge(Some(&legacy_before), Some(&legacy_after), LEAD).unwrap();
+    // A second model with its own glob and id keeps its own marker, and the coding id is no marker of it.
+    let models = [
+        coding().remove(0),
+        PlanModel {
+            contract: "brief-v1".into(),
+            files: "briefs/*/brief.md".into(),
+        },
+    ];
+    let brief = "briefs/q1/brief.md";
+    let marked = plan_text(&["src/**"]).replace("plan-v1", "brief-v1");
+    let unmarked = marked.replace("contract: brief-v1\n", "");
+    let refusal = plan_file_change(
+        &models,
+        brief,
+        Some(marked.as_bytes()),
+        Some(unmarked.as_bytes()),
+        marker_only,
+    )
+    .unwrap_err();
+    assert_eq!(refusal.code, "plan-contract-marker-removed", "{refusal}");
+    assert!(refusal.detail.contains("`contract: brief-v1`"), "{refusal}");
+    plan_file_change(
+        &models,
+        brief,
+        Some(plan_text(&["src/**"]).as_bytes()),
+        Some(without_marker.as_bytes()),
+        marker_only,
+    )
+    .unwrap();
 }
 
 // The claim lines left the land-time checkpoint (its import refused a claim fact off the claim path); no other proof
@@ -223,22 +271,44 @@ fn a_branch_that_writes_a_plan_claim_line_refuses_and_other_plan_edits_pass() {
     .unwrap();
     judge(None, Some(&trunk), claim).unwrap();
     judge(Some(&held), None, claim).unwrap();
+    // A covered file with no `contract:` id, or one no model declares, is still held to the claim rule: leaving the
+    // marker out does not leave the guard.
+    let lead_line = trunk.replace("priority: P2", "priority: P2\nlead: lead:S9");
+    for unmarked in [
+        lead_line.replace("contract: plan-v1\n", ""),
+        lead_line.replace("plan-v1", "made-up-v9"),
+    ] {
+        assert_eq!(
+            judge(None, Some(&unmarked), claim).unwrap_err().code,
+            "claim-not-held"
+        );
+    }
 }
 
 #[test]
 fn a_path_that_is_not_a_plan_file_and_an_unchanged_plan_file_always_pass() {
     let broken = Some("not a plan\n".as_bytes());
-    plan_file_change("plans/260101-0000-demo/phase-01.md", broken, None, LEAD).unwrap();
-    plan_file_change("plans/a/b/plan.md", broken, None, LEAD).unwrap();
+    let claimed = plan_text(&["src/**"]).replace("priority: P2", "priority: P2\nlead: lead:S9");
+    // A file no declared model covers is not judged, with every rule on; with no model, not even a plan path is.
+    for (models, path) in [
+        (coding(), "plans/260101-0000-demo/phase-01.md"),
+        (coding(), "plans/a/b/plan.md"),
+        (coding(), "docs/notes/plan.md"),
+        (Vec::new(), PLAN_PATH),
+    ] {
+        plan_file_change(&models, path, broken, None, ALL).unwrap();
+        plan_file_change(&models, path, None, Some(claimed.as_bytes()), ALL).unwrap();
+    }
     let text = plan_text(&["src/**"]);
     judge(Some(&text), Some(&text), LEAD).unwrap();
 }
 
 #[test]
 fn the_frontmatter_readers_the_checkpoint_reuses_read_the_plan_shape() {
-    assert!(is_plan_file(PLAN_PATH));
-    assert!(!is_plan_file("plans/plan.md"));
-    assert!(!is_plan_file("plans//plan.md"));
+    let models = coding();
+    assert_eq!(model_for(&models, PLAN_PATH), models.first());
+    assert_eq!(model_for(&models, "plans/plan.md"), None);
+    assert_eq!(model_for(&models, "plans//plan.md"), None);
     let text = plan_with_host("running", Some("machine-a"));
     assert_eq!(
         string_key_in(PLAN_PATH, text.as_bytes(), "host").as_deref(),

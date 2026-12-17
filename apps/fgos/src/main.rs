@@ -222,10 +222,8 @@ fn main() {
     // The head permission table takes the rows of the packs the active release ships; installed before any route,
     // the `fgos internal` ones included, so the run supervisor's request socket reads the same table.
     fgos_session_host::permissions::install_pack_loader(pack_exec::load_pack_rows);
-    // The backlog door and the widen judge ask the coding pack to check a plan (`coding plan check`).
-    wiring::backlog_host::install_coding_pack(|args, stdin, dir| {
-        pack_exec::capture("coding", args, stdin, dir)
-    });
+    // The backlog door and the widen judge ask the pack whose declared plan model covers a plan to check it.
+    wiring::backlog_host::install_plan_check(pack_exec::ask_plan_check);
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
 
     // `fgos internal ...`: host routes for the Node payload (lock-fd,

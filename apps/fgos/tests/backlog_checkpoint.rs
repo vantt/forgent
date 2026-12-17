@@ -4986,9 +4986,10 @@ mod driver {
         );
     }
 
-    /// A coding pack whose fast-lane check fails a plan.md that names `.fgos/config.yaml` and passes any other: the
+    /// A plan check whose fast-lane rule fails a plan.md that names `.fgos/config.yaml` and passes any other: the
     /// rule is the pack's (`domains/coding/rust/tests/plan_check.rs`), the checkpoint only asks it.
     fn fast_lane_refusing_config(
+        _plan_file: &str,
         args: &[&str],
         stdin: Option<&[u8]>,
         _: &Path,
@@ -5015,7 +5016,7 @@ mod driver {
         scene_in_child(
             "a_widen_that_breaks_a_closed_fast_plan_is_dropped_and_named_beside_the_valid_one",
             |scene| {
-                super::backlog_host::install_coding_pack(fast_lane_refusing_config);
+                super::backlog_host::install_plan_check(fast_lane_refusing_config);
                 fs::create_dir_all(scene.project.join(format!("plans/{DEMO}"))).unwrap();
                 fs::write(
                     scene.project.join(PLAN_PATH),

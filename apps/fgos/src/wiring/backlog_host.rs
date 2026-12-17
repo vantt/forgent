@@ -163,41 +163,44 @@ impl Registry for ProjectRegistry {
     }
 }
 
-/// How the host asks the coding pack the active release ships: `coding <args...> --dir <dir> --json`, `stdin` on its
-/// standard input when given, answering what it printed and its exit status; `None` when the release ships none.
-pub type AskCoding = fn(&[&str], Option<&[u8]>, &Path) -> Result<Option<Output>, String>;
+/// How the host asks for a plan's content check: the pack whose declared plan model (`planModel`) covers `plan_file`
+/// (repository-relative) runs its check verb as `<pack> <check...> <args...> --dir <dir> --json`, `stdin` on its
+/// standard input when given, answering what it printed and its exit status; `None` when no shipped pack's model
+/// covers the file.
+pub type AskPlanCheck = fn(&str, &[&str], Option<&[u8]>, &Path) -> Result<Option<Output>, String>;
 
-static ASK_CODING: OnceLock<AskCoding> = OnceLock::new();
+static ASK_PLAN_CHECK: OnceLock<AskPlanCheck> = OnceLock::new();
 
-/// Installs the asker of the coding pack (`pack_exec::capture`); the host calls it first thing in `main`. A second
+/// Installs the plan-check asker (`pack_exec::ask_plan_check`); the host calls it first thing in `main`. A second
 /// call is ignored. A process that installs none (a test binary that joins this file) asks no pack, as under a
 /// release that ships none.
-pub fn install_coding_pack(ask: AskCoding) {
-    let _ = ASK_CODING.set(ask);
+pub fn install_plan_check(ask: AskPlanCheck) {
+    let _ = ASK_PLAN_CHECK.set(ask);
 }
 
-/// The coding pack's verdict on a plan (`coding plan check`).
+/// The verdict of the pack that checks a plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanCheck {
-    /// The active release ships no coding pack: nothing was checked.
+    /// No shipped pack declares a model covering the plan file: nothing was checked.
     NotShipped,
     Passed,
     /// The message of every error its report names.
     Failed(Vec<String>),
 }
 
-/// Asks `coding plan check <args...>` of the main checkout `main`: exit 0 passes, a report whose `ok` is false fails
-/// with its errors, and any other answer (a pack that could not start, a usage refusal, no report) is `Err` with what
-/// the pack said, never a pass.
-pub fn plan_check(args: &[&str], stdin: Option<&[u8]>, main: &Path) -> Result<PlanCheck, String> {
-    let Some(ask) = ASK_CODING.get() else {
+/// Asks the check verb of the model covering `plan_file` with `args`, at the main checkout `main`: exit 0 passes, a
+/// report whose `ok` is false fails with its errors, and any other answer (a pack that could not start, a usage
+/// refusal, no report) is `Err` with what the pack said, never a pass.
+pub fn plan_check(
+    plan_file: &str,
+    args: &[&str],
+    stdin: Option<&[u8]>,
+    main: &Path,
+) -> Result<PlanCheck, String> {
+    let Some(ask) = ASK_PLAN_CHECK.get() else {
         return Ok(PlanCheck::NotShipped);
     };
-    let argv: Vec<&str> = ["plan", "check"]
-        .into_iter()
-        .chain(args.iter().copied())
-        .collect();
-    let Some(output) = ask(&argv, stdin, main)? else {
+    let Some(output) = ask(plan_file, args, stdin, main)? else {
         return Ok(PlanCheck::NotShipped);
     };
     if output.status.success() {
@@ -209,7 +212,7 @@ pub fn plan_check(args: &[&str], stdin: Option<&[u8]>, main: &Path) -> Result<Pl
         .filter(|data| data["ok"] == Value::Bool(false) && data["plans"].is_array());
     let Some(report) = report else {
         return Err(format!(
-            "fgos coding plan check: {}",
+            "the plan check of {plan_file}: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     };
@@ -255,7 +258,15 @@ fn check_ready(root: &Path, call: &DoorCall) -> Result<Option<PlanCheck>, AddRef
     };
     let main = main_root(root);
     let plan = main.join("plans").join(dir);
-    match plan_check(&[&plan.to_string_lossy(), "--as", "ready"], None, &main).map_err(refused)? {
+    let file = format!("plans/{dir}/plan.md");
+    match plan_check(
+        &file,
+        &[&plan.to_string_lossy(), "--as", "ready"],
+        None,
+        &main,
+    )
+    .map_err(refused)?
+    {
         PlanCheck::Failed(errors) => {
             let mut detail = format!(
                 "plans/{dir} fails the plan contract: {}",

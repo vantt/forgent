@@ -564,12 +564,13 @@ struct Rendered {
 }
 
 /// The one judge of a widen against its plan's own rules, used by the widen door and by the checkpoint: a fast-lane
-/// plan must stay small (`fast-lane-not-small`, the coding pack's rule, asked over `after_text`, the widened
-/// `plan.md`), and no unfinished phase may gain a blocking finding of the resource referee that `before` did not have
-/// (`widen-breaks-plan`). It lives here because the checkpoint is its lowest caller and cannot see the supervision
-/// wiring above it. The pack's fast-lane check makes no host call, so the checkpoint may ask it under the record's
-/// write lock; a pack that cannot answer refuses the widen, and a release that ships none checks nothing. `Ok` is the
-/// pack's verdict on a fast plan (`NotShipped` when nothing checked it), `None` for any other plan.
+/// plan must stay small (`fast-lane-not-small`, the rule of the pack whose plan model covers the file, asked over
+/// `after_text`, the widened `plan.md`), and no unfinished phase may gain a blocking finding of the resource referee
+/// that `before` did not have (`widen-breaks-plan`). It lives here because the checkpoint is its lowest caller and
+/// cannot see the supervision wiring above it. The pack's fast-lane check makes no host call, so the checkpoint may
+/// ask it under the record's write lock; a pack that cannot answer refuses the widen, and a release whose packs
+/// declare no covering model checks nothing. `Ok` is the pack's verdict on a fast plan (`NotShipped` when nothing
+/// checked it), `None` for any other plan.
 pub fn widen_refusal(
     main: &Path,
     before: &plans::Plan,
@@ -586,7 +587,8 @@ pub fn widen_refusal(
             "--input",
             "-",
         ];
-        match super::backlog_host::plan_check(&args, Some(after_text.as_bytes()), main) {
+        let file = format!("plans/{}/plan.md", after.dir);
+        match super::backlog_host::plan_check(&file, &args, Some(after_text.as_bytes()), main) {
             Ok(super::backlog_host::PlanCheck::Failed(errors)) => {
                 return Err(plans::WidenRefusal::FastLaneNotSmall(
                     errors.into_iter().next().unwrap_or_default(),

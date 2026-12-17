@@ -51,9 +51,20 @@ fn attempt_writing(root: &Path, project: &Path, writes: &[&str]) -> PathBuf {
 }
 
 fn relay(run_dir: &Path, cwd: &Path, request: &Value) -> (Output, Value) {
+    relay_from(run_dir, cwd, request, &[])
+}
+
+/// [`relay`] with the host's variables `vars` (the release it runs from).
+fn relay_from(
+    run_dir: &Path,
+    cwd: &Path,
+    request: &Value,
+    vars: &[(&str, PathBuf)],
+) -> (Output, Value) {
     let mut child = Command::new(fgos_bin())
         .args(["internal", "head-relay", "--protocol", "1", "--run-dir"])
         .arg(run_dir)
+        .envs(vars.iter().cloned())
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -326,11 +337,14 @@ fn a_heads_paths_land_that_drops_a_plans_contract_marker_is_refused_by_the_plan_
     git(&project, &["commit", "-qm", "plan"]);
     fs::write(project.join(plan), text("")).unwrap();
     let run_dir = attempt_writing(&root, &project, &["plans"]);
+    // The plan model is the one the repository's own coding pack declares, read from a release that ships it.
+    let release = crate::pack_release::Scene::with_pack(true, crate::pack_release::OWN_CODING_PACK);
 
-    let (out, line) = relay(
+    let (out, line) = relay_from(
         &run_dir,
         &project,
         &json!({"id": "r1", "verb": "land", "args": {"paths": [plan], "message": "drop the marker"}}),
+        &release.release_vars(),
     );
     assert_eq!(
         (out.status.code(), line["code"].as_str()),

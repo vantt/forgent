@@ -26,7 +26,7 @@ use fgos_run_supervisor::head_relay::{
 };
 use fgos_run_supervisor::head_request_names::{HEAD_TICKET_ENV, HEAD_TICKET_PROGRESS_ENV};
 use fgos_run_supervisor::head_ticket;
-use fgos_supervision::plan_guard::{self, PlanRules};
+use fgos_supervision::plan_guard::{self, PlanModel, PlanRules};
 use fgos_supervision::portfolio;
 use serde_json::{json, Value};
 
@@ -273,9 +273,10 @@ impl RelayPorts for HostPorts<'_> {
     }
 }
 
-/// The plan-file guard of a head's land, judged before any ticket: each `plans/<dir>/plan.md` the land would change
-/// goes to `plan_guard::plan_file_change` with the bytes the trunk tip holds and the bytes the land would commit; the
-/// first refusal answers with the guard's own code. A paths land is judged on the changed files of the main checkout
+/// The plan-file guard of a head's land, judged before any ticket: each plan file the land would change (a file the
+/// plan model of a shipped pack covers, `pack_exec::plan_models`) goes to `plan_guard::plan_file_change` with the
+/// bytes the trunk tip holds and the bytes the land would commit; the first refusal answers with the guard's own code,
+/// and a shipped pack whose manifest is invalid, or two whose plan globs meet, refuse with the pack's own code. A paths land is judged on the changed files of the main checkout
 /// its named paths (files, directories or globs) select, as the scoped commit selects them: the host and marker rules,
 /// and the footprint rule for a lead. A branch land is judged on the plan files the branch changed since its merge base
 /// with the trunk, trunk tip against branch tip, with the marker rule alone, so a marker the trunk added after the
@@ -285,8 +286,11 @@ fn plan_file_change_in(root: &Path, land: &PlanFileLand<'_>) -> Result<(), Refus
         .ok()
         .flatten()
         .unwrap_or_else(|| root.to_path_buf());
+    let models = crate::pack_exec::plan_models(&crate::pack_exec::shipped_all())
+        .map(|models| crate::pack_exec::guard_models(&models))
+        .map_err(|r| refusal(r.code, r.detail))?;
     let (driver, repo) = open_repo(&main)?;
-    plan_file_change_at(&driver, &repo, land)
+    plan_file_change_at(&driver, &repo, &models, land)
 }
 
 /// [`plan_file_change_in`] on an open main checkout. `fgos land` asks the same of every branch land onto the trunk,
@@ -294,6 +298,7 @@ fn plan_file_change_in(root: &Path, land: &PlanFileLand<'_>) -> Result<(), Refus
 pub(super) fn plan_file_change_at(
     driver: &GitDriver,
     repo: &RepoHandle,
+    models: &[PlanModel],
     land: &PlanFileLand<'_>,
 ) -> Result<(), Refusal> {
     let main = repo.trusted_main_root().to_path_buf();
@@ -306,7 +311,7 @@ pub(super) fn plan_file_change_at(
     };
     let judge_at = |at: &fgos_git::Oid, file: &str, new: Option<&[u8]>, rules: PlanRules| {
         let before = blob_bytes(driver, repo, at, file).map_err(|why| unreadable(file, why))?;
-        plan_guard::plan_file_change(file, before.as_deref(), new, rules)
+        plan_guard::plan_file_change(models, file, before.as_deref(), new, rules)
             .map_err(|r| refusal(&r.code, r.detail))
     };
     let judge = |file: &str, new: Option<Vec<u8>>, rules: PlanRules| {
@@ -320,7 +325,7 @@ pub(super) fn plan_file_change_at(
                 marker: true,
                 claim: false,
             };
-            for file in changed_plan_files(driver, repo, paths)? {
+            for file in changed_plan_files(driver, repo, models, paths)? {
                 let new = match std::fs::read(main.join(&file)) {
                     Ok(bytes) => Some(bytes),
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -359,7 +364,7 @@ pub(super) fn plan_file_change_at(
                 })?;
             for file in changed_between(driver, repo, &base, &head)?
                 .into_iter()
-                .filter(|path| plan_guard::is_plan_file(path))
+                .filter(|path| plan_guard::model_for(models, path).is_some())
             {
                 let new =
                     blob_bytes(driver, repo, &head, &file).map_err(|why| unreadable(&file, why))?;
@@ -376,6 +381,7 @@ pub(super) fn plan_file_change_at(
 fn changed_plan_files(
     driver: &GitDriver,
     repo: &RepoHandle,
+    models: &[PlanModel],
     named: &[String],
 ) -> Result<Vec<String>, Refusal> {
     let failed = |why: String| {
@@ -399,7 +405,7 @@ fn changed_plan_files(
             .map_err(|e| failed(e.cause))?;
         for entry in &page.entries {
             let path = String::from_utf8_lossy(&entry.path).into_owned();
-            if !plan_guard::is_plan_file(&path) || files.contains(&path) {
+            if plan_guard::model_for(models, &path).is_none() || files.contains(&path) {
                 continue;
             }
             if fgos_write_scope::matches(&entry.path, named)
@@ -1698,8 +1704,17 @@ mod tests {
             fgos_git::ResolveRepo::Repository(repo) => repo,
             fgos_git::ResolveRepo::NotARepository => panic!("a repository"),
         };
+        // The plan model the repository's own coding pack declares.
+        let coding = fgos_host_runtime::packs::parse(
+            include_str!("../../../../domains/coding/pack.yaml"),
+            "coding",
+            &[],
+        )
+        .unwrap();
+        let models =
+            crate::pack_exec::guard_models(&[("coding".into(), coding.plan_model.unwrap())]);
         let plan_file_change_in =
-            |_: &Path, land: &PlanFileLand<'_>| plan_file_change_at(&driver, &repo, land);
+            |_: &Path, land: &PlanFileLand<'_>| plan_file_change_at(&driver, &repo, &models, land);
 
         // A lead's paths land, its plan named through the directory, that widens the footprint is refused.
         std::fs::write(root.join(own), plan_text("src/**\n  - lib/**", true)).unwrap();

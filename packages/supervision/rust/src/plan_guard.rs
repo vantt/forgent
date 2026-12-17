@@ -1,15 +1,18 @@
-//! The plan-file guard: which change to a `plans/<name>/plan.md` a head may land. Supervision owns the plan's
-//! admission facts (its footprint and host), so the rule sits beside the portfolio; the head land frame enforces it
-//! through its port before any ticket, handing in the trunk's bytes and the new bytes of each changed plan file. The
-//! guard reads bytes only: no Git, no file system.
+//! The plan-file guard: which change to a plan file a head may land. Which files are plans is not the guard's: each
+//! domain pack declares its plan model (`planModel` of its `pack.yaml`: the file glob and the `contract:` id its plans
+//! carry), and the caller hands the declared models in; a file no model covers is not judged at all. The envelope keys
+//! the rules read (`status`, `footprint`, `host` and the claim lines) are the platform's and fixed here, so no pack can
+//! rename one away. Supervision owns the plan's admission facts (its footprint and host), so the rule sits beside the
+//! portfolio; the head land frame enforces it through its port before any ticket, handing in the trunk's bytes and the
+//! new bytes of each changed plan file. The guard reads bytes only: no Git, no file system.
 //!
-//! The rules, each on when the caller's `PlanRules` asks for it:
+//! The rules, each on when the caller's `PlanRules` asks for it, for a file a model covers:
 //! - `footprint` (a lead's own paths land): the plan's `footprint` stays the same set; a deleted plan file drops it
 //!   (`footprint-change-refused`).
 //! - `host` (every paths land): a plan `running` at the trunk keeps its `host` (`host-change-refused`); the admission
 //!   commit (trunk status `ready`) may write it.
-//! - `marker` (every land): a plan whose trunk frontmatter carries `contract: plan-v1` keeps it
-//!   (`plan-contract-marker-removed`).
+//! - `marker` (every land): a plan whose trunk frontmatter carries its model's `contract:` id keeps it
+//!   (`plan-contract-marker-removed`). A covered file with no id or another id is still held to the other rules.
 //! - `claim` (a branch land): the plan's claim lines (`lead`, `planner`, `host`, `base`) are the work-item record's,
 //!   written only through its claim path and its render, so a branch keeps them as the trunk has them, and a plan
 //!   file the branch adds carries none (`claim-not-held`).
@@ -25,10 +28,31 @@ pub struct PlanRules {
     pub footprint: bool,
     /// A plan `running` at the trunk keeps its `host`.
     pub host: bool,
-    /// A plan marked `contract: plan-v1` at the trunk keeps the marker.
+    /// A plan marked with its model's `contract:` id at the trunk keeps the marker.
     pub marker: bool,
     /// The plan's claim lines stay as the trunk has them.
     pub claim: bool,
+}
+
+/// One declared plan model: the files that are plans (`files`, a repository-relative path glob) and the `contract:` id
+/// a plan of this model carries (`contract`). The host reads it from the pack manifests the release ships.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanModel {
+    pub contract: String,
+    pub files: String,
+}
+
+impl PlanModel {
+    /// Whether this model's glob covers the repository-relative `path`.
+    pub fn covers(&self, path: &str) -> bool {
+        fgos_write_scope::matches(path.as_bytes(), std::slice::from_ref(&self.files))
+            .unwrap_or(false)
+    }
+}
+
+/// The model whose glob covers `path`, if any. The host refuses two models whose globs can meet, so at most one does.
+pub fn model_for<'a>(models: &'a [PlanModel], path: &str) -> Option<&'a PlanModel> {
+    models.iter().find(|model| model.covers(path))
 }
 
 /// The frontmatter keys that state a plan's claim; only the work-item door's claim path writes them.
@@ -50,14 +74,19 @@ fn refuse(code: &str, detail: String) -> PlanFileRefusal {
 }
 
 /// Judge one change to `file`: `trunk` is its bytes at the trunk tip, `new` the bytes the land would commit (`None`:
-/// absent). A path that is not a plan file, and a file whose bytes do not change, always pass.
+/// absent), `models` the declared plan models. A path no model covers, and a file whose bytes do not change, always
+/// pass.
 pub fn plan_file_change(
+    models: &[PlanModel],
     file: &str,
     trunk: Option<&[u8]>,
     new: Option<&[u8]>,
     rules: PlanRules,
 ) -> Result<(), PlanFileRefusal> {
-    if !is_plan_file(file) || trunk == new {
+    let Some(model) = model_for(models, file) else {
+        return Ok(());
+    };
+    if trunk == new {
         return Ok(());
     }
     if rules.footprint {
@@ -82,12 +111,16 @@ pub fn plan_file_change(
         }
     }
     if rules.marker {
-        let marked =
-            |bytes: &[u8]| string_key_in(file, bytes, "contract").as_deref() == Some("plan-v1");
+        let marked = |bytes: &[u8]| {
+            string_key_in(file, bytes, "contract").as_deref() == Some(model.contract.as_str())
+        };
         if marked(trunk) && !marked(new) {
             return Err(refuse(
                 "plan-contract-marker-removed",
-                format!("{file} drops `contract: plan-v1` from its frontmatter"),
+                format!(
+                    "{file} drops `contract: {}` from its frontmatter",
+                    model.contract
+                ),
             ));
         }
     }
@@ -207,15 +240,6 @@ pub fn string_list(entries: &[(String, Value)], key: &str) -> Result<Vec<String>
 /// The frontmatter `status` of a markdown file; `None` when it has none or cannot be read.
 fn status_in(file: &str, bytes: &[u8]) -> Option<String> {
     string_key_in(file, bytes, "status")
-}
-
-/// Whether `path` is `plans/<name>/plan.md`.
-pub fn is_plan_file(path: &str) -> bool {
-    let mut parts = path.split('/');
-    matches!(
-        (parts.next(), parts.next(), parts.next(), parts.next()),
-        (Some("plans"), Some(name), Some("plan.md"), None) if !name.is_empty()
-    )
 }
 
 /// The string value of the top-level frontmatter `key` of `file` with these bytes.
