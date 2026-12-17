@@ -1,13 +1,16 @@
 //! The bind: one seat, one answer. It collects what Seat Binding must not read itself (the ask, the launch view, the
 //! account view), asks the `fgos-seat-binding` crate, and turns its answer into the binding with the provenance of
-//! every part. Every decision (tier, ranking, independence, pins, effort, continuity, the walk) is the crate's; this
-//! module never ranks or filters. It is pure: the runner section, the account state and `now` arrive as data and the
-//! machine facts through [`Machine`]. The answers are those of `packages/execution/contracts/bind.v1.json`.
+//! every part. Every decision of an agent seat (tier, ranking, independence, pins, effort, continuity, the walk) is
+//! the crate's; this module never ranks or filters. Seat Binding chooses agent seats only, so a producer seat whose
+//! capability a tool serves with a `job` invocation is bound here, before the crate is asked. It is pure: the runner
+//! section, the account state and `now` arrive as data and the machine facts through [`Machine`]. The answers are
+//! those of `packages/execution/contracts/bind.v1.json`.
 
 use crate::accounts::account_view;
 use crate::executor_model::{
-    agent_cli_missing_refusal, array_of, executor_family, executors_of, family_of, launch_facts,
-    missing_clis, present, str_of, AgentCliMissing, FamilySource, ModelError, Session,
+    agent_cli_missing_refusal, array_of, executor_family, executors_of, family_of, job_invocation,
+    launch_facts, missing_clis, present, registered_capability_of, str_of, tool_for_entries,
+    AgentCliMissing, FamilySource, ModelError, Session,
 };
 use crate::js::truthy;
 use crate::ports::Machine;
@@ -592,6 +595,13 @@ pub(crate) fn bind_step(
     } else {
         "workspace-write"
     };
+    if let Some(binding) = job_binding(request.runner, unit, role, read_only, posture) {
+        return Ok(Step {
+            binding,
+            output: None,
+            launch_view: None,
+        });
+    }
     let over = matching_override(ask, unit, seat, role);
     if let Some(tier) = over.and_then(|over| over.get("tier")) {
         if tier.as_str().and_then(Tier::parse).is_none() {
@@ -743,6 +753,100 @@ pub(crate) fn bind_step(
         output: Some(output),
         launch_view: Some(launch_view),
     })
+}
+
+// ---- a tool's job ---------------------------------------------------------------------------------------------
+
+/// The binding of a producer seat to a tool that serves the unit's capability with a `job` invocation (OS-D15), or
+/// `None` when no such tool serves it, or the unit prefers only other executors: the seat then binds as an agent
+/// seat. A job runs as the seat through the same unit run, with no model, tier or account. A job that declares
+/// writes outside the unit's write scope is refused, so what the job writes is what the runner commits. A tool
+/// with only lookup invocations is never bound here.
+fn job_binding(
+    runner: &Value,
+    unit: &Value,
+    role: &str,
+    read_only: bool,
+    posture: &str,
+) -> Option<Value> {
+    if role != "producer" {
+        return None;
+    }
+    let capability = str_of(unit, "capability")?;
+    let name = registered_capability_of(runner, &json!(capability)).unwrap_or(capability);
+    let jobs: Vec<String> = tool_for_entries(runner, Some(name))
+        .into_iter()
+        .map(|entry| entry.executor_id)
+        .filter(|id| job_invocation(&runner["executors"][id]).is_some())
+        .collect();
+    let prefer: Vec<&str> = array_of(unit, "prefer")
+        .iter()
+        .filter_map(|p| p.as_str().or_else(|| str_of(p, "executor")))
+        .collect();
+    let (executor, source) = if prefer.is_empty() {
+        (jobs.first()?, "tool-job")
+    } else {
+        let named = prefer.iter().find_map(|p| jobs.iter().find(|id| id == p))?;
+        (named, "unit-prefer")
+    };
+    let invocation = job_invocation(&runner["executors"][executor])?;
+    let writes: Vec<String> = array_of(invocation, "writes")
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
+    let scope: Vec<String> = array_of(unit, "writes")
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
+    let outside: Vec<&String> = writes
+        .iter()
+        .filter(|path| {
+            read_only || !fgos_write_scope::matches(path.as_bytes(), &scope).unwrap_or(false)
+        })
+        .collect();
+    if !outside.is_empty() {
+        return Some(json!({ "refused": {
+            "reason": "job-writes-outside-scope",
+            "detail": format!(
+                "tool \"{executor}\" declares job writes {outside:?} outside the unit's write scope {scope:?}; widen the unit's writes or narrow the job's"
+            ),
+        } }));
+    }
+    // An argv list, never a shell string: each parameter is two more argv elements, `--<name>` and its value.
+    let mut argv: Vec<Value> = array_of(invocation, "command").to_vec();
+    for (param, value) in invocation
+        .get("params")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        argv.push(json!(format!("--{param}")));
+        argv.push(json!(text_of(value)));
+    }
+    let timeout_sec = invocation.get("timeoutSec").cloned().unwrap_or(Value::Null);
+    let timeout_ms = timeout_sec
+        .as_u64()
+        .map_or(Value::Null, |sec| json!(sec.saturating_mul(1000)));
+    let invocation_id = invocation.get("id").cloned().unwrap_or(Value::Null);
+    Some(json!({
+        "contractVersion": BIND_CONTRACT_VERSION,
+        "executor": executor,
+        "invocation": invocation_id,
+        "transport": "job",
+        "family": null,
+        "pool": null,
+        "tier": null,
+        "model": null,
+        "persona": null,
+        "reasoningEffort": null,
+        "timeoutMs": timeout_ms,
+        "mechanism": "out-of-process",
+        "posture": posture,
+        "job": { "argv": argv, "writes": writes, "timeoutSec": timeout_sec },
+        "provenance": { "executor": { "value": executor, "source": source } },
+    }))
 }
 
 // ---- the binding ----------------------------------------------------------------------------------------------

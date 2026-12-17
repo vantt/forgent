@@ -171,13 +171,8 @@ impl RunRequestHost for RunMachine {
             .and_then(Value::as_object)
             .into_iter()
             .flatten()
-            .filter(|(_, executor)| {
-                executor
-                    .get("kind")
-                    .and_then(Value::as_str)
-                    .unwrap_or("agent")
-                    == "agent"
-            })
+            // A seat binds an agent or a tool with a job invocation; a lookup-only tool is never a provider.
+            .filter(|(_, executor)| fgos_execution::executor_model::is_player(executor))
             .map(|(id, _)| id.clone())
             .collect())
     }

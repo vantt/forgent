@@ -1314,6 +1314,22 @@
    "expect": [{"executorId":"lint","capability":"pane-labeling","status":"present","command":"labeler"}]
   },
   {
+   "name": "toolProviders: a job tool is present when the program its argv starts with is on PATH",
+   "fact": "toolProviders",
+   "runner": {"executors":{"fmt":{"kind":"tool","for":["format"],"invocations":[{"id":"fmt-job","via":"job","command":["fmt","--write"],"timeoutSec":60}]}}},
+   "machine": {"pathCommands":["fmt"]},
+   "args": {"capability":"format"},
+   "expect": [{"executorId":"fmt","capability":"format","status":"present"}]
+  },
+  {
+   "name": "toolProviders: a job tool whose program is not on PATH is missing",
+   "fact": "toolProviders",
+   "runner": {"executors":{"fmt":{"kind":"tool","for":["format"],"invocations":[{"id":"fmt-job","via":"job","command":["fmt","--write"],"timeoutSec":60}]}}},
+   "machine": {"pathCommands":[]},
+   "args": {"capability":"format"},
+   "expect": [{"executorId":"fmt","capability":"format","status":"missing"}]
+  },
+  {
    "name": "toolProviders: a cli tool is missing when its command is not on PATH",
    "fact": "toolProviders",
    "runner": {"executors":{"lint":{"kind":"tool","for":["pane-labeling"],"invocations":[{"id":"l","via":"cli","command":"labeler"}]}}},

@@ -97,37 +97,37 @@ fn run_shell(
     run_bounded("sh", ["-c", command], env, Some(cwd), None, timeout)
 }
 
-/// Run `command` in `cwd` through the platform shell, bounded by `timeout`, and classify it. Never fails: a
-/// command that cannot start is `not-run`.
-pub fn run_verify(command: &str, cwd: &std::path::Path, timeout: Duration) -> Verified {
-    let started = Instant::now();
-    // The whole environment, but not the parent ticket's progress path: a nested `fgos` verb the command runs must not
-    // write the progress of the ticket that started this run.
-    let env: Vec<(String, String)> = std::env::vars()
+/// The whole environment, but not the parent ticket's progress path: a nested `fgos` verb the child runs must not
+/// write the progress of the ticket that started this run.
+fn child_env() -> Vec<(String, String)> {
+    std::env::vars()
         .filter(|(name, _)| {
             name != fgos_run_supervisor::head_request_names::HEAD_TICKET_PROGRESS_ENV
         })
-        .collect();
-    let ran = match run_shell(command, &env, cwd, timeout) {
+        .collect()
+}
+
+/// A bounded run's end, classified; `started` is when the child was asked for.
+fn classified(started: Instant, outcome: std::io::Result<Outcome>, timeout: Duration) -> Verified {
+    let text = |stdout: &[u8], stderr: &[u8]| {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(stdout),
+            String::from_utf8_lossy(stderr)
+        )
+    };
+    let ran = match outcome {
         Ok(Outcome::Exited(out)) => Ran {
             passed: out.status.success(),
             status: out.status.code(),
             timed_out: false,
-            output: format!(
-                "{}{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            ),
+            output: text(&out.stdout, &out.stderr),
         },
         Ok(Outcome::TimedOut { stdout, stderr }) => Ran {
             passed: false,
             status: None,
             timed_out: true,
-            output: format!(
-                "{}{}",
-                String::from_utf8_lossy(&stdout),
-                String::from_utf8_lossy(&stderr)
-            ),
+            output: text(&stdout, &stderr),
         },
         Err(error) => Ran {
             passed: false,
@@ -141,6 +141,32 @@ pub fn run_verify(command: &str, cwd: &std::path::Path, timeout: Duration) -> Ve
         u64::try_from(timeout.as_millis()).ok(),
         u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
     )
+}
+
+/// Run `command` in `cwd` through the platform shell, bounded by `timeout`, and classify it. Never fails: a
+/// command that cannot start is `not-run`.
+pub fn run_verify(command: &str, cwd: &std::path::Path, timeout: Duration) -> Verified {
+    let started = Instant::now();
+    classified(
+        started,
+        run_shell(command, &child_env(), cwd, timeout),
+        timeout,
+    )
+}
+
+/// Run `argv` (a program and its arguments, never a shell string) in `cwd` through the process door, bounded by
+/// `timeout`, and classify it as a verify run is classified: a tool's job runs here. Never fails: an empty argv or
+/// a program that cannot start is `not-run`.
+pub fn run_argv(argv: &[String], cwd: &std::path::Path, timeout: Duration) -> Verified {
+    let started = Instant::now();
+    let outcome = match argv.split_first() {
+        Some((program, args)) => run_bounded(program, args, &child_env(), Some(cwd), None, timeout),
+        None => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the job names no program",
+        )),
+    };
+    classified(started, outcome, timeout)
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {

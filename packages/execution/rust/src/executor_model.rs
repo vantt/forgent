@@ -1131,6 +1131,22 @@ pub struct ToolEntry {
     pub command: Option<String>,
 }
 
+/// The first `job` invocation of a tool executor; `None` for an agent and for a lookup-only tool. A tool with a job
+/// invocation is a player: a seat of a capability it serves runs the job through the unit run (OS-D15).
+pub fn job_invocation(executor: &Value) -> Option<&Value> {
+    if str_of(executor, "kind") != Some("tool") {
+        return None;
+    }
+    array_of(executor, "invocations")
+        .iter()
+        .find(|inv| str_of(inv, "via") == Some("job"))
+}
+
+/// Whether a seat may be bound to the executor: an agent (the default kind), or a tool with a job invocation.
+pub fn is_player(executor: &Value) -> bool {
+    str_of(executor, "kind").unwrap_or("agent") == "agent" || job_invocation(executor).is_some()
+}
+
 /// A capability label folded to kebab-case: `Impact Analysis`, `impact_analysis` and `impact-analysis` are one name.
 fn normalize_capability(raw: &str) -> String {
     let mut out = String::new();
@@ -1209,4 +1225,22 @@ pub fn tool_for_entries(runner: &Value, capability: Option<&str>) -> Vec<ToolEnt
         }
     }
     out
+}
+
+#[cfg(test)]
+mod players {
+    use super::is_player;
+    use serde_json::json;
+
+    /// What `fgos run --provider` accepts: an agent, or a tool with a job invocation; a lookup-only tool is refused.
+    #[test]
+    fn a_seat_binds_an_agent_or_a_job_tool_never_a_lookup_only_tool() {
+        assert!(is_player(
+            &json!({ "invocations": [{ "via": "cli", "command": "claude" }] })
+        ));
+        assert!(is_player(&json!({ "kind": "tool", "for": ["format"],
+            "invocations": [{ "via": "cli", "command": "fmt" }, { "via": "job", "command": ["fmt"], "timeoutSec": 9 }] })));
+        assert!(!is_player(&json!({ "kind": "tool", "for": ["format"],
+            "invocations": [{ "via": "cli", "command": "fmt" }, { "via": "mcp", "command": "fmt" }] })));
+    }
 }

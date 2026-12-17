@@ -4371,6 +4371,114 @@ mod run_loop {
             "{result_no_plan:#}"
         );
     }
+
+    // ---- a tool's job as the producer seat (OS-D15) ---------------------------------------------------------
+
+    /// The machine a job binding reads nothing of: a job is bound before any agent fact is asked.
+    struct NoMachine;
+    impl fgos_execution::ports::Machine for NoMachine {
+        fn on_path(&self, _: &str) -> bool {
+            false
+        }
+        fn posture_backend(&self, _: &str) -> Option<fgos_execution::ports::Backend> {
+            None
+        }
+        fn herdr_present(&self) -> bool {
+            false
+        }
+        fn home_dir(&self) -> Option<String> {
+            None
+        }
+    }
+
+    /// A host whose seats are bound by the real bind over a runner where the tool `fmt` serves `code:implement`
+    /// with a job invocation running `script` (`$2` is the job's one parameter); no agent is ever dispatched.
+    fn tool_job_host<'a>(repo: &'a Repo, script: &str, timeout_sec: u64) -> Host<'a, Port> {
+        let runner = json!({ "executors": { "fmt": { "kind": "tool", "for": ["code:implement"],
+            "invocations": [{ "id": "fmt-job", "via": "job", "command": ["sh", "-c", script, "job"],
+                "params": { "content": "b" }, "writes": ["b.txt"], "timeoutSec": timeout_sec }] } } });
+        Host {
+            bind_fn: Some(Box::new(move |ask, walk| {
+                fgos_execution::bind::bind(
+                    &fgos_execution::bind::BindRequest {
+                        ask,
+                        runner: &runner,
+                        session: fgos_execution::bind::BindSession::default(),
+                        walk,
+                        account_state: None,
+                    },
+                    &NoMachine,
+                    0,
+                )
+                .unwrap()
+            })),
+            ..Host::new(
+                repo,
+                Some(Port::free()),
+                json!({ "loop": "solo", "params": {} }),
+                Box::new(|_| panic!("a job seat is never dispatched to an agent")),
+            )
+        }
+    }
+
+    #[test]
+    fn tool_job_binds_the_capability_runs_its_argv_and_commits_its_writes_on_exit_zero() {
+        let repo = Repo::new();
+        let before = repo.head_subject();
+        let host = tool_job_host(&repo, "printf '%s\\n' \"$2\" > b.txt", 60);
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_eq!(result["outcome"], "pass", "{result:#}");
+        let producer = &result["results"][0];
+        assert_eq!(producer["binding"]["executor"], "fmt", "{producer:#}");
+        assert_eq!(producer["binding"]["transport"], "job");
+        assert_eq!(
+            producer["runResult"]["job"]["argv"],
+            json!([
+                "sh",
+                "-c",
+                "printf '%s\\n' \"$2\" > b.txt",
+                "job",
+                "--content",
+                "b"
+            ])
+        );
+        assert_eq!(producer["runResult"]["job"]["exitCode"], 0);
+        assert_eq!(producer["commit"]["status"], "committed", "{producer:#}");
+        assert_ne!(repo.head_subject(), before);
+        assert_eq!(fs::read_to_string(repo.tree.join("b.txt")).unwrap(), "b\n");
+        assert!(host.dispatched.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn tool_job_that_exits_non_zero_settles_failed_with_its_exit_code_and_commits_nothing() {
+        let repo = Repo::new();
+        let before = repo.head_subject();
+        let host = tool_job_host(&repo, "printf b > b.txt; echo broken >&2; exit 3", 60);
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_ne!(result["outcome"], "pass", "{result:#}");
+        let run_result = &result["results"][0]["runResult"];
+        assert_eq!(run_result["job"]["exitCode"], 3, "{run_result:#}");
+        assert_eq!(run_result["classification"]["failure"]["code"], "job-exit");
+        assert!(run_result["job"]["tail"]
+            .as_str()
+            .unwrap()
+            .contains("broken"));
+        assert_eq!(repo.head_subject(), before);
+    }
+
+    #[test]
+    fn tool_job_past_its_timeout_ends_with_job_timeout() {
+        let repo = Repo::new();
+        let host = tool_job_host(&repo, "sleep 30", 1);
+        let result = run_unit(&host.options(writing_unit()), &host).unwrap();
+        assert_ne!(result["outcome"], "pass", "{result:#}");
+        let run_result = &result["results"][0]["runResult"];
+        assert_eq!(
+            run_result["classification"]["failure"]["code"], "job-timeout",
+            "{run_result:#}"
+        );
+        assert_eq!(run_result["job"]["exitCode"], Value::Null);
+    }
 }
 
 // ---- whole runUnit calls recorded from Node, replayed through run_unit -------------------------------------------

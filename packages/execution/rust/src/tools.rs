@@ -96,8 +96,9 @@ fn index_is_stale(probe: &dyn ToolProbe, scan_target: &str) -> bool {
     }
 }
 
-/// The presence of one tool, per its first invocation: a `cli`/`binary` command is found on PATH; an
-/// `mcp`/`skill` tool is found by its `scanTarget` on disk, and is stale when its own index is behind `HEAD`.
+/// The presence of one tool, per its first invocation: a `cli`/`binary` command, or a `job` argv's program, is found
+/// on PATH; an `mcp`/`skill` tool is found by its `scanTarget` on disk, and is stale when its own index is behind
+/// `HEAD`.
 fn probe_status(executor: &Value, probe: &dyn ToolProbe) -> ToolStatus {
     let first = executor
         .get("invocations")
@@ -111,6 +112,20 @@ fn probe_status(executor: &Value, probe: &dyn ToolProbe) -> ToolStatus {
                 .and_then(Value::as_str);
             match command {
                 Some(command) if !command.is_empty() && probe.present(command) => {
+                    ToolStatus::Present
+                }
+                _ => ToolStatus::Missing,
+            }
+        }
+        // A job's command is an argv list: its program is the first element.
+        Some("job") => {
+            let program = first
+                .and_then(|inv| inv.get("command"))
+                .and_then(Value::as_array)
+                .and_then(|argv| argv.first())
+                .and_then(Value::as_str);
+            match program {
+                Some(program) if !program.is_empty() && probe.present(program) => {
                     ToolStatus::Present
                 }
                 _ => ToolStatus::Missing,

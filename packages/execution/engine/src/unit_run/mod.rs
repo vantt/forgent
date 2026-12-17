@@ -17,6 +17,7 @@
 //! * [`run_unit_contract`]: the `run-unit` request and result and the error type tags.
 //! * [`start`]: admission of a new unit run, or the resume of one, refused by name before any seat binds.
 //! * [`run`]: the run loop, `run_unit`, over the pure loops and the host's assignment runner.
+//! * [`job`]: a tool's job run as a seat, through the process door (OS-D15).
 //! * [`provider_limit`]: what a seat does after a provider limit or a lost brief.
 //! * [`history`]: the settled seat rounds read back from a unit run directory.
 //! * [`record`]: the `unit.json` bytes, through the durable-file door.
@@ -37,6 +38,7 @@ pub mod handoff;
 /// The settled seat rounds of a unit run are a read of the disk, in `fgos-execution`.
 pub use fgos_execution::unit_history as history;
 pub mod host;
+pub mod job;
 pub mod machine_reads;
 pub mod partial_writes;
 pub mod peer;

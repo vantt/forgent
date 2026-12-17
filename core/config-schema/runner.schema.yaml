@@ -651,7 +651,7 @@ $defs:
         required: [kind]
     required: [exitCommand]
   invocation:
-    description: "One way to run an executor: through a CLI, a task or an MCP tool."
+    description: "One way to run an executor: through a CLI, a task, an MCP tool or, for a tool, a job the runner runs as a seat."
     type: object
     properties:
       id:
@@ -659,16 +659,37 @@ $defs:
         type: string
         pattern: "\\S"
       via:
-        description: "How the invocation runs."
+        description: "How the invocation runs; job makes a tool a player whose seat runs its command."
         type: string
-        enum: [cli, task, mcp]
+        enum: [cli, task, mcp, job]
       adapter:
         $ref: "#/$defs/adapterName"
       command:
         x-fgos-scope: global-only
-        description: "The program to spawn, or for an MCP invocation its identifier."
-        type: string
+        description: "The program to spawn, or for an MCP invocation its identifier; for a job, the argv list, never a shell string."
+        type: [string, array]
         pattern: "\\S"
+        items:
+          description: "One argv element of a job."
+          type: string
+        minItems: 1
+      params:
+        x-fgos-scope: global-only
+        description: "For a job, parameters passed after the command as two argv elements each: --<name> and the value."
+        type: object
+        additionalProperties:
+          description: "The parameter's value."
+          type: [string, number, boolean]
+      writes:
+        description: "For a job, the repo-relative paths it writes; they must lie inside the unit's write scope, and the runner commits them after a passing round."
+        type: array
+        items:
+          type: string
+          pattern: "\\S"
+      timeoutSec:
+        description: "For a job, the seconds it may run; past them the seat ends with job-timeout."
+        type: integer
+        minimum: 1
       args:
         x-fgos-scope: global-only
         description: "Arguments of the program; {prompt} and {model} are replaced at launch."
@@ -758,6 +779,23 @@ $defs:
               const: mcp
         then:
           required: [command]
+      - if:
+          properties:
+            via:
+              description: "A job invocation."
+              const: job
+          required: [via]
+        then:
+          required: [command, timeoutSec]
+          properties:
+            command:
+              description: "The job's argv list."
+              type: array
+        else:
+          properties:
+            command:
+              description: "The program or identifier."
+              type: string
   executorEntry:
     $comment: "justification: read from the trusted main checkout, spec section 5 rule 6; the entry decides what runs on this machine"
     x-fgos-scope: both

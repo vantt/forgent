@@ -42,6 +42,7 @@ use super::git_port::{
 };
 use super::history::{outcome_of_run_result, read_unit_run_history};
 use super::host::{AccountRead, SeatDispatch, UnitRunHost};
+use super::job::{is_job, run_job};
 use super::partial_writes::{writes_since, WorktreeSnapshot};
 use super::provider_limit::{
     answer_provider_limit, is_lease_conflict, launched_from, present, LimitAsk,
@@ -3056,30 +3057,36 @@ fn run_attempt<H: UnitRunHost + Sync>(
     };
     // The attempt's wall time: Execution's own span from handing the seat to Dispatch to its settled result.
     let started = Instant::now();
-    let run_result = host.dispatch_seat(&SeatDispatch {
-        unit_record: &input.record,
-        unit: &input.unit,
-        main_root: &input.main_root,
-        seat: &role.seat,
-        seat_unit: &role.unit,
-        round: role.round,
-        read_only: role.read_only,
-        bound,
-        assignment_id: &input.assignment_id,
-        assignment_dir: &input.assignment_dir,
-        objective: &input.objective,
-        inputs: &role.inputs,
-        admission: &input.admission,
-        case_context: input.case.as_ref().map(|(c, r)| (c.as_str(), r.as_str())),
-        runner_config: &input.runner,
-        committed_runner_config: &input.committed,
-        session: &role.session,
-        custody: input.custody,
-        carries_operation: input.carries_operation,
-        declared_op: input.declared_op.as_ref(),
-        write_scope: &input.write_scope,
-        batch_size: role.batch.filter(|b| *b > 1),
-    })?;
+    // A tool's job runs here, in the unit's worktree; every other seat is dispatched to its agent.
+    let run_result = if is_job(bound) {
+        let worktree = PathBuf::from(text(input.record.get("worktree")).unwrap_or_default());
+        run_job(bound, &worktree)
+    } else {
+        host.dispatch_seat(&SeatDispatch {
+            unit_record: &input.record,
+            unit: &input.unit,
+            main_root: &input.main_root,
+            seat: &role.seat,
+            seat_unit: &role.unit,
+            round: role.round,
+            read_only: role.read_only,
+            bound,
+            assignment_id: &input.assignment_id,
+            assignment_dir: &input.assignment_dir,
+            objective: &input.objective,
+            inputs: &role.inputs,
+            admission: &input.admission,
+            case_context: input.case.as_ref().map(|(c, r)| (c.as_str(), r.as_str())),
+            runner_config: &input.runner,
+            committed_runner_config: &input.committed,
+            session: &role.session,
+            custody: input.custody,
+            carries_operation: input.carries_operation,
+            declared_op: input.declared_op.as_ref(),
+            write_scope: &input.write_scope,
+            batch_size: role.batch.filter(|b| *b > 1),
+        })?
+    };
     let elapsed = started.elapsed();
     let mut guard = lock(shared);
     let State { ctx, scope } = &mut *guard;
