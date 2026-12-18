@@ -15,6 +15,7 @@ import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -60,7 +61,7 @@ function setup() {
 // boundary: the generated lines are only proven usable by the host's own argument parser, start and admission, which no use-case test reaches.
 const fgos = (tmp, args) => spawnFgos([...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
 
-test('the proposal writes nothing, and the lines it generates are accepted by the real parser, the real start and the case', (t) => {
+test('the proposal writes nothing, and the lines it generates are accepted by the real parser, the real start and the case', { skip: macosGap('git-wal') }, (t) => {
   const tmp = setup();
   const worktree = path.join(makeFixtureDir('fgos-propose-wt-'), 'case');
   const slices = path.join(tmp, 'slices.json');

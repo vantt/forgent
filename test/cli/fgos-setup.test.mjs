@@ -2,6 +2,7 @@
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 import {
   assert,
   coexistPath,
@@ -27,7 +28,7 @@ test('init creates .fgos/ with no tracked event file and no Work view, exit 0', 
   assert.equal(fs.existsSync(path.join(cwd, '.fgos', 'cache', 'state.json')), false, 'no Work view is folded: the Work store core is gone');
 });
 
-test('init on a repository that setup never touched creates the machine id and the store locks directory itself', () => {
+test('init on a repository that setup never touched creates the machine id and the store locks directory itself', { skip: macosGap('event-store') }, () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-init-fresh-'));
   execFileSync('git', ['init', '-q', '-b', 'main'], { cwd });
   const stateRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-init-fresh-state-'));

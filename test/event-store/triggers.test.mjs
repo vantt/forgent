@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { addon, installFetchMapping, storeOf } from './phase07-fixture.mjs';
 import { stateRootFromEnv } from '../../scripts/lib/host-bin.mjs';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const registryFiles = JSON.parse(fs.readFileSync(path.join(repoRoot, 'packages/event-store/contracts/consumers.v1.json'), 'utf8'))
@@ -44,7 +45,7 @@ const HOST = process.env.FGOS_HOST_BIN;
 /** A group-writable locks directory makes every seal refuse, while a read verb never takes that lock. */
 const refuseSeals = (repo) => fs.chmodSync(path.join(repo, '.git/fgos/events/locks'), 0o775);
 
-test('a detached seal or sync child that fails leaves a record and exits non-zero', (t) => {
+test('a detached seal or sync child that fails leaves a record and exits non-zero', { skip: macosGap('git-wal') }, (t) => {
   const { repo, dir, store } = workRepo(t);
   addAt(store, 3600);
   refuseSeals(repo);
@@ -58,7 +59,7 @@ test('a detached seal or sync child that fails leaves a record and exits non-zer
   for (const record of faults) assert.match(record.message, /fgos doctor --fix/);
 });
 
-test('the same detached child failing again within the interval leaves no second record', (t) => {
+test('the same detached child failing again within the interval leaves no second record', { skip: macosGap('git-wal') }, (t) => {
   const { repo, dir, store } = workRepo(t);
   addAt(store, 3600);
   refuseSeals(repo);

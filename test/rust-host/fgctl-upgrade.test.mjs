@@ -15,6 +15,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
 import { computeArtifactDigest } from '../../scripts/lib/release-artifact.mjs';
 import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 import {
   FGCTL_BIN,
   activated,
@@ -717,7 +718,7 @@ test('download: fgctl upgrade downloads the target release, verifies SHA256SUMS,
 });
 
 
-test('holder-lock gate: a git that leaves a background gc while it borrows a lock passes upgrade and repair, and the escaped gc is ended with nothing left holding a lock', { skip: process.platform === 'win32' && 'no holder-lock driver on Windows' }, () => {
+test('holder-lock gate: a git that leaves a background gc while it borrows a lock passes upgrade and repair, and the escaped gc is ended with nothing left holding a lock', { skip: (process.platform === 'win32' && 'no holder-lock driver on Windows') || macosGap('lock-driver') }, () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-lock-gate-upgrade-'));
   // The borrow vectors build their throwaway repository under TMPDIR: pin it so the escaped gc can be looked for.
   const tmpDir = path.join(root, 'tmp');
