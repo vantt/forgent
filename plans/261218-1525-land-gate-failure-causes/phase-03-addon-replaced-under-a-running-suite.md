@@ -1,0 +1,44 @@
+# Phase 3: a staged native addon is never moved away under a process that loads it
+
+## Inputs
+
+- `reports/planner-261218-1525-land-gate-failed-causes.md`, group B, and friction `verify-addon-digest-race`
+  (2026-12-18 05:10): in one `fgos coding verify` run, 32 of 44 Node failures across `test/git/*.test.mjs` and
+  `test/runner/worktree-ports.test.mjs` answered `git-addon-unavailable: digest mismatch`
+  (`scripts/lib/native-door.mjs:103`); all 79 tests of those files pass when run alone. Friction
+  `test-flake-under-load` (2026-12-17) shows the same code twice in `test/git/e2e-consumer-noncoding.test.mjs`.
+- `scripts/lib/git-addon-stage.mjs`, `publishAddonDirectory`: when the target directory exists and `loads()` answers
+  false, it renames the published directory aside and removes it. A `loads()` that fails only because the machine
+  is loaded (a timeout) would remove a directory that other test processes are reading.
+- `scripts/lib/native-door.mjs`, `loadNativeAddon`: hashes the file named by the manifest it read; a file replaced
+  between that read and the hash is a digest mismatch.
+
+## Footprint
+
+`scripts/lib/git-addon-stage.mjs`, `scripts/lib/native-door.mjs`, `scripts/run-tests.mjs`,
+`test/distribution/native-addon.test.mjs`, `test/scripts/run-tests.test.mjs`.
+
+## Steps
+
+1. Reproduce first: run the files named above in two parallel `node scripts/run-tests.mjs` processes while a third
+   process stages the addon for the same checkout (`node scripts/git-addon.mjs` or whatever `ensureAddonForScript`
+   calls), and record which code path replaced or removed the file. Write the finding (path, line, sequence) into
+   `reports/phase-03-cause.md` before changing code.
+2. Fix the cause the reproduction names, inside the existing stage and load doors. The fix must keep both rules
+   already in the code: a published directory is never written into, and a process loads exactly one addon file.
+   Example shape if `publishAddonDirectory` is the cause: a directory that exists is moved aside only when it is
+   proven broken (its manifest or digest is wrong), never when a load probe merely failed or timed out.
+3. Add the reproduction as one test in `test/distribution/native-addon.test.mjs` (the file that owns the stage
+   door): a published directory that a slow or failing load probe judges is not removed while another process
+   holds it. Name why no existing test proves it.
+
+## Verify
+
+- `node scripts/run-tests.mjs test/distribution/native-addon.test.mjs test/scripts/run-tests.test.mjs`: green.
+- `fgos coding test run --base <plan branch point>`: green.
+- The step-1 reproduction, run again 5 times: no `digest mismatch`.
+
+## Rollback
+
+Revert the phase commit. The staged addon directories under `.fgos/runtime/git-addon/` are a cache; a stale one is
+rebuilt on the next stage.
