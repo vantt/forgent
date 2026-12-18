@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The component authority check answers zero: true model values, one moved type, one moved sweeper"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 footprint:
