@@ -1,6 +1,6 @@
 # Phase 2 stress: package and domain tests that run a script they wrote
 
-Branch `plan/lp2`, change `101974f341` (before the rebase: `bee1df6940` on `b5362f0939`). Machine shared with
+Branch `plan/lp2`, change `07266be846` (the stress ran on the same content as `bee1df6940`, before the rebase). Machine shared with
 other heads, phase 1's stress among them; the 1-minute load ran between 15 and 320 during the runs.
 
 ## How it ran

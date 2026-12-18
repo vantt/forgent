@@ -1,6 +1,6 @@
 # Phase 2 closing: package tests install executables through one door
 
-Branch `plan/lp2`, rebased on `origin/main` `d01be050aa`. Plan and phase status untouched (draft).
+Branch `plan/lp2`, rebased on `origin/main` `58d7d7064a` (after phase 1 landed). Plan and phase status untouched (draft).
 
 ## What changed
 
@@ -21,12 +21,13 @@ Branch `plan/lp2`, rebased on `origin/main` `d01be050aa`. Plan and phase status 
   (event-store, land). No crate was refused, so there is no `reports/phase-02-left.md`.
 - **Retry removed.** `distribution` `agent_config` tests used `RetryOnBusy` only for scripts they wrote themselves;
   they now use the plain `BoundedRunner`. `agent_hooks`' `RetryOnBusy` stays for the pin script production writes.
-- **Census.** `packages/git/contracts/mutation-census.v1.json` regenerated after the rebase (digests only).
+- **Census.** `packages/git/contracts/mutation-census.v1.json` regenerated after the rebase (digests only). It also
+  re-digests 28 event-store files that the macOS event-store land (`2147ce3cf6`) changed without regenerating it.
 
 ## Commits
 
-- `101974f341` test(packages): install every executed test script through fgos-process (p-egzfva5zkx)
-- `d73940beb7` chore(git): regenerate the mutation census for the moved test sources (p-egzfva5zkx)
+- `07266be846` test(packages): install every executed test script through fgos-process (p-egzfva5zkx)
+- `9ed6de2209` chore(git): regenerate the mutation census for the moved test sources (p-egzfva5zkx)
 - this report and `phase-02-stress.md`
 
 ## Gates
@@ -35,8 +36,8 @@ Branch `plan/lp2`, rebased on `origin/main` `d01be050aa`. Plan and phase status 
 |---|---|---|
 | `cargo fmt --all --check` | 0 | after the rebase |
 | `cargo clippy -p <9 touched crates> --all-targets -- -D warnings` | 0 | after the rebase |
-| `fgos coding authority check --diff b5362f0939` | 0 | 0 violations, 0 new |
-| touched tests, once, after the rebase | 0 | 18 groups, all green; full `head_request` binary 123/123 |
+| `fgos coding authority check --diff b5362f0939`, again `--diff origin/main` after the rebase | 0 | 0 violations, 0 new |
+| touched tests, once, after each rebase | 0 | 18 groups, all green; full `head_request` binary 123/123 |
 | stress: 20 runs per touched group beside `cargo test --workspace --exclude fgos` | 1 red in 360 runs | load (git-timeout), `phase-02-stress.md` |
 | `cargo test --workspace --exclude fgos -- --skip ten_thousand` (before the rebase, under load 15 to 320) | 101 | 5128 passed, 10 failed; classified below |
 | `node scripts/git-one-door-scan.mjs --root . --write-census` | 0 | 0 undeclared sites |
