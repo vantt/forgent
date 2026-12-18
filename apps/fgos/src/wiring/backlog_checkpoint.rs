@@ -531,9 +531,11 @@ fn under_slot(
     let tip = TipFiles::new(ports, tip);
     // The uncommitted portfolio edits of the main checkout: they are taken (imported and landed) with the render.
     let lent = held.lend().map_err(from_land)?;
+    // Only the dirt under the index feeders is taken, so only that is read.
+    let feeders: Vec<String> = INDEX_FEEDERS.iter().map(|s| (*s).to_owned()).collect();
     let baseline = ports
         .git
-        .preflight_commit(ports.repo, lent, None)
+        .preflight_commit(ports.repo, lent, None, Some(&feeders))
         .map_err(|e| refusal("checkpoint-status-unreadable", e.cause))?;
     let mut dirty: Vec<String> = baseline
         .dirty

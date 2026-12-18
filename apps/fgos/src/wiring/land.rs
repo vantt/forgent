@@ -23,7 +23,8 @@ use fgos_host_runtime::{
 };
 use fgos_human_gate::subject::ApprovedScope;
 use fgos_land::land::{
-    catch_up, land_with, ConsentRefusal, LandCommand, LandHooks, LandPorts, TailStep, TrunkChange,
+    catch_up, land_with, ConsentRefusal, LandCommand, LandHooks, LandPorts, LandRefusal, TailStep,
+    TrunkChange,
 };
 use fgos_observe::record::types::SubjectRef;
 use refusal::refused;
@@ -237,15 +238,24 @@ fn config_globs(main: &Path, key: &str) -> Result<Vec<String>, CategorisedRefusa
     }
 }
 
+/// What a land reached, delivered or refused: the steps it timed before its merge slot, and the land's own refusal
+/// when it refused (the step it arose in and the Git command that ran out of time). A refusal raised before the land
+/// ran leaves `refusal` empty.
+#[derive(Default)]
+pub(crate) struct Reached {
+    pub outside: Vec<TailStep>,
+    pub refusal: Option<LandRefusal>,
+}
+
 /// Runs the land. `slot_wait_ms` bounds the wait for the target's merge slot; it is the caller's, because a caller that
-/// holds an uncommitted edit in the main checkout must not sit on a held slot while that edit waits. `outside` receives
-/// the steps the land timed before its merge slot, whether it was delivered or refused, so the caller's record carries
-/// them even when the answer is a refusal.
+/// holds an uncommitted edit in the main checkout must not sit on a held slot while that edit waits. `reached` receives
+/// what the land reached, whether it was delivered or refused, so the caller's record carries it even when the answer
+/// is a refusal.
 pub(crate) fn run_land(
     root: &Path,
     command: &LandCommand,
     slot_wait_ms: u64,
-    outside: &mut Vec<TailStep>,
+    reached: &mut Reached,
 ) -> Result<Value, CategorisedRefusal> {
     // Below the machine's free-disk floor a land is refused before anything is made, and asked again before each
     // branch attempt's candidate.
@@ -335,14 +345,16 @@ pub(crate) fn run_land(
             now: None,
         },
     );
-    *outside = run.outside_steps;
+    reached.outside = run.outside_steps;
     let landed = run.result.map_err(|why| {
         let mut detail = why.detail_with_note();
         // A refused land's answer names the steps it reached, so the time it spent is readable without the log.
-        if !outside.is_empty() {
-            detail.push_str(&format!("\nsteps reached: {}", step_line(outside)));
+        if !reached.outside.is_empty() {
+            detail.push_str(&format!("\nsteps reached: {}", step_line(&reached.outside)));
         }
-        refused(&why.code, detail)
+        let answer = refused(&why.code, detail);
+        reached.refusal = Some(why);
+        answer
     })?;
     // What follows the land call still belongs to its tail: `tail_ms` is the land's own tail plus this.
     let returned = Instant::now();
@@ -686,16 +698,23 @@ pub fn answer(
         LandVerb::Run(command) => {
             let started = Instant::now();
             let records = record_root(root);
-            let mut outside = Vec::new();
+            let mut reached = Reached::default();
             let result = run_land(
                 root,
                 command,
                 fgos_holder_lock::BUSY_CEILING_MS,
-                &mut outside,
+                &mut reached,
             );
             let elapsed = started.elapsed();
             record_land_attempt(&records, payload_root, command, &result, elapsed);
-            refusal::record(&records, payload_root, command, &result, elapsed);
+            refusal::record(
+                &records,
+                payload_root,
+                command,
+                &result,
+                elapsed,
+                reached.refusal.as_ref(),
+            );
             let data = result?;
             let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
             let warnings = data["checkoutWarning"].as_str().into_iter().chain(

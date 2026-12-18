@@ -107,7 +107,10 @@ impl Drop for Fixture {
 #[test]
 fn literal_scoped_commit_real_hook_and_replay() {
     let f = Fixture::new();
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     fs::write(f.tree.join("[literal]"), "selected").unwrap();
     fs::write(f.tree.join("outside"), "outside").unwrap();
     let request = CommitRequest {
@@ -159,7 +162,10 @@ fn hook_tree_tampering_reports_real_effect() {
     fs::write(&hook, "#!/bin/sh\nprintf hook > a\ngit add a\n").unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     git(&f.main, &["config", "core.hooksPath", "hooks"]);
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     fs::write(f.tree.join("a"), "producer").unwrap();
     let request = CommitRequest {
         writes: vec!["a".into()],
@@ -207,7 +213,10 @@ fn a_hook_refusal_closes_the_operation_with_the_same_cause_on_a_merge_head_as_on
         fs::write(&hook, "#!/bin/sh\necho refused >&2\nexit 1\n").unwrap();
         fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
         git(&f.main, &["config", "core.hooksPath", "hooks"]);
-        let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+        let baseline = f
+            .driver
+            .preflight_commit(&f.repo, f.held(), None, None)
+            .unwrap();
         fs::write(f.tree.join("a"), "producer").unwrap();
         let request = CommitRequest {
             writes: vec!["a".into()],
@@ -466,7 +475,10 @@ fn sync_prepare_keeps_a_trunk_only_store_change_and_restores_a_branch_store_chan
 #[test]
 fn noop_commit_is_durable_and_a_retry_stays_unchanged() {
     let f = Fixture::new();
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     let request = CommitRequest {
         writes: vec!["a".into()],
         message: "noop".into(),
@@ -521,7 +533,10 @@ fn commit_of_a_thousand_paths_in_a_dirty_worktree_stays_within_the_record_bound(
         ResolveRepo::Repository(r) => r,
         _ => panic!(),
     };
-    let baseline = f.driver.preflight_commit(&main, vec![], None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&main, vec![], None, None)
+        .unwrap();
     assert!(baseline.dirty.len() >= 600);
     fs::create_dir_all(f.main.join("data")).unwrap();
     for n in 0..1000 {
@@ -598,7 +613,10 @@ fn interrupted_as(
             Ok(())
         }
     }
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     let request = CommitRequest {
         writes: vec!["a".into()],
         message: "interrupted".into(),
@@ -690,7 +708,10 @@ fn interrupted_as(
 fn commit_whose_intent_exceeds_the_record_bound_is_refused_before_any_record_and_retries_cleanly() {
     let f = Fixture::new();
     let head = git(&f.tree, &["rev-parse", "HEAD"]);
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     fs::write(f.tree.join("fresh"), "producer bytes").unwrap();
     let request = |message: String| CommitRequest {
         writes: vec!["fresh".into()],
@@ -735,7 +756,10 @@ fn commit_whose_intent_exceeds_the_record_bound_is_refused_before_any_record_and
     assert_eq!(result.status, ResultCode::Committed);
 }
 fn fresh_commit(f: &Fixture, id: &str) {
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     fs::write(f.tree.join("fresh"), id).unwrap();
     let request = CommitRequest {
         writes: vec!["fresh".into()],
@@ -920,7 +944,10 @@ fn terminal_commit_history_is_bounded_and_compacted_receipts_replay() {
     let f = Fixture::new();
     let mut first = None;
     for n in 0..9 {
-        let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+        let baseline = f
+            .driver
+            .preflight_commit(&f.repo, f.held(), None, None)
+            .unwrap();
         fs::write(f.tree.join("a"), format!("version {n}")).unwrap();
         let request = CommitRequest {
             writes: vec!["a".into()],
@@ -1193,7 +1220,10 @@ fn legacy_chains_from_a_dead_checkout_are_abandoned_without_replay() {
         if residue {
             fs::write(&residue_path, "interrupted append").unwrap();
         }
-        let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+        let baseline = f
+            .driver
+            .preflight_commit(&f.repo, f.held(), None, None)
+            .unwrap();
         fs::write(f.tree.join("fresh"), "new checkout").unwrap();
         let receipt = f
             .driver
@@ -1392,7 +1422,10 @@ fn lifecycle_attempts_exclude_commit_and_sync() {
     }
     for action in ["create", "remove", "move"] {
         let f = Fixture::new();
-        let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+        let baseline = f
+            .driver
+            .preflight_commit(&f.repo, f.held(), None, None)
+            .unwrap();
         let path = f.tree.to_str().unwrap();
         let kind = match action {
             "create" => wal::OperationKind::WorktreeCreate {
@@ -1898,7 +1931,10 @@ fn objects_of_commit(f: &Fixture, base: &str) -> u64 {
 /// A nested file is written and committed with the commit's receipt refused at
 /// its first object: the commit is on the branch, the chain has no outcome.
 fn unacknowledged_nested_commit(f: &Fixture, id: &'static str) -> String {
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     fs::create_dir_all(f.tree.join("deep/er")).unwrap();
     fs::write(f.tree.join("deep/er/file"), "new blob").unwrap();
     let refusing = ObjectSteps::new(f, id, Some(1));
@@ -1929,7 +1965,10 @@ fn loose_object(f: &Fixture, oid: &str) -> PathBuf {
 fn scoped_commit_makes_staged_objects_durable_before_the_branch_moves_and_the_commit_before_the_receipt(
 ) {
     let f = Fixture::new();
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     fs::create_dir_all(f.tree.join("deep/er")).unwrap();
     fs::write(f.tree.join("deep/er/file"), "new blob").unwrap();
     let steps = ObjectSteps::new(&f, "durable", None);
@@ -1955,7 +1994,10 @@ fn scoped_commit_makes_staged_objects_durable_before_the_branch_moves_and_the_co
 #[test]
 fn a_refused_staged_object_sync_never_reaches_git_commit() {
     let f = Fixture::new();
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     fs::create_dir_all(f.tree.join("deep/er")).unwrap();
     fs::write(f.tree.join("deep/er/file"), "new blob").unwrap();
     let steps = ObjectSteps::new(&f, "refused", None).refusing_staged_at(2);
@@ -2060,7 +2102,10 @@ fn staged_objects_a_cut_left_empty_are_healed_so_the_commit_names_readable_objec
     // Every object of the change emptied (Git cannot even list the trees), then only the blob.
     for blob_only in [false, true] {
         let f = Fixture::new();
-        let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+        let baseline = f
+            .driver
+            .preflight_commit(&f.repo, f.held(), None, None)
+            .unwrap();
         let emptied = leave_staged_objects_empty(&f, blob_only);
         assert_eq!(emptied.len(), if blob_only { 1 } else { 4 });
         let result = f
@@ -2095,7 +2140,10 @@ fn a_corrupt_staged_object_that_cannot_be_healed_refuses_before_git_commit() {
     if fs::metadata("/proc/self").unwrap().uid() == 0 {
         return;
     }
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     let emptied = leave_staged_objects_empty(&f, false);
     let blob = git(&f.tree, &["hash-object", "deep/er/file"]);
     assert!(emptied.contains(&blob));
@@ -2177,7 +2225,10 @@ fn scoped_commit_drops_store_paths_and_ignores_absent_skip_worktree_paths() {
     git(&f.tree, &["update-index", "--skip-worktree", "sparse"]);
     fs::remove_file(f.tree.join("sparse")).unwrap();
 
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     fs::write(f.tree.join("product.txt"), "product code\n").unwrap();
     fs::create_dir_all(f.tree.join(".fgos")).unwrap();
     fs::write(f.tree.join(".fgos/config.yaml"), "fresh config\n").unwrap();
@@ -2217,7 +2268,10 @@ fn scoped_commit_drops_store_paths_and_ignores_absent_skip_worktree_paths() {
 #[test]
 fn scoped_commit_takes_a_literally_declared_store_file_but_not_other_store_paths() {
     let f = Fixture::new();
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     fs::write(f.tree.join("product.txt"), "product code\n").unwrap();
     fs::create_dir_all(f.tree.join(".fgos")).unwrap();
     fs::write(f.tree.join(".fgos/config.yaml"), "declared config\n").unwrap();
@@ -2278,7 +2332,10 @@ fn is_settled(f: &Fixture, id: &str) -> bool {
 #[test]
 fn a_scoped_commit_settles_a_dead_writers_pending_chain_on_meet_and_still_refuses_a_live_one() {
     let f = Fixture::new();
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     interrupted(&f, "interrupted", 2, false);
     fs::write(f.tree.join("fresh"), "fresh").unwrap();
     let request = CommitRequest {
@@ -2345,7 +2402,10 @@ fn refused_hook_restores_existing_ignored_bytes_and_removes_new_ignored_files_in
     .unwrap();
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     git(&f.main, &["config", "core.hooksPath", "hooks"]);
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     fs::write(f.tree.join("a"), b"producer").unwrap();
     let result = f.driver.scoped_commit(
         &f.repo,
@@ -2380,7 +2440,10 @@ fn a_scoped_commit_ignores_a_tree_past_the_listing_bound() {
             fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
             git(&f.main, &["config", "core.hooksPath", "hooks"]);
         }
-        let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+        let baseline = f
+            .driver
+            .preflight_commit(&f.repo, f.held(), None, None)
+            .unwrap();
         fs::write(f.tree.join("a"), "producer").unwrap();
         let request = CommitRequest {
             writes: vec!["a".into()],

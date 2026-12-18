@@ -21,6 +21,8 @@ Capability: `code:implement`.
 - `apps/fgos/src/wiring/land.rs`
 - `apps/fgos/src/wiring/land/refusal.rs`
 - `packages/supervision/rust/observe-kinds.json`
+- `packages/land/rust/observe-kinds.json`
+- `apps/fgos/src/wiring/supervision.rs`
 
 ## Steps
 

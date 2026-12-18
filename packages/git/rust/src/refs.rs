@@ -50,6 +50,8 @@ impl wal::PublicationAuthority for Authority<'_> {
         Ok(())
     }
 }
+/// Every registered checkout with its topology, `None` for a bare one, as [`GitDriver::checkouts`] lists them.
+pub(crate) type Checkouts = Vec<(WorktreeFact, Option<RepoHandle>)>;
 fn checkout_facts(rows: &[(WorktreeFact, Option<RepoHandle>)]) -> Vec<(Vec<u8>, Option<RefName>)> {
     rows.iter()
         .map(|(f, _)| (f.path.clone(), f.branch.clone()))
@@ -476,7 +478,7 @@ pub(crate) fn byte_path(bytes: &[u8]) -> Result<PathBuf> {
 /// The shortest leading part of `path` where something on disk stands in the way of writing it: a
 /// component that is not a directory, or anything at the full path. A symlink is never followed, and
 /// only an absent component means the path is free.
-fn standing_in_the_way<'a>(root: &Path, path: &'a [u8]) -> Result<Option<&'a [u8]>> {
+pub(crate) fn standing_in_the_way<'a>(root: &Path, path: &'a [u8]) -> Result<Option<&'a [u8]>> {
     let ends = path
         .iter()
         .enumerate()
@@ -719,69 +721,18 @@ impl GitDriver {
             _ => Err(failure("worktree-registration-uncertain")),
         }
     }
-    pub(crate) fn checkouts(
-        &self,
-        repo: &RepoHandle,
-    ) -> Result<Vec<(WorktreeFact, Option<RepoHandle>)>> {
+    /// Every registered checkout with its topology, `None` for a bare one. The branch is the listing's own `branch`
+    /// line, read from each checkout's admin `HEAD`; the topology is read from the admin directories on disk. Nothing
+    /// here starts a Git child per checkout, so a listing costs one `worktree list` however many linked worktrees
+    /// exist. A caller that runs Git in one of them resolves that one with [`Self::registered_checkout`].
+    pub(crate) fn checkouts(&self, repo: &RepoHandle) -> Result<Checkouts> {
         let mut cursor = None;
         let mut result = vec![];
         loop {
             let page = self.list_worktrees(repo, cursor, 4096)?;
             for fact in page.entries {
-                let resolved = match self.registered_topology(repo, &fact)? {
-                    Some(mut r) => {
-                        // Same checkout, same operation: reuse stamp-validated facts.
-                        // Other worktrees can have different worktree config.
-                        if let Some(config) = repo
-                            .checkout_config
-                            .as_ref()
-                            .filter(|_| r.same_checkout(repo))
-                        {
-                            r.object_format = repo.object_format;
-                            r.layout = repo.layout.clone();
-                            r.checkout_config = Some(std::sync::Mutex::new(
-                                config
-                                    .lock()
-                                    .map_err(|_| failure("config-cache-poisoned"))?
-                                    .clone(),
-                            ));
-                        } else {
-                            r = match self
-                                .resolve_repo(&byte_path(&fact.path)?, repo.trusted_main_root())?
-                            {
-                                ResolveRepo::Repository(r) => r,
-                                _ => return Err(failure("worktree-registration-uncertain")),
-                            };
-                        }
-                        Some(r)
-                    }
-                    None => None,
-                };
-                // Resolve registered admin HEAD, never a worker gitfile.
-                if let Some(r) = &resolved {
-                    self.preflight(r)?;
-                    let head = self.invoke(
-                        Some(r),
-                        r.trusted_main_root(),
-                        &["symbolic-ref", "-q", "HEAD"],
-                        Policy::Inspect,
-                        None,
-                        true,
-                        4096,
-                        Duration::from_secs(30),
-                    )?;
-                    let branch = if head.success {
-                        Some(head.stdout.strip_suffix(b"\n").unwrap_or(&head.stdout))
-                    } else if head.code == Some(1) {
-                        None
-                    } else {
-                        return Err(head.error("worktree-head-unreadable"));
-                    };
-                    if branch != fact.branch.as_ref().map(|b| b.as_str().as_bytes()) {
-                        return Err(failure("worktree-head-uncertain"));
-                    }
-                }
-                result.push((fact, resolved));
+                let topology = self.registered_topology(repo, &fact)?;
+                result.push((fact, topology));
             }
             if page.complete {
                 break;
@@ -789,6 +740,39 @@ impl GitDriver {
             cursor = page.next_cursor;
         }
         Ok(result)
+    }
+    /// The handle of the registered checkout `fact` that a Git command will run in: the same checkout reuses the
+    /// operation's stamp-validated facts, any other checkout is resolved afresh (it can have its own worktree config);
+    /// either is preflighted. A bare registration has no checkout to run in.
+    pub(crate) fn registered_checkout(
+        &self,
+        repo: &RepoHandle,
+        fact: &WorktreeFact,
+    ) -> Result<RepoHandle> {
+        let mut r = self
+            .registered_topology(repo, fact)?
+            .ok_or_else(|| failure("checkout-custody-required"))?;
+        if let Some(config) = repo
+            .checkout_config
+            .as_ref()
+            .filter(|_| r.same_checkout(repo))
+        {
+            r.object_format = repo.object_format;
+            r.layout = repo.layout.clone();
+            r.checkout_config = Some(std::sync::Mutex::new(
+                config
+                    .lock()
+                    .map_err(|_| failure("config-cache-poisoned"))?
+                    .clone(),
+            ));
+        } else {
+            r = match self.resolve_repo(&byte_path(&fact.path)?, repo.trusted_main_root())? {
+                ResolveRepo::Repository(r) => r,
+                _ => return Err(failure("worktree-registration-uncertain")),
+            };
+        }
+        self.preflight(&r)?;
+        Ok(r)
     }
     /// `ensureBranch` means exact expected absence, not blind branch overwrite.
     pub fn ensure_branch(
@@ -923,6 +907,7 @@ impl GitDriver {
                 used.push(row);
             }
         }
+        let resolved;
         let tree = if checkout {
             if used.len() != 1 {
                 return Err(failure("checkout-custody-required"));
@@ -945,6 +930,8 @@ impl GitDriver {
             if custody_path.as_ref() != Some(&lock) {
                 return Err(failure("checkout-custody-required"));
             }
+            resolved = self.registered_checkout(repo, &used[0].0)?;
+            let target = &resolved;
             if !self
                 .status(
                     target,

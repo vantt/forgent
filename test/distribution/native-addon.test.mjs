@@ -7,9 +7,9 @@ import path from 'node:path';
 import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {ensureHostBin, ensureGitAddon as buildAddon, reuseGitAddon, gitAddonDirectory, gitAddonSourceDigest, GIT_ADDON_SOURCE_DIGEST_FILE, GIT_ADDON_KEEP_MS} from '../../scripts/lib/git-addon-stage.mjs';
 import {archiveDirectory, ARCHIVE_SHA256} from '../../scripts/ort-static.mjs';
-import {DEV_ADDON_FILE, readDevAddon, writeDevHostRelease} from '../../scripts/lib/dev-host-manifest.mjs';
+import {DEV_ADDON_FILE, readDevAddon, readStagedManifest, writeDevHostRelease} from '../../scripts/lib/dev-host-manifest.mjs';
 import {ensureGitAddon, root} from '../helpers/git-addon.mjs';
-import { nativeAddonLibraryName, gitCapabilitiesForHost } from '../../scripts/lib/release-artifact.mjs';
+import { nativeAddonLibraryName, gitCapabilitiesForHost, hashFile } from '../../scripts/lib/release-artifact.mjs';
 const built = ensureGitAddon();
 
 // A verified ort archive in the machine folder `env` names, so a script's ensureOrtStatic never downloads it.
@@ -344,7 +344,7 @@ test('a script prints one build line before it builds the addon and none when it
   } finally { fs.rmSync(temp, {recursive: true, force: true}); }
 });
 
-test('a published digest directory is never rewritten: a second stage of the same sources reuses it and a concurrent pair both end loadable', {skip: process.platform === 'win32'}, async () => {
+test('a published digest directory is never rewritten: a second stage of the same sources, or the dev launcher with other bytes built from them, reuses it, and a concurrent pair both end loadable', {skip: process.platform === 'win32'}, async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-addon-immutable-'));
   try {
     const {repo, env} = stubCheckout(temp, {cargoBody: copyingCargo});
@@ -362,6 +362,23 @@ test('a published digest directory is never rewritten: a second stage of the sam
     assert.deepEqual(identity(), before, 'the published files keep their inode and mtime');
     const leftovers = () => fs.readdirSync(path.dirname(publishedDir)).filter(name => name.endsWith('.tmp'));
     assert.deepEqual(leftovers(), [], 'no private directory is left behind');
+    // The dev launcher is the other stager. Its `cargo build -p fgos -p fgos-node-addon` unifies features, so the same
+    // sources give other addon bytes; written into this directory they failed a running suite's test files, which
+    // hold the manifest read at import, with `digest mismatch` (plans/261218-1525-land-gate-failure-causes,
+    // reports/phase-03-cause.md). It must reuse the directory as it is.
+    const held = readStagedManifest(first.manifest).components.nativeAddon.digest;
+    const unified = path.join(temp, 'target-dev', 'debug');
+    fs.mkdirSync(unified, {recursive: true});
+    fs.writeFileSync(path.join(unified, nativeAddonLibraryName()), Buffer.concat([fs.readFileSync(built.addon), Buffer.from('unified-features')]));
+    fs.copyFileSync(built.hostBin, path.join(unified, 'fgos'));
+    fs.chmodSync(path.join(unified, 'fgos'), 0o755);
+    const launcher = path.join(root, 'scripts', 'run-rust-dev-host.mjs');
+    const launch = `import {stageLauncherDoor} from ${JSON.stringify(launcher)}; stageLauncherDoor(${JSON.stringify(path.dirname(unified))}, ${JSON.stringify(repo)}); console.log(process.env.FGOS_ACTIVE_MANIFEST_PATH);`;
+    const launched = spawnSync(process.execPath, ['--input-type=module', '-e', launch], {cwd: repo, env, encoding: 'utf8'});
+    assert.equal(launched.status, 0, launched.stderr);
+    assert.equal(launched.stdout.trim(), first.manifest, 'the launcher points its door at the published directory');
+    assert.deepEqual(identity(), before, 'the launcher replaces no published file');
+    assert.equal(hashFile(first.addon).slice(7), held, 'the addon still matches the digest a running test holds');
 
     // A concurrent pair on fresh sources: one publishes, the other reuses it or loses the rename; both end loadable.
     fs.writeFileSync(path.join(repo, 'apps/fgos/src/main.rs'), 'fn main() { println!("race"); }\n');

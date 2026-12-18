@@ -1,10 +1,10 @@
 {
-  "request": "Refresh the plan branch on main and regenerate the census (phase 2 step 7).",
+  "request": "Refresh the plan branch on main: resolve docs/platform/git/spec.md keeping both sides, and regenerate the census (phase 2 step 7).",
   "slices": [
     {
       "id": "refresh",
-      "objective": "Sync onto main; regenerate the census.",
-      "writes": ["packages/git/contracts/mutation-census.v1.json"],
+      "objective": "Sync onto main; keep both sides of docs/platform/git/spec.md; regenerate the census.",
+      "writes": ["docs/platform/git/spec.md", "packages/git/contracts/mutation-census.v1.json"],
       "verify": "node scripts/git-one-door-scan.mjs --root . --check"
     }
   ]
