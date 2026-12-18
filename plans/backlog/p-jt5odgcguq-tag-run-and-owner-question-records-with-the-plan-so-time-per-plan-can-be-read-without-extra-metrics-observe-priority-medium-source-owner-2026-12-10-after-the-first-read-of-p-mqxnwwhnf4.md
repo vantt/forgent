@@ -4,6 +4,8 @@ title: "Tag run and owner-question records with the plan, so time per plan can b
 status: proposed
 priority: P2
 area: observe
+source:
+  - plan:261218-1500-phase-time-from-work-item-phase-facts
 created: 2026-12-10
 createdBy: agent:claude-5cs6@fg-server
 ---

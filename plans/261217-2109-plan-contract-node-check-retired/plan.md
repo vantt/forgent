@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The Node plan contract check is gone: branch checks, skills and doctrine call the coding-pack verb"
-status: draft
+status: done
 priority: P2
 blockedBy:
   - 261217-2108-plan-contract-one-coding-verb

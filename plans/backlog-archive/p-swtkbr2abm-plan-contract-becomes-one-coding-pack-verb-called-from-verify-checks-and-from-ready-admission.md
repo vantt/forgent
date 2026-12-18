@@ -1,7 +1,8 @@
 ---
 id: p-swtkbr2abm
 title: Plan contract becomes one coding-pack verb, called from verify.checks and from ready admission
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: coding-pack
 workType: task
