@@ -1,7 +1,8 @@
 ---
 id: p-6zzm6c3fxc
 title: "fgos land refuses 'fast-forward main: git-timeout' on a loaded machine after a long sync"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: git
 workType: task
