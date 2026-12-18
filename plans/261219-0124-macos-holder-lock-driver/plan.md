@@ -23,6 +23,9 @@ footprint:
 source:
   - p-ciwn2xwl4i
 created: 2026-12-19
+lead: planner
+host: fg-server2-jdp2bv
+base: 011c2ab000
 ---
 
 # macOS lists lock holders, admits borrowed locks and exchanges paths atomically
