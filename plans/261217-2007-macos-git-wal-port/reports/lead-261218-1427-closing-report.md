@@ -57,7 +57,7 @@ lock-holder listing and atomic exchange) owns that cause; no new row was needed.
 - The first land was refused `land-conflict-aborted` on the census, because main moved during the 56-minute gate. A
   sync unit regenerated it.
 
-## Land: parked
+## Land
 
 `fgos land macos-git-wal-port/plan` on the verified tip `b738564fd2` was refused `main-checkout-dirty-overlap`
 (ticket c-53678-1797582594295): `.fgos/config.yaml` is dirty in the main checkout from an edit that is not this plan's.
@@ -79,3 +79,15 @@ worktree's git directory is read-only to the lead, `fgos run --sync` is refused 
 `fgos workflow propose` answers `host-output-unreadable` with its JSON cut at about 2280 bytes before the refusals
 (friction `workflow-propose-output-truncated`). The spec conflict needs both sides kept: main's changes and §5
 "macOS: the Git journal". Phase 2 is parked again; supervisor event raised.
+
+### Landed 2026-12-18 23:36 (lead)
+
+The owner finished the refresh by hand: `f55a8ac215` (main at `49342c5ef3`, spec kept both sides) and `9cd55c8a97`
+(main at `a2d607d153`, census regenerated, `git-one-door-scan --check` 0 undeclared). The branch differed from main only
+in this plan's footprint. `fgos land macos-git-wal-port/plan` (ticket c-26996-1797611747279) landed it as
+`d4435ad19d` with all seven footprint files, no retries. `wal.rs` did not change after macOS run 50235629051, so that
+run still proves criteria 1 to 4. Phase 2 and the plan are `done`.
+
+Cleanup: the land kept the worktree `/home/vantt/projects/forgent-worktrees/261217-2007-macos-git-wal-port-plan`
+(`worktree-live-cwd-preserved`) and the branch (`branch-in-use`); both are delivered and go to the supervisor for
+`fgos worktree remove --delivered-to main`.
