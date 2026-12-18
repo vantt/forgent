@@ -28,6 +28,8 @@ Capability: `code:debug`.
    crate, under `strace -f -tt -T -s 300 -e trace=execve,wait4 -o <scratch>/catch-up.strace`. If the dev host can
    land in the fixture (`npm run fgos:dev -- land --paths <file> --message trace` run with `INIT_CWD` set to
    `main/`), trace that too; it also covers fetch and the slot.
+   `fgos backlog checkpoint` lands its rendered files through this same paths land (`land_paths_held`), so the
+   paths-land trace stands for it; say so in the report and name any checkpoint-only Git read you see.
 4. Trace a branch land the same way (one commit on a branch of the fixture), to cover the refusals that were labelled
    `prepare` after 160 s to 2207 s.
 5. From the traces, list every Git argv with its wall time (execve to wait4), group them by what they read

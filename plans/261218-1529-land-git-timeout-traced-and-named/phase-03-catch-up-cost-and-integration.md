@@ -4,7 +4,7 @@ Capability: `code:implement`.
 
 ## Inputs
 
-- `plan.md` of this plan: Facts, criteria 4 to 6, Risks.
+- `plan.md` of this plan: Facts, criteria 4, 6 and 7, Risks.
 - `reports/trace-land-git-timeout.md` (phase 2): the argv that runs out of time and the reads that grow with the
   checkout. It decides what this phase changes.
 - `docs/platform/git/spec.md` (the `catchUpMainCheckout` row, around line 123, and the lock table around 300).
@@ -29,7 +29,8 @@ Capability: `code:implement`.
 
 ## Steps
 
-1. Merge phase 1 into the plan branch first (it is a dependency); this phase runs on the plan branch.
+1. Merge phases 1 and 4 into the plan branch first (they are dependencies); this phase runs on the plan branch, and
+   it keeps phase 4's own-chain settle and its tests as they are.
 2. Run impact analysis on every function the trace names before editing it; warn in the phase result on HIGH or
    CRITICAL.
 3. Change only the reads the trace names. Candidates read before the trace, to confirm or drop:
@@ -52,7 +53,7 @@ Capability: `code:implement`.
 6. If the trace names no proportional read to remove (the slow command is `fetch`, or one plumbing read slowed only by
    load), stop after step 5's docs for phase 1's change, and report it to the lead as a core deviation of criterion
    4; do not raise a deadline.
-7. Integration: on the plan branch with phases 1 and 3, run the affected tests, then hand the closing gate to the lead.
+7. Integration: on the plan branch with phases 1, 3 and 4, run the affected tests, then hand the closing gate to the lead.
 
 ## Verify
 
