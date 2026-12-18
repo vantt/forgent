@@ -4,6 +4,7 @@ title: "Time per plan reads without a lookup: phase time comes from the phase st
 status: draft
 priority: P2
 blockedBy: []
+base: 05de3075b9ff9ec30ae432c9ed293237483f8cda
 footprint:
   - plans/261218-1500-phase-time-from-work-item-phase-facts/**
   - apps/fgos/src/wiring/observe_sources/phase_status.rs
