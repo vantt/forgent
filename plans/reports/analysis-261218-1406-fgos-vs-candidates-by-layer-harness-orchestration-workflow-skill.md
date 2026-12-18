@@ -1,6 +1,6 @@
 # fgOS so với ứng viên cùng tầng: harness, điều phối, workflow, skill
 
-Ngày 2026-12-18. Chỉ đọc, không đổi mã. Báo cáo này thay cách chia trong `analysis-261218-1346-fgopc-vs-fgos-coding-domain-comparison.md` (giữ nguyên báo cáo đó, không sửa). Lý do thay: báo cáo trước so fgOS với từng giải pháp như một khối, nên so nhầm loại (ví dụ so thư viện skill superpowers với cả nền tảng fgOS). Lần này mỗi tầng chỉ so với ứng viên cùng tầng.
+Ngày 2026-12-18. Chỉ đọc, không đổi mã. Báo cáo này đã gom báo cáo `analysis-261218-1346-fgopc-vs-fgos-coding-domain-comparison.md` (bản chia theo nhóm tiêu chí, commit `4574828735`) vào đây và thay nó; file đó đã xóa khỏi main, còn trong lịch sử git. Phần xuyên tầng của bản đó (bảo mật, ba thuộc tính tất định/nhanh/rõ, vài điểm hạ tầng, đính chính) nằm ở mục 9. Lý do đổi cách chia: báo cáo trước so fgOS với từng giải pháp như một khối, nên so nhầm loại (ví dụ so thư viện skill superpowers với cả nền tảng fgOS). Lần này mỗi tầng chỉ so với ứng viên cùng tầng.
 
 ## 0. Phạm vi và cách làm
 
@@ -262,7 +262,7 @@ fgOS: `core/skills/*` (17 skill), `domains/coding/skills/fgos-coding-*`, `core/s
 
 ## 7. So với báo cáo trước (`analysis-261218-1346-...`)
 
-- Giữ nguyên báo cáo đó. Phần nhận định về wake (gộp, chống vòng) đã đính chính ở đó và được xác nhận lại ở đây.
+- Báo cáo đó đã được gom vào mục 9 của bản này. Nhận định về wake (gộp, chống vòng) đã đính chính ở mục 9.4 và được xác nhận lại ở mục 3.
 - Thay đổi: superpowers chuyển sang tầng skill; Kaneo và gr8r-studio bị loại; Archon sdlc bị đánh dấu deprecated; thêm ứng viên chưa có trước đây (gastown, symphony, takt, BMAD, spec-kit, pstack, MetaGPT, ChatDev, openclaw, zeroshot, open-swe, gh-aw, vibe-kanban, orca).
 - Hướng chung không đổi: fgOS dẫn về tất định, chậm về tốc độ. Điểm mới là phần HỌC giờ có nguồn cụ thể và thứ tự ưu tiên theo mức hội tụ ở mục 6.
 - Phần cắt "BỎ" mới thêm: skill quá lớn có tên và số byte, kiểm skill bằng so khớp câu chữ, đoạn lịch sử trong `coding-worker-contract.md`, backoff riêng cho supervisor, `scripts/plan-contract-check.mjs`.
@@ -274,3 +274,70 @@ fgOS: `core/skills/*` (17 skill), `domains/coding/skills/fgos-coding-*`, `core/s
 3. **Bench skill tất định** và **QA mù mã nguồn**: hai tính năng mới, cần chủ chọn theo RUL104.
 4. Mở row cho nhóm HỌC có độ tin cậy cao (`gate-integrity`, phân xử finding, khai báo vòng lặp, claim hết hạn): cần kiểm trùng `plans/backlog.md` trước. Chưa tạo row nào.
 5. Rút gọn skill và instruction lớn (mục 5 BỎ 2 và 3): làm theo plan riêng hay gộp vào việc nào đang có.
+
+## 9. Phụ lục: tiêu chí xuyên tầng, gom từ báo cáo `analysis-261218-1346-...`
+
+Các mục dưới cắt ngang cả bốn tầng nên không xếp được vào một tầng. Điểm số và ứng viên ở đây là của lần so trước (so từng giải pháp như một khối), nên chỉ dùng cho những gì không trùng với mục 2 đến 5.
+
+### 9.1 Bảo mật và quản trị
+
+Điểm (tất định / nhanh / rõ): fgOS 4 / 3 / 3; Paperclip 4 / 3 / 4; OpenMausBot 3 / 4 / 4; Multica 3 / 5 / 3; đội coding fgOPC 2 / 4 / 3.
+
+| Cơ chế | Tình trạng ở fgOS | Kết luận |
+|---|---|---|
+| Cờ `--acknowledge-iron-law` | Do caller tự gõ, lần từ chối chỉ in stderr, không ghi lại. Đo trong plan Iron Law: 19 trên 204 commit chạm class | **BỎ**; plan nháp `261218-1217-iron-law-refusal-from-facts`, chờ `q-wb6tznw64v` |
+| Merge consent theo diff thật | Quyết từ dữ kiện, nhưng hỏi 20 trên 80 commit non-merge (25%) | GIỮ cách quyết; **BỎ** việc hỏi khi diff nằm trong footprint đã duyệt (plan `261218-1049-merge-consent-plan-footprint`, chủ đã chọn A) |
+| Duyệt thường trực | Chưa có | HỌC ý (gstack, `coding.md` §3.3 của fgOPC); quyền sinh từ footprint và class rủi ro máy kiểm được, không từ câu chữ của chủ |
+| Kênh được coi là người duyệt | Chỉ hook, dashboard, CLI không có tổ tiên agent (`docs/platform/human-gate/spec.md` §7). Spec tự nhận "same-user limit": tiến trình cùng user hệ điều hành vẫn giả được hook | GIỮ; đừng gọi là ranh giới bảo mật, nó chỉ ngăn gõ nhầm |
+| Heuristic chữ trong `decide.rs` | `TODO:`, `FIXME(`, mục `## Outstanding questions` phải là `None`, verdict phải là `REVERSIBLE` | **BỎ** phần chữ, thay bằng trường khai báo có cấu trúc; chưa kiểm tỷ lệ dương tính giả |
+| Confinement | bwrap, 9 probe; **`runner.confinement.strict` mặc định `false`**; đầu spec và thân spec mâu thuẫn về đã chứng nhận chưa | GIỮ; chuyển `strict` thành `true` theo doctor; gom về một câu trạng thái |
+| Token theo task | Không có; quyền đến từ writer identity | HỌC phần gateway: token ngắn hạn theo phiên (Multica `mat_…`, Paperclip JWT 48 giờ). Không cần cho CLI cục bộ |
+| Danh tính và gán nguồn | `packages/identity`, `fgos identity mint`; spec ghi "two-machine proof pending" | GIỮ; chưa nói là đã xác thực chéo máy |
+| Input không tin cậy | `untrusted-input.md`, mailbox không mang quyền; spec mailbox §17 ghi chưa ký | GIỮ; đặt luật untrusted ở tầng không nằm trong payload (OpenMausBot `system-prompt.ts`) và thêm test cho đường mailbox |
+| Component authority | `authority check` trả 0 vi phạm (`6654925dd1`), mỗi `exceptions` gắn một row (`d25fce56a3`) | GIỮ; fgOPC chỉ có lint, build |
+| Audit | event store, receipt, guard `verify-receipt` | GIỮ; điểm yếu cũ (từ chối Iron Law không được ghi) sửa bằng cách bỏ cổng |
+| Secrets | `packages/secrets/rust` "partly built", chưa có verb `fgos secrets` và hàng doctor | HỌC: nối redaction vào ghi transcript và log; chưa làm secret-ref dùng một lần |
+| Câu hỏi cho chủ | Mẫu 5 phần do máy ép (`packages/questions/contracts/refusals.v1.json`) | GIỮ; thêm chỉ số "số câu hỏi mỗi mục đã merge" vào `fgos observe` |
+
+### 9.2 Ba thuộc tính xuyên suốt, có số đo
+
+**A. Độ tất định.** Verify, land, release do code quyết; plan chỉ kiểm hình dạng (`ready-plan-runs-unattended.md` tự nói vậy); implement và review chủ yếu là chữ. Phân loại thủ công 33 luật `core/instructions/` (chưa chạy `instruction-audit`):
+- **9 có cơ chế:** `scratch-artifacts`, `destructive-cleanup`, `id-minting`, `work-item-door`, `owner-communication`, `legacy-node-cli-boundary`, `definition-of-done`, `platform-operating-laws`, `head-start-ritual`.
+- **9 có một phần:** `design-principles`, `install-setup-doctor-gate`, `ready-plan-runs-unattended`, `convention-paths`, `writes-to-main`, `untrusted-input`, `run-door-contract`, `driver-discipline`, `record-friction-and-metrics`.
+- **15 là chữ thuần:** `mission-boundary`, `product-priority-order`, `rul104-better-not-bigger`, `rul11-tum-lum` (chỉ có test cụm từ), `agent-shell-commands`, `before-touching-code`, `documentation-door`, `impact-analysis-capability-gate`, ba file `head-first-step-*`, `capability-routing-rules`, `dispatch-decide-door`, `domain-doctrine-read`, `gateway-start-door`.
+
+Bằng chứng luật chữ hay thất bại: store friction chỉ có 25 record tháng 11 và 2 record tháng 12, dù luật `record-friction-and-metrics` đưa vào ngày 12-10; lệnh trong luật còn thiếu cờ `--subject` nên bị từ chối ngay lần đầu (`analysis-261211-1052-land-tail-measures-and-friction-gap.md` mục 4). Với `writes-to-main`: 88% commit trên main không phải code (khoảng 21 commit mỗi giờ), sửa bằng cửa work-item chứ không bằng chữ.
+
+Cái giá của tất định, có tài liệu: `ref-write-failed-recovery-required` và `fgos git recover` (`docs/platform/git/spec.md` dòng 199-203); cảnh báo ledger ở 100.000 mục hoặc 64 MiB, chặn cứng ở 1.000.000 (`packages/git/rust/src/wal.rs`, `WAL_SCAN_BOUND`); mỗi candidate land nặng khoảng 5 GB kèm build (spec dòng 470); qua cổng p50 183,8 ms so với 6,8 ms khi không qua cổng (`plans/reports/council-261022-2148-harden-t2-seat-redteam.md`).
+
+**B. Tốc độ.** Số đo có sẵn:
+- Năm plan gần nhất từ `ready` đến `done`: 53,5 / 21,2 / 21,9 / 11,9 / 3,0 giờ. Chờ chủ trả lời chiếm 62% của plan dài nhất (13,6 giờ) và dưới 5% của bốn plan kia (`plans/reports/measure-261210-1114-where-plan-time-goes-p-mqxnwwhnf4.md`).
+- 395 trên 395 record `fgos.question.asked` thiếu `ref:plan`; `m2-worker-time` chỉ phủ 3 trên 137 plan, nên phần thời gian còn lại không tách được.
+- 163 câu hỏi trong 7 ngày, chủ chọn option khuyến nghị 95% số lần; "193 giờ chờ" là chờ cộng dồn các khoảng chồng nhau, chỉ là cận trên (`plans/discussions/ds-jxoz3h2qgk-when-to-ask/DISCUSSION.md` dòng 39).
+- Đuôi land 683 giây vẫn là giả thuyết đến khi có record `fgos.land.tail` (`analysis-261211-1052-land-tail-measures-and-friction-gap.md` mục 1).
+- Tài liệu fgOPC không có số đo thời gian cho các giải pháp khác. Họ nhanh hơn vì ít cổng và đánh đổi bằng việc không có cổng verify, không có merge slot, không có review tách mạch.
+
+**C. Độ rõ ràng.** fgOS có 84 mã từ chối trong `packages/run-supervisor/contracts/head-request-refusals.v1.json` và 65 trong `head-session-refusals.v1.json`, câu hỏi 5 phần do máy ép, `docs/reading-map.md` 252 dòng. Điểm yếu: spec rất dài (`docs/platform/git/spec.md` 1513 dòng, `work-state/spec.md` 1373, `event-store/spec.md` 1284; tổng 20.069 dòng spec dưới `docs/platform`). Multica và Kaneo dễ hiểu nhờ cột trạng thái; OpenMausBot có `AGENTS.md` 27 dòng trỏ sang `docs/verification/README.md`.
+
+**Xếp hạng cho từng thuộc tính.** Tất định: GIỮ schema work-item, cửa land, `verify.checks`; HỌC trần chi phí (Paperclip), `gate-integrity` (fgOPC); BỎ luật chữ thuần không cơ chế (`rul104`, `rul11` chỉ có test cụm từ). Nhanh: GIỮ đo `fgos.land.*`; HỌC ghi `ref:plan` vào mọi record câu hỏi và record chạy, dùng tiền lệ 95% để bớt chờ chủ; không thêm cổng mới trước khi đo xong đuôi land. Rõ ràng: GIỮ mã từ chối có tên và câu hỏi 5 phần; HỌC cột-như-dữ-liệu của Multica và `AGENTS.md` ngắn của OpenMausBot; BỎ đoạn lặp trong spec dài.
+
+### 9.3 Hạ tầng: điểm không trùng với mục 2
+
+- **GIỮ:** kho sự kiện niêm phong vào git (`packages/event-store/rust/seal.rs`), không có sqlite trong repo; đóng gói tường minh (`install.sh` chỉ cài `fgctl`, kiểm `SHA256SUMS`, từ chối `http://`, kích hoạt qua `.fgos/installation/activation.json`); cửa ghi hoạt động duy nhất qua `fgos backlog set/link/claim` (Paperclip gọi `logActivity()` tay ở mọi route nên dễ quên); worktree dọn khi đã giao, không theo TTL như Multica `gc.go`.
+- **Cải thiện:** cho `doctor` đo độ trễ seal và cảnh báo timer `watcher-tick` im quá lâu (chưa kiểm doctor đã có chưa); điều kiện `alive` trả `unknown` nên luôn ra một dòng doctor (chưa kiểm).
+- **BỎ:**
+  - Phần Node còn sót (`test/node-files-baseline.txt`, spec còn nhắc `src/runner/dispatch/*.mjs`): tiếp tục retire theo `legacy-node-cli-boundary`.
+  - Nhiều lớp spec nói cùng một hành vi containment (`runner/`, `agent-confinement/`, `process/`).
+  - Adapter `cli-spawn` và `herdr-spawn` chỉ còn để từ chối khi gọi trực tiếp: xóa hẳn, giữ guard R8 trong `test/architecture.test.mjs`.
+  - Các đường settle chuỗi git rời nhau (`git/spec.md` dòng 203): gom về một cửa `settle_pending_chain`.
+- **Quan sát:** `packages/observe` (friction, scorecard, case journal) và `fgos friction/metrics` là điểm mạnh; cải thiện bằng chỉ mục tìm được cho log từ chối (chưa kiểm đã có chưa).
+- **Chi phí vận hành:** fgOS thấp ở vận hành (không hosting, không server DB) nhưng cao ở bảo trì (khoảng 690 nghìn dòng Rust được git theo dõi, cộng 415 file JS/MJS khoảng 68 nghìn dòng, phần lớn là test và script).
+
+### 9.4 Đính chính
+
+- **Wake:** báo cáo 1346 ban đầu đề xuất ba row (giới hạn chuỗi wake, gộp wake, chặn admit theo khung duyệt) dựa trên suy luận chưa grep. Agent điều phối đã grep và thấy fgOS **đã có** gộp wake và chống vòng wake nhiều tầng (mục 3, GIỮ 6). Không mở ba row đó theo hướng ban đầu.
+- **"20 retained land candidates"** là giới hạn liệt kê (20 chuỗi hoặc 20 candidate gần nhất, `plans/261205-0611-stabilize-land-door-gate-and-reads/reports/lead-261206-0054-phase-06-second-gate-post-release.md`), không phải số kẹt. **"24 worktree bị giữ lại"** đo trực tiếp từ `fgos git status` ngày 2026-12-18, không có tài liệu nào ghi nhận con số này.
+- **Số đo Iron Law hai nơi khác cửa sổ:** 74 trên 1300 commit non-merge từ 2026-12-08 (phép đo trong phiên này) và 19 trên 204 (báo cáo đo của plan Iron Law). Không mâu thuẫn, không nên trộn.
+- **Checklist fgOPC:** README của `agent-team-models` nói 14 tiêu chí, file thật `team-design-checklist.md` có 15.
+- **Bước test "22 phút"** chưa có phép đo nguồn (chỉ có một dòng trong `plans/261217-2108-plan-contract-one-coding-verb/plan.md` dòng 114).
+- **Mâu thuẫn chưa giải:** `review-item` có hình dạng do máy ép (guard `review-cites-diff-and-verify`) nhưng nội dung phán đoán thì không; một agent kết luận "chưa có verb review tất định", agent khác chỉ ra guard đó. Có lẽ cả hai đúng.
