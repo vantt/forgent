@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "macOS lists lock holders, admits borrowed locks and exchanges paths atomically"
-status: draft
+status: ready
 priority: P2
 blockedBy: []
 footprint:
