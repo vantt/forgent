@@ -55,6 +55,8 @@ footprint:
   - plugins/fgOS/skills/_shared/catchup-self-recovery.md
   - docs/reference/coding-worker-contract-shape.md
   - packages/git/contracts/mutation-census.v1.json
+  - domains/coding/workflows/deliver.yaml
+  - domains/coding/compiled.json
 source:
   - p-mi3rofswm7
 created: 2026-12-18
@@ -209,7 +211,7 @@ this plan's paths only `apps/fgos/tests/supervision_verbs.rs` (the wake test, no
 | 2 | [The config retires the ironLaw section and class field](phase-02-config-retires-iron-law-keys.md) | - | .fgos/config.yaml, core/config-schema/ironLaw.schema.yaml, core/config-schema/riskPaths.schema.yaml, core/config-standard/ironLaw.yaml, core/config-standard/riskPaths.yaml, packages/config/rust/src/**, packages/config/rust/tests/**, packages/config/contracts/migration.v1.json, packages/config/contracts/fixtures/registry-defaults.v1.json, packages/config/contracts/fixtures/authoring-source.config.json, packages/config/contracts/fixtures/doctor.v1.json, apps/fgos/tests/cli_tests.rs, scripts/ci-external-consumer.sh, scripts/ci-external-consumer.ps1 | 1 | draft |
 | 3 | [Specs, decision and changelog say the refusal is gone](phase-03-specs-decision-changelog.md) | - | docs/platform/human-gate/spec.md, docs/platform/land/spec.md, docs/platform/runner/spec.md, docs/platform/runner/subcomponents/h-6979005beaf7/spec.md, docs/platform/runner/subcomponents/h-02842f76ffd2/spec.md, docs/platform/runner/subcomponents/h-2e032393add1/spec.md, docs/platform/runner/decisions/h-36d872fbb0e5.md, docs/decisions/index.md, docs/knowledge/produce-failing-test-first-proof-for-an-iron-law-gated-diff/**, docs/knowledge/why-the-iron-law-evidence-contract-gathers-proof-but-never-a/**, docs/knowledge/why-the-iron-law-gate-only-runs-at-the-trunk-merge-boundary/**, changelog.d/261218-1217-iron-law-refusal-from-facts.md | 1 | draft |
 | 4 | [The implement skill drops the Iron Law step and carries the quality steps](phase-04-implement-skill-quality-steps.md) | - | domains/coding/skills/fgos-coding-implement/**, .agents/skills/fgos-coding-implement/**, .claude/skills/fgos-coding-implement/**, plugins/fgOS/skills/fgos-coding-implement/**, core/skills/_shared/coding-worker-contract.md, core/skills/_shared/catchup-self-recovery.md, .agents/skills/_shared/coding-worker-contract.md, .agents/skills/_shared/catchup-self-recovery.md, plugins/fgOS/skills/_shared/coding-worker-contract.md, plugins/fgOS/skills/_shared/catchup-self-recovery.md, docs/reference/coding-worker-contract-shape.md | 1 | draft |
-| 5 | [Integration: the combined tree passes the closing gate](phase-05-integration.md) | 1, 2, 3, 4 | packages/git/contracts/mutation-census.v1.json, plans/261218-1217-iron-law-refusal-from-facts/reports/ | 2 | draft |
+| 5 | [Integration: the combined tree passes the closing gate](phase-05-integration.md) | 1, 2, 3, 4 | packages/git/contracts/mutation-census.v1.json, plans/261218-1217-iron-law-refusal-from-facts/reports/, domains/coding/workflows/deliver.yaml, domains/coding/compiled.json | 2 | draft |
 
 The four wave-1 phases share no file. Phase 1 drops `ironLaw: true` from the test configs it owns so they stay
 valid once phase 2 removes the field from the schema; phase 2 never reads the Rust fields phase 1 deletes (serde
