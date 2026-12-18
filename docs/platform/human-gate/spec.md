@@ -67,7 +67,8 @@ Work view (`fgos show` (retired before 468c61e7a6), `fgos list`), the dashboard 
 
 | Entity | Meaning |
 |---|---|
-| Subject | What a gate is about: its kind (`context`, `plan`, `merge`, `workflow-step`), its ref, the facts of the action (`writes`, `deletes`, `capabilities`, `outsideReach`, `sizeLines`), an optional digest and the reasons a caller raised. A text hint (the Work item's size, the gated artifact, the cost verdict) feeds `decide` only and is never recorded |
+| Subject | What a gate is about: its kind (`context`, `plan`, `merge`, `workflow-step`), its ref, the facts of the action (`writes`, `deletes`, `capabilities`, `outsideReach`, `sizeLines`), an optional digest and the reasons a caller raised. A text hint (the Work item's size, the gated artifact, the cost verdict, a merge's approved scope) feeds `decide` only and is never recorded |
+| Approved scope | For a merge: path globs a host says were approved before the change, and the text naming their source (`plan:<dir>@<base>` from the land). The door never reads where they came from; a grant on them records `approved-scope:<source>` |
 | Ref | `work:<id>#contextApprove` (kind `context`), `work:<id>#validateApprove` (kind `plan`), `work:<id>` (kind `merge`), `case:<run>#<step>` (kind `workflow-step`). A grant is matched by kind and exact ref |
 | Frame | What a grant allows, fixed when the door asks or the policy grants: the paths and capabilities the subject may touch, the highest risk class it may carry, and for a digest-bound subject the exact digest |
 | Digest | For a merge: `git patch-id --stable` of the diff from the merge base to the branch tip, read through the Git door's `Inspect::patch_id` (a binary edit changes it too; an empty diff is `empty`). A clean rebase keeps it; any content change changes it. For a Workflow step: the step subject's digest (`stepSubjectDigest`) |
@@ -125,6 +126,17 @@ context or plan gate on it asks a person.
 - A merge is decided on the facts of its real diff alone, whatever the level: it asks only when they are `high`, then
   for each raised reason. Size, open items, cost and the level do not enter; the earlier gates asked about the
   declared work, and the merge asks late only about what that did not show.
+- **A high merge inside its approved scope runs alone.** When the hint carries an approved scope, the diff deletes no
+  tracked file and reaches nothing outside the worktree, the caller raised no reason, every written path lies inside
+  a scope entry, and every write of a `high` class lies inside an entry that **names** each `high` class the write is
+  in, the verdict is `auto` with the one reason `approved-scope:<source>`. Any other case keeps exactly the reasons
+  above. An entry names a class when it is a concrete path the class matches, when it equals one of the class's
+  patterns, or when it is a glob whose leading literal segments match, segment by segment, the part `Q` of a class
+  pattern `Q/**` that holds no `**` (`packages/human-gate/rust/src/**` names `packages/human-gate/**`;
+  `packages/x/contracts/**` names `packages/*/contracts/**`). `packages/**` and `**` name nothing, and a class whose
+  patterns start with `**` (`**/migrations/**`, `**/*.sql`, the secrets patterns) is named only by a concrete entry.
+  One listed file of a class does not open the rest of the class through a wide glob. A merge below `high` runs alone
+  as before, with no reason.
 - A context or plan gate without the Work item's facts is denied (`work-facts-missing`).
 - Otherwise: `risk:<class>` (with `deletes-tracked-files`, `outside-reach` and `risk-path:<name>` naming why) for a
   class above `low`, `size-not-covered` when the level does not cover the item's size (`off` covers nothing; any
@@ -150,9 +162,11 @@ Decide reads no words: no title, description or heavy-keyword list reaches it
   `ironLaw`: `migrations` (`**/migrations/**`, `**/*.sql`), `ci` (`.github/workflows/**`), `secrets` (`**/.env*`,
   `**/*secret*`, `**/*.pem`, `**/*.key`).
 - **This repository's rows** (`.fgos/config.yaml`), all `high`: `iron-law` (`ironLaw: true`; the former Iron Law
-  module list moved verbatim: `src/runner/**`, `bin/fgos.mjs`, `src/state/store.mjs` (deleted in c59e306753), `src/state/status-fsm.mjs`,
-  `src/intake/classify.mjs` (deleted before 468c61e7a6), `src/state/step-fsm.mjs`, `src/state/domain-registry.mjs`,
-  `src/setup/bin-discovery.mjs` (deleted after bebe5a70f5)), `cores` (`packages/git/**`, `packages/holder-lock/**`, `packages/event-store/**`),
+  module list, each retired Node module repointed to the Rust file that does its job now:
+  `packages/execution/rust/src/**`, `packages/execution/engine/src/**`, `apps/fgos/src/main.rs`,
+  `apps/fgos/src/wiring/backlog_door.rs`, `packages/work-item/rust/src/model/transition.rs`,
+  `packages/workflow/rust/src/propose/classify.rs`, `packages/work-item/rust/src/model/stage.rs`,
+  `packages/workflow/rust/src/definition/catalog.rs`, `packages/distribution/rust/src/bin_cache.rs`), `cores` (`packages/git/**`, `packages/holder-lock/**`, `packages/event-store/**`),
   `human-gate` (`packages/human-gate/**`), `contracts` (`packages/*/contracts/**`) and `config-schema`
   (`core/config-schema/**`).
 - **The Iron Law reads the same classes.** It applies when a changed path is in a class with `ironLaw: true`;
@@ -202,7 +216,9 @@ refuses by name:
 A change inside the approved frame does not ask again; a write outside the frame or in a higher class does. A
 digest-bound subject is covered only by an equal digest.
 
-`merge_consent(subject)` runs the whole merge procedure in the door: `decide` (an `auto` is recorded and runs), then
+`merge_consent(subject)` runs the whole merge procedure in the door: `decide` (an `auto` is recorded and runs; an
+`auto` on an approved scope records its `approved-scope:<source>` reason, which the projection copies onto the policy
+grant so `gate show` displays it), then
 `require` for the same digest, then the caller's own call when it is the owner on a human channel (running the merge
 is the consent; the door asks and answers at once), else one ask (or the ask already waiting for that digest) and the
 refusal `merge-consent-missing` naming that `q-` id. The owner then answers on a terminal, the dashboard or the Claude
@@ -213,7 +229,7 @@ hook.
 | Discovery advance out of the context gate (`src/intake/discovery.mjs`): the locked-context path and a clear verdict out of the exploring-phase step | `context`, `work:<id>#contextApprove`, writes = the item's footprint | `require` (removed in `471aa547aa`) |
 | Materialize of a plan's children (`resolvePlan` in `src/intake/plan.mjs`), before any child is written | `plan`, `work:<id>#validateApprove`, writes = footprint plus each child's | `require`, then one `ask` and an `awaiting-human` park carrying `askId`; a `need-human` verdict always asks (removed in `471aa547aa`) |
 | Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs` (retired; last at `3fda0e6433`)) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
-| `fgos land` of a branch onto the trunk, at the start of every attempt before a candidate is built (the consent port of `packages/land/rust/src/land.rs`, wired in `apps/fgos/src/wiring/human_gate.rs`). A land onto another branch and a paths land are not asked | `merge`, `work:<branch>` (a character a ref segment does not take reads `-`), facts and digest of the branch's own real diff from its merge base with the trunk | the Iron Law (`risk::iron_law`), then `merge_consent` in process |
+| `fgos land` of a branch onto the trunk, at the start of every attempt before a candidate is built (the consent port of `packages/land/rust/src/land.rs`, wired in `apps/fgos/src/wiring/human_gate.rs`). A land onto another branch and a paths land are not asked | `merge`, `work:<branch>` (a character a ref segment does not take reads `-`), facts and digest of the branch's own real diff from its merge base with the trunk; the approved scope is the footprint of the running plan the branch serves, as its `plan.md` stood at the plan's claim base (`docs/platform/land/spec.md`) | the Iron Law (`risk::iron_law`), then `merge_consent` in process |
 
 At the land the Iron Law refuses `iron-law-unacknowledged` for a changed path in an `ironLaw: true` class, unless the
 caller passes `--acknowledge-iron-law` or `ironLaw.level` is exactly `warn` (the land goes on and says so on stderr).
@@ -341,3 +357,17 @@ built: an unguarded consent outside a repository would be a second consent sourc
   answers through the questions door) and goes with `source-not-allowed`. `grant --subject` stays: it is the one way
   to approve a subject with no ask yet, and `fgos workflow answer --approve` grants through it in process. The
   boundary sentence and verb table of section 1 stand word for word in the questions spec.
+- **2026-12-18 — merge consent asks only about what the admitted plan did not show** (row p-i3g5mef3w7, plan
+  `261218-1049-merge-consent-plan-footprint`, owner answer q-jzlvzktpfh option A). 20 of 80 commits asked at the
+  land, mostly for paths their plan had listed. (D1) The approved scope is the plan's footprint in its `plan.md` at the
+  claim base, without widens: a widen recorded after admission is the lead's own judgment and was never shown, so a
+  widened high path still asks; the effective footprint of `supervisor footprint` was rejected because a lead could
+  widen and then be granted on its widen. (D2) A high class counts as shown only when an entry names it, and a write
+  must lie inside the entry that names its class; wide globs and `**`-led classes name nothing, which only ever asks
+  more. (D3) The land resolves the plan from the branch name, never from a flag: a gate must not open for a typed flag
+  (section 1). A branch name can be chosen by anyone, so a branch named after another running plan is granted inside
+  that plan's admitted footprint; the record names plan and base, and this is the same-user limit of section 7. (D4)
+  The Iron Law stays its own refusal before consent: it is the caller's statement that a failing test came first, not
+  an approval, and folding it into the plan grant would turn a test-first proof into an approval nobody gave; the
+  bare `--acknowledge-iron-law` assertion is row p-mi3rofswm7. (D5) The door names no plan: it takes an approved scope
+  (globs plus a source text); the host's land wiring is its first and only supplier.

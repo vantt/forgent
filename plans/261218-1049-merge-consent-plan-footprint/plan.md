@@ -12,7 +12,7 @@ footprint:
   - packages/human-gate/rust/src/ops.rs
   - packages/human-gate/rust/src/lib.rs
   - packages/human-gate/rust/src/project.rs
-  - packages/human-gate/rust/tests/decide.rs
+  - packages/human-gate/rust/tests/facts.rs
   - packages/human-gate/rust/tests/require.rs
   - docs/platform/human-gate/spec.md
   - apps/fgos/src/wiring/human_gate.rs
@@ -100,7 +100,7 @@ Read at `3fddf83b72` (main) on 2026-12-18; refreshed at `cb95575664` (main, afte
 1. [core] A merge subject whose high-class writes all lie inside an admitted plan footprint that names each touched
    class, with no deletion and no outside reach, decides `auto`; the same subject with one write outside, one
    deletion, or a class reached only through a wide glob decides `ask` with the same reasons as today. Proof:
-   `cargo test -p fgos-human-gate --test all decide::`.
+   `cargo test -p fgos-human-gate --test all facts::`.
 2. [core] The policy grant of such a merge is recorded as `human-gate.auto` whose `reasons` carry one entry
    `approved-scope:plan:<plan dir>@<base>` naming the plan and base that granted it, and `fgos gate show` displays it;
    the payload contract is unchanged (`reasons` is already a list of text). Proof:
@@ -148,7 +148,7 @@ against those files as they stand after it lands.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The door grants a merge inside an admitted plan footprint](phase-01-door-plan-footprint-grant.md) | - | packages/human-gate/rust/src/decide.rs, packages/human-gate/rust/src/subject.rs, packages/human-gate/rust/src/ops.rs, packages/human-gate/rust/src/lib.rs, packages/human-gate/rust/src/project.rs, packages/human-gate/rust/tests/decide.rs, packages/human-gate/rust/tests/require.rs, docs/platform/human-gate/spec.md | 1 | draft |
+| 1 | [The door grants a merge inside an admitted plan footprint](phase-01-door-plan-footprint-grant.md) | - | packages/human-gate/rust/src/decide.rs, packages/human-gate/rust/src/subject.rs, packages/human-gate/rust/src/ops.rs, packages/human-gate/rust/src/lib.rs, packages/human-gate/rust/src/project.rs, packages/human-gate/rust/tests/facts.rs, packages/human-gate/rust/tests/require.rs, docs/platform/human-gate/spec.md | 1 | draft |
 | 2 | [The land hands the served plan's admitted footprint to the door](phase-02-land-reads-served-plan.md) | 1 | apps/fgos/src/wiring/human_gate.rs, apps/fgos/src/wiring/land.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/land/spec.md, changelog.d/261218-1049-merge-consent-plan-footprint.md | 2 | draft |
 
 Checked with `fgos resource-check --plan` and `node scripts/plan-contract-check.mjs --plan`: the two phases are

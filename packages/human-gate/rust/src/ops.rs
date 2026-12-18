@@ -72,7 +72,7 @@ pub enum Consent {
     /// The policy lets it run alone; recorded as `human-gate.auto`.
     Policy,
     /// A grant already covers it (the same digest).
-    Grant { grant: Grant },
+    Grant { grant: Box<Grant> },
     /// The caller is the owner on a human channel: its own call is the answer, recorded as a grant of `ask_id`.
     #[serde(rename_all = "camelCase")]
     Caller { ask_id: String, option: String },
@@ -338,7 +338,11 @@ impl Door<'_> {
             return Ok(Consent::Policy);
         }
         match self.require(subject) {
-            Ok(grant) => return Ok(Consent::Grant { grant }),
+            Ok(grant) => {
+                return Ok(Consent::Grant {
+                    grant: Box::new(grant),
+                })
+            }
             Err(r)
                 if matches!(
                     r.code.as_str(),

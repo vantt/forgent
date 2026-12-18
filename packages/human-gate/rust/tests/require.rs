@@ -512,3 +512,78 @@ fn merge_consent_runs_on_auto_or_a_same_digest_grant_lets_the_owner_consent_and_
     owner.require(&merge(Some("d1"))).unwrap();
     assert_eq!(code(owner.require(&merge(Some("d2")))).0, "consent-stale");
 }
+
+// New record: no other test runs a merge granted on an approved scope through the door. Its `human-gate.auto` names
+// the basis, `show` displays it on the policy grant, and an ordinary policy grant carries no reason.
+#[test]
+fn a_merge_granted_on_its_approved_scope_records_and_shows_the_basis() {
+    use fgos_human_gate::log::AUTO;
+    use fgos_human_gate::ops::LevelPolicy;
+    use fgos_human_gate::risk::classes_from_config;
+    use fgos_human_gate::subject::ApprovedScope;
+    let policy = LevelPolicy {
+        level: "off".into(),
+        classes: classes_from_config(&json!({
+            "riskPaths": { "classes": {
+                "gate": { "risk": "high", "patterns": ["packages/human-gate/**"] }
+            } }
+        })),
+    };
+    let (log, questions) = (
+        MemLog::default(),
+        FakeQuestions {
+            agent: true,
+            ..FakeQuestions::default()
+        },
+    );
+    let door = Door {
+        log: &log,
+        asker: &questions,
+        clock: &FixedClock,
+        policy: &policy,
+        channel: None,
+    };
+    let mut subject = merge(Some("d1"));
+    subject.facts.writes = vec!["packages/human-gate/rust/src/decide.rs".into()];
+    subject.hint.approved_scope = Some(ApprovedScope {
+        paths: vec!["packages/human-gate/rust/src/**".into()],
+        source: "plan:plans/261218-1049-x@abc123".into(),
+    });
+    assert_eq!(door.merge_consent(&subject), Ok(Consent::Policy));
+    assert!(questions.asked.borrow().is_empty(), "nothing is asked");
+    let events = log.events.borrow().clone();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].event_type, AUTO);
+    assert_eq!(
+        events[0].payload["reasons"],
+        json!(["approved-scope:plan:plans/261218-1049-x@abc123"])
+    );
+    // The scope itself is never recorded: the subject is recorded without its hint.
+    assert!(!events[0].payload.to_string().contains("rust/src/**"));
+    let shown = door.show(None).unwrap();
+    assert_eq!(shown[0].grants[0].source, GrantSource::Policy);
+    assert_eq!(
+        shown[0].grants[0].reasons,
+        vec!["approved-scope:plan:plans/261218-1049-x@abc123".to_owned()]
+    );
+    assert_eq!(
+        serde_json::to_value(&shown[0].grants[0]).unwrap()["reasons"],
+        json!(["approved-scope:plan:plans/261218-1049-x@abc123"])
+    );
+
+    // An ordinary low merge: a policy grant with no reason, and none shown.
+    let low_log = MemLog::default();
+    let low_door = Door {
+        log: &low_log,
+        ..door
+    };
+    let mut low = merge(Some("d2"));
+    low.facts.writes = vec!["docs/a.md".into()];
+    assert_eq!(low_door.merge_consent(&low), Ok(Consent::Policy));
+    let low_shown = low_door.show(None).unwrap();
+    assert!(low_shown[0].grants[0].reasons.is_empty());
+    assert!(serde_json::to_value(&low_shown[0].grants[0])
+        .unwrap()
+        .get("reasons")
+        .is_none());
+}

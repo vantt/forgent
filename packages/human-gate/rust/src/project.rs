@@ -58,6 +58,10 @@ pub struct Grant {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
     pub at: String,
+    /// The reasons a policy grant was recorded with (`approved-scope:<source>` for a merge granted on its approved
+    /// scope); empty for an answer and for an ordinary policy grant.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reasons: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -143,6 +147,7 @@ pub fn project(events: &[LoggedEvent], answer: &dyn Fn(&str) -> AskState) -> Vec
                 writer: event.writer.clone(),
                 origin: event.origin.clone(),
                 at: auto.at,
+                reasons: auto.reasons,
             }),
             Event::Asked(asked) => match answer(&asked.ask_id) {
                 AskState::Open => state.pending.push(Pending {
@@ -174,6 +179,7 @@ pub fn project(events: &[LoggedEvent], answer: &dyn Fn(&str) -> AskState) -> Vec
                             writer: None,
                             origin: None,
                             at,
+                            reasons: Vec::new(),
                         });
                     } else {
                         state.declines.push(Decline {
