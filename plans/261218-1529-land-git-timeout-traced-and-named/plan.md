@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A land's git-timeout names its land step and Git command, and the main-checkout catch-up costs what the move costs"
-status: ready
+status: draft
 priority: P1
 blockedBy: []
 base: f6e4ea18314350459bfdd3961609d34698c3dbc6

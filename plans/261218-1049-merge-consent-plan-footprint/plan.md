@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Merge consent asks only about what the admitted plan did not show: the land diff against the plan's admitted footprint"
-status: draft
+status: done
 priority: P1
 blockedBy:
   - 261218-1049-questions-gate-answer-boundary

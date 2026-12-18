@@ -1,7 +1,8 @@
 ---
 id: p-i3g5mef3w7
 title: "Merge consent asks only about what the approved plan did not show: compare the land diff with the plan footprint, not path class alone"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: human-gate
 workType: task
