@@ -1,5 +1,7 @@
 # Phase 1: List lock holders on macOS and measure the kernel's lock flag
 
+> Parked 2026-12-19: `fgos workflow propose` answers `host-output-unreadable` (output cut before its refusals), so no case opens and writing runs are refused `lead-run-outside-case`. Lifts: supervisor, once row p-a3pwwllx27 is fixed or the case is opened for the lead. Slice list: `slices.json`; plan worktree `/home/vantt/projects/forgent-worktrees/261219-0124-macos-holder-lock-driver-plan` (no commits).
+
 Capability: `code:implement`. Wave 1.
 
 ## Inputs
