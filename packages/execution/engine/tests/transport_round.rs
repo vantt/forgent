@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fgos_execution_engine::transport::worker_home::ProcSweeper;
 use fgos_execution_engine::transport::worker_session::{Env, WorkerSessionError};
 use fgos_execution_engine::transport::worker_session_boot::WorkerSession;
 use fgos_execution_engine::transport_round::attention::*;
@@ -18,6 +17,7 @@ use fgos_execution_engine::transport_round::executor_command::*;
 use fgos_execution_engine::transport_round::inspection::*;
 use fgos_execution_engine::transport_round::round::*;
 use fgos_execution_engine::transport_round::session_attempt::*;
+use fgos_process::sweep::ProcSweeper;
 use fgos_session_host::{Panes, SessionHost};
 use fgos_terminal_control::core::Want;
 use fgos_terminal_control::port::{

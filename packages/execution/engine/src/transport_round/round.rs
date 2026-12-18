@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use fgos_process::sweep::DirSweeper;
 use fgos_run_supervisor::controller::error::DispatchError;
 use fgos_run_supervisor::controller::proof::publish_mutable_projection;
 use fgos_run_supervisor::controller::trust_store::{
@@ -32,8 +33,8 @@ use crate::steps::cleanup_trust::{cleanup_trust, trust_context_file};
 use crate::transport::terminal_slot::{herdr_endpoint_env, port_key, refusal_error, RefusalView};
 use crate::transport::visibility_session::write_visibility;
 use crate::transport::worker_home::{
-    create_worker_home, redact_worker_home, remove_worker_home, CreateWorkerHome, HomeSweeper,
-    PermissionMode, BYPASS_ACCEPTANCE_SETTINGS,
+    create_worker_home, redact_worker_home, remove_worker_home, CreateWorkerHome, PermissionMode,
+    BYPASS_ACCEPTANCE_SETTINGS,
 };
 use crate::transport::worker_session::{Env, WorkerSessionError};
 use crate::transport::worker_session_boot::WorkerSession;
@@ -69,7 +70,7 @@ pub struct RoundEffects<'a> {
     pub now_ms: &'a dyn Fn() -> i64,
     pub local_offset_seconds: &'a dyn Fn(i64) -> i32,
     pub ensure_session: &'a dyn Fn(&Env, &str) -> Result<WorkerSession, WorkerSessionError>,
-    pub sweeper: &'a dyn HomeSweeper,
+    pub sweeper: &'a dyn DirSweeper,
     pub tmp_dir: PathBuf,
     pub home_dir: PathBuf,
     /// One diagnostic line for a person watching the controller's own stderr.

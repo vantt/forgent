@@ -37,8 +37,8 @@ command, never edit them by hand.
    `signal_identity.rs`, and point it at `DirSweeper`. Remove it from the engine test file. Its assertions do not
    change.
 6. The model. Read each row fresh, then run `fgos coding authority declare --kind component --update --row <file>` once
-   per component. `--update` needs no `--approved-by`. Write the two crate-root exceptions only when `q-s74xar5r3e`
-   is answered A; on any other answer stop and report to the lead. A field you send replaces the whole field, so `exceptions` and `paths` carry every current line you
+   per component. `--update` needs no `--approved-by`. The two crate-root exceptions follow the owner's answer
+   to `q-s74xar5r3e` (A). A field you send replaces the whole field, so `exceptions` and `paths` carry every current line you
    keep.
    - `land`: drop `apps/fgos/src/wiring/land.rs` and `apps/fgos/src/wiring/land/` from `paths`. Add the exception
      `packages/land/rust/src/lib.rs`, `hexagon: infra`.

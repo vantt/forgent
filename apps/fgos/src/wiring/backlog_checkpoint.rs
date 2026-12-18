@@ -31,12 +31,12 @@ use fgos_git::{Inspect, ObjectType, Oid, ReadObject};
 use fgos_land::land::{
     land_paths_held, sync_held, with_target_slot, HeldSlot, LandCommand, LandPorts,
 };
-use fgos_supervision::pending::{
-    PendingFile, PendingFileStore, PendingPlan, PendingStore, PendingWiden,
-};
+use fgos_supervision::pending::{PendingFile, PendingFileStore, PendingPlan, PendingStore};
 use fgos_supervision::plan_guard::{frontmatter_entries, string_key_in};
 use fgos_supervision::portfolio as plans;
-use fgos_supervision::portfolio::{read_plan, text_with_pending, BacklogRef, IndexError};
+use fgos_supervision::portfolio::{
+    read_plan, text_with_pending, BacklogRef, IndexError, PendingWiden,
+};
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::transition::TransitionCtx;
 use fgos_work_item::model::view::View;

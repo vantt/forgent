@@ -6,6 +6,7 @@
 //! read-modify-write the same bytes. The land that carries the widened footprint into `plan.md` clears
 //! the entries it settled only after it is published.
 
+use crate::portfolio::PendingWiden;
 use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
@@ -14,14 +15,6 @@ use std::{
 
 /// Where the pending widens live, relative to the main checkout.
 const PENDING_DIR: &str = ".fgos/runtime/pending-widens";
-
-/// One recorded widen of a plan phase: the canonical paths it added and the criterion that asked for them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PendingWiden {
-    pub phase: String,
-    pub paths: Vec<String>,
-    pub criterion: u32,
-}
 
 /// The pending widens of one plan directory, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
