@@ -4,6 +4,7 @@ title: "fgos-run-supervisor does not compile on macOS: Command::pre_exec used wi
 status: proposed
 priority: P2
 area: run-supervisor
+ceiling: execute
 created: 2026-12-04
 createdBy: lead:fgos-o3ok@fg-server2
 ---
