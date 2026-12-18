@@ -176,24 +176,18 @@ impl CaseAdmission for FreePort {
 /// The stub agent marks `agent-ran` in its run directory and, when the scratch `write-me` names a file, writes it in
 /// its cwd.
 pub(super) fn stub_bin(scratch: &Scratch) -> (PathBuf, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let bin = scratch.0.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let agent = bin.join("stub-agent");
-    std::fs::write(
+    fgos_process::test_support::install_script(
         &agent,
-        "#!/bin/sh\nprintf 'ran' > \"$OUTBOX/agent-ran\"\nif [ -f \"$WORK_DIR/../write-me\" ]; then printf 'new\\n' > \"$WORK_DIR/$(cat \"$WORK_DIR/../write-me\")\"; fi\n",
-    )
-    .unwrap();
+        b"#!/bin/sh\nprintf 'ran' > \"$OUTBOX/agent-ran\"\nif [ -f \"$WORK_DIR/../write-me\" ]; then printf 'new\\n' > \"$WORK_DIR/$(cat \"$WORK_DIR/../write-me\")\"; fi\n",
+    );
     let host = bin.join("host.py");
-    std::fs::write(
+    fgos_process::test_support::install_script(
         &host,
-        "#!/usr/bin/env python3\nimport fcntl, json, os, subprocess, sys, time\nenvelope = json.load(open(sys.argv[4]))\nrun = envelope['runDir']\nfor fd in (3, 4):\n    try:\n        fcntl.fcntl(fd, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\n    except OSError:\n        pass\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nlaunch = envelope['launch']\nenv = dict(os.environ, OUTBOX=os.path.join(run, 'worker-output', 'outbox'), WORK_DIR=envelope['cwd'])\njson.dump(envelope, open(os.path.join(run, '..', 'seen-envelope.json'), 'w'))\nsubprocess.call([launch['command']] + launch['args'], cwd=envelope['cwd'], env=env)\nfor _ in range(600):\n    if os.path.exists(os.path.join(run, 'result.json')):\n        break\n    time.sleep(0.05)\nopen(os.path.join(run, 'closed.json'), 'w').write('{}')\n",
-    )
-    .unwrap();
-    for script in [&agent, &host] {
-        std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+        b"#!/usr/bin/env python3\nimport fcntl, json, os, subprocess, sys, time\nenvelope = json.load(open(sys.argv[4]))\nrun = envelope['runDir']\nfor fd in (3, 4):\n    try:\n        fcntl.fcntl(fd, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\n    except OSError:\n        pass\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nlaunch = envelope['launch']\nenv = dict(os.environ, OUTBOX=os.path.join(run, 'worker-output', 'outbox'), WORK_DIR=envelope['cwd'])\njson.dump(envelope, open(os.path.join(run, '..', 'seen-envelope.json'), 'w'))\nsubprocess.call([launch['command']] + launch['args'], cwd=envelope['cwd'], env=env)\nfor _ in range(600):\n    if os.path.exists(os.path.join(run, 'result.json')):\n        break\n    time.sleep(0.05)\nopen(os.path.join(run, 'closed.json'), 'w').write('{}')\n",
+    );
     (bin, host)
 }
 

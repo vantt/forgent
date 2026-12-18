@@ -7646,11 +7646,9 @@ mod tests {
     fn keeper_source_facts_reach_the_host_doors_without_restarting_a_pending_head() {
         use keeper::{Players, Snapshot};
         use sources::{Heads, Source};
-        use std::os::unix::fs::PermissionsExt;
         let root = scratch_root("keeper-doors");
         let host = root.join("host.mjs");
-        std::fs::write(&host, "#!/usr/bin/env node\nimport fs from 'node:fs'; fs.appendFileSync('calls.jsonl', JSON.stringify(process.argv.slice(2))+'\\n');\n").unwrap();
-        std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&host, b"#!/usr/bin/env node\nimport fs from 'node:fs'; fs.appendFileSync('calls.jsonl', JSON.stringify(process.argv.slice(2))+'\\n');\n");
         let started = RefCell::new(BTreeSet::from(["head:lead-pending".into()]));
         let players = KeeperPlayers {
             root: root.clone(),

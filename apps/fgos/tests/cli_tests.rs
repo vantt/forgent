@@ -301,7 +301,6 @@ fn a_verb_with_no_near_miss_gets_no_suggestion() {
 /// real `node`; returns the directory, its log file and a `PATH` that finds the wrapper first.
 #[cfg(unix)]
 fn node_spy_dir(prefix: &str) -> (PathBuf, PathBuf, String) {
-    use std::os::unix::fs::PermissionsExt;
     let temp_dir = std::env::temp_dir().join(format!("{prefix}_{}", std::process::id()));
     fs::create_dir_all(&temp_dir).unwrap();
     let spy_log = temp_dir.join("spy_log.txt");
@@ -318,10 +317,7 @@ fn node_spy_dir(prefix: &str) -> (PathBuf, PathBuf, String) {
         "#!/bin/sh\necho \"SPY_PID:$$\" >> \"{}\"\nexec \"{real_node}\" \"$@\"\n",
         spy_log.display(),
     );
-    fs::write(&spy_script, script_content).unwrap();
-    let mut perms = fs::metadata(&spy_script).unwrap().permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&spy_script, perms).unwrap();
+    fgos_process::test_support::install_script(&spy_script, script_content.as_bytes());
     let original_path = std::env::var("PATH").unwrap_or_default();
     let modified_path = format!("{}:{}", temp_dir.display(), original_path);
     (temp_dir, spy_log, modified_path)
@@ -441,16 +437,12 @@ fn test_native_version_zero_node_child_process_spy() {
     let spy_script = temp_dir.join("node");
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
         let script_content = format!(
             "#!/bin/sh\necho \"SPY_PID:$$\" >> \"{}\"\nexec \"{}\" \"$@\"\n",
             spy_log.display(),
             real_node.display()
         );
-        fs::write(&spy_script, script_content).unwrap();
-        let mut perms = fs::metadata(&spy_script).unwrap().permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&spy_script, perms).unwrap();
+        fgos_process::test_support::install_script(&spy_script, script_content.as_bytes());
     }
 
     let original_path = std::env::var("PATH").unwrap_or_default();
@@ -605,16 +597,12 @@ fn test_native_gate_bypass_zero_node_child_process_spy() {
     let spy_script = spy_dir.join("node");
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
         let script_content = format!(
             "#!/bin/sh\necho \"SPY_PID:$$\" >> \"{}\"\nexec \"{}\" \"$@\"\n",
             spy_log.display(),
             real_node.display()
         );
-        fs::write(&spy_script, script_content).unwrap();
-        let mut perms = fs::metadata(&spy_script).unwrap().permissions();
-        perms.set_mode(0o755);
-        fs::set_permissions(&spy_script, perms).unwrap();
+        fgos_process::test_support::install_script(&spy_script, script_content.as_bytes());
     }
 
     let original_path = std::env::var("PATH").unwrap_or_default();
@@ -2626,15 +2614,14 @@ fn lock_status_runs_the_doors_through_the_binary_and_starts_no_node() {
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
     let node_log = sandbox.join("node-started.log");
     let wrapper = shim.join("node");
-    fs::write(
+    fgos_process::test_support::install_script(
         &wrapper,
         format!(
             "#!/bin/sh\necho started >> \"{}\"\nexit 97\n",
             node_log.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+    );
     let path = format!(
         "{}:{}",
         shim.display(),
@@ -2928,11 +2915,9 @@ fn path_without_node() -> String {
 /// A directory whose `node` is a shell script with `body`; returns it and a `PATH` that finds it first.
 #[cfg(unix)]
 fn scripted_node(prefix: &str, body: &str) -> (PathBuf, String) {
-    use std::os::unix::fs::PermissionsExt;
     let dir = fresh_dir(prefix);
     let script = dir.join("node");
-    fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(&script, format!("#!/bin/sh\n{body}\n").as_bytes());
     (
         dir.clone(),
         format!(
@@ -3206,7 +3191,6 @@ fn a_malformed_doctor_call_is_refused_before_anything_runs() {
 #[cfg(unix)]
 #[test]
 fn wire_agents_runs_in_the_host_without_node_and_a_failing_step_exits_1() {
-    use std::os::unix::fs::PermissionsExt;
     let (node_dir, path) = scripted_node(
         "fgos_wire_agents_node",
         "echo node-was-started >&2\nexit 99",
@@ -3222,12 +3206,10 @@ fn wire_agents_runs_in_the_host_without_node_and_a_failing_step_exits_1() {
         .unwrap()
         .success());
     let claude = work.join("fake-claude");
-    fs::write(
+    fgos_process::test_support::install_script(
         &claude,
-        "#!/bin/sh\ncase \"$*\" in\n  --version) echo 1.0;;\n  'plugin marketplace list --json'|'plugin list --json') printf '[]';;\n  'plugin marketplace add '*) echo 'refused' >&2; exit 1;;\n  *) exit 0;;\nesac\n",
-    )
-    .unwrap();
-    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+        b"#!/bin/sh\ncase \"$*\" in\n  --version) echo 1.0;;\n  'plugin marketplace list --json'|'plugin list --json') printf '[]';;\n  'plugin marketplace add '*) echo 'refused' >&2; exit 1;;\n  *) exit 0;;\nesac\n",
+    );
     let run = |args: &[&str]| {
         host_command()
             .arg("wire-agents")
@@ -4651,15 +4633,14 @@ impl WorktreeWorld {
         fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
         let node_log = sandbox.join("node-started.txt");
         let failing_node = bin_dir.join("node");
-        fs::write(
+        fgos_process::test_support::install_script(
             &failing_node,
             format!(
                 "#!/bin/sh\necho started >> \"{}\"\nexit 99\n",
                 node_log.display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&failing_node, fs::Permissions::from_mode(0o755)).unwrap();
+            )
+            .as_bytes(),
+        );
         let world = Self {
             path: format!(
                 "{}:{}",

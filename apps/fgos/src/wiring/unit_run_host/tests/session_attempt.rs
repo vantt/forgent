@@ -252,14 +252,11 @@ fn session_seed_failed() {
 
 /// The stub supervisor: binds the attempt, keeps the envelope and the herdr endpoint it was started with, and ends.
 fn binding_supervisor(scratch: &Scratch) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let host = scratch.0.join("bin").join("session-host.sh");
-    std::fs::write(
+    fgos_process::test_support::install_script(
         &host,
-        "#!/bin/sh\nrun=$(dirname \"$4\")\ncp \"$4\" \"$run/../../seen-envelope.json\"\nprintf '%s' \"$FGOS_HERDR_BIN\" > \"$run/../../seen-herdr-bin\"\n: > \"$run/supervisor-binding.json\"\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+        b"#!/bin/sh\nrun=$(dirname \"$4\")\ncp \"$4\" \"$run/../../seen-envelope.json\"\nprintf '%s' \"$FGOS_HERDR_BIN\" > \"$run/../../seen-herdr-bin\"\n: > \"$run/supervisor-binding.json\"\n",
+    );
     host
 }
 

@@ -652,11 +652,10 @@ mod tests {
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let bash = bin.join("bash");
-        std::fs::write(&bash, "#!/bin/sh\necho 'GNU bash, version 5.test'\n").unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&bash, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        fgos_process::test_support::install_script(
+            &bash,
+            b"#!/bin/sh\necho 'GNU bash, version 5.test'\n",
+        );
         let env = vec![("PATH".to_owned(), bin.to_string_lossy().into_owned())];
         let (passed, absent) = said_by(shell_pinned_row(&root, &env));
         assert!(

@@ -1126,7 +1126,6 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
 
     // Extend the owning release proof: replace the checked tip before push's own
     // advertisement. A server-hook race alone would also reject a plain delete.
-    use std::os::unix::fs::PermissionsExt;
     let reference = "refs/fgos/claims/plan/261201-0000-example";
     let real_git = git(&scene.project, &["--exec-path"]);
     let real_git = Path::new(&real_git).join("git");
@@ -1146,11 +1145,10 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
         );
         let checked = git(&scene.remote, &["rev-parse", reference]);
         let wrapper = scene.base.join(format!("git-race-{machine}"));
-        fs::write(&wrapper, format!(
+        fgos_process::test_support::install_script(&wrapper, format!(
             "#!/bin/sh\nfor arg do\n  if [ \"$arg\" = ':{reference}' ]; then\n    '{}' -C '{}' update-ref '{reference}' '{next}' '{checked}' || exit 99\n  fi\ndone\nexec '{}' \"$@\"\n",
             real_git.display(), scene.remote.display(), real_git.display(),
-        )).unwrap();
-        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+        ).as_bytes());
         let driver = fgos_git::GitDriver::new(&scene.base)
             .unwrap()
             .with_git_program(&wrapper)
@@ -1186,7 +1184,6 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
 /// A `git` ahead of the real one on PATH that appends each argv to `log`; the driver reads PATH when it is built, so
 /// this is installed before the first call.
 fn logging_git(dir: &Path, log: &Path) {
-    use std::os::unix::fs::PermissionsExt;
     let real = String::from_utf8(
         Command::new("sh")
             .args(["-c", "command -v git"])
@@ -1199,15 +1196,14 @@ fn logging_git(dir: &Path, log: &Path) {
     .to_owned();
     fs::create_dir_all(dir).unwrap();
     let script = dir.join("git");
-    fs::write(
+    fgos_process::test_support::install_script(
         &script,
         format!(
             "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{real}' \"$@\"\n",
             log.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+    );
     let mut paths = vec![dir.to_path_buf()];
     paths.extend(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),

@@ -1068,14 +1068,8 @@ mod tests {
 
     #[test]
     fn the_checkout_head_maps_a_real_repository_to_branch_and_commit_or_a_worded_error() {
-        let state = scratch("state");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        std::env::set_var("FGOS_STATE_ROOT", &state);
-
+        // The driver opens on the process state root; no test of this process re-points it, since a
+        // sibling test opening a driver meanwhile would read a root it did not choose.
         let outside = scratch("outside");
         let err = HostFacts.checkout_head(&outside).unwrap_err();
         assert!(err.contains("not in a repository"), "{err}");

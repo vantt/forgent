@@ -77,8 +77,7 @@ fn release(root: &Path, packs: &[(&str, &str)]) {
         fs::create_dir_all(dir.join(format!("domains/{name}"))).unwrap();
         fs::create_dir_all(dir.join("bin")).unwrap();
         fs::write(dir.join(&yaml), manifest).unwrap();
-        fs::write(dir.join(&bin), STUB_PACK).unwrap();
-        fs::set_permissions(dir.join(&bin), fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&dir.join(&bin), STUB_PACK.as_bytes());
         for (path, bytes, mode, class) in [
             (&yaml, *manifest, "644", "immutable-doc"),
             (&bin, STUB_PACK, "755", "native-host"),
@@ -320,8 +319,10 @@ impl Scene {
             .join(self.root.file_name().expect("scene root has a name"))
             .join("bin");
         fs::create_dir_all(&bin).unwrap();
-        fs::write(bin.join("claude"), "#!/bin/sh\nexec sleep 300\n").unwrap();
-        fs::set_permissions(bin.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(
+            &bin.join("claude"),
+            b"#!/bin/sh\nexec sleep 300\n",
+        );
         let tiers = ["nano", "mini", "standard", "advanced", "frontier"];
         let policies: String = tiers
             .iter()
@@ -1246,16 +1247,15 @@ fn idle_herdr_slots(scene: &Scene, keys: &[&str], agent_running: bool) -> IdleHe
     .unwrap();
 
     let wrapper = scene.root.join("herdr-bin");
-    fs::write(
+    fgos_process::test_support::install_script(
         &wrapper,
         format!(
             "#!/bin/sh\nFAKE_HERDR_DIR='{}' exec python3 '{}' \"$@\"\n",
             dir.display(),
             bin.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+    );
     let mut herdr = HerdrConfig::new(bin.to_string_lossy().into_owned());
     herdr.socket_path = Some(socket.to_string_lossy().into_owned());
     herdr
@@ -3298,12 +3298,10 @@ fn a_land_catch_up_beside_a_paths_land_in_flight_waits_on_the_merge_slot_and_nei
     // The paths land holds the merge slot through a slow commit: a pre-commit hook marks its start and sleeps.
     let hook = project.join(".git/hooks/pre-commit");
     fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    fs::write(
+    fgos_process::test_support::install_script(
         &hook,
-        format!("#!/bin/sh\ntouch '{}'\nsleep 5\n", started.display()),
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        format!("#!/bin/sh\ntouch '{}'\nsleep 5\n", started.display()).as_bytes(),
+    );
     let holder = scene
         .command(&[
             "land",

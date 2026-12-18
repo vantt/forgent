@@ -559,8 +559,9 @@ mod tests {
     }
 
     /// A clone of a migrated project whose Event Store holds one session this machine published.
-    /// `FGOS_STATE_ROOT` is set to `state` (as `questions.rs` tests do) because the store door opens
-    /// its Git driver on the process state root.
+    /// The store door opens its Git driver on the process state root, so the caller's process must have
+    /// `FGOS_STATE_ROOT` pinned to `state` from its start; setting it here would point every sibling test
+    /// of the process at a root this test removes.
     #[cfg(unix)]
     fn clone_with_own_published_session(state: &Path, clone: &Path) {
         use fgos_event_store::layout::Layout;
@@ -593,7 +594,6 @@ mod tests {
         )
         .unwrap();
         fs::write(clone.join(".fgos/events"), "fence\n").unwrap();
-        std::env::set_var("FGOS_STATE_ROOT", state);
         let driver = GitDriver::new(state).unwrap();
         let repo = match driver.resolve_repo(clone, clone).unwrap() {
             ResolveRepo::Repository(repo) => repo,
@@ -643,12 +643,16 @@ mod tests {
     fn the_shared_directory_row_recognises_this_machines_own_events_by_the_state_root_and_spawns_no_ssh_keygen_for_them(
     ) {
         use std::os::unix::fs::PermissionsExt;
-        // The row runs in a child test process whose PATH holds only `git`, so no other test in this
-        // process ever sees the narrowed PATH.
-        if let (Some(state), Some(clone)) = (
+        // The publish and the row run in a child test process started with `FGOS_STATE_ROOT` pinned to this
+        // test's state root, and the row with a PATH that holds only `git`, so no other test in this process
+        // ever sees either; the child runs this one test alone, so it may narrow its own PATH.
+        if let (Some(state), Some(clone), Some(git_only)) = (
             std::env::var_os("FGOS_TEST_ROW_STATE"),
             std::env::var_os("FGOS_TEST_ROW_CLONE"),
+            std::env::var_os("FGOS_TEST_ROW_PATH"),
         ) {
+            clone_with_own_published_session(Path::new(&state), Path::new(&clone));
+            std::env::set_var("PATH", git_only);
             let (passed, text) =
                 message(shared_directory_row(Path::new(&state), Path::new(&clone)));
             assert!(
@@ -665,7 +669,6 @@ mod tests {
         fs::set_permissions(&clone, fs::Permissions::from_mode(0o700)).unwrap();
         fs::write(state.join("machine-id"), "alpha-aaaaaa\n").unwrap();
         signing::mint_key(&state).unwrap();
-        clone_with_own_published_session(&state, &clone);
 
         // Every event in the store is this machine's own, so the fold skips them all and no signature is
         // checked: no `ssh-keygen` may be needed, which an empty PATH proves (an event read against the clone
@@ -689,10 +692,8 @@ mod tests {
                 "--test-threads=1",
                 "--nocapture",
             ])
-            .env("PATH", &git_only)
-            // `clone_with_own_published_session` sets FGOS_STATE_ROOT for the whole process and sibling
-            // tests set it to their own roots, so the child must be pinned to this test's own state root.
             .env("FGOS_STATE_ROOT", &state)
+            .env("FGOS_TEST_ROW_PATH", &git_only)
             .env("FGOS_TEST_ROW_STATE", &state)
             .env("FGOS_TEST_ROW_CLONE", &clone)
             .output()
@@ -782,12 +783,13 @@ mod tests {
         fs::create_dir_all(root.join(".fgos/installation")).unwrap();
         // The activation is only honoured inside the release root, so the root's releases directory is it.
         let script = release.join("bin/fgos");
-        fs::write(&script, "#!/bin/sh\necho nothing useful\nexit 0\n").unwrap();
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        fgos_process::test_support::install_script(
+            &script,
+            b"#!/bin/sh\necho nothing useful\nexit 0\n",
+        );
+        #[cfg(not(unix))]
+        fs::write(&script, "#!/bin/sh\necho nothing useful\nexit 0\n").unwrap();
         fs::write(
             root.join(".fgos/installation/activation.json"),
             format!(
