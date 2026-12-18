@@ -5,6 +5,7 @@ status: proposed
 priority: P2
 area: event-store
 workType: task
+ceiling: execute
 created: 2026-12-17
 createdBy: agent:claude-x2in@fg-server2
 ---
