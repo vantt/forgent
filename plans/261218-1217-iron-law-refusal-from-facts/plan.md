@@ -29,6 +29,8 @@ footprint:
   - packages/config/contracts/fixtures/registry-defaults.v1.json
   - packages/config/contracts/fixtures/authoring-source.config.json
   - packages/config/contracts/fixtures/doctor.v1.json
+  - packages/config/contracts/fixtures/migrate.v1.json
+  - packages/config/contracts/fixtures/repo-differences.v1.json
   - scripts/ci-external-consumer.sh
   - scripts/ci-external-consumer.ps1
   - docs/platform/human-gate/spec.md
