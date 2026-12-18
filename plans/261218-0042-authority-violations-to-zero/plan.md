@@ -35,7 +35,7 @@ footprint:
   - docs/platform/architecture-map.md
   - docs/platform/governance.md
   - docs/platform/system-overview/spec.md
-base: d722412dbd4e5be145da170b45355bd8abadab9f
+base: c0d3ec1f4f43778f86475d6f97749b80722163b3
 source:
   - p-qshb4uhujq
 created: 2026-12-18
@@ -79,6 +79,10 @@ So this plan's three `--update` calls need no `--approved-by`. What does need th
 crate-root values, because of `q-rvwbfgqkyh`; the owner answered it in `q-s74xar5r3e` (Owner questions).
 
 Measured again on 2026-12-18 at `62d616d93d`: still `refused; 20 violation(s)`, `3 problem(s)`, 2219 covered files.
+
+Refreshed on 2026-12-18 at `c0d3ec1f4f`, after plan 261218-1003 (coach transcript grant) landed: the same 20 violations
+and 3 problems, 2221 covered files. Of this plan's files only `packages/execution/engine/tests/transport_round.rs`
+changed (a `transcripts` field in three grant literals); every symbol named here is still where the plan says.
 
 Impact analysis: degraded. GitNexus is installed but its index is 1078 commits behind, and it answered "no callers
 resolved" for symbols that have callers. The caller lists here come from `git grep`, and the compiler proves them.
