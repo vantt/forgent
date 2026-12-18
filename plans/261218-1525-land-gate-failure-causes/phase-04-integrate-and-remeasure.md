@@ -18,7 +18,8 @@
    `fgos coding verify --base <target>`, then `fgos release check --worktree <path>` (no new red against the branch
    point).
 3. Write `reports/lead-<date>-closing-report.md`: the four groups with what each one now has (fixed here, owned by
-   which row or plan, or retired by the land split); the stress counts; the sites phase 2 left; and the re-measure
+   which row or plan, or retired by the land split); the stress counts; the sites phase 2 left; group B's remainder `p-754tnyv3e3` (`store_lock_multiprocess`, lock timing, kept on
+   its row); and the re-measure
    method for the follow-up (below).
 4. Name the live re-measure as the plan's one follow-up (criterion 6): seven days after the land, count red
    `fgos coding verify` records whose failing tests pass alone, and the friction classes `test-flake-under-load`

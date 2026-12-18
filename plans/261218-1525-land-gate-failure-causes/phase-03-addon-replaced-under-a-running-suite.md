@@ -7,6 +7,10 @@
   `test/runner/worktree-ports.test.mjs` answered `git-addon-unavailable: digest mismatch`
   (`scripts/lib/native-door.mjs:103`); all 79 tests of those files pass when run alone. Friction
   `test-flake-under-load` (2026-12-17) shows the same code twice in `test/git/e2e-consumer-noncoding.test.mjs`.
+- Backlog row `p-v3lldourz3` (opened 2026-12-18 at the close of plan `261218-1003-coach-transcript-read-grant`; its
+  closing report names it as follow-up 3): the same failure, 43 tests in `test/git/{land,scoped-commit,worktree,
+  land-recovery}` and `test/runner/worktree-ports` during one `fgos coding verify`. Its done-when (two consecutive full
+  runs without the error) is part of this phase's verify; the row closes with this plan.
 - `scripts/lib/git-addon-stage.mjs`, `publishAddonDirectory`: when the target directory exists and `loads()` answers
   false, it renames the published directory aside and removes it. A `loads()` that fails only because the machine
   is loaded (a timeout) would remove a directory that other test processes are reading.
@@ -37,6 +41,8 @@
 - `node scripts/run-tests.mjs test/distribution/native-addon.test.mjs test/scripts/run-tests.test.mjs`: green.
 - `fgos coding test run --base <plan branch point>`: green.
 - The step-1 reproduction, run again 5 times: no `digest mismatch`.
+- Two consecutive full `fgos coding verify --base <plan branch point>` runs in the phase worktree: no
+  `git-addon-unavailable: digest mismatch` (row `p-v3lldourz3`). Record both runs in `reports/phase-03-cause.md`.
 
 ## Rollback
 

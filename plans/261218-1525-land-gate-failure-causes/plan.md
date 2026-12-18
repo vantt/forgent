@@ -4,7 +4,7 @@ title: "Land gate failures: 25 records grouped by cause; the load-flake causes t
 status: draft
 priority: P1
 blockedBy: []
-base: a4d1318c5567ca0a62dc206f4a17aa0c28960054
+base: f6e4ea18314350459bfdd3961609d34698c3dbc6
 footprint:
   - plans/261218-1525-land-gate-failure-causes/**
   - apps/fgos/src/**
@@ -23,6 +23,7 @@ footprint:
 source:
   - p-ein2j3mkf7
   - p-egzfva5zkx
+  - p-v3lldourz3
 created: 2026-12-18
 ---
 
@@ -38,12 +39,18 @@ class is retired and its count is already zero. The checks moved to the coding d
 
 | Group | Count | Today |
 |---|---|---|
-| A. Machine load from concurrent heavy gates | 7 | Removed by the land split and by `443f93c6f9`; the remainder (the pre-commit plan check's 5 s authority read) is plan `261217-2109`'s |
-| B. Tests that fail under load and pass alone | 7 | Five were fixed test by test after the records. The ETXTBSY class is still open, and two new load failures appear in verify: **this plan** |
+| A. Machine load from concurrent heavy gates | 7 | Removed by the land split and by `443f93c6f9`; the remainder (the pre-commit plan check's 5 s authority read) went with plan `261217-2109`, landed `9b9bd75fe5` |
+| B. Tests that fail under load and pass alone | 7 | Five were fixed test by test after the records. The ETXTBSY class is still open, and two new load failures appear in verify: **this plan** (the addon digest race is row `p-v3lldourz3`, which this plan closes). The `fgos-observe` `store_lock_multiprocess` flake is row `p-754tnyv3e3`, a lock-timing cause, kept there |
 | C. Red the branch did not cause | 7 | The pending-row path is retired; trunk red belongs to `p-ch3ylgdvwj`, `p-4k7nx6y7yu` and plan `261218-1502` |
 | D. A real defect in the branch, caught as designed | 4 | Not avoidable; the unformatted-Rust case cannot recur (regenerate runs `cargo fmt`) |
 
-This plan therefore fixes group B's surviving causes. Since 2026-12-16, 5 of the 8 `fgos coding verify` runs on this
+This plan therefore fixes group B's surviving causes.
+
+Refreshed on `f6e4ea1831` (2026-12-18): no file the phases name changed since `a4d1318c55`, and every fact line below
+still reads the same (`controller_launch.rs:648,752`, `native-door.mjs:103`, `git-addon-stage.mjs:216-222`,
+`mailbox_body.rs:750-751`, the nine crates without `fgos-process`). Two rows opened today join or bound the scope:
+`p-v3lldourz3` (the addon digest changes during a full Node verify run) is phase 3's own problem and becomes a source
+row; `p-754tnyv3e3` (`store_lock_multiprocess` under load) is cited, not taken. Since 2026-12-16, 5 of the 8 `fgos coding verify` runs on this
 machine were red at `tests`, and the recorded cases pass alone.
 
 ## Outcome
@@ -69,11 +76,14 @@ owns it, and the follow-up re-measure is opened as a row.
 3. [core] The cause of `git-addon-unavailable: digest mismatch` under a parallel suite is reproduced and written
    down (`reports/phase-03-cause.md`) and fixed inside the stage and load doors. One new test in
    `test/distribution/native-addon.test.mjs` proves it, and 5 reruns of the reproduction show no mismatch:
-   `node scripts/run-tests.mjs test/distribution/native-addon.test.mjs test/scripts/run-tests.test.mjs`. Phase 3.
+   `node scripts/run-tests.mjs test/distribution/native-addon.test.mjs test/scripts/run-tests.test.mjs`. Two
+   consecutive full Node runs of `fgos coding verify` on the phase worktree show no `git-addon-unavailable: digest
+   mismatch` (row `p-v3lldourz3`'s done-when), counted in `reports/phase-03-cause.md`. Phase 3.
 4. [core] On the combined tree, the stress proofs of phases 1 to 3, run at the same time, fail 0 times, and the
    closing gate shows no new red against the branch point: `fgos release check --worktree <path>`. Phase 4.
 5. [core] The closing report gives each of the four groups the owner this plan names (fixed here, a named row or plan,
-   or retired by the land split), and `p-egzfva5zkx` closes with this plan: `reports/lead-*-closing-report.md`.
+   or retired by the land split), and `p-egzfva5zkx` and `p-v3lldourz3` close with this plan:
+   `reports/lead-*-closing-report.md`.
    Phase 4.
 6. [debt-ok] Live re-measure: seven days after the land, the count of red `fgos coding verify` records whose failing
    tests pass alone, and of the friction classes `test-flake-under-load` and `verify-addon-digest-race`, falls
@@ -86,7 +96,11 @@ owns it, and the follow-up re-measure is opened as a row.
   cause (row `p-ein2j3mkf7`: no new gate, flag or retry loop; L10, RUL104). The friction suggestion to retry a red
   file alone in verify is declined for that reason.
 - Group A's remainder (the pre-commit plan check reading with a 5 s timeout, and the script's forced addon build):
-  plan `261217-2109-plan-contract-node-check-retired` deletes the script and moves the hook to the native verb.
+  plan `261217-2109-plan-contract-node-check-retired` deleted the script and moved the hook to the native verb
+  (landed `9b9bd75fe5`).
+- `p-754tnyv3e3` (`store_lock_multiprocess` in `fgos-observe` fails in full crate runs under load): its test spawns
+  the test binary itself (`current_exe`), so it is not a write-then-run site; its cause is lock timing. It stays on its
+  own row. Phase 2's stress runs do not count it, and the closing report names it under group B.
 - Group C (trunk red): `p-ch3ylgdvwj`, `p-4k7nx6y7yu` and plan `261218-1502-review-findings-and-red-origin`.
 - A guard that keeps future Rust tests on `install_script`, and a free-disk floor for `fgos coding verify`. Both are
   ideas for the owner, with evidence and cost, in the measure report. Neither is built here (RUL104).
@@ -126,6 +140,24 @@ owns it, and the follow-up re-measure is opened as a row.
 
 Hot files: `Cargo.lock` belongs to phase 2 alone. Phase 1 adds no dependency; its two crates already depend on
 `fgos-process`, and any crate that turns out to need the feature goes to phase 2.
+
+### Overlap with other plans (refreshed on `f6e4ea1831`)
+
+This plan's globs (`apps/fgos/src/**`, `apps/fgos/tests/**`, `packages/*/rust/**`, `packages/execution/engine/**`)
+cover the footprint of nearly every active Rust plan, so `fgos resource-check --portfolio` reports overlap with all of
+them. The files where a write-then-run site and another plan's edit actually meet, from the phase 1/2 inventory run
+on `f6e4ea1831`:
+
+| File | Also written by |
+|---|---|
+| `packages/land/rust/tests/land.rs` | `261218-1529-land-git-timeout-traced-and-named` (phase 1), `261218-1217-iron-law-refusal-from-facts` (in flight) |
+| `apps/fgos/tests/supervision_verbs.rs` | `261218-1217-iron-law-refusal-from-facts`, `261218-1049-merge-consent-plan-footprint` (both in flight) |
+| `apps/fgos/tests/cli_tests.rs`, `apps/fgos/tests/human_gate_verb.rs` | `261218-1217-iron-law-refusal-from-facts` (in flight) |
+| `apps/fgos/tests/driving_definitions.rs` | `261218-1500-phase-time-from-work-item-phase-facts` (phase 1) |
+
+Each meeting is a text merge in a test file (this plan swaps a write and a mode change for `install_script`), so no
+`blockedBy` is set. Phase 3 (the Node addon stage) meets no other plan. Order advice: run phase 3 now; land phases 1
+and 2 after the two in-flight plans, so their sweep also covers any write-then-run site those plans add.
 
 ## Unattended run
 
