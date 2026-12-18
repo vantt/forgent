@@ -1,7 +1,8 @@
 ---
 id: p-l3hszu75mw
 title: "macOS: port the Git WAL so the Git door works on macOS"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 workType: task
