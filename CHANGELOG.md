@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.45] - 2026-12-18
+
+- Removed: the Node plan contract script, its tests and the commit hook's plan step; skills, doctrine and the branch checks use `fgos coding plan check`, which a planner can run inside its head's cage.
+- Removed: `fgos gate grant --ask <q-id>` and `--source` on `fgos gate grant`. Answer a gate's ask the way every question is answered, `fgos questions answer <q-id> --option "<approving label>"`; `fgos gate ask` and the `merge-consent-missing` refusal print that command with the ask's approving label. `fgos gate grant --subject <file|->` stays, for a subject nobody has asked about yet.
+
 ## [v0.2.0-rc.44] - 2026-12-18
 
 - Added: a `kind: tool` executor may declare an invocation `via: job` (an argv `command`, `params`, `writes` and a required `timeoutSec`); a Unit whose capability such a tool serves runs the job through `fgos run` in its worktree, and the job's exit settles the seat (`job-exit`, `job-timeout`, `job-not-started`) with its `writes` committed. A job whose writes fall outside the unit's write scope is refused `job-writes-outside-scope`; a lookup-only tool is still never bound as a player.
