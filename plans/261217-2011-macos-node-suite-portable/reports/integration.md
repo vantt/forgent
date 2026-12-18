@@ -287,3 +287,141 @@ the brief is refused as a usage error; see Step 1a).
 4. `fgos coding verify --base origin/main` on the committed tree.
 5. `fgos release check --worktree <plan-branch worktree>` (criterion 6).
 6. Then `fgos land macos-node-suite-portable/plan`.
+
+## Step 1 again and step 2 (refresh 2)
+
+A second refresh against `origin/main`, measured in the confined producer seat of run
+`unit-run-1797578752094-0524f973` on HEAD `22a953ffa9145c9a12387b527a52782ec8450ec4`. This seat also has no git write
+access to the administrative directory, so the merge itself was again done by the runner and this unit only read the
+committed objects and re-measured the tree. Nothing below is a `git add` or a `git commit`; the two files this unit
+left modified are named at the end.
+
+### The merge
+
+| fact | value |
+|---|---|
+| merged `origin/main` commit | `1f5c1277a659d66ad52452820e4c93154b31f332` — "chore: prepare v0.2.0-rc.43" |
+| merge commit | `22a953ffa9145c9a12387b527a52782ec8450ec4` — "chore(sync): merge origin/main" |
+| parents | `9978869e3ea2c63094d3c51217a10669d97f6b66` (branch tip, "docs(plan): record the origin/main merge result…") then `1f5c1277a6` (origin/main) |
+| merge base | `e8c602d1d15c14de8ffa55f3fd4f65bc8e07d91a` — the same base the previous refresh (`db7c270d97`) used, and a real ancestor of the branch tip |
+| main's delta vs the branch tip | 42 paths |
+| the branch's delta vs `origin/main` | 56 paths |
+
+**Conflicts: none.** `git ls-files -u` lists no unmerged entry, `git rev-parse -q --verify MERGE_HEAD` is empty, and the
+merge commit has exactly two parents, so the merge ran to completion and was committed. Nothing was resolved by hand,
+and the rule for `packages/git/contracts/mutation-census.v1.json` (take either side, it is regenerated next) did not
+have to be used: that file was changed by `origin/main` alone, so git carried `origin/main`'s version in with no choice
+to make, and step 2 below regenerates it on the merged tree anyway.
+
+Two paths **were** changed by both sides since the merge base — `docs/platform/process/spec.md` and
+`packages/process/rust/tests/all.rs` — but their hunks are disjoint, so git merged them without asking. Checked by
+reading the merged files against each parent, because a silent auto-merge is the one case a clean `git status` cannot
+prove by itself:
+
+- `packages/process/rust/tests/all.rs` names **both** modules: `#[path = "macos_scan.rs"] mod macos_scan;` (this plan)
+  and `#[path = "sweep.rs"] mod sweep;` (`origin/main`'s `ProcSweeper`). Against `origin/main` the merged file differs
+  only by the `macos_scan` module; against the branch tip only by `sweep`.
+- `docs/platform/process/spec.md` carries **both** additions: this plan's macOS `libproc`/`KERN_PROCARGS2` scan text in
+  §5-§7 and `origin/main`'s new "**Directory sweep.**" bullet in §4. Against the branch tip the only difference is the
+  sweep bullet; against `origin/main` only the macOS text.
+
+`.github/workflows/ci.yml` is not in `origin/main`'s 42-path delta, so criterion 1's `ci.yml` stands unmerged-touched;
+it *is* in the branch's own delta (56 paths), as before.
+
+### `cargo fmt --all --check`
+
+```
+$ cargo fmt --all --check
+(no output)
+exit 0
+```
+
+Clean on the merged tree. Nothing was reformatted: this unit ran `--check` only, and no file outside the census was
+touched (`git status` afterwards lists the census and nothing else).
+
+### Census regeneration — stable on the second run
+
+```
+$ node scripts/git-one-door-scan.mjs --root . --write-census
+0 undeclared site(s) {}; classes {"hook-read-context":25,"configured-binary":55,"rust-test":268,
+"production-sandbox-probe":5,"argv-runner":38,"uncalled-wrapper":6,"standalone-skill-script":2,
+"git-driver":1,"sandbox-door":2}; outside the declared product {...}
+exit 0
+```
+
+Run 1 changed the census; run 2 changed nothing:
+
+| | `payloadDigest` | md5 |
+|---|---|---|
+| committed in `22a953ffa9` (i.e. `origin/main`'s own file) | `fabdb0f8c7495cb4c6b491162139d4e48813106833dc871b7201fd510297a51a` | `694238456058c215c67a2406ee5534ce` |
+| after run 1 | `2a497c5fd7d0fa9def7eeb134c2226ed1041ec3b14ff05c6e4fe169f9ed1475a` | `57214b803498c528ec1e706f4cd102f8` |
+| after run 2 | `2a497c5fd7d0fa9def7eeb134c2226ed1041ec3b14ff05c6e4fe169f9ed1475a` | `57214b803498c528ec1e706f4cd102f8` |
+
+`cmp -s` between the run-1 and run-2 file says **identical**, so the census is a fixed point of the scan on this tree —
+re-running the regeneration is not going to keep moving it, and what lands is the settled value.
+
+The change itself, `10 insertions(+), 9 deletions(-)`, is exactly the merge's own footprint plus the entry this plan's
+phases never censused:
+
+- `payloadDigest` recomputed;
+- new entry `packages/process/rust/tests/macos_scan.rs`;
+- new hashes for `packages/execution/node-addon/src/single_load.rs`, `packages/process/rust/src/platform/macos.rs`,
+  `packages/process/rust/tests/all.rs`, `scripts/lib/release-artifact.mjs`, `scripts/run-rust-dev-host.mjs` (this
+  plan's files) and `apps/fgos/tests/supervision_verbs.rs` (its two `Command::new` site lines move 2959 → 2971 because
+  `origin/main` grew the file; both sites stay `rust-test` with the same unresolved binaries).
+
+Site total is unchanged at 402, and the scan still answers **0 undeclared sites**: the merge added no unreviewed Git
+write and removed none.
+
+### 2a. `node scripts/run-tests.mjs test/distribution/native-addon.test.mjs test/repo/ci-workflow-advisory-legs.test.mjs test/helpers/macos-gaps.test.mjs`
+
+```
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 250366.754982
+exit 0
+```
+
+17 of 17 pass, nothing skipped — the same count and the same verdict as the first refresh, re-measured on
+`22a953ffa9`. These are criterion 1's proof (`test/distribution/native-addon.test.mjs`, `test/repo/ci-workflow-advisory-legs.test.mjs`)
+and criterion 5's helper proof (`test/helpers/macos-gaps.test.mjs`).
+
+### 2b. `node scripts/plan-contract-check.mjs --plan plans/261217-2011-macos-node-suite-portable`
+
+```
+WARN 261217-2011-macos-node-suite-portable: footprint overlaps another active plan 261217-2007-macos-git-wal-port on .github/workflows/ci.yml, docs/platform/packaging-distribution/spec.md, packages/git/contracts/mutation-census.v1.json
+WARN 261217-2011-macos-node-suite-portable: footprint overlaps another active plan 261217-2009-macos-event-store-native-file-identity on .github/workflows/ci.yml, docs/platform/packaging-distribution/spec.md
+ok 261217-2011-macos-node-suite-portable
+exit 0
+```
+
+`ok`, exit 0. The two warnings are the cross-plan footprint overlaps the script keeps as warnings by design; the only
+difference from the first refresh is that `261217-2007-macos-git-wal-port`'s overlap now lists
+`packages/git/contracts/mutation-census.v1.json` as well, because that plan started touching the census between the two
+refreshes. Not a contract error.
+
+### What this unit leaves modified, and what it did not touch
+
+`AGENTS.md` is **not** modified: this unit never ran `npm run build:skills`, so the `### Outside tools` block is intact
+and the `git show HEAD:AGENTS.md > AGENTS.md` restore in the brief was not needed. `git status --porcelain` at the end
+lists exactly:
+
+```
+ M packages/git/contracts/mutation-census.v1.json
+ M plans/261217-2011-macos-node-suite-portable/reports/integration.md
+```
+
+Both are inside this unit's write scope. No other tracked file is modified, nothing is staged, and no `git add` or
+`git commit` was run — the runner commits them.
+
+### Still with the lead
+
+Unchanged by this refresh: `fgos coding verify --base origin/main` and `fgos release check --worktree` need a seat
+with a writable fgos state root, and criteria 2 (the `macos-latest` job's `macos_scan` lines) and 7 (live proof on
+`main`) are the lead's. Step 3 must run on the committed tree, i.e. after the census commit, not before.
