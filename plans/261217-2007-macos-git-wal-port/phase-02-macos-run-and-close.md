@@ -1,7 +1,5 @@
 # Phase 2: Read the macOS run, settle what is left, close
 
-Parked: the refresh before the land needs a workflow case, and `fgos workflow propose` answers with output cut off (help 919c31ce02ed50a0). Lifts: supervisor.
-
 Capability: `code:debug`. Wave 2, after phase 1, in the same plan-branch worktree.
 
 ## Inputs
