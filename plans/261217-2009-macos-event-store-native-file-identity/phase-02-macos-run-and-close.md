@@ -1,8 +1,6 @@
 # Phase 2: read the macOS run, settle the gates, close
 
-Parked: owner decision C (2026-12-18): only the macOS WAL lead runs while disk is low; it resumes when that plan is done and at least 40 GB is free on /home. State at park: steps 1 to 4 done on the plan branch (tip e0fc2959d6, pushed; event-store-macos run 50223804136 green); left: step 5 (pre-land verification, closing gate, land) and step 6 (closing report); lifts: 261217-2007-macos-git-wal-port
-
-Parked: owner decision C (2026-12-18): only the macOS WAL lead runs while disk is low; resumes when that plan is done and /home has at least 40 GB free; lifts: 261217-2007-macos-git-wal-port
+Parked: the refresh onto main needs a hand rebase (ci.yml and packaging spec overlap); the lead cannot write the plan worktree and `fgos workflow propose` output is truncated (friction workflow-propose-output-truncated). Merged text and next steps: reports/lead-261218-2353-refresh-blocked.md. State: tip e0fc2959d6 pushed, event-store-macos run 50223804136 green; left: refresh, step 5 (verify, closing gate, land), step 6 (closing report); step 3 becomes criterion 8 debt. lifts: supervisor (hand refresh of macos-event-store-native-file-identity/plan onto main)
 
 ## Inputs
 
