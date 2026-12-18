@@ -1,4 +1,4 @@
-# Phase 2: Red check origin
+# Phase 2: Red check origin, its specs, and integration
 
 Parked: owner question q-qmfoj45uwe decides how the branch point is measured; lifts: q-qmfoj45uwe
 
@@ -6,7 +6,11 @@ Capability: `code:implement`.
 
 ## Inputs
 
-- `plan.md` here: Facts (D-ADR0086 computes no baseline), D4, criterion 4, and the answer to q-qmfoj45uwe.
+- `plan.md` here: Facts (D-ADR0086 computes no baseline), D4, D5, criterion 4, and the answer to q-qmfoj45uwe.
+- The decision id phase 3 minted (its phase result), and the plan branch after the first land point, refreshed on
+  the target.
+- `docs/platform/run-supervisor/spec.md:411-425` (decision history, D-ADR0086 entry and the release check entry).
+- `core/instructions/ready-plan-runs-unattended.md` "Done means others can rely on it" (2).
 - `packages/session-host/rust/src/release.rs:820-1131` (`CheckPorts`, `CheckResult`, `CheckReport::to_value`,
   `run_checks_in`, `CheckoutGuard`, `red_evidence`).
 - `packages/session-host/rust/tests/release.rs:780-900` (`CheckFixture` and the checks-only tests; the owning proofs).
@@ -20,11 +24,18 @@ Capability: `code:implement`.
 - packages/session-host/rust/src/release.rs
 - packages/session-host/rust/tests/release.rs
 - packages/run-supervisor/rust/src/head_request.rs
+- docs/platform/run-supervisor/spec.md
+- core/instructions/ready-plan-runs-unattended.md
+- docs/decisions/index.md
+- changelog.d/261218-1502-review-findings-and-red-origin.md
+- Regenerated at land, never by hand: AGENTS.md, .fgos/instructions/effective/rules.json,
+  packages/git/contracts/mutation-census.v1.json.
 
 ## Steps
 
 Written for option A (the recommendation and the default). Under B, drop step 3's run and fill the base side only
-from `recorded_green`. Under C, withdraw this phase and record criterion 4 as named debt on row p-fitrhijwu5.
+from `recorded_green`. Under C, withdraw this phase and record criterion 4 (with the sentence correction of step 7) as named debt on row
+p-fitrhijwu5; the plan then ends at the first land point.
 
 1. Write the failing cases first in `release.rs` tests, one per origin. Cases: a check that cannot run on the tip
    (`exit` absent) is `environment`; a red check that is green at the base is `introduced`; a red check that is red at
@@ -42,17 +53,27 @@ from `recorded_green`. Under C, withdraw this phase and record criterion 4 as na
 4. `CheckResult` gains `origin: Option<Origin>` (set on red checks only), `CheckReport` gains `no_new_red: bool`; and
    `to_value` writes `origin` and `noNewRed`. The ticket's `exit` rule (first red check) is unchanged.
 5. Record the green line.
+6. `fgos doc locate "release check red origin"`; grow the unit it returns. Run-supervisor spec: add `origin` and
+   `noNewRed` to the release check entry, plus a decision-history entry for D4 under the id phase 3 minted, with the
+   answer to q-qmfoj45uwe.
+7. `ready-plan-runs-unattended.md` (2): replace "which measures against the base it is given" with what the gate now
+   does ("its report labels each red check's origin, and `noNewRed` is the closing answer"). The meaning of D-ADR0086
+   stays unchanged.
+8. Append to the changelog fragment: the release check names where a red check came from. Run `fgos decision-index`.
 
 ## Verify
 
 ```bash
 cargo test -p fgos-session-host --test all release::
 cargo test -p fgos-run-supervisor --test all head_request
+fgos decision-index && git diff --exit-code docs/decisions/index.md
 fgos coding test run --base <branch point>
+fgos release check --worktree <plan-branch worktree>
 ```
 
-Pass: every command exits 0, the `release::` filter runs more than 0 tests including the five origin cases, and the
-affected run shows no new red against the branch point. Before relying on `fgos-run-supervisor --test all`, check
+Pass: every command exits 0, the `release::` filter runs more than 0 tests including the five origin cases, the
+affected run shows no new red against the branch point, and the closing gate (second land point) reports `noNewRed`
+true or a red whose origin is `inherited`. Before relying on `fgos-run-supervisor --test all`, check
 that crate's `Cargo.toml` for its test targets and use the one that holds the head-request tests.
 
 ## Rollback

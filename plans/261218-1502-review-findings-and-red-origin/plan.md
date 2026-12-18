@@ -50,7 +50,10 @@ question q-qmfoj45uwe (phase 2 only).
 
 ## Facts this plan rests on
 
-Read at `05de3075b9` (main = origin/main) on 2026-12-18.
+Read at `05de3075b9` (main = origin/main) on 2026-12-18. Refreshed on `f6e4ea1831` the same day: no footprint file
+changed in between, and every line reference below still holds (`builder.rs:461`, `evidence.rs:77` `review_gaps`,
+`run_result.rs:644`, `admission.rs:486`, `release.rs:951-1018`, `land.rs:1708`). The refresh changed only the phase
+order, so the review half no longer waits on q-qmfoj45uwe (below).
 
 | Fact | Evidence |
 |---|---|
@@ -82,9 +85,9 @@ Read at `05de3075b9` (main = origin/main) on 2026-12-18.
   the reuse record are unchanged. `environment` means the check could not run on the tip (`exit` absent).
   `incomplete` means the branch point could not be measured. Telling `inherited` from `introduced` needs the same
   check's result at the branch point; how that result is obtained is q-qmfoj45uwe.
-- **D5. A decision record**, minted in phase 3 with `fgos identity mint d-adr`, extends RUL-WF-43 (workflow spec) and
-  states D4 in the run-supervisor spec's decision history. The sentence in `ready-plan-runs-unattended` is corrected
-  to the mechanism, not edited in meaning (D-ADR0086 stands).
+- **D5. A decision record**, minted in phase 3 with `fgos identity mint d-adr`, extends RUL-WF-43 (workflow spec);
+  phase 2 states D4 under the same id in the run-supervisor spec's decision history. The sentence in
+  `ready-plan-runs-unattended` is corrected to the mechanism by phase 2, not edited in meaning (D-ADR0086 stands).
 
 ## Acceptance criteria
 
@@ -103,11 +106,12 @@ Read at `05de3075b9` (main = origin/main) on 2026-12-18.
 4. [core] Each red check of `release check --worktree` carries an `origin` from `introduced`, `inherited`,
    `environment` and `incomplete`, and the report carries `noNewRed`, true only when every check is green or
    inherited. Proof: `cargo test -p fgos-session-host --test all release::`, more than 0 passed, with one case per
-   origin. Parked on q-qmfoj45uwe; under option C of that question this criterion leaves the plan as named debt on
-   row p-fitrhijwu5.
-5. [core] The workflow spec (RUL-WF-43), the run-supervisor spec and `ready-plan-runs-unattended` state D1 to D5
-   under one minted decision id, and one `changelog.d/` fragment names the user-visible change. Proof: `fgos
-   decision-index` leaves no diff; `fgos doc locate "review finding severity blocks merge"` returns the workflow spec.
+   origin. The run-supervisor spec and `ready-plan-runs-unattended` (2) state D4 under the decision id phase 3
+   minted, and the changelog fragment names it. Parked on q-qmfoj45uwe; under option C of that question this
+   criterion (and the sentence correction) leaves the plan as named debt on row p-fitrhijwu5.
+5. [core] The workflow spec (RUL-WF-43) states D1 to D3 and D5 under one minted decision id, and one `changelog.d/`
+   fragment names the user-visible change. Proof: `fgos decision-index` leaves no diff; `fgos doc locate "review
+   finding severity blocks merge"` returns the workflow spec.
 6. [debt-ok] Over the next 10 closed plans, the closing reports are read for an inherited red that held a plan.
    Expected: none. The result is recorded beside this plan's closing report.
 
@@ -131,12 +135,24 @@ Read at `05de3075b9` (main = origin/main) on 2026-12-18.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Review finding table](phase-01-review-finding-table.md) | - | packages/execution/rust/src/run_result/evidence.rs, packages/execution/rust/tests/run_result.rs, packages/workflow/rust/tests/admission.rs, packages/execution/engine/src/assignment/builder.rs, packages/execution/contracts/assignment/builder.json, packages/execution/contracts/assignment/prompt.json, domains/coding/task-specs/review-item.md | 1 | draft |
-| 2 | [Red check origin](phase-02-red-check-origin.md) | - | packages/session-host/rust/src/release.rs, packages/session-host/rust/tests/release.rs, packages/run-supervisor/rust/src/head_request.rs | 1 | draft |
-| 3 | [Integration, specs and decision](phase-03-integration.md) | 1, 2 | docs/platform/workflow/spec.md, docs/platform/run-supervisor/spec.md, core/instructions/ready-plan-runs-unattended.md, docs/decisions/index.md, changelog.d/261218-1502-review-findings-and-red-origin.md | 2 | draft |
+| 3 | [Integration of the review half, specs and decision](phase-03-integration.md) | 1 | docs/platform/workflow/spec.md, docs/decisions/index.md, changelog.d/261218-1502-review-findings-and-red-origin.md | 2 | draft |
+| 2 | [Red check origin, its specs, and integration](phase-02-red-check-origin.md) | 3 | packages/session-host/rust/src/release.rs, packages/session-host/rust/tests/release.rs, packages/run-supervisor/rust/src/head_request.rs, docs/platform/run-supervisor/spec.md, core/instructions/ready-plan-runs-unattended.md, docs/decisions/index.md, changelog.d/261218-1502-review-findings-and-red-origin.md | 3 | draft |
 
-Phases 1 and 2 share no file. The generated files (`AGENTS.md`, `.fgos/instructions/effective/rules.json`,
+Phase 1 and phase 3 do not wait on q-qmfoj45uwe: phase 3 integrates the review half only, mints the decision id and
+is the first land point. Phase 2 waits on the answer (parked) and on phase 3 (it writes its D4 entry under the id
+phase 3 minted, and appends to the same changelog fragment); it carries its own specs and runs the closing gate again
+as the second land point. Under option C, phase 2 is withdrawn and the plan ends at the first land point. The generated files (`AGENTS.md`, `.fgos/instructions/effective/rules.json`,
 `packages/git/contracts/mutation-census.v1.json`, the generated block of `docs/platform/workflow/spec.md`) are
 rebuilt by `verify.regenerate` at land, never by hand.
+
+### Overlap with other plans (refreshed on `f6e4ea1831`)
+
+No file this plan writes by hand is written by `261218-1525`, `261218-1529`, `261218-1500` or the in-flight
+`261218-1217-iron-law-refusal-from-facts` and `261218-1049-merge-consent-plan-footprint`. `261218-1525` covers
+`packages/*/rust/**` and `packages/execution/engine/**` by glob, but none of its write-then-run sites is a file here.
+`docs/decisions/index.md`, `packages/git/contracts/mutation-census.v1.json` and (phase 2) `AGENTS.md` and
+`.fgos/instructions/effective/rules.json` are regenerated by every land's pre-land verification. This plan can run
+and land at any time.
 
 ## Unattended run
 
@@ -144,8 +160,8 @@ rebuilt by `verify.regenerate` at land, never by hand.
 | step | argv | executor |
 |---|---|---|
 | mint the decision id | fgos identity mint d-adr | lead |
-| closing gate on the plan's own change | fgos release check --worktree <plan-branch worktree> | lead |
-| land the plan branch | fgos land <plan slug>/plan | lead |
+| closing gate on the plan's own change (each land point) | fgos release check --worktree <plan-branch worktree> | lead |
+| land the plan branch (after phase 3, and again after phase 2) | fgos land <plan slug>/plan | lead |
 
 ### Cleanup
 Standing rule.
@@ -156,8 +172,9 @@ Standing rule.
 | Phase 2 needs the branch point measured, beyond the row's "no new verify run" | q-qmfoj45uwe |
 
 ### Split
-Two parallel phases by file boundary (execution evidence vs release check), one serial integration phase that owns
-every shared doc; the review half does not wait on the owner question.
+Two land points by owner wait: the review half (phase 1, then phase 3, which integrates it and writes its docs) runs
+and lands now; the red-check half (phase 2, with its own docs) runs after q-qmfoj45uwe and lands at the second point.
+The halves share no code file, so the split costs only the second closing gate.
 
 ## Owner questions
 
