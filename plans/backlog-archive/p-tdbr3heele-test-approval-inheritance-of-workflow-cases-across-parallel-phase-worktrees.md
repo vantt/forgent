@@ -1,7 +1,8 @@
 ---
 id: p-tdbr3heele
 title: Test approval inheritance of workflow cases across parallel phase worktrees
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: workflow
 workType: task

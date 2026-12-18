@@ -1,7 +1,8 @@
 ---
 id: p-ddnlv3ebgt
 title: Session-host spec verb table lists the lead's workflow verbs
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: session-host
 workType: task

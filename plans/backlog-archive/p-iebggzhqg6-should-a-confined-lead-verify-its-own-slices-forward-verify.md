@@ -1,7 +1,8 @@
 ---
 id: p-iebggzhqg6
 title: Should a confined lead verify its own slices (forward --verify)?
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: run-supervisor
 workType: task

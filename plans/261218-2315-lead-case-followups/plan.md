@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Lead-in-case follow-ups: session-host verb rows, inheritance proof, review brief on the records port, lead-verify decision"
-status: draft
+status: done
 priority: P3
 blockedBy: []
 footprint:

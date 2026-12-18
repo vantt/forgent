@@ -1,7 +1,8 @@
 ---
 id: p-nn3g6o2jiq
 title: Periodic review brief reads fgos supervisor records instead of the event stream
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: supervision
 workType: task
