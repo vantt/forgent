@@ -5,7 +5,7 @@ status: draft
 priority: P2
 blockedBy:
   - 261217-2108-plan-contract-one-coding-verb
-base: e555338d9ae2cdcfe1f004d802fe4d6197f9ddb0
+base: 073e5d617a2bf144f59cfc2d014b9940e3c87cbe
 footprint:
   - plans/261217-2109-plan-contract-node-check-retired/**
   - scripts/plan-contract-check.mjs
@@ -50,7 +50,8 @@ created: 2026-12-17
 The first plan, `261217-2108-plan-contract-one-coding-verb`, ships `fgos coding plan check` and the refusal at `ready`.
 This one moves the callers and deletes the old script. They are apart because `verify.checks`, the skills and the
 doctrine run the **activated** release: naming the verb before a release has it would fail every branch check on that
-machine. The facts are in that plan's `reports/planner-261217-2108-facts.md`.
+machine. The facts are in that plan's `reports/planner-261217-2108-facts.md`; the refresh at `073e5d617a` is in
+`reports/planner-261218-1454-refresh-node-check-retired.md`.
 
 ## Outcome
 
