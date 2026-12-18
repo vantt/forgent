@@ -76,7 +76,7 @@ rule, and sends a file that mixes logic and I/O to a code split. `p-rdl2guk75f` 
 `require_answered`): only a new component row (`--kind component` without `--update`) needs `--approved-by <q-id>`.
 `--update` of a component's `paths`, `exceptions` or values needs no approval, and neither does a contract or door row.
 So this plan's three `--update` calls need no `--approved-by`. What does need the owner is the choice of the two
-crate-root values, because of `q-rvwbfgqkyh`, and that is asked as `q-s74xar5r3e` (Owner questions).
+crate-root values, because of `q-rvwbfgqkyh`; the owner answered it in `q-s74xar5r3e` (Owner questions).
 
 Measured again on 2026-12-18 at `62d616d93d`: still `refused; 20 violation(s)`, `3 problem(s)`, 2219 covered files.
 
@@ -87,7 +87,7 @@ resolved" for symbols that have callers. The caller lists here come from `git gr
 
 | Question | Choice | Why, and what was refused |
 |---|---|---|
-| What is a crate root in `hexagon`? | The owner decides, in `q-s74xar5r3e`. The plan is written for the recommended option A: a root that holds only module, re-export and constant lines takes the value its modules share, and `entry` when they share none. That makes `land` `infra` and `supervision` `entry`. | Both labels relabel files, and `q-rvwbfgqkyh` (A) forbids relabelling only to pass a rule, so this planner does not choose. The case for A is that the label hides no logic, because the file has none, and `entry` is the strictest value for importers. If the answer is B (the checker change), the plan gets a checker phase and is re-planned. If it is C, criterion 1 becomes debt on this row. `infra` for `supervision` is refused in every option, because it breaks `port-wiring` on its use-case modules. |
+| What is a crate root in `hexagon`? | The owner answered `q-s74xar5r3e` A on 2026-12-18: a root that holds only module, re-export and constant lines takes the value its modules share, and `entry` when they share none. That makes `land` `infra` and `supervision` `entry`. | Both labels relabel files, and `q-rvwbfgqkyh` (A) forbids relabelling only to pass a rule, so the owner chose. The case for A is that the label hides no logic, because the file has none, and `entry` is the strictest value for importers. `infra` for `supervision` is refused in every option, because it breaks `port-wiring` on its use-case modules. |
 | Does the label lose a check? | Yes, and it is named: the Cargo dependencies of `supervision` are no longer judged on its root. | They were judged on a file that does not use them. Judging the file that does is row `p-y6kt3hpykj`. |
 | How does `portfolio.rs` reach pending widens "through a port"? | `PendingWiden` moves into `portfolio.rs`, and the store imports it. | The domain owns the record and the adapter depends inward, which is what a port is for. A trait would have no caller, since `portfolio.rs` never reads the store. |
 | `portfolio_verdict.rs` | Model value `domain` | It is pure, so the value describes it. |
@@ -122,8 +122,8 @@ evidence is three commands the lead runs, and a reviewer can re-run them:
 | E3 | `git diff --color-moved=plain <base> HEAD -- packages/execution/engine/src` | every removed line of `worker_home.rs` other than the trait name reappears moved in `packages/process/rust/src/sweep.rs`; the other three files change only `use` lines and one comment |
 
 The flag is not in the land argv. When the land refuses `iron-law-unacknowledged`, the lead runs E1 to E3 and follows
-the answer to `q-vbkeomroqe`. Under A, and only when all three hold, it re-runs the land with `--acknowledge-iron-law`
-and puts the output of E1 to E3 in the closing report. Under B, or with no answer, or when any check fails, it raises
+the answer to `q-vbkeomroqe` (A, 2026-12-18): only when all three hold does it re-run the land with `--acknowledge-iron-law`
+and puts the output of E1 to E3 in the closing report. When any check fails, it raises
 `coordination-help` with the output and does not type the flag.
 
 **Merge consent.** The diff writes paths of high-risk classes (`iron-law`, and `cores` plus `contracts` through
@@ -180,8 +180,8 @@ The phase's capability is `code:implement`.
 |---|---|---|
 | closing gate on the plan's own change | fgos release check --worktree <path> | lead |
 | land the branch, with no Iron Law flag | fgos land authority-violations-to-zero/plan | lead |
-| only under `q-vbkeomroqe` A and after E1 to E3 hold: land again with the acknowledgement | fgos land authority-violations-to-zero/plan --acknowledge-iron-law | lead |
-| otherwise, on `iron-law-unacknowledged`, or on `merge-consent-missing` | fgos supervisor raise --kind coordination-help --ref plan:261218-0042-authority-violations-to-zero --reason "<refusal code, q- id, E1-E3 output>" | lead |
+| after E1 to E3 hold (`q-vbkeomroqe` A): land again with the acknowledgement | fgos land authority-violations-to-zero/plan --acknowledge-iron-law | lead |
+| when a check of E1 to E3 fails, or on `merge-consent-missing` | fgos supervisor raise --kind coordination-help --ref plan:261218-0042-authority-violations-to-zero --reason "<refusal code, q- id, E1-E3 output>" | lead |
 | land the closing report | fgos land --paths "plans/261218-0042-authority-violations-to-zero/**" --message "<message>" | lead |
 
 The three `fgos coding authority declare --update` calls are not host steps. The unit that implements the phase runs
@@ -195,10 +195,10 @@ Standing rule.
 
 | item | question |
 |---|---|
-| Two crate roots get model values; `q-rvwbfgqkyh` forbids relabelling only to pass a rule | q-s74xar5r3e |
-| A plan-specific fallback at land: acknowledge the Iron Law on evidence E1 to E3 | q-vbkeomroqe |
+| Two crate roots get model values; `q-rvwbfgqkyh` forbids relabelling only to pass a rule | q-s74xar5r3e (answered A) |
+| A plan-specific fallback at land: acknowledge the Iron Law on evidence E1 to E3 | q-vbkeomroqe (answered A) |
 
-Both are open, so the plan stays `draft`.
+Both are answered.
 
 ### Split
 
@@ -209,9 +209,9 @@ before the land.
 ## Owner questions
 
 - `q-s74xar5r3e`: 12 of 20 authority violations are two mod-only crate roots: label them in the model, or change the
-  checker? Recommended A (model values). Default: the plan stays draft.
+  checker? Answered A on 2026-12-18: label each root by what it holds.
 - `q-vbkeomroqe`: Four Iron Law files change with no behaviour change: may the lead acknowledge at land on named
-  evidence? Recommended A. Default: B, raise and wait, never type the flag.
+  evidence? Answered A on 2026-12-18: acknowledge on checked evidence, only on this plan's own land.
 
 No new component and no locked law is involved. The three `declare --update` calls need no `--approved-by` (Facts).
 
