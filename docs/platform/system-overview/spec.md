@@ -198,6 +198,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | cli IO and exit codes | `host-surface` | `docs/platform/README.md` |
 | gate decision and gate grant | `human-gate` | `docs/platform/human-gate/spec.md` |
 | enforcement at guarded steps | `human-gate` | `docs/platform/human-gate/spec.md` |
+| whether a recorded answer grants a gate; granting a subject with no ask | `human-gate` | `docs/platform/human-gate/spec.md` |
 | writer identity minting and verification | `identity` | `docs/platform/identity/spec.md` |
 | machine and project id minting | `identity` | `docs/platform/identity/spec.md` |
 | launcher env scrub | `identity` | `docs/platform/identity/spec.md` |
@@ -227,6 +228,7 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | process signalling and process domain facts | `process` | `docs/platform/process/spec.md` |
 | owner question shape and states | `questions` | `docs/platform/questions/spec.md` |
 | questions verbs and receipt hook | `questions` | `docs/platform/questions/spec.md` |
+| every answer to a question, a gate's ask included | `questions` | `docs/platform/questions/spec.md` |
 | resource referee evaluation and claim arbitration | `resource-referee` | `docs/platform/resource-referee/spec.md` |
 | Worker result parsing | `run-result` | `docs/platform/runner/spec.md` |
 | evidence collection coordination | `run-result` | `docs/platform/runner/spec.md` |

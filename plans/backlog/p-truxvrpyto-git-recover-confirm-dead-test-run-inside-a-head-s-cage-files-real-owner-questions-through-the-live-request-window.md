@@ -5,6 +5,7 @@ status: proposed
 priority: P2
 area: session-host
 workType: task
+parent: p-nbgjswut6j
 created: 2026-12-16
 createdBy: supervisor:fgos-fpzm@fg-server2
 ---

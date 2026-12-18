@@ -2,8 +2,8 @@
 
 Decision: OS-D21 (2) and (4): each phase is mapped at execution into one or more guide cases through
 `fgos workflow propose`, the owner approves the mapping and frame once, cases inherit the plan approval
-(`--inherit`); the lead is the case's judge and does not run phases outside a case. Waits on part b of the plan's
-owner question (the lead's new workflow rows).
+(`--inherit`); the lead is the case's judge and does not run phases outside a case. Waits on the owner's grant of the
+lead's new workflow rows, `q-x6m4ptz4po` (approved A in chat 2026-12-18, to be recorded by the owner on that id).
 
 ## Inputs
 
@@ -30,12 +30,14 @@ owner question (the lead's new workflow rows).
 1. Relay `run` for persona `lead`: accept `case`, `activity` and `route` and pass them as `--case`, `--activity`,
    `--route`. A request that writes and names no case is refused `lead-run-outside-case`, naming
    `fgos workflow propose` and `--case`; a read-only run stays allowed. Coordinators are unchanged.
-2. Lead workflow verbs, as the owner answers part b: `workflow propose` and `workflow status` as `read: true` rows;
+2. Lead workflow verbs, as granted on `q-x6m4ptz4po`: `workflow propose` and `workflow status` as `read: true` rows;
    `workflow start` and `workflow gate` as relay verbs limited to the lead's own plan worktree.
 3. Lead skill step 2: per wave, write the slice list for its phases, `fgos workflow propose --slices <file> --plan
    plans/<dir>/plan.md`, ask the approval question it returns (one per plan), run its `commands` (start with the
    frame, `--inherit` when offered), then each slice with `fgos run ... --case <id> --activity <a>`; on a deviation
-   past the frame, stop and raise (no self-widening). Land and phase-table updates stay as today.
+   past the frame, stop and raise (no self-widening). Cases are machine-local and do not travel with a plan claim
+   advanced to another machine (`fgos backlog claim --advance`): a successor lead proposes its own cases there. Land
+   and phase-table updates stay as today.
 
 ## Verify
 

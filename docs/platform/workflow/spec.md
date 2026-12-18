@@ -374,8 +374,8 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   conductor case, the operation of the reservation's activity (the last segment of the guide's `operation`) names a
   result kind (`declared_stamp::result_kind_of`). For `review-verdict` (`review-item`) and `gate-verdict`
   (`validate-plan`) the port reads each seat's `agentClaim` and its report (`handoff_reports::report_ref_of`) and asks
-  `run_result::evidence::evidence_gaps`: a review names a candidate diff and a verify result in `evidenceRefs`; a
-  validation scores the six reality-gate dimensions (mode fit, repo fit, assumptions, smaller path, proof surface,
+  `run_result::evidence::evidence_gaps`: a review names a candidate diff and a verify result in `evidenceRefs`, and
+  carries a finding table its verdict agrees with (below); a validation scores the six reality-gate dimensions (mode fit, repo fit, assumptions, smaller path, proof surface,
   impact-analysis posture) PASS or FAIL, each with a concrete citation (an existing file, a URL, an `evidence:` /
   `diff:` / `verify:` / `test:` ref, a command), and backs every medium+ risk of the plan its Unit serves (risk table or
   `- name: level` list of `plans/<unit.plan.dir>/plan.md`, read in the Unit run's worktree) with a cited feasibility
@@ -384,6 +384,16 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   is refused `receipt-evidence-missing` with the gaps. The check is shape only: it never resolves a ref against a
   branch and is no proof; claims and reports are untrusted data, matched and never run. The rules are the Node
   operation choice's (`src/runner/operation-choice.mjs`, deleted in `471aa547aa`).
+  **The review finding table (D-ADR0097 (a review answers with a finding table; only an open P0 or P1 blocks)).** A review claim states `assessment.verdict` (`pass` or `findings`; the
+  former `APPROVED | REJECT` words are retired) and `findings: [{id, severity, route, evidence, disposition}]`:
+  `severity` is `P0` to `P3`, `route` is `patch`, `decision-needed` or `defer`, `evidence` is one non-placeholder
+  line, and `disposition` is `open` as the reviewer writes it or the driver's `accepted`, `rejected` or `deferred`. A
+  P0 or P1 row is open unless it is `rejected` or `deferred`. Only an open P0 or P1 row makes the verdict `findings`,
+  which blocks the merge; a P2 or P3 row rides a `pass`. The shape check names as gaps: a verdict that is neither
+  `pass` nor `findings`, a claim with no table (an empty list is the table of a clean `pass`), a malformed row (by its
+  id, or its position when it has none), `findings` with no open P0 or P1 row, and `pass` with one. Blocking stays the
+  reviewer's verdict: the receipt's `passed` still comes from the outcome, and nothing derives a second verdict from
+  the table. A `blocked` review judged nothing, so its run has no verdict evaluation and its settle carries no receipt.
 
 - **RUL-WF-44 (a validation is pinned to the plan it judged).** When a `gate-verdict` activity (`validate-plan`)
   settles and its Unit run's record names a plan (`unit.plan.dir`) whose `plan.md` can be read in the run's tree (the
@@ -444,6 +454,7 @@ Trước `workflow start`, conductor (ví dụ `fgos-cook`) chạy `fgos workflo
 - **Miền và vai activity đọc từ case.** `propose` lấy bảng loại mảnh của miền (đoạn đầu của id guide) qua `domainCatalog` trường `sliceKindsPath`, và lấy activity theo vai (`implement`, ...) từ chính guide. Từ chối có tên: `slice-table-missing` (miền không khai bảng), `guide-activity-missing` (guide không khai activity của vai cần), `guide-activity-ambiguous` (guide khai nhiều hơn một activity của vai, nên lệnh không biết gọi cái nào).
 - **Kiểm với thực tế**, từ chối có mã lỗi chứ không sửa ngầm: đường ghi tồn tại hoặc là file mới hợp lệ, hai mảnh không ghi chồng, test chạm code đổi được thêm hiện ra trong `expansions`, capability có trong catalog, rigor không dưới sàn khung. Đề xuất có từ chối thì `frame` rỗng và không có lệnh nào được đưa ra.
 - **Đầu ra.** Văn bản (câu hỏi quyết định năm phần bằng tiếng Việt, rồi các lệnh) hoặc, với `--json`, `data` gồm `ok`, `frame`, `breakdown`, `slices`, `ownerFirst`, `parked`, `expansions`, `refusals`, `questions`, `commands`. Sau khi owner duyệt, conductor chạy `commands` theo thứ tự: tạo worktree, `workflow start` với `--frame` (RUL-WF-30), mỗi mảnh một `fgos run` gọi tên case, rồi `workflow gate` (RUL-WF-32). Với `--request`, kết quả chỉ là cỡ việc: `single-run` (một `fgos run`, không case), `manifest-needed` (viết bản kê mảnh), hoặc `shape-plan-first` (chưa đường nào được nêu: lập plan trước).
+- **Plan contract check at takeover (2026-12-18).** With `--plan`, `propose` first asks the plan check of the pack that covers the plan (`backlog_host::plan_check`, the same door the land guard and `ready` use; for a coding plan `fgos coding plan check`) through the read port `ProposePorts::plan_contract`. A plan that breaks its contract, or that the check cannot judge, is refused `plan-contract-broken`, naming each rule the check reported; a plan no shipped pack covers is not checked. A passing plan's proposal carries `intent: { outcome, nonGoals }`, the text of its Outcome and Non-goals sections as the pack's check reads them, and the "what is happening" part of the owner's frame question shows it, so the approved frame holds the intended outcome and non-goals (§2.2).
 - **Mã thoát.** 0 khi `ok`; 1 khi chính đề xuất mang từ chối; 4 khi gọi sai trước khi có đề xuất (`propose-source`, `propose-slices-unreadable`, `propose-guide-missing`), chỉ có thông báo trên stderr.
 - **Không tự chạy sau khi đề xuất.** Duyệt là việc của owner; khung sắp bị vượt là điểm dừng và câu hỏi theo mẫu câu hỏi quyết định, không bao giờ là nới lặng lẽ (RUL-WF-12).
 
@@ -852,6 +863,12 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
   hai lượt bàn giao của cut 1; "dừng ở ceiling" hiện trên câu trả lời của seam, không trên hiển thị work-item.
 - Cut 1 (DB6) ghi ở [supervision spec](../supervision/spec.md); DB8 và cuts 2-3 ở [work-state spec](../work-state/spec.md).
 
+### Players plan: takeover check, proposal intent, one harness for leads (plan `261125-1125-orchestration-skeleton-players`, 2026-12-18)
+
+- **Why:** discussion `ds-yb4uz2p6hz` §4 (owner-settled 2026-11-21): a plan, whoever wrote it, follows only the general contract; mapping into guides and patterns happens at execution, approved once as a frame; the lead runs no writing phase outside a case. `p-f367pplkhu` asked that a foreign plan's broken contract be named when it is taken over.
+- **Decided:** (a) `propose` asks the covering pack's plan check (one plan reader, the coding pack; no new digest) and refuses `plan-contract-broken` (§7.8). (b) The frame's intended outcome and non-goals, which §2.2 defines it to hold, come from the plan's Outcome and Non-goals sections through the same check, as `intent`. (c) A confined lead's writing `run` with no case is refused by the head relay (`lead-run-outside-case`, [run-supervisor spec](../run-supervisor/spec.md) §16), and the lead holds `workflow propose`, `workflow status`, `workflow start` and `workflow gate` (owner grant `q-x6m4ptz4po`, 2026-12-18), so `fgos-cook` is no longer the only conductor that opens cases.
+- **Accepted remainder:** the lead never forwards `--verify` (a shell command would run outside the head's cage); cases do not travel with a claim advanced to another machine.
+
 ### Work-layer guards the Node runner had (plan `261217-0805-work-layer-lost-guards`, owner 2026-12-17)
 
 - **Why:** the harvest of the workflow-chaining plan
@@ -864,6 +881,21 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - **Accepted remainder:** the check is shape only (a ref is not resolved against a branch). The coding
   `plan` and `deliver` workflows name the check as MUST rows on `verify-receipt` (`validate-report-shape`,
   `review-cites-diff-and-verify`).
+
+### D-ADR0097 — A review answers with a finding table; only an open P0 or P1 blocks (plan `261218-1502-review-findings-and-red-origin`, row `p-fitrhijwu5`, 2026-12-18)
+
+- **Why:** any `findings` verdict counted as failed whatever the finding was, so a nit blocked a merge the same way
+  a defect did; and `review-item` promised `verdict: APPROVED | REJECT`, a key no code read, while the runner acts
+  on the claim's `assessment.verdict`.
+- **Decided:** (a) one verdict vocabulary: `review-item` and the assignment prompt name `assessment.verdict`
+  (`pass | findings`) and the finding table; `APPROVED | REJECT` is retired with no mapping layer. (b) the finding
+  table is a claim key that the existing RUL-WF-43 shape check (`review_gaps`) reads; it adds no checker, guard or
+  receipt field. (c) blocking stays the reviewer's verdict, kept consistent with the table by the check. (d) this
+  record extends RUL-WF-43. The plan's other half, the origin of each red check of the closing gate, is written under
+  this id in the [run-supervisor spec](../run-supervisor/spec.md) by its own phase, after owner question
+  `q-qmfoj45uwe`.
+- **Accepted remainder:** a live reviewer that still writes `findings` for a nit gets a named gap instead of a
+  plain block (the same outcome, now with the fix named); history documents that quote `APPROVED` keep it.
 
 ## 18. Pointers
 

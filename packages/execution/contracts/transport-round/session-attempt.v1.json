@@ -539,6 +539,65 @@
           ]
         }
       }
+    },
+    {
+      "in": {
+        "writes": [
+          "plans/reports"
+        ],
+        "mailbox": false,
+        "peers": false,
+        "transcripts": "coach"
+      },
+      "out": {
+        "mode": "required",
+        "policyId": "host-write-denied",
+        "policy": {
+          "contract": "confinement-policy.v1",
+          "controls": {
+            "hostWrite": "deny",
+            "hostRead": "allow",
+            "networkEgress": "allow",
+            "process": "host",
+            "home": "host",
+            "session": "shared",
+            "workspace": "shared"
+          },
+          "grants": [
+            {
+              "resource": "run-output",
+              "access": "write",
+              "scope": "dispatch"
+            },
+            {
+              "resource": "private-home",
+              "access": "read-write",
+              "scope": "dispatch"
+            },
+            {
+              "resource": "executor-credentials",
+              "access": "read",
+              "scope": "dispatch"
+            },
+            {
+              "resource": "workspace-paths",
+              "access": "read-write",
+              "scope": "dispatch",
+              "optional": false,
+              "paths": [
+                "plans/reports"
+              ]
+            },
+            {
+              "resource": "project-transcripts",
+              "access": "read",
+              "scope": "dispatch",
+              "optional": false,
+              "drafts": "coach"
+            }
+          ]
+        }
+      }
     }
   ],
   "envs": [

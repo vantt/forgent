@@ -481,7 +481,8 @@ fn last_settle(root: &Path, case: &str) -> Value {
 /// A review verdict whose claim names no candidate diff or verify result, or a validation verdict whose claim and
 /// report skip the reality gate or a medium+ risk of the plan, is no receipt: its verdict receipt is marked failed
 /// with the gaps, and a milestone it produces is refused `receipt-evidence-missing`. A claim or report with the shape
-/// counts as before.
+/// counts as before. A review that passes with only P2/P3 findings is a passing receipt (a nit does not block), and a
+/// blocked review yields no verdict receipt at all.
 #[test]
 fn a_review_or_validate_verdict_without_its_evidence_shape_is_no_receipt() {
     let project = tempfile::tempdir().unwrap();
@@ -502,26 +503,50 @@ fn a_review_or_validate_verdict_without_its_evidence_shape_is_no_receipt() {
     .unwrap();
     let settled = last_settle(root, "wf-e");
     assert_eq!(settled["receipts"][0]["passed"], json!(false), "{settled}");
-    assert_eq!(
-        settled["receipts"][0]["evidenceGaps"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
+    let gaps = settled["receipts"][0]["evidenceGaps"].to_string();
+    assert!(
+        gaps.contains("candidate diff")
+            && gaps.contains("verify result")
+            && gaps.contains("finding table"),
+        "{gaps}"
     );
+    // Refs, a pass and a table holding only a P3 nit: the nit rides the pass.
     let review = admit_reservation(&port, "wf-e", "review", "u2", worktree.path());
     port.settle(
         &review,
         &verdict_settle(
             "wf-e",
             "ur-r2",
-            json!({ "agentClaim": { "evidenceRefs": ["evidence:candidate-diff", "verify:cargo-test"] } }),
+            json!({ "agentClaim": {
+                "evidenceRefs": ["evidence:candidate-diff", "verify:cargo-test"],
+                "assessment": { "verdict": "pass" },
+                "findings": [{ "id": "F1", "severity": "P3", "route": "defer",
+                               "evidence": "src/a.rs:3 names a variable x", "disposition": "open" }],
+            } }),
         ),
     )
     .unwrap();
     let settled = last_settle(root, "wf-e");
     assert_eq!(settled["receipts"][0]["passed"], json!(true), "{settled}");
     assert!(settled["receipts"][0].get("evidenceGaps").is_none());
+
+    // A blocked review judged nothing: the run's evaluations hold no verdict, so the settle carries no receipt.
+    write_review_case(root, "wf-b");
+    let review = admit_reservation(&port, "wf-b", "review", "u1", worktree.path());
+    let results = vec![
+        json!({ "seat": "reviewer", "round": 0, "outcome": "blocked",
+                               "runResult": { "agentClaim": { "summary": "no diff to read" } } }),
+    ];
+    port.settle(
+        &review,
+        &json!({
+            "caseId": "wf-b", "outcome": "blocked", "unitRunId": "ur-b", "results": results,
+            "evaluations": fgos_execution::outcome::evaluations_of(&results), "seatLaunchesUsed": 1,
+        }),
+    )
+    .unwrap();
+    let settled = last_settle(root, "wf-b");
+    assert_eq!(settled["receipts"], json!([]), "{settled}");
 
     // The validation reads the plan its Unit names, in the worktree its Unit run worked in.
     let plan_dir = worktree.path().join("plans/261217-0000-p");

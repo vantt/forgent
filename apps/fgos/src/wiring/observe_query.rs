@@ -8,11 +8,14 @@ use super::observe_declarations::embedded_declarations;
 use fgos_observe::friction::UnsettledSource;
 use fgos_observe::metrics_cli::RecordEnvironment;
 use fgos_observe::record::registry::EmbeddedDeclaration;
-use fgos_observe::sources::claude_transcripts::ClaudeTranscriptsSource;
+use fgos_observe::sources::claude_transcripts::{
+    ClaudeTranscriptsSource, TRANSCRIPT_CONFIG_DIRS_ENV,
+};
 use fgos_observe::sources::transcript_citations::{TranscriptCitationSource, MAX_BYTES_KEY};
 use fgos_observe::RecordSource;
 use fgos_run_result::{RunProjectionSource, RunResultSource};
 use serde_json::Value;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// The active release's payload tree (`core/**/observe/kinds`, `domains/**/observe/kinds`) is found through the
@@ -36,7 +39,8 @@ impl RecordEnvironment for HostRecordEnvironment {
         let mut sources: Vec<Box<dyn RecordSource>> = vec![
             Box::new(ClaudeTranscriptsSource::new()),
             Box::new(TranscriptCitationSource::new(
-                fgos_identity::cli_dirs::claude_config_dir(
+                citation_config_dirs(
+                    std::env::var_os(TRANSCRIPT_CONFIG_DIRS_ENV).as_deref(),
                     std::env::var_os("HOME").as_deref(),
                     std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(),
                 ),
@@ -55,6 +59,33 @@ impl RecordEnvironment for HostRecordEnvironment {
             .map_err(|refusal| format!("{}: {}", refusal.reason, refusal.detail))?;
         value.as_ref().map(number).transpose()
     }
+}
+
+/// The Claude config directories the citation scan reads: every absolute entry of the `:`-joined
+/// [`TRANSCRIPT_CONFIG_DIRS_ENV`] when it names one (the `project-transcripts` grant sets it to the stores whose
+/// transcript directories it bound), otherwise the one config directory of this process as before.
+fn citation_config_dirs(
+    granted: Option<&OsStr>,
+    home: Option<&OsStr>,
+    claude_config_dir: Option<&OsStr>,
+) -> Vec<PathBuf> {
+    // The grant joins UTF-8 path strings with `:`; this is not a search path.
+    let named: Vec<PathBuf> = granted
+        .and_then(OsStr::to_str)
+        .map(|value| {
+            value
+                .split(':')
+                .map(PathBuf::from)
+                .filter(|dir| dir.is_absolute())
+                .collect()
+        })
+        .unwrap_or_default();
+    if !named.is_empty() {
+        return named;
+    }
+    fgos_identity::cli_dirs::claude_config_dir(home, claude_config_dir)
+        .into_iter()
+        .collect()
 }
 
 /// The transcript citation scan's byte cap for the project at `root`, from its effective config.
@@ -96,6 +127,29 @@ mod tests {
             payload_root: no_payload,
         };
         assert_eq!(missing.payload_root(), None);
+    }
+
+    #[test]
+    fn the_citation_scan_reads_every_granted_config_dir_and_otherwise_its_own() {
+        let home = Some(OsStr::new("/home/u"));
+        let own = Some(OsStr::new("/home/u/.fgos/private/claude-seat"));
+        assert_eq!(
+            citation_config_dirs(Some(OsStr::new("/a/claude:relative:/b/.claude")), home, own),
+            [PathBuf::from("/a/claude"), PathBuf::from("/b/.claude")],
+            "absolute entries only, in order"
+        );
+        for unset in [None, Some(OsStr::new("")), Some(OsStr::new("relative"))] {
+            assert_eq!(
+                citation_config_dirs(unset, home, own),
+                [PathBuf::from("/home/u/.fgos/private/claude-seat")],
+                "{unset:?}: the process's own config dir"
+            );
+        }
+        assert_eq!(
+            citation_config_dirs(None, home, None),
+            [PathBuf::from("/home/u/.claude")]
+        );
+        assert!(citation_config_dirs(None, None, None).is_empty());
     }
 
     #[test]

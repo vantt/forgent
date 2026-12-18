@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The Git WAL opens, records and recovers on macOS"
-status: ready
+status: done
 priority: P2
 blockedBy: []
 footprint:
@@ -13,7 +13,9 @@ footprint:
   - docs/platform/packaging-distribution/spec.md
   - changelog.d/261217-2007-macos-git-wal.md
   - packages/git/contracts/mutation-census.v1.json
-base: 0725168437fe9c2490462e7a03feee8ea0a1f791
+lead: head:lead-forgent-261217-2007-macos-87d66
+host: fg-server2-jdp2bv
+base: 2a7676904b3ffd178f0870c687cc0ac1222b937b
 source:
   - p-l3hszu75mw
 created: 2026-12-17
@@ -92,8 +94,8 @@ journal existed (`git log -- packages/git/rust/src/wal.rs`).
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Port the journal and add its macOS proof](phase-01-port-and-macos-proof.md) | - | packages/git/rust/src/wal.rs, .github/workflows/git-wal-macos.yml, docs/platform/git/spec.md, changelog.d/261217-2007-macos-git-wal.md, packages/git/contracts/mutation-census.v1.json | 1 | draft |
-| 2 | [Read the macOS run, settle what is left, close](phase-02-macos-run-and-close.md) | 1 | packages/git/rust/src/wal.rs, .github/workflows/git-wal-macos.yml, .github/workflows/ci.yml, docs/platform/git/spec.md, docs/platform/packaging-distribution/spec.md, packages/git/contracts/mutation-census.v1.json, plans/261217-2007-macos-git-wal-port/reports | 2 | draft |
+| 1 | [Port the journal and add its macOS proof](phase-01-port-and-macos-proof.md) | - | packages/git/rust/src/wal.rs, .github/workflows/git-wal-macos.yml, docs/platform/git/spec.md, changelog.d/261217-2007-macos-git-wal.md, packages/git/contracts/mutation-census.v1.json | 1 | done |
+| 2 | [Read the macOS run, settle what is left, close](phase-02-macos-run-and-close.md) | 1 | packages/git/rust/src/wal.rs, .github/workflows/git-wal-macos.yml, .github/workflows/ci.yml, docs/platform/git/spec.md, docs/platform/packaging-distribution/spec.md, packages/git/contracts/mutation-census.v1.json, plans/261217-2007-macos-git-wal-port/reports | 2 | done |
 
 ## Unattended run
 

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.45] - 2026-12-18
+
+- Removed: the Node plan contract script, its tests and the commit hook's plan step; skills, doctrine and the branch checks use `fgos coding plan check`, which a planner can run inside its head's cage.
+- Removed: `fgos gate grant --ask <q-id>` and `--source` on `fgos gate grant`. Answer a gate's ask the way every question is answered, `fgos questions answer <q-id> --option "<approving label>"`; `fgos gate ask` and the `merge-consent-missing` refusal print that command with the ask's approving label. `fgos gate grant --subject <file|->` stays, for a subject nobody has asked about yet.
+
+## [v0.2.0-rc.44] - 2026-12-18
+
+- Added: a `kind: tool` executor may declare an invocation `via: job` (an argv `command`, `params`, `writes` and a required `timeoutSec`); a Unit whose capability such a tool serves runs the job through `fgos run` in its worktree, and the job's exit settles the seat (`job-exit`, `job-timeout`, `job-not-started`) with its `writes` committed. A job whose writes fall outside the unit's write scope is refused `job-writes-outside-scope`; a lookup-only tool is still never bound as a player.
+- Changed: a confined lead's writing `run` that names no workflow case is refused `lead-run-outside-case`, naming `fgos workflow propose` and `--case`; a lead's run now carries `--case`, `--activity`, `--route`, `--reason`, `--rigor`, `--pattern` and `--input`, and the lead may call `workflow propose`, `workflow status`, and `workflow start` and `workflow gate` in its own plan worktree (`worktree-not-own` otherwise). Read-only runs and the secretary's and the supervisor's runs are unchanged.
+
+## [v0.2.0-rc.43] - 2026-12-18
+
+- Added: the coach reads this project's Claude transcripts and memory read-only through a new confinement grant, `project-transcripts`, carried by the coach persona only (no login or credential file, no other project), and proposes new memory versions as private drafts under `.fgos/observe/private/coach/<run>/` (duplicates merged, contradictions marked `CONFLICT:`); `coach.maxTranscriptsPerRun` now bounds how many transcripts one run reads, and citation counts read every granted Claude config directory.
+
 ## [v0.2.0-rc.42] - 2026-12-17
 
 - Added: a coach head runs the learning loop: the watcher raises `coach-due` when one unsettled friction signature reaches `coach.signatureThreshold` records, or when friction stays unsettled for `coach.floorDays` with no coach run, and the supervisor starts one coach (`fgos session start coach`). The coach reads ready observe views under `core/coach/observe/definitions/` (versioned `<view>.v<n>`), the owner's past answers and rule and memory citation counts (`fgos.transcript.citation`), picks at most `coach.maxSignatures` problems ranked by the goal they hurt, writes one report, proposes at most `coach.maxProposals` new versions (never in-place edits) and never writes the backlog.

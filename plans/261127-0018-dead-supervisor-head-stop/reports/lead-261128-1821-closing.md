@@ -32,3 +32,17 @@ Plan `done`. Phase 1 landed on main at `df6d2d1b36` from branch `dead-supervisor
 - q-n3ewcrasqv (the widen for criterion 4) is moot, because those widens are on main. Its asker should cancel it.
 
 No debt.
+
+## Resolution of the deferred edge case (secretary, 2026-12-18)
+
+The deferred case (`receipt.json` present, `closed.json` absent, supervisor dead) is closed without a backlog row.
+Read from source, not run:
+
+- Stop is not blocked. `head_session/stop.rs` `end_head` treats the supervisor as alive in this case, then asks the
+  `end-dead-attempt` door to end the attempt with cause `request-socket-unbound`. A dead supervisor has no bound request
+  socket, so the door proves it and stops the scope and adopts. If that path did not fire, the stop request would stand
+  past the stop wait and `stop-wait-expired` ends it. `stop-not-ended` is only the refusal when neither can end it.
+- Adopt completes the attempt from an existing receipt and publishes `closed.json` (`adopt.rs` `ensure_receipt`).
+- What stays unobserved: in this window the head-state source reports the head alive, so no `session-gone` event is
+  raised on its own. The window is the short gap between the supervisor publishing its receipt and closing, and a
+  manual `fgos session stop` still ends the head. Judged not worth a row; reopen it if a head is ever found stuck there.

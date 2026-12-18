@@ -1,5 +1,7 @@
 # Phase 2: read the macOS run, settle the gates, close
 
+Parked: the refresh onto main needs a hand rebase (ci.yml and packaging spec overlap); the lead cannot write the plan worktree and `fgos workflow propose` output is truncated (friction workflow-propose-output-truncated). Merged text and next steps: reports/lead-261218-2353-refresh-blocked.md. State: tip e0fc2959d6 pushed, event-store-macos run 50223804136 green; left: refresh, step 5 (verify, closing gate, land), step 6 (closing report); step 3 becomes criterion 8 debt. lifts: supervisor (hand refresh of macos-event-store-native-file-identity/plan onto main)
+
 ## Inputs
 
 - Phase 1's commit on the plan branch, pushed, and the `event-store-macos` run the push started.

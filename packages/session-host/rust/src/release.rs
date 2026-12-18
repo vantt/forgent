@@ -837,6 +837,12 @@ pub trait CheckPorts: CheckoutPorts {
     fn environment(&self) -> Option<String> {
         None
     }
+    /// The branch point of `tip`: the commit where it left the project's trunk, its merge base with the trunk tip.
+    /// A red check is rerun there to tell what the branch introduced from what the trunk already had. The default
+    /// cannot read one, so every red check of such a port is `incomplete`.
+    fn branch_point(&self, _tip: &str) -> Result<String, String> {
+        Err("this port reads no branch point".to_string())
+    }
     /// The recorded green run of exactly `key`, from this machine or any peer whose records reached it.
     fn recorded_green(&self, _key: &CheckKey) -> Option<Reused> {
         None
@@ -946,6 +952,32 @@ pub fn regenerate_files(answer: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Where a red check of a checks-only run came from, judged against the branch point of the checked tip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// The branch caused it: the check is green at the branch point, or red there without every failing name the
+    /// tip reports.
+    Introduced,
+    /// The trunk already had it: the check is red at the branch point too, with every failing name the tip reports.
+    Inherited,
+    /// The check could not be run on the tip at all.
+    Environment,
+    /// No comparison could be made: the branch point could not be read or checked out, or the check could not run
+    /// there.
+    Incomplete,
+}
+
+impl Origin {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Origin::Introduced => "introduced",
+            Origin::Inherited => "inherited",
+            Origin::Environment => "environment",
+            Origin::Incomplete => "incomplete",
+        }
+    }
+}
+
 /// One check of a checks-only run: its argv and how it ended (`exit` is `None` when it could not be run, with `error`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckResult {
@@ -956,12 +988,16 @@ pub struct CheckResult {
     pub log: Option<PathBuf>,
     /// The failing test names read from the check's own output; empty on a green check.
     pub failing: Vec<String>,
+    /// Where the check's red came from; set on a red check only.
+    pub origin: Option<Origin>,
 }
 
-/// What a checks-only run answers: every check with its result, and green only when every one exited 0.
+/// What a checks-only run answers: every check with its result, green only when every one exited 0, and no new red
+/// when every check is green or its red is inherited from the branch point.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckReport {
     pub green: bool,
+    pub no_new_red: bool,
     /// The committed tip the checks ran against (`None` when there were no checks, so nothing was checked out).
     pub tip: Option<String>,
     pub checks: Vec<CheckResult>,
@@ -989,10 +1025,13 @@ impl CheckReport {
                 if !check.failing.is_empty() {
                     entry["failing"] = json!(check.failing);
                 }
+                if let Some(origin) = check.origin {
+                    entry["origin"] = json!(origin.as_str());
+                }
                 entry
             })
             .collect();
-        let mut value = json!({"green": self.green, "checks": checks});
+        let mut value = json!({"green": self.green, "noNewRed": self.no_new_red, "checks": checks});
         if let Some(tip) = &self.tip {
             value["tip"] = json!(tip);
         }
@@ -1014,7 +1053,9 @@ impl CheckReport {
 /// unless `options.keep_checkout` is true (in which case its path is returned in [`CheckReport::checkout`]).
 /// Edits not committed in `worktree` are not checked. All checks run so the report names every red one. An empty
 /// list is green with a note and makes no checkout. A recipe that cannot be read, a tip that cannot be resolved or a
-/// checkout that cannot be made is the `Err`; a checkout that cannot be removed is named in the report's note.
+/// checkout that cannot be made is the `Err`; a checkout that cannot be removed is named in the report's note. When a
+/// check is red, the tip's checkout is removed first and each red check gets its [`Origin`] from the branch point
+/// (see `mark_origins`): only red checks rerun there, once; a green check never does.
 pub fn run_checks_in(
     ports: &dyn CheckPorts,
     worktree: &Path,
@@ -1027,6 +1068,7 @@ pub fn run_checks_in(
     if recipe.checks.is_empty() {
         return Ok(CheckReport {
             green: true,
+            no_new_red: true,
             tip: None,
             checks: vec![],
             note: Some("the project declares no checks".to_string()),
@@ -1049,6 +1091,7 @@ pub fn run_checks_in(
     {
         return Ok(CheckReport {
             green: true,
+            no_new_red: true,
             tip: Some(tip),
             checks: recipe
                 .checks
@@ -1059,6 +1102,7 @@ pub fn run_checks_in(
                     error: None,
                     log: None,
                     failing: Vec::new(),
+                    origin: None,
                 })
                 .collect(),
             note: Some(format!(
@@ -1074,25 +1118,70 @@ pub fn run_checks_in(
         .make_check_checkout(&tip)
         .map_err(|why| format!("check-checkout-failed: {why}"))?;
     let guard = CheckoutGuard::new(ports, checkout.clone(), &tip, options.keep_checkout);
-    // Side by side, the checks share one log, so a red one's evidence is the log from the start of all of them.
-    let together = recipe.parallel_checks && recipe.checks.len() > 1;
+    let mut checks = run_listed(ports, &recipe.checks, guard.path(), recipe.parallel_checks);
+    let removal_err = guard.finish();
+    let green = checks.iter().all(|check| check.exit == Some(0));
+    if let (true, Some(key)) = (green, &key) {
+        ports.record_green(key);
+    }
+    let mut notes: Vec<String> = removal_err
+        .map(|why| {
+            format!(
+                "the check checkout at {} was not removed: {why}",
+                checkout.display()
+            )
+        })
+        .into_iter()
+        .collect();
+    if !green {
+        notes.extend(mark_origins(
+            ports,
+            &tip,
+            &mut checks,
+            key.as_ref(),
+            options,
+            recipe.parallel_checks,
+        ));
+    }
+    let no_new_red = checks
+        .iter()
+        .all(|check| check.exit == Some(0) || check.origin == Some(Origin::Inherited));
+    Ok(CheckReport {
+        green,
+        no_new_red,
+        tip: Some(tip),
+        checks,
+        note: (!notes.is_empty()).then(|| notes.join("; ")),
+        checkout: options.keep_checkout.then_some(checkout),
+        reused: None,
+    })
+}
+
+/// Runs `checks` in `dir`, side by side when `parallel` and there is more than one, and reads each red one's
+/// evidence. Side by side, the checks share one log, so a red one's evidence is the log from the start of all of them.
+fn run_listed(
+    ports: &dyn CheckPorts,
+    checks: &[Vec<String>],
+    dir: &Path,
+    parallel: bool,
+) -> Vec<CheckResult> {
+    let together = parallel && checks.len() > 1;
     let start = ports.log_len();
     let mut results = if together {
         ports
-            .run_side_by_side(&recipe.checks, guard.path())
+            .run_side_by_side(checks, dir)
             .into_iter()
             .map(Some)
             .collect()
     } else {
-        vec![None; recipe.checks.len()]
+        vec![None; checks.len()]
     };
-    let checks: Vec<CheckResult> = recipe
-        .checks
+    checks
         .iter()
         .zip(results.iter_mut())
         .map(|(argv, ran)| {
             let from = if together { start } else { ports.log_len() };
-            let ran = ran.take().unwrap_or_else(|| ports.run(argv, guard.path()));
+            let ran = ran.take().unwrap_or_else(|| ports.run(argv, dir));
             let (exit, error) = match ran {
                 Ok(exit) => (Some(exit), None),
                 Err(why) => (None, Some(why)),
@@ -1108,25 +1197,102 @@ pub fn run_checks_in(
                 error,
                 log,
                 failing,
+                origin: None,
             }
         })
-        .collect();
-    let removal_err = guard.finish();
-    let green = checks.iter().all(|check| check.exit == Some(0));
-    if let (true, Some(key)) = (green, &key) {
-        ports.record_green(key);
+        .collect()
+}
+
+/// Sets the origin of every red check of `checks`, run on `tip`. A check that could not run is `environment`. The
+/// others are judged at the branch point: a tip that is its own branch point inherits its red; a recorded green run
+/// of the branch point for the same checks and environment makes each red `introduced`; otherwise only the red
+/// checks run once more, in a check checkout of the branch point removed on every path. With no branch point, or
+/// with the tip's checkout kept where the branch point's would go, every red check is `incomplete`. Returns a note
+/// naming why the branch point was not measured, or a checkout that was not removed.
+fn mark_origins(
+    ports: &dyn CheckPorts,
+    tip: &str,
+    checks: &mut [CheckResult],
+    key: Option<&CheckKey>,
+    options: RunOptions,
+    parallel: bool,
+) -> Option<String> {
+    for check in checks.iter_mut().filter(|check| check.exit.is_none()) {
+        check.origin = Some(Origin::Environment);
     }
-    Ok(CheckReport {
-        green,
-        tip: Some(tip),
-        checks,
-        note: removal_err.map(|why| {
-            format!(
-                "the check checkout at {} was not removed: {why}",
-                checkout.display()
-            )
-        }),
-        checkout: options.keep_checkout.then_some(checkout),
-        reused: None,
+    let red: Vec<usize> = (0..checks.len())
+        .filter(|&i| checks[i].exit.is_some_and(|exit| exit != 0))
+        .collect();
+    if red.is_empty() {
+        return None;
+    }
+    let set = |checks: &mut [CheckResult], origin: Origin| {
+        for &i in &red {
+            checks[i].origin = Some(origin);
+        }
+    };
+    let base = if options.keep_checkout {
+        Err("the kept check checkout holds the checkout path".to_string())
+    } else {
+        ports.branch_point(tip)
+    };
+    let base = match base {
+        Ok(base) => base,
+        Err(why) => {
+            set(checks, Origin::Incomplete);
+            return Some(format!("the branch point was not measured: {why}"));
+        }
+    };
+    if base == tip {
+        set(checks, Origin::Inherited);
+        return None;
+    }
+    let base_green = key
+        .filter(|_| !options.no_reuse)
+        .and_then(|key| {
+            ports.recorded_green(&CheckKey {
+                tip: base.clone(),
+                ..key.clone()
+            })
+        })
+        .is_some();
+    if base_green {
+        set(checks, Origin::Introduced);
+        return None;
+    }
+    let checkout = match ports.make_check_checkout(&base) {
+        Ok(checkout) => checkout,
+        Err(why) => {
+            set(checks, Origin::Incomplete);
+            return Some(format!(
+                "the branch point {base} was not checked out: {why}"
+            ));
+        }
+    };
+    let guard = CheckoutGuard::new(ports, checkout.clone(), &base, false);
+    let argvs: Vec<Vec<String>> = red.iter().map(|&i| checks[i].argv.clone()).collect();
+    let at_base = run_listed(ports, &argvs, guard.path(), parallel);
+    let removal_err = guard.finish();
+    for (&i, at_base) in red.iter().zip(at_base) {
+        let check = &mut checks[i];
+        check.origin = Some(match at_base.exit {
+            Some(0) => Origin::Introduced,
+            None => Origin::Incomplete,
+            Some(_)
+                if check
+                    .failing
+                    .iter()
+                    .all(|name| at_base.failing.contains(name)) =>
+            {
+                Origin::Inherited
+            }
+            Some(_) => Origin::Introduced,
+        });
+    }
+    removal_err.map(|why| {
+        format!(
+            "the branch point checkout at {} was not removed: {why}",
+            checkout.display()
+        )
     })
 }

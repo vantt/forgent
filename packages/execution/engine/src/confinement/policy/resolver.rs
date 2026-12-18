@@ -21,6 +21,7 @@ use super::roots::{
 };
 use super::workspace_paths::{
     validate_workspace_paths, MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE,
+    PROJECT_TRANSCRIPTS_RESOURCE,
 };
 
 type Resolved<T> = Result<T, ConfinementResourceError>;
@@ -66,6 +67,8 @@ pub struct Grant {
     pub subpath: Option<String>,
     /// `workspace-paths` only: the named paths of the project root.
     pub paths: Option<Value>,
+    /// `project-transcripts` only: the plain name of the private drafts directory under `.fgos/observe/private/`.
+    pub drafts: Option<String>,
 }
 
 /// What the launch knows about where it runs.
@@ -726,6 +729,137 @@ fn head_cargo_target_resource(
     Some(res)
 }
 
+/// The Claude config directories of this machine, real-pathed, deduplicated and each holding a real `projects/`
+/// directory: the login stores of the resolver input, the account inventory's login stores (`machine_login_stores`
+/// over the project's `runner` section, which the launch's resolver input does not carry) and `<home>/.claude`. A
+/// store of another agent CLI has no `projects/` and drops out.
+fn claude_config_dirs(input: &ResolveInput, project: &str) -> Vec<String> {
+    let lookup = |key: &str| std::env::var(key).ok();
+    // An unreadable config leaves the inventory out; the input's stores and `<home>/.claude` still count.
+    let runner = fgos_config::machine::project_snapshot(Path::new(project), lookup)
+        .ok()
+        .and_then(|s| s.value.get("runner").cloned())
+        .unwrap_or(Value::Null);
+    let inventory =
+        crate::accounts::login_homes::machine_login_stores(&runner, &input.home_dir, &lookup, None);
+    let mut out: Vec<String> = Vec::new();
+    for store in input
+        .login_stores
+        .iter()
+        .chain(&inventory)
+        .cloned()
+        .chain([join(&input.home_dir, ".claude")])
+    {
+        if !Path::new(&store).is_absolute() {
+            continue;
+        }
+        let Some(real) = real_dir(&store) else {
+            continue;
+        };
+        let projects = join(&real, "projects");
+        let is_real_projects = fs::symlink_metadata(&projects)
+            .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
+        if is_real_projects && !out.contains(&real) {
+            out.push(real);
+        }
+    }
+    out
+}
+
+/// What a `project-transcripts` grant binds: each transcript directory of this project and of its worktrees
+/// (`project_transcript_dirs`, the observe component's one discovery) in every Claude config directory, read-only on
+/// its own path, and nothing else of the store; then the drafts directory `.fgos/observe/private/<drafts>`, made
+/// through the private store's self-ignoring door and bound read-write. The drafts resource carries
+/// `FGOS_TRANSCRIPT_CONFIG_DIRS`: the config directories that yielded a bind, `:`-joined. A project with no
+/// transcript yet binds none; a drafts name that is not plain, a symbolic link on a bound path, or a drafts directory
+/// inside a root a grant never opens refuses the grant by name.
+fn project_transcripts_resources(
+    input: &ResolveInput,
+    grant: &Grant,
+    machine_private: &[String],
+    confinement_roots: &[String],
+) -> Resolved<Vec<ResolvedResource>> {
+    let label = PROJECT_TRANSCRIPTS_RESOURCE;
+    if grant.access != "read" {
+        return Err(ConfinementResourceError::invalid(format!(
+            "{label} access must be strictly \"read\", got \"{}\".",
+            grant.access
+        )));
+    }
+    let drafts = grant.drafts.as_deref().unwrap_or("");
+    let fgos_dir = input
+        .context
+        .fgos_dir
+        .as_deref()
+        .filter(|d| !d.is_empty())
+        .ok_or_else(|| {
+            ConfinementResourceError::invalid(format!("{label} requires context.fgosDir."))
+        })?;
+    let project = dirname(&resolve(fgos_dir));
+    let mut out = Vec::new();
+    let mut yielded: Vec<String> = Vec::new();
+    for config_dir in claude_config_dirs(input, &project) {
+        let projects = join(&config_dir, "projects");
+        let dirs = fgos_observe::sources::claude_transcripts::project_transcript_dirs(
+            Path::new(&config_dir),
+            Path::new(&project),
+        )
+        .map_err(|err| io_error(label, &err))?;
+        let mut bound = false;
+        for dir in dirs {
+            let dir = dir.to_string_lossy().into_owned();
+            let seen = fs::symlink_metadata(&dir).map_err(|err| io_error(label, &err))?;
+            if seen.file_type().is_symlink() || dirname(&dir) != projects {
+                return Err(ConfinementResourceError::invalid(format!(
+                    "{label}: {dir} is not a real directory directly under {projects}; a grant names real paths only."
+                )));
+            }
+            out.push(mount(
+                label,
+                format!("{label}:{}", basename(&dir)),
+                &dir,
+                "none",
+                "read",
+            ));
+            bound = true;
+        }
+        if bound {
+            yielded.push(config_dir);
+        }
+    }
+    let made = fgos_observe::private_detail::ensure_private_dir(Path::new(fgos_dir), drafts)
+        .map_err(|err| {
+            ConfinementResourceError::invalid(format!(
+                "{label}: the drafts directory \"{drafts}\" under {fgos_dir} cannot be made: {err}"
+            ))
+        })?
+        .to_string_lossy()
+        .into_owned();
+    let drafts_dir = real_or_null(&made).unwrap_or(made);
+    if let Some(root) = machine_private
+        .iter()
+        .chain(confinement_roots)
+        .find(|root| is_inside_root(&drafts_dir, root))
+    {
+        return Err(ConfinementResourceError::invalid(format!(
+            "{label}: the drafts directory {drafts_dir} lies inside {root}, which a grant never opens."
+        )));
+    }
+    let mut writable = mount(
+        label,
+        format!("{label}:drafts"),
+        &drafts_dir,
+        "none",
+        "read-write",
+    );
+    writable.env = Some(BTreeMap::from([(
+        fgos_observe::sources::claude_transcripts::TRANSCRIPT_CONFIG_DIRS_ENV.to_string(),
+        yielded.join(":"),
+    )]));
+    out.push(writable);
+    Ok(out)
+}
+
 fn grant_of<'a>(grants: &'a [Grant], resource: &str) -> Option<&'a Grant> {
     grants.iter().rev().find(|g| g.resource == resource)
 }
@@ -1020,6 +1154,15 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
         &machine_private,
         &real_confinement_roots,
     ));
+    // After the masks: the transcript directories sit inside a masked login store and are bound back on their own.
+    if let Some(grant) = grant_of(&input.grants, PROJECT_TRANSCRIPTS_RESOURCE) {
+        resolved.extend(project_transcripts_resources(
+            input,
+            grant,
+            &machine_private,
+            &real_confinement_roots,
+        )?);
+    }
 
     // 7. hostRead: blind — hide the hidden roots, keep the dispatch's own directory
     if input.blind {

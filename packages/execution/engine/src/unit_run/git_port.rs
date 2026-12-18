@@ -274,7 +274,10 @@ impl<'a> UnitGit<'a> {
         sync_operation: Option<&str>,
     ) -> Result<Preflight, OperationError> {
         let sync = sync_operation.map(|id| (self.writer, id));
-        match self.driver.preflight_commit(self.repo, self.held()?, sync) {
+        match self
+            .driver
+            .preflight_commit(self.repo, self.held()?, sync, None)
+        {
             Ok(baseline) => {
                 let dirty: Vec<String> = baseline
                     .dirty

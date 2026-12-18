@@ -30,6 +30,7 @@ pub const CONFINED_MARKER_ENV: &str = "FGOS_CONFINED";
 // One definition of each, in the policy module the driver sits above.
 pub use crate::confinement::policy::{
     DEFAULT_SEAT_TIMEOUT_MS, MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE,
+    PROJECT_TRANSCRIPTS_RESOURCE,
 };
 const DEFAULT_EXECUTABLE: &str = "/usr/bin/bwrap";
 /// The resource name a launch's private `/tmp` carries in its marker and its finalization entry.
@@ -53,12 +54,13 @@ const SUPPORTED_CONTROLS: [&str; 7] = [
 /// Closes every inherited descriptor from 3 up before the command runs.
 const FD_CLOSER_SCRIPT: &str = "for f in $(ls /proc/$$/fd 2>/dev/null); do if [ \"$f\" -ge 3 ] 2>/dev/null; then eval \"exec $f>&-\" 2>/dev/null || true; fi; done; exec \"$@\"";
 /// Mounts bound back inside a machine-private root after its mask.
-const BOUND_BACK: [&str; 5] = [
+const BOUND_BACK: [&str; 6] = [
     "hidden-root",
     "own-assignment",
     "private-home",
     "launch-program",
     PEER_SESSIONS_RESOURCE,
+    PROJECT_TRANSCRIPTS_RESOURCE,
 ];
 
 fn refuse(message: impl Into<String>) -> DriverError {
@@ -780,10 +782,14 @@ impl BackendDriver for BwrapDriver {
             "executor-credentials",
             "workspace-paths",
         ];
-        // The mailbox record and the peer sessions are a head session's grants only: no other launch binds them, so a
-        // worker always keeps its own pid namespace.
+        // The mailbox record, the peer sessions and the project transcripts are a head session's grants only: no other
+        // launch binds them, so a worker always keeps its own pid namespace and never reads a transcript.
         if js::str_at(request, &["assignmentLaunchContext", "kind"]) == Some("session") {
-            allowed.extend([MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE]);
+            allowed.extend([
+                MAILBOX_RECORD_RESOURCE,
+                PEER_SESSIONS_RESOURCE,
+                PROJECT_TRANSCRIPTS_RESOURCE,
+            ]);
         }
         if js::str_at(request, &["requirement", "policyId"]) == Some("workspace-write") {
             allowed.extend(["workspace", "workspace-git-metadata"]);

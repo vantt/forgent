@@ -3,6 +3,7 @@
 
 use super::head_state::{HeadFacts, HeadStateSource, HostHeadFacts};
 use super::main_commits::MainCommitsSource;
+use super::phase_status::phase_status_records;
 use super::plan_history::PlanHistorySource;
 use fgos_observe::record::types::{AttrValue, Record};
 use fgos_observe::{RecordSource, Window};
@@ -699,4 +700,122 @@ fn host_head_facts_supervisor_alive_checks_process_identity_and_completion_marke
     assert!(HostHeadFacts.supervisor_alive(&run_dir));
 
     let _ = std::fs::remove_dir_all(&run_dir);
+}
+
+/// A work-item event, as the stream holds it: `kind` and the facts, on the envelope of key `key` over `base`.
+fn work_item_event(
+    kind: &str,
+    facts: serde_json::Value,
+    key: &str,
+    base: &str,
+    at: &str,
+) -> fgos_work_item::Event {
+    let mut value = facts;
+    let map = value.as_object_mut().unwrap();
+    map.insert("kind".to_owned(), kind.into());
+    map.insert(
+        "writer".to_owned(),
+        serde_json::json!({"handle": "lead", "machine": "m1"}),
+    );
+    map.insert("baseVersion".to_owned(), base.into());
+    map.insert("idempotencyKey".to_owned(), key.into());
+    map.insert("at".to_owned(), at.into());
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn phase_status_facts_become_plan_status_records_at_their_own_instant_and_nothing_else_does() {
+    let phase = "plan:261218-1500-demo#phase-1";
+    let status = |address: &str, to: &str| serde_json::json!({"ref": address, "status": to});
+    let events = vec![
+        (
+            1,
+            work_item_event(
+                "work-item.artifact-status-set",
+                status(phase, "running"),
+                "k1",
+                "",
+                "2026-12-18T09:00:00Z",
+            ),
+        ),
+        // A replay of the same key lost the race: the fold drops it, so it is no fact.
+        (
+            2,
+            work_item_event(
+                "work-item.artifact-status-set",
+                status(phase, "done"),
+                "k1",
+                "",
+                "2026-12-18T09:10:00Z",
+            ),
+        ),
+        (
+            3,
+            work_item_event(
+                "work-item.artifact-status-set",
+                status(phase, "done"),
+                "k2",
+                "k1",
+                "2026-12-18T09:40:00.250+07:00",
+            ),
+        ),
+        // The plan's own status and a discussion are not phases.
+        (
+            4,
+            work_item_event(
+                "work-item.artifact-status-set",
+                status("plan:261218-1500-demo", "running"),
+                "k3",
+                "",
+                "2026-12-18T09:05:00Z",
+            ),
+        ),
+        (
+            5,
+            work_item_event(
+                "work-item.artifact-status-set",
+                status("discussion:ds-x", "settled"),
+                "k4",
+                "",
+                "2026-12-18T09:06:00Z",
+            ),
+        ),
+        // An item's status is not a phase either.
+        (
+            6,
+            work_item_event(
+                "work-item.status-set",
+                serde_json::json!({"id": "p-x", "status": "done", "statusCategory": "done"}),
+                "k5",
+                "",
+                "2026-12-18T09:07:00Z",
+            ),
+        ),
+    ];
+    let records = phase_status_records(events);
+    assert_eq!(records.len(), 2, "{records:#?}");
+    let expected = [
+        ("running", "2026-12-18T09:00:00.000Z"),
+        ("done", "2026-12-18T02:40:00.250Z"),
+    ];
+    for ((ms, record), (to, ts)) in records.iter().zip(expected) {
+        assert_eq!(record.kind, "fgos.plan.status");
+        assert_eq!(record.ts, ts);
+        assert_eq!(
+            Some(*ms),
+            fgos_host_runtime::civil_time::parse_rfc3339_millis(ts)
+        );
+        assert_eq!(record.subject.kind, "plan");
+        assert_eq!(record.subject.id, "plans/261218-1500-demo");
+        let refs: Vec<(&str, &str)> = record
+            .refs
+            .iter()
+            .map(|r| (r.kind.as_str(), r.id.as_str()))
+            .collect();
+        assert_eq!(refs, [("plan", "plans/261218-1500-demo"), ("phase", "1")]);
+        assert_eq!(attr(record, "fgos.plan.change"), Some("phase-status"));
+        assert_eq!(attr(record, "fgos.plan.to"), Some(to));
+        assert_eq!(record.attrs.len(), 2);
+        assert_eq!(record.id, format!("phase-status:{phase}:{to}:{ms}"));
+    }
 }

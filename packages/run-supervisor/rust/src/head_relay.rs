@@ -1,7 +1,7 @@
 //! The relay verbs of a head's request socket (`head-request.v1.json`): `land`, `supervisor widen`, `run`,
-//! `request result`, `worktree create`, `metrics record` and `supervisor done`. The supervisor already decided the
-//! persona may ask for the verb; here each verb re-checks its arguments, because they come from the sandbox, and
-//! turns them into the host argv it runs (a long verb as a ticket). Every refusal code is one vector of
+//! `request result`, `worktree create`, `workflow start`, `workflow gate`, `metrics record` and `supervisor done`.
+//! The supervisor already decided the persona may ask for the verb; here each verb re-checks its arguments, because
+//! they come from the sandbox, and turns them into the host argv it runs (a long verb as a ticket). Every refusal code is one vector of
 //! `head-request-refusals.v1.json`. What the rules need of the world (the caller's plan, its discussion, the
 //! secretary's run ceilings, a host verb, a ticket) is a port the host fills (`apps/fgos`, `internal head-relay`).
 
@@ -26,12 +26,14 @@ impl Refusal {
 }
 
 /// The relay verbs this module answers; every other request verb is not its.
-pub const RELAY_VERBS: [&str; 7] = [
+pub const RELAY_VERBS: [&str; 9] = [
     "land",
     "supervisor widen",
     "run",
     "request result",
     "worktree create",
+    "workflow start",
+    "workflow gate",
     "metrics record",
     "supervisor done",
 ];
@@ -101,6 +103,21 @@ const TIERS: [&str; 6] = [
     "nano", "mini", "standard", "advanced", "flagship", "frontier",
 ];
 const RUN_PASSTHROUGH_KEYS: [&str; 5] = ["sync", "plan", "phase", "timeout", "effort"];
+/// The keys of a lead's run that become one `--<key> <value>` each, in this order: the unit's shape, then the case it
+/// runs in. `--verify` is never one of them: its shell command would run outside the head's cage.
+const LEAD_RUN_TEXT_KEYS: [&str; 9] = [
+    "provider",
+    "capability",
+    "worktree",
+    "case",
+    "activity",
+    "route",
+    "reason",
+    "rigor",
+    "pattern",
+];
+/// The keys that only mean something inside a case.
+const CASE_KEYS: [&str; 3] = ["activity", "route", "reason"];
 const COORDINATION_KIND_PREFIX: &str = "fgos.coordination.";
 const RECORDS_MAX: usize = 10;
 
@@ -258,6 +275,8 @@ pub fn relay(
         "run" => run(args, caller, ports),
         "request result" => request_result(args, ports),
         "worktree create" => worktree_create(args, caller, ports),
+        "workflow start" => workflow_start(args, caller, ports),
+        "workflow gate" => workflow_gate(args, caller, ports),
         "metrics record" => metrics_record(args, ports),
         "supervisor done" => supervisor_done(args, ports),
         other => Err(Refusal::new(
@@ -640,7 +659,8 @@ fn run(
     if COORDINATORS.contains(&caller.persona) {
         return ports.start_ticket("run", coordinator_run_argv(args, ports)?);
     }
-    let mut allowed = vec!["prompt", "provider", "capability", "writes", "worktree"];
+    let mut allowed = vec!["prompt", "writes", "input"];
+    allowed.extend(LEAD_RUN_TEXT_KEYS);
     allowed.extend(RUN_PASSTHROUGH_KEYS);
     exact_keys(args, &allowed)?;
     if caller.persona != "lead" {
@@ -652,11 +672,32 @@ fn run(
     if !args.contains_key("prompt") {
         return Err(bad_args("prompt is required"));
     }
-    for key in ["prompt", "provider", "capability", "worktree"] {
+    for key in std::iter::once("prompt").chain(LEAD_RUN_TEXT_KEYS) {
         if args.contains_key(key) && non_empty_str(args.get(key)).is_none() {
             return Err(bad_args(format!("{key} must be a non-empty string")));
         }
         no_dash(key, args.get(key))?;
+    }
+    let in_case = args.contains_key("case");
+    if in_case && !args.contains_key("activity") {
+        return Err(bad_args("activity is required with case"));
+    }
+    if let Some(key) = CASE_KEYS
+        .iter()
+        .find(|k| !in_case && args.contains_key(**k))
+    {
+        return Err(bad_args(format!("{key} needs case")));
+    }
+    // Every comma-separated input is a plain project-relative file the unit reads from its worktree.
+    if let Some(input) = args.get("input") {
+        let text = non_empty_str(Some(input))
+            .ok_or_else(|| bad_args("input must be a non-empty string"))?;
+        if let Some(bad) = text.split(',').find(|p| !plain_relative(p)) {
+            return Err(bad_args(format!(
+                "input {} is not a plain project-relative path",
+                quoted(bad)
+            )));
+        }
     }
     let writes = match args.get("writes") {
         None => Vec::new(),
@@ -664,6 +705,13 @@ fn run(
     };
     for p in &writes {
         no_dash("writes", Some(&json!(p)))?;
+    }
+    // One harness (OS-D21): a lead's phase work is a case's activity, never a bare run that writes.
+    if !writes.is_empty() && !in_case {
+        return Err(Refusal::new(
+            "lead-run-outside-case",
+            "a lead's run that writes runs inside a workflow case: propose the slices with `fgos workflow propose --slices <file> --plan plans/<dir>/plan.md`, open the case with the `workflow start` line it prints, then run with --case <caseId> --activity <activity>",
+        ));
     }
     // The prompt leads: the CLI parser reads a value after `--flag` as that flag's value, so `--json` goes last.
     let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
@@ -690,7 +738,7 @@ fn run(
         argv.extend(["--writes".into(), scopes.join(",")]);
         plan_dir = Some(format!("plans/{}", plan.dir));
     }
-    for key in ["provider", "capability", "worktree"] {
+    for key in LEAD_RUN_TEXT_KEYS.into_iter().chain(["input"]) {
         if let Some(value) = text(key) {
             argv.extend([format!("--{key}"), value]);
         }
@@ -702,6 +750,123 @@ fn run(
     }
     argv.push("--json".into());
     ports.start_ticket("run", argv)
+}
+
+/// The worktree a lead's case runs in: a linked worktree of the project whose last segment is the lead's plan
+/// directory name or starts with it and `-` (`<plan dir>-plan`, `<plan dir>-p<NN>`), so a lead opens and gates cases
+/// only in its own plan's worktrees.
+fn own_plan_worktree<'a>(
+    args: &'a Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<&'a str, Refusal> {
+    if caller.persona != "lead" {
+        return Err(Refusal::new(
+            "role-mismatch",
+            "only a lead opens or gates a case through its socket",
+        ));
+    }
+    let worktree = non_empty_str(args.get("worktree"))
+        .ok_or_else(|| bad_args("worktree is required: a case runs in a linked worktree"))?;
+    no_dash("worktree", args.get("worktree"))?;
+    let plan = ports.plan_of_caller()?;
+    let name = worktree
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or_default();
+    let named_for_plan = name == plan.dir || name.starts_with(&format!("{}-", plan.dir));
+    if !(named_for_plan && ports.linked_worktree(worktree)) {
+        return Err(Refusal::new(
+            "worktree-not-own",
+            format!(
+                "{} is not a linked worktree of this lead's plan {} (<project>-worktrees/{}-plan or {}-p<NN>)",
+                quoted(worktree),
+                plan.dir,
+                plan.dir,
+                plan.dir
+            ),
+        ));
+    }
+    Ok(worktree)
+}
+
+/// `workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <w>`: opens a conductor case in the
+/// lead's own plan worktree. It answers at once (a guide with activities has no process), so it is no ticket.
+fn workflow_start(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    exact_keys(args, &["guide", "request", "frame", "inherit", "worktree"])?;
+    for key in ["guide", "request", "frame", "inherit"] {
+        let required = key != "inherit";
+        if (required || args.contains_key(key)) && non_empty_str(args.get(key)).is_none() {
+            return Err(bad_args(format!("{key} must be a non-empty string")));
+        }
+        no_dash(key, args.get(key))?;
+    }
+    let worktree = own_plan_worktree(args, caller, ports)?;
+    let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
+    let mut argv: Vec<String> = vec![
+        "workflow".into(),
+        "start".into(),
+        text("guide"),
+        "--request".into(),
+        text("request"),
+        "--frame".into(),
+        text("frame"),
+    ];
+    if args.contains_key("inherit") {
+        argv.extend(["--inherit".into(), text("inherit")]);
+    }
+    argv.extend(["--worktree".into(), worktree.into(), "--json".into()]);
+    ports.host_call(&argv, None)
+}
+
+/// `workflow gate <case> --worktree <w> --writes <paths> --capability <c>`: the runner's whole-worktree check of a case
+/// in the lead's own plan worktree, settled as a receipt. The check may run long, so it is a ticket.
+fn workflow_gate(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    exact_keys(args, &["case", "worktree", "writes", "capability"])?;
+    for key in ["case", "capability"] {
+        if non_empty_str(args.get(key)).is_none() {
+            return Err(bad_args(format!("{key} must be a non-empty string")));
+        }
+        no_dash(key, args.get(key))?;
+    }
+    let writes = args
+        .get("writes")
+        .and_then(string_array)
+        .filter(|w| !w.is_empty())
+        .ok_or_else(|| bad_args("writes must be a non-empty array of strings"))?;
+    if let Some(bad) = writes
+        .iter()
+        .find(|p| !plain_entry(p) || p.starts_with('-'))
+    {
+        return Err(bad_args(format!(
+            "{} is not a plain project-relative path",
+            quoted(bad)
+        )));
+    }
+    let worktree = own_plan_worktree(args, caller, ports)?;
+    let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
+    let argv: Vec<String> = vec![
+        "workflow".into(),
+        "gate".into(),
+        text("case"),
+        "--worktree".into(),
+        worktree.into(),
+        "--writes".into(),
+        writes.join(","),
+        "--capability".into(),
+        text("capability"),
+        "--json".into(),
+    ];
+    ports.start_ticket("workflow gate", argv)
 }
 
 fn request_result(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<Value, Refusal> {

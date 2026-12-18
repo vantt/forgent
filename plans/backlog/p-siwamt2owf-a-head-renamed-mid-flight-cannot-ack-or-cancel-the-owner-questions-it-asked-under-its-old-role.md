@@ -4,6 +4,7 @@ title: A head renamed mid-flight cannot ack or cancel the owner questions it ask
 status: proposed
 priority: P2
 area: supervision
+parent: p-nbgjswut6j
 created: 2026-12-04
 createdBy: supervisor:fgos-tthy@fg-server2
 ---

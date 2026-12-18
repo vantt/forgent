@@ -152,6 +152,7 @@
     "workspacePathsResource": "workspace-paths",
     "mailboxRecordResource": "mailbox-record",
     "peerSessionsResource": "peer-sessions",
+    "projectTranscriptsResource": "project-transcripts",
     "blindHiddenRoots": [
       "{fgosDir}/assignments",
       "{fgosDir}/workflow-runs",

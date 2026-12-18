@@ -54,6 +54,19 @@
    "      type: object",
    "      properties:",
    "        accounts: {type: object, x-fgos-file: accounts, x-fgos-scope: global-only, additionalProperties: {type: object}}"
+  ],
+  "riskPaths": [
+   "type: object",
+   "properties:",
+   "  classes:",
+   "    type: object",
+   "    additionalProperties:",
+   "      type: [object, 'null']",
+   "      additionalProperties: false",
+   "      required: [risk, patterns]",
+   "      properties:",
+   "        risk: {type: string, enum: [high, medium]}",
+   "        patterns: {type: array, items: {type: string}}"
   ]
  },
  "standard": {
@@ -331,6 +344,49 @@
     ],
     "details": {
      "config-unknown-key land": "retired"
+    }
+   }
+  },
+  {
+   "id": "retired-iron-law-keys-are-named-retired",
+   "why": "spec 13: the ironLaw section and the ironLaw field of a riskPaths class (any class name) are retired: kept, reported as unknown keys and named retired, never refused",
+   "input": {
+    "files": {
+     "project/.fgos/config.yaml": [
+      "ironLaw:",
+      "  # @fgos:why [vantt] mine",
+      "  level: ask",
+      "riskPaths:",
+      "  classes:",
+      "    core:",
+      "      # @fgos:why [vantt] mine",
+      "      risk: high",
+      "      # @fgos:why [vantt] mine",
+      "      ironLaw: true",
+      "      # @fgos:why [vantt] mine",
+      "      patterns: [\"src/**\"]"
+     ]
+    },
+    "writer": {
+     "session": "vantt"
+    }
+   },
+   "expect": {
+    "rows": [
+     [
+      "config-unknown-key",
+      "project:config.yaml",
+      "ironLaw"
+     ],
+     [
+      "config-unknown-key",
+      "project:config.yaml",
+      "riskPaths.classes.core.ironLaw"
+     ]
+    ],
+    "details": {
+     "config-unknown-key ironLaw": "retired",
+     "config-unknown-key riskPaths.classes.core.ironLaw": "retired"
     }
    }
   },

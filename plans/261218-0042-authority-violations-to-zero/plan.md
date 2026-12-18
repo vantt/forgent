@@ -1,8 +1,8 @@
 ---
 contract: plan-v1
 title: "The component authority check answers zero: true model values, one moved type, one moved sweeper"
-status: draft
-priority: P2
+status: done
+priority: P1
 blockedBy: []
 footprint:
   - plans/261218-0042-authority-violations-to-zero/**
@@ -35,7 +35,7 @@ footprint:
   - docs/platform/architecture-map.md
   - docs/platform/governance.md
   - docs/platform/system-overview/spec.md
-base: d722412dbd4e5be145da170b45355bd8abadab9f
+base: c0d3ec1f4f43778f86475d6f97749b80722163b3
 source:
   - p-qshb4uhujq
 created: 2026-12-18
@@ -72,6 +72,18 @@ Prior art: owner answer `q-rvwbfgqkyh` (A, 2026-12-02) keeps model values true, 
 rule, and sends a file that mixes logic and I/O to a code split. `p-rdl2guk75f` (done) settled the direction of the
 `hexagon` rule on 2026-12-14. A module root marked `entry` already exists: `packages/execution/node-addon/src/lib.rs`.
 
+`declare` and owner approval, read in `domains/coding/rust/src/authority/declare.rs` (`declare`, the call to
+`require_answered`): only a new component row (`--kind component` without `--update`) needs `--approved-by <q-id>`.
+`--update` of a component's `paths`, `exceptions` or values needs no approval, and neither does a contract or door row.
+So this plan's three `--update` calls need no `--approved-by`. What does need the owner is the choice of the two
+crate-root values, because of `q-rvwbfgqkyh`; the owner answered it in `q-s74xar5r3e` (Owner questions).
+
+Measured again on 2026-12-18 at `62d616d93d`: still `refused; 20 violation(s)`, `3 problem(s)`, 2219 covered files.
+
+Refreshed on 2026-12-18 at `c0d3ec1f4f`, after plan 261218-1003 (coach transcript grant) landed: the same 20 violations
+and 3 problems, 2221 covered files. Of this plan's files only `packages/execution/engine/tests/transport_round.rs`
+changed (a `transcripts` field in three grant literals); every symbol named here is still where the plan says.
+
 Impact analysis: degraded. GitNexus is installed but its index is 1078 commits behind, and it answered "no callers
 resolved" for symbols that have callers. The caller lists here come from `git grep`, and the compiler proves them.
 
@@ -79,7 +91,7 @@ resolved" for symbols that have callers. The caller lists here come from `git gr
 
 | Question | Choice | Why, and what was refused |
 |---|---|---|
-| What is a crate root in `hexagon`? | A root that holds only module, re-export and constant lines takes the value its modules share. When they do not share one, it is `entry`. So `land` is `infra` and `supervision` is `entry`. | The row prefers a model value, which changes no rule. The label hides no logic, because the file has none. `entry` is also the strictest value for importers: any crate outside `entry` that starts to depend on `supervision` is refused. Refused: the checker ignoring `pub mod`, a rule change that needs the owner. Refused: `infra` for `supervision`, which breaks `port-wiring` on its use-case modules. |
+| What is a crate root in `hexagon`? | The owner answered `q-s74xar5r3e` A on 2026-12-18: a root that holds only module, re-export and constant lines takes the value its modules share, and `entry` when they share none. That makes `land` `infra` and `supervision` `entry`. | Both labels relabel files, and `q-rvwbfgqkyh` (A) forbids relabelling only to pass a rule, so the owner chose. The case for A is that the label hides no logic, because the file has none, and `entry` is the strictest value for importers. `infra` for `supervision` is refused in every option, because it breaks `port-wiring` on its use-case modules. |
 | Does the label lose a check? | Yes, and it is named: the Cargo dependencies of `supervision` are no longer judged on its root. | They were judged on a file that does not use them. Judging the file that does is row `p-y6kt3hpykj`. |
 | How does `portfolio.rs` reach pending widens "through a port"? | `PendingWiden` moves into `portfolio.rs`, and the store imports it. | The domain owns the record and the adapter depends inward, which is what a port is for. A trait would have no caller, since `portfolio.rs` never reads the store. |
 | `portfolio_verdict.rs` | Model value `domain` | It is pure, so the value describes it. |
@@ -88,6 +100,42 @@ resolved" for symbols that have callers. The caller lists here come from `git gr
 | `ProcSweeper` | Moves to `fgos-process` | It is process work, and confinement cleanup really has no orchestration role, so a new value would be false. |
 | `confinement/request/` | Path exception: ring `dispatcher` | It describes what the files do, and the ownership of confinement does not move. |
 | Row `p-4vrkzdsrop` (identity crate root) | Stays its own row | It is about a `stack` exception for an optional Cargo dependency, it breaks no rule today, and it waits on its own question `q-o3phawkaug`. |
+
+## Land gates
+
+Two gates stand at the land. Both are known now, so neither is a surprise to the lead.
+
+**The Iron Law.** Four files of this plan are in the `iron-law` path class (`packages/execution/engine/src/**`,
+`.fgos/config.yaml` `riskPaths`): `transport/worker_home.rs`, `transport_round/round.rs`, `confinement/cleanup/host.rs`
+and `confinement/cleanup/mod.rs`. `ironLaw.level` is `ask`, so `fgos land` refuses `iron-law-unacknowledged` unless
+the caller types `--acknowledge-iron-law` (`land_consent` in `apps/fgos/src/wiring/human_gate.rs`, `iron_law` in
+`packages/human-gate/rust/src/risk.rs`). Nothing checks that word, which is row `p-mi3rofswm7`; this plan does not
+duplicate that row.
+
+Does the law apply? Its premise is a behaviour change, and a failing test written first catches it. This plan changes no
+behaviour in those files. The sweeper body moves out unchanged, two files change only a `use` line, and one changes a
+comment. So no honest test fails first. What the law protects is still owed, though: proof of the behaviour comes
+before the code moves. Phase 1 therefore commits a real-child test of the sweep against today's
+`worker_home::ProcSweeper` alone, as the first commit of the branch, and only then moves the code and the test. The
+evidence is three commands the lead runs, and a reviewer can re-run them:
+
+| id | Command | Holds when |
+|---|---|---|
+| E1 | `git diff --name-only <base> <first branch commit>` | it lists only `packages/execution/engine/tests/transport.rs` |
+| E2 | at the first branch commit, `cargo test -p fgos-execution-engine --test all transport::a_directory_sweep_stops_what_runs_inside_and_spares_what_runs_outside` | green |
+| E3 | `git diff --color-moved=plain <base> HEAD -- packages/execution/engine/src` | every removed line of `worker_home.rs` other than the trait name reappears moved in `packages/process/rust/src/sweep.rs`; the other three files change only `use` lines and one comment |
+
+The flag is not in the land argv. When the land refuses `iron-law-unacknowledged`, the lead runs E1 to E3 and follows
+the answer to `q-vbkeomroqe` (A, 2026-12-18): only when all three hold does it re-run the land with `--acknowledge-iron-law`
+and puts the output of E1 to E3 in the closing report. When any check fails, it raises
+`coordination-help` with the output and does not type the flag.
+
+**Merge consent.** The diff writes paths of high-risk classes (`iron-law`, and `cores` plus `contracts` through
+`packages/git/contracts/mutation-census.v1.json`), so the policy answer is not `auto`. From an agent channel,
+`merge_consent` (`packages/human-gate/rust/src/ops.rs`) asks once and refuses `merge-consent-missing`, naming a `q-` id
+bound to the diff digest. That is the normal owner gate, not a plan defect: the lead puts the id in its report, raises
+`coordination-help`, and waits, and only this land waits. Plan `261218-1049-merge-consent-plan-footprint`, which would
+grant this from the admitted footprint, comes after this plan in the chain, so it cannot help here.
 
 ## Acceptance criteria
 
@@ -99,7 +147,8 @@ resolved" for symbols that have callers. The caller lists here come from `git gr
    `git grep -n "crate::pending\|crate::pull_order" -- packages/supervision/rust/src/portfolio.rs` finds nothing.
 4. [core] Nothing is left at the old places: `git grep -n "pending::PendingWiden\|worker_home::ProcSweeper\|HomeSweeper" -- '*.rs'`
    finds nothing, and neither does a grouped import of those names from those modules.
-5. [core] The sweep is proven where it now lives: `cargo test -p fgos-process --test all sweep` passes.
+5. [core] The sweep is proven where it now lives: `cargo test -p fgos-process --test all sweep` passes, and the proof
+   came before the move: E1 and E2 of Land gates hold.
 6. [core] `docs/platform/component-authority/spec.md` section 7 answers the crate-root question.
 7. [core] Each new `exceptions` line in the model has a `reason` that says what the file does.
 
@@ -134,7 +183,9 @@ The phase's capability is `code:implement`.
 | step | argv | executor |
 |---|---|---|
 | closing gate on the plan's own change | fgos release check --worktree <path> | lead |
-| land the branch | fgos land authority-violations-to-zero/plan | lead |
+| land the branch, with no Iron Law flag | fgos land authority-violations-to-zero/plan | lead |
+| after E1 to E3 hold (`q-vbkeomroqe` A): land again with the acknowledgement | fgos land authority-violations-to-zero/plan --acknowledge-iron-law | lead |
+| when a check of E1 to E3 fails, or on `merge-consent-missing` | fgos supervisor raise --kind coordination-help --ref plan:261218-0042-authority-violations-to-zero --reason "<refusal code, q- id, E1-E3 output>" | lead |
 | land the closing report | fgos land --paths "plans/261218-0042-authority-violations-to-zero/**" --message "<message>" | lead |
 
 The three `fgos coding authority declare --update` calls are not host steps. The unit that implements the phase runs
@@ -146,7 +197,12 @@ Standing rule.
 
 ### Beyond the rule
 
-None.
+| item | question |
+|---|---|
+| Two crate roots get model values; `q-rvwbfgqkyh` forbids relabelling only to pass a rule | q-s74xar5r3e (answered A) |
+| A plan-specific fallback at land: acknowledge the Iron Law on evidence E1 to E3 | q-vbkeomroqe (answered A) |
+
+Both are answered.
 
 ### Split
 
@@ -156,7 +212,22 @@ before the land.
 
 ## Owner questions
 
-None. No new component, no rule change and no locked law is involved.
+- `q-s74xar5r3e`: 12 of 20 authority violations are two mod-only crate roots: label them in the model, or change the
+  checker? Answered A on 2026-12-18: label each root by what it holds.
+- `q-vbkeomroqe`: Four Iron Law files change with no behaviour change: may the lead acknowledge at land on named
+  evidence? Answered A on 2026-12-18: acknowledge on checked evidence, only on this plan's own land.
+
+No new component and no locked law is involved. The three `declare --update` calls need no `--approved-by` (Facts).
+
+## Order
+
+This plan goes first. The chain is: this plan, then `261218-1049-questions-gate-answer-boundary` (it shares
+`components.yaml`, the census and the five platform views), then `261218-1049-merge-consent-plan-footprint`.
+`261217-2109-plan-contract-node-check-retired` also writes `components.yaml`, `component-authority/spec.md`, the census
+and the views, and it waits on `261217-2108` already, so it comes after this plan too. This plan therefore keeps
+`blockedBy: []`. Each later plan carries `blockedBy: [261218-0042-authority-violations-to-zero]`, which its own planner
+sets, since this planner writes only its own directory. A later plan rebases on this land, re-reads the `supervision`
+exceptions (2109 removes one), and regenerates the views instead of merging them by hand.
 
 ## Risks and rollback
 
@@ -164,7 +235,7 @@ None. No new component, no rule change and no locked law is involved.
 |---|---|
 | `declare --update` replaces a whole field, so sending one exception drops the others | The phase sends the full current list plus the new lines and reads the diff |
 | The sweeper changes behaviour while it moves: it sends SIGTERM and SIGKILL | The body moves unchanged, and a real-child test proves it stops what is inside the directory and spares what is outside |
-| Draft plan `261217-2109-plan-contract-node-check-retired` edits the same model file, spec and views | No order is needed. The second to land rebases, keeps both hand edits and regenerates the views. 2109 removes one `supervision` exception, so read that list fresh. |
+| Other plans write the same files | Order, below |
 | `land` no longer lists its host wiring in the model | `docs/platform/land/spec.md` still names the file as its host wiring, and the crate stays owned by `land` |
 
 Rollback: revert the land commit. No stored data, config or release changes.

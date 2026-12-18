@@ -4,7 +4,7 @@
 //!
 //! Twin of `src/runner/dispatch/confinement/cleanup.mjs` and `probes/harness.mjs`; the vectors under
 //! `packages/execution/contracts/confinement-cleanup/` hold both to the same answers. Process stops go through the
-//! engine's one home sweeper (`transport::worker_home`, over `fgos-process`); a login that must go back to its store
+//! one directory sweeper (`fgos_process::sweep`); a login that must go back to its store
 //! goes through [`CredentialWriteBack`], which the credentials module implements.
 //!
 //! Safety rule of the whole module: a directory is removed only when it carries a marker this module recognises as

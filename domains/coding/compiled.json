@@ -577,7 +577,7 @@
           "id": "merge-at-approve-door",
           "guard": "platform:approve-door",
           "subject": "merged",
-          "reason": "the merge happens at the approve door with its Iron Law and post-merge verify"
+          "reason": "the merge happens at the approve door with merge consent and post-merge verify"
         }
       ],
       "unenforced": [

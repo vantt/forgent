@@ -137,6 +137,10 @@ fn vocabulary_names_match_what_the_node_originals_export() {
     assert_eq!(c["workspacePathsResource"], WORKSPACE_PATHS_RESOURCE);
     assert_eq!(c["mailboxRecordResource"], MAILBOX_RECORD_RESOURCE);
     assert_eq!(c["peerSessionsResource"], PEER_SESSIONS_RESOURCE);
+    assert_eq!(
+        c["projectTranscriptsResource"],
+        PROJECT_TRANSCRIPTS_RESOURCE
+    );
     assert_eq!(strings(&c["blindHiddenRoots"]), BLIND_HIDDEN_ROOTS);
     assert_eq!(strings(&c["machinePrivateRoots"]), MACHINE_PRIVATE_ROOTS);
     assert_eq!(c["defaultSeatTimeoutMs"], DEFAULT_SEAT_TIMEOUT_MS);
@@ -167,6 +171,24 @@ fn policy_document_shape_is_closed_and_judged_like_node_judged_it() {
         });
     }
     report.finish("policy shape");
+}
+
+/// No existing test proves this: the recorded shape vectors predate the `project-transcripts` grant and its `drafts`.
+#[test]
+fn project_transcripts_grant_may_name_its_drafts_directory_and_no_other_grant_may() {
+    let policy = |grant: Value| {
+        let mut doc = builtin_policy("host-write-denied").unwrap();
+        doc["grants"].as_array_mut().unwrap().push(grant);
+        validate_confinement_policy_shape(&mut doc, "policy", false)
+    };
+    assert!(policy(json!({ "resource": PROJECT_TRANSCRIPTS_RESOURCE, "access": "read", "scope": "dispatch", "optional": false, "drafts": "coach" })).is_ok());
+    let refused = policy(json!({ "resource": MAILBOX_RECORD_RESOURCE, "access": "read-write", "scope": "dispatch", "drafts": "coach" }))
+        .unwrap_err();
+    assert!(
+        refused.0.contains("unknown key \"drafts\""),
+        "{}",
+        refused.0
+    );
 }
 
 #[test]
@@ -738,6 +760,7 @@ fn resolve_input(fixture: &Fixture, input: &Value, lock_template: &str) -> Resol
                 access: opt(g, "access").unwrap(),
                 subpath: opt(g, "subpath"),
                 paths: g.get("paths").cloned(),
+                drafts: opt(g, "drafts"),
             })
             .collect(),
         private_home_root: opt(&input["backendConfig"], "privateHomeRoot"),
@@ -1067,6 +1090,197 @@ fn a_head_gets_one_writable_cargo_build_directory_per_role_beside_the_worktrees_
             "nothing is created through the link"
         );
     }
+}
+
+/// A project with transcripts in two Claude config directories (the host's `<home>/.claude` and a login store inside
+/// the masked `<home>/.fgos/private`), each beside another project's transcripts, a credential file and a store of
+/// another CLI that has no `projects/`. Returns the fixture and the encoded name of the project.
+fn transcripts_fixture() -> (Fixture, String) {
+    let fixture = Fixture::in_temp_dir(&json!({
+        "dirs": [
+            "proj/.fgos",
+            "home/.claude/projects/-elsewhere-other",
+            "home/.fgos/private/codex",
+            "home/.fgos/private/claude-a/projects/-elsewhere-other",
+        ],
+        "files": {
+            "home/.claude/.credentials.json": "SECRET",
+            "home/.fgos/private/claude-a/.credentials.json": "SECRET",
+        },
+    }));
+    // Claude Code's encoding of the project's real path, which depends on where the fixture sits.
+    let enc = format!("{}/proj", fixture.root).replace(['/', '.'], "-");
+    for dir in [
+        format!("home/.claude/projects/{enc}"),
+        format!("home/.fgos/private/claude-a/projects/{enc}--claude-worktrees-lane"),
+    ] {
+        make_dirs(&fixture.at(&dir), 0o755);
+        fs::write(fixture.at(&format!("{dir}/t.jsonl")), "{}\n").unwrap();
+    }
+    (fixture, enc)
+}
+
+fn resolve_transcripts(
+    fixture: &Fixture,
+    grant: Option<Value>,
+) -> Result<Vec<ResolvedResource>, ConfinementResourceError> {
+    let root = &fixture.root;
+    let input = json!({
+        "dispatchId": "d-coach",
+        "context": { "fgosDir": format!("{root}/proj/.fgos") },
+        "grants": grant.into_iter().collect::<Vec<_>>(),
+        "homeDir": format!("{root}/home"),
+        "claudeSocketBase": format!("{root}/sock"),
+        "loginStores": [
+            format!("{root}/home/.fgos/private/claude-a"),
+            format!("{root}/home/.fgos/private/codex"),
+        ],
+    });
+    resolve_confinement_resources(&resolve_input(fixture, &input, &mailbox_lock_template()))
+}
+
+fn transcripts_grant(drafts: &str) -> Value {
+    json!({ "resource": PROJECT_TRANSCRIPTS_RESOURCE, "access": "read", "drafts": drafts })
+}
+
+/// No existing test proves this: the `project-transcripts` grant is new.
+#[test]
+fn project_transcripts_bind_only_this_projects_transcript_directories_read_only_after_the_masks_and_the_drafts_writable(
+) {
+    let (fixture, enc) = transcripts_fixture();
+    let root = fixture.root.clone();
+    let store = format!("{root}/home/.fgos/private/claude-a");
+    let host_claude = format!("{root}/home/.claude");
+    let resolved = resolve_transcripts(&fixture, Some(transcripts_grant("coach")))
+        .expect("the grant resolves");
+    let position = |pred: &dyn Fn(&ResolvedResource) -> bool| {
+        resolved
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| pred(r))
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>()
+    };
+    let transcripts: Vec<&ResolvedResource> = resolved
+        .iter()
+        .filter(|r| r.resource == PROJECT_TRANSCRIPTS_RESOURCE && r.access == "read")
+        .collect();
+    let bound: Vec<&str> = transcripts
+        .iter()
+        .map(|r| r.host_target.as_deref().unwrap())
+        .collect();
+    assert_eq!(
+        bound,
+        [
+            format!("{store}/projects/{enc}--claude-worktrees-lane"),
+            format!("{host_claude}/projects/{enc}"),
+        ],
+        "this project's and its worktree's directories, from both config directories, nothing else"
+    );
+    assert!(transcripts
+        .iter()
+        .all(|r| r.delivery == "mount"
+            && r.execution_target.path == *r.host_target.as_ref().unwrap()));
+    // Nothing else of a store: no other project, no credential file, no store root.
+    for r in &resolved {
+        let target = r.host_target.as_deref().unwrap_or("");
+        assert!(!target.contains("-elsewhere-other"), "{target}");
+        assert!(!target.ends_with(".credentials.json"), "{target}");
+        if r.resource != "hidden-root" {
+            assert_ne!(target, store);
+            assert_ne!(target, host_claude);
+        }
+    }
+    // The store sits under the masked private root; every transcript bind comes after every machine-private mask.
+    let masks = position(&|r| r.resource == "hidden-root" && r.machine_private == Some(true));
+    assert!(masks.iter().any(
+        |&i| resolved[i].host_target.as_deref() == Some(&*format!("{root}/home/.fgos/private"))
+    ));
+    let binds = position(&|r| r.resource == PROJECT_TRANSCRIPTS_RESOURCE);
+    assert!(
+        binds.iter().all(|b| masks.iter().all(|m| m < b)),
+        "masks {masks:?} binds {binds:?}"
+    );
+    // The drafts directory: the private store's own child, writable, the store ignoring itself, and the env naming
+    // the config directories that yielded a bind.
+    let drafts = resolved
+        .iter()
+        .find(|r| r.identity == format!("{PROJECT_TRANSCRIPTS_RESOURCE}:drafts"))
+        .expect("a drafts directory");
+    let drafts_dir = format!("{root}/proj/.fgos/observe/private/coach");
+    assert_eq!(drafts.host_target.as_deref(), Some(&*drafts_dir));
+    assert_eq!(drafts.access, "read-write");
+    assert!(Path::new(&drafts_dir).is_dir());
+    assert_eq!(
+        fs::read_to_string(format!("{root}/proj/.fgos/observe/private/.gitignore")).unwrap(),
+        "*\n"
+    );
+    assert_eq!(
+        serde_json::to_value(&drafts.env).unwrap(),
+        json!({ "FGOS_TRANSCRIPT_CONFIG_DIRS": format!("{store}:{host_claude}") })
+    );
+}
+
+/// No existing test proves this: the `project-transcripts` grant is new, and only a launch that carries it is touched.
+#[test]
+fn project_transcripts_without_the_grant_resolve_nothing_of_it() {
+    let (fixture, _) = transcripts_fixture();
+    let resolved = resolve_transcripts(&fixture, None).expect("resolves");
+    assert!(resolved
+        .iter()
+        .all(|r| r.resource != PROJECT_TRANSCRIPTS_RESOURCE));
+    assert!(resolved.iter().all(|r| r
+        .env
+        .as_ref()
+        .is_none_or(|e| !e.contains_key("FGOS_TRANSCRIPT_CONFIG_DIRS"))));
+    assert!(
+        !fixture.at("proj/.fgos/observe").exists(),
+        "no drafts directory is made"
+    );
+}
+
+/// No existing test proves this: the refusals of the `project-transcripts` grant are new.
+#[test]
+fn project_transcripts_refuse_a_bad_drafts_name_a_write_access_and_a_symbolic_link_by_name() {
+    let (fixture, enc) = transcripts_fixture();
+    let refused = |grant: Value| {
+        resolve_transcripts(&fixture, Some(grant))
+            .expect_err("refused")
+            .code
+    };
+    assert_eq!(
+        refused(transcripts_grant("../coach")),
+        "confinement-grant-invalid"
+    );
+    assert_eq!(refused(transcripts_grant("")), "confinement-grant-invalid");
+    assert_eq!(
+        refused(
+            json!({ "resource": PROJECT_TRANSCRIPTS_RESOURCE, "access": "read-write", "drafts": "coach" })
+        ),
+        "confinement-grant-invalid"
+    );
+    // A symlinked `observe` directory: nothing is made through it.
+    let elsewhere = fixture.at("elsewhere");
+    make_dirs(&elsewhere, 0o755);
+    symlink(
+        &elsewhere.to_string_lossy(),
+        &fixture.at("proj/.fgos/observe"),
+    );
+    assert_eq!(
+        refused(transcripts_grant("coach")),
+        "confinement-grant-invalid"
+    );
+    assert!(!elsewhere.join("private").exists());
+    fs::remove_file(fixture.at("proj/.fgos/observe")).unwrap();
+    // A transcript directory that is a link to somewhere else.
+    let link = fixture.at(&format!(
+        "home/.claude/projects/{enc}--claude-worktrees-linked"
+    ));
+    symlink(&elsewhere.to_string_lossy(), &link);
+    assert_eq!(
+        refused(transcripts_grant("coach")),
+        "confinement-grant-invalid"
+    );
 }
 
 #[test]

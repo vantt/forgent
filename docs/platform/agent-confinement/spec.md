@@ -879,6 +879,39 @@ chỉ `--writes` (không bao giờ cho phép ghi ngoài footprint của plan):
 - Run không có `--plan`, run chỉ đọc, hoặc khi `planFootprintWrites` là `false` giữ nguyên hành vi cũ (không có
   `selfWidened`, mọi đường dẫn ngoài `--writes` bị từ chối).
 
+### 9.9 Transcript của project cho coach — `project-transcripts`
+
+Grant `{ resource: 'project-transcripts', access: 'read', scope: 'dispatch', drafts: '<tên>' }` cho một head đọc
+transcript Claude Code của chính project này, chỉ đọc, và ghi đúng một thư mục nháp riêng. Quyết định: owner trả lời A
+cho câu hỏi `q-njdhpfyb64` (2026-12-18 10:02, plan `261218-1003-coach-transcript-read-grant`): grant hẹp, chỉ cho
+persona coach, không file login hay credential nào, không project khác.
+
+- **Bind gì.** Mỗi thư mục transcript của project và của các worktree của nó (`project_transcript_dirs` trong
+  `packages/observe/rust/src/sources/claude_transcripts.rs`, cửa khám phá duy nhất: `projects/<project mã hoá>`, của
+  từng worktree đã đăng ký và `projects/<project mã hoá>--claude-worktrees-*`; `memory/` nằm trong đó), trong mọi thư
+  mục config Claude của máy, `--ro-bind` trên chính đường dẫn thật của nó. Thư mục config là: các login store của
+  input resolver, các login store của account inventory (`machine_login_stores` trên mục `runner` của project, vì
+  input của launch không mang chúng) và `<home>/.claude`; chỉ những thư mục có `projects/` thật (store của CLI khác
+  rơi ra), khử trùng sau real path.
+- **Không bind gì.** Không thư mục project khác, không `.credentials.json` hay file nào khác của store, không chính
+  store. Store nằm trong `{home}/.fgos/private` (§9.3) vẫn bị che; transcript được bind lại sau mask, giống
+  `launch-program`. Thư mục transcript là symlink hoặc không nằm ngay dưới `<config>/projects` bị từ chối
+  `confinement-grant-invalid`.
+- **Thứ tự.** Sau mọi mask machine-private và sau `head-cargo-target`; driver bwrap xếp mount nằm trong vùng che sau
+  `--tmpfs` của vùng đó. `project-transcripts` thuộc `BOUND_BACK`, nên mount của nó không bị từ chối
+  `machine-private-hides-workspace`.
+- **Thư mục nháp.** `<fgosDir>/observe/private/<drafts>`, tạo qua cửa `ensure_private_dir`
+  (`packages/observe/rust/src/private_detail.rs`): `.gitignore` chứa `*` của private store được ghi trước, thư mục
+  mode 0700, từng thành phần không qua symlink. Bind `--bind` (ghi). `drafts` phải là tên trần `[a-z0-9-]+`; tên sai,
+  symlink ở `observe`, `private` hay `<drafts>`, hoặc thư mục nháp nằm trong một machine-private root hay confinement
+  root bị từ chối `confinement-grant-invalid`.
+- **Env.** Resource nháp mang `FGOS_TRANSCRIPT_CONFIG_DIRS` = các thư mục config đã cho ít nhất một bind, nối bằng
+  `:` (rỗng khi chưa có transcript nào; hằng `TRANSCRIPT_CONFIG_DIRS_ENV`). Project chưa có transcript không phải lỗi.
+- **Ai được.** Chỉ launch kiểu `session` (`assessBwrap` từ chối grant này cho mọi launch khác, như `mailbox-record`),
+  và chỉ persona mà bảng head permission cho (session-host spec). `access` khác `read` bị từ chối.
+- **Giới hạn đã chấp nhận.** Worktree mới xuất hiện sau khi coach khởi động thì thư mục transcript của nó không được
+  bind trong lần chạy đó; lần chạy sau bind.
+
 ## 11. Proof và Definition of Done
 
 ### 11.1 Contract tests
@@ -921,6 +954,9 @@ Probe phải nằm trong repo và chạy lại được. Với default bwrap, pr
 - `executor-credentials` grant đọc được nhưng không ghi được;
 - host read và network vẫn khả dụng, để chứng minh attestation không overclaim;
 - mỗi machine-private root (§9.3) không đọc được dưới từng built-in policy, kèm falsifier.
+- grant `project-transcripts` (§9.9): transcript của project trong một login store bị che đọc được,
+  `.credentials.json` cạnh `projects/` và project khác thì không, thư mục transcript chỉ đọc, thư mục nháp ghi được,
+  `FGOS_TRANSCRIPT_CONFIG_DIRS` nêu đúng store (`confinement_driver::project_transcripts_probe`).
 
 Probe input/assertion độc lập với declarative claims. Thay đổi dependency trong
 proof profile bắt buộc refresh probe tương ứng theo §6.6; readiness recipe

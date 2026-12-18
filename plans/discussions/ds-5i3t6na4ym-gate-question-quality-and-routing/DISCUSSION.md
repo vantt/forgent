@@ -1,7 +1,7 @@
 ---
 id: ds-5i3t6na4ym
 title: "Chất lượng và định tuyến câu hỏi gate — DISCUSSION"
-status: open
+status: settled
 source:
   - STR71
 created: 2026-08-08
@@ -11,6 +11,31 @@ created: 2026-08-08
 
 **Items:** `tsk-65i` (STR71b, định tuyến) · `tsk-539` (STR71, trình bày)
 **Bắt đầu:** 2026-08-08 · **Vòng gần nhất:** 7
+
+---
+
+## Đối chiếu với main, 2026-12-18 (đóng cuộc bàn)
+
+Cuộc bàn viết khi gate còn là cơ chế Node cũ; các mã `tsk-*` thuộc kho item Node cũ và không còn trên main. Đối chiếu từng mục với main (phần "suy luận" chưa kiểm từng điểm):
+
+**Đã được giải hoặc không còn nghĩa**
+
+| Mục | Kết quả |
+|---|---|
+| D4, `tsk-5hg` (hỏi ít hơn, hồi sinh gate-bypass) | Thay bằng cửa gate hai cấp, plan `261030-1029-harden-gate-door-two-levels` (`done`): rủi ro tính từ sự thật của diff, `work.gate-approve` và `hasOpenItems` đã gỡ. |
+| D6, `validateApprove` | D6 đã bị `tsk-224` thay (ghi ở §4); gate đó nay cũng không còn. |
+| Q12, Q13, Q16 | Đã đóng ngay trong cuộc bàn. |
+| `tsk-539` (bối cảnh, định dạng câu hỏi) | Thay bằng chuẩn giao tiếp, plan `261122-1950-owner-communication-standard` (`done`). |
+| Launcher; hai tầng UI + cửa hỏi | Suy luận: supervisor, `fgos session start` và màn hình câu hỏi của dashboard đã thay. |
+| `tsk-64e` (trang hợp đồng participant) | Host nay là Rust, hợp đồng nằm trong `packages/*/contracts`. |
+| D1, D2, D3, D5 | Nguyên tắc thiết kế, không còn việc để làm. |
+
+**Còn lại, đã chuyển thành row backlog**
+
+- `p-grjglnhv4p` (P2): verify phải chạy được và đỏ trước khi plan sang `executing` (Q19); lớp friction `verify-miss` vẫn 31 ghi nhận trên 27 đối tượng.
+- `p-l24jwxltkb` (P3): luật định tuyến "bất đồng pattern/lệnh là việc của máy, chỉ bất đồng mục tiêu mới lên owner" (Q2) đã nằm trong luật "khi nào hỏi" chưa.
+
+**Không mở row:** trần hỏi lại (Q3). Không đo được tỷ lệ hỏi lại hiện nay (export event store bị kill; không có verb đọc lịch sử câu hỏi), và bản ghi friction không có lớp nào về hỏi lặp. Đây là thiếu bằng chứng, chưa phải bằng chứng không có; gặp lại ca một việc bị hỏi liên tục thì ghi friction và mở row.
 
 ---
 

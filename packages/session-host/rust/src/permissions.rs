@@ -66,12 +66,14 @@ pub struct Rule {
     pub reason: Option<String>,
 }
 
-/// The cage size of a persona: project paths it may write, and whether it binds the mailbox or the peer sessions.
+/// The cage size of a persona: project paths it may write, whether it binds the mailbox or the peer sessions, and
+/// the drafts name of its project-transcripts read (`Some(persona)` when its row says `transcripts: true`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cage {
     pub writes: Vec<String>,
     pub mailbox: bool,
     pub peers: bool,
+    pub transcripts: Option<String>,
 }
 
 /// The answer for one argv.
@@ -262,6 +264,7 @@ fn table() -> &'static Table {
                 writes: vec![],
                 mailbox: false,
                 peers: false,
+                transcripts: None,
             };
             for level in chain.iter().rev() {
                 let row = &raw[*level];
@@ -275,6 +278,7 @@ fn table() -> &'static Table {
                     writes: strings(&row["writes"]),
                     mailbox: row["mailbox"].as_bool().unwrap_or(false),
                     peers: row["peers"].as_bool().unwrap_or(false),
+                    transcripts: (row["transcripts"].as_bool() == Some(true)).then(|| name.clone()),
                 };
             }
             personas.insert(name.clone(), Persona { cage, rules });
@@ -353,6 +357,7 @@ pub fn head_cage(persona: &str, plan_dir: Option<&str>) -> Result<Cage, CageRefu
             writes: vec![],
             mailbox: false,
             peers: false,
+            transcripts: None,
         });
     };
     if persona != "lead" {

@@ -282,6 +282,15 @@ fn the_policy_verbs_are_node_rows_and_the_supervisors_own_are_native() {
     assert_eq!(policy("shaper", "session save"), Policy::Native);
     assert_eq!(policy("planner", "session bind session"), Policy::Native);
     assert_eq!(policy("supervisor", "supervisor raise"), Policy::Forward);
+    // The lead's one harness (q-x6m4ptz4po): it opens and gates its cases through the relay and reads the proposal
+    // and the case status as read rows, which no other persona holds.
+    assert_eq!(policy("lead", "workflow start"), Policy::Node);
+    assert_eq!(policy("lead", "workflow gate"), Policy::Node);
+    for line in ["workflow propose", "workflow status c1"] {
+        let rule = decide("lead", &argv(line)).unwrap().rule.unwrap();
+        assert!(rule.read && rule.policy == Policy::Forward, "{line}");
+        assert_eq!(decision("planner", line), Decision::Deny, "{line}");
+    }
 }
 
 #[test]
@@ -686,6 +695,36 @@ fn the_coach_settles_frictions_lands_only_by_paths_and_never_writes_the_backlog(
     assert_eq!(
         (cage.writes, cage.mailbox, cage.peers),
         (vec!["plans/reports".to_string()], false, false)
+    );
+}
+
+// No other test proves the transcripts grant: it is new (plan 261218-1003-coach-transcript-read-grant, criterion 3).
+// Only the coach's cage reads the project's transcripts, with drafts named after it, and the coach reads its own
+// budget key through `config explain`, a read row no other persona holds.
+#[test]
+fn only_the_coachs_cage_reads_the_project_transcripts_and_it_may_explain_its_config() {
+    assert_eq!(
+        head_cage("coach", None).unwrap().transcripts.as_deref(),
+        Some("coach")
+    );
+    for persona in fgos_session_host::permissions::personas() {
+        if persona == "coach" {
+            continue;
+        }
+        let cage = head_cage(persona, Some("d")).unwrap();
+        assert_eq!(cage.transcripts, None, "{persona}");
+    }
+    assert_eq!(head_cage("stranger", None).unwrap().transcripts, None);
+    let explain = decide(
+        "coach",
+        &argv("config explain coach.maxTranscriptsPerRun --json"),
+    )
+    .unwrap();
+    assert_eq!(explain.decision, Decision::Allow);
+    assert!(explain.rule.unwrap().read);
+    assert_eq!(
+        decision("lead", "config explain coach.maxTranscriptsPerRun"),
+        Decision::Deny
     );
 }
 

@@ -7,23 +7,17 @@ it and a check enforces it.
 **Before running any planning skill, read this contract; the output must satisfy it;
 run the check.**
 
-`scripts/plan-contract-check.mjs` is the fgOS repository's own check; other projects do
-not ship it. In the fgOS repo, run it:
+The check is the coding pack's verb, shipped with fgOS in every project:
 
 ```bash
-node scripts/plan-contract-check.mjs --plan plans/<dir>   # one plan; warns on a legacy plan, fails only a legacy/missing status or marked-plan error
-node scripts/plan-contract-check.mjs --all                # every plan; warns on legacy plans, fails only a legacy/missing status or marked-plan error
+fgos coding plan check plans/<dir>             # one plan; warns on a legacy plan, fails only a legacy/missing status or marked-plan error
+fgos coding plan check plans/<dir> --as ready  # the same plan judged as ready (the status fact lives in the record)
+fgos coding plan check --all                   # every plan; warns on legacy plans, fails only a legacy/missing status or marked-plan error
 ```
-
-In any other project, the planner applies the same rules by reading the plan: the required
-keys and sections are present, each phase sits in a later wave than its dependencies, and no
-two phases in one wave share a footprint. The planner then states in the plan, under the
-phase table, that it checked these and what it found.
 
 Plans are project data: plain files in the repository, generic and self-describing, with
 no UI-specific or project-specific keys (D-ADR0079 (the portfolio is the project's truth; Work is a replaceable surface)). An engine runs from them with no UI;
-any UI layer reads them through its own adapter. The check reads frontmatter through
-the repo-tooling YAML door (`scripts/lib/yaml.mjs`), never a private parser.
+any UI layer reads them through its own adapter.
 
 ## 1. Location
 
@@ -155,9 +149,8 @@ The phase table has these columns (order free); `wave` is optional, all or none 
   colliding pairs, cycles and layers it reports before you set a wave. Before setting `ready`, also run
   `fgos resource-check --portfolio --plan plans/<dir>`: it judges this plan against every other plan
   (a `blockedBy` cycle, a `blockedBy` naming no plan, an empty or invalid footprint are blocking; an overlap
-  with another active plan is advice). The check script calls the same two verbs, so what it reports is what
-  you see. Where fgOS is installed, never judge overlap by hand: the referee is the only judge. Only a
-  project without fgOS applies the overlap rule by hand, as stated above.
+  with another active plan is advice). The plan check calls the same verbs, so what it reports is what
+  you see. Never judge overlap by hand: the referee is the only judge.
 - **Waves**: a phase's wave is later than the wave of everything it depends on. Every phase
   whose dependencies are met starts at once; layers stay serial (a lower layer is merged into
   the plan branch before the one above it starts). The wave is derivable, so a table may leave
@@ -200,19 +193,19 @@ The phase table has these columns (order free); `wave` is optional, all or none 
 
 ## 5. Rules
 
-- `ready` is set last, and only after the check passes with no error: the script in the
-  fgOS repo, the planner's stated reading check elsewhere. It is a fact, so it is written through the door —
+- `ready` is set last, and only after the check passes with no error; `fgos backlog set ... --status ready` asks the
+  check itself and refuses a plan that fails it. It is a fact, so it is written through the door —
   `fgos backlog set plan:<dir> --status ready` — after the plan text has landed as `draft`: never a second land of the
   same file.
 - `lead` and `running` come from the claim: `fgos backlog claim plan:<dir> --holder <role>`, then
   `fgos backlog set plan:<dir> --status running`. The door refuses `running` on a plan no claim holds
   (`claim-not-held`), and the check fails a `running` plan whose frontmatter render lacks `lead`.
 - The pre-land verification of the plan's domain doctrine runs the check on every plan a branch carries
-  (`node scripts/plan-contract-check.mjs --plan`); a marked plan that breaks the contract must not land, a legacy
-  plan warns on the missing marker and fails only a legacy or missing status, and the head land frame refuses a
-  land that drops `contract: plan-v1` from a marked plan.
+  (`fgos coding plan check --diff <base>`, listed in `verify.checks` so `fgos coding verify` runs it); a marked
+  plan that breaks the contract must not land, a legacy plan warns on the missing marker and fails only a legacy or
+  missing status, and the head land frame refuses a land that drops `contract: plan-v1` from a marked plan.
 - Cross-plan order and footprint overlap: the resource referee (`fgos resource-check --portfolio`) is the one
-  judge, for the check script and for admission alike. Overlap with another `ready` or `running` plan is a
+  judge, for the plan check and for admission alike. Overlap with another `ready` or `running` plan is a
   warning naming the plan and paths, never an error, and conflicts are met at land; a cycle or a dangling
   `blockedBy` is an error. Where no host binary resolves the check fails by name and never judges by hand;
   `blockedBy` is for a real ordering, never a workaround for a shared file.

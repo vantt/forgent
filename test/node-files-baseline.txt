@@ -57,7 +57,6 @@ scripts/list-doc-anchors.mjs
 scripts/merge-test-shards.mjs
 scripts/ort-static.mjs
 scripts/package-release-assets.mjs
-scripts/plan-contract-check.mjs
 scripts/prepare-release.mjs
 scripts/previous-release-tag.mjs
 scripts/project-agents.mjs

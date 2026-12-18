@@ -19,6 +19,7 @@ pub mod path;
 pub mod platform;
 pub mod random;
 pub mod spawn;
+pub mod sweep;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 

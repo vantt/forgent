@@ -31,12 +31,12 @@ use fgos_git::{Inspect, ObjectType, Oid, ReadObject};
 use fgos_land::land::{
     land_paths_held, sync_held, with_target_slot, HeldSlot, LandCommand, LandPorts,
 };
-use fgos_supervision::pending::{
-    PendingFile, PendingFileStore, PendingPlan, PendingStore, PendingWiden,
-};
+use fgos_supervision::pending::{PendingFile, PendingFileStore, PendingPlan, PendingStore};
 use fgos_supervision::plan_guard::{frontmatter_entries, string_key_in};
 use fgos_supervision::portfolio as plans;
-use fgos_supervision::portfolio::{read_plan, text_with_pending, BacklogRef, IndexError};
+use fgos_supervision::portfolio::{
+    read_plan, text_with_pending, BacklogRef, IndexError, PendingWiden,
+};
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::transition::TransitionCtx;
 use fgos_work_item::model::view::View;
@@ -531,9 +531,11 @@ fn under_slot(
     let tip = TipFiles::new(ports, tip);
     // The uncommitted portfolio edits of the main checkout: they are taken (imported and landed) with the render.
     let lent = held.lend().map_err(from_land)?;
+    // Only the dirt under the index feeders is taken, so only that is read.
+    let feeders: Vec<String> = INDEX_FEEDERS.iter().map(|s| (*s).to_owned()).collect();
     let baseline = ports
         .git
-        .preflight_commit(ports.repo, lent, None)
+        .preflight_commit(ports.repo, lent, None, Some(&feeders))
         .map_err(|e| refusal("checkpoint-status-unreadable", e.cause))?;
     let mut dirty: Vec<String> = baseline
         .dirty

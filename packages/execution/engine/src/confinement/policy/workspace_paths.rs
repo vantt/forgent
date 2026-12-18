@@ -16,6 +16,11 @@ pub const MAILBOX_RECORD_RESOURCE: &str = "mailbox-record";
 /// and Claude Code's session socket directory and session registry are bound back read-write.
 pub const PEER_SESSIONS_RESOURCE: &str = "peer-sessions";
 
+/// The grant that lets a head read this project's Claude transcript directories (and the `memory/` in them),
+/// read-only, in every Claude config directory of the machine, and write one private drafts directory, named by the
+/// grant's `drafts`, under `.fgos/observe/private/`. Nothing else of a login store is bound.
+pub const PROJECT_TRANSCRIPTS_RESOURCE: &str = "project-transcripts";
+
 fn is_separator(c: char) -> bool {
     c == '/' || c == '\\'
 }

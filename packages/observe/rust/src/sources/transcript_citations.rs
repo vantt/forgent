@@ -1,9 +1,10 @@
 //! Which transcripts cite a rule or a memory: the cheap evidence the coach's count-based curation reads.
 //!
 //! The needles are the rule ids of `.fgos/instructions/effective/rules.json` and the `name:` slugs of the project's
-//! auto-memory files. The haystack is the transcript directories `claude_transcripts` finds, newest file first,
-//! under a byte cap. A record names the needle, the transcript and the first matching line; it never carries
-//! transcript text, which is untrusted data and only ever searched for the needles.
+//! auto-memory files, under every Claude config directory handed in. The haystack is the transcript directories
+//! `claude_transcripts` finds under each of them, newest file first across all, under one byte cap. A record names
+//! the needle, the transcript and the first matching line; it never carries transcript text, which is untrusted data
+//! and only ever searched for the needles.
 
 use super::claude_transcripts::{encode_project_dir, project_transcript_dirs};
 use crate::contract::{RecordSource, SourceError, Window};
@@ -37,16 +38,18 @@ const NEEDLE_MAX_LEN: usize = 200;
 pub type MaxBytes = Box<dyn Fn(&Path) -> Result<u64, String> + Send + Sync>;
 
 pub struct TranscriptCitationSource {
-    claude_dir: Option<PathBuf>,
+    claude_dirs: Vec<PathBuf>,
     max_bytes: MaxBytes,
 }
 
 impl TranscriptCitationSource {
-    /// `claude_dir` is the Claude config directory (transcripts and memory live under its `projects/`); `None`
-    /// leaves only the rule needles, each answering its zero record.
-    pub fn new(claude_dir: Option<PathBuf>, max_bytes: MaxBytes) -> Self {
+    /// `claude_dirs` are the Claude config directories (transcripts and memory live under each one's `projects/`);
+    /// a directory named twice is read once, and none leaves only the rule needles, each answering its zero record.
+    pub fn new(mut claude_dirs: Vec<PathBuf>, max_bytes: MaxBytes) -> Self {
+        claude_dirs.sort();
+        claude_dirs.dedup();
         Self {
-            claude_dir,
+            claude_dirs,
             max_bytes,
         }
     }
@@ -147,12 +150,12 @@ struct Needle {
 }
 
 /// The needles, deduplicated per kind and ordered by kind then text.
-fn needles(root: &Path, claude_dir: Option<&Path>) -> Vec<Needle> {
+fn needles(root: &Path, claude_dirs: &[PathBuf]) -> Vec<Needle> {
     let mut found: Vec<(NeedleKind, String)> = rule_needles(root)
         .into_iter()
         .map(|t| (NeedleKind::Rule, t))
         .collect();
-    if let Some(dir) = claude_dir {
+    for dir in claude_dirs {
         found.extend(
             memory_needles(dir, root)
                 .into_iter()
@@ -408,14 +411,14 @@ impl RecordSource for TranscriptCitationSource {
         let window = ParsedWindow::parse(w).map_err(failed)?;
         let cap =
             (self.max_bytes)(root).map_err(|why| failed(format!("{MAX_BYTES_KEY}: {why}")))?;
-        let claude_dir = self.claude_dir.as_deref();
-        let needles = needles(root, claude_dir);
-        let dirs = match claude_dir {
-            Some(dir) => {
-                project_transcript_dirs(dir, root).map_err(|e| SourceError::Io(SOURCE_ID, e))?
-            }
-            None => Vec::new(),
-        };
+        let needles = needles(root, &self.claude_dirs);
+        let mut dirs = Vec::new();
+        for claude_dir in &self.claude_dirs {
+            dirs.extend(
+                project_transcript_dirs(claude_dir, root)
+                    .map_err(|e| SourceError::Io(SOURCE_ID, e))?,
+            );
+        }
         let files = if needles.is_empty() {
             Vec::new()
         } else {

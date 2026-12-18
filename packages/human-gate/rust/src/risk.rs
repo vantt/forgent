@@ -4,16 +4,14 @@
 use crate::frame::{path_in, RiskClass};
 use serde::{Deserialize, Serialize};
 
-/// One class of `riskPaths.classes`: its name (the map key), its risk, whether the Iron Law applies to it, and its
-/// path globs.
+/// One class of `riskPaths.classes`: its name (the map key), its risk and its path globs. A field this type does not
+/// name (such as the retired `ironLaw`) is ignored, so an older config still reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PathClass {
     #[serde(default)]
     pub name: String,
     pub risk: RiskClass,
-    #[serde(default)]
-    pub iron_law: bool,
     pub patterns: Vec<String>,
 }
 
@@ -23,8 +21,6 @@ pub struct PathClass {
 pub struct Match {
     pub class: String,
     pub path: String,
-    /// The class has `ironLaw: true`.
-    pub iron_law: bool,
 }
 
 /// The risk of a set of paths.
@@ -34,62 +30,6 @@ pub struct Risk {
     /// The highest risk of every class that matched a path; `low` when none matched.
     pub risk_class: RiskClass,
     pub matched: Vec<Match>,
-    /// A class with `ironLaw: true` matched a path.
-    pub iron_law: bool,
-}
-
-/// The value of `ironLaw.level` that lets a change the Iron Law covers through with a warning. Any other value, or
-/// none, asks: the permissive level is the one that lets such a change land unproven, so it is never a fallback.
-pub const IRON_LAW_WARN: &str = "warn";
-
-/// What the Iron Law says of a change: a failing test must precede a change to a path of a class with
-/// `ironLaw: true`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum IronLaw {
-    /// No changed path is in such a class.
-    Clear,
-    /// The caller gave its word that the failing test came first.
-    Acknowledged,
-    /// The level is `warn`: the change goes on, and the caller is told.
-    Warned,
-    /// The change waits for the caller's word.
-    Refused,
-}
-
-/// The Iron Law's verdict on a change of `risk` at the project's `ironLaw.level`, given whether the caller
-/// acknowledged it. The caller's word is read first, then the level.
-pub fn iron_law(risk: &Risk, level: Option<&str>, acknowledged: bool) -> IronLaw {
-    if !risk.iron_law {
-        IronLaw::Clear
-    } else if acknowledged {
-        IronLaw::Acknowledged
-    } else if level == Some(IRON_LAW_WARN) {
-        IronLaw::Warned
-    } else {
-        IronLaw::Refused
-    }
-}
-
-impl Risk {
-    /// What tripped the Iron Law, as every refusal and warning words it: the `ironLaw: true` classes that matched
-    /// and the paths they matched.
-    pub fn iron_law_matches(&self) -> String {
-        let mut classes: Vec<&str> = Vec::new();
-        let mut paths: Vec<&str> = Vec::new();
-        for matched in self.matched.iter().filter(|m| m.iron_law) {
-            if !classes.contains(&matched.class.as_str()) {
-                classes.push(&matched.class);
-            }
-            if !paths.contains(&matched.path.as_str()) {
-                paths.push(&matched.path);
-            }
-        }
-        format!(
-            "Matched classes: [{}]; matched paths: [{}].",
-            classes.join(", "),
-            paths.join(", ")
-        )
-    }
 }
 
 /// The risk of `paths` under `classes`. High wins over medium over low; an empty table is all `low`.
@@ -97,16 +37,13 @@ pub fn risk_of(paths: &[String], classes: &[PathClass]) -> Risk {
     let mut risk = Risk {
         risk_class: RiskClass::Low,
         matched: Vec::new(),
-        iron_law: false,
     };
     for path in paths {
         for class in classes.iter().filter(|c| path_in(path, &c.patterns)) {
             risk.risk_class = risk.risk_class.max(class.risk);
-            risk.iron_law |= class.iron_law;
             risk.matched.push(Match {
                 class: class.name.clone(),
                 path: path.clone(),
-                iron_law: class.iron_law,
             });
         }
     }

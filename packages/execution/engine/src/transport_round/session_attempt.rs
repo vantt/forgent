@@ -17,7 +17,8 @@ use fgos_run_supervisor::controller::launch::terminal_socket_path;
 use serde_json::{json, Map, Value};
 
 use crate::confinement::policy::{
-    builtin_policy, MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE, WORKSPACE_PATHS_RESOURCE,
+    builtin_policy, MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE, PROJECT_TRANSCRIPTS_RESOURCE,
+    WORKSPACE_PATHS_RESOURCE,
 };
 
 /// The environment variable that names a head's request socket.
@@ -50,13 +51,15 @@ impl SessionLaunchError {
     }
 }
 
-/// What a role's grant allows a head: the project paths it may write, and whether it reads the mailbox record and
-/// the peer sessions. The permission table decides each call at the request socket.
+/// What a role's grant allows a head: the project paths it may write, whether it reads the mailbox record and the
+/// peer sessions, and the drafts name of its project-transcripts read (the coach's). The permission table decides
+/// each call at the request socket.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HeadGrant {
     pub writes: Vec<String>,
     pub mailbox: bool,
     pub peers: bool,
+    pub transcripts: Option<String>,
 }
 
 /// The sandbox paths of a grant's writes: a `<dir>/*` entry is its directory, and an entry equal to or nested under
@@ -83,9 +86,10 @@ fn sandbox_paths_of(writes: &[String]) -> Vec<String> {
 /// The requirement of a head: the read-only posture plus the writable project paths its grant names, when its
 /// grant says `mailbox`, the mailbox record, and when it says `peers`, the peer sessions (the host pid space and
 /// the session sockets and registry of the machine, read-write, so the head's own Claude Code registers and
-/// listens beside its peers). Every grant is required (`optional: false`): a bind that cannot be made refuses the
-/// launch by name, it never starts the head with less. A grant entry ending in `/*` (the head request door's
-/// one-level rule) binds its directory, since a sandbox path never holds a glob.
+/// listens beside its peers), and when it names `transcripts`, the project's Claude transcript directories read-only
+/// with the drafts directory of that name writable. Every grant is required (`optional: false`): a bind that cannot
+/// be made refuses the launch by name, it never starts the head with less. A grant entry ending in `/*` (the head
+/// request door's one-level rule) binds its directory, since a sandbox path never holds a glob.
 pub fn requirement_of(grant: &HeadGrant) -> Value {
     let base = builtin_policy("host-write-denied").unwrap_or(Value::Null);
     let mut extra = Vec::new();
@@ -100,6 +104,12 @@ pub fn requirement_of(grant: &HeadGrant) -> Value {
     }
     if grant.peers {
         extra.push(json!({ "resource": PEER_SESSIONS_RESOURCE, "access": "read-write", "scope": "dispatch", "optional": false }));
+    }
+    if let Some(drafts) = &grant.transcripts {
+        extra.push(json!({
+            "resource": PROJECT_TRANSCRIPTS_RESOURCE, "access": "read", "scope": "dispatch",
+            "optional": false, "drafts": drafts,
+        }));
     }
     let policy = if extra.is_empty() {
         base

@@ -419,9 +419,10 @@ jobs:
       #   write or the supported-platform switch are gated inside the crate (event-store-unsupported-
       #   platform, git-wal-unsupported).
       #   The crates named below still need the Event Store switched on (event-store-unsupported-platform,
-      #   p-zsy3fmbcpd), the git journal (WAL, git-wal-unsupported), holder listing or the native lock
-      #   (borrow-unsupported); row p-6vo5qjaaks carries the git-WAL and spawn red of the fgos app and
-      #   git crates.
+      #   p-zsy3fmbcpd), holder listing or the native lock (borrow-unsupported); row p-6vo5qjaaks carries
+      #   the spawn red of the fgos app and git crates.
+      #   The git journal runs on macOS (proved by git-wal-macos.yml). fgos-git stays out because
+      #   its tests borrow the holder lock, which has no macOS driver (borrow-unsupported): p-ciwn2xwl4i.
       - name: cargo test
         shell: bash
         run: |

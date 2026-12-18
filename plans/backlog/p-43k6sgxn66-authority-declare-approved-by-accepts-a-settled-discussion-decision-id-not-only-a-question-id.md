@@ -4,6 +4,7 @@ title: "`fgos authority declare --approved-by` should accept a settled discussio
 status: proposed
 priority: P2
 area: component-authority
+parent: p-nbgjswut6j
 created: 2026-11-26
 ---
 

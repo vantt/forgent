@@ -4,6 +4,7 @@ title: Fold `fgos ask`, Workflow gates and the five-part checker into the owner-
 status: proposed
 priority: P2
 area: questions
+parent: p-nbgjswut6j
 created: 2026-11-21
 ---
 

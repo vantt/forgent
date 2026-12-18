@@ -1,0 +1,12 @@
+{
+  "request": "Phase 5 of plans/261217-2011-macos-node-suite-portable: refresh the plan branch against main, regenerate the mutation census, and land.",
+  "slices": [
+    {
+      "id": "refresh-census",
+      "objective": "Phase 5 land refresh (phase-05-integrate-and-close.md): with origin/main merged into the plan branch, take origin/main's side of a census conflict, regenerate packages/git/contracts/mutation-census.v1.json with node scripts/git-one-door-scan.mjs --root . --write-census until stable, and append the result to reports/integration.md.",
+      "writes": ["packages/git/contracts/mutation-census.v1.json", "plans/261217-2011-macos-node-suite-portable/reports/integration.md"],
+      "verify": "node scripts/git-one-door-scan.mjs --root .",
+      "inputs": ["plans/261217-2011-macos-node-suite-portable/phase-05-integrate-and-close.md"]
+    }
+  ]
+}

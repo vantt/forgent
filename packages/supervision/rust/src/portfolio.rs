@@ -4,10 +4,10 @@
 
 use std::sync::OnceLock;
 
-use crate::pending::PendingWiden;
 use crate::portfolio_verdict::{portfolio_verdict, EvalRefusal};
 
 use fgos_yaml_doc::{parse, CommentLoss, Profile, Refusal, Segment, Value};
+use serde::{Deserialize, Serialize};
 
 /// One backlog item a refusal names and the rule it broke.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -501,25 +501,6 @@ pub fn plan_overlaps(
         .collect()
 }
 
-/// Plans a supervisor may start now, in input order: status `ready`, a commitment that reaches `execute` (`work`)
-/// and no admission hold under `verdict`. Overlaps are advice only.
-pub fn admissible<'a>(
-    plans: &'a [Plan],
-    done_dirs: &[String],
-    machine: &str,
-    verdict: &Verdict,
-    work: &crate::pull_order::Work,
-) -> Vec<&'a Plan> {
-    plans
-        .iter()
-        .filter(|p| {
-            p.status == "ready"
-                && crate::pull_order::commitment_hold(p, work).is_none()
-                && admission_hold(p, done_dirs, machine, verdict).is_none()
-        })
-        .collect()
-}
-
 /// The admission classifier shared by the read view and the wake door. A plan whose `host` names another
 /// machine than `machine` (the admitting machine's Identity id) is held `held-other-machine:<host>`; that
 /// machine admits it. A blocking finding of the portfolio verdict naming the plan holds it `held-<code>`
@@ -986,6 +967,14 @@ fn widen_text<S: AsRef<str>>(
         unchanged,
         criterion_text,
     })
+}
+
+/// One recorded widen of a plan phase: the canonical paths it added and the criterion that asked for them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingWiden {
+    pub phase: String,
+    pub paths: Vec<String>,
+    pub criterion: u32,
 }
 
 /// A plan's effective footprint: the `plan.md` footprint plus the paths of its pending widens that the footprint

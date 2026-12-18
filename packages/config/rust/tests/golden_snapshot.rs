@@ -596,6 +596,44 @@ fn a_project_file_that_still_holds_the_retired_land_section_reads_and_moves_noth
 }
 
 #[test]
+fn a_project_file_that_still_holds_the_retired_iron_law_keys_reads_on_the_bundled_schemas() {
+    // A project that once set the Iron Law keeps `ironLaw.level` and a class's `ironLaw` field until someone unsets
+    // them; the release that retired them reads such a file without a refusal, even though a class admits no
+    // other field, and keeps both undescribed (doctor names them retired).
+    let (snap, dir) = bundled_snapshot(
+        "retired-iron-law",
+        json!({"project/.fgos/config.yaml": [
+            "ironLaw:",
+            "  level: ask",
+            "riskPaths:",
+            "  classes:",
+            "    core:",
+            "      risk: high",
+            "      ironLaw: true",
+            "      patterns: [\"src/**\"]",
+        ]}),
+    );
+    let snap =
+        snap.unwrap_or_else(|e| panic!("a file holding the Iron Law keys was refused: {e:?}"));
+    for path in ["ironLaw.level", "riskPaths.classes.core.ironLaw"] {
+        let origin = snap
+            .origins
+            .iter()
+            .find(|o| format_path(&o.path) == path)
+            .unwrap_or_else(|| panic!("{path} keeps its origin"));
+        assert!(
+            !origin.described,
+            "{path} is described by no schema any more"
+        );
+    }
+    assert_eq!(
+        at(&snap.value, "riskPaths.classes.core.risk"),
+        Some(&json!("high"))
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn verify_checks_and_tests_come_only_from_the_trusted_root_and_never_from_the_global_layer() {
     // The main checkout states the policy; the linked worktree's own file tries to weaken it and is ignored.
     let main = [

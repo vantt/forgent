@@ -14,6 +14,7 @@ use fgos_execution_engine::transport::visibility_session::*;
 use fgos_execution_engine::transport::worker_home::*;
 use fgos_execution_engine::transport::worker_session::*;
 use fgos_execution_engine::transport::worker_session_boot::*;
+use fgos_process::sweep::{DirSweeper, ProcSweeper};
 use serde_json::{json, Map, Value};
 
 fn vectors(name: &str) -> Value {
@@ -705,14 +706,14 @@ fn a_worker_home_is_provisioned_with_the_five_items_or_refused_leaving_nothing()
 }
 
 struct NoProcesses;
-impl HomeSweeper for NoProcesses {
+impl DirSweeper for NoProcesses {
     fn stop_inside(&self, _dir: &Path) -> Vec<u32> {
         Vec::new()
     }
 }
 
 struct Stuck(u32);
-impl HomeSweeper for Stuck {
+impl DirSweeper for Stuck {
     fn stop_inside(&self, _dir: &Path) -> Vec<u32> {
         vec![self.0]
     }

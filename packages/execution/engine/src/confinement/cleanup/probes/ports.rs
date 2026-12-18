@@ -59,6 +59,7 @@ impl ResourceResolver for PolicyResolver {
                             access: grant["access"].as_str().unwrap_or_default().into(),
                             subpath: grant["subpath"].as_str().map(str::to_owned),
                             paths: grant.get("paths").filter(|p| !p.is_null()).cloned(),
+                            drafts: grant["drafts"].as_str().map(str::to_owned),
                         })
                         .collect()
                 })

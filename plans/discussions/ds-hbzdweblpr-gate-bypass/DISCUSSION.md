@@ -12,6 +12,27 @@ Continuation of the `gate-bypass` feature (`CONTEXT.md` D1-D6, `plan.md`),
 scoped to `tsk-1vi`: `canAutoApproveValidate`'s check throws on stale
 `fgw/<id>` branches instead of returning a clean `false`.
 
+## Đối chiếu với main, 2026-12-18 (đóng cuộc bàn)
+
+Tóm tắt (Vietnamese):
+- Cuộc bàn này sửa import `gate-bypass.mjs` của Node trong ba skill; cơ chế đó đã bị xoá (`bf3516709f`), nên cả D7 lẫn D8 không còn nghĩa.
+- Gate nay là `fgos gate check|ask|grant|require|show|risk` do host Rust trả lời (plan `261030-1029-harden-gate-door-two-levels`, `done`); không còn import theo cwd hay `$root`.
+- Không còn điểm treo nào cần row mới; đóng cuộc bàn (`settled`).
+
+Cuộc bàn viết khi gate còn là mã Node (`src/state/gate-bypass.mjs`); các mã `tsk-*` thuộc kho item Node cũ. Đối chiếu từng mục với main (mục ghi "suy luận" chưa kiểm từng điểm):
+
+| Mục | Kết quả |
+|---|---|
+| D7 (import cwd trước, rơi về `$root`) | Không còn nghĩa. Commit `bf3516709f` ("answer `fgos gate check` natively; delete the Node gate-bypass deciders") xoá `src/state/gate-bypass.mjs`; không còn thư mục `src/`. Skill gọi `fgos gate check`, host Rust trả lời, nên không còn lớp lỗi "nhánh cũ thiếu export" (ca `tsk-5lr`). |
+| D8, `tsk-65q` (cài global thì import luôn sập) | Không còn nghĩa: host nằm trong release cài đặt, không phụ thuộc `src/state/*.mjs` trong repo. Không tìm thấy row `tsk-65q` hay `tsk-1vi` trong `plans/backlog*`. |
+| §3 hàng 2 (fail-closed nhờ ngoại lệ không bắt) | Thay bằng hợp đồng tường minh của cửa gate: `docs/platform/human-gate/spec.md` (verb, ports, mức `gateBypass.level`). |
+| §3 hàng 6 (rebase nhánh cũ) | Không còn nghĩa: không còn import từ nhánh worktree. |
+| §3 hàng 1, 3, 4, 5 | Là chẩn đoán và lý lẽ của D7/D8, hết hiệu lực cùng chúng. |
+
+**Còn lại:** không có. **Row cần mở:** không.
+
+---
+
 ## 1. Trạng thái hiện tại
 
 Converged. Design locked as D7/D8 (recorded via `fgos decision --id

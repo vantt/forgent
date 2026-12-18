@@ -425,6 +425,16 @@ fn origin_hold(dir: &str, ports: &dyn StartPorts) -> Result<Option<String>, Head
     ))
 }
 
+/// The start request's `grant`: the cage's writes, mailbox and peers, and `transcripts` (the drafts name) only for a
+/// cage that reads the project's transcripts.
+fn grant_of(cage: &permissions::Cage) -> Value {
+    let mut grant = json!({ "writes": cage.writes, "mailbox": cage.mailbox, "peers": cage.peers });
+    if let Some(drafts) = &cage.transcripts {
+        grant["transcripts"] = json!(drafts);
+    }
+    grant
+}
+
 /// Binds a seat and launches the head as a confined supervised attempt: the one launch path of a head, with no
 /// check of who holds the role and no record of where it went. `gen` is the lineage's generation (absent: the
 /// first unused one); `wake_from` the slept placement record a wake reads.
@@ -518,7 +528,7 @@ pub fn place_head(
         "runnerConfig": with_head_settings(&runner, &binding),
         "key": key,
         "role": role,
-        "grant": { "writes": cage.writes, "mailbox": cage.mailbox, "peers": cage.peers },
+        "grant": grant_of(&cage),
         "opening": opening,
         "ceilingMs": HEAD_HARD_CEILING_MS,
         "env": env,
@@ -1212,6 +1222,21 @@ mod tests {
         assert_eq!(
             discussion_worktree_of(Path::new("/w/proj"), "d"),
             PathBuf::from("/w/proj-worktrees/d")
+        );
+    }
+
+    // Wiring proof of the cage into the start request (which persona carries `transcripts` is the permission
+    // table's proof): a cage with a drafts name puts it in the grant, a cage without one leaves the key out.
+    #[test]
+    fn the_start_grant_carries_the_cages_transcripts_drafts_only_when_it_has_one() {
+        let grant = |persona: &str| grant_of(&permissions::head_cage(persona, None).unwrap());
+        assert_eq!(
+            grant("coach"),
+            json!({ "writes": ["plans/reports"], "mailbox": false, "peers": false, "transcripts": "coach" })
+        );
+        assert_eq!(
+            grant("planner"),
+            json!({ "writes": ["plans"], "mailbox": false, "peers": false })
         );
     }
 

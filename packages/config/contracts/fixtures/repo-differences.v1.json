@@ -3,9 +3,9 @@
  "about": "The authoring equivalence record: this repository's tuned config, pinned, against the bundled standard files. differences are the paths where the pinned source differs from the standard layer (maps compared per entry, lists as leaves), each with its reason; standard-only are paths the standard holds and the source does not. Owning test: tests/authoring_equivalence.rs.",
  "source": {
   "file": "authoring-source.config.json",
-  "copied-from": ".fgos/config.json at ef4a056d7, reshaped at 9758cb1bf (taste moved to runner.roles; seat and marketing blocks removed; council, business and marketing rows removed with the standard's, coding:implement left with its prefer only)",
+  "copied-from": ".fgos/config.json at ef4a056d7, reshaped at 9758cb1bf (taste moved to runner.roles; seat and marketing blocks removed; council, business and marketing rows removed with the standard's, coding:implement left with its prefer only; the retired Iron Law section removed)",
   "commit": "ef4a056d7",
-  "sha256": "96f0c2b5a0ba50db3a180102b9880fafa2e24ea8998bd8809919363934fc091f"
+  "sha256": "08000e692609c9869fe984231bce28961ef57c89036c2d825b7520545391f589"
  },
  "exclusions": [
   {

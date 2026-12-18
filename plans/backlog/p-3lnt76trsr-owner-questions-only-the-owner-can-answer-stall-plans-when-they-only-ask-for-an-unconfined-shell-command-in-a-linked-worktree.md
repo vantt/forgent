@@ -5,6 +5,7 @@ status: proposed
 priority: P2
 area: unplaced
 workType: task
+parent: p-nbgjswut6j
 created: 2026-12-11
 createdBy: agent:claude-v5dw@fg-server2
 ---

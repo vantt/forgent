@@ -7,6 +7,8 @@ mode: explanation
 
 # Why the Iron Law evidence contract gathers proof but never acknowledges
 
+> **Current state (2026-12-18): the land no longer refuses for the Iron Law.** D-ADR0096 (the Iron Law refusal leaves the land) deleted the `iron-law-unacknowledged` refusal, the `--acknowledge-iron-law` flag, `ironLaw.level` and the class field `ironLaw`; the `iron-law` class of `.fgos/config.yaml` is now only a `risk: high` class that merge consent asks on. Failing-test-first stays doctrine: the implement skill's step "Failing test first" puts the failing line before the change and the passing line after it into the hand-back note, and no gate reads it. Current truth: `docs/platform/human-gate/spec.md` sections 6 and 8, and `domains/coding/skills/fgos-coding-implement/SKILL.md`.
+
 When `approve` refuses a `runner`-sourced item because it trips the Iron
 Law, the refusal message names the matched risk flags/modules but carries
 no proof — a human operator has to go find or reconstruct the

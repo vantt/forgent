@@ -2,9 +2,9 @@
 //! `successor`, `queue`, `handled` and `done`.
 use crate::{
     portfolio::{
-        admissible, admission_verdict, all_parked, head_name, placement, plan_overlaps, Placement,
-        Plan,
+        admission_verdict, all_parked, head_name, placement, plan_overlaps, Placement, Plan,
     },
+    pull_order::admissible,
     queue::{QueueError, RaisedEvent},
     wake::{Drain, Holder},
 };

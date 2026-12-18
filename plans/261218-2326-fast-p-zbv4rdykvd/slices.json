@@ -1,0 +1,12 @@
+{
+  "request": "Retire three Node test files whose behaviour a Rust test already owns or that register no test (backlog row p-zbv4rdykvd), per design principle 8.",
+  "slices": [
+    {
+      "id": "retire-three-node-tests",
+      "objective": "Phase 1 of plans/261218-2326-fast-p-zbv4rdykvd. Delete test/cli/dispatch-operability.test.mjs (owned by apps/fgos/src/help.rs tests the_whole_list_names_every_live_verb_with_its_effect_label, which asserts the dispatch help line ends [write+external], plus effect_labels_cover_the_four_cases, which pins (true,true) to write+external, so both manifest flags are proven). Delete test/event-store/canonical-vectors.test.mjs (owned by packages/canonical-json/rust/src/lib.rs tests::shared_vectors, which reads the same vector file with the same rawInput rule and also checks canonical_line; the JavaScript addon wiring through scripts/lib/native-door.mjs is no longer proven here and is out of scope as addon wiring). Delete test/rust-host/verb-parity.test.mjs (registers no test: test/rust-host/parity-cases/ does not exist; keep test/rust-host/harness.mjs and its loader untouched, harness.test.mjs owns them). Remove the import line './canonical-vectors.test.mjs' from test/event-store/index.js and the three rows of the deleted files from test/suite-baseline.json. Change nothing else.",
+      "writes": ["test/cli/dispatch-operability.test.mjs", "test/event-store/canonical-vectors.test.mjs", "test/rust-host/verb-parity.test.mjs", "test/suite-baseline.json", "test/event-store/index.js"],
+      "verify": "node scripts/run-tests.mjs test/event-store/index.js test/rust-host/harness.test.mjs",
+      "inputs": ["plans/261218-2326-fast-p-zbv4rdykvd/phase-01-fast-lane.md"]
+    }
+  ]
+}

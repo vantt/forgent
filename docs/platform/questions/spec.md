@@ -49,6 +49,20 @@ what counts as a grant and enforcing it (the human gate door, which asks its gat
 their answers, `docs/platform/human-gate/spec.md`);
 measurement (Observe); session identity or roles (Identity).
 
+**One boundary, one verb per act.** The questions door records every answer to a question, a gate's ask included; the human gate door never records an answer, it only judges whether a recorded answer grants a gate, and grants a subject that has no question yet. Who uses which verb for which act (the same table stands in `docs/platform/human-gate/spec.md section 1`):
+
+<!-- answer-boundary:table -->
+| Act | Owner uses | Agent uses |
+|---|---|---|
+| Ask a question | `fgos questions ask` | `fgos questions ask` |
+| Answer any question, a gate's ask included | `fgos questions answer <q-id> --option <label>`, the dashboard, the Claude `AskUserQuestion` prompt | refused `answer-not-owner`; a secretary or shaper relay is recorded and never grants a gate |
+| Approve a gate subject that has no ask yet | `fgos gate grant --subject <file\|->` | refused `answer-not-owner` (`agent-channel-cannot-grant` over MCP) |
+| Decide whether a step needs a human | — | `fgos gate check` |
+| Ask for a gate | — | `fgos gate ask` |
+| Approve a Workflow gate step | `fgos workflow answer --approve` | refused (owner channels only) |
+| Ack or cancel a question | `fgos questions ack\|cancel` | `fgos questions ack\|cancel` (the asker; cancel also a supervisor or secretary) |
+<!-- /answer-boundary:table -->
+
 ## 2. Shared entities
 
 | Entity | Fields | Contract |
@@ -114,7 +128,7 @@ measurement (Observe); session identity or roles (Identity).
 | `fgos questions [list] [--all] [--answered] [--json]` | One line per question: headline, recommended option, `blocks`, age, answer command (or for `defaulted` in `--all`: the default taken and `answer still accepted`, including after an ack with the ack shown beside it); a "needs you" count first (`open` owner questions only). The open Workflow gates appear beside the store's questions, fail-open (`work-sources: unavailable <reason>`). `--open` is not accepted. |
 | `show <id>` | The five parts, each option's cost, the asker's handle and role, any conflict. Options are shown recommended first, each prefixed `A.` to `D.`; the `Recommendation:` line names the recommended option by the letter of its place and its own words, and a line `Default if no answer: <default>` follows it. A `defaulted` question shows state `defaulted`, the default taken, its deadline, and `answer still accepted` until an answer arrives (including after an ack, with the ack shown as a separate field). |
 | `ask --ref <ref> --input <file\|-> [--migrated] [--supersedes <id>]` | Checks shape (including optional `deadline` and `boundary`) and ref, fills the asker, mints the id, appends `questions.asked`, returns the id. A decision question states `parts.default` (section 2), refused `question-unclear` naming the field when absent. `--supersedes` cancels the old question with reason `superseded:<new id>`. |
-| `answer <id> [--option <label\|letter>] [--text <t>] [--source <s>]` | Appends `questions.answered` once (from `open`, `defaulted`, or `acked` after a default). `--source` is the caller's route (`secretary`, `gateway:<caller>`) and is kept as `via`. The Claude hook's tool-result route records `via` `hook:claude` (section 8). Which `via` values count as a gate grant is the human gate door's rule (its spec, section 7). |
+| `answer <id> [--option <label\|letter>] [--text <t>] [--source <s>]` | Appends `questions.answered` once (from `open`, `defaulted`, or `acked` after a default). `--source` is the caller's route (`secretary`, `gateway:<caller>`) and is kept as `via`. The Claude hook's tool-result route records `via` `hook:claude` (section 8). It is the one verb that answers a gate's ask too (`fgos gate grant --ask` was removed, p-pdnsgsjkl7). Which `via` values count as a gate grant is the human gate door's rule (its spec, section 7). |
 | `ack <id>` | Appends `questions.acked` (from `answered` or `defaulted`). |
 | `cancel <id> --reason <t>` | Appends `questions.cancelled` (from `open`, `defaulted`, or `answered`). |
 
@@ -239,7 +253,7 @@ Work layer's `fgos ask` validator (deleted in 3c685f853b) and was deleted in har
 | Event Store | Event Store owns durability, seal, sync, locks and the platform limit. Questions registers one consumer and imports nothing from other consumers |
 | Session Host | Session Host owns placement; the pane is read when available and shown only, never used to wake. The head request socket carries the head-verbs |
 | Supervision | The supervisor plan owns the watcher, the action table and the successor session; it acts on `question-answered` minus `acked`, own machine only. Its keeper reads the store through the question door as the `questions` scheduling source: an unseen open owner question makes the secretary's record actionable, so a new question wakes her with no event |
-| Human gate | Gate questions are store questions: the door asks them (ref `work:<id>#<gate>` or `case:<run>#<step>`) and reads their answers to decide grants; this door records the answer and its `via`, writer and machine, and still decides no gate. The `fgos.question.answered` record carries `fgos.question.human_channel`, judged by the door's channel rule, for the scorecard |
+| Human gate | Gate questions are store questions: the door asks them (ref `work:<id>#<gate>` or `case:<run>#<step>`) and reads their answers to decide grants; this door records every answer, a gate's ask included, with its `via`, writer and machine, and still decides no gate; the gate door records no answer of its own (section 1). The `fgos.question.answered` record carries `fgos.question.human_channel`, judged by the door's channel rule, for the scorecard |
 | Workflow | The open gates of the Workflow cases are Workflow's own read (`open_gate_questions`), listed beside the store; this door never answers them |
 
 ## 10. Non-goals
@@ -316,3 +330,7 @@ Settled facts recorded while writing the contracts:
 - Orchestration skeleton plan (`261122-0056-orchestration-skeleton`, integrated 2026-11-27), one door for asking any person (the owner confirmed one scheduling record per open step and handoff closing one record and opening the next, on `q-e2bpqz65c2`): questions gain the optional recipient `to`, the notifier port and verified external answers (section 5.1). Questions were not a scheduling-record source then; since 2026-11-30 the `questions` source exists only to wake the secretary on an unseen open owner question (below). A step that waits on a person answers `waitingOn: person` with the question id, and the keeper reads that question's state from this crate; answered means actionable. A new event type under `schemaVersion` 1 means an older release skips events carrying the new fields (section 5.1).
 - Stop and wake of heads (discussion `ds-aozqmqwk5h-stop-wake-never-fire`, plan `261129-0719-stop-wake-never-fire`, 2026-11-30): a new open owner question wakes the secretary through the keeper's `questions` scheduling source, with no event. The source counts open owner questions only, not unread mail, because `fgos mailbox send --wake` already wakes her. The other decisions of that discussion are in [supervision/spec.md](../supervision/spec.md) section 8; the urgent yield is not delivered.
 - Human gate door (plan `261030-1029-harden-gate-door-two-levels`, owner decision 55, 2026-12-15): gates now ask through this door instead of beside it; the questions component changed in two places only: the `work:<id>[#<gate>]` ref form (checked on form here, the item by the gate door) and the `AskUserQuestion` tool-result route of the receipt hook (`via` `hook:claude`). The door, not this component, decides which answers grant (`docs/platform/human-gate/spec.md`).
+- One verb answers a question (p-pdnsgsjkl7, plan `261218-1049-questions-gate-answer-boundary`, 2026-12-18):
+  `fgos gate grant --ask` answered a gate ask exactly as `fgos questions answer` does and is removed; this door records
+  every answer, a gate's ask included, and the human gate door only judges whether a recorded answer grants a gate.
+  The boundary sentence and verb table of section 1 stand word for word in the human gate spec.

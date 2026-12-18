@@ -6,9 +6,9 @@
 //! gate) the session's own cost verdict is `REVERSIBLE`. A caller's raised reason can only turn `auto` into `ask`;
 //! facts that cannot be read deny, by name.
 
-use crate::frame::RiskClass;
+use crate::frame::{path_in, RiskClass};
 use crate::risk::{risk_of, PathClass};
-use crate::subject::{Subject, SubjectKind};
+use crate::subject::{ApprovedScope, Subject, SubjectKind};
 use serde::Serialize;
 
 /// The gate-bypass levels, lowest first. The host reads a project's level from its config (`gateBypass.level`,
@@ -32,7 +32,8 @@ pub enum Verdict {
     Deny,
 }
 
-/// The verdict and every reason that asks or denies (empty when the step may run alone).
+/// The verdict and every reason that asks or denies. A step that may run alone has none, except a merge granted on
+/// its approved scope, whose one reason `approved-scope:<source>` names the basis the grant records.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Decision {
     pub decision: Verdict,
@@ -58,7 +59,8 @@ fn paths_of(subject: &Subject) -> Vec<String> {
 /// Decides one gate at `level` under the path classes `classes`. A Workflow step always asks
 /// (`kind-always-asks`). A merge is decided on the facts of its real diff alone, whatever the level: it asks only
 /// when they are `high` (the earlier gates already asked about the declared work; the merge asks late only about what
-/// the declared work did not show), then for each raised reason. A context or plan gate without the Work item's
+/// the declared work did not show), then for each raised reason; a high merge that lies inside its approved scope
+/// ([`inside_approved_scope`]) with no raised reason runs alone, with the reason `approved-scope:<source>`. A context or plan gate without the Work item's
 /// facts denies (`work-facts-missing`). Otherwise the reasons, in check order: `risk:<class>` (with
 /// `deletes-tracked-files`, `outside-reach` and `risk-path:<name>` naming why), `size-not-covered`, `open-items`,
 /// `cost-not-reversible`, then `raised:<reason>` for each reason the caller raised.
@@ -75,7 +77,19 @@ pub fn decide(subject: &Subject, level: &str, classes: &[PathClass]) -> Decision
     match subject.kind {
         SubjectKind::WorkflowStep => return ask(vec!["kind-always-asks".to_owned()]),
         SubjectKind::Merge => {
-            let mut reasons = if risk_class(subject, classes) == RiskClass::High {
+            let high = risk_class(subject, classes) == RiskClass::High;
+            if let Some(scope) = subject.hint.approved_scope.as_ref() {
+                if high
+                    && subject.raise.is_empty()
+                    && inside_approved_scope(subject, scope, classes)
+                {
+                    return Decision {
+                        decision: Verdict::Auto,
+                        reasons: vec![format!("approved-scope:{}", scope.source)],
+                    };
+                }
+            }
+            let mut reasons = if high {
                 risk_reasons(subject, classes)
             } else {
                 Vec::new()
@@ -108,6 +122,59 @@ pub fn decide(subject: &Subject, level: &str, classes: &[PathClass]) -> Decision
     }
     reasons.extend(raised());
     ask(reasons)
+}
+
+/// Whether a merge lies inside `scope`: it deletes nothing and reaches nothing outside its worktree, every path it
+/// writes lies inside a scope entry, and every write of a `high` class lies inside an entry that names each `high`
+/// class the write is in ([`names_class`]). One listed file of a class never opens the rest of it through a wide glob.
+fn inside_approved_scope(subject: &Subject, scope: &ApprovedScope, classes: &[PathClass]) -> bool {
+    let facts = &subject.facts;
+    if !facts.deletes.is_empty() || !facts.outside_reach.is_empty() {
+        return false;
+    }
+    facts.writes.iter().all(|write| {
+        let entries: Vec<&String> = scope
+            .paths
+            .iter()
+            .filter(|entry| path_in(write, std::slice::from_ref(*entry)))
+            .collect();
+        !entries.is_empty()
+            && classes
+                .iter()
+                .filter(|class| class.risk == RiskClass::High && path_in(write, &class.patterns))
+                .all(|class| entries.iter().any(|entry| names_class(entry, class)))
+    })
+}
+
+/// Whether the scope entry `entry` names `class`, so a write it holds was shown as that class: a concrete entry the
+/// class matches; an entry equal to one of its patterns; or a glob whose leading literal segments match, segment by
+/// segment, the part `Q` of a class pattern `Q/**` that holds no `**`. `packages/**` and `**` name nothing, and a
+/// class whose patterns start with `**` is named only by a concrete entry or its own pattern. An entry the
+/// write-scope grammar refuses names nothing.
+fn names_class(entry: &str, class: &PathClass) -> bool {
+    let Ok(entry) = fgos_write_scope::canonicalize(entry) else {
+        return false;
+    };
+    if !entry.contains('*') {
+        return path_in(&entry, &class.patterns);
+    }
+    let literal = fgos_write_scope::prefix(&entry);
+    let literal: Vec<&str> = literal.split('/').filter(|s| !s.is_empty()).collect();
+    class.patterns.iter().any(|pattern| {
+        let Ok(pattern) = fgos_write_scope::canonicalize(pattern) else {
+            return false;
+        };
+        if pattern == entry {
+            return true;
+        }
+        let Some(q) = pattern.strip_suffix("/**") else {
+            return false;
+        };
+        let q_segments = q.split('/').count();
+        !q.split('/').any(|s| s == "**")
+            && literal.len() >= q_segments
+            && path_in(&literal[..q_segments].join("/"), &[q.to_owned()])
+    })
 }
 
 /// Why a subject is above `low`: its class first, then each fact that put it there.
