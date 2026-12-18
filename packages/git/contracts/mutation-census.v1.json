@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "4ec3d21d8d41baa426492698846a8ce815625f5228964df4f567adecd59725dc",
+  "payloadDigest": "59ed143893208e6943176dde5327bef105147d3b2e6bf3ef4fee7090547a8bd6",
   "files": {
     ".githooks/pre-commit": "e36577cc2a0e74d494a0a8214f5a83b0a9596b19ff8afcbc35ac7102a5627920",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -918,7 +918,7 @@
     "packages/git/rust/src/sequence.rs": "00ab99823a85eae69ed8acf06d1da968b016cb5ae40464394adf2aa78d015295",
     "packages/git/rust/src/store_admission.rs": "0b1e90943c0a6461d1080050b46b91dc1a8dc5e948a20950f86e18973d054f6d",
     "packages/git/rust/src/sync.rs": "16c5b9e31eac8fd944752bfb69f91df20b546b35541476a460fc9ce8337778f4",
-    "packages/git/rust/src/wal.rs": "d8ee7f3df93284297c2312ed30c6c2900e198aab5506f9c8bfa086d02f966d8a",
+    "packages/git/rust/src/wal.rs": "45368dcaa1bb8085a08d2341cb0b87aad196f7da380847b8b9093a145d2581bc",
     "packages/git/rust/src/walk_changes.rs": "2d077c0e39807d5748c57a26f6be351d737cc43d8091f5c4ee2165e83f16cd61",
     "packages/git/rust/src/windows_fs.rs": "0be369dee01836c18fe3c601bf53ab37a68d2b682c2781c4b68fb1a337a0a7f3",
     "packages/git/rust/src/worktree.rs": "1f7293ced8d5bcd5cd53a6973c9f4ae258938ba40c5d53bc1bce41bcdafc38e5",
@@ -3622,7 +3622,7 @@
     },
     {
       "path": "packages/git/rust/src/wal.rs",
-      "line": 5112,
+      "line": 5189,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"

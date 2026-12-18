@@ -1774,12 +1774,14 @@ fn validate_transition(records: &[Record], phase: &Phase) -> WalResult<()> {
 /// Directory descriptors remain open throughout each operation. All descendants
 /// are resolved relative to those descriptors, never a re-resolved WAL path.
 ///
-/// Windows has no descriptor-relative path, so a directory keeps the path it
-/// was opened by beside its handle; `child` opens by that joined path and then
-/// proves the child sits directly beneath the directory this handle names.
+/// Windows and macOS have no descriptor-relative path, so a directory keeps the
+/// path it was opened by beside its handle; `child` opens by that joined path and
+/// then proves the child sits directly beneath the directory this handle names.
 struct Directory {
     file: File,
-    #[cfg(windows)]
+    /// Where the directory was opened. Linux names children through the
+    /// descriptor (`/proc/self/fd`); every other system keeps the opened path.
+    #[cfg(not(target_os = "linux"))]
     path: PathBuf,
 }
 impl Directory {
@@ -1789,20 +1791,16 @@ impl Directory {
             use std::os::fd::AsRawFd;
             PathBuf::from(format!("/proc/self/fd/{}", self.file.as_raw_fd()))
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "linux"))]
         {
             self.path.clone()
-        }
-        #[cfg(not(any(target_os = "linux", windows)))]
-        {
-            PathBuf::new()
         }
     }
     fn open(path: &Path) -> WalResult<Self> {
         Self::open_trusted(path, false)
     }
     fn open_trusted(path: &Path, common: bool) -> WalResult<Self> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
             let file = OpenOptions::new()
@@ -1815,7 +1813,11 @@ impl Directory {
             {
                 return Err(unsafe_path(path, m.uid(), m.mode(), common));
             }
-            Ok(Self { file })
+            Ok(Self {
+                file,
+                #[cfg(target_os = "macos")]
+                path: path.to_path_buf(),
+            })
         }
         #[cfg(windows)]
         {
@@ -1827,7 +1829,7 @@ impl Directory {
                 path: fgos_process::path::plain_path(path),
             })
         }
-        #[cfg(not(any(target_os = "linux", windows)))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
         {
             let _ = (path, common);
             Err(WalError::Unsupported)
@@ -1860,6 +1862,8 @@ impl Directory {
         let child = Self::open(&path)?;
         #[cfg(windows)]
         windows_trust::require_beneath(&self.file, &child.file)?;
+        #[cfg(target_os = "macos")]
+        require_beneath_macos(&self.file, name, &child.file)?;
         // Also sync pre-existing dirs: a preceding failed creator may have
         // installed the name without ever syncing it. Once this process has
         // synced a directory and its name, both stay durable until that
@@ -1886,6 +1890,43 @@ impl Directory {
             }
         }
         Ok(child)
+    }
+}
+
+/// macOS names a child by the path its parent was opened at, so a parent that
+/// was moved and replaced meanwhile would hand back a child of another tree.
+/// The name is looked up again on the parent descriptor, without following a
+/// link, and must be the file that was opened. `NotFound` never escapes:
+/// readers take it as "no journal yet".
+#[cfg(target_os = "macos")]
+fn require_beneath_macos(parent: &File, name: &str, child: &File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+    let refused = || {
+        io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "refused: the directory moved while it was being opened",
+        )
+    };
+    let name = std::ffi::CString::new(name).map_err(|_| refused())?;
+    // SAFETY: `stat` is plain data and `name` is a NUL-terminated string.
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    let found = unsafe {
+        libc::fstatat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            &mut st,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if found != 0 {
+        return Err(refused());
+    }
+    let opened = child.metadata()?;
+    if st.st_dev as u64 == opened.dev() && st.st_ino as u64 == opened.ino() {
+        Ok(())
+    } else {
+        Err(refused())
     }
 }
 
@@ -3965,7 +4006,7 @@ fn writer_process_verdict(common: &Path, id: &str) -> Option<fgos_process::facts
     Some(fgos_process::facts::judge_here(&record))
 }
 
-#[cfg(all(test, any(target_os = "linux", windows)))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos", windows)))]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -4367,6 +4408,42 @@ mod tests {
         fn checkpoint(&self, step: &'static str) -> io::Result<()> {
             self.0.lock().unwrap().push(step);
             Ok(())
+        }
+    }
+    // macOS only: Linux follows the descriptor, so a moved parent cannot hand out
+    // a child of another tree there.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_child_opened_through_a_directory_that_was_moved_and_replaced_is_refused() {
+        for old_has_child in [false, true] {
+            let t = Temp::new();
+            let path = t.0.join("parent");
+            create_private_dir(&path).unwrap();
+            if old_has_child {
+                create_private_dir(&path.join("child")).unwrap();
+            }
+            let parent = Directory::open(&path).unwrap();
+            fs::rename(&path, t.0.join("moved")).unwrap();
+            create_private_dir(&path).unwrap();
+            if old_has_child {
+                create_private_dir(&path.join("child")).unwrap();
+            }
+            // Without the child the name is created in the replacement, which
+            // the moved directory does not hold; with it the replacement holds
+            // another directory under the same name.
+            match parent.child("child", !old_has_child, &OsFileSystem) {
+                Err(WalError::Io(e)) => {
+                    assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+                    assert_eq!(
+                        e.to_string(),
+                        "refused: the directory moved while it was being opened"
+                    );
+                }
+                other => panic!(
+                    "a child of a moved directory is refused, never NotFound: {:?}",
+                    other.err()
+                ),
+            }
         }
     }
     #[test]

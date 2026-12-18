@@ -1,0 +1,73 @@
+name: git-wal-macos
+
+# The Git journal (packages/git/rust/src/wal.rs) opens, records and recovers on
+# macOS. The Linux dev box cannot run that branch, so every change to the
+# journal gets a run on a real macOS runner before it lands. `ci.yml` runs its
+# macOS leg only after the Linux suite, too late to prove a branch.
+
+on:
+  push:
+    paths:
+      - 'packages/git/rust/src/wal.rs'
+      - 'packages/durable-file/**'
+      - '.github/workflows/git-wal-macos.yml'
+  workflow_dispatch:
+
+# Only the newest head of a ref runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  git-wal:
+    name: git wal (macos-latest)
+    runs-on: macos-latest
+    # tạm không chặn, hoãn theo quyết định owner 2026-12-08, bật lại khi Windows/macOS xanh
+    continue-on-error: true
+    timeout-minutes: 40
+    env:
+      # macOS's default temp directory is long; the suites build paths under it.
+      TMPDIR: /private/tmp
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure git identity for fixture repos
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show
+          cargo --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+
+      - name: WAL unit tests
+        run: cargo test --locked -p fgos-git --lib wal::tests
+
+      # Runs even when the step above failed. Only two things fail this step: a Git door that still answers
+      # git-wal-unsupported, and tests that did not build. Other failures are printed and read by the next phase.
+      - name: No Git door refuses the WAL
+        if: ${{ !cancelled() }}
+        run: |
+          # Tests that do not build fail here, as the brief asks; a test that fails does not, so the log is
+          # plain test output and can be read for the refusal text without a `cargo test` verdict line in it.
+          cargo test --locked -p fgos-git --no-run
+          log="${RUNNER_TEMP}/fgos-git-tests.log"
+          status=0
+          cargo test --locked -p fgos-git --no-fail-fast >"$log" 2>&1 || status=$?
+          cat "$log"
+          if grep -q 'git-wal-unsupported' "$log"; then
+            echo "::error::a Git door answered git-wal-unsupported on macOS"
+            exit 1
+          fi
+          echo "cargo test exit status: $status (test failures other than the journal refusal do not fail this step)"

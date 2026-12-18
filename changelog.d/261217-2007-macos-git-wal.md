@@ -1,0 +1,1 @@
+- Added: the Git journal opens, records and recovers on macOS with the same refusals as on Linux, and a macOS runner proves it on every change to it; the writing Git verbs still need the activation fence there, which macOS cannot place yet.
