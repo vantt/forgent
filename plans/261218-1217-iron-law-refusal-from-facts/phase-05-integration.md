@@ -16,7 +16,7 @@ Capability: `code:test`.
 1. On the plan branch, refresh against `main` per the coding doctrine (`domains/coding/AGENTS.md`, Pre-land
    verification). If `261218-1049-merge-consent-plan-footprint` has landed, resolve the text conflict in
    `human_gate.rs`, `land.rs` and `supervision_verbs.rs` by keeping its approved-scope consent and this plan's removal
-   of the Iron Law; if OSP phase 14 has landed, keep its `routing.rs` changes and this plan's one land argv test. On a
+   of the Iron Law; keep OSP phase 14's `routing.rs` tests (on main since `2cff766ed6`) and this plan's one land argv test. On a
    conflict in the mutation census or a skill render, take the target's copy.
 2. Run `verify.regenerate.run` once on the combined tree and commit what it changed (the census, the renders).
 3. Run every verify command of phases 1 to 4 on the combined tree, exactly as written; each test command must report

@@ -85,7 +85,7 @@ now that the gate is gone; phase 4 is that upgrade.
 
 ## Facts this plan rests on
 
-Refreshed at `1f5c1277a6` (origin/main) on 2026-12-18; first read at `c0d3ec1f4f`. Since then 16 commits landed; of
+Refreshed at `1f5c1277a6` (origin/main) on 2026-12-18, re-checked at `073e5d617a`; first read at `c0d3ec1f4f`. Since then 16 commits landed; of
 this plan's paths only `apps/fgos/tests/supervision_verbs.rs` (the wake test, not the land consent test) and
 `packages/git/contracts/mutation-census.v1.json` (regenerated) changed.
 
@@ -93,7 +93,7 @@ this plan's paths only `apps/fgos/tests/supervision_verbs.rs` (the wake test, no
 |---|---|
 | The Iron Law verdict reads the caller's word first, then `ironLaw.level` (`ask` by default). Nothing checks that a failing test came first. | `packages/human-gate/rust/src/risk.rs:59-71` (`iron_law`); `apps/fgos/src/wiring/human_gate.rs:817-870` (`iron_law_level`, `land_consent`) |
 | The refusal tells the agent to re-run with the flag, so the flag is the only way through. | `apps/fgos/src/wiring/human_gate.rs:852-858` (`IronLaw::Refused` arm) |
-| The flag is parsed in one place and carried to the consent port. | `apps/fgos/src/wiring/land.rs:132`, `:297`, unit test `:720-727`; `packages/land/rust/src/land.rs:62`, `:283-284`, `:1215`; `apps/fgos/src/routing.rs:1501-1504` |
+| The flag is parsed in one place and carried to the consent port. | `apps/fgos/src/wiring/land.rs:132`, `:297`, unit test `:720-727`; `packages/land/rust/src/land.rs:62`, `:283-284`, `:1215`; `apps/fgos/src/routing.rs:1540-1543` |
 | Since the land gained the Iron Law (`956461cba6`, 2026-12-15), 19 of 204 first-parent commits met the class; 17 carried a test of the same crate; the 2 that did not are a doc line and a move to another crate. Plan 261218-0042 met it again today and needed owner answer q-vbkeomroqe to pass. | `reports/measure-261218-1217-iron-law-before.md`; `plans/261218-0042-authority-violations-to-zero/plan.md:124-130` |
 | The `iron-law` class is `risk: high`, so merge consent already asks on every path it holds, independently of the Iron Law. | `.fgos/config.yaml:506-580` `riskPaths.classes.iron-law`; `packages/human-gate/rust/src/decide.rs` |
 | The closing gate proves no new red against the branch point with the plan's own and the affected tests. | `core/instructions/ready-plan-runs-unattended.md` (Done means others can rely on it, D-ADR0086) |
@@ -224,8 +224,8 @@ Footprint overlap with other work (advice, met at land):
   `docs/platform/human-gate/spec.md` and `docs/platform/land/spec.md` with `261218-1049-merge-consent-plan-footprint`
   (draft, behind `261218-1049-questions-gate-answer-boundary`). Whichever lands second refreshes against the other;
   this plan deletes a block that one keeps unchanged (its D4), so the conflict is textual.
-- `apps/fgos/src/routing.rs` with OSP phase 14 (not on main): phase 1 touches only the land argv test in the
-  `tests` module of `routing.rs`. Whichever lands second rebases; the conflict, if any, is one test function.
+- `apps/fgos/src/routing.rs`: OSP phase 14 landed on main while this plan was refreshed (`2cff766ed6`, route tests
+  added); phase 1 starts from it and touches only the land argv test in the `tests` module (`:1540-1543`).
 - `apps/fgos/tests/supervision_verbs.rs` changed on main today (`c2f53aece8`, the wake test); the land consent test
   at `:1751` did not.
 - None of this plan's own paths is in the `iron-law` class, so its land does not meet the refusal it removes. Once
@@ -268,7 +268,7 @@ outside the tree.
 | The CI upgrade proof fails on the next release because the previous release's key is gone. | Phase 2 switches it to a key the candidate still describes; the closing report names the next release run as its live check. |
 | An agent reads the removed refusal as licence to skip the failing test first. | D4: the skill makes the red and green lines part of every hand-back; measured in criterion 6. |
 | The skill upgrade grows the skill or adds a gate in prose. | Criterion 5's line budget and anchor count. |
-| Text conflict with the merge-consent plan in `human_gate.rs` and `land.rs`, or with OSP phase 14 in `routing.rs`. | Whichever lands second refreshes; the closing gate re-runs on the combined tree. |
+| Text conflict with the merge-consent plan in `human_gate.rs` and `land.rs`. | Whichever lands second refreshes; the closing gate re-runs on the combined tree. |
 
 Rollback: revert the plan branch's land commit. No event or data migrates; a config already stripped of `ironLaw`
 falls back to `ironLaw.level` unset, which the reverted code reads as `ask`, the default.
