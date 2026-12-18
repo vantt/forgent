@@ -1,5 +1,9 @@
 # Phase 2: read the macOS run, settle the gates, close
 
+Parked: owner decision C (2026-12-18): only the macOS WAL lead runs while disk is low. Lifts when plan 261217-2007-macos-git-wal-port is done and at least 40 GB is free on /home. State at park: steps 1 to 4 done on the plan branch (tip e0fc2959d6, pushed; event-store-macos run 50223804136 green); left: step 5 (pre-land verification, closing gate, land) and step 6 (closing report).
+
+Parked: owner decision C (2026-12-18): only the macOS WAL lead runs while disk is low; resumes when that plan is done and /home has at least 40 GB free; lifts: 261217-2007-macos-git-wal-port
+
 ## Inputs
 
 - Phase 1's commit on the plan branch, pushed, and the `event-store-macos` run the push started.
