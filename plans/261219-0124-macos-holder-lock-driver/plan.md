@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "macOS lists lock holders, admits borrowed locks and exchanges paths atomically"
-status: ready
+status: running
 priority: P2
 blockedBy: []
 footprint:
@@ -23,9 +23,9 @@ footprint:
 source:
   - p-ciwn2xwl4i
 created: 2026-12-19
-lead: lead:S6A
+lead: head:lead-forgent-261219-0124-macos-55fe6
 host: fg-server2-jdp2bv
-base: f94d750c0e8abbdc06bfea4fc9cd5671407a3deb
+base: e625b444f3a1cb687a2a6e34a47b279e3b16053f
 ---
 
 # macOS lists lock holders, admits borrowed locks and exchanges paths atomically
@@ -113,7 +113,7 @@ need it are ignored. This plan does not change that. No macOS listing existed be
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [List lock holders on macOS and measure the kernel's lock flag](phase-01-macos-holder-listing.md) | - | packages/process/rust/src/platform/macos.rs, packages/process/rust/tests/holders_multiprocess.rs, .github/workflows/holder-lock-cross-platform.yml, docs/platform/process/spec.md | 1 | draft |
+| 1 | [List lock holders on macOS and measure the kernel's lock flag](phase-01-macos-holder-listing.md) | - | packages/process/rust/src/platform/macos.rs, packages/process/rust/tests/holders_multiprocess.rs, .github/workflows/holder-lock-cross-platform.yml, docs/platform/process/spec.md | 1 | parked |
 | 2 | [Admit borrowed locks, read holders and add the atomic exchange](phase-02-macos-port-admission.md) | 1 | packages/holder-lock/rust/src/**, packages/holder-lock/rust/tests/**, packages/durable-file/rust/src/lib.rs, docs/platform/holder-lock/spec.md | 2 | draft |
 | 3 | [Move Git to the exchange, run Git on macOS, close](phase-03-git-on-macos-and-close.md) | 2 | packages/git/rust/src/native_lock.rs, packages/git/contracts/mutation-census.v1.json, .github/workflows/holder-lock-cross-platform.yml, .github/workflows/ci.yml, docs/platform/git/spec.md, docs/platform/packaging-distribution/spec.md, changelog.d/261219-0124-macos-holder-lock.md, plans/261219-0124-macos-holder-lock-driver/reports | 3 | draft |
 
