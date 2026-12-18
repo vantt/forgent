@@ -1,7 +1,8 @@
 ---
 id: p-f367pplkhu
 title: "`fgos-cook` and `fgos workflow propose` never run the plan-contract check when fgOS takes over a foreign plan (workflow, priority medium; source: the workflow-engine discussion's audit, owner via Miu, 2026-11-21)"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: workflow
 ceiling: execute

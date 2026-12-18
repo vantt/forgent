@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Orchestration skeleton, players: records read port, tool players, the general plan contract and one harness for leads"
-status: draft
+status: done
 priority: P1
 blockedBy:
   - 261122-0056-orchestration-skeleton
