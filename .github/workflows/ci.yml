@@ -415,9 +415,11 @@ jobs:
       # test at a time): their tests need a runtime that macOS does not have yet, and a skipped crate
       # comes back by deleting its name here once the row that fixes it lands. Every other workspace
       # crate, and any crate added later, runs. --no-fail-fast lets one red target leave the rest visible.
-      #   Event Store, git journal (WAL), holder listing and the native lock are Linux-only on macOS
-      #   (event-store-unsupported-platform, git-wal-unsupported, borrow-unsupported): rows p-zsy3fmbcpd
-      #   (Event Store) and p-6vo5qjaaks (git-WAL and spawn red of the fgos app and git crates).
+      #   Event Store, holder listing and the native lock are still missing on macOS
+      #   (event-store-unsupported-platform, borrow-unsupported): rows p-zsy3fmbcpd (Event Store)
+      #   and p-6vo5qjaaks (spawn red of the fgos app and git crates).
+      #   The git journal runs on macOS (proved by git-wal-macos.yml). fgos-git stays out because
+      #   its tests borrow the holder lock, which has no macOS driver (borrow-unsupported): p-ciwn2xwl4i.
       - name: cargo test
         shell: bash
         run: |
