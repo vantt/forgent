@@ -37,7 +37,8 @@ Capability: `code:implement`
    work-item door's reader; read `plans/<dir>/plan.md` at `base` through `Inspect::read_paths_at`; parse its
    footprint with `portfolio::read_plan`. No pending widens (D1). Any missing or unreadable piece gives no hint, and
    the land asks as today.
-4. Give `land_subject` the admitted plan and set it on the subject's hint. `land_consent` and the Iron Law call stay
+4. Give `land_subject` the approved scope (the footprint entries, source `plan:<dir>@<base>`) and set it on the
+   subject's hint. `land_consent` and the Iron Law call stay
    as they are.
 5. Extend the land consent wiring test in `apps/fgos/tests/supervision_verbs.rs` with criterion 3: a running plan
    with a claim base whose admitted footprint names the high class lands `<slug>/plan` with no ask; one high path
