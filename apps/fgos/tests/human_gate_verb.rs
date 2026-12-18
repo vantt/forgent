@@ -66,7 +66,7 @@ impl Scene {
         fs::create_dir_all(project.join(".fgos")).unwrap();
         fs::write(
             project.join(".fgos/config.yaml"),
-            "riskPaths:\n  classes:\n    migrations:\n      risk: high\n      ironLaw: true\n      patterns: [\"**/migrations/**\"]\n    ci:\n      risk: medium\n      patterns: [\".github/workflows/**\"]\n",
+            "riskPaths:\n  classes:\n    migrations:\n      risk: high\n      patterns: [\"**/migrations/**\"]\n    ci:\n      risk: medium\n      patterns: [\".github/workflows/**\"]\n",
         )
         .unwrap();
         let fence = project.join(".fgos/locks/activation.lock");
@@ -312,6 +312,5 @@ fn risk_reads_the_project_risk_paths_classes() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     let data = out.data();
     assert_eq!(data["riskClass"], "high");
-    assert_eq!(data["ironLaw"], true);
     assert_eq!(data["matched"].as_array().unwrap().len(), 2);
 }

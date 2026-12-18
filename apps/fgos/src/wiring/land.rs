@@ -72,8 +72,8 @@ pub enum LandVerb {
 // ---------------------------------------------------------------------------------------------
 // Reading a call
 
-/// `fgos land [<branch>|--branch b] [--paths a,b --message m] [--footprint ..] [--target t] [--squash]
-/// [--acknowledge-iron-law]` or `fgos land --catch-up`, read with the shared parser. A flag the verb does not take was
+/// `fgos land [<branch>|--branch b] [--paths a,b --message m] [--footprint ..] [--target t] [--squash]` or
+/// `fgos land --catch-up`, read with the shared parser. A flag the verb does not take was
 /// refused before this runs; the retired `--test` reaches here and is refused with its hint.
 pub fn project_request(
     args: &[std::ffi::OsString],
@@ -132,7 +132,6 @@ fn land_command(call: &Call) -> Result<LandCommand, CategorisedRefusal> {
         derived: Vec::new(),
         target: call.value("target").map_err(validation)?,
         squash: call.switch("squash").map_err(validation)?,
-        acknowledge_iron_law: call.switch("acknowledge-iron-law").map_err(validation)?,
     })
 }
 
@@ -298,12 +297,10 @@ pub(crate) fn run_land(
             &change.digest,
             admitted_scope(&driver, &repo, &main, &command),
         );
-        super::human_gate::land_consent(&main, &subject, change.acknowledge_iron_law).map_err(
-            |refusal| ConsentRefusal {
-                code: refusal.code,
-                detail: refusal.detail,
-            },
-        )
+        super::human_gate::land_consent(&main, &subject).map_err(|refusal| ConsentRefusal {
+            code: refusal.code,
+            detail: refusal.detail,
+        })
     };
     let writer = writer();
     let remove_worktree = |path: &Path, target: &str| -> Result<(), String> {
@@ -802,14 +799,11 @@ mod tests {
     // No other test reads the land verb's own flags: the route only proves which flags reach the handler.
     #[test]
     fn a_land_call_reads_its_branch_or_paths_and_refuses_the_retired_test_flag_with_its_hint() {
-        let LandVerb::Run(branch) = call(&["land", "feature", "--acknowledge-iron-law"])
-            .unwrap()
-            .verb
-        else {
+        let LandVerb::Run(branch) = call(&["land", "feature"]).unwrap().verb else {
             panic!("a branch land")
         };
         assert_eq!(branch.branch.as_deref(), Some("feature"));
-        assert!(branch.acknowledge_iron_law && branch.derived.is_empty());
+        assert!(branch.derived.is_empty());
         let LandVerb::Run(paths) = call(&["land", "--paths", "a.md,b.md", "--message", "docs: x"])
             .unwrap()
             .verb

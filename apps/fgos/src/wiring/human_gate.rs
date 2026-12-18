@@ -14,7 +14,7 @@ use fgos_human_gate::decide::Verdict;
 use fgos_human_gate::log::{GateLog, LoggedEvent, STREAM};
 use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, LevelPolicy, Policy};
 use fgos_human_gate::project::AskState;
-use fgos_human_gate::risk::{classes_from_config, iron_law, risk_of, IronLaw, PathClass};
+use fgos_human_gate::risk::{classes_from_config, risk_of, PathClass};
 use fgos_human_gate::subject::{
     child_footprints, ApprovedScope, Facts, Subject, SubjectKind, WorkFacts,
 };
@@ -795,51 +795,11 @@ pub(crate) fn land_subject(
     subject
 }
 
-/// `ironLaw.level` of the project's effective config; none when it is unset or the config is refused.
-fn iron_law_level(root: &Path) -> Option<String> {
-    fgos_config::machine::project_snapshot(root, |name| std::env::var(name).ok())
-        .ok()
-        .and_then(|snapshot| {
-            snapshot.value["ironLaw"]["level"]
-                .as_str()
-                .map(str::to_owned)
-        })
-}
-
-/// The trunk boundary of a land, asked in process as the calling process: the Iron Law on the paths `subject` writes
-/// and deletes (`acknowledge_iron_law` is the caller's word that the failing test came first), then the door's
-/// consent to the merge (`Door::merge_consent`). A policy answer the store cannot record still stands, as it does
-/// for a skill gate.
-pub(crate) fn land_consent(
-    root: &Path,
-    subject: &Subject,
-    acknowledge_iron_law: bool,
-) -> Result<(), Refusal> {
+/// The trunk boundary of a land, asked in process as the calling process: the door's consent to the merge of the
+/// paths `subject` writes and deletes (`Door::merge_consent`). A policy answer the store cannot record still stands,
+/// as it does for a skill gate.
+pub(crate) fn land_consent(root: &Path, subject: &Subject) -> Result<(), Refusal> {
     let policy = project_policy(root);
-    let facts = &subject.facts;
-    let paths: Vec<String> = facts.writes.iter().chain(&facts.deletes).cloned().collect();
-    let risk = risk_of(&paths, &policy.classes);
-    let what = format!("land of {}", subject.reference);
-    match iron_law(&risk, iron_law_level(root).as_deref(), acknowledge_iron_law) {
-        IronLaw::Clear => {}
-        IronLaw::Acknowledged => eprintln!(
-            "fgos: {what}: Iron Law acknowledged with --acknowledge-iron-law. {}",
-            risk.iron_law_matches()
-        ),
-        IronLaw::Warned => eprintln!(
-            "fgos: warning: {what} trips the Iron Law, proceeding at ironLaw.level = \"warn\". {}",
-            risk.iron_law_matches()
-        ),
-        IronLaw::Refused => {
-            return Err(Refusal::new(
-                "iron-law-unacknowledged",
-                format!(
-                    "{what} trips the Iron Law: a failing test must precede this change before it can land. {} Re-run with --acknowledge-iron-law to confirm the failing-test-first proof and proceed.",
-                    risk.iron_law_matches()
-                ),
-            ))
-        }
-    }
     match with_door(root, true, |door| door.merge_consent(subject)) {
         Ok(_) => Ok(()),
         Err(refusal) if policy.decide(subject).decision == Verdict::Auto => {

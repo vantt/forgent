@@ -1748,17 +1748,17 @@ fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
 }
 
 #[test]
-fn a_land_onto_the_trunk_asks_the_iron_law_and_the_human_gate_door_through_the_real_host() {
-    // Owns: the host wires the land's consent port to the human gate door and the Iron Law, and hands the door the
-    // admitted footprint of the running plan a `<slug>/plan` branch serves. The rules are owned by
+fn a_land_onto_the_trunk_asks_the_human_gate_door_through_the_real_host_and_no_iron_law() {
+    // Owns: the host wires the land's consent port to the human gate door (the Iron Law refusal is retired), and
+    // hands the door the admitted footprint of the running plan a `<slug>/plan` branch serves. The rules are owned by
     // `packages/human-gate/rust/tests/` and the port by `packages/land/rust/tests/land.rs`; no other test
     // runs `fgos land` over a project with risk classes.
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_land_onto_the_trunk_asks_the_iron_law_and_the_human_gate_door_through_the_real_host: running under the fgOS gate");
+        eprintln!("skip: a_land_onto_the_trunk_asks_the_human_gate_door_through_the_real_host_and_no_iron_law: running under the fgOS gate");
         return;
     }
     let config = format!(
-        "{WATCHER_CONFIG}riskPaths:\n  classes:\n    guarded:\n      risk: high\n      patterns: [\"guarded/**\"]\n    other:\n      risk: high\n      patterns: [\"other/**\"]\n    proven:\n      risk: medium\n      ironLaw: true\n      patterns: [\"proven/**\"]\n"
+        "{WATCHER_CONFIG}riskPaths:\n  classes:\n    guarded:\n      risk: high\n      patterns: [\"guarded/**\"]\n    other:\n      risk: high\n      patterns: [\"other/**\"]\n"
     );
     let scene = Scene::new("land-consent", &config);
     // The caller is an agent channel whatever ran the tests, so running the land is never the owner's own consent.
@@ -1769,7 +1769,6 @@ fn a_land_onto_the_trunk_asks_the_iron_law_and_the_human_gate_door_through_the_r
     let project = scene.project();
     for (branch, path) in [
         ("guarded-topic", "guarded/x.txt"),
-        ("proven-topic", "proven/y.txt"),
         ("plain/topic", "src.txt"),
     ] {
         git(&project, &["checkout", "-q", "-b", branch, "main"]);
@@ -1787,10 +1786,12 @@ fn a_land_onto_the_trunk_asks_the_iron_law_and_the_human_gate_door_through_the_r
     };
     let before = remote_tip();
 
-    // A change to a high class has no grant: the door asks once and the land waits for the owner.
+    // A change to a high class has no grant: no Iron Law stops it first, the door asks once and the land waits for
+    // the owner.
     let refused = scene.run(&["land", "guarded-topic", "--json"]);
     let out = text(&refused);
     assert!(!refused.status.success(), "{out}");
+    assert!(!out.contains("iron-law"), "{out}");
     assert!(out.contains("[merge-consent-missing]"), "{out}");
     assert!(out.contains("merge work:guarded-topic"), "{out}");
     let pending = scene.data(&["gate", "show", "--pending", "--json"]);
@@ -1799,16 +1800,6 @@ fn a_land_onto_the_trunk_asks_the_iron_law_and_the_human_gate_door_through_the_r
     assert!(
         out.contains(asks[0]["askId"].as_str().unwrap()),
         "the refusal names the ask: {out}"
-    );
-
-    // A change to an Iron Law class is refused before the door is asked.
-    let refused = scene.run(&["land", "proven-topic", "--json"]);
-    let out = text(&refused);
-    assert!(!refused.status.success(), "{out}");
-    assert!(out.contains("[iron-law-unacknowledged]"), "{out}");
-    assert!(
-        out.contains("Matched classes: [proven]; matched paths: [proven/y.txt]."),
-        "{out}"
     );
     assert_eq!(remote_tip(), before, "a refused land pushed");
 

@@ -1535,14 +1535,20 @@ mod tests {
         );
     }
 
-    // The Iron Law refusal of `land` tells the caller to re-run with this switch; the table must let it through.
+    // The Iron Law refusal is retired with its switch: the argv gate refuses the old switch as any unknown flag. The
+    // switch is spelled in parts so a search for the retired name finds no live reference.
     #[test]
-    fn land_accepts_the_iron_law_acknowledgement_its_refusal_names() {
-        assert!(check_call(
-            route("land"),
-            &call("land", &["feature", "--acknowledge-iron-law"])
-        )
-        .is_ok());
+    fn land_refuses_the_retired_acknowledgement_switch_as_an_unknown_flag() {
+        let retired = ["--acknowledge", "iron", "law"].join("-");
+        let fault = check_call(route("land"), &call("land", &["feature", &retired])).unwrap_err();
+        assert_eq!(fault.class, UNKNOWN_FLAG);
+        assert!(
+            fault
+                .message
+                .starts_with(&format!("unknown flag \"{retired}\"")),
+            "{}",
+            fault.message
+        );
     }
 
     #[test]

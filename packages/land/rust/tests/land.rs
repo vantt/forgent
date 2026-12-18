@@ -614,11 +614,7 @@ fn a_branch_land_onto_the_trunk_refuses_without_consent_before_any_candidate_and
     assert_eq!(f.local_tip(), before, "the refused land moved local trunk");
 
     granted.set(true);
-    let command = LandCommand {
-        acknowledge_iron_law: true,
-        ..branch("topic")
-    };
-    let landed = land_with(&command, &ports, hooks)
+    let landed = land_with(&branch("topic"), &ports, hooks)
         .result
         .expect("the granted land");
     assert_eq!(f.remote_tip(), landed.main_sha);
@@ -638,7 +634,6 @@ fn a_branch_land_onto_the_trunk_refuses_without_consent_before_any_candidate_and
             deletes: vec!["b".into()],
             changed_lines: 3,
             digest: asked[0].digest.clone(),
-            acknowledge_iron_law: false,
         }
     );
     assert!(
@@ -646,10 +641,6 @@ fn a_branch_land_onto_the_trunk_refuses_without_consent_before_any_candidate_and
         "a patch id: {asked:?}"
     );
     assert_eq!(asked[1].digest, asked[0].digest, "the same diff");
-    assert!(
-        asked[1].acknowledge_iron_law,
-        "the caller's word is carried"
-    );
 }
 
 #[test]

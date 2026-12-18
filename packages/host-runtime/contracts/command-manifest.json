@@ -1997,7 +1997,7 @@
           ]
         },
         "risk": {
-          "description": "The risk class of a list of paths under the project's riskPaths classes: {riskClass: high|medium|low, matched: [{class, path}], ironLaw}.",
+          "description": "The risk class of a list of paths under the project's riskPaths classes: {riskClass: high|medium|low, matched: [{class, path}]}.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -2444,10 +2444,6 @@
           "catch-up": {
             "type": "boolean",
             "description": "Fast-forward the main checkout to origin under the merge slot instead of landing; takes no other argument."
-          },
-          "acknowledge-iron-law": {
-            "type": "boolean",
-            "description": "Confirm a failing test preceded a change the Iron Law flags, so the land's merge consent lets it through."
           }
         },
         "positional": [

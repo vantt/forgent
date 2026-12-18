@@ -57,9 +57,6 @@ pub struct LandCommand {
     pub target: Option<String>,
     pub message: String,
     pub squash: bool,
-    /// The caller's word that a failing test preceded a change the Iron Law covers. The land carries it to the
-    /// consent port, which judges it.
-    pub acknowledge_iron_law: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,8 +277,6 @@ pub struct TrunkChange {
     /// `git patch-id --stable` of the diff, `empty` for a diff with no content. Replaying the same change on a new base keeps it; any
     /// change to the content changes it.
     pub digest: String,
-    /// `LandCommand.acknowledge_iron_law`, as the caller gave it.
-    pub acknowledge_iron_law: bool,
 }
 
 /// Why the consent port refused a land: its own stable code and what the caller reads.
@@ -1212,7 +1207,6 @@ impl Lander<'_> {
             deletes: paths(deletes),
             changed_lines: patch.changed_lines,
             digest: patch.patch_id.unwrap_or_else(|| "empty".to_owned()),
-            acknowledge_iron_law: command.acknowledge_iron_law,
         };
         consent(&change).map_err(|refusal| refuse(&refusal.code, refusal.detail))
     }
