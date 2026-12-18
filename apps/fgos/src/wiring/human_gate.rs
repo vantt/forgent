@@ -15,7 +15,9 @@ use fgos_human_gate::log::{GateLog, LoggedEvent, STREAM};
 use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, LevelPolicy, Policy};
 use fgos_human_gate::project::AskState;
 use fgos_human_gate::risk::{classes_from_config, iron_law, risk_of, IronLaw, PathClass};
-use fgos_human_gate::subject::{child_footprints, Facts, Subject, SubjectKind, WorkFacts};
+use fgos_human_gate::subject::{
+    child_footprints, ApprovedScope, Facts, Subject, SubjectKind, WorkFacts,
+};
 use fgos_human_gate::Refusal;
 use fgos_identity::shared::EntryLog;
 use fgos_questions::caller::CallerSource;
@@ -758,13 +760,16 @@ pub(crate) fn grant_subject(root: &Path, subject: &Value) -> Result<String, Refu
 
 /// The merge subject of a branch about to land on the trunk, from the facts of its own diff. Its ref names the branch
 /// in the Work ref form (every character a ref segment does not take reads `-`); the digest binds a grant to this
-/// diff, so two branches whose names read the same never share one.
+/// diff, so two branches whose names read the same never share one. `approved_scope` is the scope the land found
+/// approved for the branch before the change (the served plan's admitted footprint), handed to the door's policy
+/// only; none decides on the diff alone.
 pub(crate) fn land_subject(
     branch: &str,
     writes: &[String],
     deletes: &[String],
     changed_lines: u64,
     digest: &str,
+    approved_scope: Option<ApprovedScope>,
 ) -> Subject {
     let name: String = branch
         .chars()
@@ -776,7 +781,7 @@ pub(crate) fn land_subject(
             }
         })
         .collect();
-    Subject {
+    let mut subject = Subject {
         facts: Facts {
             writes: writes.to_vec(),
             deletes: deletes.to_vec(),
@@ -785,7 +790,9 @@ pub(crate) fn land_subject(
         },
         digest: Some(digest.to_owned()),
         ..Subject::new(SubjectKind::Merge, format!("work:{name}"))
-    }
+    };
+    subject.hint.approved_scope = approved_scope;
+    subject
 }
 
 /// `ironLaw.level` of the project's effective config; none when it is unset or the config is refused.

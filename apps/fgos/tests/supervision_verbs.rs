@@ -1749,7 +1749,8 @@ fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
 
 #[test]
 fn a_land_onto_the_trunk_asks_the_iron_law_and_the_human_gate_door_through_the_real_host() {
-    // Owns: the host wires the land's consent port to the human gate door and the Iron Law. The rules are owned by
+    // Owns: the host wires the land's consent port to the human gate door and the Iron Law, and hands the door the
+    // admitted footprint of the running plan a `<slug>/plan` branch serves. The rules are owned by
     // `packages/human-gate/rust/tests/` and the port by `packages/land/rust/tests/land.rs`; no other test
     // runs `fgos land` over a project with risk classes.
     if fgos_identity::confined_by_os() == Some(true) {
@@ -1757,7 +1758,7 @@ fn a_land_onto_the_trunk_asks_the_iron_law_and_the_human_gate_door_through_the_r
         return;
     }
     let config = format!(
-        "{WATCHER_CONFIG}riskPaths:\n  classes:\n    guarded:\n      risk: high\n      patterns: [\"guarded/**\"]\n    proven:\n      risk: medium\n      ironLaw: true\n      patterns: [\"proven/**\"]\n"
+        "{WATCHER_CONFIG}riskPaths:\n  classes:\n    guarded:\n      risk: high\n      patterns: [\"guarded/**\"]\n    other:\n      risk: high\n      patterns: [\"other/**\"]\n    proven:\n      risk: medium\n      ironLaw: true\n      patterns: [\"proven/**\"]\n"
     );
     let scene = Scene::new("land-consent", &config);
     // The caller is an agent channel whatever ran the tests, so running the land is never the owner's own consent.
@@ -1823,6 +1824,72 @@ fn a_land_onto_the_trunk_asks_the_iron_law_and_the_human_gate_door_through_the_r
         .unwrap_or_else(|| panic!("no policy grant for the landed branch: {shown}"));
     assert_eq!(plain["kind"], "merge", "{shown}");
     assert_eq!(plain["grants"].as_array().unwrap().len(), 1, "{shown}");
+    assert!(plain["grants"][0].get("reasons").is_none(), "{shown}");
+
+    // A running plan admitted at `base` with the footprint `guarded/**`. A widen to `other/**` reaches the trunk after
+    // admission: it was never shown, so it does not count.
+    let admitted = two_phase_plan("running").replace("- src/**\n", "- guarded/**\n");
+    assert!(admitted.contains("\n- guarded/**\n"), "{admitted}");
+    commit_plan(&scene, &admitted);
+    let base = git(&project, &["rev-parse", "main"]);
+    scene.data(&[
+        "backlog",
+        "set",
+        &format!("plan:{PLAN}"),
+        "--status",
+        "running",
+    ]);
+    scene.data(&[
+        "backlog",
+        "claim",
+        &format!("plan:{PLAN}"),
+        "--holder",
+        "lead:S6A",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+    let widened = admitted.replace("- guarded/**\n", "- guarded/**\n- other/**\n");
+    assert!(widened.contains("\n- other/**\n"), "{widened}");
+    commit_plan(&scene, &widened);
+    let plan_branch = |paths: &[&str]| {
+        git(&project, &["checkout", "-q", "-B", "demo/plan", "main"]);
+        for path in paths {
+            fs::create_dir_all(project.join(path).parent().unwrap()).unwrap();
+            fs::write(project.join(path), "plan\n").unwrap();
+            git(&project, &["add", path]);
+        }
+        git(&project, &["commit", "-qm", "plan work"]);
+        git(&project, &["checkout", "-q", "main"]);
+    };
+    // One high path outside the admitted footprint (inside the later widen): the door asks.
+    plan_branch(&["guarded/p.txt", "other/q.txt"]);
+    let before = remote_tip();
+    let refused = scene.run(&["land", "demo/plan", "--json"]);
+    let out = text(&refused);
+    assert!(!refused.status.success(), "{out}");
+    assert!(out.contains("[merge-consent-missing]"), "{out}");
+    assert!(out.contains("merge work:demo-plan"), "{out}");
+    assert!(out.contains(" q-"), "the refusal names the ask: {out}");
+    assert_eq!(remote_tip(), before, "a refused land pushed");
+    // Inside the admitted footprint: it lands with no ask, and the policy grant names the plan and base.
+    plan_branch(&["guarded/p.txt"]);
+    let landed = scene.data(&["land", "demo/plan", "--json"]);
+    assert_eq!(landed["mainSha"], remote_tip(), "{landed}");
+    let shown = scene.data(&["gate", "show", "--json"]);
+    let served = shown["subjects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["ref"] == "work:demo-plan")
+        .unwrap_or_else(|| panic!("no gate state for the plan branch: {shown}"));
+    let grants = served["grants"].as_array().unwrap();
+    assert_eq!(grants.len(), 1, "{shown}");
+    assert_eq!(
+        grants[0]["reasons"],
+        serde_json::json!([format!("approved-scope:plan:{PLAN}@{base}")]),
+        "{shown}"
+    );
 }
 
 #[test]

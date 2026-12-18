@@ -33,8 +33,10 @@ Related:
 For a branch it (a) checks that the branch merges cleanly onto the current trunk tip, (b) refuses when commits that
 entered the trunk since the branch's base changed a path the branch also changed, to different bytes
 (`land-base-overlap`), and (c) under the merge slot pushes, publishes and recovers. For `--paths` it commits exactly
-the named main-checkout paths under the merge slot and pushes them. It runs no shell command, reads no plan, backlog,
-discussion or rendered file, and writes no work-item record.
+the named main-checkout paths under the merge slot and pushes them. It runs no shell command, reads no backlog,
+discussion or rendered file, and writes no work-item record. The one plan it reads is at its consent step: the plan
+files the branch changes (the plan-file guard, section 5) and, for a branch that serves a running plan, that plan's
+claim and its `plan.md` at the claim base (merge consent, below).
 
 Verification (tests, format, regenerate, the plan contract, authority and citation checks) happens before a land, in
 the branch's own worktree, by the producing domain's doctrine (for code: `domains/coding/AGENTS.md`, "Pre-land
@@ -130,6 +132,16 @@ A host with no verified release beside it (a bare `cargo build` binary) ships no
 installed or `npm run fgos:dev` host always runs from a verified release. A shipped pack whose manifest is invalid, or
 two whose plan globs can name one file, refuse every land with the pack's own code (`pack-manifest-invalid`).
 
+**Merge consent reads the served plan's admitted footprint.** At the consent step of a branch land the host resolves
+the plan the branch serves through the one resolver the attempt record uses (`land_plan`): a `plans/<dir>/` path, a
+plan directory name inside the branch, or a branch whose first segment is a plan slug (`<slug>/plan`, a lead's plan
+branch), which serves the one running plan whose directory is `<YYMMDD-HHMM>-<slug>` (none or several: no plan). For
+a plan the work-item record holds as `running` with a claim base, it reads `plans/<dir>/plan.md` at that base through
+the Git door and hands its footprint to the human gate door as the merge's approved scope, source
+`plan:<dir>@<base>` (`docs/platform/human-gate/spec.md` section 5). Widens recorded after admission are not read. A
+branch that serves no running plan, a claim without a base, or a file that cannot be read or names no footprint gives
+no scope, and the merge is decided on its diff alone. The plan is never named by a flag.
+
 ## 6. Lịch sử quyết định
 
 - 2026-12-16 — Land becomes a trunk transaction only (plan `261215-1220-land-trunk-transaction-only`, brainstorm
@@ -163,3 +175,9 @@ two whose plan globs can name one file, refuse every land with the pack's own co
   does not bind the agent, which refreshes its own branch with plain git in its worktree before calling land.
 - Earlier decisions about the door (PS-2 merge slot, PS-6 paths land, the push outcomes, the landed worktree's removal)
   are recorded in the supervision spec's decision history, where the door lived until this split.
+- 2026-12-18 — Merge consent reads the served plan's admitted footprint (plan
+  `261218-1049-merge-consent-plan-footprint`, row `p-i3g5mef3w7`, owner answer q-jzlvzktpfh option A). The consent
+  step reads the running plan's claim and its `plan.md` at the claim base, so a land inside what admission showed is
+  granted by policy instead of asking; section 1's "reads no plan" now names this read. The plan comes from the
+  branch name through `land_plan`, extended to `<slug>/plan`, never from a flag, because a gate must not open for a
+  typed flag. Land gains no step, no command and no Git primitive.
