@@ -5,6 +5,7 @@ status: proposed
 priority: P1
 area: workflow
 workType: task
+ceiling: execute
 created: 2026-12-18
 createdBy: supervisor:fgos-e7gv@fg-server2
 ---

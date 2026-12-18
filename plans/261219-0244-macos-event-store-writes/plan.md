@@ -18,9 +18,6 @@ footprint:
 source:
   - p-zsy3fmbcpd
 created: 2026-12-19
-lead: lead:S6B
-host: fg-server2-jdp2bv
-base: aab06129e0505b5075699c2054c39676b3eef19e
 ---
 
 # The Event Store records on macOS, and the crates that need it run there

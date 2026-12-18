@@ -2,16 +2,18 @@
 contract: plan-v1
 title: "Lead cannot open a workflow case: fgos workflow propose refusal is cut off (host-output-unreadable)"
 lane: fast
-status: running
+status: withdrawn
 priority: P1
 blockedBy: []
-base: fa18b7d70deb024a2403e2fd5f8ce22e870192fd
+base: 38159446eb05b3eab22e8f1760b969d88a0b35bc
 host: fg-server2-jdp2bv
 lead: head:lead-forgent-261219-0304-fast-p-779a0
 source:
   - p-a3pwwllx27
 footprint:
   - plans/261219-0304-fast-p-a3pwwllx27/**
+  - packages/session-host/rust/src/forwarder.rs
+  - packages/session-host/rust/tests/forwarder.rs
 created: 2026-12-19
 ---
 
@@ -41,7 +43,7 @@ A lead's writing run now needs a workflow case (lead-run-outside-case). On 2026-
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-a3pwwllx27](phase-01-fast-lane.md) | - | `plans/261219-0304-fast-p-a3pwwllx27/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-a3pwwllx27](phase-01-fast-lane.md) | - | `plans/261219-0304-fast-p-a3pwwllx27/**`, `packages/session-host/rust/src/forwarder.rs`, `packages/session-host/rust/tests/forwarder.rs` | 1 | running |
 
 ## Unattended run
 

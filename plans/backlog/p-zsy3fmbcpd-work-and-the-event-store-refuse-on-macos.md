@@ -4,6 +4,7 @@ title: Work and the Event Store refuse on macOS
 status: proposed
 priority: P2
 area: event-store
+ceiling: execute
 created: 2026-11-21
 ---
 
