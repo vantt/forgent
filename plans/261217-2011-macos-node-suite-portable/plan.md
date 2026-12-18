@@ -1,10 +1,12 @@
 ---
 contract: plan-v1
 title: "macOS: the Node test suite runs on macOS, portable tests pass and every platform gap is named"
-status: ready
+status: running
 priority: P3
 blockedBy: []
-base: e9122bb7740a24b627a1aa299c04f95a3f74fd59
+lead: head:lead-forgent-261217-2011-macos-9b0ef
+host: fg-server2-jdp2bv
+base: 9035753703f0709dcc1d4d7a9c3b806873a5c0f5
 footprint:
   - plans/261217-2011-macos-node-suite-portable/**
   - .github/workflows/ci.yml

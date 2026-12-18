@@ -1,7 +1,7 @@
 ---
 id: ds-5i3t6na4ym
 title: "Chất lượng và định tuyến câu hỏi gate — DISCUSSION"
-status: open
+status: settled
 source:
   - STR71
 created: 2026-08-08
