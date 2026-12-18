@@ -401,7 +401,7 @@ try {
             $upConfig = Join-Path $upProject '.fgos\config.json'
             if (Test-Path -LiteralPath $upConfig) {
                 $legacy = Get-Content -LiteralPath $upConfig -Raw | ConvertFrom-Json
-                Assert-True ($legacy.ironLaw -and ($legacy.ironLaw.level -is [string])) "no ironLaw.level in the $prevTag config"
+                Assert-True ($legacy.checkpoint -and ($null -ne $legacy.checkpoint.fallbackIntervalSec)) "no checkpoint.fallbackIntervalSec in the $prevTag config"
                 $legacy | Add-Member -NotePropertyName gateBypass -NotePropertyValue ([pscustomobject]@{ level = 'light' }) -Force
                 [IO.File]::WriteAllText($upConfig, (($legacy | ConvertTo-Json -Depth 10) + "`n"))
             }

@@ -1,0 +1,11 @@
+{
+  "request": "Refresh the plan branch on main and regenerate the census (phase 2 step 7).",
+  "slices": [
+    {
+      "id": "refresh",
+      "objective": "Sync onto main; regenerate the census.",
+      "writes": ["packages/git/contracts/mutation-census.v1.json"],
+      "verify": "node scripts/git-one-door-scan.mjs --root . --check"
+    }
+  ]
+}

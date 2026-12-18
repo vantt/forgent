@@ -507,13 +507,9 @@
     - core/skills/fgos-supervisor/
     - core/config-standard/supervisor.yaml
     - core/config-standard/watcher.yaml
-    - scripts/plan-contract-check.mjs
   exceptions:
     - path: packages/supervision/rust/src/pending.rs
       reason: keeps the pending footprint widen records as files under the state root with std::fs, so it reaches the file system as an adapter
-      hexagon: infra
-    - path: scripts/plan-contract-check.mjs
-      reason: repository check script that reads plan files from disk and exits non-zero on a broken plan contract
       hexagon: infra
     - path: packages/supervision/rust/src/watcher.rs
       reason: polls filesystem and store state on a timer for supervision wake events
@@ -768,9 +764,11 @@
   owns:
     - owner question shape and states
     - questions verbs and receipt hook
+    - every answer to a question, a gate's ask included
   mustNotOwn:
     - workflow gates
     - wake-up of idle asker
+    - whether an answer grants a gate
   spec: docs/platform/questions/spec.md
   status: live
 - id: executor-model
@@ -1464,9 +1462,11 @@
   owns:
     - gate decision and gate grant
     - enforcement at guarded steps
+    - whether a recorded answer grants a gate; granting a subject with no ask
   mustNotOwn:
     - the question record
     - work item status
+    - recording an answer
   spec: docs/platform/human-gate/spec.md
   status: live
 - id: semantic-search

@@ -1,8 +1,8 @@
-//! Risk from facts: paths matched against `riskPaths.classes`, high over medium over low, with the Iron Law flag; the
-//! bundled standard classes; and this repository's own classes, which carry the Iron Law module list.
+//! Risk from facts: paths matched against `riskPaths.classes`, high over medium over low; the bundled standard
+//! classes; and this repository's own classes, which carry the former Iron Law module list as a high class.
 
 use fgos_human_gate::frame::RiskClass;
-use fgos_human_gate::risk::{classes_from_config, iron_law, risk_of, IronLaw, PathClass};
+use fgos_human_gate::risk::{classes_from_config, risk_of, PathClass};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -10,6 +10,7 @@ fn paths(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
 }
 
+// `migrations` keeps the retired `ironLaw` field: a class from an older config still reads.
 fn table() -> Vec<PathClass> {
     classes_from_config(&json!({
         "riskPaths": { "classes": {
@@ -21,25 +22,24 @@ fn table() -> Vec<PathClass> {
 }
 
 #[test]
-fn the_highest_class_that_matches_wins_and_its_iron_law_flag_carries() {
+fn the_highest_class_that_matches_wins_and_each_match_names_its_class() {
     let classes = table();
     assert_eq!(classes.len(), 2, "a class set to null is switched off");
-    let rows: &[(&[&str], RiskClass, bool, usize)] = &[
-        (&["docs/a.md"], RiskClass::Low, false, 0),
-        (&[".github/workflows/ci.yml"], RiskClass::Medium, false, 1),
+    let rows: &[(&[&str], RiskClass, usize)] = &[
+        (&["docs/a.md"], RiskClass::Low, 0),
+        (&[".github/workflows/ci.yml"], RiskClass::Medium, 1),
         (
             &["db/migrations/001.sql", ".github/workflows/ci.yml"],
             RiskClass::High,
-            true,
             2,
         ),
-        (&["schema.sql"], RiskClass::High, true, 1),
+        (&["schema.sql"], RiskClass::High, 1),
     ];
-    for (list, class, iron_law, matched) in rows {
+    for (list, class, matched) in rows {
         let risk = risk_of(&paths(list), &classes);
         assert_eq!(
-            (risk.risk_class, risk.iron_law, risk.matched.len()),
-            (*class, *iron_law, *matched),
+            (risk.risk_class, risk.matched.len()),
+            (*class, *matched),
             "{list:?}"
         );
     }
@@ -47,45 +47,18 @@ fn the_highest_class_that_matches_wins_and_its_iron_law_flag_carries() {
         &paths(&["schema.sql", ".github/workflows/ci.yml"]),
         &classes,
     );
-    let named: Vec<(&str, bool)> = risk
+    let named: Vec<(&str, &str)> = risk
         .matched
         .iter()
-        .map(|m| (m.class.as_str(), m.iron_law))
+        .map(|m| (m.class.as_str(), m.path.as_str()))
         .collect();
-    assert_eq!(named, [("migrations", true), ("ci", false)]);
-}
-
-#[test]
-fn the_iron_law_stops_a_change_to_an_iron_law_class_until_acknowledged_or_the_level_is_warn() {
-    // Owns: the Iron Law verdict and its wording. No other test proves the level and the caller's word natively; the
-    // flag test above proves only which paths trip it.
-    let classes = table();
-    let tripped = risk_of(
-        &paths(&["schema.sql", "db/migrations/1.sql", "docs/a.md"]),
-        &classes,
-    );
-    let rows = [
-        (None, false, IronLaw::Refused),
-        (Some("ask"), false, IronLaw::Refused),
-        (Some("off"), false, IronLaw::Refused),
-        (Some("warn"), false, IronLaw::Warned),
-        (None, true, IronLaw::Acknowledged),
-        (Some("warn"), true, IronLaw::Acknowledged),
-    ];
-    for (level, acknowledged, verdict) in rows {
-        assert_eq!(
-            iron_law(&tripped, level, acknowledged),
-            verdict,
-            "{level:?} {acknowledged}"
-        );
-    }
     assert_eq!(
-        tripped.iron_law_matches(),
-        "Matched classes: [migrations]; matched paths: [schema.sql, db/migrations/1.sql]."
+        named,
+        [
+            ("migrations", "schema.sql"),
+            ("ci", ".github/workflows/ci.yml")
+        ]
     );
-    // A class without the flag never trips it, whatever its risk.
-    let clear = risk_of(&paths(&[".github/workflows/ci.yml"]), &classes);
-    assert_eq!(iron_law(&clear, None, false), IronLaw::Clear);
 }
 
 #[test]
@@ -101,8 +74,8 @@ fn an_absent_or_malformed_table_makes_every_path_low() {
             &classes_from_config(&config),
         );
         assert_eq!(
-            (risk.risk_class, risk.iron_law, risk.matched.len()),
-            (RiskClass::Low, false, 0),
+            (risk.risk_class, risk.matched.len()),
+            (RiskClass::Low, 0),
             "{config}"
         );
     }
@@ -127,7 +100,7 @@ fn repo_classes() -> Vec<PathClass> {
 }
 
 #[test]
-fn the_bundled_standard_classes_make_migrations_ci_and_secrets_high_without_the_iron_law() {
+fn the_bundled_standard_classes_make_migrations_ci_and_secrets_high() {
     let classes = repo_classes();
     let dotenv = format!(".{}", "env");
     let local_dotenv = format!("app/.{}.local", "env");
@@ -143,7 +116,6 @@ fn the_bundled_standard_classes_make_migrations_ci_and_secrets_high_without_the_
     ] {
         let risk = risk_of(&paths(&[path]), &classes);
         assert_eq!(risk.risk_class, RiskClass::High, "{path}");
-        assert!(!risk.iron_law, "{path}");
         assert!(
             risk.matched
                 .iter()
@@ -162,7 +134,7 @@ fn the_bundled_standard_classes_make_migrations_ci_and_secrets_high_without_the_
 }
 
 #[test]
-fn every_former_iron_law_module_path_still_trips_the_iron_law_under_this_repositorys_config() {
+fn every_former_module_rules_path_stays_high_in_its_class_under_this_repositorys_config() {
     let classes = repo_classes();
     // The rows of `MODULE_RULES` (retired `src/evolve/iron-law.mjs`), each at the Rust file that does its job now:
     // the runner, the CLI entry, the Work store, the status and step machines, classify, the domain registry and
@@ -180,8 +152,12 @@ fn every_former_iron_law_module_path_still_trips_the_iron_law_under_this_reposit
     ];
     for path in former {
         let risk = risk_of(&paths(&[path]), &classes);
-        assert!(risk.iron_law, "{path}: {:?}", risk.matched);
         assert_eq!(risk.risk_class, RiskClass::High, "{path}");
+        assert!(
+            risk.matched.iter().any(|m| m.class == "iron-law"),
+            "{path}: {:?}",
+            risk.matched
+        );
     }
     for (path, class) in [
         ("packages/git/rust/src/lib.rs", "cores"),
@@ -193,7 +169,6 @@ fn every_former_iron_law_module_path_still_trips_the_iron_law_under_this_reposit
     ] {
         let risk = risk_of(&paths(&[path]), &classes);
         assert_eq!(risk.risk_class, RiskClass::High, "{path}");
-        assert!(!risk.iron_law, "{path} is high without the Iron Law");
         assert!(
             risk.matched.iter().any(|m| m.class == class),
             "{path}: {:?}",
@@ -205,6 +180,11 @@ fn every_former_iron_law_module_path_still_trips_the_iron_law_under_this_reposit
         "apps/fgos/src/routing.rs",
         "docs/platform/runner/spec.md",
     ] {
-        assert!(!risk_of(&paths(&[path]), &classes).iron_law, "{path}");
+        let risk = risk_of(&paths(&[path]), &classes);
+        assert!(
+            risk.matched.iter().all(|m| m.class != "iron-law"),
+            "{path}: {:?}",
+            risk.matched
+        );
     }
 }

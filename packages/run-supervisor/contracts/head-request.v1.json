@@ -149,16 +149,23 @@
         "phase": "string, optional: the phase id within plan (--phase); must not start with '-'",
         "timeout": "string, optional: the unit's wall-clock duration (--timeout, e.g. 90m); a coordinator sends whole minutes such as 30m, held to the same ceiling as maxMinutes; must not start with '-'",
         "effort": "string, optional: the reasoning effort (--effort); must not start with '-'. A confined head's --override and --account are never carried: the client refuses them as flag-not-forwarded before the socket call",
+        "case": "string, optional, a lead only: the workflow case the run is admitted into (--case); a lead's run with non-empty writes and no case is lead-run-outside-case; must not start with '-'",
+        "activity": "string, a lead only: the case's guide activity this run is (--activity); required with case, bad-args without it; must not start with '-'",
+        "route": "string, optional, a lead only, with case: should, may-instead or unlisted (--route); must not start with '-'",
+        "reason": "string, optional, a lead only, with case: why, for an unlisted route or a pattern or parameter change (--reason); must not start with '-'",
+        "rigor": "string, optional, a lead only: the unit's rigor (--rigor); must not start with '-'",
+        "pattern": "string, optional, a lead only: the collaboration pattern (--pattern); must not start with '-'",
+        "input": "string, optional, a lead only: comma-separated files the unit is handed (--input), each a plain project-relative path (no absolute path, no empty, `.` or `..` segment). A lead's run never carries `--verify`: its shell command would run outside the head's cage",
         "maxMinutes": "integer, optional, the two coordinators only: wall-clock minutes of the unit (--timeout), at most secretary.run.maxMinutes (default 15, the ceiling); the default is the ceiling",
         "tier": "string, optional, the two coordinators only: the unit's tier (--override), at most secretary.run.tier (default standard)"
       },
-      "does": "a lead, or the secretary under the ceilings below. A lead: a `unit` key is bad-args (a unit file declares its own writes, which the footprint could not bound). A coordinator's run also carries the keys `sync`, `plan`, `phase`, `effort` and `timeout` (whole minutes, such as `30m`), each passed to the host verb as its own flag. Answers at once with a ticket as land does; the detached runner runs `fgos run --json` without FGOS_DISPATCH_DEPTH (a lead's phase run is a top-level seat and takes a lane) and the ticket keeps only the unitRunId, whose outcome stays in .fgos/assignments/<unitRunId>/ The secretary's run is one unit built from a prompt: no provider, capability, unit file or plan footprint of hers; read-only unless `writes` names plain project-relative paths and `worktree` is a linked worktree of this project (absolute, not the project checkout, its `.git` a file); it runs `fgos run <prompt> --timeout <maxMinutes>m --override {\"tier\":<tier>}` and a request may ask for less than `secretary.run.maxMinutes` and `secretary.run.tier`, never more. The ticket and `request result` work as a lead's.",
+      "does": "a lead, or the secretary under the ceilings below. A lead: a `unit` key is bad-args (a unit file declares its own writes, which the footprint could not bound). A lead runs its phase work inside a workflow case (one harness, OS-D21): a run whose writes are not empty and that names no case is refused lead-run-outside-case, naming `fgos workflow propose` and --case, before the footprint is read; a read-only run without a case stays allowed. A coordinator's run also carries the keys `sync`, `plan`, `phase`, `effort` and `timeout` (whole minutes, such as `30m`), each passed to the host verb as its own flag. Answers at once with a ticket as land does; the detached runner runs `fgos run --json` without FGOS_DISPATCH_DEPTH (a lead's phase run is a top-level seat and takes a lane) and the ticket keeps only the unitRunId, whose outcome stays in .fgos/assignments/<unitRunId>/ The secretary's run is one unit built from a prompt: no provider, capability, unit file or plan footprint of hers; read-only unless `writes` names plain project-relative paths and `worktree` is a linked worktree of this project (absolute, not the project checkout, its `.git` a file); it runs `fgos run <prompt> --timeout <maxMinutes>m --override {\"tier\":<tier>}` and a request may ask for less than `secretary.run.maxMinutes` and `secretary.run.tier`, never more. The ticket and `request result` work as a lead's.",
       "data": {
         "ticket": "the request id",
         "state": "running"
       },
       "identity": "held",
-      "rule": "refusals (verb-failed detail): bad-args, role-mismatch (not a lead), write-outside-footprint, ticket-used, plan-not-found, plan-ambiguous; the secretary also: run-one-unit (a unit or units key), run-ceiling-exceeded (maxMinutes or tier above secretary.run.*), writes-need-linked-worktree"
+      "rule": "refusals (verb-failed detail): bad-args, role-mismatch (not a lead), lead-run-outside-case, write-outside-footprint, ticket-used, plan-not-found, plan-ambiguous; the secretary also: run-one-unit (a unit or units key), run-ceiling-exceeded (maxMinutes or tier above secretary.run.*), writes-need-linked-worktree"
     },
     "release check": {
       "args": { "worktree": "string: the absolute path of a linked worktree of this project, as `git worktree list` of the project root names it (not the main checkout)", "keepCheckout": "boolean, optional: keep the check checkout on disk after the checks end (default false); no other key (bad-args)", "noReuse": "boolean, optional: run the checks even when a green run of the same tip, checks and environment is recorded (default false)" },
@@ -197,6 +204,34 @@
       "data": "the host verb's JSON, or {created: true}",
       "identity": "held",
       "rule": "refusals (verb-failed detail): bad-args, role-mismatch (not a lead), worktree-create-failed"
+    },
+    "workflow start": {
+      "args": {
+        "guide": "string, required: the guide or workflow id (the positional of `fgos workflow start`); must not start with '-'",
+        "request": "string, required (--request); must not start with '-'",
+        "frame": "string, required: the approved frame (--frame); must not start with '-'",
+        "inherit": "string, optional: the closed case it continues (--inherit); must not start with '-'",
+        "worktree": "string, required: the lead's own plan worktree (worktree-not-own otherwise)"
+      },
+      "does": "lead only. Opens a case in the lead's own plan worktree: a linked worktree of the project whose last path segment is the lead's plan directory name or starts with it and '-' (`<plan dir>-plan`, `<plan dir>-p<NN>`); any other is worktree-not-own. Runs the host verb `fgos workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <w> --json` within the verb limit (a guide with activities opens a conductor case with no process and answers at once) and returns its answer, whose workflowRunId is the case id",
+      "data": "the host verb's JSON",
+      "identity": "held",
+      "rule": "refusals (verb-failed detail): bad-args, role-mismatch (not a lead), worktree-not-own, plan-not-found, plan-ambiguous, and the host verb's own refusal by its code"
+    },
+    "workflow gate": {
+      "args": {
+        "case": "string, required: the case id (the positional of `fgos workflow gate`); must not start with '-'",
+        "worktree": "string, required: the lead's own plan worktree, as for workflow start",
+        "writes": "array of strings, required, non-empty: plain project-relative paths the receipt covers (--writes)",
+        "capability": "string, required: the capability whose declared verify command the runner runs (--capability); must not start with '-'"
+      },
+      "does": "lead only. Answers at once with a ticket as land does; the detached runner runs `fgos workflow gate <case> --worktree <w> --writes <paths> --capability <c> --json`, the runner's whole-worktree check settled as the case's receipt. The worktree rule is workflow start's",
+      "data": {
+        "ticket": "the request id",
+        "state": "running"
+      },
+      "identity": "held",
+      "rule": "refusals (verb-failed detail): bad-args, role-mismatch (not a lead), worktree-not-own, ticket-used, plan-not-found, plan-ambiguous"
     },
     "session stop": {
       "args": {
@@ -267,7 +302,7 @@
     "verb: a policy verb must be a `node` or `native` row the persona's rules allow (verb-not-granted); `fgos` and `can-i` ask the table about the argv instead (argv-not-allowed, asked)",
     "peer (session write and session save): the connecting process runs under the gate (caller-not-under-gate)",
     "busy: at most one request runs at a time (busy). `request result` is exempt: it is served before the busy flag is taken, so a head reads a running ticket while the retry it names still runs",
-    "run: the host route the verb belongs to, request on stdin: `<hostBin> internal head-relay --protocol 1 --run-dir <attemptDir>` for `land`, `supervisor widen`, `run`, `request result`, `worktree create`, `metrics record` and `supervisor done` (`packages/run-supervisor/rust/src/head_relay.rs`, every refusal of which is a vector of `head-request-refusals.v1.json`) and for the session lineage verbs `session start|rotate|stop|answered|restore role` (`head_request::session`, every refusal of which is a vector of `packages/session-host/contracts/head-session-refusals.v1.json`), and `<hostBin> internal head-questions --run-dir <attemptDir>` for `questions *`; `session bind session`, `session write`, `session save`, `fgos` and `can-i` are answered by the supervisor itself instead"
+    "run: the host route the verb belongs to, request on stdin: `<hostBin> internal head-relay --protocol 1 --run-dir <attemptDir>` for `land`, `supervisor widen`, `run`, `request result`, `worktree create`, `workflow start`, `workflow gate`, `metrics record` and `supervisor done` (`packages/run-supervisor/rust/src/head_relay.rs`, every refusal of which is a vector of `head-request-refusals.v1.json`) and for the session lineage verbs `session start|rotate|stop|answered|restore role` (`head_request::session`, every refusal of which is a vector of `packages/session-host/contracts/head-session-refusals.v1.json`), and `<hostBin> internal head-questions --run-dir <attemptDir>` for `questions *`; `session bind session`, `session write`, `session save`, `fgos` and `can-i` are answered by the supervisor itself instead"
   ],
   "run": {
     "child": "started with exactly the step environment of the envelope, an absolute session.projectRoot (otherwise envelope.cwd), its own process group, and the parent-death signal on Linux; stdout is its one JSON line, stderr goes to supervisor.log",

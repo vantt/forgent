@@ -14,7 +14,7 @@ The 5 block reasons eligible for self-recovery playbooks are:
 4. `merge-failed-unclassified`
 5. `merge-conflict`
 
-Any reason not listed here (e.g. `iron-law`, `fgos-write-rejected`, plain `verify-fail`) has NO playbook in this shared file and must escalate or follow its caller's local handling.
+Any reason not listed here (e.g. `fgos-write-rejected`, plain `verify-fail`) has NO playbook in this shared file and must escalate or follow its caller's local handling.
 
 ## Universal rules for all playbooks
 

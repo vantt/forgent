@@ -12,10 +12,12 @@ use fgos_host_runtime::{
 };
 use fgos_human_gate::decide::Verdict;
 use fgos_human_gate::log::{GateLog, LoggedEvent, STREAM};
-use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, GrantTarget, LevelPolicy, Policy};
+use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, LevelPolicy, Policy};
 use fgos_human_gate::project::AskState;
-use fgos_human_gate::risk::{classes_from_config, iron_law, risk_of, IronLaw, PathClass};
-use fgos_human_gate::subject::{child_footprints, Facts, Subject, SubjectKind, WorkFacts};
+use fgos_human_gate::risk::{classes_from_config, risk_of, PathClass};
+use fgos_human_gate::subject::{
+    child_footprints, ApprovedScope, Facts, Subject, SubjectKind, WorkFacts,
+};
 use fgos_human_gate::Refusal;
 use fgos_identity::shared::EntryLog;
 use fgos_questions::caller::CallerSource;
@@ -106,9 +108,7 @@ pub struct GateRequest {
     pub cost: Option<String>,
     pub subject: Option<String>,
     pub input: Option<String>,
-    pub ask: Option<String>,
     pub option: Option<String>,
-    pub source: Option<String>,
     pub work: Option<String>,
     pub case: Option<String>,
     pub pending: bool,
@@ -137,9 +137,7 @@ pub fn project_request(
         cost: value("cost"),
         subject: value("subject"),
         input: value("input"),
-        ask: value("ask"),
         option: value("option"),
-        source: value("source"),
         work: value("work"),
         case: value("case"),
         pending: switch("pending"),
@@ -274,8 +272,8 @@ impl Asker for HostAsker<'_> {
         })
     }
 
-    fn answer_as_owner(&self, id: &str, option: &str, source: Option<&str>) -> Result<(), Refusal> {
-        self.with(|q| q.answer(id, Some(option), None, source))
+    fn answer_as_owner(&self, id: &str, option: &str) -> Result<(), Refusal> {
+        self.with(|q| q.answer(id, Some(option), None, None))
             .map(|done| warn(done.warning))
     }
 
@@ -650,38 +648,19 @@ fn run(request: &GateRequest) -> Result<Box<dyn std::any::Any + Send>, Categoris
                 .flatten()
                 .filter_map(|option| option["label"].as_str())
                 .collect();
+            // The first option is the approving one (`ask` refused a question without one).
+            let approve = labels.first().copied().unwrap_or_default();
             let text = format!(
-                "{id}\nanswer it at a terminal (fgos gate grant --ask {id}), on the dashboard, or in the Claude AskUserQuestion prompt: put [{id}] in the question text and offer these option labels exactly: {}",
+                "{id}\nanswer it at a terminal (fgos questions answer {id} --option \"{approve}\"), on the dashboard, or in the Claude AskUserQuestion prompt: put [{id}] in the question text and offer these option labels exactly: {}",
                 labels.join(" | ")
             );
             Ok(Box::new(present(request, json!({ "askId": id }), text)))
         }
         "grant" => {
-            if let Some(source) = &request.source {
-                if !source.starts_with(fgos_human_gate::channel::GATEWAY_PREFIX) {
-                    return Err(refused(&Refusal::new(
-                        "source-not-allowed",
-                        format!("--source takes only gateway:<caller>, got {source:?}"),
-                    )));
-                }
-            }
-            let subject;
-            let target = match (&request.ask, &request.subject) {
-                (Some(ask), None) => GrantTarget::Ask(ask),
-                (None, Some(_)) => {
-                    subject = subject_of(request, "grant")?;
-                    check_work_ref(&root, &subject, "grant")?;
-                    GrantTarget::Subject(&subject)
-                }
-                _ => {
-                    return Err(validation(
-                        "grant",
-                        "give exactly one of --ask <q-id> and --subject <file|->",
-                    ))
-                }
-            };
+            let subject = subject_of(request, "grant")?;
+            check_work_ref(&root, &subject, "grant")?;
             let granted = door
-                .grant(target, request.option.as_deref(), request.source.as_deref())
+                .grant(&subject, request.option.as_deref())
                 .map_err(pass)?;
             let text = format!("granted {} ({})", granted.ask_id, granted.option);
             Ok(Box::new(present(request, json!(granted), text)))
@@ -776,21 +755,21 @@ pub(crate) fn require_subject(root: &Path, subject: &Value) -> Result<Value, Ref
 /// refuses a caller with an agent CLI among its ancestors (`answer-not-owner`).
 pub(crate) fn grant_subject(root: &Path, subject: &Value) -> Result<String, Refusal> {
     let subject = Subject::parse(subject)?;
-    with_door(root, true, |door| {
-        door.grant(GrantTarget::Subject(&subject), None, None)
-    })
-    .map(|g| g.ask_id)
+    with_door(root, true, |door| door.grant(&subject, None)).map(|g| g.ask_id)
 }
 
 /// The merge subject of a branch about to land on the trunk, from the facts of its own diff. Its ref names the branch
 /// in the Work ref form (every character a ref segment does not take reads `-`); the digest binds a grant to this
-/// diff, so two branches whose names read the same never share one.
+/// diff, so two branches whose names read the same never share one. `approved_scope` is the scope the land found
+/// approved for the branch before the change (the served plan's admitted footprint), handed to the door's policy
+/// only; none decides on the diff alone.
 pub(crate) fn land_subject(
     branch: &str,
     writes: &[String],
     deletes: &[String],
     changed_lines: u64,
     digest: &str,
+    approved_scope: Option<ApprovedScope>,
 ) -> Subject {
     let name: String = branch
         .chars()
@@ -802,7 +781,7 @@ pub(crate) fn land_subject(
             }
         })
         .collect();
-    Subject {
+    let mut subject = Subject {
         facts: Facts {
             writes: writes.to_vec(),
             deletes: deletes.to_vec(),
@@ -811,54 +790,16 @@ pub(crate) fn land_subject(
         },
         digest: Some(digest.to_owned()),
         ..Subject::new(SubjectKind::Merge, format!("work:{name}"))
-    }
+    };
+    subject.hint.approved_scope = approved_scope;
+    subject
 }
 
-/// `ironLaw.level` of the project's effective config; none when it is unset or the config is refused.
-fn iron_law_level(root: &Path) -> Option<String> {
-    fgos_config::machine::project_snapshot(root, |name| std::env::var(name).ok())
-        .ok()
-        .and_then(|snapshot| {
-            snapshot.value["ironLaw"]["level"]
-                .as_str()
-                .map(str::to_owned)
-        })
-}
-
-/// The trunk boundary of a land, asked in process as the calling process: the Iron Law on the paths `subject` writes
-/// and deletes (`acknowledge_iron_law` is the caller's word that the failing test came first), then the door's
-/// consent to the merge (`Door::merge_consent`). A policy answer the store cannot record still stands, as it does
-/// for a skill gate.
-pub(crate) fn land_consent(
-    root: &Path,
-    subject: &Subject,
-    acknowledge_iron_law: bool,
-) -> Result<(), Refusal> {
+/// The trunk boundary of a land, asked in process as the calling process: the door's consent to the merge of the
+/// paths `subject` writes and deletes (`Door::merge_consent`). A policy answer the store cannot record still stands,
+/// as it does for a skill gate.
+pub(crate) fn land_consent(root: &Path, subject: &Subject) -> Result<(), Refusal> {
     let policy = project_policy(root);
-    let facts = &subject.facts;
-    let paths: Vec<String> = facts.writes.iter().chain(&facts.deletes).cloned().collect();
-    let risk = risk_of(&paths, &policy.classes);
-    let what = format!("land of {}", subject.reference);
-    match iron_law(&risk, iron_law_level(root).as_deref(), acknowledge_iron_law) {
-        IronLaw::Clear => {}
-        IronLaw::Acknowledged => eprintln!(
-            "fgos: {what}: Iron Law acknowledged with --acknowledge-iron-law. {}",
-            risk.iron_law_matches()
-        ),
-        IronLaw::Warned => eprintln!(
-            "fgos: warning: {what} trips the Iron Law, proceeding at ironLaw.level = \"warn\". {}",
-            risk.iron_law_matches()
-        ),
-        IronLaw::Refused => {
-            return Err(Refusal::new(
-                "iron-law-unacknowledged",
-                format!(
-                    "{what} trips the Iron Law: a failing test must precede this change before it can land. {} Re-run with --acknowledge-iron-law to confirm the failing-test-first proof and proceed.",
-                    risk.iron_law_matches()
-                ),
-            ))
-        }
-    }
     match with_door(root, true, |door| door.merge_consent(subject)) {
         Ok(_) => Ok(()),
         Err(refusal) if policy.decide(subject).decision == Verdict::Auto => {

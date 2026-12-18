@@ -3624,7 +3624,7 @@ fn write_legacy_config(world: &InitWorld) {
     fs::create_dir_all(world.fgos_file("")).unwrap();
     fs::write(
         world.fgos_file("config.json"),
-        r#"{"gateBypass":{"level":"light"},"ironLaw":{"level":"ask"}}"#,
+        r#"{"gateBypass":{"level":"light"}}"#,
     )
     .unwrap();
 }

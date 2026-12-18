@@ -7,7 +7,7 @@
     "fgos.head.role": { "type": "string" },
     "fgos.head.persona": { "type": "string" },
     "fgos.head.gen": { "type": "int" },
-    "fgos.plan.change": { "type": "string", "values": ["status", "priority"] },
+    "fgos.plan.change": { "type": "string", "values": ["status", "priority", "phase-status"] },
     "fgos.plan.from": { "type": "string" },
     "fgos.plan.to": { "type": "string" },
     "fgos.plan.activity.source": { "type": "string", "values": ["commit", "board-log"] },

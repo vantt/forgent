@@ -4,7 +4,7 @@ mode: how-to
 ---
 # Produce failing-test-first proof for an Iron Law-gated diff
 
-> **Current state (2026-12-15).** `classifyIronLaw` and `src/evolve/iron-law.mjs` are gone. The Iron Law applies when a changed path is in a `riskPaths` class with `ironLaw: true` (`ironLawForItem` in `src/runner/iron-law-gate.mjs`, through `fgos gate risk`); descriptions are never read. The recipe for producing the red-then-green proof still holds; to check whether a diff is gated, run `fgos gate risk --paths -` on its changed paths, after committing (the same false-negative caveat applies to an uncommitted diff).
+> **Current state (2026-12-18): the land no longer refuses for the Iron Law.** D-ADR0096 (the Iron Law refusal leaves the land) deleted the `iron-law-unacknowledged` refusal, the `--acknowledge-iron-law` flag, `ironLaw.level` and the class field `ironLaw`; the `iron-law` class of `.fgos/config.yaml` is now only a `risk: high` class that merge consent asks on. Failing-test-first stays doctrine: the implement skill's step "Failing test first" puts the failing line before the change and the passing line after it into the hand-back note, and no gate reads it. Current truth: `docs/platform/human-gate/spec.md` sections 6 and 8, and `domains/coding/skills/fgos-coding-implement/SKILL.md`. The recipe below for producing the red-then-green lines still holds.
 
 `tsk-62v` touched `src/runner/dispatch.mjs` and `src/runner/loop.mjs` —
 both on the Iron Law's self-modifying-capable module list

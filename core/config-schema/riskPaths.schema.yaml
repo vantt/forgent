@@ -1,11 +1,11 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: urn:fgos:config-schema:riskPaths:v1
 $comment: "owner: human-gate"
-description: "Which written or deleted paths make an action risky, read by the human gate and the Iron Law."
+description: "Which written or deleted paths make an action risky, read by the human gate."
 type: object
 properties:
   classes:
-    description: "Path classes by name; a path any class matches carries that class's risk, and a class with ironLaw true makes the Iron Law apply. A file adds or changes one class by its name and sets a class to null to switch it off."
+    description: "Path classes by name; a path any class matches carries that class's risk. A file adds or changes one class by its name and sets a class to null to switch it off."
     type: object
     x-fgos-merge: deep
     additionalProperties:
@@ -18,9 +18,6 @@ properties:
           description: "Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for."
           type: string
           enum: [high, medium]
-        ironLaw:
-          description: "Whether a change to a path in this class needs failing-test-first proof before it lands (the Iron Law)."
-          type: boolean
         patterns:
           description: "Path globs, relative to the project root, in the write-scope glob grammar."
           type: array

@@ -1,6 +1,6 @@
 # Phase 5: integrate, read the macOS runs, close
 
-Parked: main checkout dirty: widen and land refused main-checkout-dirty-overlap; lifts: q-jv55iibzwb
+Parked: land refused land-conflict-aborted on the derived census; the refresh run needs a case and `fgos workflow propose` answers host-output-unreadable; lifts: supervisor (see reports/lead-261218-1742-phase-5-land-refresh-blocked.md)
 
 ## Inputs
 The merged plan branch `macos-node-suite-portable/plan`, the phase reports, and `domains/coding/AGENTS.md`, "Pre-land

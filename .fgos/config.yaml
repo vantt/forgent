@@ -365,16 +365,43 @@ verify:
       - fgos/agents/**
       - test/**/*.rs
   # @fgos:doc The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. Default: [].
+  # @fgos:why [824114] the plan contract check runs first on every branch that changes a plan
   # @fgos:why plan 261215-1327 (coding pack test and verify, owner decision 2026-12-15): release.checks certifies the trunk tip before a release, verify.checks certifies a branch tree before land; the two lists overlap by design. Cheap checks first.
   checks:
+    - name: plan-contract
+      run:
+        - fgos
+        - coding
+        - plan
+        - check
+        - --diff
+        - "{base}"
     - name: authority
-      run: [fgos, coding, authority, check, --diff, "{base}"]
+      run:
+        - fgos
+        - coding
+        - authority
+        - check
+        - --diff
+        - "{base}"
     - name: fmt
-      run: [cargo, fmt, --all, --check]
+      run:
+        - cargo
+        - fmt
+        - --all
+        - --check
     - name: citations
-      run: [node, scripts/check-decision-citation-drift.mjs]
+      run:
+        - node
+        - scripts/check-decision-citation-drift.mjs
     - name: tests
-      run: [fgos, coding, test, run, --base, "{base}"]
+      run:
+        - fgos
+        - coding
+        - test
+        - run
+        - --base
+        - "{base}"
   # @fgos:doc How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.
   # @fgos:why plan 261215-1327 (owner decision 2026-12-15): the coding pack's test selector reads this repository's runner, suite weights and built-artifact table from config instead of tables inside the retired Node selector; node.files is the default and is not written.
   tests:
@@ -503,18 +530,13 @@ authority:
   # @fgos:doc Project-relative directory holding the component authority model (layers, components, doors, contracts). A value under .fgos/ is joined through the invocation-root door's .fgos directory, so a linked worktree of the project finds the same model; any other value is joined to the project tree. Default: .fgos/authority/model.
   # @fgos:why [dced8440-8f79-472c-94c9-4ebfd50d2600] D7 of the component-authority active gate: this repository keeps its model in the tree, so the model directory is configuration, not a repository special case
   modelDir: packages/component-authority/model
-# @fgos:doc Which written or deleted paths make an action risky, read by the human gate and the Iron Law.
 riskPaths:
-  # @fgos:doc Path classes by name; a path any class matches carries that class's risk, and a class with ironLaw true makes the Iron Law apply. A file adds or changes one class by its name and sets a class to null to switch it off.
   classes:
     # @fgos:doc One path class.
     iron-law:
       # @fgos:doc Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for. Values: high | medium.
       # @fgos:why [plan 261030-1029 phase 7] the Iron Law module list MODULE_RULES of the retired src/evolve/iron-law.mjs, moved verbatim (its src/evolve/ and src/intake/risk-keywords.mjs rows went with those files)
       risk: high
-      # @fgos:doc Whether a change to a path in this class needs failing-test-first proof before it lands (the Iron Law).
-      # @fgos:why [plan 261030-1029 phase 7] the Iron Law module list MODULE_RULES of the retired src/evolve/iron-law.mjs, moved verbatim (its src/evolve/ and src/intake/risk-keywords.mjs rows went with those files)
-      ironLaw: true
       # @fgos:doc Path globs, relative to the project root, in the write-scope glob grammar.
       # @fgos:why [plan 261030-1029 phase 7] the Iron Law module list MODULE_RULES of the retired src/evolve/iron-law.mjs; each retired Node module is repointed to the Rust file that does its job now (runner -> execution crates, CLI entry -> main.rs, Work store -> backlog_door.rs, status/step FSM -> work-item transition/stage, classify -> workflow propose, domain registry -> workflow catalog, bin discovery -> bin_cache.rs)
       patterns:
@@ -532,9 +554,6 @@ riskPaths:
       # @fgos:doc Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for. Values: high | medium.
       # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
       risk: high
-      # @fgos:doc Whether a change to a path in this class needs failing-test-first proof before it lands (the Iron Law).
-      # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
-      ironLaw: false
       # @fgos:doc Path globs, relative to the project root, in the write-scope glob grammar.
       # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
       patterns:
@@ -546,9 +565,6 @@ riskPaths:
       # @fgos:doc Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for. Values: high | medium.
       # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
       risk: high
-      # @fgos:doc Whether a change to a path in this class needs failing-test-first proof before it lands (the Iron Law).
-      # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
-      ironLaw: false
       # @fgos:doc Path globs, relative to the project root, in the write-scope glob grammar.
       # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
       patterns:
@@ -558,9 +574,6 @@ riskPaths:
       # @fgos:doc Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for. Values: high | medium.
       # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
       risk: high
-      # @fgos:doc Whether a change to a path in this class needs failing-test-first proof before it lands (the Iron Law).
-      # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
-      ironLaw: false
       # @fgos:doc Path globs, relative to the project root, in the write-scope glob grammar.
       # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
       patterns:
@@ -570,9 +583,6 @@ riskPaths:
       # @fgos:doc Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for. Values: high | medium.
       # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
       risk: high
-      # @fgos:doc Whether a change to a path in this class needs failing-test-first proof before it lands (the Iron Law).
-      # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
-      ironLaw: false
       # @fgos:doc Path globs, relative to the project root, in the write-scope glob grammar.
       # @fgos:why [plan 261030-1029 phase 7] fgOS's own high-risk paths beside the Iron Law list: the Git, lock and Event Store cores, the human gate crate, public contracts and the config schema
       patterns:

@@ -1083,9 +1083,6 @@
       "node --test test/architecture.test.mjs"
     ]
   },
-  "ironLaw": {
-    "level": "ask"
-  },
   "gateway": {
     "port": 4170,
     "token": null

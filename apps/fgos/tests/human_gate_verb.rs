@@ -1,6 +1,6 @@
-//! `fgos gate` as a process over a real Event Store in a temporary repository: `ask` then `show --pending`; a `grant`
-//! from under an agent CLI refuses `answer-not-owner` and writes nothing; from a plain process it grants and
-//! `require` passes; `risk` reads the project's `riskPaths` classes. The rules are owned by the crate's tests
+//! `fgos gate` as a process over a real Event Store in a temporary repository: `ask` prints the `fgos questions answer`
+//! command that approves it, then `show --pending`; that answer from under an agent CLI refuses `answer-not-owner` and
+//! writes nothing; from a plain process it grants and `require` passes; `risk` reads the project's `riskPaths` classes. The rules are owned by the crate's tests
 //! (`packages/human-gate/rust/tests/`); this file proves the binary wires them. Callers are real processes: the
 //! owner runs as an orphaned background subshell, the agent under a copy of `/bin/sh` named `claude`.
 #![cfg(target_os = "linux")]
@@ -66,7 +66,7 @@ impl Scene {
         fs::create_dir_all(project.join(".fgos")).unwrap();
         fs::write(
             project.join(".fgos/config.yaml"),
-            "riskPaths:\n  classes:\n    migrations:\n      risk: high\n      ironLaw: true\n      patterns: [\"**/migrations/**\"]\n    ci:\n      risk: medium\n      patterns: [\".github/workflows/**\"]\n",
+            "riskPaths:\n  classes:\n    migrations:\n      risk: high\n      patterns: [\"**/migrations/**\"]\n    ci:\n      risk: medium\n      patterns: [\".github/workflows/**\"]\n",
         )
         .unwrap();
         let fence = project.join(".fgos/locks/activation.lock");
@@ -232,7 +232,7 @@ fn answer(out: Output) -> Answer {
 }
 
 #[test]
-fn an_ask_waits_until_the_owner_grants_it_and_an_agent_cannot() {
+fn an_ask_waits_until_the_owner_answers_it_through_the_questions_door_and_an_agent_cannot() {
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: running under the fgOS gate");
         return;
@@ -241,11 +241,19 @@ fn an_ask_waits_until_the_owner_grants_it_and_an_agent_cannot() {
     let subject = scene.subject_path();
     let stdin = format!(r#"{{"subject":{SUBJECT},"input":{QUESTION}}}"#);
     let asked = scene.run(
-        &["gate", "ask", "--subject", "-", "--input", "-", "--json"],
+        &["gate", "ask", "--subject", "-", "--input", "-"],
         stdin.as_bytes(),
     );
     assert_eq!(asked.code, 0, "ask: {}{}", asked.stdout, asked.stderr);
-    let id = asked.data()["askId"].as_str().unwrap().to_owned();
+    let id = asked.stdout.lines().next().unwrap().trim().to_owned();
+    // The ask names the one verb that answers it, with the approving option's label.
+    assert!(
+        asked
+            .stdout
+            .contains(&format!("fgos questions answer {id} --option \"approve\"")),
+        "{}",
+        asked.stdout
+    );
 
     let pending = scene.run(&["gate", "show", "--pending", "--json"], b"");
     assert_eq!(pending.code, 0, "{}", pending.stderr);
@@ -266,7 +274,8 @@ fn an_ask_waits_until_the_owner_grants_it_and_an_agent_cannot() {
         required.stderr
     );
 
-    let agent = scene.run_under_agent(&["gate", "grant", "--ask", &id, "--json"]);
+    let approve = ["questions", "answer", &id, "--option", "approve", "--json"];
+    let agent = scene.run_under_agent(&approve);
     assert_ne!(agent.code, 0);
     assert!(
         agent.stderr.contains("[answer-not-owner]"),
@@ -281,28 +290,10 @@ fn an_ask_waits_until_the_owner_grants_it_and_an_agent_cannot() {
         "the agent wrote nothing"
     );
 
-    let relayed = scene.run(
-        &[
-            "gate",
-            "grant",
-            "--ask",
-            &id,
-            "--source",
-            "secretary",
-            "--json",
-        ],
-        b"",
-    );
-    assert!(
-        relayed.stderr.contains("[source-not-allowed]"),
-        "{}",
-        relayed.stderr
-    );
-
-    let owner = scene.run_as_owner(&["gate", "grant", "--ask", &id, "--json"]);
+    let owner = scene.run_as_owner(&approve);
     assert_eq!(
         owner.code, 0,
-        "owner grant: {}{}",
+        "owner answer: {}{}",
         owner.stdout, owner.stderr
     );
     let required = scene.run(&["gate", "require", "--subject", &subject, "--json"], b"");
@@ -321,6 +312,5 @@ fn risk_reads_the_project_risk_paths_classes() {
     assert_eq!(out.code, 0, "{}", out.stderr);
     let data = out.data();
     assert_eq!(data["riskClass"], "high");
-    assert_eq!(data["ironLaw"], true);
     assert_eq!(data["matched"].as_array().unwrap().len(), 2);
 }

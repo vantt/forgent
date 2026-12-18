@@ -58,7 +58,11 @@
         { "prefix": "supervisor widen", "decision": "allow", "policy": "node" },
         { "prefix": "release check", "decision": "allow", "policy": "native" },
         { "prefix": "git status", "decision": "allow", "read": true },
-        { "prefix": "request result", "decision": "allow", "policy": "node" }
+        { "prefix": "request result", "decision": "allow", "policy": "node" },
+        { "prefix": "workflow propose", "decision": "allow", "read": true },
+        { "prefix": "workflow status", "decision": "allow", "read": true },
+        { "prefix": "workflow start", "decision": "allow", "policy": "node" },
+        { "prefix": "workflow gate", "decision": "allow", "policy": "node" }
       ]
     },
     "planner": {

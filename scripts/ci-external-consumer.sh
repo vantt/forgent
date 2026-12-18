@@ -432,8 +432,8 @@ else
       process.stdin.on("data", (c) => (d += c));
       process.stdin.on("end", () => {
         const value = JSON.parse(d).data.value;
-        if (typeof value.ironLaw?.level !== "string") { console.error("no ironLaw.level in the effective config"); process.exit(1); }
-        console.log(JSON.stringify({ "gateBypass.level": value.gateBypass?.level, "ironLaw.level": value.ironLaw.level }));
+        if (typeof value.checkpoint?.fallbackIntervalSec !== "number") { console.error("no checkpoint.fallbackIntervalSec in the effective config"); process.exit(1); }
+        console.log(JSON.stringify({ "gateBypass.level": value.gateBypass?.level, "checkpoint.fallbackIntervalSec": value.checkpoint.fallbackIntervalSec }));
       });
     '
     UPGRADE_CONFIG="$UPGRADE_PROJECT/.fgos/config.json"
@@ -443,9 +443,9 @@ else
         const file = process.argv[1];
         const config = JSON.parse(fs.readFileSync(file, "utf8"));
         config.gateBypass = { ...config.gateBypass, level: "light" };
-        if (typeof config.ironLaw?.level !== "string") { console.error("no ironLaw.level in the previous release config"); process.exit(1); }
+        if (typeof config.checkpoint?.fallbackIntervalSec !== "number") { console.error("no checkpoint.fallbackIntervalSec in the previous release config"); process.exit(1); }
         fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n");
-        console.log(JSON.stringify({ "gateBypass.level": config.gateBypass.level, "ironLaw.level": config.ironLaw.level }));
+        console.log(JSON.stringify({ "gateBypass.level": config.gateBypass.level, "checkpoint.fallbackIntervalSec": config.checkpoint.fallbackIntervalSec }));
       ' "$UPGRADE_CONFIG")" || {
         echo "Step failed: recording the project config values before the upgrade" >&2
         exit 1

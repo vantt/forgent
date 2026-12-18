@@ -51,7 +51,7 @@ Plan changes read `fgos.plan.status` records: `fgos.plan.change` is `status` or 
 
 The unhandled-event fallback wakes only for kinds whose action is `wake-supervisor`. Set the action to `none` to silence this kind; the fallback no longer wakes the supervisor for it.
 
-A tick also turns full when a plan or discussion status commit reached the trunk since the last tick, but only where the source asks `Definitions::status_changed_since`. The production source (`QueryDefinitions` in `apps/fgos/src/wiring/supervision.rs`) does not override it, so in production a status commit on a quiet project still waits for the idle interval. `watcher-active` cannot carry it: Observe has no per-record age filter, so a status branch there would keep every done plan active for good.
+A tick also turns full when a plan or discussion status commit reached the trunk since the last tick, but only where the source asks `Definitions::status_changed_since`. The production source (`QueryDefinitions` in `apps/fgos/src/wiring/supervision.rs`) answers it from the plan and discussion status records since the last tick; a phase's status fact (`fgos.plan.change: phase-status`) does not count. `watcher-active` cannot carry it: Observe has no per-record age filter, so a status branch there would keep every done plan active for good.
 
 Re-measure after the release carrying this change is activated, over 24 hours, once for each of the two windows (before and after activation):
 

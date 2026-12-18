@@ -1680,8 +1680,10 @@ impl GitDriver {
     /// active chain on the ref. Its chain carries the catch-up binding, so an interrupted one
     /// is recovered under the main-checkout authority (`recover_main_checkout_catch_up`).
     /// It also settles a pending Land chain on the ref whose writer
-    /// `writer_is_dead` proves gone, the same settle `recover` gives it, then goes on. A chain of a
-    /// writer not proven dead, or one the settle cannot finish, still refuses with its own code.
+    /// `writer_is_dead` proves gone, the same settle `recover` gives it, then goes on. A chain of the
+    /// caller's own writer is settled the same way once its recorded process is judged dead, so a
+    /// retry after its own run died needs no `recover`. A chain whose run is not proven gone, or one
+    /// the settle cannot finish, still refuses with its own code.
     /// The settle runs under the destination's merge slot: `held` lends the one the caller holds,
     /// otherwise the settle takes it itself without waiting, and a busy slot returns the original refusal.
     #[allow(clippy::too_many_arguments)]
@@ -1729,17 +1731,22 @@ impl GitDriver {
                 }
                 _ => return Err(refusal),
             };
-            // Unlike `recover`, a catch-up settles only a chain whose writer is proven gone: a
-            // pending chain of a writer that may be alive is not this door's to touch. Dead means the
-            // one proof: Identity knows the session gone, or the chain's recorded process is judged dead.
-            if chain_writer == writer
-                || !crate::incidents::writer_proven_dead(
+            // Unlike `recover`, a catch-up settles only a chain whose run is proven gone: a pending
+            // chain of a run that may be alive is not this door's to touch. Another writer's run is
+            // gone on the one proof (Identity knows the session gone, or the chain's recorded process
+            // is judged dead). The caller is its own writer and alive, so for its own chain Identity
+            // is not asked: only the recorded process judged dead proves that earlier run gone.
+            let run_gone = if chain_writer == writer {
+                wal::writer_process_dead(repo.common_dir(), &blocker)
+            } else {
+                crate::incidents::writer_proven_dead(
                     repo.common_dir(),
                     &blocker,
                     &chain_writer,
                     writer_is_dead,
                 )
-            {
+            };
+            if !run_gone {
                 return Err(refusal);
             }
             let attempt = crate::incidents::settle_pending_chain(

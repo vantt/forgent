@@ -32,17 +32,16 @@ Around it, on a plan branch:
 2. Run `verify.regenerate.run` and commit what it changed. The confined write seat runs it itself when
    `runner.confinement.regenerateChain` is on (the standard default), else the unit that implements the phase runs
    it; a lead never hand-edits a generated file.
-3. A branch carrying `plans/*/plan.md` or `plans/*/phase-*.md`: `node scripts/plan-contract-check.mjs <those files>`
-   (the plan contract; the footprint, host and marker guards are the head land frame's, not a step here).
-4. Verify: `fgos coding verify --base <target>` on the committed tree. It runs the project's `verify.checks` in
-   order (in this repository: the authority diff, the format check, citation drift and the affected tests through
-   `fgos coding test run`), stops at the first that fails, and writes evidence for the tree under the main
-   checkout's `.fgos/runtime/coding/verify/`. A dirty tree is refused; commit first.
-5. Closing gate: `fgos release check --worktree <path>`.
-6. Any rebase or merge of the target after step 4 means steps 2 to 5 again.
+3. Verify: `fgos coding verify --base <target>` on the committed tree. It runs the project's `verify.checks` in
+   order (in this repository: the plan contract of every plan the branch changed, the authority diff, the format
+   check, citation drift and the affected tests through `fgos coding test run`), stops at the first that fails, and
+   writes evidence for the tree under the main checkout's `.fgos/runtime/coding/verify/`. A dirty tree is refused;
+   commit first.
+4. Closing gate: `fgos release check --worktree <path>`.
+5. Any rebase or merge of the target after step 3 means steps 2 to 4 again.
 
 Then `fgos land <branch>`; the host passes the `verify.regenerate.files` globs to the land as derived paths, so no
-flag is needed. A land refused `land-base-overlap`: rebase onto the named target, run steps 2 to 5, land again; after
+flag is needed. A land refused `land-base-overlap`: rebase onto the named target, run steps 2 to 4, land again; after
 two such refusals on one branch raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason
 "land-base-overlap twice: <paths>"`. A land refused `land-conflict-aborted` on a generated file: take the target's
 copy, regenerate, commit, land again.

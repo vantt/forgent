@@ -16,12 +16,12 @@ macro_rules! sections {
 /// `(section, YAML text)` in schema-set order.
 pub const SCHEMAS: &[(&str, &str)] = sections!("config-schema", ".schema.yaml";
     authority, checkpoint, cleanup, coach, dispatch, docRegistry, eventStore, gateBypass, gateway,
-    herdrWebDashboard, invariantChecks, ironLaw, mailbox, release, riskPaths, runner, secretary, secrets, semanticSearch, sessionRotation, startContext, supervisor, terminal,
+    herdrWebDashboard, invariantChecks, mailbox, release, riskPaths, runner, secretary, secrets, semanticSearch, sessionRotation, startContext, supervisor, terminal,
     verify, watcher, workerSlots, worktreeSetup);
 /// `(section, YAML text)` in schema-set order.
 pub const STANDARD: &[(&str, &str)] = sections!("config-standard", ".yaml";
     authority, checkpoint, cleanup, coach, dispatch, docRegistry, eventStore, gateBypass, gateway,
-    herdrWebDashboard, invariantChecks, ironLaw, mailbox, release, riskPaths, runner, secretary, secrets, semanticSearch, sessionRotation, startContext, supervisor, terminal,
+    herdrWebDashboard, invariantChecks, mailbox, release, riskPaths, runner, secretary, secrets, semanticSearch, sessionRotation, startContext, supervisor, terminal,
     verify, watcher, workerSlots, worktreeSetup);
 
 /// sha256 over the sorted `(kind, name, bytes)` triples of both sets, as lowercase hex; the key of

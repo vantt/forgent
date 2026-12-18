@@ -206,7 +206,8 @@ naming the pending `q-` id, `consent-stale`, `consent-subject-unknown`,
 `grant-outside-frame`, `merge-consent-missing`). A grant comes only from a
 human channel: the Claude Code `AskUserQuestion` hook on the real answer,
 the dashboard, or a terminal with no agent CLI among its ancestors
-(`fgos gate grant`). An agent session that
+(`fgos questions answer <q-id>` for an ask, `fgos gate grant --subject`
+for a subject nobody asked about yet). An agent session that
 tries to grant is refused `answer-not-owner`; an answer relayed through
 chat grants nothing.
 

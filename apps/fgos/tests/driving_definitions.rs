@@ -73,8 +73,20 @@ fn project() -> PathBuf {
             assert_eq!(door.write(record), WriteOutcome::Written);
         }
     }
+    for line in PHASE_STATUS {
+        let record: Record = serde_json::from_str(line).unwrap();
+        assert_eq!(door.write(record), WriteOutcome::Written, "{line}");
+    }
     root
 }
+
+/// The phase status facts of the demo plan, as the host's phase status source projects them from the work-item
+/// record: phase 1 went running at 09:00 and done at 09:40; phase 2 has only its done.
+const PHASE_STATUS: [&str; 3] = [
+    r#"{"v":2,"id":"ph1","kind":"fgos.plan.status","ts":"2026-11-18T09:00:00Z","subject":{"kind":"plan","id":"plans/261118-1000-demo-plan"},"refs":[{"kind":"plan","id":"plans/261118-1000-demo-plan"},{"kind":"phase","id":"1"}],"attrs":{"fgos.plan.change":"phase-status","fgos.plan.to":"running"},"basis":"derived","origin":{"source":"phase-status"}}"#,
+    r#"{"v":2,"id":"ph2","kind":"fgos.plan.status","ts":"2026-11-18T09:40:00Z","subject":{"kind":"plan","id":"plans/261118-1000-demo-plan"},"refs":[{"kind":"plan","id":"plans/261118-1000-demo-plan"},{"kind":"phase","id":"1"}],"attrs":{"fgos.plan.change":"phase-status","fgos.plan.to":"done"},"basis":"derived","origin":{"source":"phase-status"}}"#,
+    r#"{"v":2,"id":"ph3","kind":"fgos.plan.status","ts":"2026-11-18T10:00:00Z","subject":{"kind":"plan","id":"plans/261118-1000-demo-plan"},"refs":[{"kind":"plan","id":"plans/261118-1000-demo-plan"},{"kind":"phase","id":"2"}],"attrs":{"fgos.plan.change":"phase-status","fgos.plan.to":"done"},"basis":"derived","origin":{"source":"phase-status"}}"#,
+];
 
 fn run_all(root: &Path) -> Value {
     let defs = repo().join("domains/coding/observe/definitions");
@@ -151,18 +163,18 @@ fn every_driving_definition_answers_its_numbers_or_names_why_it_is_unmeasured() 
         assert_eq!(r["insufficient"], true, "{plan}");
     }
 
-    // Phase time: the attempts' own durations, by plan and phase.
+    // Phase time: the wall span from a phase's running fact to its done fact, by plan and phase. Phase 1 ran 09:00 to
+    // 09:40; phase 2 has only its done, below the minimum sample of two, and reports no value, never 0. The plan's own
+    // lead time and completion above and below are unchanged by these records.
     let phase = answer(&all, "phase-time");
-    for (name, ms) in [("1", 600_000), ("2", 1_320_000), ("3", 1_200_000)] {
-        assert_eq!(
-            cell(
-                phase,
-                &[("ref:plan", PLAN), ("ref:phase", name)],
-                "sum:fgos.duration"
-            ),
-            ms
-        );
-    }
+    assert_eq!(
+        cell(phase, &[("ref:plan", PLAN), ("ref:phase", "1")], "span"),
+        2400
+    );
+    let only_done = row(phase, &[("ref:plan", PLAN), ("ref:phase", "2")]).unwrap();
+    assert_eq!(only_done["insufficient"], true, "{only_done}");
+    assert!(only_done["aggs"]["span"].is_null(), "{only_done}");
+    assert_eq!(phase["rows"].as_array().unwrap().len(), 2, "{phase}");
 
     // Tokens by plan, phase, provider, account and model, and per run.
     let tokens = answer(&all, "plan-tokens");

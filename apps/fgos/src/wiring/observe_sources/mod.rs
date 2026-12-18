@@ -1,9 +1,10 @@
 //! Record sources that project state owned elsewhere: head liveness (Identity + Session Host), the plan
-//! lifecycle (git history and the program board log) and the trunk's commits by kind. Observe stores none of it;
-//! each query reads the owner again.
+//! lifecycle (git history and the program board log), the plan's phase status facts (the work-item record) and the
+//! trunk's commits by kind. Observe stores none of it; each query reads the owner again.
 
 pub mod head_state;
 pub mod main_commits;
+pub mod phase_status;
 pub mod plan_history;
 pub mod plan_text;
 

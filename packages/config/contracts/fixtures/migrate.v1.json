@@ -49,6 +49,19 @@
    "properties:",
    "  a: {type: integer}",
    "  b: {type: integer}"
+  ],
+  "riskPaths": [
+   "type: object",
+   "properties:",
+   "  classes:",
+   "    type: object",
+   "    additionalProperties:",
+   "      type: [object, 'null']",
+   "      additionalProperties: false",
+   "      required: [risk, patterns]",
+   "      properties:",
+   "        risk: {type: string, enum: [high, medium]}",
+   "        patterns: {type: array, items: {type: string}}"
   ]
  },
  "standard": {
@@ -276,6 +289,60 @@
       "lock:",
       "  # @fgos:why [vantt] [migrate] carried over from config.json, reason never recorded",
       "  other: 2"
+     ]
+    }
+   }
+  },
+  {
+   "id": "migrate-drops-the-retired-iron-law-section-and-class-field",
+   "why": "spec 13: ironLaw and riskPaths.classes.*.ironLaw are retired; a class keeps its other fields",
+   "input": {
+    "files": {
+     "project/.fgos/config.json": [
+      "{",
+      "  \"ironLaw\": {",
+      "    \"level\": \"ask\"",
+      "  },",
+      "  \"riskPaths\": {",
+      "    \"classes\": {",
+      "      \"core\": {",
+      "        \"risk\": \"high\",",
+      "        \"ironLaw\": true,",
+      "        \"patterns\": [\"src/**\"]",
+      "      }",
+      "    }",
+      "  }",
+      "}"
+     ]
+    },
+    "writer": {
+     "session": "vantt"
+    }
+   },
+   "expect": {
+    "report": {
+     "dropped_retired": [
+      "ironLaw",
+      "riskPaths.classes.*.ironLaw"
+     ],
+     "kept": [
+      "riskPaths.classes.core.risk",
+      "riskPaths.classes.core.patterns"
+     ]
+    },
+    "files": {
+     "project/.fgos/config.yaml": [
+      "# @fgos:v1",
+      "# see: fgos config standard",
+      "",
+      "riskPaths:",
+      "  classes:",
+      "    core:",
+      "      # @fgos:why [vantt] [migrate] carried over from config.json, reason never recorded",
+      "      risk: high",
+      "      # @fgos:why [vantt] [migrate] carried over from config.json, reason never recorded",
+      "      patterns:",
+      "        - src/**"
      ]
     }
    }

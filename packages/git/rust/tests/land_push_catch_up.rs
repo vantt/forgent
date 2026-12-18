@@ -514,6 +514,37 @@ fn catch_up_settles_a_pending_land_of_a_writer_proven_dead_and_lands() {
     assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), tip);
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), tip);
     assert_eq!(fs::read_to_string(f.main.join("c")).unwrap(), "ahead\n");
+
+    // A retry by the same writer meets the chain its own earlier run left when that run died: the chain's
+    // recorded process is judged dead, so the catch-up settles it with no Identity proof and no `recover`.
+    drop(f);
+    let f = Fixture::new();
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    leave_pending_land(&f, "fixture", "own-dead-land");
+    set_writer_process_pid(&f, "own-dead-land", NEVER_A_PID);
+    let receipt = catch_up_proving(&f, &f.request.target, "after-own-dead", &|_| false).unwrap();
+    assert!(matches!(receipt.checkout, Checkout::Reconciled));
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), tip);
+    let wal = wal::Wal::open(&f.repo).unwrap();
+    assert!(
+        wal.inspect("own-dead-land").unwrap().outcome().is_some(),
+        "the own dead chain was settled: it has an outcome"
+    );
+}
+
+/// A pid no kernel hands out (above Linux's largest `pid_max`), so a live process can never have reused it.
+const NEVER_A_PID: u64 = 4_194_305;
+
+/// Rewrites the recorded writer process of chain `id` to this process's own facts with `pid` in place of its pid.
+fn set_writer_process_pid(f: &Fixture, id: &str, pid: u64) {
+    let mut facts = fgos_process::facts::self_identity()
+        .unwrap()
+        .to_record()
+        .to_json();
+    facts["pid"] = serde_json::json!(pid);
+    let path = wal::writer_process_path(f.repo.common_dir(), id).unwrap();
+    fs::write(path, serde_json::to_vec(&facts).unwrap()).unwrap();
 }
 
 #[test]
@@ -581,6 +612,28 @@ fn catch_up_keeps_refusing_a_pending_land_of_a_writer_not_proven_dead() {
         ),
         "",
         "the refused catch-up settled nothing: the chain's pins are still held"
+    );
+
+    // The caller's own chain whose recorded process is alive (this test process) is a run of the same
+    // writer still going, such as a second checkpoint of the same session: it is not the retry's to settle.
+    drop(f);
+    let f = Fixture::new();
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    leave_pending_land(&f, "fixture", "own-live-land");
+    let error = catch_up_proving(&f, &f.request.target, "beside-own-live", &|_| true).unwrap_err();
+    assert_eq!(error.cause, "resource-recovery-required");
+    assert_eq!(
+        git(&f.main, &["rev-parse", "refs/heads/trunk"]),
+        f.request.target
+    );
+    assert_ne!(
+        git(
+            &f.main,
+            &["for-each-ref", "refs/fgos/git-operations/own-live-land/"]
+        ),
+        "",
+        "the own live chain was not settled: its pins are still held"
     );
 }
 
