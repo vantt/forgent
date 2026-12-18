@@ -859,7 +859,19 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
     let report = first_tick(&scene);
     assert_eq!(report["wakes"], 1, "{report}");
     let supervisor = |gen: u32| format!("head-supervisor-demo-{gen}");
-    assert_eq!(scene.head_starts(), vec![lead.clone(), supervisor(1)]);
+    // The lead's fake head may not be live yet when this tick runs, and the keeper then starts that lead again in the
+    // same tick; the proof here is that the supervisor is started exactly once and the first lead is not lost.
+    let starts = scene.head_starts();
+    assert!(starts.contains(&lead), "{starts:?}");
+    assert_eq!(
+        starts
+            .iter()
+            .filter(|h| h.starts_with("head-supervisor-"))
+            .cloned()
+            .collect::<Vec<_>>(),
+        vec![supervisor(1)],
+        "{starts:?}"
+    );
     // From here only the supervisor's starts are this test's: a lead this scene's heads leave not live is the keeper's
     // to restart (the plans source's proof in packages/supervision/rust/tests/sources.rs).
     let supervisor_starts = || {
