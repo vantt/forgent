@@ -188,7 +188,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| new grant kind `project-transcripts`: the coach persona reads this project's Claude transcript and memory directories read-only and writes `.fgos/observe/private/coach/` (a widened trust boundary) | q-njdhpfyb64 (filed against `plan:261122-2110-coach-agent-and-observe-views`, whose Q1 it is): answered A by owner in chat 2026-12-18 10:02. The question door refused the agent recording it (`answer-not-owner`); the secretary records A on q-njdhpfyb64 through the secretary route before `ready` |
+| new grant kind `project-transcripts`: the coach persona reads this project's Claude transcript and memory directories read-only and writes `.fgos/observe/private/coach/` (a widened trust boundary) | q-njdhpfyb64 (filed against `plan:261122-2110-coach-agent-and-observe-views`, whose Q1 it is): answered A by the owner (chat 2026-12-18 10:02; recorded on q-njdhpfyb64 by the owner 2026-12-18 10:31) |
 
 ### Split
 Smallest parallel pieces by disjoint footprint (three waves); no staged release, because the grant is inert until

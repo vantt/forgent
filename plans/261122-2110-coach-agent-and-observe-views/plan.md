@@ -256,6 +256,8 @@ inert until the next (no coach starts before phases 1 and 2 land, and the views 
 
 **Q1 (to file with `fgos questions ask`; holds only phase 5's text curation and criterion 8).**
 
+Answered 2026-12-18: **A** (q-njdhpfyb64). The grant and the text curation are built by `plans/261218-1003-coach-transcript-read-grant` (backlog p-hap5iekgzn).
+
 - **What is happening.** The coach must read session transcripts and the heads' memory, analyse each transcript on its
   own and propose a new version of a memory store (the settled curation decision). A coach is a confined head. Its
   sandbox hides `~/.fgos/private` and every other private home, which is where Claude transcripts and auto-memory
