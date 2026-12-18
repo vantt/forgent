@@ -510,23 +510,29 @@
     - scripts/plan-contract-check.mjs
   exceptions:
     - path: packages/supervision/rust/src/pending.rs
+      reason: keeps the pending footprint widen records as files under the state root with std::fs, so it reaches the file system as an adapter
       hexagon: infra
-      reason: "keeps the pending footprint widen records as files under the state root with std::fs, so it reaches the file system as an adapter"
     - path: scripts/plan-contract-check.mjs
+      reason: repository check script that reads plan files from disk and exits non-zero on a broken plan contract
       hexagon: infra
-      reason: "repository check script that reads plan files from disk and exits non-zero on a broken plan contract"
     - path: packages/supervision/rust/src/watcher.rs
-      hexagon: infra
       reason: polls filesystem and store state on a timer for supervision wake events
-    - path: packages/supervision/rust/src/notify.rs
       hexagon: infra
+    - path: packages/supervision/rust/src/notify.rs
       reason: delivers notifications and wake messages across external session channels
+      hexagon: infra
     - path: packages/supervision/rust/src/queue.rs
-      hexagon: domain
       reason: supervision event queue rules and deduplication invariants
-    - path: packages/supervision/rust/src/portfolio.rs
       hexagon: domain
+    - path: packages/supervision/rust/src/portfolio.rs
       reason: portfolio scheduling, plan eligibility, and footprint overlap rules
+      hexagon: domain
+    - path: packages/supervision/rust/src/lib.rs
+      reason: "crate root: it only declares the modules of the crate, holds no logic, and its modules share no one value; only the composition root apps/fgos depends on the crate"
+      hexagon: entry
+    - path: packages/supervision/rust/src/portfolio_verdict.rs
+      reason: "pure portfolio verdict: builds plan facts and asks write-scope, graph and resource-referee, with no I/O"
+      hexagon: domain
   owns:
     - project supervisor orchestration
     - plan admission and the pending footprint widen records
@@ -554,12 +560,13 @@
   paths:
     - packages/land/
     - docs/platform/land/
-    - apps/fgos/src/wiring/land.rs
-    - apps/fgos/src/wiring/land/
   exceptions:
     - path: packages/land/rust/src/land.rs
-      hexagon: infra
       reason: "the land door: it reaches the git and lock ports (merge, scoped commit, push, the merge slot) and spawns nothing"
+      hexagon: infra
+    - path: packages/land/rust/src/lib.rs
+      reason: "crate root: it only declares the land module and one include_str! constant, holds no logic, and its one module is infra"
+      hexagon: infra
   owns:
     - "the land door: commits an accepted change to the trunk through the git and lock ports"
     - the base-overlap refusal
@@ -727,7 +734,10 @@
   paths:
     - docs/platform/agent-confinement/
     - packages/execution/engine/src/confinement/
-  exceptions: []
+  exceptions:
+    - path: packages/execution/engine/src/confinement/request/
+      reason: builds and prepares the confinement request of one run from its accounts and transport, which is dispatch work
+      orchestration-ring: dispatcher
   owns:
     - agent confinement enforcement
     - bwrap isolation driver

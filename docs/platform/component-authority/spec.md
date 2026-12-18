@@ -336,6 +336,12 @@ With the establishment of Component Authority, previous disparate ownership ledg
 
 ## 7. Lịch sử quyết định
 
+### Crate root chỉ khai module lấy giá trị chung của các module, hoặc `entry`
+
+- **Ngày**: 2026-12-18 (chủ dự án trả lời q-s74xar5r3e (A))
+- **Nguồn**: [plan 261218-0042-authority-violations-to-zero](../../../plans/261218-0042-authority-violations-to-zero/plan.md); hàng backlog p-qshb4uhujq
+- **Nội dung**: Một crate root (`lib.rs`) chỉ chứa dòng `mod`, re-export và hằng số thì không có logic, nhưng bộ đọc vẫn tính mỗi dòng `mod` là một cạnh import, và bộ đọc Cargo (`check/cargo.rs`) ghim mọi phụ thuộc Cargo của crate lên file root. Root như vậy lấy giá trị `hexagon` mà các module của nó cùng có, và `entry` khi chúng không cùng một giá trị; giá trị ghi bằng một dòng `exceptions` có lý do. Theo luật đó `packages/land/rust/src/lib.rs` là `infra` (module duy nhất là infra) và `packages/supervision/rust/src/lib.rs` là `entry` (module trộn nhiều giá trị, và chỉ composition root `apps/fgos` phụ thuộc crate). Đây không phải đổi nhãn chỉ để qua luật mà q-rvwbfgqkyh (A) cấm: nhãn không che logic nào vì file không có logic. Không đổi checker: bỏ qua dòng `mod` phải đổi luật cho mọi project dùng fgOS và phải tìm chỗ mới cho việc ghim phụ thuộc Cargo (phương án B, bị từ chối). Cái mất đi được gọi tên: với nhãn `entry`, phụ thuộc Cargo của `supervision` không còn bị xét trên root; xét chúng trên chính file dùng chúng là hàng p-y6kt3hpykj.
+
 ### Chọn test và verify thành verb của coding pack
 
 - **Ngày**: 2026-12-15 (owner quyết, phương án (a)), làm xong 2026-12-17
