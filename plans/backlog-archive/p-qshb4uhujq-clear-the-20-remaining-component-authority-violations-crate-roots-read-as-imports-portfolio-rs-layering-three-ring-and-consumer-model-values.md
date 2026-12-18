@@ -1,7 +1,8 @@
 ---
 id: p-qshb4uhujq
 title: "Clear the 20 remaining component-authority violations: crate roots read as imports, portfolio.rs layering, three ring and consumer model values"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: component-authority
 workType: task

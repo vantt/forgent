@@ -1,8 +1,8 @@
 //! What the cleanup asks of the machine it runs on: whether a recorded owner still runs, and what still runs from a
 //! directory about to be deleted. The default is this machine; a test passes its own.
 
-use crate::transport::worker_home::{HomeSweeper, ProcSweeper};
 use fgos_process::facts::{judge_here, Record, Verdict};
+use fgos_process::sweep::{DirSweeper, ProcSweeper};
 use std::path::Path;
 
 pub trait CleanupHost {

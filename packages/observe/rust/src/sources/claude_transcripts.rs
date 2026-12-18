@@ -128,12 +128,14 @@ pub fn encode_project_dir(path: &Path) -> String {
     encoded
 }
 
+/// The Claude config directories whose `projects/` a confined reader may scan, joined with `:`. Set by the
+/// confinement grant `project-transcripts`, which binds this project's transcript directories of each of them
+/// read-only; an empty value names none.
+pub const TRANSCRIPT_CONFIG_DIRS_ENV: &str = "FGOS_TRANSCRIPT_CONFIG_DIRS";
+
 /// The transcript directories of the project at `root` under `claude_dir`: its own, each registered worktree's, and
 /// the `--claude-worktrees-` ones beside it. None when `claude_dir` holds no `projects` directory.
-pub(crate) fn project_transcript_dirs(
-    claude_dir: &Path,
-    root: &Path,
-) -> std::io::Result<Vec<PathBuf>> {
+pub fn project_transcript_dirs(claude_dir: &Path, root: &Path) -> std::io::Result<Vec<PathBuf>> {
     let projects_dir = claude_dir.join("projects");
     if !projects_dir.is_dir() {
         return Ok(Vec::new());

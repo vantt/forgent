@@ -689,6 +689,36 @@ fn the_coach_settles_frictions_lands_only_by_paths_and_never_writes_the_backlog(
     );
 }
 
+// No other test proves the transcripts grant: it is new (plan 261218-1003-coach-transcript-read-grant, criterion 3).
+// Only the coach's cage reads the project's transcripts, with drafts named after it, and the coach reads its own
+// budget key through `config explain`, a read row no other persona holds.
+#[test]
+fn only_the_coachs_cage_reads_the_project_transcripts_and_it_may_explain_its_config() {
+    assert_eq!(
+        head_cage("coach", None).unwrap().transcripts.as_deref(),
+        Some("coach")
+    );
+    for persona in fgos_session_host::permissions::personas() {
+        if persona == "coach" {
+            continue;
+        }
+        let cage = head_cage(persona, Some("d")).unwrap();
+        assert_eq!(cage.transcripts, None, "{persona}");
+    }
+    assert_eq!(head_cage("stranger", None).unwrap().transcripts, None);
+    let explain = decide(
+        "coach",
+        &argv("config explain coach.maxTranscriptsPerRun --json"),
+    )
+    .unwrap();
+    assert_eq!(explain.decision, Decision::Allow);
+    assert!(explain.rule.unwrap().read);
+    assert_eq!(
+        decision("lead", "config explain coach.maxTranscriptsPerRun"),
+        Decision::Deny
+    );
+}
+
 #[test]
 fn a_lead_writes_exactly_its_plan_directory_and_without_one_it_is_refused_plan_not_found() {
     // The launch's cage: the table gives a lead no writes because the table reads no files; the plan directory the

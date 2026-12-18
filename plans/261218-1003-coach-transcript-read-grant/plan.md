@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The coach reads this project's transcripts and memory through a narrow read grant and proposes new memory versions"
-status: draft
+status: done
 priority: P3
 blockedBy: []
 footprint:

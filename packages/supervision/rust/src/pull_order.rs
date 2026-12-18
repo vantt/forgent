@@ -19,7 +19,7 @@ use fgos_work_item::model::vocabulary::vocabulary;
 use fgos_work_item::query::{goals, top_unblock, what_if};
 
 use crate::discussion_source::discussion_dir;
-use crate::portfolio::Plan;
+use crate::portfolio::{admission_hold, Plan, Verdict};
 
 /// The root stage admission pulls for: a plan runs only under an item whose ceiling reaches it.
 pub const EXECUTE: &str = "execute";
@@ -358,6 +358,25 @@ pub fn plan_items<'a>(plan: &Plan, work: &'a Work) -> Vec<&'a Item> {
         }
     }
     found
+}
+
+/// Plans a supervisor may start now, in input order: status `ready`, a commitment that reaches `execute` (`work`)
+/// and no admission hold under `verdict`. Overlaps are advice only.
+pub fn admissible<'a>(
+    plans: &'a [Plan],
+    done_dirs: &[String],
+    machine: &str,
+    verdict: &Verdict,
+    work: &Work,
+) -> Vec<&'a Plan> {
+    plans
+        .iter()
+        .filter(|p| {
+            p.status == "ready"
+                && commitment_hold(p, work).is_none()
+                && admission_hold(p, done_dirs, machine, verdict).is_none()
+        })
+        .collect()
 }
 
 /// Why admission holds a normal ready plan on its commitment (D14, D17): `held-no-ceiling` when no open item answers

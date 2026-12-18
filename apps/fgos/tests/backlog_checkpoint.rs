@@ -4236,8 +4236,8 @@ mod driver {
     };
     use super::verb::RepoScene;
     use super::{git, run_in_child};
-    use fgos_supervision::pending::{PendingFile, PendingPlan, PendingWiden};
-    use fgos_supervision::portfolio::IndexError;
+    use fgos_supervision::pending::{PendingFile, PendingPlan};
+    use fgos_supervision::portfolio::{IndexError, PendingWiden};
     use std::cell::{Cell, RefCell};
     use std::fs;
     use std::path::Path;

@@ -24,7 +24,6 @@ use fgos_execution_engine::assignment_runner::RunnerConfigError;
 use fgos_execution_engine::confinement::request::control_delivery_of;
 use fgos_execution_engine::transport::adapters::{resolve_executor_env, worker_base_env};
 use fgos_execution_engine::transport::terminal_slot::resolve_herdr_bin;
-use fgos_execution_engine::transport::worker_home::ProcSweeper;
 use fgos_execution_engine::transport::worker_session::{Env, WorkerSessionError};
 use fgos_execution_engine::transport::worker_session_boot::{
     ensure_worker_session, BootOptions, Capabilities, SystemEffects, TerminalProbe, WorkerSession,
@@ -34,6 +33,7 @@ use fgos_execution_engine::transport_round::round::{
     prepare_terminal_attempt, ControlsDelivered, PreparedAttempt, RoundEffects, RoundPanes,
     SeatBinding, TerminalAttempt,
 };
+use fgos_process::sweep::ProcSweeper;
 use fgos_run_supervisor::controller::error::DispatchError;
 use fgos_session_host::{Panes, SessionHost};
 use fgos_terminal_control::core::Want;

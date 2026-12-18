@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fgos_execution_engine::transport::worker_home::ProcSweeper;
 use fgos_execution_engine::transport::worker_session::{Env, WorkerSessionError};
 use fgos_execution_engine::transport::worker_session_boot::WorkerSession;
 use fgos_execution_engine::transport_round::attention::*;
@@ -18,6 +17,7 @@ use fgos_execution_engine::transport_round::executor_command::*;
 use fgos_execution_engine::transport_round::inspection::*;
 use fgos_execution_engine::transport_round::round::*;
 use fgos_execution_engine::transport_round::session_attempt::*;
+use fgos_process::sweep::ProcSweeper;
 use fgos_session_host::{Panes, SessionHost};
 use fgos_terminal_control::core::Want;
 use fgos_terminal_control::port::{
@@ -294,6 +294,7 @@ fn a_heads_requirement_names_each_grant_it_has_and_the_posture_it_starts_from() 
             writes: strs(&case["in"]["writes"]),
             mailbox: case["in"]["mailbox"].as_bool().unwrap(),
             peers: case["in"]["peers"].as_bool().unwrap(),
+            transcripts: case["in"]["transcripts"].as_str().map(str::to_owned),
         };
         assert_eq!(requirement_of(&grant), case["out"], "{case}");
     }
@@ -317,6 +318,7 @@ fn a_coordinator_head_grant_resolves_through_the_launch_resolver_port_in_the_mai
             writes: vec!["plans".into(), "plans/backlog/*".into()],
             mailbox: true,
             peers: true,
+            transcripts: None,
         };
         let requirement = requirement_of(&grant);
         let text = |p: &std::path::Path| p.to_string_lossy().into_owned();
@@ -560,6 +562,7 @@ fn a_session_attempt_runs_its_steps_in_order_and_closes_the_attempt_when_it_is_b
         writes: vec!["docs".into()],
         mailbox: true,
         peers: false,
+        transcripts: None,
     };
     let env = BTreeMap::from([
         ("FGOS_HEAD_PERSONA".to_string(), "planner".to_string()),

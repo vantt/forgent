@@ -29,7 +29,7 @@
   canonical: CTR003
   aliases: []
   meaning: "orchestrator ↔ worker: dispatch: việc + verify đòi hỏi + proof khi về; trust boundary của worker: sandbox = nhánh `fgw/` cô lập (worktree) + vay 3 field RUN_CONTRACT khi fan-out (`forbidden_paths`, `required_outputs`, `result_json_schema`); kênh báo-cáo-không-ghi (record ADR0013 (worker report-not-write discovered channel)): worker CÓ THỂ phát khối `fgos-discovered` (dữ liệu thuần) để nêu việc mới phát hiện — vẫn không gọi `fgos`/ghi `.fgos/`; bước settle của lượt chạy đọc khối một lần (RUL45: trần 20, chống trùng theo item nguồn + tên việc, không tin) và tạo item `discoveredFrom` qua cửa work-item (`add_discovered_row`), không bao giờ do worker ghi"
-  provider: runner
+  provider: execution-core
   consumers:
     - host-surface
   evidence:
@@ -69,7 +69,7 @@
   meaning: "agent ↔ agent: routing-handoff contract + trust boundary"
   provider: runner
   consumers:
-    - host-surface
+    - execution-core
   path: docs/platform/runner/contracts/routing-handoff.md
   evidence:
     - docs/platform/runner/contracts/routing-handoff.md
@@ -1919,8 +1919,7 @@
   aliases: []
   meaning: Machine-readable contract file human-gate-event-payloads.v1.json owned under packages/human-gate/contracts/.
   provider: human-gate
-  consumers:
-    - event-store
+  consumers: []
   path: packages/human-gate/contracts/human-gate-event-payloads.v1.json
   evidence: []
   status: live

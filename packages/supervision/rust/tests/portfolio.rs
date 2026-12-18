@@ -71,7 +71,7 @@ fn committed(plans: &[Plan]) -> fgos_supervision::pull_order::Work {
 /// The plans a supervisor may start under one portfolio verdict, no unreadable directories.
 fn open<'a>(plans: &'a [Plan], done: &[String]) -> Vec<&'a Plan> {
     let verdict = admission_verdict(plans, &[]);
-    fgos_supervision::portfolio::admissible(plans, done, "m1", &verdict, &committed(plans))
+    fgos_supervision::pull_order::admissible(plans, done, "m1", &verdict, &committed(plans))
 }
 
 /// A ready plan's overlaps with running plans under one portfolio verdict.
@@ -864,8 +864,7 @@ fn host_frontmatter_is_read_and_a_malformed_machine_id_is_refused() {
 #[test]
 fn pending_widens_of_two_phases_survive_a_text_that_marks_one_phase_done_and_a_gone_phase_is_dropped(
 ) {
-    use fgos_supervision::pending::PendingWiden;
-    use fgos_supervision::portfolio::text_with_pending;
+    use fgos_supervision::portfolio::{text_with_pending, PendingWiden};
     let widen = |phase: &str, path: &str| PendingWiden {
         phase: phase.into(),
         paths: vec![path.into()],
@@ -906,8 +905,7 @@ fn pending_widens_of_two_phases_survive_a_text_that_marks_one_phase_done_and_a_g
 // pending widens, a path already covered is not added twice.
 #[test]
 fn the_effective_footprint_adds_each_pending_path_the_plan_footprint_does_not_cover() {
-    use fgos_supervision::pending::PendingWiden;
-    use fgos_supervision::portfolio::effective_footprint;
+    use fgos_supervision::portfolio::{effective_footprint, PendingWiden};
     let pending = [
         PendingWiden {
             phase: "1".into(),

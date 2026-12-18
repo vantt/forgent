@@ -1,7 +1,8 @@
 ---
 id: p-hap5iekgzn
 title: Coach text curation of transcripts and memory (debt of the coach plan)
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: observe
 workType: task

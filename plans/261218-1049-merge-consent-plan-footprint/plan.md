@@ -3,7 +3,8 @@ contract: plan-v1
 title: "Merge consent asks only about what the admitted plan did not show: the land diff against the plan's admitted footprint"
 status: draft
 priority: P1
-blockedBy: []
+blockedBy:
+  - 261218-1049-questions-gate-answer-boundary
 footprint:
   - plans/261218-1049-merge-consent-plan-footprint/**
   - packages/human-gate/rust/src/decide.rs
@@ -68,9 +69,22 @@ Read at `3fddf83b72` (main) on 2026-12-18.
   gate must not open for a typed flag (spec section 1). A branch name can be chosen by anyone; the grant it can open
   is bounded to paths that running plan's admission showed, and the record names the plan, so this is the same-user
   limit of spec section 7, stated in the owner question.
+- **D5. The core names no coding word.** The human-gate crate takes an *approved scope*: a set of path globs plus
+  a text naming its source. It never names plan, footprint, `plan.md` or backlog. The host's land wiring is the
+  first and only supplier, from a coding plan's admitted footprint (D1); a land with no supplier has no approved
+  scope and decides exactly as today. Core names: approved scope, scope source, names a class, the
+  `approved-scope:<source>` reason. Coding names (host wiring only): plan directory, claim base, footprint,
+  `<slug>/plan`. Supplying the scope from a domain pack's declared plan model (as
+  `261217-2113-land-plan-guard-reads-declared-plan-models` does for the plan-file guard) is a later step, listed
+  under Non-goals.
 - **D4. The Iron Law stays its own refusal.** It is not a consent: it is the caller's own statement that a failing
   test came first (runner RUL34, spec section 1 "It does not own ... the Iron Law"). Folding it into the plan grant
   would turn a test-first proof into an approval nobody gave. Phase 1 records this reason in the spec.
+  This change does not make the Iron Law worse or hide it: on an Iron Law path the land refuses
+  `iron-law-unacknowledged` first, exactly as today, before consent is asked, and the agent's move is unchanged
+  (prove the failing test, then `--acknowledge-iron-law`). That flag is a bare caller assertion, so it is the next
+  jam once merge consent stops asking; it is row p-mi3rofswm7 (P1), not this plan. Nothing this plan adds is cleared
+  by a caller flag.
 
 ## Acceptance criteria
 
@@ -79,7 +93,7 @@ Read at `3fddf83b72` (main) on 2026-12-18.
    deletion, or a class reached only through a wide glob decides `ask` with the same reasons as today. Proof:
    `cargo test -p fgos-human-gate --test decide`.
 2. [core] The policy grant of such a merge is recorded as `human-gate.auto` whose `reasons` carry one entry
-   `plan-footprint:<plan dir>@<base>` naming the plan and base that granted it, and `fgos gate show` displays it;
+   `approved-scope:plan:<plan dir>@<base>` naming the plan and base that granted it, and `fgos gate show` displays it;
    the payload contract is unchanged (`reasons` is already a list of text). Proof:
    `cargo test -p fgos-human-gate --test require`.
 3. [core] `fgos land <slug>/plan` of a branch inside its running plan's admitted footprint lands with no
@@ -102,14 +116,24 @@ Read at `3fddf83b72` (main) on 2026-12-18.
 - No change to the Iron Law, its level or `--acknowledge-iron-law` (D4).
 - No change to context, plan or workflow-step gates, nor to `land --paths` (not asked today).
 - No new verb, flag, land step, Git primitive or event type.
+- No configurable case table (weights, tiers, demotion), no supply of the approved scope from a domain pack's
+  declared plan model, and no fix of the Iron Law (row p-mi3rofswm7): the owner chose option A of q-jzlvzktpfh, one
+  rule.
 
 ## Authority map
 
 | New thing | Model row | Note |
 |---|---|---|
-| The merge decision grants by policy inside an admitted plan footprint (D1, D2) | human-gate | extends `decide` in `packages/human-gate/rust/src/decide.rs`; the footprint arrives as an in-process `Hint` field |
+| The merge decision grants by policy inside an admitted plan footprint (D1, D2) | human-gate | extends `decide` in `packages/human-gate/rust/src/decide.rs`; the approved scope arrives as an in-process `Hint` field (D5) |
 | The plan basis of a policy grant, recorded as a `reasons` entry of `human-gate.auto` | human-gate/human-gate-event-payloads.v1 | no schema change: `reasons` is already a list of text |
 | The land resolves the plan it serves and reads its admitted footprint at the claim base (D3) | land | extends `land_plan` and the consent closure in `apps/fgos/src/wiring/land.rs`; reads through `Inspect::read_paths_at` and `portfolio::read_plan`, adds no reader |
+
+## Order
+
+This plan runs after `261218-1049-questions-gate-answer-boundary` (`blockedBy`). Both write
+`apps/fgos/src/wiring/human_gate.rs`, `docs/platform/human-gate/spec.md`, `packages/human-gate/rust/src/ops.rs` and
+`packages/human-gate/rust/tests/require.rs`, and that plan removes `gate grant --ask` from `ops.rs`; this plan writes
+against those files as they stand after it lands.
 
 ## Phases
 
@@ -151,7 +175,8 @@ stands today, before phase 2 widens it to `<slug>/plan`.
 
 ## Owner questions
 
-- q-jzlvzktpfh: May fgos land grant merge consent by itself when the diff stays inside the footprint of the plan as it was admitted? Blocks both phases (the whole plan is the trust-boundary change); default: the plan stays draft.
+- q-jzlvzktpfh: May fgos land grant merge consent by itself when the diff stays inside the footprint of the plan
+  as it was admitted? Answered by the owner on 2026-12-18: A (plan footprint grants), as this plan writes it.
 
 ## Risks and rollback
 
