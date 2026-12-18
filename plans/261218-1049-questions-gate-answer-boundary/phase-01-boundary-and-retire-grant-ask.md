@@ -18,7 +18,8 @@ Capability: `code:implement`. Wave 1.
 
 `docs/platform/questions/spec.md`, `docs/platform/human-gate/spec.md`, `docs/how-to/measure-a-real-case.md`,
 `packages/component-authority/model/components.yaml`, `packages/human-gate/rust/src/ops.rs`,
-`packages/human-gate/rust/tests/require.rs`, `packages/human-gate/contracts/refusals.v1.json`,
+`packages/human-gate/rust/tests/require.rs`, `packages/human-gate/rust/tests/cross_store.rs`,
+`test/rust-host/fixtures/store-declaration-vectors.json`, `packages/human-gate/contracts/refusals.v1.json`,
 `apps/fgos/src/wiring/human_gate.rs`, `apps/fgos/tests/human_gate_verb.rs`,
 `packages/host-runtime/contracts/command-routes.json`, `packages/host-runtime/contracts/command-manifest.json`,
 `core/skills/fgos-routing/SKILL.md`, `domains/coding/skills/fgos-coding-exploring/references/gate-mechanics.md`,
@@ -40,7 +41,8 @@ step 7, never by hand.
 4. Tests: in `human_gate_verb.rs`, move the owner case of the grant scene to `questions answer <id> --option
    <approving label>` and keep the agent case refused `answer-not-owner`; retire the `--source` case (the behaviour is
    removed). In `require.rs`, move the channel and refusal cases that used `GrantTarget::Ask` to answer through the
-   test asker directly (the channel rule they prove stays) and retire the `ask-unknown` case (removed). Name in the
+   test asker directly (the channel rule they prove stays) and retire the `ask-unknown` case (removed). In `cross_store.rs`, the owner on B grants the synced ask through the subject
+   form. In `store-declaration-vectors.json`, the `gate grant` vector becomes `grant --subject -`. Name in the
    commit which test now owns each moved case.
 5. Docs: add to section 1 of both specs the boundary sentence from `plan.md` Outcome, word for word, and below it one
    table between the lines `<!-- answer-boundary:table -->` and `<!-- /answer-boundary:table -->`, identical in both

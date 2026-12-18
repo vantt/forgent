@@ -4,7 +4,7 @@ title: "One verb answers a question; gate grant keeps only the subject form"
 status: draft
 priority: P3
 blockedBy: []
-base: 3fddf83b72b247938a1eb1688db95eaecd540d20
+base: e1caac2c56157bbba54bf73510d6aa3a097b6c47
 footprint:
   - plans/261218-1049-questions-gate-answer-boundary/**
   - docs/platform/questions/spec.md
@@ -13,6 +13,8 @@ footprint:
   - packages/component-authority/model/components.yaml
   - packages/human-gate/rust/src/ops.rs
   - packages/human-gate/rust/tests/require.rs
+  - packages/human-gate/rust/tests/cross_store.rs
+  - test/rust-host/fixtures/store-declaration-vectors.json
   - packages/human-gate/contracts/refusals.v1.json
   - apps/fgos/src/wiring/human_gate.rs
   - apps/fgos/tests/human_gate_verb.rs
@@ -62,6 +64,7 @@ gateway:<caller>`, `apps/fgos-gateway`), so `source-not-allowed` retires with it
 | The MCP refusal `agent-channel-cannot-grant` is not lost: MCP binds no answer at all, and `Door::grant` keeps the check for the subject form. | `apps/fgos-gateway/src/mcp.rs` (no bound function answers a question); `ops.rs` |
 | Production callers of `grant --ask`: none in code. It is named in two refusal texts (`human_gate.rs` ask output, `ops.rs` merge-consent text), two skill references, the routing skill, the how-to, the command manifest and the human-gate spec. | `rg "gate grant"` over the tree, 2026-12-18 |
 | `grant --subject` callers: `grant_subject` (in process, from `workflow answer --approve`) and the test helper `grantAsOwner` (`test/helpers/owner-and-agent-callers.mjs`, used by `test/git/e2e-consumer-noncoding.test.mjs`). Both stay unchanged. | `rg grant_subject`, `rg grantAsOwner` |
+| Two more uses of the ask form, found at the refresh on `e1caac2c56`: `packages/human-gate/rust/tests/cross_store.rs` grants a synced ask with `GrantTarget::Ask` (the cross-machine proof; it moves to the subject form, which answers the same pending ask), and `test/rust-host/fixtures/store-declaration-vectors.json` declares `gate grant --ask q-1` as a store-writing argv (it moves to `grant --subject -`). Neither changes behaviour or needs an owner decision. | `rg GrantTarget packages`; `rg -- "--ask" test` |
 | `--source` on `grant`: no caller in code or skills; only the verb test exercises its refusal. | `apps/fgos/tests/human_gate_verb.rs`; `rg "gate grant"` |
 | The component rows `questions` and `human-gate` in `components.yaml` say only `mustNotOwn: workflow gates` and `mustNotOwn: the question record`; the four docs tables are rendered from them by `fgos coding authority render`. | `packages/component-authority/model/components.yaml`; `docs/platform/component-boundary.md` line 64 |
 
@@ -129,7 +132,7 @@ The phase reruns impact on `Door::grant` and `GrantTarget` before editing.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [State the boundary and retire gate grant --ask](phase-01-boundary-and-retire-grant-ask.md) | - | docs/platform/questions/spec.md, docs/platform/human-gate/spec.md, docs/how-to/measure-a-real-case.md, packages/component-authority/model/components.yaml, packages/human-gate/rust/src/ops.rs, packages/human-gate/rust/tests/require.rs, packages/human-gate/contracts/refusals.v1.json, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/human_gate_verb.rs, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, core/skills/fgos-routing/SKILL.md, domains/coding/skills/fgos-coding-exploring/references/gate-mechanics.md, domains/coding/skills/fgos-coding-validating/references/gate-auto-approve-mechanics.md, changelog.d/261218-1049-gate-grant-subject-only.md | 1 | draft |
+| 1 | [State the boundary and retire gate grant --ask](phase-01-boundary-and-retire-grant-ask.md) | - | docs/platform/questions/spec.md, docs/platform/human-gate/spec.md, docs/how-to/measure-a-real-case.md, packages/component-authority/model/components.yaml, packages/human-gate/rust/src/ops.rs, packages/human-gate/rust/tests/require.rs, packages/human-gate/rust/tests/cross_store.rs, test/rust-host/fixtures/store-declaration-vectors.json, packages/human-gate/contracts/refusals.v1.json, apps/fgos/src/wiring/human_gate.rs, apps/fgos/tests/human_gate_verb.rs, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, core/skills/fgos-routing/SKILL.md, domains/coding/skills/fgos-coding-exploring/references/gate-mechanics.md, domains/coding/skills/fgos-coding-validating/references/gate-auto-approve-mechanics.md, changelog.d/261218-1049-gate-grant-subject-only.md | 1 | draft |
 
 One phase; the regenerated files of `verify.regenerate.files` (skill renders, the four rendered docs tables, the
 mutation census) are rebuilt by the pre-land verification and are in the plan footprint, not edited by hand.
