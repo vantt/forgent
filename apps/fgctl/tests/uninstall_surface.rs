@@ -64,19 +64,14 @@ impl World {
         let bin = project.join(".fgos").join("installation").join("bin");
         let log = home.join("shim-calls.log");
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let shim = bin.join("fgos");
-            std::fs::write(
-                &shim,
-                format!(
-                    "#!/bin/sh\necho \"$@\" >> '{}'\ncat <<'EOF'\n{answer}\nEOF\nexit {exit}\n",
-                    log.display()
-                ),
+        fgos_process::test_support::install_script(
+            &bin.join("fgos"),
+            format!(
+                "#!/bin/sh\necho \"$@\" >> '{}'\ncat <<'EOF'\n{answer}\nEOF\nexit {exit}\n",
+                log.display()
             )
-            .unwrap();
-            std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+            .as_bytes(),
+        );
         // The Windows launcher of a project is `fgos.cmd`; the stand-in logs its arguments and prints the answer.
         #[cfg(windows)]
         {

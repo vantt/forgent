@@ -10,6 +10,7 @@ footprint:
   - apps/fgos/src/**
   - apps/fgos/tests/**
   - apps/fgctl/tests/**
+  - apps/fgctl/Cargo.toml
   - apps/fgos-gateway/**
   - packages/*/rust/**
   - packages/execution/engine/**
@@ -134,12 +135,16 @@ owns it, and the follow-up re-measure is opened as a row.
 | 1 | [App tests install executables through one door; mailbox body test isolation](phase-01-apps-executables-and-mailbox-body.md) | - | apps/fgos/src/**, apps/fgos/tests/**, apps/fgctl/tests/** | 1 | draft |
 | 2 | [Package tests install executables through one door](phase-02-package-executables.md) | - | packages/*/rust/**, packages/execution/engine/**, domains/coding/rust/**, apps/fgos-gateway/**, Cargo.lock | 1 | draft |
 | 3 | [A staged addon is never moved away under a loading process](phase-03-addon-replaced-under-a-running-suite.md) | - | scripts/lib/git-addon-stage.mjs, scripts/lib/native-door.mjs, scripts/run-rust-dev-host.mjs, scripts/run-tests.mjs, docs/platform/git/spec.md, test/distribution/native-addon.test.mjs, test/scripts/run-tests.test.mjs | 1 | draft |
-| 4 | [Integrate, re-measure, closing gate](phase-04-integrate-and-remeasure.md) | 1, 2, 3 | plans/261218-1525-land-gate-failure-causes/reports/** | 2 | draft |
+| 4 | [Integrate, re-measure, closing gate](phase-04-integrate-and-remeasure.md) | 1, 2, 3 | plans/261218-1525-land-gate-failure-causes/reports/**, apps/fgctl/Cargo.toml, apps/fgctl/tests/uninstall_surface.rs, apps/fgctl/tests/git_wal_activation_gate.rs | 2 | draft |
 
 - **Wave 1:** phases 1, 2 and 3 run in parallel, each in its own worktree. Their footprints are disjoint:
   `apps/fgos/` and `apps/fgctl/` for phase 1, packages and domains plus `apps/fgos-gateway/` for phase 2, Node scripts
   and tests for phase 3.
 - **Wave 2:** phase 4 on the plan branch.
+- **Phase 4 also takes phase 1's two fgctl sites.** Phase 1 left `apps/fgctl/tests/uninstall_surface.rs` and
+  `apps/fgctl/tests/git_wal_activation_gate.rs` unconverted because fgctl's dev-dependency on `fgos-process` lacked
+  the `test-support` feature and `apps/fgctl/Cargo.toml` was outside every phase footprint. The lead assigned the one
+  manifest line and the two swaps to phase 4, so `apps/fgctl/Cargo.toml` joins the footprint (no `Cargo.lock` change).
 
 Hot files: `Cargo.lock` belongs to phase 2 alone. `packages/git/contracts/mutation-census.v1.json` is generated (it pins
 the digests of the scripts and sources it scans): a phase that changes a pinned file regenerates it on its branch, and

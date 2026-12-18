@@ -8,7 +8,9 @@
 
 ## Footprint
 
-`plans/261218-1525-land-gate-failure-causes/reports/**`.
+`plans/261218-1525-land-gate-failure-causes/reports/**`, and phase 1's two fgctl sites the lead assigned here:
+`apps/fgctl/Cargo.toml` (feature `test-support` on the `fgos-process` dev-dependency),
+`apps/fgctl/tests/uninstall_surface.rs`, `apps/fgctl/tests/git_wal_activation_gate.rs`.
 
 ## Steps
 

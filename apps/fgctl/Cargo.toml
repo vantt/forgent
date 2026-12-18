@@ -14,7 +14,7 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 fgos-git = { path = "../../packages/git/rust" }
-fgos-process = { path = "../../packages/process/rust" }
+fgos-process = { path = "../../packages/process/rust", features = ["test-support"] }
 sha2.workspace = true
 
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
