@@ -19,4 +19,4 @@ A confined supervisor can add one line to the board log through a door, and the 
 
 # Notes
 
-Options: an append/prepend form of session write, a request cap the board log fits, or a board log split by period. Owner picks if it needs a new mechanism (RUL104).
+Options: an append/prepend form of session write, a request cap the board log fits, or a board log split by period. Owner picks if it needs a new mechanism (RUL104 (better, not bigger)).

@@ -15,8 +15,8 @@ fgos friction rank shows class land-gate-failed 25 times across 26 refs between 
 
 # Done when
 
-The 25 records are read and grouped by cause with counts, each group naming the existing row that owns it or a new row. The avoidable groups get one plan with a fix per group, and a re-measure after the fix shows the class count falling (or says what still remains). No new gate, flag or retry loop is added for a cause the existing doors can remove (L10, RUL104).
+The 25 records are read and grouped by cause with counts, each group naming the existing row that owns it or a new row. The avoidable groups get one plan with a fix per group, and a re-measure after the fix shows the class count falling (or says what still remains). No new gate, flag or retry loop is added for a cause the existing doors can remove (L10, RUL104 (better, not bigger)).
 
 # Notes
 
-Read first: fgos friction list for class land-gate-failed (detail text of each record), docs/platform/land/spec.md, core/instructions/ready-plan-runs-unattended.md (baseline-relative closing gate, D-ADR0086), plans/reports/analysis-261211-1052-land-tail-measures-and-friction-gap.md. Related: p-6zzm6c3fxc and p-szbeke5db4 (git-timeout), p-4k7nx6y7yu (trunk red). Keep the plan draft; the owner decides when it runs.
+Read first: fgos friction list for class land-gate-failed (detail text of each record), docs/platform/land/spec.md, core/instructions/ready-plan-runs-unattended.md (baseline-relative closing gate, D-ADR0086 (closing gate measured against the branch point)), plans/reports/analysis-261211-1052-land-tail-measures-and-friction-gap.md. Related: p-6zzm6c3fxc and p-szbeke5db4 (git-timeout), p-4k7nx6y7yu (trunk red). Keep the plan draft; the owner decides when it runs.
