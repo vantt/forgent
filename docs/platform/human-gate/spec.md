@@ -359,15 +359,15 @@ built: an unguarded consent outside a repository would be a second consent sourc
   boundary sentence and verb table of section 1 stand word for word in the questions spec.
 - **2026-12-18 — merge consent asks only about what the admitted plan did not show** (row p-i3g5mef3w7, plan
   `261218-1049-merge-consent-plan-footprint`, owner answer q-jzlvzktpfh option A). 20 of 80 commits asked at the
-  land, mostly for paths their plan had listed. (D1) The approved scope is the plan's footprint in its `plan.md` at the
+  land, mostly for paths their plan had listed. The approved scope is the plan's footprint in its `plan.md` at the
   claim base, without widens: a widen recorded after admission is the lead's own judgment and was never shown, so a
   widened high path still asks; the effective footprint of `supervisor footprint` was rejected because a lead could
-  widen and then be granted on its widen. (D2) A high class counts as shown only when an entry names it, and a write
+  widen and then be granted on its widen. A high class counts as shown only when an entry names it, and a write
   must lie inside the entry that names its class; wide globs and `**`-led classes name nothing, which only ever asks
-  more. (D3) The land resolves the plan from the branch name, never from a flag: a gate must not open for a typed flag
+  more. The land resolves the plan from the branch name, never from a flag: a gate must not open for a typed flag
   (section 1). A branch name can be chosen by anyone, so a branch named after another running plan is granted inside
-  that plan's admitted footprint; the record names plan and base, and this is the same-user limit of section 7. (D4)
+  that plan's admitted footprint; the record names plan and base, and this is the same-user limit of section 7.
   The Iron Law stays its own refusal before consent: it is the caller's statement that a failing test came first, not
   an approval, and folding it into the plan grant would turn a test-first proof into an approval nobody gave; the
-  bare `--acknowledge-iron-law` assertion is row p-mi3rofswm7. (D5) The door names no plan: it takes an approved scope
+  bare `--acknowledge-iron-law` assertion is row p-mi3rofswm7. The door names no plan: it takes an approved scope
   (globs plus a source text); the host's land wiring is its first and only supplier.
