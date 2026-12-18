@@ -9,7 +9,7 @@ import {ensureHostBin, ensureGitAddon as buildAddon, reuseGitAddon, gitAddonDire
 import {archiveDirectory, ARCHIVE_SHA256} from '../../scripts/ort-static.mjs';
 import {DEV_ADDON_FILE, readDevAddon, writeDevHostRelease} from '../../scripts/lib/dev-host-manifest.mjs';
 import {ensureGitAddon, root} from '../helpers/git-addon.mjs';
-import { nativeAddonLibraryName, gitCapabilitiesForHost } from '../../scripts/lib/release-artifact.mjs';
+import { nativeAddonLibraryName, gitCapabilitiesForHost, nativeAddonComponent } from '../../scripts/lib/release-artifact.mjs';
 const built = ensureGitAddon();
 
 // A verified ort archive in the machine folder `env` names, so a script's ensureOrtStatic never downloads it.
@@ -117,6 +117,14 @@ test('only registered Linux and Windows releases advertise C5 and fence-backed G
   assert.deepEqual(gitCapabilitiesForHost('linux', 'x64'), ['git-wal-v1']);
   assert.deepEqual(gitCapabilitiesForHost('win32', 'x64'), ['git-wal-v1']);
   assert.deepEqual(gitCapabilitiesForHost('darwin', 'arm64'), []);
+});
+
+test('a host with no published release still gets a native addon component named for itself', () => {
+  // No existing test covers this: the test above proves only the capability list, while the component's own
+  // `target` is what scripts/lib/native-door.mjs compares with, so a refusal here would hide the addon on macOS.
+  const component = nativeAddonComponent(built.addon, 'native/fgos.node', root, 'darwin', 'arm64');
+  assert.equal(component.target, 'darwin-arm64');
+  assert.deepEqual(component.capabilities, []);
 });
 
 test('a script reuses a fresh staged addon without cargo and names a stale one it cannot rebuild', {skip: process.platform === 'win32' || process.getuid?.() === 0}, () => {
