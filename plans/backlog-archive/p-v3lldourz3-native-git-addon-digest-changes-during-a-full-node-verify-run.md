@@ -1,7 +1,8 @@
 ---
 id: p-v3lldourz3
 title: Native git addon digest changes during a full Node verify run
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 workType: task

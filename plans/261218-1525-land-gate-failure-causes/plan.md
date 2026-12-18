@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Land gate failures: 25 records grouped by cause; the load-flake causes that moved into verify are fixed at their root"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 base: f6e4ea18314350459bfdd3961609d34698c3dbc6

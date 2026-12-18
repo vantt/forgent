@@ -1,7 +1,8 @@
 ---
 id: p-ein2j3mkf7
 title: "Land gate fails often: 25 land-gate-failed friction records in 3 days; find the causes and remove the avoidable ones (land, P1)"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: land
 workType: task

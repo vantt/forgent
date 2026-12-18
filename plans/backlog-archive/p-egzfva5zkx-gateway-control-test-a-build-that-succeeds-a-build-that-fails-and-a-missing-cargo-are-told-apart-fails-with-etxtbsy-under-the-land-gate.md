@@ -1,7 +1,8 @@
 ---
 id: p-egzfva5zkx
 title: gateway_control test a_build_that_succeeds_a_build_that_fails_and_a_missing_cargo_are_told_apart fails with ETXTBSY under the land gate
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: unplaced
 created: 2026-12-10
