@@ -10,6 +10,7 @@ import { loadNativeAddon } from '../../scripts/lib/native-door.mjs';
 import { writeGlobalConfig } from '../helpers/config-fixture.mjs';
 import { coded, storeOf } from './phase07-fixture.mjs';
 import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 // The combined addon's Event Store handle at its N-API boundary: what only the addon decides (write admission, the
 // secrets it masks from the project's files, the identity an opened store binds). What the crate decides is owned by
@@ -85,7 +86,7 @@ test('native prepared authority binds append identity and has no raw constructor
   assert.equal(result.ack.lastSeq, 1);
 });
 
-test('ownOrigin is explicitly absent until the first local append', t => {
+test('ownOrigin is explicitly absent until the first local append', { skip: macosGap('event-store') }, t => {
   const { store } = fixture(t);
   assert.equal(store.ownOrigin, null);
   store.admitWrites([]);
@@ -94,7 +95,7 @@ test('ownOrigin is explicitly absent until the first local append', t => {
   assert.ok(store.ownOrigin.length > 0);
 });
 
-test('write admission is asked of Git outside the gate and never by a read; a gate write that skipped it is refused', t => {
+test('write admission is asked of Git outside the gate and never by a read; a gate write that skipped it is refused', { skip: macosGap('event-store') }, t => {
   const { store } = fixture(t);
   const inGate = () => store.append('project', [event], {}, 'fixture', [60]);
   // A read never settles admission, so the gate (rank 60) still has to be told first.

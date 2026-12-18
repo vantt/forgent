@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { FAKE_HERDR, bwrapUsable, createTerminalProject, noHost, readJson, waitUntil } from './support/terminal-harness.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 const projects = [];
 after(() => { for (const project of projects) project.stop(); });
@@ -26,7 +27,7 @@ async function finishAttempt(project, run) {
   return { brief, resultPath, exit, agent };
 }
 
-test('a herdr-spawn seat runs as a terminal attempt: brief typed by the supervisor, pane closed once, settled by the step', { skip: noHost, timeout: 180_000 }, async () => {
+test('a herdr-spawn seat runs as a terminal attempt: brief typed by the supervisor, pane closed once, settled by the step', { skip: noHost || macosGap('confinement'), timeout: 180_000 }, async () => {
   const project = await newProject('life');
   const run = project.startController();
   const { brief, exit, agent } = await finishAttempt(project, run);
@@ -59,7 +60,7 @@ test('a herdr-spawn seat runs as a terminal attempt: brief typed by the supervis
   assert.equal(fs.existsSync(path.join(attemptDir, 'controller', 'commands')), false, 'no launch-command record of the old herdr door');
 });
 
-test('the agent runs as the attempt: its writer id is minted from the attempt, the controller\'s session ids, pane variables and every name outside the worker allowlist never reach it', { skip: noHost, timeout: 180_000 }, async () => {
+test('the agent runs as the attempt: its writer id is minted from the attempt, the controller\'s session ids, pane variables and every name outside the worker allowlist never reach it', { skip: noHost || macosGap('confinement'), timeout: 180_000 }, async () => {
   const project = await newProject('ident');
   const run = project.startController({ env: { CLAUDE_CODE_SESSION_ID: 'parent-session', CODEX_THREAD_ID: 'parent-thread', HERDR_PANE_ID: 'cockpit:p1', TERM: 'xterm-256color', CANARY_SECRET: 'x', CLAUDE_CODE_MESSAGING_TOKEN: 'x', CLAUDE_CODE_CHILD_SESSION: '1', SOME_PROVIDER_API_KEY: 'x' } });
   const { exit, agent } = await finishAttempt(project, run);
@@ -82,7 +83,7 @@ test('the agent runs as the attempt: its writer id is minted from the attempt, t
   }
 });
 
-test('codex gets the attempt writer id as an explicit setting of its argv, the other CLIs inherit the environment', { skip: noHost, timeout: 180_000 }, async () => {
+test('codex gets the attempt writer id as an explicit setting of its argv, the other CLIs inherit the environment', { skip: noHost || macosGap('confinement'), timeout: 180_000 }, async () => {
   const project = await newProject('codex');
   const run = project.startController({ executor: project.executor({ kind: 'codex', commandName: 'codex' }), timeoutMs: 20_000 });
   await project.waitBriefTyped();
@@ -98,7 +99,7 @@ test('codex gets the attempt writer id as an explicit setting of its argv, the o
   await run.exited;
 });
 
-test('an agent that never started settles as a failed attempt with a named reason and keeps its pane', { skip: noHost, timeout: 180_000 }, async () => {
+test('an agent that never started settles as a failed attempt with a named reason and keeps its pane', { skip: noHost || macosGap('confinement'), timeout: 180_000 }, async () => {
   const project = await newProject('never');
   project.setFlag('no-process');
   const run = project.startController();
@@ -114,7 +115,7 @@ test('an agent that never started settles as a failed attempt with a named reaso
   assert.equal(project.agentStarts().length, 0, 'no agent ran');
 });
 
-test('a pane stopped on the provider\'s own limit screen settles as a provider limit, not as a person to wait for', { skip: noHost, timeout: 180_000 }, async () => {
+test('a pane stopped on the provider\'s own limit screen settles as a provider limit, not as a person to wait for', { skip: noHost || macosGap('confinement'), timeout: 180_000 }, async () => {
   const project = await newProject('limit');
   project.setVerdict('blocked');
   project.setScreen("■ You've hit your usage limit. Upgrade to Pro or try again at 11:40 PM.\n");
@@ -127,7 +128,7 @@ test('a pane stopped on the provider\'s own limit screen settles as a provider l
   assert.equal(readJson(path.join(project.attemptDir(), 'steps', 'release-slot.json')).detail.disposition, 'close', 'the stopped worker output is captured');
 });
 
-test('an agent stopped on a trust prompt ends as blocked, not as a timeout, and the failure names the screen and the repair', { skip: noHost, timeout: 180_000 }, async () => {
+test('an agent stopped on a trust prompt ends as blocked, not as a timeout, and the failure names the screen and the repair', { skip: noHost || macosGap('confinement'), timeout: 180_000 }, async () => {
   const project = await newProject('trustprompt');
   project.setVerdict('blocked');
   project.setScreen('  Trust this folder? Codex can read, edit, and run files here.\n› 1. Trust and continue\n  2. Back to Agent Command Center\n');
@@ -143,7 +144,7 @@ test('an agent stopped on a trust prompt ends as blocked, not as a timeout, and 
   assert.equal(project.callsStarting('tab create').length, 1, 'no second candidate was tried');
 });
 
-test('an executor declared by invocations[] runs the same way as one declared flat', { skip: noHost, timeout: 180_000 }, async () => {
+test('an executor declared by invocations[] runs the same way as one declared flat', { skip: noHost || macosGap('confinement'), timeout: 180_000 }, async () => {
   const project = await newProject('invocations');
   const { command, args, env, interactiveMode } = project.executor({ commandName: 'claude' });
   const run = project.startController({ modelPolicies: { [command]: { standard: 'sonnet' } }, executor: { kind: 'agent', allowCrossProvider: true, invocations: [{ id: 'seat-herdr', via: 'cli', adapter: 'herdr-spawn', command, args, env, interactiveMode }] } });
@@ -153,7 +154,7 @@ test('an executor declared by invocations[] runs the same way as one declared fl
   assert.equal(readJson(path.join(project.attemptDir(), 'envelope.json')).host, 'terminal');
 });
 
-test('the brief the pane agent reads names the one result path, the outbox claim', { skip: noHost, timeout: 180_000 }, async () => {
+test('the brief the pane agent reads names the one result path, the outbox claim', { skip: noHost || macosGap('confinement'), timeout: 180_000 }, async () => {
   const project = await newProject('briefcontract');
   const run = project.startController();
   const { brief, exit } = await finishAttempt(project, run);

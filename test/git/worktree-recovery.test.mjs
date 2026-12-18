@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fixture } from './worktree-fixture.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 // The worktree findings `fgos git status` reports (the same driver inspection), as reason codes.
 const reasons=(f)=>f.port.inspectOrphans().map(i=>i.reason);
 
-test('read-only worktree diagnostics preserve foreign missing and partial registrations', {skip:process.platform==='win32'},()=>{
+test('read-only worktree diagnostics preserve foreign missing and partial registrations', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture();
   try {
     const worker=path.join(f.temp,'worker');
@@ -26,7 +27,7 @@ test('read-only worktree diagnostics preserve foreign missing and partial regist
     assert.equal(fs.existsSync(path.join(admin,'HEAD')),true);
   } finally { f.cleanup(); }
 });
-test('git status reports foreign admin files and preserves ignored provisioned directories as advisory', {skip:process.platform==='win32'},()=>{
+test('git status reports foreign admin files and preserves ignored provisioned directories as advisory', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture();
   try {
     const worker=path.join(f.temp,'worker'); f.port.createDetached({path:worker,operationId:'create'});

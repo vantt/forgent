@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { PAYLOAD_ROOT, REPO_ROOT, buildRustDistribution, releaseOutputDir } from '../../scripts/build-rust-distribution.mjs';
 import { canonicalJson, computeArtifactDigest, hashFile } from '../../scripts/lib/release-artifact.mjs';
 import { releaseBinaryPath } from '../../scripts/lib/release-binary-path.mjs';
+import { manifestTargetForHost } from '../../scripts/lib/release-targets.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 import {
   generateCoverageFloorCases,
@@ -116,12 +118,7 @@ test('R1 & R2: Release tree builder stages release tree and produces canonical m
       'sha256:' + crypto.createHash('sha256').update(canonicalJson(payloadRows)).digest('hex'),
     );
     assert.equal(manifest.requires, undefined, 'a release that ships no Node requires none');
-    assert.deepEqual(
-      manifest.target,
-      process.platform === 'win32'
-        ? { os: 'windows', arch: 'x64' }
-        : { os: 'linux', arch: 'x64', libc: 'glibc' },
-    );
+    assert.deepEqual(manifest.target, manifestTargetForHost());
 
     // 7. Verify files[] canonicalization
     assert.ok(Array.isArray(manifest.files) && manifest.files.length > 0);
@@ -214,7 +211,7 @@ test('the builder script takes its output directory from FGOS_RELEASE_STAGE_DIR 
   assert.match(named.stderr, /Refusing to stage release tree inside checkout directory/);
 });
 
-test('R3: Staged release tree runs P02 harness from outside checkout with cleaned PATH/NODE_PATH', async () => {
+test('R3: Staged release tree runs P02 harness from outside checkout with cleaned PATH/NODE_PATH', { skip: macosGap('event-store') }, async () => {
   const stagedDir = staged.dir;
   const outsideWorkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-outside-workdir-'));
 

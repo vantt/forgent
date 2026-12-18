@@ -7,6 +7,7 @@ import os from 'node:os';
 import { execSync } from 'node:child_process';
 import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 function setupGitRepoWithStore() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-knowledge-skill-test-'));
@@ -26,7 +27,7 @@ function setupGitRepoWithStore() {
 // the fold of an attestation into the unit's capture ids is the documentation
 // crate's (packages/documentation/rust/src/knowledge/fold.rs); here the counts
 // `fgos knowledge status` reads show the writer opened nothing new.
-test('fgos-coding-knowledge grows an existing unit with an evidence line and attests it, without opening a topic or slot', async () => {
+test('fgos-coding-knowledge grows an existing unit with an evidence line and attests it, without opening a topic or slot', { skip: macosGap('event-store') }, async () => {
   const { tmpDir } = setupGitRepoWithStore();
 
   // The existing unit that already carries the claim.

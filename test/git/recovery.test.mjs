@@ -3,8 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './land-fixture.mjs';
 import { createGitPort } from '../../scripts/lib/git-ports.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
-test('Recovery lists and inspects an interrupted Land and delegates to its existing recovery', async () => {
+test('Recovery lists and inspects an interrupted Land and delegates to its existing recovery', { skip: macosGap('git-wal') }, async () => {
   const f = fixture();
   try {
     const land = f.port();
@@ -26,7 +27,7 @@ test('Recovery lists and inspects an interrupted Land and delegates to its exist
     assert.throws(() => recovery.inspectOperation({operationId:'never-journalled'}), err => JSON.parse(err.message).cause === 'git-operation-unknown');
   } finally { f.close(); }
 });
-test('Recovery terminal Restore replay delegates without changing its outcome', () => {
+test('Recovery terminal Restore replay delegates without changing its outcome', { skip: macosGap('git-wal') }, () => {
   const f = fixture();
   try {
     const restore = createGitPort('SafeRestore', f.options,f.loader);

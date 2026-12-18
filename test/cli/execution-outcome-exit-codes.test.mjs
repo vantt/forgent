@@ -10,6 +10,7 @@ import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { capabilityServedBy, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 // The error categories' exit codes: one table the host embeds (packages/host-runtime/rust/src/exit_codes.rs).
 const EXIT_CODES = JSON.parse(fs.readFileSync(new URL('../../packages/host-runtime/contracts/exit-codes.v1.json', import.meta.url), 'utf8')).categories;
@@ -80,7 +81,7 @@ if (match) {
 // `outcome_rules_replay`) over packages/execution/contracts/core-loops/outcome.v1.json. This file proves the CLI
 // exits with them.
 
-test('fgos run exits with code 0 on pass while emitting valid json envelope', () => {
+test('fgos run exits with code 0 on pass while emitting valid json envelope', { skip: macosGap('confinement') }, () => {
   const { repoDir, stateDir } = setupTestRepo();
   try {
     const unitFile = path.join(repoDir, 'unit.json');
@@ -134,7 +135,7 @@ test('fgos run exits with code 4 on policy-refusal while emitting valid json env
   }
 });
 
-test('fgos run exits with code 11 on execution-failure via real CLI', () => {
+test('fgos run exits with code 11 on execution-failure via real CLI', { skip: macosGap('confinement') }, () => {
   const { repoDir, stateDir } = setupTestRepo();
   try {
     const workerScript = path.join(repoDir, 'fail-worker.mjs');
