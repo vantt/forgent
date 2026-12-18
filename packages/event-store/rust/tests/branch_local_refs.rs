@@ -1,3 +1,5 @@
+// Requires a Git write (`seal` and `promote` use the Git journal) and a supported platform (`append::append`).
+#![cfg(target_os = "linux")]
 use crate::common;
 use crate::common::Repo;
 use fgos_event_store::{

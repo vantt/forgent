@@ -1,3 +1,4 @@
+// Requires a Git write (publishes legacy and seal Git refs).
 #![cfg(target_os = "linux")]
 use crate::reader_support::*;
 use fgos_event_store::{

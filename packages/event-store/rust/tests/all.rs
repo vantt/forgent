@@ -5,8 +5,7 @@
 //! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
 
 mod common;
-// The reader and sync fixtures write state roots with `std::os::unix` modes, and every file that uses them is a
-// Linux proof, so both are declared under that gate.
+// Requires a Git write (every file that uses `reader_support` or `sync_support` seals, publishes or syncs on Git refs).
 #[cfg(target_os = "linux")]
 mod reader_support;
 #[cfg(target_os = "linux")]

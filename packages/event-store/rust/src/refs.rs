@@ -122,10 +122,10 @@ fn pages(
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use fgos_git::{GitDriver, HeadFact, RefPrefix, RepoHandle, ResolveRepo};
-    use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+    use std::{fs, path::Path, process::Command};
 
     fn git(p: &Path, args: &[&str]) {
         let ok = Command::new("git")
@@ -139,10 +139,16 @@ mod tests {
     }
     /// Branches `a`..`e` and one event ref; HEAD attached to `head`.
     fn repo(name: &str, head: &str) -> (std::path::PathBuf, GitDriver, RepoHandle) {
-        let root = std::env::temp_dir().join(format!("es-refs-{name}-{}", std::process::id()));
+        let root = fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("es-refs-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir(&root).unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        }
         git(&root, &["init", "-q", "--initial-branch=a", "repo"]);
         let repo = root.join("repo");
         git(
