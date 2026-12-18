@@ -42,9 +42,9 @@ This component owns:
 | Consent to a merge on its real diff | `merge_consent` (section 8) |
 
 It does not own: the question record, its answer and who may answer (questions); the status of a Work item, including
-`awaiting-human` (work-item); the schema of the `riskPaths` section (config, read here); whether a diff needs
-failing-test-first proof once its classes are known (the Iron Law, runner
-RUL34 (Iron Law applies on an `ironLaw: true` path class)).
+`awaiting-human` (work-item); the schema of the `riskPaths` section (config, read here); failing-test-first, which is
+doctrine of the implement skill and no gate reads ("Failing test first", since
+D-ADR0096 (the Iron Law refusal leaves the land)).
 
 **One boundary, one verb per act.** The questions door records every answer to a question, a gate's ask included; the human gate door never records an answer, it only judges whether a recorded answer grants a gate, and grants a subject that has no question yet. Who uses which verb for which act (the same table stands in `docs/platform/questions/spec.md section 1`):
 
@@ -89,9 +89,7 @@ Work view (`fgos show` (retired before 468c61e7a6), `fgos list`), the dashboard 
   (`apps/fgos/src/wiring/gate_level.rs`) reads it through the effective config (`fgos-config`) and the project root
   resolver (`fgos-git` `invocation_root`), and serves `gate.level.show`. The component has no infrastructure
   exception.
-- The level never touches the Iron Law (`ironLaw.level`, runner
-  RUL64 (the Iron Law's own config key, fail-closed to `ask`)), and it never applies to a merge or a Workflow step
-  (section 5).
+- The level never applies to a merge or a Workflow step (section 5).
 
 ## 4. Verb and ports
 
@@ -153,24 +151,24 @@ Decide reads no words: no title, description or heavy-keyword list reaches it
 - A subject is `high` when it deletes tracked files, reaches outside its worktree, or writes or deletes a path of a
   `high` class; `medium` for a path of a `medium` class; else `low`. High wins over medium over low.
 - The classes are the effective config's `riskPaths.classes`: a **map keyed by class name**, each class
-  `{risk: high|medium, ironLaw: bool, patterns: [glob]}`, merged deep across levels (`x-fgos-merge: deep`). A project
+  `{risk: high|medium, patterns: [glob]}`, merged deep across levels (`x-fgos-merge: deep`). A project
   adds a class or changes one by its name in `.fgos/config.yaml`, and switches a standard class off with `null`. A
   list would not merge across levels and a project's rows would drop the bundled ones, which is why it is a map.
 - Patterns match through `packages/write-scope` (the same glob dialect as frames and write scopes); a glob the
   grammar refuses matches nothing, so a malformed class never widens a grant.
-- **The generic standard set** (owner answer Q4 (a), `core/config-standard/riskPaths.yaml`), all `high`, none
-  `ironLaw`: `migrations` (`**/migrations/**`, `**/*.sql`), `ci` (`.github/workflows/**`), `secrets` (`**/.env*`,
+- **The generic standard set** (owner answer Q4 (a), `core/config-standard/riskPaths.yaml`), all `high`:
+  `migrations` (`**/migrations/**`, `**/*.sql`), `ci` (`.github/workflows/**`), `secrets` (`**/.env*`,
   `**/*secret*`, `**/*.pem`, `**/*.key`).
-- **This repository's rows** (`.fgos/config.yaml`), all `high`: `iron-law` (`ironLaw: true`; the former Iron Law
-  module list, each retired Node module repointed to the Rust file that does its job now:
-  `packages/execution/rust/src/**`, `packages/execution/engine/src/**`, `apps/fgos/src/main.rs`,
+- **This repository's rows** (`.fgos/config.yaml`), all `high`: `iron-law` (the execution crates and the host's
+  composition root: `packages/execution/rust/src/**`, `packages/execution/engine/src/**`, `apps/fgos/src/main.rs`,
   `apps/fgos/src/wiring/backlog_door.rs`, `packages/work-item/rust/src/model/transition.rs`,
-  `packages/workflow/rust/src/propose/classify.rs`, `packages/work-item/rust/src/model/stage.rs`,
-  `packages/workflow/rust/src/definition/catalog.rs`, `packages/distribution/rust/src/bin_cache.rs`), `cores` (`packages/git/**`, `packages/holder-lock/**`, `packages/event-store/**`),
-  `human-gate` (`packages/human-gate/**`), `contracts` (`packages/*/contracts/**`) and `config-schema`
-  (`core/config-schema/**`).
-- **The Iron Law reads the same classes.** It applies when a changed path is in a class with `ironLaw: true`;
-  `risk::iron_law` answers it for the land door's diff, and never reads a description.
+  `packages/work-item/rust/src/model/stage.rs`, `packages/workflow/rust/src/propose/classify.rs`,
+  `packages/workflow/rust/src/definition/catalog.rs`, `packages/distribution/rust/src/bin_cache.rs`), `cores`
+  (`packages/git/**`, `packages/holder-lock/**`, `packages/event-store/**`), `human-gate` (`packages/human-gate/**`),
+  `contracts` (`packages/*/contracts/**`) and `config-schema` (`core/config-schema/**`).
+- **No class carries a second verdict.** The `iron-law` class is only a `high` class: the Iron Law refusal and the
+  class field `ironLaw` were retired (D-ADR0096 (the Iron Law refusal leaves the land)); a config that still holds
+  `ironLaw` or a class field `ironLaw` is warned `config-unknown-key` `retired` and keeps working.
 
 ## 7. Channels: what grants and what does not
 
@@ -229,11 +227,11 @@ hook.
 | Discovery advance out of the context gate (`src/intake/discovery.mjs`): the locked-context path and a clear verdict out of the exploring-phase step | `context`, `work:<id>#contextApprove`, writes = the item's footprint | `require` (removed in `471aa547aa`) |
 | Materialize of a plan's children (`resolvePlan` in `src/intake/plan.mjs`), before any child is written | `plan`, `work:<id>#validateApprove`, writes = footprint plus each child's | `require`, then one `ask` and an `awaiting-human` park carrying `askId`; a `need-human` verdict always asks (removed in `471aa547aa`) |
 | Workflow admission of a step guarded by `human-consent` (`src/workflow/case-admission.mjs` (retired; last at `3fda0e6433`)) and the drain that folds an approved round | `workflow-step`, `case:<run>#<step>`, the step digest | `require` through the `requireConsent` port |
-| `fgos land` of a branch onto the trunk, at the start of every attempt before a candidate is built (the consent port of `packages/land/rust/src/land.rs`, wired in `apps/fgos/src/wiring/human_gate.rs`). A land onto another branch and a paths land are not asked | `merge`, `work:<branch>` (a character a ref segment does not take reads `-`), facts and digest of the branch's own real diff from its merge base with the trunk; the approved scope is the footprint of the running plan the branch serves, as its `plan.md` stood at the plan's claim base (`docs/platform/land/spec.md`) | the Iron Law (`risk::iron_law`), then `merge_consent` in process |
+| `fgos land` of a branch onto the trunk, at the start of every attempt before a candidate is built (the consent port of `packages/land/rust/src/land.rs`, wired in `apps/fgos/src/wiring/human_gate.rs`). A land onto another branch and a paths land are not asked | `merge`, `work:<branch>` (a character a ref segment does not take reads `-`), facts and digest of the branch's own real diff from its merge base with the trunk; the approved scope is the footprint of the running plan the branch serves, as its `plan.md` stood at the plan's claim base (`docs/platform/land/spec.md`) | `merge_consent` in process |
 
-At the land the Iron Law refuses `iron-law-unacknowledged` for a changed path in an `ironLaw: true` class, unless the
-caller passes `--acknowledge-iron-law` or `ironLaw.level` is exactly `warn` (the land goes on and says so on stderr).
-A policy answer the store cannot record still lets the land through, with a warning, as a skill gate's does.
+At the land merge consent is the only gate, and a path of the `iron-law` class asks as any other `high` path: the
+Iron Law refusal is gone (D-ADR0096 (the Iron Law refusal leaves the land)). A policy answer the store cannot record
+still lets the land through, with a warning, as a skill gate's does.
 
 A grant recorded by a skill's `fgos gate check` (`auto`) or by a human answer covers the same subject at the guarded
 step; the skill prose no longer asks the agent to obey anything. `merge next` reports a `merge-consent-missing` as
@@ -371,3 +369,11 @@ built: an unguarded consent outside a repository would be a second consent sourc
   an approval, and folding it into the plan grant would turn a test-first proof into an approval nobody gave; the
   bare `--acknowledge-iron-law` assertion is row p-mi3rofswm7. The door names no plan: it takes an approved scope
   (globs plus a source text); the host's land wiring is its first and only supplier.
+- **2026-12-18 — D-ADR0096 (the Iron Law refusal leaves the land)** (owner answer A on q-wb6tznw64v). The land no
+  longer refuses `iron-law-unacknowledged` and its acknowledge flag is gone: nothing checked that a failing test came
+  first, so a flag the caller typed for itself was the only way through (19 of 204 lands met it, 17 with a test of the
+  same crate; `plans/261218-1217-iron-law-refusal-from-facts/reports/measure-261218-1217-iron-law-before.md`).
+  `risk::iron_law` and the `iron_law` fields of `Risk`, `Match` and `PathClass` are deleted; the `iron-law` class
+  stays `high`, so merge consent still asks on it. `ironLaw` and `riskPaths.classes.*.ironLaw` are retired config
+  keys. Failing-test-first stays doctrine in the implement skill. The narrative is in
+  `docs/platform/runner/decisions/h-36d872fbb0e5.md`.
