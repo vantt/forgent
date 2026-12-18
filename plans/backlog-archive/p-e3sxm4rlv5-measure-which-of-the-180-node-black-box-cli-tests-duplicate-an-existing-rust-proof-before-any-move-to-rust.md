@@ -1,7 +1,8 @@
 ---
 id: p-e3sxm4rlv5
 title: Measure which of the 180 Node black-box CLI tests duplicate an existing Rust proof, before any move to Rust
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: packaging-distribution
 workType: task

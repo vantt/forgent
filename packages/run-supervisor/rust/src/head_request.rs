@@ -4108,6 +4108,26 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
         fgos_session_host::release::environment_fingerprint()
     }
 
+    /// The merge base of `tip` with the trunk tip (the project root's `HEAD`, as a release run reads it).
+    fn branch_point(&self, tip: &str) -> Result<String, String> {
+        let trunk = fgos_session_host::release::ReleasePorts::trunk_tip(self)?;
+        let (driver, repo) = fgos_git::GitDriver::open_at(&self.cfg.cwd)
+            .map_err(|e| format!("git did not run: {e:?}"))?
+            .ok_or_else(|| "the project root is not a git repository".to_string())?;
+        let oid = |text: &str| {
+            fgos_git::Oid::parse(text, repo.object_format())
+                .map_err(|e| format!("{text} is not a commit id: {e:?}"))
+        };
+        let facts = driver
+            .compare_commits(&repo, &oid(&trunk)?, &oid(tip)?)
+            .map_err(|e| format!("git merge-base did not answer: {e:?}"))?;
+        facts["mergeBase"]
+            .as_str()
+            .filter(|base| !base.is_empty())
+            .map(String::from)
+            .ok_or_else(|| "the tip shares no history with the trunk".to_string())
+    }
+
     fn recorded_green(
         &self,
         key: &fgos_session_host::release::CheckKey,
