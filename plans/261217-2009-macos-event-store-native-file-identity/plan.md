@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The Event Store has a native file identity on macOS, and its tests run there"
-status: running
+status: done
 priority: P2
 blockedBy: []
 footprint:
@@ -97,7 +97,7 @@ Impact analysis: the provider answers `in-process` for this repository; phase 1 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Add the macOS identity, keep writes refused, add the macOS run](phase-01-identity-and-macos-run.md) | - | packages/event-store/rust/**, Cargo.lock, .github/workflows/event-store-macos.yml, docs/platform/event-store/spec.md | 1 | done |
-| 2 | [Read the macOS run, settle the gates, close](phase-02-macos-run-and-close.md) | 1 | packages/event-store/rust/**, .github/workflows/event-store-macos.yml, .github/workflows/ci.yml, docs/platform/event-store/spec.md, docs/platform/packaging-distribution/spec.md, plans/261217-2009-macos-event-store-native-file-identity/reports | 2 | parked |
+| 2 | [Read the macOS run, settle the gates, close](phase-02-macos-run-and-close.md) | 1 | packages/event-store/rust/**, .github/workflows/event-store-macos.yml, .github/workflows/ci.yml, docs/platform/event-store/spec.md, docs/platform/packaging-distribution/spec.md, plans/261217-2009-macos-event-store-native-file-identity/reports | 2 | done |
 
 ## Unattended run
 

@@ -1,7 +1,8 @@
 ---
 id: p-udfc3pk6f2
 title: "macOS: give the Event Store a native file identity on macOS"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: event-store
 workType: task
