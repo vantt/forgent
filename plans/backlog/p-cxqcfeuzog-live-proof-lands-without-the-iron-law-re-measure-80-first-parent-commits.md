@@ -11,7 +11,7 @@ createdBy: agent:claude-aiwa@fg-server
 
 # Why
 
-Plan 261218-1217-iron-law-refusal-from-facts landed (bf94bbff0a, D-ADR0096). Its criterion 6 is provable only on the activated release.
+Plan 261218-1217-iron-law-refusal-from-facts landed (bf94bbff0a, D-ADR0096 (the Iron Law refusal leaves the land)). Its criterion 6 is provable only on the activated release.
 
 # Done when
 

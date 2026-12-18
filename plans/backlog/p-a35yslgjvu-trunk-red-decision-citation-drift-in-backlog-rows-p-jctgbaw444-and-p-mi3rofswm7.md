@@ -21,4 +21,4 @@ The two row files cite decisions in the checked form and the drift check is gree
 
 Opened at the close of plan 261125-1125-orchestration-skeleton-players.
 
-Reported 2026-12-18 by the lead of plan 261217-2007-macos-git-wal-port (help event f25c4bc913d1fc07): plans/backlog/p-cxqcfeuzog-*.md line 14 cites ADR0096 with no gloss; on main since 66e6a0e080. The same check also fails in release ticket c-3778282-1797600522381.
+Reported 2026-12-18 by the lead of plan 261217-2007-macos-git-wal-port (help event f25c4bc913d1fc07): plans/backlog/p-cxqcfeuzog-*.md line 14 cites D-ADR0096 (the Iron Law refusal leaves the land) with no gloss; on main since 66e6a0e080. The same check also fails in release ticket c-3778282-1797600522381.
