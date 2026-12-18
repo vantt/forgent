@@ -1,5 +1,7 @@
 # Phase 5: integrate, read the macOS runs, close
 
+Parked: main checkout dirty: widen and land refused main-checkout-dirty-overlap; lifts: q-jv55iibzwb
+
 ## Inputs
 The merged plan branch `macos-node-suite-portable/plan`, the phase reports, and `domains/coding/AGENTS.md`, "Pre-land
 verification".
