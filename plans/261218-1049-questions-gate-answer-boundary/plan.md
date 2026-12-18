@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "One verb answers a question; gate grant keeps only the subject form"
-status: draft
+status: done
 priority: P3
 blockedBy: []
 base: e1caac2c56157bbba54bf73510d6aa3a097b6c47
