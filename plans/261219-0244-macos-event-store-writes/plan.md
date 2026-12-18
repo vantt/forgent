@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The Event Store records on macOS, and the crates that need it run there"
-status: draft
+status: ready
 priority: P2
 blockedBy: []
 footprint:
