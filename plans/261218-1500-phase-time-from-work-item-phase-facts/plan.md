@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Time per plan reads without a lookup: phase time comes from the phase status facts the work-item door already records, the lead records when a phase starts, and the owner-wait definitions say what they measure"
-status: draft
+status: done
 priority: P2
 blockedBy: []
 base: f6e4ea18314350459bfdd3961609d34698c3dbc6

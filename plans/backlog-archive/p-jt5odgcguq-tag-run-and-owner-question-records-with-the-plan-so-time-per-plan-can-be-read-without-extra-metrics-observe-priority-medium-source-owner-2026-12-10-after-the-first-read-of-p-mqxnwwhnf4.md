@@ -1,7 +1,8 @@
 ---
 id: p-jt5odgcguq
 title: "Tag run and owner-question records with the plan, so time per plan can be read without extra metrics (observe, priority medium; source: owner 2026-12-10 after the first read of p-mqxnwwhnf4)"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: observe
 source:
