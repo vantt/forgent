@@ -1,7 +1,8 @@
 ---
 id: p-j3hk6ybfvs
 title: "fgos-run-supervisor does not compile on macOS: Command::pre_exec used without the unix CommandExt import"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: run-supervisor
 ceiling: execute

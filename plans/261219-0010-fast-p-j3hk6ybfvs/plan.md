@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "fgos-run-supervisor does not compile on macOS: Command::pre_exec used without the unix CommandExt import"
 lane: fast
-status: running
+status: done
 priority: P2
 blockedBy: []
 base: 39f680f7c601f4fb01381d9d68fca5476c6682a2
@@ -41,7 +41,7 @@ First CI runs after the pkm-core fetch fix reach cargo on macOS and fail to comp
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-j3hk6ybfvs](phase-01-fast-lane.md) | - | `plans/261219-0010-fast-p-j3hk6ybfvs/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-j3hk6ybfvs](phase-01-fast-lane.md) | - | `plans/261219-0010-fast-p-j3hk6ybfvs/**` | 1 | done |
 
 ## Unattended run
 
