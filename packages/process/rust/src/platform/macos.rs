@@ -1,13 +1,20 @@
-//! macOS driver: `sysctl` for the boot session, `proc_pidinfo` for the
+//! macOS driver: `sysctl` for the boot session, arguments and environment,
+//! `libproc` (`proc_listallpids`, `proc_pidinfo`, `proc_pidpath`) for the
 //! process table, `kill` after an identity check. Lock holders cannot be
-//! listed and processes cannot be scanned with these facts.
+//! listed.
 
+use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use super::{as_pid_t, unix_hostname, ProcessPlatform};
 use crate::control::{self, Signal, SignalOutcome};
 use crate::facts::{
-    Holders, Observed, PidNs, ProcTuple, Relation, Scan, ScanFilter, StartTime, UnreadableCause,
+    Holders, Observed, PidNs, ProcTuple, ProcView, Relation, Scan, ScanFilter, StartTime,
+    UnreadableCause,
 };
 use crate::ProcId;
 
@@ -104,12 +111,140 @@ impl ProcessPlatform for Macos {
         Holders::Unlistable
     }
 
-    fn scan(&self, _filter: &ScanFilter) -> Scan {
-        Scan::Unsupported
+    fn scan(&self, filter: &ScanFilter) -> Scan {
+        let Some(pids) = list_all_pids() else {
+            return Scan::Unsupported;
+        };
+        let own = ProcId(std::process::id());
+        let (host, boot_id, pid_ns) = (self.host(), self.boot_id(), self.pid_ns().id);
+        let mut arg_buf = vec![0u8; kernel_argmax()];
+        Scan::Views(
+            pids.into_iter()
+                .filter(|&pid| pid != own || filter.include_self)
+                .filter_map(|pid| {
+                    self.view_with(pid, filter, &host, &boot_id, &pid_ns, &mut arg_buf)
+                })
+                .collect(),
+        )
+    }
+
+    fn view_of(&self, pid: ProcId, filter: &ScanFilter) -> Option<ProcView> {
+        let (host, boot_id, pid_ns) = (self.host(), self.boot_id(), self.pid_ns().id);
+        let mut arg_buf = vec![0u8; kernel_argmax()];
+        self.view_with(pid, filter, &host, &boot_id, &pid_ns, &mut arg_buf)
     }
 
     fn signal_by_identity(&self, tuple: &ProcTuple, sig: Signal) -> SignalOutcome {
         control::unix_signal_after_check(self, tuple, sig)
+    }
+}
+
+impl Macos {
+    fn view_with(
+        &self,
+        pid: ProcId,
+        filter: &ScanFilter,
+        host: &str,
+        boot_id: &Option<String>,
+        pid_ns: &str,
+        arg_buf: &mut Vec<u8>,
+    ) -> Option<ProcView> {
+        let raw = as_pid_t(pid)?;
+        let mut unreadable = Vec::new();
+        let mut tuple = None;
+        let mut effective_uid = None;
+
+        // Read identity before the other facts; a process that is gone or a zombie is left out.
+        match bsd_info_raw(raw) {
+            Ok(info) => {
+                if info.pbi_status == SZOMB {
+                    return None;
+                }
+                tuple = Some(ProcTuple {
+                    host: host.to_string(),
+                    boot_id: boot_id.clone(),
+                    pid_ns: pid_ns.to_string(),
+                    pid,
+                    start_time: start_time_of_info(&info).to_string(),
+                });
+                effective_uid = Some(info.pbi_uid);
+            }
+            Err(err) => {
+                if err.raw_os_error() == Some(libc::ESRCH) {
+                    return None;
+                }
+                unreadable.push(format!("stat: {err}"));
+                // PROC_PIDT_SHORTBSDINFO needs no same-user privilege, so uid is filled for another user's process too.
+                match short_bsd_info(raw) {
+                    Ok(short) => {
+                        if short.pbsi_status == SZOMB {
+                            return None;
+                        }
+                        effective_uid = Some(short.pbsi_uid);
+                    }
+                    Err(short_err) => {
+                        if short_err.raw_os_error() == Some(libc::ESRCH) {
+                            return None;
+                        }
+                        unreadable.push(format!("uid: {short_err}"));
+                    }
+                }
+            }
+        }
+
+        let exe = match exe_path(raw) {
+            Ok(path) => Some(path),
+            Err(err) => {
+                unreadable.push(format!("exe: {err}"));
+                None
+            }
+        };
+
+        let cwd = match cwd_path(raw) {
+            Ok(path) => Some(path),
+            Err(err) => {
+                unreadable.push(format!("cwd: {err}"));
+                None
+            }
+        };
+
+        let mut env_subset = BTreeMap::new();
+        let cmdline = match read_proc_args(raw, arg_buf) {
+            Ok(parsed) => {
+                if !filter.env_keys.is_empty() {
+                    if parsed.env.is_empty() {
+                        unreadable.push("environ: no environment block".to_string());
+                    } else {
+                        for entry in &parsed.env {
+                            if let Some((key, value)) = entry.split_once('=') {
+                                if filter.env_keys.iter().any(|wanted| wanted == key) {
+                                    env_subset.insert(key.to_string(), value.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                Some(parsed.args)
+            }
+            Err(err) => {
+                unreadable.push(format!("cmdline: {err}"));
+                if !filter.env_keys.is_empty() {
+                    unreadable.push(format!("environ: {err}"));
+                }
+                None
+            }
+        };
+
+        Some(ProcView {
+            effective_uid,
+            pid,
+            tuple,
+            exe,
+            cmdline,
+            cwd,
+            env_subset,
+            unreadable,
+        })
     }
 }
 
@@ -120,8 +255,7 @@ fn start_time_of_info(info: &libc::proc_bsdinfo) -> StartTime {
     }
 }
 
-fn bsd_info(pid: ProcId) -> Result<libc::proc_bsdinfo, Observed> {
-    let raw = as_pid_t(pid).ok_or(Observed::Absent)?;
+fn bsd_info_raw(raw: libc::pid_t) -> io::Result<libc::proc_bsdinfo> {
     // SAFETY: plain data, filled within its allocated size by proc_pidinfo.
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
@@ -136,13 +270,265 @@ fn bsd_info(pid: ProcId) -> Result<libc::proc_bsdinfo, Observed> {
         )
     };
     if got != size {
-        return Err(match io::Error::last_os_error().raw_os_error() {
-            Some(libc::ESRCH) => Observed::Absent,
-            Some(libc::EPERM) => Observed::Unreadable(UnreadableCause::Permission),
-            _ => Observed::Unreadable(UnreadableCause::DriverMissing),
+        return Err(if got <= 0 {
+            io::Error::last_os_error()
+        } else {
+            io::Error::other(format!("short proc_bsdinfo: {got} bytes"))
         });
     }
     Ok(info)
+}
+
+fn bsd_info(pid: ProcId) -> Result<libc::proc_bsdinfo, Observed> {
+    let raw = as_pid_t(pid).ok_or(Observed::Absent)?;
+    bsd_info_raw(raw).map_err(|err| match err.raw_os_error() {
+        Some(libc::ESRCH) => Observed::Absent,
+        Some(libc::EPERM) => Observed::Unreadable(UnreadableCause::Permission),
+        _ => Observed::Unreadable(UnreadableCause::DriverMissing),
+    })
+}
+
+fn short_bsd_info(raw: libc::pid_t) -> io::Result<libc::proc_bsdshortinfo> {
+    // SAFETY: plain data, filled within its allocated size by proc_pidinfo.
+    let mut info: libc::proc_bsdshortinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdshortinfo>() as libc::c_int;
+    let got = unsafe {
+        libc::proc_pidinfo(
+            raw,
+            libc::PROC_PIDT_SHORTBSDINFO,
+            1,
+            &mut info as *mut _ as *mut libc::c_void,
+            size,
+        )
+    };
+    if got != size {
+        return Err(if got <= 0 {
+            io::Error::last_os_error()
+        } else {
+            io::Error::other(format!("short proc_bsdshortinfo: {got} bytes"))
+        });
+    }
+    Ok(info)
+}
+
+/// Every positive pid reported by `proc_listallpids`, growing the buffer until all fit.
+fn list_all_pids() -> Option<Vec<ProcId>> {
+    // SAFETY: null buffer queries the current process count.
+    let need = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    if need <= 0 {
+        return None;
+    }
+    let mut slots = (need as usize).saturating_add(64);
+    for _ in 0..8 {
+        let mut buf = vec![0 as libc::pid_t; slots];
+        let byte_size = libc::c_int::try_from(buf.len() * std::mem::size_of::<libc::pid_t>()).ok()?;
+        // SAFETY: `buf` holds `byte_size` writable bytes; `proc_listallpids` returns the pid count.
+        let got = unsafe { libc::proc_listallpids(buf.as_mut_ptr() as *mut libc::c_void, byte_size) };
+        if got <= 0 {
+            return None;
+        }
+        let count = got as usize;
+        if count < slots {
+            return Some(
+                buf[..count]
+                    .iter()
+                    .copied()
+                    .filter(|&pid| pid > 0)
+                    .map(|pid| ProcId(pid as u32))
+                    .collect(),
+            );
+        }
+        slots = slots.saturating_mul(2);
+    }
+    None
+}
+
+fn exe_path(raw: libc::pid_t) -> io::Result<PathBuf> {
+    let mut buf = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: `buf` is `PROC_PIDPATHINFO_MAXSIZE` writable bytes.
+    let got = unsafe {
+        libc::proc_pidpath(
+            raw,
+            buf.as_mut_ptr() as *mut libc::c_void,
+            buf.len() as u32,
+        )
+    };
+    if got <= 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let len = (got as usize).min(buf.len());
+    let end = buf[..len].iter().position(|&b| b == 0).unwrap_or(len);
+    if end == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "empty executable path",
+        ));
+    }
+    Ok(PathBuf::from(OsStr::from_bytes(&buf[..end])))
+}
+
+fn cwd_path(raw: libc::pid_t) -> io::Result<PathBuf> {
+    // SAFETY: plain data, filled within its allocated size by proc_pidinfo.
+    let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
+    let got = unsafe {
+        libc::proc_pidinfo(
+            raw,
+            libc::PROC_PIDVNODEPATHINFO,
+            0,
+            &mut info as *mut _ as *mut libc::c_void,
+            size,
+        )
+    };
+    if got != size {
+        return Err(if got <= 0 {
+            io::Error::last_os_error()
+        } else {
+            io::Error::other(format!("short proc_vnodepathinfo: {got} bytes"))
+        });
+    }
+    let bytes: Vec<u8> = info
+        .pvi_cdir
+        .vip_path
+        .iter()
+        .flatten()
+        .map(|&c| c as u8)
+        .take_while(|&b| b != 0)
+        .collect();
+    if bytes.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "empty working directory",
+        ));
+    }
+    Ok(PathBuf::from(OsStr::from_bytes(&bytes)))
+}
+
+fn kernel_argmax() -> usize {
+    static ARGMAX: OnceLock<usize> = OnceLock::new();
+    *ARGMAX.get_or_init(|| {
+        let mut mib = [libc::CTL_KERN, libc::KERN_ARGMAX];
+        let mut argmax: libc::c_int = 0;
+        let mut size = std::mem::size_of::<libc::c_int>();
+        // SAFETY: `mib` has 2 elements and `argmax` is a writable `c_int`.
+        let rc = unsafe {
+            libc::sysctl(
+                mib.as_mut_ptr(),
+                2,
+                &mut argmax as *mut _ as *mut libc::c_void,
+                &mut size,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc == 0 && argmax > 0 {
+            (argmax as usize).clamp(4096, 16 * 1024 * 1024)
+        } else {
+            262_144
+        }
+    })
+}
+
+fn read_proc_args(raw: libc::pid_t, buf: &mut Vec<u8>) -> io::Result<ProcArgs> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, raw];
+    for _ in 0..4 {
+        if buf.is_empty() {
+            buf.resize(65_536, 0);
+        }
+        let mut actual = buf.len();
+        // SAFETY: `mib` has 3 elements and `buf` holds `actual` writable bytes.
+        let rc = unsafe {
+            libc::sysctl(
+                mib.as_mut_ptr(),
+                3,
+                buf.as_mut_ptr() as *mut libc::c_void,
+                &mut actual,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc == 0 {
+            let len = actual.min(buf.len());
+            return parse_procargs2(&buf[..len]);
+        }
+        let err = io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::ENOMEM) {
+            let next = buf.len().saturating_mul(2).max(4096);
+            buf.resize(next, 0);
+            continue;
+        }
+        return Err(err);
+    }
+    Err(io::Error::other("KERN_PROCARGS2 buffer kept overflowing"))
+}
+
+/// Parsed contents of a `sysctl` `KERN_PROCARGS2` block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProcArgs {
+    exec_path: String,
+    args: Vec<String>,
+    env: Vec<String>,
+}
+
+/// Parse a `KERN_PROCARGS2` byte block: 4-byte `argc`, NUL-terminated executable path,
+/// NUL alignment padding, `argc` NUL-terminated argument strings, and any trailing
+/// NUL-terminated environment strings. Truncated or malformed blocks return an error
+/// without panicking or reading past the end.
+fn parse_procargs2(bytes: &[u8]) -> io::Result<ProcArgs> {
+    let bad = |why: &str| io::Error::new(io::ErrorKind::InvalidData, why);
+    if bytes.len() < std::mem::size_of::<i32>() {
+        return Err(bad("truncated KERN_PROCARGS2 header"));
+    }
+    let nargs = i32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    if nargs < 0 {
+        return Err(bad("negative argument count in KERN_PROCARGS2"));
+    }
+    let nargs = nargs as usize;
+    let mut cursor = std::mem::size_of::<i32>();
+
+    let Some(exec_end) = bytes[cursor..].iter().position(|&b| b == 0) else {
+        return Err(bad("unterminated executable path in KERN_PROCARGS2"));
+    };
+    let exec_path = String::from_utf8_lossy(&bytes[cursor..cursor + exec_end]).into_owned();
+    cursor += exec_end + 1;
+
+    while cursor < bytes.len() && bytes[cursor] == 0 {
+        cursor += 1;
+    }
+
+    if nargs > bytes.len().saturating_sub(cursor) {
+        return Err(bad("truncated arguments in KERN_PROCARGS2"));
+    }
+    let mut args = Vec::with_capacity(nargs);
+    for _ in 0..nargs {
+        if cursor >= bytes.len() {
+            return Err(bad("truncated arguments in KERN_PROCARGS2"));
+        }
+        let Some(rel_end) = bytes[cursor..].iter().position(|&b| b == 0) else {
+            return Err(bad("unterminated argument in KERN_PROCARGS2"));
+        };
+        args.push(String::from_utf8_lossy(&bytes[cursor..cursor + rel_end]).into_owned());
+        cursor += rel_end + 1;
+    }
+
+    let mut env = Vec::new();
+    while cursor < bytes.len() {
+        if bytes[cursor] == 0 {
+            cursor += 1;
+            continue;
+        }
+        let Some(rel_end) = bytes[cursor..].iter().position(|&b| b == 0) else {
+            return Err(bad("unterminated environment entry in KERN_PROCARGS2"));
+        };
+        env.push(String::from_utf8_lossy(&bytes[cursor..cursor + rel_end]).into_owned());
+        cursor += rel_end + 1;
+    }
+
+    Ok(ProcArgs {
+        exec_path,
+        args,
+        env,
+    })
 }
 
 #[cfg(test)]
@@ -163,5 +549,78 @@ mod tests {
         let parts = Macos.start_time_of(me).expect("readable");
         assert!(matches!(parts, StartTime::Timeval { .. }));
         assert_eq!(parts.to_string(), Macos.identity_of(me).unwrap().start_time);
+    }
+
+    #[test]
+    fn parse_procargs2_parses_whole_blocks_with_padding_and_without_env() {
+        let mut block = Vec::new();
+        block.extend_from_slice(&2i32.to_ne_bytes());
+        block.extend_from_slice(b"/usr/local/bin/fgos\0\0\0");
+        block.extend_from_slice(b"fgos\0run\0");
+        block.extend_from_slice(b"FGOS_KEY=one\0PATH=/bin\0\0");
+        assert_eq!(
+            parse_procargs2(&block).unwrap(),
+            ProcArgs {
+                exec_path: "/usr/local/bin/fgos".into(),
+                args: vec!["fgos".into(), "run".into()],
+                env: vec!["FGOS_KEY=one".into(), "PATH=/bin".into()],
+            }
+        );
+
+        let mut no_env = Vec::new();
+        no_env.extend_from_slice(&1i32.to_ne_bytes());
+        no_env.extend_from_slice(b"/bin/sleep\0\0arg0\0");
+        assert_eq!(
+            parse_procargs2(&no_env).unwrap(),
+            ProcArgs {
+                exec_path: "/bin/sleep".into(),
+                args: vec!["arg0".into()],
+                env: vec![],
+            }
+        );
+
+        let mut zero_args = Vec::new();
+        zero_args.extend_from_slice(&0i32.to_ne_bytes());
+        zero_args.extend_from_slice(b"/bin/zero\0");
+        assert_eq!(
+            parse_procargs2(&zero_args).unwrap(),
+            ProcArgs {
+                exec_path: "/bin/zero".into(),
+                args: vec![],
+                env: vec![],
+            }
+        );
+    }
+
+    #[test]
+    fn parse_procargs2_rejects_empty_and_truncated_blocks() {
+        assert!(parse_procargs2(&[]).is_err());
+        assert!(parse_procargs2(&[1, 0, 0]).is_err());
+        assert!(parse_procargs2(&(-1i32).to_ne_bytes()).is_err());
+
+        let mut unterminated_exec = Vec::new();
+        unterminated_exec.extend_from_slice(&1i32.to_ne_bytes());
+        unterminated_exec.extend_from_slice(b"/bin/sleep");
+        assert!(parse_procargs2(&unterminated_exec).is_err());
+
+        let mut missing_args = Vec::new();
+        missing_args.extend_from_slice(&2i32.to_ne_bytes());
+        missing_args.extend_from_slice(b"/bin/sleep\0\0only-one\0");
+        assert!(parse_procargs2(&missing_args).is_err());
+
+        let mut huge_argc = Vec::new();
+        huge_argc.extend_from_slice(&1000i32.to_ne_bytes());
+        huge_argc.extend_from_slice(b"/bin/sleep\0\0one\0");
+        assert!(parse_procargs2(&huge_argc).is_err());
+
+        let mut unterminated_arg = Vec::new();
+        unterminated_arg.extend_from_slice(&1i32.to_ne_bytes());
+        unterminated_arg.extend_from_slice(b"/bin/sleep\0\0unterminated");
+        assert!(parse_procargs2(&unterminated_arg).is_err());
+
+        let mut unterminated_env = Vec::new();
+        unterminated_env.extend_from_slice(&1i32.to_ne_bytes());
+        unterminated_env.extend_from_slice(b"/bin/sleep\0\0arg0\0KEY=val");
+        assert!(parse_procargs2(&unterminated_env).is_err());
     }
 }

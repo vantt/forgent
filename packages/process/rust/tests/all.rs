@@ -27,6 +27,9 @@ mod holders_multiprocess;
 #[path = "judge_vectors.rs"]
 mod judge_vectors;
 
+#[path = "macos_scan.rs"]
+mod macos_scan;
+
 #[path = "signal_identity.rs"]
 mod signal_identity;
 
