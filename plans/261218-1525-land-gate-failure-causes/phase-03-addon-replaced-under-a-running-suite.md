@@ -19,8 +19,14 @@
 
 ## Footprint
 
-`scripts/lib/git-addon-stage.mjs`, `scripts/lib/native-door.mjs`, `scripts/run-tests.mjs`,
+`scripts/lib/git-addon-stage.mjs`, `scripts/lib/native-door.mjs`, `scripts/run-rust-dev-host.mjs`,
+`scripts/run-tests.mjs`, `docs/platform/git/spec.md`, `packages/git/contracts/mutation-census.v1.json`,
 `test/distribution/native-addon.test.mjs`, `test/scripts/run-tests.test.mjs`.
+
+Three paths joined on 2026-12-18. The reproduction named `stageLauncherDoor` in `scripts/run-rust-dev-host.mjs` as
+the second writer of the published directory (`reports/phase-03-cause.md`), and moving it onto the stage door is the
+fix. `docs/platform/git/spec.md` §20 takes the settled decision (L5, question 6). The census
+`packages/git/contracts/mutation-census.v1.json` pins the digests of both scripts and is regenerated.
 
 ## Steps
 

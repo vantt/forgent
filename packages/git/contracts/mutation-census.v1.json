@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "a71e7199eabf9e34b1e3f3044e4c6fe30b4f50f03081a2bc7ab62054e419e756",
+  "payloadDigest": "94c0e4b20ddd49505bf0f764a58543dad3cfac5ac6da7763105e6063a8d5724e",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1717,7 +1717,7 @@
     "scripts/lib/fgos-write-witness.mjs": "550fae7fb5d60089475b390d79d69742307f98103c5ac8eeca43a0a024bc7137",
     "scripts/lib/fs-safe.mjs": "af25d60632ce9e322720c41b7f4b4e7b3734d23b740181a6534c3670b9e1f352",
     "scripts/lib/full-suite-queue.mjs": "bdae939aa610d21ac695b6116948aa66a42e0c79d2ff156362d9bb928e9e1684",
-    "scripts/lib/git-addon-stage.mjs": "deaaba71db700303228bf9af8fd268c37e52770f382e015b6d149876aaf0fb0b",
+    "scripts/lib/git-addon-stage.mjs": "2f7e8b6a31602ca3cf956bd86d13e9579d80834410827e0e7664a8e0e167e807",
     "scripts/lib/git-dir-layout.mjs": "69537e638d20415922c6d828cb50e102fd1dbcdd8be0382199c9814beadd4a56",
     "scripts/lib/git-ports.mjs": "328cf615ed867761ae6b35cd7141fd0db5157475f6cd70b2dbb98590c5398efd",
     "scripts/lib/git-spawn-match.mjs": "216c610fd670d4c8bc37d2c06317e8bc60399b3e0c4f9334fc400841aaad6561",
@@ -1749,7 +1749,7 @@
     "scripts/project-agents.mjs": "e50c354cc272c66a7b91608de588c654a7be20d8ee54058a56a6c378237f8cf7",
     "scripts/regenerate-observe-fixtures.mjs": "e5f7d63ffa458a85b9373f62aa9db680fa79093d614b6263093c3339e1391bbf",
     "scripts/render-doctor-howto-tables.mjs": "242fc6e77cf5824e4d52cb003b19f67f35fb1cdc4f0f6d63cfb58090cf9a0456",
-    "scripts/run-rust-dev-host.mjs": "130bdb6fed01fbc59b93e64462381ff99378855d5e162cfc495c63cd5294bafd",
+    "scripts/run-rust-dev-host.mjs": "db51c3b0090907a0810c53097aa077198429b5be0c0918935cd1d66b9e1c43ee",
     "scripts/run-test-canary.mjs": "ef25e2f8237ffefddbf707c68289c0fe00ee95bd10da6a51a80fd965b30c42ba",
     "scripts/run-tests.mjs": "759da8d1c1bc59ce31b08959d10783346898c119ef4b367ed892be9f956c711b",
     "scripts/stress-test-files.mjs": "1c9298587bae21b5971c2e1eba5effd3c2a0c85ba94372936fa5e0c1d70d4f4e",
@@ -4862,7 +4862,7 @@
     },
     {
       "path": "scripts/lib/git-addon-stage.mjs",
-      "line": 334,
+      "line": 340,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"

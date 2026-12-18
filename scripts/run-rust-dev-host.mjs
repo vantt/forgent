@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { nativeAddonLibraryName } from './lib/release-artifact.mjs';
 import { DEV_ADDON_FILE, devHostEnv, writeDevHostRelease } from './lib/dev-host-manifest.mjs';
-import { gitAddonDirectory } from './lib/git-addon-stage.mjs';
+import { gitAddonDirectory, publishGitAddon } from './lib/git-addon-stage.mjs';
 import { ensureOrtStatic } from './ort-static.mjs';
 import { processesInside, scan } from './lib/native-door.mjs';
 import { refuseSymlink } from './lib/fs-safe.mjs';
@@ -13,8 +13,8 @@ import { refuseSymlink } from './lib/fs-safe.mjs';
 const checkoutRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Scratch artifacts must satisfy the same no-symlink contract as release files.
-function assertLocalPath(relativePath) {
-  let current = checkoutRoot;
+function assertLocalPath(relativePath, root = checkoutRoot) {
+  let current = root;
   for (const segment of relativePath.split('/')) {
     current = path.join(current, segment);
     refuseSymlink(current, 'development artifact path', { optional: true });
@@ -92,37 +92,16 @@ function forwardResult(result, description) {
 }
 
 /**
- * Point this launcher's own environment at a persistent staged copy of the addon and host that cargo just built,
- * so the process door loads from a directory the launcher never deletes (a per-run copy is removed at the end,
- * which a loaded addon forbids on Windows). Nothing is built here; unchanged bytes are not rewritten.
+ * Point this launcher's own environment at the checkout's staged addon and host, published through the one stage
+ * door (`publishGitAddon`) from what cargo just built, so the process door loads from a directory the launcher never
+ * deletes (a per-run copy is removed at the end, which a loaded addon forbids on Windows). A directory already
+ * published for these sources is reused as it is: this launcher's cargo build gives other bytes for the same sources,
+ * and writing them into it would change a file under a running suite. Nothing is built here.
  */
-export function stageLauncherDoor(targetDir = path.resolve(checkoutRoot, process.env.CARGO_TARGET_DIR ?? 'target')) {
-  const dir = gitAddonDirectory(checkoutRoot);
-  assertLocalPath(path.relative(checkoutRoot, dir).split(path.sep).join('/'));
-  fs.mkdirSync(dir, { recursive: true });
-  const stage = (name, source, mode) => {
-    const destination = path.join(dir, name);
-    const bytes = fs.readFileSync(source);
-    if (!fs.existsSync(destination) || !fs.readFileSync(destination).equals(bytes)) {
-      atomicWrite(destination, (temporary) => {
-        fs.writeFileSync(temporary, bytes);
-        fs.chmodSync(temporary, mode);
-      });
-    }
-    return destination;
-  };
-  const fgosBin = stage(process.platform === 'win32' ? 'fgos.exe' : 'fgos', path.join(targetDir, 'debug', process.platform === 'win32' ? 'fgos.exe' : 'fgos'), 0o755);
-  const addonFile = stage('fgos.node', path.join(targetDir, 'debug', nativeAddonLibraryName()), 0o644);
-  const packBins = Object.fromEntries(builtPacks(targetDir).map(([pack, source]) => [pack, stage(path.basename(source), source, 0o755)]));
-  const manifestPath = path.join(dir, 'manifest.json');
-  writeDevHostRelease(manifestPath, { checkoutRoot, fgosBin, addonFile, packBins }, (file, text) => {
-    if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text) return;
-    atomicWrite(file, (temporary) => {
-      fs.writeFileSync(temporary, text);
-      fs.chmodSync(temporary, 0o644);
-    });
-  });
-  Object.assign(process.env, devHostEnv({}, { fgosBin, checkoutRoot, manifestPath }));
+export function stageLauncherDoor(targetDir = path.resolve(checkoutRoot, process.env.CARGO_TARGET_DIR ?? 'target'), cwd = checkoutRoot) {
+  assertLocalPath(path.relative(cwd, gitAddonDirectory(cwd)).split(path.sep).join('/'), cwd);
+  const hostFile = path.join(targetDir, 'debug', process.platform === 'win32' ? 'fgos.exe' : 'fgos');
+  publishGitAddon(process.env, cwd, { addonFile: path.join(targetDir, 'debug', nativeAddonLibraryName()), hostFile });
 }
 
 /** The domain packs the dev host stages (binary `fgos-<pack>`, manifest `domains/<pack>/pack.yaml`). */

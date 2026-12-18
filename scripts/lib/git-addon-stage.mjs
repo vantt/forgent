@@ -43,10 +43,10 @@ export function gitAddonRoot(cwd = REPO_ROOT) {
  * The staged directory for these sources (the current ones unless a digest is given). A tree whose sources cannot be
  * fingerprinted (no workspace, as in a launcher fixture) has the one unkeyed directory its launcher writes by hand.
  */
-export function gitAddonDirectory(cwd = REPO_ROOT, digest) {
-  try { digest ??= gitAddonSourceDigest(cwd); } catch { digest = 'unkeyed'; }
+export function gitAddonDirectory(cwd = REPO_ROOT, digest = keyOf(cwd)) {
   return path.join(gitAddonRoot(cwd), digest.slice(0, 16));
 }
+const keyOf = (cwd) => { try { return gitAddonSourceDigest(cwd); } catch { return 'unkeyed'; } };
 /** A superseded directory is kept this long after its last write, so a suite that started on it keeps reading it. */
 export const GIT_ADDON_KEEP_MS = 6 * 60 * 60 * 1000;
 function pruneUnusedAddonDirectories(cwd, keep, now = Date.now()) {
@@ -135,33 +135,39 @@ export function ensureGitAddon(env = process.env, cwd = REPO_ROOT, locked = true
   }
   const cargoEnv = { ...env, CARGO_TARGET_DIR: dir, ...ortEnv };
   cargoBuildAddon(cargoEnv, cwd, locked, captureStderr);
-  const library = nativeAddonLibraryName();
-  const digest = gitAddonSourceDigest(cwd);
-  const addonDir = gitAddonDirectory(cwd, digest);
   // Never an inherited FGOS_HOST_BIN: a release host predates this checkout's sources.
   const sourceHost = ensureHostBin({ ...env, FGOS_HOST_BIN: '' }, cwd);
-  const addonBytes = fs.readFileSync(path.join(dir, 'debug', library));
-  const hostBytes = fs.readFileSync(sourceHost);
-  // A published digest directory is immutable: another stage of the same sources (a different target dir or ort
-  // env, or a concurrent run) reuses it and never rewrites bytes a running suite has loaded.
+  return { ...publishGitAddon(env, cwd, { addonFile: path.join(dir, 'debug', nativeAddonLibraryName()), hostFile: sourceHost }), cargoEnv };
+}
+
+/**
+ * The one door that stages built bytes for this checkout: publishes the addon at `addonFile`, the host at `hostFile`
+ * and the domain packs built beside it as the digest directory of the current sources, points `env` at it through
+ * devHostEnv, and answers `{ addon, manifest, hostBin }`. A published digest directory is immutable: another stage of
+ * the same sources (another target dir, ort env or cargo package set, which give other bytes, or a concurrent run)
+ * reuses it and never writes bytes into it that a running suite has loaded or holds the manifest of.
+ */
+export function publishGitAddon(env, cwd, { addonFile, hostFile }) {
+  const digest = keyOf(cwd);
+  const addonDir = gitAddonDirectory(cwd, digest);
   const published = intactGitAddon(cwd, digest);
   if (published) {
     pruneUnusedAddonDirectories(cwd, addonDir);
     Object.assign(env, devHostEnv({}, { fgosBin: published.hostBin, checkoutRoot: cwd, manifestPath: published.manifest }));
-    return { ...published, cargoEnv };
+    return published;
   }
   fs.mkdirSync(path.dirname(addonDir), { recursive: true });
   const privateDir = `${addonDir}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   const hostName = process.platform === 'win32' ? 'fgos.exe' : 'fgos';
   try {
     fs.mkdirSync(privateDir);
-    fs.writeFileSync(path.join(privateDir, 'fgos.node'), addonBytes);
-    fs.writeFileSync(path.join(privateDir, hostName), hostBytes, { mode: 0o755 });
+    fs.writeFileSync(path.join(privateDir, 'fgos.node'), fs.readFileSync(addonFile));
+    fs.writeFileSync(path.join(privateDir, hostName), fs.readFileSync(hostFile), { mode: 0o755 });
     // The domain packs built beside the host: the host runs them for `fgos <pack> ...`.
     const packBins = {};
     for (const pack of DOMAIN_PACKS) {
       const name = `fgos-${pack}${process.platform === 'win32' ? '.exe' : ''}`;
-      const built = path.join(path.dirname(sourceHost), name);
+      const built = path.join(path.dirname(hostFile), name);
       if (!fs.existsSync(built)) continue;
       packBins[pack] = path.join(privateDir, name);
       fs.writeFileSync(packBins[pack], fs.readFileSync(built), { mode: 0o755 });
@@ -170,9 +176,9 @@ export function ensureGitAddon(env = process.env, cwd = REPO_ROOT, locked = true
     // descriptor beside it; the host and the Node addon loader both read them through the one variable pair. They
     // are built over the private files, then their paths are renamed to the directory they are published as.
     const fgosBin = path.join(privateDir, hostName);
-    const addonFile = path.join(privateDir, 'fgos.node');
-    const built = devHostManifest({ checkoutRoot: cwd, fgosBin, addonFile, packBins });
-    const descriptor = devAddonDescriptor({ checkoutRoot: cwd, addonFile });
+    const privateAddon = path.join(privateDir, 'fgos.node');
+    const built = devHostManifest({ checkoutRoot: cwd, fgosBin, addonFile: privateAddon, packBins });
+    const descriptor = devAddonDescriptor({ checkoutRoot: cwd, addonFile: privateAddon });
     const move = movedPath(cwd, privateDir, addonDir);
     fs.writeFileSync(path.join(privateDir, 'manifest.json'), `${JSON.stringify(republishedManifest(built, move), null, 2)}\n`);
     fs.writeFileSync(path.join(privateDir, DEV_ADDON_FILE), `${JSON.stringify({ ...descriptor, path: move(descriptor.path) }, null, 2)}\n`);
@@ -186,7 +192,7 @@ export function ensureGitAddon(env = process.env, cwd = REPO_ROOT, locked = true
   const hostBin = path.join(addonDir, hostName);
   const manifest = path.join(addonDir, 'manifest.json');
   Object.assign(env, devHostEnv({}, { fgosBin: hostBin, checkoutRoot: cwd, manifestPath: manifest }));
-  return { addon, manifest, hostBin, cargoEnv };
+  return { addon, manifest, hostBin };
 }
 
 /** The rename of a checkout-relative path inside `fromDir` to the same file inside `toDir`. */
