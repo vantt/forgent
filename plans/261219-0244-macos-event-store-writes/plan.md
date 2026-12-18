@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The Event Store records on macOS, and the crates that need it run there"
-status: ready
+status: running
 priority: P2
 blockedBy: []
 footprint:
@@ -18,6 +18,9 @@ footprint:
 source:
   - p-zsy3fmbcpd
 created: 2026-12-19
+lead: head:lead-forgent-261219-0244-macos-d923f
+host: fg-server2-jdp2bv
+base: 36251d562305c5d6f70df8eae234a7f2edb5faa9
 ---
 
 # The Event Store records on macOS, and the crates that need it run there
