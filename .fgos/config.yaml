@@ -365,16 +365,43 @@ verify:
       - fgos/agents/**
       - test/**/*.rs
   # @fgos:doc The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. Default: [].
+  # @fgos:why [824114] the plan contract check runs first on every branch that changes a plan
   # @fgos:why plan 261215-1327 (coding pack test and verify, owner decision 2026-12-15): release.checks certifies the trunk tip before a release, verify.checks certifies a branch tree before land; the two lists overlap by design. Cheap checks first.
   checks:
+    - name: plan-contract
+      run:
+        - fgos
+        - coding
+        - plan
+        - check
+        - --diff
+        - "{base}"
     - name: authority
-      run: [fgos, coding, authority, check, --diff, "{base}"]
+      run:
+        - fgos
+        - coding
+        - authority
+        - check
+        - --diff
+        - "{base}"
     - name: fmt
-      run: [cargo, fmt, --all, --check]
+      run:
+        - cargo
+        - fmt
+        - --all
+        - --check
     - name: citations
-      run: [node, scripts/check-decision-citation-drift.mjs]
+      run:
+        - node
+        - scripts/check-decision-citation-drift.mjs
     - name: tests
-      run: [fgos, coding, test, run, --base, "{base}"]
+      run:
+        - fgos
+        - coding
+        - test
+        - run
+        - --base
+        - "{base}"
   # @fgos:doc How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.
   # @fgos:why plan 261215-1327 (owner decision 2026-12-15): the coding pack's test selector reads this repository's runner, suite weights and built-artifact table from config instead of tables inside the retired Node selector; node.files is the default and is not written.
   tests:
