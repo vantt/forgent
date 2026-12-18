@@ -4,6 +4,7 @@ title: "Windows runtime support (Windows, priority high, owner decision 2026-11-
 status: proposed
 priority: P1
 area: config
+ceiling: plan
 created: 2026-11-13
 ---
 
