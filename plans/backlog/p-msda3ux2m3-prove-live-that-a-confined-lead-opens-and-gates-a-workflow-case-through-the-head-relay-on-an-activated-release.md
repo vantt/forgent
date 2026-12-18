@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: run-supervisor
 workType: task
+dependsOn:
+  - p-a3pwwllx27
 created: 2026-12-18
 createdBy: agent:claude-pjjp@fg-server2
 ---

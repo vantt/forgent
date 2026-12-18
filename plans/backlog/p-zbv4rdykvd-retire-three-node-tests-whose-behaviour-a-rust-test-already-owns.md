@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: packaging-distribution
 workType: task
+dependsOn:
+  - p-a3pwwllx27
 parent: p-tjt3be7edz
 created: 2026-12-18
 createdBy: agent:claude-oc4v@fg-server2
