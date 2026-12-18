@@ -415,16 +415,20 @@ jobs:
       # test at a time): their tests need a runtime that macOS does not have yet, and a skipped crate
       # comes back by deleting its name here once the row that fixes it lands. Every other workspace
       # crate, and any crate added later, runs. --no-fail-fast lets one red target leave the rest visible.
-      #   Event Store, git journal (WAL), holder listing and the native lock are Linux-only on macOS
-      #   (event-store-unsupported-platform, git-wal-unsupported, borrow-unsupported): rows p-zsy3fmbcpd
-      #   (Event Store) and p-6vo5qjaaks (git-WAL and spawn red of the fgos app and git crates).
+      #   fgos-event-store is not listed: its own tests run on macOS, and the tests that need a Git
+      #   write or the supported-platform switch are gated inside the crate (event-store-unsupported-
+      #   platform, git-wal-unsupported).
+      #   The crates named below still need the Event Store switched on (event-store-unsupported-platform,
+      #   p-zsy3fmbcpd), the git journal (WAL, git-wal-unsupported), holder listing or the native lock
+      #   (borrow-unsupported); row p-6vo5qjaaks carries the git-WAL and spawn red of the fgos app and
+      #   git crates.
       - name: cargo test
         shell: bash
         run: |
           exclude=()
           for crate in \
-            fgos fgos-event-store fgos-questions fgos-work-state fgos-git fgos-checkout fgos-holder-lock \
-            fgos-mailbox fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe; do
+            fgos fgos-questions fgos-work-state fgos-git fgos-checkout fgos-holder-lock fgos-mailbox \
+            fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe; do
             exclude+=(--exclude "$crate")
           done
           cargo test --locked --workspace --no-fail-fast "${exclude[@]}"
