@@ -5,13 +5,16 @@ use std::path::{Path, PathBuf};
 
 use fgos_session_host::release::{
     envelope_data, failing_tests, merge_slot_hold, regenerate_files, release_subtree, run,
-    run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Outcome, Recipe,
+    run_checks_in, run_rollback, CheckKey, CheckPorts, CheckoutPorts, Origin, Outcome, Recipe,
     ReleasePorts, Reused, RunOptions,
 };
 use serde_json::{json, Value};
 
 const TIP: &str = "1bcb5a428aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const CHECKOUT: &str = "/work/release-check";
+/// The branch point of [`TIP`] in the fixtures that have one, and where its checkout is made.
+const BASE: &str = "0aaa000000000000000000000000000000000000";
+const BASE_CHECKOUT: &str = "/work/release-check-base";
 
 struct Fixture {
     recipe: Value,
@@ -86,7 +89,11 @@ impl CheckoutPorts for Fixture {
         if self.make_fails {
             return Err("no room for a checkout".into());
         }
-        Ok(PathBuf::from(CHECKOUT))
+        Ok(PathBuf::from(if tip == TIP {
+            CHECKOUT
+        } else {
+            BASE_CHECKOUT
+        }))
     }
     fn remove_check_checkout(&self, path: &Path, tip: &str) -> Result<(), String> {
         self.events
@@ -771,6 +778,14 @@ struct CheckFixture {
     env: Option<String>,
     /// The green runs on record; a run that ends green adds its key.
     records: RefCell<Vec<(CheckKey, Reused)>>,
+    /// The branch point of the tip against the trunk (`None`: it cannot be read).
+    base: Option<&'static str>,
+    /// Argv lines that exit non-zero at the branch point.
+    base_failing: Vec<&'static str>,
+    /// Argv lines that cannot be started at the branch point.
+    base_unrunnable: Vec<&'static str>,
+    /// The text an argv line writes to the shared log when it runs at the branch point.
+    base_writes: Vec<(&'static str, &'static str)>,
 }
 
 impl CheckFixture {
@@ -789,6 +804,10 @@ impl CheckFixture {
             log: RefCell::default(),
             env: None,
             records: RefCell::default(),
+            base: None,
+            base_failing: vec![],
+            base_unrunnable: vec![],
+            base_writes: vec![],
         }
     }
 
@@ -807,7 +826,11 @@ impl CheckoutPorts for CheckFixture {
         if self.make_fails {
             return Err("no room for a checkout".into());
         }
-        Ok(PathBuf::from(CHECKOUT))
+        Ok(PathBuf::from(if tip == TIP {
+            CHECKOUT
+        } else {
+            BASE_CHECKOUT
+        }))
     }
     fn remove_check_checkout(&self, path: &Path, tip: &str) -> Result<(), String> {
         self.events
@@ -851,15 +874,21 @@ impl CheckPorts for CheckFixture {
         if self.panics.contains(&line.as_str()) {
             panic!("check port panicked on {line}");
         }
-        if self.unrunnable.contains(&line.as_str()) {
+        let at_base = dir == Path::new(BASE_CHECKOUT);
+        let (failing, unrunnable, writes) = if at_base {
+            (&self.base_failing, &self.base_unrunnable, &self.base_writes)
+        } else {
+            (&self.failing, &self.unrunnable, &self.writes)
+        };
+        if unrunnable.contains(&line.as_str()) {
             return Err("no such program".into());
         }
-        for (argv, text) in &self.writes {
+        for (argv, text) in writes {
             if *argv == line {
                 self.log.borrow_mut().push_str(text);
             }
         }
-        Ok(i32::from(self.failing.contains(&line.as_str())))
+        Ok(i32::from(failing.contains(&line.as_str())))
     }
     fn run_side_by_side(&self, checks: &[Vec<String>], dir: &Path) -> Vec<Result<i32, String>> {
         self.events
@@ -869,6 +898,14 @@ impl CheckPorts for CheckFixture {
     }
     fn environment(&self) -> Option<String> {
         self.env.clone()
+    }
+    fn branch_point(&self, tip: &str) -> Result<String, String> {
+        self.events
+            .borrow_mut()
+            .push(format!("branch point of {tip}"));
+        self.base
+            .map(String::from)
+            .ok_or_else(|| "no trunk".to_string())
     }
     fn recorded_green(&self, key: &CheckKey) -> Option<Reused> {
         self.records
@@ -1007,6 +1044,166 @@ fn a_red_check_carries_its_log_path_and_the_failing_test_names_of_its_own_output
     assert!(value["checks"][0].get("failing").is_none());
 }
 
+/// Owns the origin of a red check and `noNewRed`: only the red checks run again, once, in a checkout of the
+/// branch point made after the tip's is removed; a green check never reruns.
+#[test]
+fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_only_the_red_checks_at_the_branch_point(
+) {
+    let three = || {
+        let mut recipe = reversible();
+        recipe["checks"] = json!([["check", "one"], ["check", "two"], ["check", "three"]]);
+        recipe
+    };
+    let at_base = |fixture: &CheckFixture| -> Vec<String> {
+        fixture
+            .ran
+            .borrow()
+            .iter()
+            .filter(|(_, dir)| dir == Path::new(BASE_CHECKOUT))
+            .map(|(line, _)| line.clone())
+            .collect()
+    };
+    let origins = |report: &fgos_session_host::release::CheckReport| -> Vec<Option<Origin>> {
+        report.checks.iter().map(|check| check.origin).collect()
+    };
+
+    // Inherited: red at the base with every failing name the tip reports. Only that check reruns there.
+    let mut fixture = CheckFixture::with(three());
+    fixture.base = Some(BASE);
+    fixture.failing = vec!["check one"];
+    fixture.writes = vec![("check one", "not ok 1 - parses a frame\n")];
+    fixture.base_failing = vec!["check one"];
+    fixture.base_writes = vec![("check one", "not ok 1 - parses a frame\nnot ok 2 - other\n")];
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert!(!report.green && report.no_new_red);
+    assert_eq!(origins(&report), [Some(Origin::Inherited), None, None]);
+    assert_eq!(at_base(&fixture), ["check one"], "green checks never rerun");
+    assert_eq!(
+        report.checks[0].failing,
+        ["parses a frame"],
+        "the tip's own names"
+    );
+    assert_eq!(
+        *fixture.events.borrow(),
+        [
+            "tip of /work/wt".to_string(),
+            format!("make {TIP}"),
+            format!("remove {CHECKOUT} {TIP}"),
+            format!("branch point of {TIP}"),
+            format!("make {BASE}"),
+            format!("remove {BASE_CHECKOUT} {BASE}"),
+        ]
+    );
+    let value = report.to_value();
+    assert_eq!(value["noNewRed"], true);
+    assert_eq!(value["checks"][0]["origin"], "inherited");
+    assert!(value["checks"][1].get("origin").is_none());
+
+    // Introduced: green at the base, or red there without one of the tip's failing names.
+    let mut fixture = CheckFixture::with(three());
+    fixture.base = Some(BASE);
+    fixture.failing = vec!["check one", "check two"];
+    fixture.writes = vec![("check two", "not ok 1 - a\nnot ok 2 - new\n")];
+    fixture.base_failing = vec!["check two"];
+    fixture.base_writes = vec![("check two", "not ok 1 - a\n")];
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert!(!report.no_new_red);
+    assert_eq!(
+        origins(&report),
+        [Some(Origin::Introduced), Some(Origin::Introduced), None]
+    );
+    assert_eq!(at_base(&fixture), ["check one", "check two"]);
+    assert_eq!(report.to_value()["noNewRed"], false);
+
+    // Environment: a check that cannot run on the tip is not rerun, and it is never no-new-red.
+    let mut fixture = CheckFixture::with(three());
+    fixture.base = Some(BASE);
+    fixture.unrunnable = vec!["check two"];
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert!(!report.no_new_red);
+    assert_eq!(origins(&report), [None, Some(Origin::Environment), None]);
+    assert!(at_base(&fixture).is_empty());
+    assert!(!fixture
+        .events
+        .borrow()
+        .iter()
+        .any(|e| e.starts_with("branch point")));
+
+    // Incomplete: no branch point, a base checkout that cannot be made, a check that cannot run at the base, or a
+    // kept tip checkout that holds the checkout path. Every red check is incomplete, and the note says why.
+    let mut no_base = CheckFixture::with(three());
+    no_base.failing = vec!["check one", "check three"];
+    let report = run_checks_in(&no_base, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert_eq!(
+        origins(&report),
+        [Some(Origin::Incomplete), None, Some(Origin::Incomplete)]
+    );
+    assert!(!report.no_new_red);
+    assert!(report.note.unwrap().contains("no trunk"));
+
+    let mut base_unrunnable = CheckFixture::with(three());
+    base_unrunnable.base = Some(BASE);
+    base_unrunnable.failing = vec!["check one"];
+    base_unrunnable.base_unrunnable = vec!["check one"];
+    let report = run_checks_in(
+        &base_unrunnable,
+        Path::new("/work/wt"),
+        RunOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
+
+    let mut kept = CheckFixture::with(three());
+    kept.base = Some(BASE);
+    kept.failing = vec!["check one"];
+    let keep = RunOptions {
+        keep_checkout: true,
+        ..RunOptions::default()
+    };
+    let report = run_checks_in(&kept, Path::new("/work/wt"), keep).unwrap();
+    assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
+    assert!(at_base(&kept).is_empty());
+
+    // A recorded green run of the base for the same checks and environment marks every red introduced, and no
+    // base checkout is made; a tip that is its own branch point inherits its red with no rerun either.
+    let mut recorded = CheckFixture::recording(three());
+    recorded.base = Some(BASE);
+    recorded.failing = vec!["check one"];
+    recorded.records.borrow_mut().push((
+        CheckKey {
+            tip: BASE.into(),
+            checks: json!(three()["checks"]).to_string(),
+            env: "linux x86_64".into(),
+        },
+        Reused {
+            machine: "peer".into(),
+            at: "2026-12-18T00:00:00.000Z".into(),
+        },
+    ));
+    let report = run_checks_in(&recorded, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert_eq!(origins(&report), [Some(Origin::Introduced), None, None]);
+    assert!(at_base(&recorded).is_empty());
+    assert!(!recorded.events.borrow().contains(&format!("make {BASE}")));
+
+    let mut on_trunk = CheckFixture::with(three());
+    on_trunk.base = Some(TIP);
+    on_trunk.failing = vec!["check one"];
+    let report = run_checks_in(&on_trunk, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert_eq!(origins(&report), [Some(Origin::Inherited), None, None]);
+    assert!(report.no_new_red);
+    assert_eq!(on_trunk.ran.borrow().len(), 3, "nothing reruns");
+
+    // A green run asks for no branch point and answers noNewRed true.
+    let green = CheckFixture::with(three());
+    let report = run_checks_in(&green, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert!(report.no_new_red && report.to_value()["noNewRed"] == true);
+    assert!(!green
+        .events
+        .borrow()
+        .iter()
+        .any(|e| e.starts_with("branch point")));
+}
+
 #[test]
 fn failing_names_come_from_node_tap_and_cargo_lines_deduplicated_and_capped() {
     let output = "ok 1 - fine\n  not ok 2 - nested case\nnot ok 2 - nested case\ntest x::y ... ok\ntest x::z ... FAILED\nfailures:\n";
@@ -1079,8 +1276,13 @@ fn a_checks_only_run_removes_its_checkout_when_checks_are_red_or_cannot_run_and_
     let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
     assert!(!report.green);
     assert_eq!(
-        fixture.events.borrow().last(),
-        Some(&format!("remove {CHECKOUT} {TIP}"))
+        fixture.events.borrow()[..3],
+        [
+            "tip of /work/wt".to_string(),
+            format!("make {TIP}"),
+            format!("remove {CHECKOUT} {TIP}"),
+        ],
+        "the tip's checkout is removed before anything else happens"
     );
 
     let mut fixture = CheckFixture::with(reversible());
