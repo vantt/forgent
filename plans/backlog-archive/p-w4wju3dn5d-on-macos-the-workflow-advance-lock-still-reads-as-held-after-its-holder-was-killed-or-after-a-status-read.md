@@ -1,7 +1,8 @@
 ---
 id: p-w4wju3dn5d
 title: On macOS the workflow advance lock still reads as held after its holder was killed or after a status read
-status: proposed
+status: dropped
+statusC: dropped
 priority: P2
 area: workflow
 workType: task

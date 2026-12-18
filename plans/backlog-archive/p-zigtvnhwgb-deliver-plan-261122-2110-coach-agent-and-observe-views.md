@@ -1,7 +1,8 @@
 ---
 id: p-zigtvnhwgb
 title: Deliver plan 261122-2110-coach-agent-and-observe-views
-status: proposed
+status: dropped
+statusC: dropped
 priority: P2
 area: supervision
 workType: task

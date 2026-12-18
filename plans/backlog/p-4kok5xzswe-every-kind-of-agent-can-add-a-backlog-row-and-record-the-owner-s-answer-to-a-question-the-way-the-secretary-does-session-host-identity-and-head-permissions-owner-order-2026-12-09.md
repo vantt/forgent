@@ -4,6 +4,7 @@ title: Every kind of agent can add a backlog row and record the owner's answer t
 status: proposed
 priority: P2
 area: session-host
+parent: p-nbgjswut6j
 created: 2026-12-09
 createdBy: secretary:fgos-z2bt@fg-server2
 ---

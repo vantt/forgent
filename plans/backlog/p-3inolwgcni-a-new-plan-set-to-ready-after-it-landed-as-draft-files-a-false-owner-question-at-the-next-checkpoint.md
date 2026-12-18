@@ -5,6 +5,7 @@ status: proposed
 priority: P2
 area: work-item
 workType: task
+parent: p-nbgjswut6j
 created: 2026-12-17
 createdBy: supervisor:fgos-3ar5@fg-server2
 ---

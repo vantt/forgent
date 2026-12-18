@@ -4,6 +4,7 @@ title: Consent for a milestone has no defined writer, subject or digest rule
 status: proposed
 priority: P3
 area: workflow
+parent: p-nbgjswut6j
 created: 2026-10-24
 ---
 
