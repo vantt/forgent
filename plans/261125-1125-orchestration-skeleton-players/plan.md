@@ -1,6 +1,6 @@
 ---
 contract: plan-v1
-title: "Orchestration skeleton, players: signal entry, records read port, tool players, the general plan contract and one harness for leads"
+title: "Orchestration skeleton, players: records read port, tool players, the general plan contract and one harness for leads"
 status: draft
 priority: P1
 blockedBy:
@@ -9,25 +9,17 @@ base: a47fadb46fd6acf506434e7136436da40b3a6404
 footprint:
   - plans/261125-1125-orchestration-skeleton-players/**
   - apps/fgos/src/wiring/supervision.rs
-  - apps/fgos/src/wiring/questions.rs
   - apps/fgos/src/wiring/workflow.rs
   - apps/fgos/tests/supervision_verbs.rs
   - apps/fgos/tests/workflow_verbs.rs
   - apps/fgos-gateway/src/gateway.rs
-  - apps/fgos-gateway/src/webhook.rs
-  - apps/fgos-gateway/src/lib.rs
-  - packages/supervision/rust/src/queue.rs
-  - packages/supervision/rust/tests/queue.rs
   - packages/supervision/rust/src/portfolio.rs
   - packages/supervision/rust/src/portfolio_verdict.rs
   - packages/supervision/rust/tests/portfolio.rs
   - packages/supervision/contracts/plan-vocabulary.v1.json
   - packages/host-runtime/contracts/command-manifest.json
   - packages/host-runtime/contracts/command-routes.json
-  - packages/distribution/contracts/doctor-registry.v1.json
   - docs/platform/herdr-web-dashboard/contracts/fgos-gateway-api-v1.yaml
-  - core/config-standard/gateway.yaml
-  - core/config-schema/gateway.schema.yaml
   - core/config-schema/runner.schema.yaml
   - packages/execution/rust/src/tools.rs
   - packages/execution/rust/src/bind.rs
@@ -52,7 +44,6 @@ footprint:
   - packages/session-host/contracts/head-permissions.v1.json
   - core/skills/fgos-lead/SKILL.md
   - docs/platform/supervision/spec.md
-  - docs/platform/questions/spec.md
   - docs/platform/workflow/spec.md
   - docs/platform/runner/spec.md
   - docs/platform/run-supervisor/spec.md
@@ -76,15 +67,19 @@ moved on 2026-11-29 to plan [`261129-0719-stop-wake-never-fire`](../261129-0719-
 made obsolete, but most of the code it named had moved (the Node workflow and portfolio modules are retired, the
 plan contract check is the coding-pack verb `fgos coding plan check`, a confined lead runs through the head relay).
 What changed per phase and why: [reports/planner-261218-0057-refresh-facts.md](reports/planner-261218-0057-refresh-facts.md).
+**Phase 2 moved out on 2026-12-18** (owner, chat: "làm tiếp phase 14 và 15"): the signal entry (wake reasons, the
+signed webhook route, the inbound answer adapter) goes to the gateway-cluster work as backlog row `p-jctgbaw444`,
+which depends on `p-i33nf2avje` and carries the five changes of
+`plans/reports/research-261218-1003-gateway-crossmachine-vs-osp-signals.md` §5. No remaining phase relies on it
+(phase 8 landed without it; 14 and 15 never used `wake --trigger/--ref` or the `signal` kind).
 Choices cite these decisions of discussion `ds-yb4uz2p6hz-orchestration-skeleton` §4, owner-settled 2026-11-21;
 no locked decision is reopened:
 
-- OS-D8: every outside entry (timer, signed webhook, CLI wake, outside answer) goes through the one raise door and
-  becomes an event first; a wake carries a trigger and a ref; the gateway has one signed webhook route that only
-  calls the raise door; the payload is untrusted; the first real source is chosen later.
+- OS-D8 (now built by row `p-jctgbaw444`, not here): every outside entry goes through the one raise door and becomes
+  an event first; the gateway has one signed webhook route that only calls the raise door.
 - OS-D15: a tool that declares a job invocation is a player through `fgos run` itself; no second job door.
-- OS-D16: one door for asking any person; an outside party's answer enters through the raise door.
-- OS-D20: the outside-UI ports in order: wake door (port 1), portfolio read of scheduling records (port 2), command
+- OS-D16 (its outside-answer path moved with OS-D8 to `p-jctgbaw444`): one door for asking any person.
+- OS-D20: the outside-UI ports in order: wake door (port 1, moved to `p-jctgbaw444`), portfolio read of scheduling records (port 2), command
   port over existing verbs (port 3), session placement (port 4, later).
 - OS-D21: a plan follows only the general contract; mapping into guides and patterns happens at execution, approved
   once as a frame; the lead is the case's judge and runs no phase outside a case (one harness).
@@ -93,9 +88,6 @@ no locked decision is reopened:
 
 fgOS runs every player through the keeper and its existing doors, with no person watching (product priority 2):
 
-- Every outside entry goes through the one raise door and becomes an event first (OS-D8): a CLI wake carries a
-  trigger and a ref, and a signed webhook route takes deliveries and outside parties' answers. Unsigned or replayed
-  deliveries raise nothing.
 - Scheduling records, with the keeper's latest decision on each, are readable as JSON from the CLI and the gateway
   (OS-D20 ports 2 and 3).
 - A tool that declares a job invocation is a player through `fgos run` itself (OS-D15).
@@ -108,11 +100,8 @@ fgOS runs every player through the keeper and its existing doors, with no person
 
 Each criterion names the owning proof given in its phase file.
 
-1. [core] A signed delivery raises exactly one event, even when sent twice; a bad signature raises nothing and returns
-   401; an unconfigured source returns 404. A signed answer from the asked party becomes `questions.answered`, and one
-   from another party is refused. `fgos supervisor wake --trigger x --ref y` records both on the wake:
-   `cargo test -p fgos-gateway webhook`, `cargo test -p fgos-supervision --test all queue`,
-   `cargo test -p fgos --test supervision_verbs wake` (phase 2).
+1. [debt-ok] Moved out on 2026-12-18 to backlog row `p-jctgbaw444` (signed signal entry and wake reasons, with
+   phase 2): this plan no longer proves it; that row's doneWhen carries the criterion and its proofs.
 2. [core] `fgos supervisor records --json` lists the records of every registered source with the keeper's latest
    decision on each, and `GET /v1/scheduling-records` returns the same document through the host verb:
    `cargo test -p fgos --test supervision_verbs records`, `cargo test -p fgos-gateway scheduling_records` (phase 8).
@@ -139,8 +128,8 @@ Each criterion names the owning proof given in its phase file.
 - Everything in the keeper plan and in plan `261129-0719-stop-wake-never-fire` (admission, keeper core, record
   sources, question recipients, resource claims, sleep and wake, handoff records, wake resume).
 - Session placement port for an outside UI (OS-D20 port 4).
-- The adapter of any specific webhook source or outbound channel (GitHub, Multica, email, portal); the first source is
-  chosen later (OS-D8). This plan ships the signed route only.
+- The signal entry: wake reasons, the signed webhook route and the inbound answer adapter (OS-D8, OS-D16, OS-D20
+  port 1), moved on 2026-12-18 to backlog row `p-jctgbaw444` under the gateway-cluster work (`p-i33nf2avje`).
 - Merging Questions with the Workflow gate and `fgos ask` in code (belongs to `component-authority`, OS-D16).
 - Retiring `scripts/plan-contract-check.mjs` (plan `261217-2109-plan-contract-node-check-retired`); this plan never
   edits it.
@@ -149,10 +138,6 @@ Each criterion names the owning proof given in its phase file.
 
 | New thing | Model row | Note |
 |---|---|---|
-| Signed webhook route that only calls the raise door | `fgos-gateway` | OS-D8; the gateway carries, Supervision raises. |
-| Event kind `signal` with its delivery id, raised through `supervisor raise` | `supervision` | No second raise door; heads' rows never allow the kind. |
-| Wake trigger and ref from the CLI | `supervision` | The wiring stops hardcoding `"manual"`. |
-| Inbound adapter: a `signal` naming a question answer calls `answer_external` | `questions` | OS-D16; the use case exists, only the adapter is new. |
 | `fgos supervisor records --json`, `GET /v1/scheduling-records` | `supervision`, `fgos-gateway`, `host-surface` | OS-D20 port 2; host routes go through the command manifest. |
 | Tool invocation `via: job` and its run | `executor-model`, `execution-core` | OS-D15; no second execution door. |
 | `wave` optional in the plan contract | `coding-pack`, `supervision`, `resource-referee` | The referee already computes layers; the readers stop requiring the cell. |
@@ -168,21 +153,18 @@ evidence in the facts report.
 |---|---|---|
 | `wave` in plan-v1 (OS-D21) | Optional, all or none per table. A table with every wave cell empty is judged on the layers `fgos resource-check --plan` computes (dependencies, then a footprint overlap pushes a phase to the next layer); a written wave is checked as today; a mix is refused by the referee's existing `layer-missing` finding. | The graph already computes layers under footprint exclusions (`packages/graph/rust/src/analysis.rs`, `layers_under_exclusions`) and `declared-layers-valid` is vacuous without layers; only the two readers that demand the cell change (RUL104 (audit changes make what exists better, never bigger)). |
 | Frame lacks intended outcome and non-goals (OS-D21, workflow spec §2.2) | The proposal carries `intent: { outcome, nonGoals }`, read from the plan's Outcome and Non-goals sections by the covering pack's plan check, and the owner's question shows it. | The approved frame is defined to hold them (§2.2); one plan reader (the coding pack), no new digest. |
-| How the gateway raises a signal | Through the host verb `fgos supervisor raise --kind signal --ref <source> --delivery <id>`, argv only; the event id is `event_id("signal", source, delivery)` so a replay is a `Duplicate`. | The gateway already runs every route through a host verb (`run_verb_blocking`); the queue already deduplicates by id. |
 | Where a lead's run outside a case is refused | In the head relay's `run` (`packages/run-supervisor/rust/src/head_relay.rs`), where the caller persona comes from the envelope, not in `run_request`. | A lead is a confined head and every run it makes goes through the relay; the relay already refuses by persona (`role-mismatch`). |
 | Where the records verb lives | `apps/fgos/src/wiring/supervision.rs`, beside `collect_records`, its only caller; no new `scheduling.rs`. | KISS; the old plan's new file and `command-route-annotations.json` (deleted) are not needed. |
-| Phase 8 runs before phase 2 | Swapped order: 8 is wave 1, 2 is wave 2. | They share files; 2 waits on the owner question, 8 does not. |
+| Phase 2 leaves the plan (owner, 2026-12-18) | Moved to backlog row `p-jctgbaw444`, depending on the gateway-cluster row `p-i33nf2avje`; its phase file is deleted; its refreshed text stays in git history and its five changes in the row's notes. | The route belongs to the gateway child of `fgosd` and its adapter to the event bus's wake; building it with the cluster avoids rework. |
 
 ## Prior art (reused, and what was missing)
 
-- Reused: the raise door and its dedupe by id (`packages/supervision/rust/src/queue.rs`); `run_wake` and
-  `wake::Trigger`, which already take a trigger and a subject; `answer_external` and its refusals; the gateway's
-  verb runner and token-file loader; `sources::collect_records` and the keeper history; `fgos workflow records`;
+- Reused: the gateway's verb runner; `sources::collect_records` and the keeper history; `fgos workflow records`;
   `kind: tool` executors and `tools.rs`; the graph's layers under exclusions and the referee's
   `declared-layers-valid`; `backlog_host::plan_check` and `pack_exec::ask_plan_check`; `PLAN_SECTIONS` of the coding
   plan reader; `fgos workflow propose` and its refusals; the head relay's persona checks.
 - Dropped: the branch `orchestration-skeleton/p12` (`66c320a1d`) is gone and targeted the Node script.
-- Missing: wake flags; a signal route; a records read port; tool job invocations; wave-less plans; the plan check at
+- Missing: a records read port; tool job invocations; wave-less plans; the plan check at
   takeover; proposal intent; the relay refusal and the lead's workflow rows.
 
 ## Phases
@@ -192,18 +174,16 @@ evidence in the facts report.
 | 8 | [Scheduling records read port and command port](phase-08-records-read-port.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, apps/fgos-gateway/src/gateway.rs, docs/platform/herdr-web-dashboard/contracts/fgos-gateway-api-v1.yaml | 1 | ready |
 | 11 | [Tool as a player through fgos run](phase-11-tool-player.md) | - | packages/execution/rust/src/tools.rs, packages/execution/rust/src/bind.rs, packages/execution/rust/src/executor_model.rs, packages/execution/rust/src/capability_resolve.rs, packages/execution/rust/tests/golden_bind.rs, packages/execution/contracts/executor-model.v1.json, packages/execution/contracts/bind.v1.json, packages/execution/engine/src/unit_run/, packages/execution/engine/src/transport/, packages/execution/engine/tests/unit_run.rs, core/config-schema/runner.schema.yaml | 1 | ready |
 | 12 | [General plan contract, wave optional](phase-12-plan-contract-wave.md) | - | domains/coding/rust/src/plan/rules.rs, domains/coding/rust/src/plan/read.rs, domains/coding/rust/tests/plan_check.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/portfolio_verdict.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/contracts/plan-vocabulary.v1.json, core/skills/_shared/plan-contract.md | 1 | ready |
-| 2 | [Signal entry: wake reasons and the signed webhook route](phase-02-signal-entry.md) | 8 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/questions.rs, apps/fgos/tests/supervision_verbs.rs, packages/supervision/rust/src/queue.rs, packages/supervision/rust/tests/queue.rs, apps/fgos-gateway/src/gateway.rs, apps/fgos-gateway/src/webhook.rs, apps/fgos-gateway/src/lib.rs, core/config-standard/gateway.yaml, core/config-schema/gateway.schema.yaml, packages/distribution/contracts/doctor-registry.v1.json, packages/host-runtime/contracts/command-manifest.json, docs/platform/herdr-web-dashboard/contracts/fgos-gateway-api-v1.yaml | 2 | draft |
 | 13 | [Contract check at takeover; proposal intent](phase-13-takeover-check-frame-intent.md) | 12 | apps/fgos/src/wiring/workflow.rs, apps/fgos/tests/workflow_verbs.rs, packages/workflow/rust/src/propose/, packages/workflow/rust/tests/propose.rs, domains/coding/rust/src/plan/mod.rs, domains/coding/rust/tests/plan_check.rs, core/skills/fgos-cook/references/propose.md | 2 | ready |
 | 14 | [Lead runs phases inside cases; one harness](phase-14-lead-in-case.md) | 13 | packages/run-supervisor/rust/src/head_relay.rs, packages/run-supervisor/rust/tests/head_relay.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/run-supervisor/contracts/head-request-refusals.v1.json, packages/session-host/contracts/head-permissions.v1.json, core/skills/fgos-lead/SKILL.md | 3 | draft |
-| 15 | [Integration](phase-15-integration.md) | 2, 8, 11, 12, 13, 14 | docs/platform/supervision/spec.md, docs/platform/questions/spec.md, docs/platform/workflow/spec.md, docs/platform/runner/spec.md, docs/platform/run-supervisor/spec.md, changelog.d/, plans/261125-1125-orchestration-skeleton-players/ | 4 | draft |
+| 15 | [Integration](phase-15-integration.md) | 8, 11, 12, 13, 14 | docs/platform/supervision/spec.md, docs/platform/workflow/spec.md, docs/platform/runner/spec.md, docs/platform/run-supervisor/spec.md, changelog.d/, plans/261125-1125-orchestration-skeleton-players/ | 4 | draft |
 
-Waves: wave 1 runs 8, 11 and 12 in parallel worktrees (disjoint footprints). Wave 2 runs 2 (after 8: both write
-`supervision.rs`, `supervision_verbs.rs`, the command manifest, `gateway.rs` and the gateway API contract) and 13
-(after 12: both write the coding plan reader and `plan_check.rs`) in parallel. Wave 3 is 14 (after 13: the lead's
-harness calls the propose that checks the plan). Wave 4 is the integration. Phases 2 and 14 are `draft` until the
-owner question below is answered; 8, 11, 12 and 13 do not wait on it. Generated skill surfaces and component views are
-rebuilt by the land's `verify.regenerate`, so no phase lists them. Specs and the changelog fragment are written only
-in phase 15.
+Waves: wave 1 runs 8, 11 and 12 in parallel worktrees (disjoint footprints). Wave 2 is 13 (after 12: both write the
+coding plan reader and `plan_check.rs`). Wave 3 is 14 (after 13: the lead's harness calls the propose that checks the
+plan). Wave 4 is the integration. Phase 2 moved out of the plan on 2026-12-18 (row `p-jctgbaw444`). Phase 14 is
+`draft` until the owner's grant is recorded on `q-x6m4ptz4po`; 8, 11, 12 and 13 do not wait on it. Generated skill
+surfaces and component views are rebuilt by the land's `verify.regenerate`, so no phase lists them. Specs and the
+changelog fragment are written only in phase 15.
 
 ## Unattended run
 
@@ -218,8 +198,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| New outside entry: the signed webhook route `POST /v1/signals/<source>` (phase 2), closed until a source is configured | to be filed (see Owner questions, part a) |
-| New grant: the lead persona gets `workflow propose`, `workflow status` (read) and `workflow start`, `workflow gate` (through the head relay) (phase 14) | to be filed (see Owner questions, part b) |
+| New grant: the lead persona gets `workflow propose`, `workflow status` (read) and `workflow start`, `workflow gate` (through the head relay) (phase 14) | q-x6m4ptz4po: answered A by owner in chat 2026-12-18; recorded by the owner on q-x6m4ptz4po |
 
 ### Split
 Parallel phases by file boundary in four waves, each phase one reversible commit on the plan branch; no staged
@@ -228,22 +207,22 @@ skill that avoids it.
 
 ## Owner questions
 
-One batched question, to be filed with `fgos questions ask` before the plan goes `ready`; only phases 2 and 14 wait.
+One question, filed as `q-x6m4ptz4po` (boundary `grant`, ref `plan:261125-1125-orchestration-skeleton-players`);
+only phase 14 (and so phase 15) waits on its recorded answer. The owner approved A in chat on 2026-12-18 ("làm tiếp
+phase 14 và 15"); the answer is recorded by the owner on the question, never by an agent.
 
-- **What is happening.** The players plan is refreshed and can be built; two of its phases widen a trust boundary,
-  which the unattended-run rule asks the owner to confirm before `ready`.
-- **Cause.** (a) Phase 2 opens the first outside HTTP entry that is not behind the gateway token: a per-source HMAC
-  signature is its authentication (decided in OS-D8, round 17, but never recorded as a question). (b) Phase 14 makes
-  a confined lead run phases inside cases, so the lead needs the workflow verbs it does not hold today
-  (`head-permissions.v1.json` gives it `run`, `land`, `worktree create`, ...; no `workflow` row, so each call would
-  ask the owner).
-- **Options.** A (recommended): confirm both; the route stays closed until a source is configured, and the lead's
-  workflow rows are limited to its own plan's worktree through the relay. Cost: two more reviewed surfaces.
-  B: confirm (a) only and drop phase 14's refusal; leads keep running bare `fgos run`. Cost: OS-D21's one harness is
-  not met; `fgos-cook` stays the only conductor in cases. C: hold both. Cost: OS-D8 and OS-D21 stay unbuilt.
-- **Recommendation.** A: both were settled in the discussion; this only records the grant.
-- **Scope and default.** Answers phases 2 and 14 only. Without an answer, phases 8, 11, 12 and 13 run and land, and
-  phases 2 and 14 stay `draft`.
+- **What is happening.** Phase 14 makes a confined lead run its writing phases inside workflow cases (OS-D21, one
+  harness); a lead's writing run with no case is refused `lead-run-outside-case`. Phase 2 (the signal route) left this
+  plan for row `p-jctgbaw444`, so only the lead grant is asked.
+- **Cause.** `head-permissions.v1.json` gives the lead `run`, `land`, `worktree create`, ...; no `workflow` row, so
+  each propose, start or gate call would ask the owner. Widening a persona's grant is beyond the unattended-run rule.
+- **Options.** A (recommended): grant `workflow propose` and `workflow status` as read rows and `workflow start` and
+  `workflow gate` as relay verbs limited to the lead's own plan worktree. Cost: one more reviewed persona surface.
+  B: no grant; drop phase 14's refusal and leads keep running bare `fgos run`. Cost: OS-D21's one harness is not met;
+  `fgos-cook` stays the only conductor in cases. C: hold phase 14. Cost: OS-D21 stays unbuilt and phase 15 waits.
+- **Recommendation.** A: settled in the discussion and approved in chat; the question only records the grant.
+- **Scope and default.** Answers phase 14's lead rows and refusal only; no other persona and not the signal route.
+  No default applies (trust-boundary grant): phases 14 and 15 stay `draft` until the answer is recorded.
 
 ## Ideas for the owner
 
@@ -251,13 +230,9 @@ None. Nothing beyond the plan's intent was found to be needed.
 
 ## Risks and rollback
 
-- The webhook route is an outside entry: unsigned or replayed deliveries must not raise. Phase 2's owning test sends a
-  bad signature and a replayed delivery id and gets refusals; the body is carried as untrusted data and never used as a
-  command, a path or a shell word.
 - A lead's writing run outside a case is refused (phase 14): a lead on an old release keeps the old skill and is then
   refused. The refusal names the door to use, and the skill and the refusal land in one commit.
 - `core/skills/_shared/plan-contract.md` is also in the footprint of draft plan `261217-2109`; whichever lands second
   merges at land (overlap is advice, not a block).
 - Rollback: each phase is one commit on the plan branch; revert it. The plan as a whole reverts by reverting its phase
-  commits in reverse wave order; no data migration is involved, and no shipped config declares a signal source or a
-  `job` invocation.
+  commits in reverse wave order; no data migration is involved, and no shipped config declares a `job` invocation.
