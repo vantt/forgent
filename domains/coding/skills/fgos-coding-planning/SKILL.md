@@ -157,7 +157,7 @@ item steps (bootstrap, `Mode:` lane, split specs, verify sync) and:
    thing and write the Authority map (Step 2); `authority: inactive` where the project has no model.
    Write `host` (an Identity machine id) only when the discussion or the owner names the machine that must run the
    plan; otherwise leave it out, so any machine may claim it.
-3. Run `node scripts/plan-contract-check.mjs --plan plans/<dir>` and fix every error.
+3. Run `fgos coding plan check plans/<dir>` and fix every error.
 4. Land the plan directory with `fgos land --paths plans/<dir> --message "..."`, with `status: draft`, then set
    `status: ready` through the work-item door: `fgos backlog set plan:<dir> --status ready`. `ready` is a fact of the
    artifact, not a second land of `plan.md`; it is what wakes the supervisor, so it comes after the files are on

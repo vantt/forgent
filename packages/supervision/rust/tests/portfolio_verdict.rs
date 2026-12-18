@@ -150,8 +150,9 @@ fn an_unreadable_plan_directory_is_a_read_only_node_so_a_blocked_by_on_it_is_not
     assert_eq!(focused["verdict"], "accept");
 }
 
-/// The shared fixture portfolio: `plans/` under tests/fixtures/portfolio. The Node plan check runs the real host on
-/// the same directory and asserts the same finding codes (test/scripts/plan-contract-check.test.mjs).
+/// The shared fixture portfolio: `plans/` under tests/fixtures/portfolio. The coding pack's plan check reads the
+/// same directory and attributes these findings to the plans they name
+/// (`domains/coding/rust/tests/plan_check.rs`, `the_shared_fixture_portfolio_attributes_the_referees_findings_to_the_plans_it_names`).
 fn fixture_plans() -> Vec<Plan> {
     let root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/portfolio/plans");

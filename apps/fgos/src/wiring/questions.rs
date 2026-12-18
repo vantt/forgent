@@ -382,8 +382,8 @@ fn state_word(state: State) -> &'static str {
 
 /// The state `list` and `show` report: a defaulted question stays `defaulted` until an answer
 /// (or cancel) arrives, even after the asker acks the default, so `answer still accepted` and
-/// `scripts/plan-contract-check.mjs` (`ANSWERED_STATES`) never mistake an acked default for an
-/// owner answer. The ack itself stays visible in its own `acked` field.
+/// `fgos coding plan check` (`domains/coding/rust/src/host.rs`) never mistake an acked default for
+/// an owner answer. The ack itself stays visible in its own `acked` field.
 fn display_state(question: &Question) -> State {
     if question.state == State::Acked && question.answer.is_none() {
         State::Defaulted

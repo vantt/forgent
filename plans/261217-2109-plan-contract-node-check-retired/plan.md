@@ -24,10 +24,12 @@ footprint:
   - packages/component-authority/model/components.yaml
   - packages/supervision/rust/tests/portfolio_verdict.rs
   - apps/fgos/src/wiring/questions.rs
+  - domains/coding/rust/src/host.rs
   - docs/platform/supervision/spec.md
   - docs/platform/resource-referee/spec.md
   - docs/platform/component-authority/spec.md
   - docs/platform/write-scope/spec.md
+  - docs/platform/run-supervisor/spec.md
   - .agents/skills/**
   - .claude/skills/**
   - plugins/fgOS/skills/**
@@ -88,7 +90,7 @@ machine. The facts are in that plan's `reports/planner-261217-2108-facts.md`; th
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Move the callers, delete the script, land](phase-01-move-callers-delete-script.md) | - | `plans/261217-2109-plan-contract-node-check-retired/**`, `scripts/plan-contract-check.mjs`, `test/scripts/plan-contract-check.test.mjs`, `test/githooks/plan-contract.test.mjs`, `test/e2e/root-file-guard-hook.test.mjs`, `test/suite-baseline.json`, `test/node-files-baseline.txt`, `.githooks/pre-commit`, `core/instructions/head-first-step-planner.md`, `core/instructions/ready-plan-runs-unattended.md`, `core/skills/_shared/plan-contract.md`, `domains/coding/AGENTS.md`, `domains/coding/skills/fgos-coding-planning/SKILL.md`, `packages/agent-start-context/goldens/opening/planner-task.txt`, `packages/component-authority/model/components.yaml`, `packages/supervision/rust/tests/portfolio_verdict.rs`, `apps/fgos/src/wiring/questions.rs`, `docs/platform/supervision/spec.md`, `docs/platform/resource-referee/spec.md`, `docs/platform/component-authority/spec.md`, `docs/platform/write-scope/spec.md`, `.agents/skills/**`, `.claude/skills/**`, `plugins/fgOS/skills/**`, `.fgos/instructions/effective/rules.json`, `AGENTS.md`, `packages/git/contracts/mutation-census.v1.json`, `docs/platform/README.md`, `docs/platform/component-boundary.md`, `docs/platform/architecture-map.md`, `docs/platform/governance.md`, `docs/platform/system-overview/spec.md`, `changelog.d/261217-2109-node-plan-check-removed.md` | 1 | draft |
+| 1 | [Move the callers, delete the script, land](phase-01-move-callers-delete-script.md) | - | `plans/261217-2109-plan-contract-node-check-retired/**`, `scripts/plan-contract-check.mjs`, `test/scripts/plan-contract-check.test.mjs`, `test/githooks/plan-contract.test.mjs`, `test/e2e/root-file-guard-hook.test.mjs`, `test/suite-baseline.json`, `test/node-files-baseline.txt`, `.githooks/pre-commit`, `core/instructions/head-first-step-planner.md`, `core/instructions/ready-plan-runs-unattended.md`, `core/skills/_shared/plan-contract.md`, `domains/coding/AGENTS.md`, `domains/coding/skills/fgos-coding-planning/SKILL.md`, `packages/agent-start-context/goldens/opening/planner-task.txt`, `packages/component-authority/model/components.yaml`, `packages/supervision/rust/tests/portfolio_verdict.rs`, `apps/fgos/src/wiring/questions.rs`, `domains/coding/rust/src/host.rs`, `docs/platform/supervision/spec.md`, `docs/platform/resource-referee/spec.md`, `docs/platform/component-authority/spec.md`, `docs/platform/write-scope/spec.md`, `docs/platform/run-supervisor/spec.md`, `.agents/skills/**`, `.claude/skills/**`, `plugins/fgOS/skills/**`, `.fgos/instructions/effective/rules.json`, `AGENTS.md`, `packages/git/contracts/mutation-census.v1.json`, `docs/platform/README.md`, `docs/platform/component-boundary.md`, `docs/platform/architecture-map.md`, `docs/platform/governance.md`, `docs/platform/system-overview/spec.md`, `changelog.d/261217-2109-node-plan-check-removed.md` | 1 | draft |
 
 One phase: every edit names the same verb, and L10 wants the callers and the deletion in one change.
 

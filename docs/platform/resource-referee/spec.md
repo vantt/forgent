@@ -213,12 +213,12 @@ reservation, by passing the proposal and the live reservations as units. The gua
 
 | Rule | Where | Why the catalog cannot say it | Resolution |
 |---|---|---|---|
-| Phase table has exactly the columns id, title, depends-on, footprint, wave, status (order free) | plan-contract section 4, phase table | a table-shape rule, not a fact about a set of units | Stays in `scripts/plan-contract-check.mjs` table parsing; the door reads units, not tables |
+| Phase table has exactly the columns id, title, depends-on, footprint, wave, status (order free) | plan-contract section 4, phase table | a table-shape rule, not a fact about a set of units | Stays in the table parsing of `fgos coding plan check` (`domains/coding/rust/src/plan/`); the door reads units, not tables |
 | Layers stay serial (a lower layer lands before the one above starts) | plan-contract section 4, Waves | an execution ordering rule at run time, not a property of the declared layers | Stays with the supervisor and the workflow; `declared-layers-valid` judges only that a layer is later than its dependencies |
 | Phase fits one short leader | plan-contract section 4, Size | no unit attribute carries a size | Stays judgement; a numeric attribute check is left out of v1 (plan decision 12) |
 | One integration phase in the last wave | plan-contract section 4, Integration | needs a unit role | Stays in the plan-contract skill; not a table attribute |
 | One Workflow case per parallel phase, at most two slices per case | plan-contract section 4, Execution | a workflow rule, not a set-of-units fact | Stays in the workflow guide |
-| Phase file contents (inputs, steps, verify, rollback) | plan-contract section 4, Phase file | a document-shape rule | Stays in `scripts/plan-contract-check.mjs` section checks |
+| Phase file contents (inputs, steps, verify, rollback) | plan-contract section 4, Phase file | a document-shape rule | Stays in the section checks of `fgos coding plan check` |
 | Entry: a write needs a write-effect activity and its milestones hold | admission guard 1 | reads the case projection | Stays in `case-admission.mjs`; recorded follow-up |
 | The guide's MUST rows | admission guard 2 | guide-defined, read from the guide | Stays in `case-admission.mjs`; recorded follow-up |
 | Binding: the worktree is this case's | admission guard 4 | an identity fact about the worktree | Would be an equality claim space `worktree`; not added without a caller |

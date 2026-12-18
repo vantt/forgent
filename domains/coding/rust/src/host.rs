@@ -97,3 +97,24 @@ fn state_of(state: &str, has_answer: bool) -> Option<QuestionState> {
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_acked_question_with_an_answer_is_answered_and_an_open_defaulted_or_unanswered_ack_is_not()
+    {
+        assert_eq!(state_of("answered", true), Some(QuestionState::Answered));
+        assert_eq!(state_of("acked", true), Some(QuestionState::Answered));
+        assert_eq!(state_of("acked", false), Some(QuestionState::Open));
+        assert_eq!(state_of("defaulted", false), Some(QuestionState::Open));
+        assert_eq!(state_of("open", false), Some(QuestionState::Open));
+        assert_eq!(state_of("cancelled", false), Some(QuestionState::Cancelled));
+        assert_eq!(
+            state_of("snoozed", false),
+            None,
+            "an unknown state is no state"
+        );
+    }
+}

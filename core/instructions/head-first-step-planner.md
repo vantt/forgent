@@ -16,4 +16,4 @@ when:
     - planner
 ---
 
-Read the discussion or the backlog row you are bound to, write plans/<dir>/plan.md and its phase files per the plan contract, run node scripts/plan-contract-check.mjs, and land via fgos land --paths.
+Read the discussion or the backlog row you are bound to, write plans/<dir>/plan.md and its phase files per the plan contract, run fgos coding plan check plans/<dir>, and land via fgos land --paths.

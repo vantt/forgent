@@ -1,0 +1,1 @@
+- Removed: the Node plan contract script, its tests and the commit hook's plan step; skills, doctrine and the branch checks use `fgos coding plan check`, which a planner can run inside its head's cage.

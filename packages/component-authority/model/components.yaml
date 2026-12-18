@@ -507,13 +507,9 @@
     - core/skills/fgos-supervisor/
     - core/config-standard/supervisor.yaml
     - core/config-standard/watcher.yaml
-    - scripts/plan-contract-check.mjs
   exceptions:
     - path: packages/supervision/rust/src/pending.rs
       reason: keeps the pending footprint widen records as files under the state root with std::fs, so it reaches the file system as an adapter
-      hexagon: infra
-    - path: scripts/plan-contract-check.mjs
-      reason: repository check script that reads plan files from disk and exits non-zero on a broken plan contract
       hexagon: infra
     - path: packages/supervision/rust/src/watcher.rs
       reason: polls filesystem and store state on a timer for supervision wake events
