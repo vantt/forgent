@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: test
 workType: task
+dependsOn:
+  - p-e3sxm4rlv5
 created: 2026-12-17
 createdBy: agent:claude-aiwa@fg-server
 ---
