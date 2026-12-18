@@ -69,3 +69,13 @@ the lead refreshes the branch and re-verifies first.
 
 The plan worktree `/home/vantt/projects/forgent-worktrees/261217-2007-macos-git-wal-port-plan` holds the uncommitted
 `AGENTS.md` render, which must never be committed, so the land keeps that worktree. It goes to the supervisor by name.
+
+### Update 2026-12-18 23:04 (lead)
+
+The owner answered q-a24aqwnbg7 and merged main into the plan branch locally (`b564a448e7`, not pushed; census check
+passes, `wal.rs` unchanged). Main then moved again: `fgos land macos-git-wal-port/plan` (ticket c-1507-1797609673467)
+refused `land-conflict-aborted` on `docs/platform/git/spec.md` and the census. The lead cannot refresh: the plan
+worktree's git directory is read-only to the lead, `fgos run --sync` is refused `lead-run-outside-case`, and
+`fgos workflow propose` answers `host-output-unreadable` with its JSON cut at about 2280 bytes before the refusals
+(friction `workflow-propose-output-truncated`). The spec conflict needs both sides kept: main's changes and §5
+"macOS: the Git journal". Phase 2 is parked again; supervisor event raised.

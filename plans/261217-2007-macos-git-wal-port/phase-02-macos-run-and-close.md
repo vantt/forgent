@@ -1,5 +1,7 @@
 # Phase 2: Read the macOS run, settle what is left, close
 
+Parked: the branch must be refreshed onto main again (land refused land-conflict-aborted on docs/platform/git/spec.md and the census), and the lead's case door answers `fgos workflow propose` cut off before its refusal; lifts: supervisor
+
 Capability: `code:debug`. Wave 2, after phase 1, in the same plan-branch worktree.
 
 ## Inputs
