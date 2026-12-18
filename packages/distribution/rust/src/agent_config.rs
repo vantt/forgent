@@ -605,8 +605,7 @@ mod windows_resolution_tests {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::agent_hooks::test_runner::RetryOnBusy as BoundedRunner;
-    use std::os::unix::fs::PermissionsExt;
+    use crate::agent_hooks::BoundedRunner;
 
     struct Sandbox {
         dir: PathBuf,
@@ -648,11 +647,11 @@ mod tests {
         }
 
         fn script(&self, name: &str, body: &str) -> PathBuf {
-            let bin = self.dir.join("bin");
-            std::fs::create_dir_all(&bin).unwrap();
-            let path = bin.join(name);
-            std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let path = self.dir.join("bin").join(name);
+            fgos_process::test_support::install_script(
+                &path,
+                format!("#!/bin/sh\n{body}\n").as_bytes(),
+            );
             path
         }
 

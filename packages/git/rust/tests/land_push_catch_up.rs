@@ -339,16 +339,15 @@ fn catch_up_spawns(f: &Fixture, tip: &str) -> (usize, Receipt) {
         .expect("git on PATH");
     let log = f.temp.join("spawns.log");
     let wrapper = f.temp.join("counting-git");
-    fs::write(
+    fgos_process::test_support::install_script(
         &wrapper,
         format!(
             "#!/bin/sh\necho spawned >> '{}'\nexec '{}' \"$@\"\n",
             log.display(),
             real.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+    );
     let state = f.temp.join("counting-state");
     fs::create_dir(&state).unwrap();
     fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();

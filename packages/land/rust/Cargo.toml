@@ -15,6 +15,11 @@ sha2 = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
+[dev-dependencies]
+# `install_script`: a script a test then runs is written by a process of its own, so no fork of this binary can
+# hold it open for writing (`text file busy`).
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
+
 # The transaction suite: real git fixtures against a bare remote, one binary.
 [[test]]
 name = "land"

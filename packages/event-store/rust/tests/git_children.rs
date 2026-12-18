@@ -24,17 +24,15 @@ fn logging_git(root: &std::path::Path) -> PathBuf {
     let bin = root.join("bin");
     fs::create_dir(&bin).unwrap();
     let log = root.join("children.log");
-    fs::write(
-        bin.join("git"),
+    fgos_process::test_support::install_script(
+        &bin.join("git"),
         format!(
             "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
             log.display(),
             real.display()
-        ),
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(bin.join("git"), fs::Permissions::from_mode(0o700)).unwrap();
+        )
+        .as_bytes(),
+    );
     let mut path = vec![bin];
     path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
     std::env::set_var("PATH", std::env::join_paths(path).unwrap());

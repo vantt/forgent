@@ -40,6 +40,9 @@ serde_json = { workspace = true, features = ["preserve_order", "arbitrary_precis
 thiserror = { workspace = true }
 
 [dev-dependencies]
+# `install_script`: a script a test then runs is written by a process of its own, so no fork of this binary can
+# hold it open for writing (`text file busy`).
+fgos-process = { path = "../../../packages/process/rust", features = ["test-support"] }
 # The deterministic embedder through the search-space crate, so the tests need no 130 MB model.
 fgos-semantic-search = { path = "../../../packages/semantic-search/rust", features = ["index", "test-embedder"] }
 

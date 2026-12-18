@@ -58,7 +58,6 @@ fn machine(machine_id: &str) -> Root {
 #[cfg(unix)]
 #[test]
 fn verifying_many_signatures_of_one_key_fingerprints_it_once_and_another_key_still_fails() {
-    use std::os::unix::fs::PermissionsExt;
     let verifier = state_root();
     let real = std::process::Command::new("sh")
         .args(["-c", "command -v ssh-keygen"])
@@ -72,8 +71,7 @@ fn verifying_many_signatures_of_one_key_fingerprints_it_once_and_another_key_sti
         log.display()
     );
     let wrapper = bin.join("ssh-keygen");
-    fs::write(&wrapper, script).unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(&wrapper, script.as_bytes());
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut dirs = vec![bin.0.clone()];
     dirs.extend(std::env::split_paths(&path));

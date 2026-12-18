@@ -80,16 +80,10 @@ fn the_four_borrow_vectors_and_the_sibling_check_are_green() {
 /// gc vector would still read Free, so only the unborrowed control can tell it was not exercised.
 #[test]
 fn gc_vector_fails_as_not_exercised_when_auto_gc_never_runs() {
-    use std::os::unix::fs::PermissionsExt;
     let _serial = serial();
     let dir = temp_dir("gc-skip");
     let wrapper = dir.join("git-no-auto-gc");
-    fs::write(
-        &wrapper,
-        "#!/bin/sh\nGIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 exec git \"$@\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(&wrapper, b"#!/bin/sh\nGIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 exec git \"$@\"\n");
     let only = ["gc-auto-loose-objects".to_string()];
     let report = borrow_vectors::run(&wrapper, &helper(), &only, false).expect("vectors run");
     let v = &report.vectors[0];
@@ -169,11 +163,9 @@ fn control_without_the_gc_switch_leaks_the_lock_to_background_gc() {
     // it could leave before the probe and the control read Free. Its pre-auto-gc hook runs inside
     // that detached process, which keeps the description open while the hook sleeps.
     {
-        use std::os::unix::fs::PermissionsExt;
         let hook = repo.join(".git/hooks/pre-auto-gc");
         fs::create_dir_all(hook.parent().unwrap()).unwrap();
-        fs::write(&hook, "#!/bin/sh\nsleep 2\n").unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&hook, b"#!/bin/sh\nsleep 2\n");
     }
     add_loose_objects(git(), &repo).unwrap();
     let res = resource(&dir, "control");
@@ -241,18 +233,14 @@ fn run_borrowed_kills_reparented_setsid_description_holder() {
     init_repo(git(), &repo).unwrap();
     let pidfile = dir.join("escaper.pid");
     let hook = repo.join(".git/hooks/post-commit");
-    fs::write(
+    fgos_process::test_support::install_script(
         &hook,
         format!(
             "#!/bin/sh\nsetsid sleep 30 >/dev/null 2>&1 </dev/null &\necho $! > '{}'\nexit 0\n",
             pidfile.display()
-        ),
-    )
-    .unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
-    }
+        )
+        .as_bytes(),
+    );
     let res = resource(&dir, "escaper");
     let handle = match acquire(&res, Mode::Ex, Wait::Try, 2000) {
         Acquire::Acquired(h) => h,

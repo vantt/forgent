@@ -12,7 +12,7 @@ mod support;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -186,17 +186,10 @@ fn serve_config(
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("host.sh");
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o755)
-        .open(&script)
-        .unwrap();
-    file.write_all(format!("#!/bin/sh\n{script_body}\n").as_bytes())
-        .unwrap();
-    drop(file);
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(
+        &script,
+        format!("#!/bin/sh\n{script_body}\n").as_bytes(),
+    );
 
     let socket = dir.join("req.sock");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -395,8 +388,7 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
                         .join("bin");
                     fs::create_dir_all(&bin).unwrap();
                     let host = bin.join("fgos");
-                    fs::write(&host, format!("#!/bin/sh\necho '{{\"result\":\"done\",\"data\":{{\"release\":\"{release}\"}}}}'\n")).unwrap();
-                    fs::set_permissions(host, fs::Permissions::from_mode(0o755)).unwrap();
+                    fgos_process::test_support::install_script(&host, format!("#!/bin/sh\necho '{{\"result\":\"done\",\"data\":{{\"release\":\"{release}\"}}}}'\n").as_bytes());
                 }
                 let installation = project.join(".fgos/installation");
                 fs::create_dir_all(&installation).unwrap();
@@ -3989,12 +3981,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         // Observe cwd at the real-host boundary: both nested and top-level projects share
         // Git's event log, so the event alone cannot distinguish their invocation roots.
         let launcher = main.join("real-host.sh");
-        fs::write(
-            &launcher,
-            "#!/bin/sh\npwd > \"$CWD_RECORD\"\nprintf '%s\\n' \"$@\" > \"$CWD_RECORD.argv\"\nexec \"$REAL_HOST\" \"$@\"\n",
-        )
-        .unwrap();
-        fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&launcher, b"#!/bin/sh\npwd > \"$CWD_RECORD\"\nprintf '%s\\n' \"$@\" > \"$CWD_RECORD.argv\"\nexec \"$REAL_HOST\" \"$@\"\n");
         let cwd_record = main.join("host-cwd");
         // Exercise the real envelope reader, not a test-only root override.
         let mut envelope = session_envelope(&worktree, &launcher);
@@ -4757,22 +4744,14 @@ fn a_server_built_from_an_envelope_runs_the_route_with_the_first_process_steps_e
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("host.sh");
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o755)
-        .open(&script)
-        .unwrap();
-    file.write_all(
+    fgos_process::test_support::install_script(
+        &script,
         br#"#!/bin/sh
 cat > /dev/null
 env > "$OUT/env.txt"
 echo '{"v":1,"protocol":1,"result":"done","data":{"ok":true}}'
 "#,
-    )
-    .unwrap();
-    drop(file);
+    );
     let root = state_root("env-ok", true);
     let envelope = session_envelope(&dir, &script);
     // The attempt's own session holds the role in the real Identity, so the whole check runs unstubbed.

@@ -154,13 +154,11 @@ fn literal_scoped_commit_real_hook_and_replay() {
 }
 #[test]
 fn hook_tree_tampering_reports_real_effect() {
-    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     let hooks = f.main.join("hooks");
     fs::create_dir(&hooks).unwrap();
     let hook = hooks.join("pre-commit");
-    fs::write(&hook, "#!/bin/sh\nprintf hook > a\ngit add a\n").unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(&hook, b"#!/bin/sh\nprintf hook > a\ngit add a\n");
     git(&f.main, &["config", "core.hooksPath", "hooks"]);
     let baseline = f
         .driver
@@ -189,7 +187,6 @@ fn hook_tree_tampering_reports_real_effect() {
 }
 #[test]
 fn a_hook_refusal_closes_the_operation_with_the_same_cause_on_a_merge_head_as_on_a_plain_head() {
-    use std::os::unix::fs::PermissionsExt;
     let mut causes = Vec::new();
     for merge in [false, true] {
         let f = Fixture::new();
@@ -210,8 +207,7 @@ fn a_hook_refusal_closes_the_operation_with_the_same_cause_on_a_merge_head_as_on
         let hooks = f.main.join("hooks");
         fs::create_dir(&hooks).unwrap();
         let hook = hooks.join("pre-commit");
-        fs::write(&hook, "#!/bin/sh\necho refused >&2\nexit 1\n").unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&hook, b"#!/bin/sh\necho refused >&2\nexit 1\n");
         git(&f.main, &["config", "core.hooksPath", "hooks"]);
         let baseline = f
             .driver
@@ -1717,7 +1713,6 @@ fn scoped_commit_ignores_signature_and_display_config() {
 
 #[test]
 fn sync_observed_rejection_retry_recovers_each_pre_commit_interruption() {
-    use std::os::unix::fs::PermissionsExt;
     use wal::*;
     struct Held<'a>(&'a Handle);
     impl PublicationAuthority for Held<'_> {
@@ -1743,8 +1738,10 @@ fn sync_observed_rejection_retry_recovers_each_pre_commit_interruption() {
         let hooks = f.main.join("hooks");
         fs::create_dir(&hooks).unwrap();
         let hook = hooks.join("pre-commit");
-        fs::write(&hook, "#!/bin/sh\necho original >&2\nexit 1\n").unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(
+            &hook,
+            b"#!/bin/sh\necho original >&2\nexit 1\n",
+        );
         git(
             &f.main,
             &["config", "core.hooksPath", hooks.to_str().unwrap()],
@@ -2386,7 +2383,6 @@ fn a_sync_settles_a_dead_writers_pending_chain_on_meet_and_still_refuses_a_live_
 // The large-tree proof only mutates tracked bytes; it cannot prove rollback of ignored hook writes.
 #[test]
 fn refused_hook_restores_existing_ignored_bytes_and_removes_new_ignored_files_in_scope() {
-    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     fs::write(f.main.join(".git/info/exclude"), "scratch/\n").unwrap();
     fs::create_dir(f.tree.join("scratch")).unwrap();
@@ -2395,12 +2391,10 @@ fn refused_hook_restores_existing_ignored_bytes_and_removes_new_ignored_files_in
     let hooks = f.main.join("hooks");
     fs::create_dir(&hooks).unwrap();
     let hook = hooks.join("pre-commit");
-    fs::write(
+    fgos_process::test_support::install_script(
         &hook,
-        "#!/bin/sh\nprintf changed > scratch/existing\nprintf created > scratch/new\nexit 1\n",
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        b"#!/bin/sh\nprintf changed > scratch/existing\nprintf created > scratch/new\nexit 1\n",
+    );
     git(&f.main, &["config", "core.hooksPath", "hooks"]);
     let baseline = f
         .driver
@@ -2432,12 +2426,13 @@ fn a_scoped_commit_ignores_a_tree_past_the_listing_bound() {
         let f = Fixture::new();
         deep_ignored_tree(&f.tree, "deep");
         if refused {
-            use std::os::unix::fs::PermissionsExt;
             let hooks = f.main.join("hooks");
             fs::create_dir(&hooks).unwrap();
             let hook = hooks.join("pre-commit");
-            fs::write(&hook, "#!/bin/sh\nprintf hook > a\nexit 1\n").unwrap();
-            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+            fgos_process::test_support::install_script(
+                &hook,
+                b"#!/bin/sh\nprintf hook > a\nexit 1\n",
+            );
             git(&f.main, &["config", "core.hooksPath", "hooks"]);
         }
         let baseline = f

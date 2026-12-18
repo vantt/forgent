@@ -1966,21 +1966,20 @@ fn diff_with_no_plan_file_in_the_change_exits_zero_and_starts_no_child_process()
 #[test]
 fn the_host_port_runs_resource_check_reads_a_reject_from_a_non_zero_exit_and_refuses_an_answer_with_no_verdict(
 ) {
-    use std::os::unix::fs::PermissionsExt;
     let root = project();
     let one = add(&root, "one", &plan(&[]));
     let host = root.join("fake-host.sh");
     let calls = root.join("calls.txt");
     let body = serde_json::json!({"contract": "fgos.v1", "data": {"verdict": "reject", "findings": [{"code": "cycle", "class": "blocking", "nodes": ["one"], "evidence": "loop"}]}});
-    write(
+    fgos_process::test_support::install_script(
         &host,
-        &format!(
+        format!(
             "#!/bin/sh\necho \"$* | $PWD\" >> '{}'\nif [ -e '{}' ]; then echo 'resource-check: usage: nope' >&2; exit 2; fi\nprintf '%s' '{body}'\nexit 3\n",
             calls.display(),
             root.join("silent").display()
-        ),
+        )
+        .as_bytes(),
     );
-    fs::set_permissions(&host, fs::Permissions::from_mode(0o755)).unwrap();
     let port = HostPort::new(Ok(host), root.clone(), root.clone());
     let answer = port
         .referee_portfolio(&root.join("plans"), Some("one"))

@@ -27,15 +27,14 @@ fn a_path_outside_any_repository_answers_without_spawning_git() {
     fs::create_dir(&bin).unwrap();
     let marker = root.join("spawned");
     let fake = bin.join("git");
-    fs::write(
+    fgos_process::test_support::install_script(
         &fake,
         format!(
             "#!/bin/sh\necho spawned >> '{}'\nexit 1\n",
             marker.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+    );
 
     let mut path = bin.into_os_string();
     if let Some(old) = std::env::var_os("PATH") {

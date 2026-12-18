@@ -288,9 +288,7 @@ fn hooks_symbolic_refs_and_replaced_authority_are_refused() {
     let port = PublicationPort::new(&driver, authority(&repo, &mut h));
     let a = commit(&port, &repo, vec![], "a");
     let hook = root.join("hooks/reference-transaction");
-    fs::write(&hook, b"#!/bin/sh\necho bad > hook-ran\nexit 1\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
+    fgos_process::test_support::install_script(&hook, b"#!/bin/sh\necho bad > hook-ran\nexit 1\n");
     port.compare_and_swap(
         &repo,
         &reference(),
@@ -350,14 +348,12 @@ fn remote_mirrors_and_non_fast_forward_are_typed() {
                     "post-receive",
                     "reference-transaction",
                 ] {
-                    use std::os::unix::fs::PermissionsExt;
                     let path = remote.join("hooks").join(hook);
-                    fs::write(
+                    fgos_process::test_support::install_script(
                         &path,
-                        format!("#!/bin/sh\necho ran >> '{}'\nexit 0\n", marker.display()),
-                    )
-                    .unwrap();
-                    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+                        format!("#!/bin/sh\necho ran >> '{}'\nexit 0\n", marker.display())
+                            .as_bytes(),
+                    );
                 }
                 let driver = GitDriver::new(&t.0).unwrap();
                 let repo = resolve(&driver, &root);

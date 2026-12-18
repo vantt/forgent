@@ -3406,12 +3406,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_stalled_git_run_refuses_git_timeout_naming_the_run_step_with_every_step_time() {
-        use std::os::unix::fs::PermissionsExt;
         let state = temp();
         let dir = temp();
         let slow = dir.0.join("slow-git");
-        fs::write(&slow, "#!/bin/sh\nsleep 5\n").unwrap();
-        fs::set_permissions(&slow, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&slow, b"#!/bin/sh\nsleep 5\n");
         let driver = GitDriver::new(&state.0)
             .unwrap()
             .with_git_program(&slow)
@@ -3581,7 +3579,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_floor_probe_failing_with_enospc_stores_no_verdict_and_the_next_probe_runs_again() {
-        use std::os::unix::fs::PermissionsExt;
         let t = temp();
         let real = String::from_utf8(
             std::process::Command::new("sh")
@@ -3599,12 +3596,10 @@ mod tests {
                 ""
             };
             let tmp = t.0.join("git-wrapper.new");
-            fs::write(
+            fgos_process::test_support::install_script(
                 &tmp,
-                format!("#!/bin/sh\n{guard}exec {} \"$@\"\n", real.trim()),
-            )
-            .unwrap();
-            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700)).unwrap();
+                format!("#!/bin/sh\n{guard}exec {} \"$@\"\n", real.trim()).as_bytes(),
+            );
             fs::rename(&tmp, &wrapper).unwrap();
         };
         let state = t.0.join("state");
@@ -3636,7 +3631,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_floor_probe_whose_lazy_fetch_control_hits_enospc_is_an_io_error_not_a_verdict() {
-        use std::os::unix::fs::PermissionsExt;
         let t = temp();
         let real = String::from_utf8(
             std::process::Command::new("sh")
@@ -3652,8 +3646,7 @@ mod tests {
             "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = cat-file ]; then if [ -e seen-cat-file ]; then echo 'fatal: No space left on device' >&2; exit 128; fi; : > seen-cat-file; fi; done\nexec {} \"$@\"\n",
             real.trim()
         );
-        fs::write(&wrapper, script).unwrap();
-        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+        fgos_process::test_support::install_script(&wrapper, script.as_bytes());
         let state = t.0.join("state");
         let driver = GitDriver::new(&state)
             .unwrap()
@@ -3913,20 +3906,15 @@ mod tests {
     fn log_git_children(driver: &mut GitDriver, dir: &Path) -> PathBuf {
         let log = dir.join("children.log");
         let script = dir.join("logging-git");
-        fs::write(
-            &script,
-            format!(
-                "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
-                log.display(),
-                driver.git_program().unwrap().display()
-            ),
-        )
-        .unwrap();
+        let body = format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            driver.git_program().unwrap().display()
+        );
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        fgos_process::test_support::install_script(&script, body.as_bytes());
+        #[cfg(not(unix))]
+        fs::write(&script, body).unwrap();
         driver.git = Some(script);
         log
     }
@@ -4139,9 +4127,7 @@ mod tests {
         git(&dir.0, &["init", "-q"]);
         // A real executable hook would fail the operation if hooks were enabled.
         let hook = dir.0.join(".git/hooks/reference-transaction");
-        fs::write(&hook, b"#!/bin/sh\nexit 91\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
+        fgos_process::test_support::install_script(&hook, b"#!/bin/sh\nexit 91\n");
         let driver = GitDriver::new(&state.0).unwrap();
         let repo = resolve(&driver, &dir.0);
         let resource = Resource::new("event-seal", state.0.join("seal.lock"));
@@ -4430,20 +4416,15 @@ mod tests {
         fs::write(&global, "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n[credential]\n\thelper = store\n").unwrap();
         let mut driver = GitDriver::new(&state.0).unwrap();
         let script = home.0.join("global-git");
-        fs::write(
+        fgos_process::test_support::install_script(
             &script,
             format!(
                 "#!/bin/sh\nGIT_CONFIG_GLOBAL='{}' exec '{}' \"$@\"\n",
                 global.display(),
                 driver.git_program().unwrap().display()
-            ),
-        )
-        .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+            )
+            .as_bytes(),
+        );
         driver.git = Some(script);
         let repo = resolve(&driver, &dir.0);
         driver
@@ -5169,12 +5150,10 @@ mod tests {
             other_dir.0.join("git-copy.cmd"),
             format!("@echo off\r\n\"{}\" %*\r\n", plain_path(&real).display()),
         );
-        fs::write(&copy, script).unwrap();
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&copy, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        fgos_process::test_support::install_script(&copy, script.as_bytes());
+        #[cfg(windows)]
+        fs::write(&copy, script).unwrap();
         let other = GitDriver::new(&other_state.0)
             .unwrap()
             .with_git_program(&copy)
@@ -5355,18 +5334,14 @@ mod tests {
         let sub_dir = super_dir.0.join("sub");
         let script = sub_dir.join("filter.sh");
         let pid_file = sub_dir.join("survivor.pid");
-        fs::write(
+        fgos_process::test_support::install_script(
             &script,
             format!(
                 "#!/bin/sh\n(setsid sh -c 'echo $$ > \"{}\"; exec sleep 5' </dev/null >/dev/null 2>&1 &)\ncat\n",
                 pid_file.display()
-            ),
-        )
-        .unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        }
+            )
+            .as_bytes(),
+        );
         git(
             &sub_dir,
             &["config", "filter.x.clean", script.to_str().unwrap()],

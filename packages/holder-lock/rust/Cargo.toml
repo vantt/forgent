@@ -15,6 +15,11 @@ fgos-process = { path = "../../process/rust" }
 # byte (it normalises the envelope's data_hash away, so the hash itself is not what this proves).
 serde_json = { workspace = true, features = ["preserve_order"] }
 
+[dev-dependencies]
+# `install_script`: a script a test then runs is written by a process of its own, so no fork of this binary can
+# hold it open for writing (`text file busy`).
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 

@@ -1407,13 +1407,11 @@ fn two_concurrent_lands_into_one_target_serialize() {
 
 #[test]
 fn a_paths_land_whose_hook_changes_the_commit_refuses_with_nothing_pushed() {
-    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     let hooks = f.temp.join("hooks");
     fs::create_dir(&hooks).unwrap();
     let hook = hooks.join("pre-commit");
-    fs::write(&hook, "#!/bin/sh\nprintf hook > c\ngit add c\n").unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(&hook, b"#!/bin/sh\nprintf hook > c\ngit add c\n");
     git(
         &f.main,
         &["config", "core.hooksPath", hooks.to_str().unwrap()],
@@ -1430,7 +1428,6 @@ fn a_paths_land_whose_hook_changes_the_commit_refuses_with_nothing_pushed() {
 #[test]
 fn a_paths_land_whose_commit_call_ends_containment_unproven_undoes_the_commit_and_leaves_main_not_ahead(
 ) {
-    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     // The commit lands, then its hook leaves a process outside the call's domain (no inherited
     // descriptor, its own session, started before the hook exits): the call succeeded in Git but its
@@ -1438,7 +1435,7 @@ fn a_paths_land_whose_commit_call_ends_containment_unproven_undoes_the_commit_an
     let hooks = f.temp.join("hooks");
     fs::create_dir(&hooks).unwrap();
     let hook = hooks.join("post-commit");
-    fs::write(
+    fgos_process::test_support::install_script(
         &hook,
         format!(
             "#!/bin/sh\n\
@@ -1446,10 +1443,9 @@ fn a_paths_land_whose_commit_call_ends_containment_unproven_undoes_the_commit_an
              (setsid sh -c 'echo $$ > {0}/escapee.pid; exec sleep 5' </dev/null >/dev/null 2>&1 &)\n\
              while [ ! -s {0}/escapee.pid ]; do sleep 0.05; done\n",
             f.temp.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+    );
     git(
         &f.main,
         &["config", "core.hooksPath", hooks.to_str().unwrap()],
@@ -1504,7 +1500,6 @@ fn lose_push_answer(f: &Fixture, mode: &str) {
 /// Writes the fault-injecting `git` once and returns its path; every driver in this file is given it through
 /// `with_git_program`, so no test changes the process environment.
 fn install_git_shim() -> &'static Path {
-    use std::os::unix::fs::PermissionsExt;
     static SHIM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     SHIM.get_or_init(|| {
         let path = std::env::var("PATH").unwrap_or_default();
@@ -1542,8 +1537,7 @@ exec REAL "$@"
 "#
         .replace("REAL", &format!("'{}'", real.display()));
         let shim = dir.join("git");
-        fs::write(&shim, script).unwrap();
-        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&shim, script.as_bytes());
         shim
     })
 }
