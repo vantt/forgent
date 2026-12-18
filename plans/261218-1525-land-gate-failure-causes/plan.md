@@ -133,7 +133,7 @@ owns it, and the follow-up re-measure is opened as a row.
 |---|---|---|---|---|---|
 | 1 | [App tests install executables through one door; mailbox body test isolation](phase-01-apps-executables-and-mailbox-body.md) | - | apps/fgos/src/**, apps/fgos/tests/**, apps/fgctl/tests/** | 1 | draft |
 | 2 | [Package tests install executables through one door](phase-02-package-executables.md) | - | packages/*/rust/**, packages/execution/engine/**, domains/coding/rust/**, apps/fgos-gateway/**, Cargo.lock | 1 | draft |
-| 3 | [A staged addon is never moved away under a loading process](phase-03-addon-replaced-under-a-running-suite.md) | - | scripts/lib/git-addon-stage.mjs, scripts/lib/native-door.mjs, scripts/run-rust-dev-host.mjs, scripts/run-tests.mjs, docs/platform/git/spec.md, packages/git/contracts/mutation-census.v1.json, test/distribution/native-addon.test.mjs, test/scripts/run-tests.test.mjs | 1 | draft |
+| 3 | [A staged addon is never moved away under a loading process](phase-03-addon-replaced-under-a-running-suite.md) | - | scripts/lib/git-addon-stage.mjs, scripts/lib/native-door.mjs, scripts/run-rust-dev-host.mjs, scripts/run-tests.mjs, docs/platform/git/spec.md, test/distribution/native-addon.test.mjs, test/scripts/run-tests.test.mjs | 1 | draft |
 | 4 | [Integrate, re-measure, closing gate](phase-04-integrate-and-remeasure.md) | 1, 2, 3 | plans/261218-1525-land-gate-failure-causes/reports/** | 2 | draft |
 
 - **Wave 1:** phases 1, 2 and 3 run in parallel, each in its own worktree. Their footprints are disjoint:
@@ -141,7 +141,10 @@ owns it, and the follow-up re-measure is opened as a row.
   and tests for phase 3.
 - **Wave 2:** phase 4 on the plan branch.
 
-Hot files: `Cargo.lock` belongs to phase 2 alone. Phase 1 adds no dependency; its two crates already depend on
+Hot files: `Cargo.lock` belongs to phase 2 alone. `packages/git/contracts/mutation-census.v1.json` is generated (it pins
+the digests of the scripts and sources it scans): a phase that changes a pinned file regenerates it on its branch, and
+phase 4 regenerates it on the combined tree instead of merging it by hand. It stays out of the phase table, so the
+wave-1 footprints stay disjoint. Phase 1 adds no dependency; its two crates already depend on
 `fgos-process`, and any crate that turns out to need the feature goes to phase 2.
 
 ### Overlap with other plans (refreshed on `f6e4ea1831`)
