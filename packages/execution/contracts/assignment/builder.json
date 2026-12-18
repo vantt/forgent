@@ -473,7 +473,7 @@
           "objective": "Execute review.review-item operation",
           "contextRefs": [],
           "expectedOutputs": [
-            "result-1.json (verdict: APPROVED | REJECT, evidenceRefs: [candidate diff ref, verify result ref])",
+            "result-1.json (assessment.verdict: pass | findings, evidenceRefs: [candidate diff ref, verify result ref], findings: [{id, severity: P0-P3, route, evidence, disposition}]; only an open P0 or P1 makes the verdict findings)",
             "report-1.md (reviewer findings and evaluation)"
           ],
           "expectedFiles": [],
@@ -563,7 +563,7 @@
           "objective": "Execute review.review-item operation",
           "contextRefs": [],
           "expectedOutputs": [
-            "result-1.json (verdict: APPROVED | REJECT, evidenceRefs: [candidate diff ref, verify result ref])",
+            "result-1.json (assessment.verdict: pass | findings, evidenceRefs: [candidate diff ref, verify result ref], findings: [{id, severity: P0-P3, route, evidence, disposition}]; only an open P0 or P1 makes the verdict findings)",
             "report-1.md (reviewer findings and evaluation)"
           ],
           "expectedFiles": [],

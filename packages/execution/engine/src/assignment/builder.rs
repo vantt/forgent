@@ -458,7 +458,7 @@ fn build_declared_assignment(params: &Value, options: &BuildOptions) -> Result<V
             ));
             expected_outputs.push(json!("report-1.md (reviewer findings and evaluation)"));
         } else if operation == "review-item" {
-            expected_outputs.push(json!("result-1.json (verdict: APPROVED | REJECT, evidenceRefs: [candidate diff ref, verify result ref])"));
+            expected_outputs.push(json!("result-1.json (assessment.verdict: pass | findings, evidenceRefs: [candidate diff ref, verify result ref], findings: [{id, severity: P0-P3, route, evidence, disposition}]; only an open P0 or P1 makes the verdict findings)"));
             expected_outputs.push(json!("report-1.md (reviewer findings and evaluation)"));
         }
     }
