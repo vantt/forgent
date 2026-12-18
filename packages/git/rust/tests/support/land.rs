@@ -111,3 +111,19 @@ fn evidence(s: &LandSession) -> LandEvidence {
         evidence_digest: "consumer-test-run".into(),
     }
 }
+// The dead-writer helpers serve the files that settle a dead writer's chain (land, incidents, the catch-up); the other
+// files that include this fixture do not use them.
+/// A pid no kernel hands out (above Linux's largest `pid_max`), so a live process can never have reused it.
+#[allow(dead_code)]
+const NEVER_A_PID: u64 = 4_194_305;
+/// Rewrites the recorded writer process of chain `id` to this process's own facts, changed by `edit`.
+#[allow(dead_code)]
+fn set_writer_process(f: &Fixture, id: &str, edit: impl FnOnce(&mut serde_json::Value)) {
+    let mut facts = fgos_process::facts::self_identity()
+        .unwrap()
+        .to_record()
+        .to_json();
+    edit(&mut facts);
+    let path = wal::writer_process_path(f.repo.common_dir(), id).unwrap();
+    fs::write(path, serde_json::to_vec(&facts).unwrap()).unwrap();
+}

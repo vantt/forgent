@@ -58,7 +58,8 @@ impl GitScopedCommit {
                     held,
                     args.get("syncOperationId")
                         .and_then(Value::as_str)
-                        .map(|id| (self.writer.as_str(), id))
+                        .map(|id| (self.writer.as_str(), id)),
+                    None
                 )
                 .map_err(operation)?)),
             "recover" => Ok(json!(self

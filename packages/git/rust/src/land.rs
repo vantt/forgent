@@ -357,15 +357,25 @@ impl GitDriver {
     }
     /// A tracked file rewritten with the same bytes is stat-dirty and makes read-tree refuse
     /// "Entry not uptodate"; refresh the index first. A refresh that only reports genuinely
-    /// modified entries must not abort: read-tree then decides.
-    fn refresh_index(&self, repo: &RepoHandle, scope: &LockScope<'_>) -> Result<()> {
-        self.land_call(
+    /// modified entries must not abort: read-tree then decides. Answers whether a tracked path was
+    /// dirty before the move from `old`: the refresh named one modified in the work tree, or the
+    /// index differs from `old` (a staged change). Untracked bytes never count: the two-tree
+    /// `read-tree -m -u` leaves them, and the index it writes does not hold them. Both reads are the
+    /// ones the move needs anyway or read the index alone, never the untracked tree.
+    fn refresh_index(&self, repo: &RepoHandle, scope: &LockScope<'_>, old: &str) -> Result<bool> {
+        let refreshed = self.land_call(
             repo,
             scope,
             &durable_args(&["update-index", "--refresh"]),
             &[],
-        )
-        .map(|_| ())
+        )?;
+        let staged = self.land_call(
+            repo,
+            scope,
+            &["diff-index", "--cached", "--quiet", old, "--"],
+            &[],
+        )?;
+        Ok(!refreshed.success || !staged.success)
     }
     fn land_text(
         &self,
@@ -389,9 +399,19 @@ impl GitDriver {
         scope: &LockScope<'_>,
         destination: &RefName,
     ) -> Result<bool> {
+        self.land_target_checkout_in(repo, scope, destination, &self.checkouts(repo)?)
+    }
+    /// [`Self::land_target_checkout`] over a listing the caller already read.
+    fn land_target_checkout_in(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        destination: &RefName,
+        checkouts: &[(WorktreeFact, Option<RepoHandle>)],
+    ) -> Result<bool> {
         let mut main = false;
-        for (fact, checkout) in self.checkouts(repo)? {
-            if crate::refs::branch_in_use(&fact, checkout.as_ref(), destination)? {
+        for (fact, checkout) in checkouts {
+            if crate::refs::branch_in_use(fact, checkout.as_ref(), destination)? {
                 let r = checkout
                     .as_ref()
                     .ok_or_else(|| failure("foreign-target-checkout"))?;
@@ -427,16 +447,6 @@ impl GitDriver {
         footprint: Option<&[String]>,
         subtree: Option<&str>,
     ) -> Result<Option<String>> {
-        Ok(self.main_checkout_scan(repo, paths, footprint, subtree)?.1)
-    }
-    /// One status pass over the resolved main checkout: (any dirty path, first overlap).
-    fn main_checkout_scan(
-        &self,
-        repo: &RepoHandle,
-        paths: &[String],
-        footprint: Option<&[String]>,
-        subtree: Option<&str>,
-    ) -> Result<(bool, Option<String>)> {
         let owned;
         let main = if repo.work_tree.as_deref() == Some(repo.trusted_main_root()) {
             repo
@@ -450,49 +460,63 @@ impl GitDriver {
             }
         };
         self.preflight(main)?;
-        self.scan_main_checkout_dirty(main, paths, footprint, subtree)
+        self.scan_main_checkout_overlap(main, paths, footprint, subtree)
     }
-    fn scan_main_checkout_dirty(
+    /// The status the overlap is judged on follows the move: the paths it writes, and whatever stands in their way
+    /// on disk (a file where the move needs a directory). Only a declared footprint, globs over the whole checkout,
+    /// reads the whole status. Each group is one `git status`, read whole.
+    fn scan_main_checkout_overlap(
         &self,
         repo: &RepoHandle,
         own: &[String],
         footprint: Option<&[String]>,
         subtree: Option<&str>,
-    ) -> Result<(bool, Option<String>)> {
+    ) -> Result<Option<String>> {
         let matcher =
             fgos_write_scope::canonicalize_all(footprint.unwrap_or(&[])).map_err(failure)?;
-        let mut cursor = None;
-        let mut dirty = false;
-        loop {
-            let page = self.status(
+        let groups: Vec<Vec<String>> = if matcher.is_empty() {
+            let root = repo
+                .work_tree()
+                .ok_or_else(|| failure("checkout-work-tree-required"))?;
+            let mut pathspecs = std::collections::BTreeSet::new();
+            for path in own {
+                pathspecs.insert(format!(":(top,literal){path}"));
+                if let Some(hit) = crate::refs::standing_in_the_way(root, path.as_bytes())? {
+                    let hit = fgos_write_scope::path_text(hit).map_err(failure)?;
+                    pathspecs.insert(format!(":(top,literal){hit}"));
+                }
+            }
+            let pathspecs: Vec<String> = pathspecs.into_iter().collect();
+            // Bounded groups keep the argument list under the system limit.
+            pathspecs.chunks(256).map(<[String]>::to_vec).collect()
+        } else {
+            vec![vec![]]
+        };
+        for group in groups {
+            let group: Vec<&str> = group.iter().map(String::as_str).collect();
+            let (entries, _) = self.status_read(
                 repo,
                 Untracked::All,
                 Submodules::Configured,
                 Ignored::Excluded,
-                cursor,
-                4096,
+                &group,
             )?;
-            for entry in page.entries {
+            for entry in entries {
                 let p = fgos_write_scope::path_text(&entry.path).map_err(failure)?;
                 if entry.untracked && is_store_path(p) {
                     continue;
                 }
-                dirty = true;
                 if subtree.is_some_and(|s| p != s && !p.starts_with(&format!("{s}/"))) {
                     continue;
                 }
                 if own.iter().any(|s| fgos_write_scope::overlaps(s, p))
                     || fgos_write_scope::matches(p.as_bytes(), &matcher).map_err(failure)?
                 {
-                    return Ok((true, Some(p.to_string())));
+                    return Ok(Some(p.to_string()));
                 }
             }
-            if page.complete {
-                break;
-            }
-            cursor = page.next_cursor;
         }
-        Ok((dirty, None))
+        Ok(None)
     }
     /// Refuses only a dirty main-checkout path the land would write: a path that
     /// differs between the target tip and the candidate, or one in the declared
@@ -509,7 +533,7 @@ impl GitDriver {
         scope: &LockScope<'_>,
         req: &LandRequest,
         candidate: &str,
-    ) -> Result<(bool, bool)> {
+    ) -> Result<bool> {
         let out = self.land_call(
             repo,
             scope,
@@ -528,9 +552,12 @@ impl GitDriver {
             return Err(out.error("land-diff-failed"));
         }
         let own = paths(&out.stdout)?;
-        let (dirty, overlap) =
-            self.main_checkout_scan(repo, &own, req.footprint.as_deref(), req.subtree.as_deref())?;
-        if let Some(path) = overlap {
+        if let Some(path) = self.main_checkout_overlap(
+            repo,
+            &own,
+            req.footprint.as_deref(),
+            req.subtree.as_deref(),
+        )? {
             return Err(dirty_overlap(&path));
         }
         let mut store_collision = false;
@@ -542,7 +569,7 @@ impl GitDriver {
                 return Err(dirty_overlap(path));
             }
         }
-        Ok((dirty, store_collision))
+        Ok(store_collision)
     }
     /// `filesystem` is the seam of the WAL and of every Land effect boundary.
     /// `wait_ms` bounds only resource acquisition; candidate construction and
@@ -1216,11 +1243,7 @@ impl GitDriver {
             return Err(stale("land-target-changed"));
         }
         let main = self.land_target_checkout(repo, &scope, &destination)?;
-        let (dirty, store_collision) = if main {
-            self.land_gate(repo, &scope, req, &c.candidate)?
-        } else {
-            (false, false)
-        };
+        let store_collision = main && self.land_gate(repo, &scope, req, &c.candidate)?;
         // Persist the opaque consumer evidence before the one-shot barrier.
         let chain = wal.append(
             &chain,
@@ -1300,7 +1323,7 @@ impl GitDriver {
             filesystem
                 .checkpoint("land-before-read-tree")
                 .map_err(failure)?;
-            self.refresh_index(repo, &scope)?;
+            let dirty = self.refresh_index(repo, &scope, &c.target)?;
             let out = self.land_call(
                 repo,
                 &scope,
@@ -1878,7 +1901,8 @@ impl GitDriver {
             Begin::Compacted(_) => return Err(recovery("operation-recovery-required")),
         };
         // Every refusal before the pin is a record-only abandonment: no target effect happened.
-        let checked = (|| -> Result<bool> {
+        // The one listing of the checkouts here is also the CAS's `before`: worktree-admin is held from here on.
+        let checked = (|| -> Result<crate::refs::Checkouts> {
             if crate::refs::direct(self, repo, target)? != old {
                 return Err(stale("compare-and-swap-stale"));
             }
@@ -1890,7 +1914,8 @@ impl GitDriver {
             if !self.ancestry(repo, expected_old, &next)? {
                 return Err(failure("not-fast-forward"));
             }
-            if !self.land_target_checkout(repo, &scope, target)? {
+            let checkouts = self.checkouts(repo)?;
+            if !self.land_target_checkout_in(repo, &scope, target, &checkouts)? {
                 return Err(refused("target-not-checked-out-in-main"));
             }
             if self.land_text(repo, &scope, &["symbolic-ref", "-q", "HEAD"], &[])?
@@ -1908,14 +1933,13 @@ impl GitDriver {
                 subtree: None,
                 files: vec![],
             };
-            let (dirty, store_collision) = self.land_gate(repo, &scope, &req, next.as_str())?;
-            if store_collision {
+            if self.land_gate(repo, &scope, &req, next.as_str())? {
                 return Err(refused("store-collision"));
             }
-            Ok(dirty)
+            Ok(checkouts)
         })();
-        let dirty = match checked {
-            Ok(dirty) => dirty,
+        let before = match checked {
+            Ok(checked) => checked,
             Err(error) => {
                 let _ = wal.append(&chain, Phase::Outcome(Outcome::AbandonedBeforeAttempt));
                 return Err(error);
@@ -1932,7 +1956,6 @@ impl GitDriver {
                 next: crate::refs::tip(&new),
             },
         )?;
-        let before = self.checkouts(repo)?;
         let effect = (|| {
             filesystem
                 .checkpoint("catch-up-before-cas")
@@ -1972,7 +1995,7 @@ impl GitDriver {
             filesystem
                 .checkpoint("catch-up-before-read-tree")
                 .map_err(failure)?;
-            self.refresh_index(repo, &scope)?;
+            let dirty = self.refresh_index(repo, &scope, expected_old.as_str())?;
             let out = self.land_call(
                 repo,
                 &scope,

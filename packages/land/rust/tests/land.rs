@@ -1134,7 +1134,7 @@ fn a_paths_land_finishes_an_unpublished_land_door_commit_without_a_hand_push() {
     let baseline = f
         .env
         .driver
-        .preflight_commit(&f.env.repo, slot.lend().unwrap(), None)
+        .preflight_commit(&f.env.repo, slot.lend().unwrap(), None, None)
         .unwrap();
     fs::write(f.main.join("a"), "first unpushed commit\n").unwrap();
     // Simulate an interrupted land door where compaction was not completed, leaving the chain retained:
@@ -1244,6 +1244,7 @@ fn a_linked_worktree_commit_fast_forwarded_to_main_still_refuses_land_target_ahe
             &wt_repo,
             vec![fgos_holder_lock::BorrowedHandle::new(&lease).unwrap()],
             None,
+            None,
         )
         .unwrap();
     fs::write(wt.join("c"), "worktree commit\n").unwrap();
@@ -1297,7 +1298,7 @@ fn a_branch_land_does_not_push_unpushed_commits_without_holding_a_slot() {
     let baseline = f
         .env
         .driver
-        .preflight_commit(&f.env.repo, slot.lend().unwrap(), None)
+        .preflight_commit(&f.env.repo, slot.lend().unwrap(), None, None)
         .unwrap();
     fs::write(f.main.join("a"), "unpushed\n").unwrap();
     let commit_res = f
@@ -1843,7 +1844,7 @@ fn a_paths_land_finishes_a_land_door_commit_whose_journal_was_compacted_by_a_lat
         let baseline = f
             .env
             .driver
-            .preflight_commit(&f.env.repo, slot.lend().unwrap(), None)
+            .preflight_commit(&f.env.repo, slot.lend().unwrap(), None, None)
             .unwrap();
         fs::write(f.main.join(name), format!("{name}\n")).unwrap();
         f.env

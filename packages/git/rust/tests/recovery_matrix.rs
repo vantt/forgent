@@ -94,7 +94,9 @@ fn recovery_matrix_child() {
     let target = Oid::parse(v["target"].as_str().unwrap(), repo.object_format()).unwrap();
     let source = Oid::parse(v["source"].as_str().unwrap(), repo.object_format()).unwrap();
     let baseline = if kind == "ScopedCommit" {
-        let b = driver.preflight_commit(&repo, held(&lease), None).unwrap();
+        let b = driver
+            .preflight_commit(&repo, held(&lease), None, None)
+            .unwrap();
         fs::write(tree.join("b"), "producer\n").unwrap();
         Some(b)
     } else {

@@ -1965,7 +1965,7 @@ impl Lander<'_> {
         let p = self.ports;
         let mut baseline = p
             .git
-            .preflight_commit(p.repo, held()?, None)
+            .preflight_commit(p.repo, held()?, None, Some(writes))
             .map_err(from_git)?;
         // The named paths are already modified: they are what this land commits, not pre-existing dirt.
         let mut others = Vec::new();

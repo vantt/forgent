@@ -236,7 +236,7 @@ fn save_in(
             .map_err(|e| refusal("save-custody-unavailable", format!("{e:?}")))
     };
     let mut baseline = driver
-        .preflight_commit(&repo, held()?, None)
+        .preflight_commit(&repo, held()?, None, None)
         .map_err(|e| refusal("save-preflight-refused", e.cause))?;
     // The head edited these files before the save: they are the changes to commit, not dirt that existed before the
     // work. Every other dirty path stays in the baseline, so it is never selected.

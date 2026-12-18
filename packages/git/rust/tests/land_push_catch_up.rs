@@ -326,6 +326,101 @@ fn catch_up_refuses_a_non_fast_forward_move() {
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), local);
 }
 
+/// The Git children one catch-up of `f`'s main checkout to `tip` starts, counted by a wrapper its driver runs as
+/// Git, with the catch-up's receipt.
+fn catch_up_spawns(f: &Fixture, tip: &str) -> (usize, Receipt) {
+    use std::os::unix::fs::PermissionsExt;
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", tip]);
+    let real = std::env::var("PATH")
+        .unwrap_or_default()
+        .split(':')
+        .map(|d| Path::new(d).join("git"))
+        .find(|c| c.is_file())
+        .expect("git on PATH");
+    let log = f.temp.join("spawns.log");
+    let wrapper = f.temp.join("counting-git");
+    fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\necho spawned >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            real.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+    let state = f.temp.join("counting-state");
+    fs::create_dir(&state).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    let driver = GitDriver::new(&state)
+        .unwrap()
+        .with_git_program(&wrapper)
+        .unwrap();
+    let ResolveRepo::Repository(repo) = driver.resolve_repo(&f.main, &f.main).unwrap() else {
+        panic!("not a repository")
+    };
+    let _ = fs::remove_file(&log);
+    let receipt = driver
+        .catch_up_main_checkout_settling(
+            &repo,
+            vec![],
+            &name("refs/heads/trunk"),
+            &oid(f, &f.request.target),
+            &name("refs/remotes/origin/trunk"),
+            "fixture",
+            "counted",
+            &wal::OsFileSystem,
+            &|_| false,
+        )
+        .unwrap();
+    assert_eq!(git(&f.main, &["rev-parse", "refs/heads/trunk"]), *tip);
+    let spawned = fs::read_to_string(&log).unwrap_or_default().lines().count();
+    (spawned, receipt)
+}
+
+// No other test counts what a catch-up spawns: its cost follows the move, not the linked worktrees (each listing is
+// one `worktree list`, none resolves or reads a worktree's HEAD with its own child) nor the untracked tree (the
+// overlap reads the status of the move's paths only).
+#[test]
+fn catch_up_starts_as_many_git_children_beside_linked_worktrees_and_untracked_files_as_without() {
+    let lone = Fixture::new();
+    let lone_tip = commit_ahead(&lone, "ahead", "c");
+    let busy = Fixture::new();
+    let busy_tip = commit_ahead(&busy, "ahead", "c");
+    for i in 0..6 {
+        let tree = busy.temp.join(format!("linked-{i}"));
+        git(
+            &busy.main,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                &format!("linked-{i}"),
+                tree.to_str().unwrap(),
+            ],
+        );
+    }
+    fs::create_dir(busy.main.join("scratch")).unwrap();
+    for i in 0..300 {
+        fs::write(busy.main.join(format!("scratch/u{i}")), "untracked\n").unwrap();
+    }
+    // A tracked edit outside the move: allowed, and the receipt says the checkout kept unrelated dirt.
+    fs::write(busy.main.join("d"), "local edit outside the move\n").unwrap();
+    let (alone, receipt) = catch_up_spawns(&lone, &lone_tip);
+    assert!(matches!(receipt.checkout, Checkout::Reconciled));
+    let (beside, receipt) = catch_up_spawns(&busy, &busy_tip);
+    assert!(matches!(receipt.checkout, Checkout::Pending));
+    assert_eq!(
+        beside, alone,
+        "six linked worktrees and 300 untracked files start no Git child of their own"
+    );
+    assert_eq!(
+        fs::read_to_string(busy.main.join("d")).unwrap(),
+        "local edit outside the move\n"
+    );
+}
+
 #[test]
 fn catch_up_refuses_a_dirty_path_the_move_changes() {
     let f = Fixture::new();
@@ -339,6 +434,27 @@ fn catch_up_refuses_a_dirty_path_the_move_changes() {
         fs::read_to_string(f.main.join("c")).unwrap(),
         "local edit\n"
     );
+    // An untracked file where the move needs a directory stands in its way: refused, naming it.
+    git(&f.main, &["checkout", "-q", "--", "c"]);
+    git(&f.main, &["checkout", "-qb", "nested"]);
+    fs::create_dir(f.main.join("e")).unwrap();
+    fs::write(f.main.join("e/f"), "nested\n").unwrap();
+    git(&f.main, &["add", "e/f"]);
+    git(&f.main, &["commit", "-qm", "nested"]);
+    let nested = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    git(
+        &f.main,
+        &["update-ref", "refs/remotes/origin/trunk", &nested],
+    );
+    fs::write(f.main.join("e"), "untracked\n").unwrap();
+    let error = catch_up(&f, &f.request.target, "in-the-way").unwrap_err();
+    assert_eq!(error.cause, "main-checkout-dirty-overlap");
+    assert!(
+        format!("{error:?}").contains("dirty path e is written"),
+        "{error:?}"
+    );
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), f.request.target);
 }
 
 #[test]
@@ -522,7 +638,9 @@ fn catch_up_settles_a_pending_land_of_a_writer_proven_dead_and_lands() {
     let tip = commit_ahead(&f, "ahead", "c");
     git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
     leave_pending_land(&f, "fixture", "own-dead-land");
-    set_writer_process_pid(&f, "own-dead-land", NEVER_A_PID);
+    set_writer_process(&f, "own-dead-land", |v| {
+        v["pid"] = serde_json::json!(NEVER_A_PID)
+    });
     let receipt = catch_up_proving(&f, &f.request.target, "after-own-dead", &|_| false).unwrap();
     assert!(matches!(receipt.checkout, Checkout::Reconciled));
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), tip);
@@ -531,20 +649,6 @@ fn catch_up_settles_a_pending_land_of_a_writer_proven_dead_and_lands() {
         wal.inspect("own-dead-land").unwrap().outcome().is_some(),
         "the own dead chain was settled: it has an outcome"
     );
-}
-
-/// A pid no kernel hands out (above Linux's largest `pid_max`), so a live process can never have reused it.
-const NEVER_A_PID: u64 = 4_194_305;
-
-/// Rewrites the recorded writer process of chain `id` to this process's own facts with `pid` in place of its pid.
-fn set_writer_process_pid(f: &Fixture, id: &str, pid: u64) {
-    let mut facts = fgos_process::facts::self_identity()
-        .unwrap()
-        .to_record()
-        .to_json();
-    facts["pid"] = serde_json::json!(pid);
-    let path = wal::writer_process_path(f.repo.common_dir(), id).unwrap();
-    fs::write(path, serde_json::to_vec(&facts).unwrap()).unwrap();
 }
 
 #[test]

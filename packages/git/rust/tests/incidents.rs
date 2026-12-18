@@ -645,7 +645,10 @@ fn recovery_settles_pending_pre_attempt_land_of_a_writer_identity_proves_dead_an
 
 fn interrupt_scoped_commit_as(f: &Fixture, id: &str, writer: &str) {
     use fgos_git::wal::*;
-    let baseline = f.driver.preflight_commit(&f.repo, vec![], None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, vec![], None, None)
+        .unwrap();
     let request = CommitRequest {
         writes: vec!["a".into()],
         message: "interrupted commit".into(),
@@ -743,7 +746,10 @@ fn recovery_settles_scoped_commit_of_dead_writer_and_records_recoverer() {
     }
 
     // B1: replay assertion proving a replay after a recorded recovery still answers recovery-required
-    let baseline = f.driver.preflight_commit(&f.repo, vec![], None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, vec![], None, None)
+        .unwrap();
     let request = CommitRequest {
         writes: vec!["a".into()],
         message: "interrupted commit".into(),
@@ -972,16 +978,6 @@ fn a_dead_writers_registered_create_with_worker_state_is_settled_and_its_checkou
 }
 
 /// Rewrites the recorded writer process of chain `id` from this process's own facts, with `edit` applied.
-fn set_writer_process(f: &Fixture, id: &str, edit: impl FnOnce(&mut Value)) {
-    let mut facts = fgos_process::facts::self_identity()
-        .unwrap()
-        .to_record()
-        .to_json();
-    edit(&mut facts);
-    let path = wal::writer_process_path(f.repo.common_dir(), id).unwrap();
-    fs::write(path, serde_json::to_vec(&facts).unwrap()).unwrap();
-}
-
 fn kept_ids(recovered: &Value) -> Vec<String> {
     recovered["kept"]
         .as_array()
@@ -990,9 +986,6 @@ fn kept_ids(recovered: &Value) -> Vec<String> {
         .map(|k| k["operationId"].as_str().unwrap().to_owned())
         .collect()
 }
-
-/// A pid no kernel hands out (above Linux's largest `pid_max`), so a live process can never have reused it.
-const NEVER_A_PID: u64 = 4_194_305;
 
 #[test]
 fn recovery_settles_a_chain_whose_recorded_writer_process_is_dead_with_no_identity_proof() {

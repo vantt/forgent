@@ -68,7 +68,7 @@ only the trunk can answer: did the trunk move under the same paths.
 | `LandCommand` | `{ branch, paths, footprint, derived, target, message, squash }` | One land. `branch` or `paths`, never both. `footprint`: caller-supplied globs the branch diff must stay inside (no plan is read). `derived`: globs of generated files the caller regenerates, filled by the host from the config key each shipped domain pack names in its manifest (`generatedFiles`; the coding pack names `verify.regenerate.files`), read from the trusted main checkout without starting the pack; a derived path both sides changed does not count as an overlap. No shipped pack or no verified release means no derived file, which only makes the overlap check stricter; an invalid pack manifest refuses the land with the pack's code. |
 | `LandPorts` | `{ git, repo, remote, writer, operation_id, writer_is_dead, wait_ms, slot_wait_ms, worktree_removal, load_1m, capacity, consent }` | What the host lends the door. No command runner, no log directory, no backlog index. `consent` is the human gate's in-process `require`, filled by the host for a guarded change (Q8 of the plan; the crate does not depend on the human gate). |
 | `LandOutcome` | the landed commit, the target, the attempt's `outsideSteps` (only `sync`, `slot-wait`) and `tailSteps`, the worktrees removed or kept, timings | What one land did. It names transaction steps only: no gate, regenerate, door-file, candidate or target-wait step. |
-| `LandRefusal` | `{ code, detail, cleanup_note, retryable }` | Why a land did not commit. |
+| `LandRefusal` | `{ code, detail, cleanup_note, retryable, step, at, timed_out }` | Why a land did not commit. `step` is the land step it arose in (`sync`, `prepare`, `commit`, `push`, `publish`; none outside every step), `at` the sub-step of the Git call (`fetch`, `fast-forward main`, ...), `timed_out` the Git command that ran out of time with its prepare, spawn and run times (subcommand and flags, never a value), also appended to `detail`. |
 | `LandProgress` | `Fn(phase, attempt)` | Progress callback for the ticket. |
 | Land attempt | `fgos.land.attempt` | One record per attempt, with `slotHeldMs`. |
 
@@ -113,6 +113,14 @@ in its own worktree, re-verifies as its domain doctrine says and lands again (fo
 | `land-target-unknown` | No trusted trunk (no remote HEAD); run `git remote set-head origin -a` once. |
 | `land-retries-exhausted` | The target kept moving for the whole retry budget. |
 | `land-recovery-required` | A journalled land needs `fgos git recover`. |
+
+**The refusal record.** Every refused `fgos land` leaves one `fgos.land.refusal` metric (attributes `code` and `step`)
+and at most one friction per code per 30 minutes, written by the host where the land ends. The step is the land's own
+`step`; only a refusal raised outside every step (before the land ran, or a code like `land-retries-exhausted`) is
+read from its code, `prepare` when no step claims it. The friction detail names the step, the sub-step, the code, the
+time, the branch and, for a Git deadline, the Git command and its times; never the refusal's own text. The
+`fgos.land.refusal` kind is declared in the land crate's `observe-kinds.json`. `fgos backlog checkpoint` lands through
+the same door and answers the same detail, Git command and times included (2026-12-18).
 
 Retired with this split: `land-gate-missing`, `land-gate-failed`, `land-regenerate-failed`, `land-test-unknown`,
 `land-test-unrunnable`, `land-target-busy`, `land-target-unavailable` and every `land-backlog-*` and
@@ -181,3 +189,12 @@ no scope, and the merge is decided on its diff alone. The plan is never named by
   granted by policy instead of asking; section 1's "reads no plan" now names this read. The plan comes from the
   branch name through `land_plan`, extended to `<slug>/plan`, never from a flag, because a gate must not open for a
   typed flag. Land gains no step, no command and no Git primitive.
+- 2026-12-18 — A refusal names the land step it arose in and the Git command that ran out of time (plan
+  `261218-1529-land-git-timeout-traced-and-named`, row p-6zzm6c3fxc). Cause: every land `git-timeout` friction read
+  "step prepare", because the host guessed the step from the code, and none named the Git command, although the Git
+  driver records it with its times; a checkpoint answer had neither. Decided: the land stamps each refusal with its
+  step and, from the driver's detail, the timed-out command and its times; the host records that step (the code-guess
+  stays only for a refusal outside every step) and the command in the friction; the `fgos.land.refusal` kind moves
+  from supervision's declaration to the land crate's. Proof: `packages/land/rust/tests/land.rs`
+  (`a_git_call_out_of_time_in_the_sync_refuses_at_step_sync_naming_the_command_and_its_times`),
+  `apps/fgos/src/wiring/land/refusal.rs`.

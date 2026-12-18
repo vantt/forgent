@@ -24,6 +24,16 @@ Capability: `code:implement`.
 - `packages/git/rust/src/driver.rs`
 - `packages/git/rust/src/scoped_commit.rs`
 - `packages/git/rust/tests/support/land.rs`
+- `apps/fgos/src/wiring/backlog_checkpoint.rs`
+- `apps/fgos/src/wiring/session_write_publish.rs`
+- `apps/fgos/tests/git_recover_confirm_dead.rs`
+- `apps/fgos/tests/windows_git_custody.rs`
+- `packages/execution/engine/src/unit_run/git_port.rs`
+- `packages/execution/node-addon/src/git/scoped_commit.rs`
+- `packages/git/rust/tests/incidents.rs`
+- `packages/git/rust/tests/land.rs`
+- `packages/git/rust/tests/recovery_matrix.rs`
+- `packages/git/rust/tests/scoped_commit_sync.rs`
 - `packages/git/rust/tests/land_push_catch_up.rs`
 - `docs/platform/git/spec.md`
 - `docs/platform/land/spec.md`

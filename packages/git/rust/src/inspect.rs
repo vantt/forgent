@@ -354,6 +354,19 @@ impl GitDriver {
         cursor: Option<InspectCursor>,
         max: usize,
     ) -> Result<InspectPage<StatusEntry>> {
+        let (entries, bytes) = self.status_read(repo, untracked, submodules, ignored, &[])?;
+        page(entries, &bytes, cursor, max)
+    }
+    /// Every status entry under `pathspecs` (the whole checkout when empty) from one `git status`, with the bytes
+    /// it answered; a caller that reads every entry pages nothing.
+    pub(crate) fn status_read(
+        &self,
+        repo: &RepoHandle,
+        untracked: Untracked,
+        submodules: Submodules,
+        ignored: Ignored,
+        pathspecs: &[&str],
+    ) -> Result<(Vec<StatusEntry>, Vec<u8>)> {
         let untracked = match untracked {
             Untracked::None => "--untracked-files=no",
             Untracked::Normal => "--untracked-files=normal",
@@ -372,6 +385,10 @@ impl GitDriver {
         ];
         if let Submodules::IgnoreDirty = submodules {
             args.push("--ignore-submodules=dirty");
+        }
+        if !pathspecs.is_empty() {
+            args.push("--");
+            args.extend_from_slice(pathspecs);
         }
         let bytes = self.checked(repo, &args, Policy::Inspect)?;
         let mut entries = vec![];
@@ -409,7 +426,7 @@ impl GitDriver {
             }
             entries.push(entry);
         }
-        page(entries, &bytes, cursor, max)
+        Ok((entries, bytes))
     }
     /// The `diff` arguments naming `sides`, after each pinned object is
     /// checked to be a commit (or, unless `commits_only`, a tree).

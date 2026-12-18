@@ -371,6 +371,22 @@ pub(crate) fn binding(handle: &Handle) -> Result<String> {
 }
 /// New chains bind the directory identity used by custody; legacy chains keep
 /// their path-only resource and are accepted only under their original lease.
+/// The pathspecs that cover every path the write-scope entries `within` can match: each entry's literal prefix
+/// ([`fgos_write_scope::prefix`]). `None` (the whole checkout) when no entries are given or one has no literal prefix.
+fn within_pathspecs(within: Option<&[String]>) -> Result<Option<Vec<String>>> {
+    let Some(entries) = within.filter(|entries| !entries.is_empty()) else {
+        return Ok(None);
+    };
+    let mut pathspecs = BTreeSet::new();
+    for entry in fgos_write_scope::canonicalize_all(entries).map_err(failure)? {
+        let prefix = fgos_write_scope::prefix(&entry);
+        if prefix.is_empty() {
+            return Ok(None);
+        }
+        pathspecs.insert(format!(":(top,literal){prefix}"));
+    }
+    Ok(Some(pathspecs.into_iter().collect()))
+}
 pub(crate) fn checkout_resources(repo: &RepoHandle) -> Result<Vec<String>> {
     let custody = crate::refs::custody_lock_path(repo, root(repo)?)?;
     Ok(vec![format!(
@@ -1319,28 +1335,42 @@ impl GitDriver {
             Err(out.error("merge-head-unreadable"))
         }
     }
+    /// The dirty paths of the checkout (modified tracked, untracked), under `within` only when given: write-scope
+    /// entries, read through each entry's literal prefix, so the cost follows the paths a commit can take, never
+    /// the size of the checkout. An entry with no literal prefix (a wildcard first segment) reads the whole checkout.
     pub(crate) fn dirty_paths(
         &self,
         repo: &RepoHandle,
         scope: &LockScope<'_>,
+        within: Option<&[String]>,
     ) -> Result<Vec<String>> {
-        let mut result = paths(&self.checkout_bytes(
-            repo,
-            scope,
-            &[
+        let groups = match within_pathspecs(within)? {
+            Some(pathspecs) => pathspecs
+                .chunks(256)
+                .map(<[String]>::to_vec)
+                .collect::<Vec<_>>(),
+            None => vec![vec![]],
+        };
+        let mut result = vec![];
+        for group in groups {
+            let read = |args: &[&str]| -> Result<Vec<String>> {
+                let mut args = args.to_vec();
+                if !group.is_empty() {
+                    args.push("--");
+                    args.extend(group.iter().map(String::as_str));
+                }
+                paths(&self.checkout_bytes(repo, scope, &args)?)
+            };
+            result.extend(read(&[
                 "diff",
                 "--name-only",
                 "--no-renames",
                 "--no-relative",
                 "--ignore-submodules=dirty",
                 "-z",
-            ],
-        )?)?;
-        result.extend(paths(&self.checkout_bytes(
-            repo,
-            scope,
-            &["ls-files", "--others", "--exclude-standard", "-z"],
-        )?)?);
+            ])?);
+            result.extend(read(&["ls-files", "--others", "--exclude-standard", "-z"])?);
+        }
         // Git reports an untracked embedded repository with a trailing slash;
         // its index entry is the directory's literal name (a gitlink).
         for p in &mut result {
@@ -1363,14 +1393,18 @@ impl GitDriver {
         Ok(
             serde_json::json!({"head": self.checkout_text(repo, &scope, &["rev-parse", "HEAD"])?,
             "mergeHead": self.merge_head(repo, &scope)?, "unmerged": self.unmerged(repo, &scope)?, "staged": self.staged(repo, &scope)?,
-            "changed": self.dirty_paths(repo, &scope)?}),
+            "changed": self.dirty_paths(repo, &scope, None)?}),
         )
     }
+    /// The baseline a scoped commit judges against: the pre-existing dirt it never commits. `within` names the
+    /// write-scope entries the commit will take; only dirt under them can matter to it, so only that is read. `None`
+    /// reads the whole checkout, for a caller that does not know its writes yet.
     pub fn preflight_commit(
         &self,
         repo: &RepoHandle,
         held: Vec<BorrowedHandle<'_>>,
         sync: Option<(&str, &str)>,
+        within: Option<&[String]>,
     ) -> Result<CommitBaseline> {
         let operation_repo = self.checkout_repository(repo)?;
         let repo = &operation_repo;
@@ -1398,7 +1432,7 @@ impl GitDriver {
         let head = self.checkout_text(repo, &scope, &["rev-parse", "HEAD"])?;
         let reference = self.checkout_text(repo, &scope, &["symbolic-ref", "-q", "HEAD"])?;
         let dirty = self
-            .dirty_paths(repo, &scope)?
+            .dirty_paths(repo, &scope, within)?
             .into_iter()
             .filter(|p| !own.contains(p))
             .map(|p| Ok((p.clone(), content_digest(root(repo)?, &p)?)))
@@ -1638,7 +1672,7 @@ impl GitDriver {
         }
         let excluded: BTreeSet<_> = baseline.dirty.iter().map(|(p, _)| p).collect();
         let mut selected = vec![];
-        let dirty_paths = self.dirty_paths(repo, scope)?;
+        let dirty_paths = self.dirty_paths(repo, scope, Some(&writes))?;
         for path in dirty_paths.iter().cloned() {
             let in_scope = if is_store_path(&path) {
                 fgos_write_scope::matches_including_store(path.as_bytes(), &writes)
@@ -1914,7 +1948,7 @@ impl GitDriver {
             // pre-commit inventory. Restore absence as well as content/mode.
             let mut restore = snapshot;
             for p in self
-                .dirty_paths(repo, scope)?
+                .dirty_paths(repo, scope, Some(&writes))?
                 .into_iter()
                 .chain(self.written_ignored_paths(repo, scope, &writes)?)
             {
