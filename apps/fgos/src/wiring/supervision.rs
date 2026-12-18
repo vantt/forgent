@@ -3032,7 +3032,8 @@ impl watcher::Definitions for QueryDefinitions {
     }
 
     /// Any plan or discussion status record from `since` on: the same records the pace and settled definitions
-    /// read, asked directly so a quiet project's next tick is full the moment a status commit lands.
+    /// read, asked directly so a quiet project's next tick is full the moment a status commit lands. A phase's
+    /// status fact shares the plan kind and is not a plan status change.
     fn status_changed_since(&self, since: i64) -> Result<bool, String> {
         let answer = fgos_observe::metrics_cli::query::dispatch_query(
             &fgos_observe::ObserveRequest {
@@ -3041,6 +3042,8 @@ impl watcher::Definitions for QueryDefinitions {
                 args: vec![
                     "--kind".into(),
                     "fgos.plan.status,fgos.discussion.status".into(),
+                    "--where".into(),
+                    "fgos.plan.change!=phase-status".into(),
                     "--since".into(),
                     iso_of(since),
                     "--by".into(),
@@ -7269,6 +7272,47 @@ mod tests {
             "only a gone manager has an episode"
         );
         let _ = std::fs::remove_dir_all(&runtime);
+    }
+
+    // The phase status facts share `fgos.plan.status` with the plan's own status; only a plan or discussion status
+    // change makes a quiet tick full, so the production source's query, not the watcher, owns this filter.
+    #[test]
+    fn a_phase_status_fact_alone_does_not_make_the_watcher_tick_full() {
+        use fgos_observe::record::store::{RecordDoor, WriteOutcome};
+        use watcher::Definitions;
+        fn no_payload() -> Result<PathBuf, String> {
+            Err("no payload".into())
+        }
+        let root = scratch_root("phase-status-tick");
+        let door = RecordDoor::new(
+            root.clone(),
+            super::super::observe_declarations::embedded_declarations(),
+            None,
+        );
+        let line = |id: &str, change: &str, to: &str| {
+            json!({
+                "v": 2, "id": id, "kind": "fgos.plan.status", "ts": "2026-12-18T09:00:00Z",
+                "subject": { "kind": "plan", "id": "plans/p1" },
+                "attrs": { "fgos.plan.change": change, "fgos.plan.to": to },
+                "basis": "derived", "origin": { "source": "fixture" }
+            })
+        };
+        let write = |value: serde_json::Value| {
+            let record = serde_json::from_value(value).unwrap();
+            assert_eq!(door.write(record), WriteOutcome::Written);
+        };
+        let definitions = QueryDefinitions {
+            root: root.clone(),
+            payload_root: no_payload,
+        };
+        let since = fgos_host_runtime::civil_time::parse_rfc3339_millis("2026-12-18T08:00:00Z")
+            .unwrap()
+            / 1000;
+        write(line("phase", "phase-status", "done"));
+        assert!(!definitions.status_changed_since(since).unwrap());
+        write(line("plan", "status", "done"));
+        assert!(definitions.status_changed_since(since).unwrap());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // The watcher owns retry semantics; this boundary proof owns the real run-door argv,
