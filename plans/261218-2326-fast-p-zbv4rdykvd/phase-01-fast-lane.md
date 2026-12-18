@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-zbv4rdykvd
 
+Parked: workflow case cannot be opened (propose refusal unreadable, row p-a3pwwllx27); lifts: p-a3pwwllx27 or supervisor. Detail: reports/lead-261218-2331-propose-blocked-park.md
+
 ## Inputs
 
 - `plans/261218-2326-fast-p-zbv4rdykvd/plan.md` (Outcome, Acceptance criteria, Non-goals).
