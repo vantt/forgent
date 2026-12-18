@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "macOS lists lock holders, admits borrowed locks and exchanges paths atomically"
-status: ready
+status: draft
 priority: P2
 blockedBy: []
 footprint:
@@ -20,7 +20,6 @@ footprint:
   - docs/platform/git/spec.md
   - docs/platform/packaging-distribution/spec.md
   - changelog.d/261219-0124-macos-holder-lock.md
-base: ee68b298210316dc67caa3e1456f0fe8a41a9f16
 source:
   - p-ciwn2xwl4i
 created: 2026-12-19
