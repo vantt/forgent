@@ -41,7 +41,7 @@ Measure which of the 180 Node black-box CLI tests duplicate an existing Rust pro
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-e3sxm4rlv5](phase-01-fast-lane.md) | - | `plans/261218-2258-fast-p-e3sxm4rlv5/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-e3sxm4rlv5](phase-01-fast-lane.md) | - | `plans/261218-2258-fast-p-e3sxm4rlv5/**` | 1 | running |
 
 ## Unattended run
 

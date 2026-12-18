@@ -95,7 +95,7 @@ journal existed (`git log -- packages/git/rust/src/wal.rs`).
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Port the journal and add its macOS proof](phase-01-port-and-macos-proof.md) | - | packages/git/rust/src/wal.rs, .github/workflows/git-wal-macos.yml, docs/platform/git/spec.md, changelog.d/261217-2007-macos-git-wal.md, packages/git/contracts/mutation-census.v1.json | 1 | done |
-| 2 | [Read the macOS run, settle what is left, close](phase-02-macos-run-and-close.md) | 1 | packages/git/rust/src/wal.rs, .github/workflows/git-wal-macos.yml, .github/workflows/ci.yml, docs/platform/git/spec.md, docs/platform/packaging-distribution/spec.md, packages/git/contracts/mutation-census.v1.json, plans/261217-2007-macos-git-wal-port/reports | 2 | parked |
+| 2 | [Read the macOS run, settle what is left, close](phase-02-macos-run-and-close.md) | 1 | packages/git/rust/src/wal.rs, .github/workflows/git-wal-macos.yml, .github/workflows/ci.yml, docs/platform/git/spec.md, docs/platform/packaging-distribution/spec.md, packages/git/contracts/mutation-census.v1.json, plans/261217-2007-macos-git-wal-port/reports | 2 | running |
 
 ## Unattended run
 
