@@ -133,3 +133,15 @@ Rust names are in `domains/coding/rust/tests/plan_check.rs` unless another file 
   history, outside criterion 1. It will trip the documentation check the next time that file is staged.
 - `packages/supervision/rust/src/fast_lane.rs:5` says the fast-lane fixture is "the same file the plan check proves";
   the pack proves its own copy (`domains/coding/rust/tests/fixtures/plan/fast-lane-plan/`). Comment only.
+
+## Land (main session, 2026-12-18 15:30)
+
+- Host steps 1 and 2: the owner confirmed fg-server2 runs a release with the verb (rc.43 or later; rc.44 rolling out),
+  ran the `fgos config set verify.checks` step, and the config landed as `4e2e3f9e51`. Criterion 2 holds on main.
+- Criterion 3, refusal half: on a scratch branch (never pushed) holding a `plan-v1` plan with `status: ready` and no
+  phase table, the first `verify.checks` entry, `fgos coding plan check --diff origin/main`, exits 1 with
+  `missing section: phases` and `no phase table with a footprint column`; `fgos coding verify` stops at its first
+  failing check. A full `fgos coding verify --base origin/main` run did not finish within 300 s under machine load, so
+  its pass half on this branch is covered by the gate table above, not by one verify run.
+- Landed by a fast-forward push to main on the owner's standing order, not through `fgos land`; the closing gate
+  `fgos release check --worktree` answers only through a head's request socket and was not run.
