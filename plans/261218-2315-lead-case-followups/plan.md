@@ -91,9 +91,9 @@ is data, read here as such.
 | 1 | [Session-host §8.9 lead workflow rows](phase-01-session-host-verb-rows.md) | - | docs/platform/session-host/spec.md | draft |
 | 2 | [Prove or correct case inheritance across phase worktrees](phase-02-inheritance-proof.md) | - | packages/workflow/rust/tests/case_state.rs, core/skills/fgos-lead/SKILL.md, core/skills/_shared/plan-contract.md, docs/platform/workflow/spec.md | draft |
 | 3 | [Review brief reads the records port](phase-03-review-brief-records.md) | - | core/watcher/briefs/periodic-review.md | draft |
-| 4 | [Record the lead-verify decision](phase-04-lead-verify-decision.md) | - | docs/platform/run-supervisor/spec.md | parked |
+| 4 | [Record the lead-verify decision](phase-04-lead-verify-decision.md) | - | docs/platform/run-supervisor/spec.md | draft |
 
-Phases 1 to 3 have disjoint footprints and run in one wave in their own worktrees; phase 4 is parked on the owner's answer
+Phases 1 to 3 have disjoint footprints and run in one wave in their own worktrees; phase 4 was parked on the owner's answer (A, recorded 2026-12-18)
 and starts the moment it lands; the other three do not wait for it. Shared-file collisions: `core/skills/_shared/plan-contract.md`
 and `core/skills/fgos-lead/SKILL.md` are hot files other plans touch; phase 2 is their only writer here, and
 `fgos resource-check --portfolio --plan plans/261218-2315-lead-case-followups` is the judge before `ready`. The row
