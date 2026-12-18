@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.43] - 2026-12-18
+
+- Added: the coach reads this project's Claude transcripts and memory read-only through a new confinement grant, `project-transcripts`, carried by the coach persona only (no login or credential file, no other project), and proposes new memory versions as private drafts under `.fgos/observe/private/coach/<run>/` (duplicates merged, contradictions marked `CONFLICT:`); `coach.maxTranscriptsPerRun` now bounds how many transcripts one run reads, and citation counts read every granted Claude config directory.
+
 ## [v0.2.0-rc.42] - 2026-12-17
 
 - Added: a coach head runs the learning loop: the watcher raises `coach-due` when one unsettled friction signature reaches `coach.signatureThreshold` records, or when friction stays unsettled for `coach.floorDays` with no coach run, and the supervisor starts one coach (`fgos session start coach`). The coach reads ready observe views under `core/coach/observe/definitions/` (versioned `<view>.v<n>`), the owner's past answers and rule and memory citation counts (`fgos.transcript.citation`), picks at most `coach.maxSignatures` problems ranked by the goal they hurt, writes one report, proposes at most `coach.maxProposals` new versions (never in-place edits) and never writes the backlog.
