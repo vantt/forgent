@@ -1,7 +1,8 @@
 ---
 id: p-mi3rofswm7
 title: "The Iron Law acknowledgement is a flag the caller types for itself: replace it by evidence the diff carries, or drop the refusal"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: human-gate
 workType: task

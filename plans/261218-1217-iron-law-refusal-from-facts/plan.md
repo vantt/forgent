@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The Iron Law stops refusing on a flag the caller types for itself: the land no longer refuses, the class stays a high risk for merge consent, and the implement skill carries the quality steps"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 footprint:
