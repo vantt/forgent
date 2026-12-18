@@ -175,7 +175,8 @@ stands today, before phase 2 widens it to `<slug>/plan`.
 
 ## Owner questions
 
-- q-jzlvzktpfh: May fgos land grant merge consent by itself when the diff stays inside the footprint of the plan as it was admitted? Blocks both phases (the whole plan is the trust-boundary change); default: the plan stays draft.
+- q-jzlvzktpfh: May fgos land grant merge consent by itself when the diff stays inside the footprint of the plan
+  as it was admitted? Answered by the owner on 2026-12-18: A (plan footprint grants), as this plan writes it.
 
 ## Risks and rollback
 
