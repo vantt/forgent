@@ -100,8 +100,8 @@ impl ProcessPlatform for Macos {
             tty_nr: i64::from(info.e_tdev),
             tty_foreground_group: i64::from(info.e_tpgid),
             // Wall-clock microseconds of the start: ordered like the Linux ticks, on another clock.
-            start_ticks: u64::from(info.pbi_start_tvsec) * 1_000_000
-                + u64::from(info.pbi_start_tvusec),
+            // `pbi_start_tvsec` and `pbi_start_tvusec` are already `u64` on darwin.
+            start_ticks: info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec,
             // Zombies are filtered out above; a live process's kernel state is not read.
             state: '?',
         })
@@ -117,7 +117,7 @@ impl ProcessPlatform for Macos {
         };
         let own = ProcId(std::process::id());
         let (host, boot_id, pid_ns) = (self.host(), self.boot_id(), self.pid_ns().id);
-        let mut arg_buf = vec![0u8; kernel_argmax()];
+        let mut arg_buf = Vec::new();
         Scan::Views(
             pids.into_iter()
                 .filter(|&pid| pid != own || filter.include_self)
@@ -130,7 +130,7 @@ impl ProcessPlatform for Macos {
 
     fn view_of(&self, pid: ProcId, filter: &ScanFilter) -> Option<ProcView> {
         let (host, boot_id, pid_ns) = (self.host(), self.boot_id(), self.pid_ns().id);
-        let mut arg_buf = vec![0u8; kernel_argmax()];
+        let mut arg_buf = Vec::new();
         self.view_with(pid, filter, &host, &boot_id, &pid_ns, &mut arg_buf)
     }
 
@@ -321,9 +321,11 @@ fn list_all_pids() -> Option<Vec<ProcId>> {
     let mut slots = (need as usize).saturating_add(64);
     for _ in 0..8 {
         let mut buf = vec![0 as libc::pid_t; slots];
-        let byte_size = libc::c_int::try_from(buf.len() * std::mem::size_of::<libc::pid_t>()).ok()?;
+        let byte_size =
+            libc::c_int::try_from(buf.len() * std::mem::size_of::<libc::pid_t>()).ok()?;
         // SAFETY: `buf` holds `byte_size` writable bytes; `proc_listallpids` returns the pid count.
-        let got = unsafe { libc::proc_listallpids(buf.as_mut_ptr() as *mut libc::c_void, byte_size) };
+        let got =
+            unsafe { libc::proc_listallpids(buf.as_mut_ptr() as *mut libc::c_void, byte_size) };
         if got <= 0 {
             return None;
         }
@@ -346,13 +348,8 @@ fn list_all_pids() -> Option<Vec<ProcId>> {
 fn exe_path(raw: libc::pid_t) -> io::Result<PathBuf> {
     let mut buf = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
     // SAFETY: `buf` is `PROC_PIDPATHINFO_MAXSIZE` writable bytes.
-    let got = unsafe {
-        libc::proc_pidpath(
-            raw,
-            buf.as_mut_ptr() as *mut libc::c_void,
-            buf.len() as u32,
-        )
-    };
+    let got =
+        unsafe { libc::proc_pidpath(raw, buf.as_mut_ptr() as *mut libc::c_void, buf.len() as u32) };
     if got <= 0 {
         return Err(io::Error::last_os_error());
     }
@@ -404,62 +401,69 @@ fn cwd_path(raw: libc::pid_t) -> io::Result<PathBuf> {
     Ok(PathBuf::from(OsStr::from_bytes(&bytes)))
 }
 
-fn kernel_argmax() -> usize {
+/// `kern.argmax`, the largest `KERN_PROCARGS2` block this host will produce.
+fn kernel_argmax() -> io::Result<usize> {
     static ARGMAX: OnceLock<usize> = OnceLock::new();
-    *ARGMAX.get_or_init(|| {
-        let mut mib = [libc::CTL_KERN, libc::KERN_ARGMAX];
-        let mut argmax: libc::c_int = 0;
-        let mut size = std::mem::size_of::<libc::c_int>();
-        // SAFETY: `mib` has 2 elements and `argmax` is a writable `c_int`.
-        let rc = unsafe {
-            libc::sysctl(
-                mib.as_mut_ptr(),
-                2,
-                &mut argmax as *mut _ as *mut libc::c_void,
-                &mut size,
-                std::ptr::null_mut(),
-                0,
-            )
-        };
-        if rc == 0 && argmax > 0 {
-            (argmax as usize).clamp(4096, 16 * 1024 * 1024)
-        } else {
-            262_144
-        }
+    if let Some(argmax) = ARGMAX.get() {
+        return Ok(*argmax);
+    }
+    let argmax = query_kernel_argmax().ok_or_else(|| io::Error::other("kern.argmax unreadable"))?;
+    Ok(*ARGMAX.get_or_init(|| argmax))
+}
+
+/// One `sysctl` read of `kern.argmax`; `None` when the host does not answer it.
+fn query_kernel_argmax() -> Option<usize> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_ARGMAX];
+    let mut argmax: libc::c_int = 0;
+    let mut size = std::mem::size_of::<libc::c_int>();
+    // SAFETY: `mib` has 2 elements and `argmax` is a writable `c_int`.
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            2,
+            &mut argmax as *mut _ as *mut libc::c_void,
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (rc == 0 && argmax > 0).then(|| {
+        // `kern.argmax` is 1 MiB on every macOS release; the ceiling only bounds a
+        // nonsensical answer, and the floor a block too small for any real command.
+        (argmax as usize).clamp(4096, 16 * 1024 * 1024)
     })
 }
 
+/// Read the `KERN_PROCARGS2` block of `raw` into `buf`, growing `buf` to
+/// `kern.argmax` when it is smaller.
+///
+/// The buffer must be at least `kern.argmax` bytes: XNU does not answer
+/// `ENOMEM` for a short buffer, it returns the tail of the block, which parses
+/// as a wrong argument count and a wrong command line. So a failed `kern.argmax`
+/// read is a failed read here, never a reason to fall back to a smaller buffer.
 fn read_proc_args(raw: libc::pid_t, buf: &mut Vec<u8>) -> io::Result<ProcArgs> {
-    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, raw];
-    for _ in 0..4 {
-        if buf.is_empty() {
-            buf.resize(65_536, 0);
-        }
-        let mut actual = buf.len();
-        // SAFETY: `mib` has 3 elements and `buf` holds `actual` writable bytes.
-        let rc = unsafe {
-            libc::sysctl(
-                mib.as_mut_ptr(),
-                3,
-                buf.as_mut_ptr() as *mut libc::c_void,
-                &mut actual,
-                std::ptr::null_mut(),
-                0,
-            )
-        };
-        if rc == 0 {
-            let len = actual.min(buf.len());
-            return parse_procargs2(&buf[..len]);
-        }
-        let err = io::Error::last_os_error();
-        if err.raw_os_error() == Some(libc::ENOMEM) {
-            let next = buf.len().saturating_mul(2).max(4096);
-            buf.resize(next, 0);
-            continue;
-        }
-        return Err(err);
+    let argmax = kernel_argmax()?;
+    if buf.len() < argmax {
+        buf.resize(argmax, 0);
     }
-    Err(io::Error::other("KERN_PROCARGS2 buffer kept overflowing"))
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, raw];
+    let mut actual = buf.len();
+    // SAFETY: `mib` has 3 elements and `buf` holds `actual` writable bytes.
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            buf.as_mut_ptr() as *mut libc::c_void,
+            &mut actual,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let len = actual.min(buf.len());
+    parse_procargs2(&buf[..len])
 }
 
 /// Parsed contents of a `sysctl` `KERN_PROCARGS2` block.
@@ -471,9 +475,10 @@ struct ProcArgs {
 }
 
 /// Parse a `KERN_PROCARGS2` byte block: 4-byte `argc`, NUL-terminated executable path,
-/// NUL alignment padding, `argc` NUL-terminated argument strings, and any trailing
-/// NUL-terminated environment strings. Truncated or malformed blocks return an error
-/// without panicking or reading past the end.
+/// NUL alignment padding, `argc` NUL-terminated argument strings, then the
+/// NUL-terminated environment strings up to their empty-string terminator.
+/// Truncated or malformed blocks return an error without panicking or reading
+/// past the end.
 fn parse_procargs2(bytes: &[u8]) -> io::Result<ProcArgs> {
     let bad = |why: &str| io::Error::new(io::ErrorKind::InvalidData, why);
     if bytes.len() < std::mem::size_of::<i32>() {
@@ -492,6 +497,10 @@ fn parse_procargs2(bytes: &[u8]) -> io::Result<ProcArgs> {
     let exec_path = String::from_utf8_lossy(&bytes[cursor..cursor + exec_end]).into_owned();
     cursor += exec_end + 1;
 
+    // Skip the NUL padding XNU writes between the executable path and `argv[0]`.
+    // Limit: the padding is nothing but NULs, so an empty `argv[0]`, which the
+    // kernel also writes as a single NUL, cannot be told apart from it; such a
+    // block loses that argument and every later argument shifts down by one.
     while cursor < bytes.len() && bytes[cursor] == 0 {
         cursor += 1;
     }
@@ -511,11 +520,13 @@ fn parse_procargs2(bytes: &[u8]) -> io::Result<ProcArgs> {
         cursor += rel_end + 1;
     }
 
+    // The environment ends at the first empty string: XNU appends its own helper
+    // strings after it (`ptr_munge=`, `executable_path=`, `stack_guard=`, ...), and
+    // reading past the terminator would report those as environment entries.
     let mut env = Vec::new();
     while cursor < bytes.len() {
         if bytes[cursor] == 0 {
-            cursor += 1;
-            continue;
+            break;
         }
         let Some(rel_end) = bytes[cursor..].iter().position(|&b| b == 0) else {
             return Err(bad("unterminated environment entry in KERN_PROCARGS2"));
@@ -587,6 +598,38 @@ mod tests {
             ProcArgs {
                 exec_path: "/bin/zero".into(),
                 args: vec![],
+                env: vec![],
+            }
+        );
+    }
+
+    #[test]
+    fn parse_procargs2_stops_the_environment_at_the_first_empty_string() {
+        // Real blocks continue past the environment's empty-string terminator with the
+        // helper strings XNU adds; none of them is an environment entry.
+        let mut block = Vec::new();
+        block.extend_from_slice(&1i32.to_ne_bytes());
+        block.extend_from_slice(b"/usr/local/bin/fgos\0\0fgos\0");
+        block.extend_from_slice(b"FGOS_KEY=one\0PATH=/bin\0\0");
+        block.extend_from_slice(b"ptr_munge=\0main_stack=0x16d0b3000\0");
+        block.extend_from_slice(b"executable_path=/usr/local/bin/fgos\0stack_guard=0x1234\0");
+        assert_eq!(
+            parse_procargs2(&block).unwrap(),
+            ProcArgs {
+                exec_path: "/usr/local/bin/fgos".into(),
+                args: vec!["fgos".into()],
+                env: vec!["FGOS_KEY=one".into(), "PATH=/bin".into()],
+            }
+        );
+
+        let mut no_env_with_helpers = Vec::new();
+        no_env_with_helpers.extend_from_slice(&1i32.to_ne_bytes());
+        no_env_with_helpers.extend_from_slice(b"/bin/sleep\0\0arg0\0\0ptr_munge=\0");
+        assert_eq!(
+            parse_procargs2(&no_env_with_helpers).unwrap(),
+            ProcArgs {
+                exec_path: "/bin/sleep".into(),
+                args: vec!["arg0".into()],
                 env: vec![],
             }
         );

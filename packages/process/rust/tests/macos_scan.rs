@@ -91,16 +91,50 @@ fn spawn_scan_child(cwd: &Path, ready_path: &Path, marker: &str) -> Child {
         .expect("spawn child")
 }
 
+/// The spawned scan target, killed and reaped on drop, so a failed assertion in
+/// the test never leaves it running.
+struct ScanChild(Child);
+
+impl ScanChild {
+    fn spawn(cwd: &Path, ready_path: &Path, marker: &str) -> Self {
+        Self(spawn_scan_child(cwd, ready_path, marker))
+    }
+
+    fn id(&self) -> u32 {
+        self.0.id()
+    }
+
+    fn wait_until_ready(&mut self, ready_path: &Path) {
+        wait_for(ready_path, &mut self.0);
+    }
+
+    fn kill_and_wait(&mut self) {
+        // A child that already exited and was reaped makes both calls no-ops.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Drop for ScanChild {
+    fn drop(&mut self) {
+        self.kill_and_wait();
+    }
+}
+
 #[test]
 fn scan_sees_child_facts_and_pid_1_and_honors_include_self() {
     let scratch = Scratch::new("child");
     let child_cwd = scratch.0.join("work");
     fs::create_dir_all(&child_cwd).expect("child cwd");
     let ready_path = scratch.0.join("ready");
-    let marker_val = scratch.0.join("marker-value").to_string_lossy().into_owned();
+    let marker_val = scratch
+        .0
+        .join("marker-value")
+        .to_string_lossy()
+        .into_owned();
 
-    let mut child = spawn_scan_child(&child_cwd, &ready_path, &marker_val);
-    wait_for(&ready_path, &mut child);
+    let mut child = ScanChild::spawn(&child_cwd, &ready_path, &marker_val);
+    child.wait_until_ready(&ready_path);
     let child_pid = child.id();
 
     let filter = ScanFilter {
@@ -108,8 +142,6 @@ fn scan_sees_child_facts_and_pid_1_and_honors_include_self() {
         include_self: false,
     };
     let Scan::Views(views) = facts::scan(&filter) else {
-        let _ = child.kill();
-        let _ = child.wait();
         panic!("macOS must support process scan");
     };
 
@@ -226,8 +258,8 @@ fn scan_sees_child_facts_and_pid_1_and_honors_include_self() {
         Some(marker_val.as_str())
     );
 
-    child.kill().expect("kill child");
-    child.wait().expect("reap child");
+    // Reap it before asking the driver, so the process is gone rather than a zombie.
+    child.kill_and_wait();
     assert_eq!(
         facts::view_of(ProcId(child_pid), &filter),
         None,
@@ -237,9 +269,7 @@ fn scan_sees_child_facts_and_pid_1_and_honors_include_self() {
 
 #[test]
 fn view_of_a_zombie_is_none() {
-    let mut zombie = Command::new("/usr/bin/true")
-        .spawn()
-        .expect("spawn true");
+    let mut zombie = Command::new("/usr/bin/true").spawn().expect("spawn true");
     let pid = ProcId(zombie.id());
     let deadline = Instant::now() + Duration::from_secs(5);
     while facts::observe(pid) != Observed::Zombie {
