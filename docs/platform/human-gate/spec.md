@@ -46,6 +46,20 @@ It does not own: the question record, its answer and who may answer (questions);
 failing-test-first proof once its classes are known (the Iron Law, runner
 RUL34 (Iron Law applies on an `ironLaw: true` path class)).
 
+**One boundary, one verb per act.** The questions door records every answer to a question, a gate's ask included; the human gate door never records an answer, it only judges whether a recorded answer grants a gate, and grants a subject that has no question yet. Who uses which verb for which act (the same table stands in `docs/platform/questions/spec.md section 1`):
+
+<!-- answer-boundary:table -->
+| Act | Owner uses | Agent uses |
+|---|---|---|
+| Ask a question | `fgos questions ask` | `fgos questions ask` |
+| Answer any question, a gate's ask included | `fgos questions answer <q-id> --option <label>`, the dashboard, the Claude `AskUserQuestion` prompt | refused `answer-not-owner`; a secretary or shaper relay is recorded and never grants a gate |
+| Approve a gate subject that has no ask yet | `fgos gate grant --subject <file\|->` | refused `answer-not-owner` (`agent-channel-cannot-grant` over MCP) |
+| Decide whether a step needs a human | — | `fgos gate check` |
+| Ask for a gate | — | `fgos gate ask` |
+| Approve a Workflow gate step | `fgos workflow answer --approve` | refused (owner channels only) |
+| Ack or cancel a question | `fgos questions ack\|cancel` | `fgos questions ack\|cancel` (the asker; cancel also a supervisor or secretary) |
+<!-- /answer-boundary:table -->
+
 **Two levels.** The door decides and enforces; Work and the dashboard only show gate state. No code decides from the
 Work view (`fgos show` (retired before 468c61e7a6), `fgos list`), the dashboard or the scorecard.
 
@@ -88,7 +102,7 @@ Work view (`fgos show` (retired before 468c61e7a6), `fgos list`), the dashboard 
 | `check <id> --gate contextApprove\|validateApprove [--artifact <f>] [--plan <f>] [--children <json>] [--cost <v>]` | `decide` for a skill gate of a Work item; answers `{decision: auto\|ask\|deny, reasons}` (a skill continues on `auto`, asks through `ask` and a channel on `ask`, stops and reports on `deny`). An `auto` is recorded as `human-gate.auto`; when the clone has no store or Identity names no caller the answer stands, `recorded: false` is set and a warning names why. An unknown item is refused `work-item-unknown` |
 | `check --subject <file\|->` | `merge_consent` for a merge subject (section 8); answers `{consent: {by: policy\|grant\|caller, ...}}` |
 | `ask --subject <file\|-> --input <file>` | asks the owner through the questions door and records `human-gate.asked`; prints the `[q-<id>]` marker and the option labels to copy into a Claude `AskUserQuestion` prompt |
-| `grant --ask <q-id> \| --subject <file\|-> [--option <label>] [--source gateway:<caller>]` | answers a pending ask of the door as the owner (default: its approving option); for a subject with no pending ask, asks a fixed question (options `approve`/`decline`) and answers it |
+| `grant --subject <file\|-> [--option <label>]` | grants a subject as the owner: answers its pending ask (default: its approving option), or, for a subject with no pending ask, asks a fixed question (options `approve`/`decline`) and answers it. An ask already put is answered through the questions door, `fgos questions answer <q-id> --option <approving label>`, which `ask` and `merge-consent-missing` print with the ask's approving label |
 | `require --subject <file\|->` | the grant that covers the subject, or the refusal by name (section 8) |
 | `show [--work <id> \| --case <run>] [--pending]` | display only: per subject, the pending asks, the grants and the declines |
 | `risk --paths <file\|->` | the risk class of a list of paths and the classes they matched (section 6) |
@@ -153,14 +167,14 @@ the door's own question given through one of three human channels:
 |---|---|---|
 | Claude Code `AskUserQuestion` | the questions receipt hook's `post-tool-use` event (matcher `AskUserQuestion`) reads the real tool result; an answer whose question text carries the `[q-<id>]` marker answers that question, only if the payload's own session asked it, with one of its options; `via` `hook:claude` | yes |
 | Dashboard (gateway) | the gateway answers with `--source gateway:<caller>`; `via` `gateway:<caller>`, and the answer event records the writer (`src`) and the machine (`origin`) | yes |
-| CLI from a non-agent session | `fgos gate grant`, `fgos questions answer`, `fgos answer <id> --approve` (retired before 468c61e7a6) or `fgos workflow answer --approve` from a terminal with no agent CLI among its process ancestors (the questions owner check); no route | yes |
+| CLI from a non-agent session | `fgos questions answer`, `fgos gate grant --subject`, `fgos answer <id> --approve` (retired before 468c61e7a6) or `fgos workflow answer --approve` from a terminal with no agent CLI among its process ancestors (the questions owner check); no route | yes |
 | Secretary or shaper relay (`via` `secretary`, `shaper`) | recorded by the questions door | no: decline `not-human-channel` |
 | Externally attested answer (`answerer` set) | recorded by the questions door | no: decline `not-human-channel` |
 | A cancelled ask | — | no: decline `cancelled` |
 | MCP | every verb an MCP script runs carries `FGOS_CALLER_CHANNEL=mcp` (set by the gateway's one MCP chokepoint through `VerbGateway::run_verb_for_channel`); `grant` refuses `agent-channel-cannot-grant` before anything is written, and a merge run over MCP is never the caller's own consent | no |
 | An agent CLI session | the questions owner check refuses `answer-not-owner`; nothing is written | no |
 
-`--source` on `grant` takes only `gateway:<caller>` (`source-not-allowed` otherwise). The channel marker can only
+`grant` takes no `--source`: the dashboard answers through `fgos questions answer --source gateway:<caller>`. The channel marker can only
 lower privilege: no value of `FGOS_CALLER_CHANNEL` lets a caller do more. MCP binds no answer and no
 merge function; merge consent is asked by `fgos land` at the trunk. A plain chat answer
 is not a grant: the agent asks again through a channel. On Codex and agy, which have no `AskUserQuestion` result hook,
@@ -246,8 +260,8 @@ record of a grant and adds `grant` (the `q-` id); only the door's grant is the a
 
 - Refusals: `packages/human-gate/contracts/refusals.v1.json`, each with an exit category of
   `packages/host-runtime/contracts/exit-codes.v1.json`: `consent-missing`, `consent-stale`,
-  `consent-subject-unknown`, `grant-outside-frame`, `merge-consent-missing`, `ask-pending`, `ask-unknown`,
-  `approve-option-missing`, `subject-invalid`, `source-not-allowed`, `agent-channel-cannot-grant`, and, passed through,
+  `consent-subject-unknown`, `grant-outside-frame`, `merge-consent-missing`, `ask-pending`,
+  `approve-option-missing`, `subject-invalid`, `agent-channel-cannot-grant`, and, passed through,
   `answer-not-owner`, `question-already-answered`, `question-not-open` (questions) and the Event Store's
   `event-store-unsupported-platform`, `event-store-no-repository`, `event-store-lock-timeout`,
   `event-store-integrity`, `event-store-io`. The host adds `work-item-unknown` for a `work:` ref the work-item record lacks.
@@ -319,3 +333,11 @@ built: an unguarded consent outside a repository would be a second consent sourc
   the branch name, so the subject and question contracts did not change; a grant is bound to the diff's digest, so
   two branch names that read the same never share one. The Iron Law's acknowledge and `warn` records of the Work
   decision log are not ported: the land says both on stderr.
+- **2026-12-18 — one verb answers a question; `gate grant` keeps only the subject form** (p-pdnsgsjkl7, plan
+  `261218-1049-questions-gate-answer-boundary`). `fgos gate grant --ask <q-id>` answered a gate ask exactly as
+  `fgos questions answer <q-id>` does (the same owner check, the same `questions.answered` record), so owners read two
+  verbs for one act; it is removed with `ask-unknown`, and every ask and refusal text prints
+  `fgos questions answer <q-id> --option "<approving label>"`. `--source` on `grant` had no caller (the dashboard
+  answers through the questions door) and goes with `source-not-allowed`. `grant --subject` stays: it is the one way
+  to approve a subject with no ask yet, and `fgos workflow answer --approve` grants through it in process. The
+  boundary sentence and verb table of section 1 stand word for word in the questions spec.

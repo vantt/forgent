@@ -5,7 +5,7 @@
 use crate::channel::is_agent_channel;
 use crate::decide::{decide, risk_class, Decision, Verdict};
 use crate::frame::{coverage, Coverage, Frame, RiskClass};
-use crate::log::{Asked, Auto, Event, GateLog, LoggedEvent, ASKED, AUTO};
+use crate::log::{Asked, Auto, GateLog, LoggedEvent, ASKED, AUTO};
 use crate::project::{ask_ids, project, AskState, Grant, SubjectState};
 use crate::risk::PathClass;
 use crate::subject::Subject;
@@ -23,14 +23,8 @@ pub struct AskAnswer {
 pub trait Asker {
     /// Asks a question of the `questions-input.v1.json` shape; returns its `q-` id.
     fn ask(&self, input: &Value) -> Result<String, Refusal>;
-    /// Answers `ask_id` with `option` as the owner, recording `source` as the route (`via`). The questions door's
-    /// owner check runs here.
-    fn answer_as_owner(
-        &self,
-        ask_id: &str,
-        option: &str,
-        source: Option<&str>,
-    ) -> Result<(), Refusal>;
+    /// Answers `ask_id` with `option` as the owner. The questions door's owner check runs here.
+    fn answer_as_owner(&self, ask_id: &str, option: &str) -> Result<(), Refusal>;
     /// What the store holds for each id; an id it does not know (not synced yet) may be left out, and reads as open.
     fn answers(&self, ask_ids: &[String]) -> Result<Vec<AskAnswer>, Refusal>;
 }
@@ -61,15 +55,6 @@ impl Policy for LevelPolicy {
     fn risk(&self, subject: &Subject) -> RiskClass {
         risk_class(subject, &self.classes)
     }
-}
-
-/// What `grant` answers.
-#[derive(Debug, Clone, Copy)]
-pub enum GrantTarget<'a> {
-    /// A pending ask of the door, by its `q-` id.
-    Ask(&'a str),
-    /// A subject: its pending ask is answered, or, when none exists, the door asks and answers at once.
-    Subject(&'a Subject),
 }
 
 /// The answer `grant` recorded.
@@ -270,53 +255,32 @@ impl Door<'_> {
         Ok(ask_id)
     }
 
-    /// Answers an ask of the door as the owner with `option` (default: its approving option), recording `source`
-    /// as the route. For a subject with no pending ask, asks first. Refuses `agent-channel-cannot-grant` for an
-    /// agent channel before anything is written; the questions door's refusals pass through unchanged.
-    pub fn grant(
-        &self,
-        target: GrantTarget<'_>,
-        option: Option<&str>,
-        source: Option<&str>,
-    ) -> Result<Granted, Refusal> {
+    /// Grants `subject` as the owner: answers its pending ask with `option` (default: its approving option), or,
+    /// when none exists, asks and answers at once. An ask already put is answered through the questions door
+    /// (`fgos questions answer`), never here. Refuses `agent-channel-cannot-grant` for an agent channel before
+    /// anything is written; the questions door's refusals pass through unchanged.
+    pub fn grant(&self, subject: &Subject, option: Option<&str>) -> Result<Granted, Refusal> {
         if is_agent_channel(self.channel) {
             return Err(Refusal::new(
                 "agent-channel-cannot-grant",
                 "an agent channel never grants; a human answers on a terminal, the dashboard or the Claude hook",
             ));
         }
-        let (ask_id, approve_option) = match target {
-            GrantTarget::Ask(id) => {
-                let asked = self
-                    .events()?
-                    .iter()
-                    .find_map(|event| match Event::parse(event) {
-                        Some(Event::Asked(asked)) if asked.ask_id == id => Some(asked),
-                        _ => None,
-                    })
-                    .ok_or_else(|| {
-                        Refusal::new("ask-unknown", format!("the door asked nothing as {id}"))
-                    })?;
-                (asked.ask_id, asked.approve_option)
-            }
-            GrantTarget::Subject(subject) => {
-                known(subject)?;
-                let frame = self.frame(subject);
-                let pending = self
-                    .state_of(subject)?
-                    .and_then(|s| s.pending.into_iter().find(|p| p.frame == frame));
-                match pending {
-                    Some(p) => (p.ask_id, p.approve_option),
-                    None => {
-                        let input = default_question(subject, &[]);
-                        let id = self.ask(subject, &input)?;
-                        (id, "approve".to_owned())
-                    }
-                }
+        known(subject)?;
+        let frame = self.frame(subject);
+        let pending = self
+            .state_of(subject)?
+            .and_then(|s| s.pending.into_iter().find(|p| p.frame == frame));
+        let (ask_id, approve_option) = match pending {
+            Some(p) => (p.ask_id, p.approve_option),
+            None => {
+                let input = default_question(subject, &[]);
+                let id = self.ask(subject, &input)?;
+                (id, "approve".to_owned())
             }
         };
         let option = option.unwrap_or(&approve_option).to_owned();
-        self.asker.answer_as_owner(&ask_id, &option, source)?;
+        self.asker.answer_as_owner(&ask_id, &option)?;
         Ok(Granted { ask_id, option })
     }
 
@@ -394,7 +358,7 @@ impl Door<'_> {
             ),
         };
         if !is_agent_channel(self.channel) {
-            match self.asker.answer_as_owner(&ask_id, &option, None) {
+            match self.asker.answer_as_owner(&ask_id, &option) {
                 Ok(()) => return Ok(Consent::Caller { ask_id, option }),
                 Err(r) if r.code == "answer-not-owner" => {}
                 Err(r) => return Err(r),
@@ -403,7 +367,7 @@ impl Door<'_> {
         Err(Refusal::new(
             "merge-consent-missing",
             format!(
-                "{} {} needs the owner's consent ({}); {ask_id} waits for an answer: at a terminal (fgos gate grant --ask {ask_id}), on the dashboard, or in the Claude AskUserQuestion prompt",
+                "{} {} needs the owner's consent ({}); {ask_id} waits for an answer: at a terminal (fgos questions answer {ask_id} --option \"{option}\"), on the dashboard, or in the Claude AskUserQuestion prompt",
                 subject.kind.as_str(),
                 subject.reference,
                 decision.reasons.join(", ")

@@ -66,7 +66,7 @@
     {"verb":"backlog","argv":["query","ready"],"mutates":false,"eventStoreChild":false},
     {"verb":"gate","argv":["check","tsk-1","--gate","contextApprove"],"mutates":true,"eventStoreChild":false},
     {"verb":"gate","argv":["ask","--subject","-","--input","-"],"mutates":true,"eventStoreChild":false},
-    {"verb":"gate","argv":["grant","--ask","q-1"],"mutates":true,"eventStoreChild":false},
+    {"verb":"gate","argv":["grant","--subject","-"],"mutates":true,"eventStoreChild":false},
     {"verb":"gate","argv":["require","--subject","-"],"mutates":false,"eventStoreChild":false},
     {"verb":"gate","argv":["show","--pending"],"mutates":false,"eventStoreChild":false},
     {"verb":"gate","argv":["risk","--paths","-"],"mutates":false,"eventStoreChild":false}

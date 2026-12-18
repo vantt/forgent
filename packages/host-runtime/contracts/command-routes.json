@@ -660,10 +660,8 @@
         "dir",
         "json",
         "help",
-        "ask",
         "subject",
-        "option",
-        "source"
+        "option"
       ],
       "require": [
         "dir",

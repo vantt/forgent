@@ -1932,31 +1932,24 @@
           ]
         },
         "grant": {
-          "description": "Answers an ask of the door as the owner (the questions door's owner check runs: an agent CLI among the caller's ancestors is refused answer-not-owner). With --subject and no pending ask, asks and answers at once. --source takes only gateway:<caller>. A verb run for the MCP channel is refused agent-channel-cannot-grant.",
+          "description": "Grants a subject as the owner: answers its pending ask, or, when none exists, asks and answers at once (the questions door's owner check runs: an agent CLI among the caller's ancestors is refused answer-not-owner). An ask already put is answered with fgos questions answer <q-id> --option <approving label>. A verb run for the MCP channel is refused agent-channel-cannot-grant.",
           "parameters": {
             "type": "object",
             "properties": {
-              "ask": {
-                "type": "string",
-                "description": "The q- id of the door's ask."
-              },
               "subject": {
                 "type": "string",
-                "description": "Path to the subject JSON, or - for stdin (instead of --ask)."
+                "description": "Path to the subject JSON, or - for stdin."
               },
               "option": {
                 "type": "string",
                 "description": "The option to answer (default: the ask's approving option)."
-              },
-              "source": {
-                "type": "string",
-                "description": "The route recorded as the answer's via: only gateway:<caller>."
               }
             },
-            "required": []
+            "required": [
+              "subject"
+            ]
           },
           "examples": [
-            "fgos gate grant --ask q-abc123",
             "fgos gate grant --subject subject.json"
           ]
         },

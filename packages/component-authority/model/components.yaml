@@ -764,9 +764,11 @@
   owns:
     - owner question shape and states
     - questions verbs and receipt hook
+    - every answer to a question, a gate's ask included
   mustNotOwn:
     - workflow gates
     - wake-up of idle asker
+    - whether an answer grants a gate
   spec: docs/platform/questions/spec.md
   status: live
 - id: executor-model
@@ -1460,9 +1462,11 @@
   owns:
     - gate decision and gate grant
     - enforcement at guarded steps
+    - whether a recorded answer grants a gate; granting a subject with no ask
   mustNotOwn:
     - the question record
     - work item status
+    - recording an answer
   spec: docs/platform/human-gate/spec.md
   status: live
 - id: semantic-search

@@ -5,7 +5,7 @@
 use fgos_human_gate::decide::{Decision, Verdict};
 use fgos_human_gate::frame::RiskClass;
 use fgos_human_gate::log::{GateLog, LoggedEvent};
-use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Consent, Door, GrantTarget, Policy};
+use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Consent, Door, Policy};
 use fgos_human_gate::project::{AskState, DeclineReason, GrantSource};
 use fgos_human_gate::subject::{Subject, SubjectKind};
 use fgos_human_gate::Refusal;
@@ -73,14 +73,14 @@ impl Asker for FakeQuestions {
         Ok(id)
     }
 
-    fn answer_as_owner(&self, id: &str, option: &str, source: Option<&str>) -> Result<(), Refusal> {
+    fn answer_as_owner(&self, id: &str, option: &str) -> Result<(), Refusal> {
         if self.agent {
             return Err(Refusal::new(
                 "answer-not-owner",
                 "an agent CLI is among the ancestors",
             ));
         }
-        self.answered(id, option, source, false);
+        self.answered(id, option, None, false);
         Ok(())
     }
 
@@ -218,12 +218,10 @@ fn a_human_answer_grants_through_the_terminal_the_dashboard_and_the_claude_hook(
         let door = door(&log, &questions, &ASKS);
         let subject = plan(&["docs/a.md"]);
         let id = door.ask(&subject, &question()).unwrap();
-        let granted = door.grant(GrantTarget::Ask(&id), None, via).unwrap();
-        assert_eq!(
-            (granted.ask_id.as_str(), granted.option.as_str()),
-            (id.as_str(), "go")
-        );
+        // The questions door records the owner's answer; the gate door only judges it.
+        questions.answered(&id, "go", via, false);
         let grant = door.require(&subject).unwrap();
+        assert_eq!(grant.ask_id.as_deref(), Some(id.as_str()));
         assert_eq!(grant.source, GrantSource::Answer, "via {via:?}");
         assert_eq!(grant.via.as_deref(), via);
     }
@@ -283,9 +281,7 @@ fn one_subject_never_asks_twice_while_its_ask_waits() {
     door.ask(&plan(&["docs/a.md", "docs/b.md"]), &question())
         .unwrap();
     // Granting the subject answers its pending ask rather than asking again.
-    let granted = door
-        .grant(GrantTarget::Subject(&subject), None, None)
-        .unwrap();
+    let granted = door.grant(&subject, None).unwrap();
     assert_eq!(granted.ask_id, "q-t0");
     assert_eq!(questions.asked.borrow().len(), 2);
 }
@@ -295,9 +291,7 @@ fn a_terminal_grants_a_subject_nobody_asked_about_by_asking_and_answering_at_onc
     let (log, questions) = (MemLog::default(), FakeQuestions::default());
     let door = door(&log, &questions, &ASKS);
     let subject = plan(&["docs/a.md"]);
-    let granted = door
-        .grant(GrantTarget::Subject(&subject), None, None)
-        .unwrap();
+    let granted = door.grant(&subject, None).unwrap();
     assert_eq!(granted.option, "approve");
     assert_eq!(door.require(&subject).unwrap().ask_id, Some(granted.ask_id));
 }
@@ -315,11 +309,11 @@ fn an_agent_channel_or_an_agent_caller_cannot_grant() {
         ..door(&log, &questions, &ASKS)
     };
     assert_eq!(
-        code(mcp.grant(GrantTarget::Ask(&id), None, None)).0,
+        code(mcp.grant(&subject, None)).0,
         "agent-channel-cannot-grant"
     );
     assert_eq!(
-        code(mcp.grant(GrantTarget::Subject(&plan(&["x"])), None, None)).0,
+        code(mcp.grant(&plan(&["x"]), None)).0,
         "agent-channel-cannot-grant"
     );
     assert_eq!(
@@ -334,13 +328,11 @@ fn an_agent_channel_or_an_agent_caller_cannot_grant() {
         ..FakeQuestions::default()
     };
     let door = door(&log, &agent, &ASKS);
+    assert_eq!(code(door.grant(&subject, None)).0, "answer-not-owner");
     assert_eq!(
-        code(door.grant(GrantTarget::Ask(&id), None, None)).0,
-        "answer-not-owner"
-    );
-    assert_eq!(
-        code(door.grant(GrantTarget::Ask("q-none"), None, None)).0,
-        "ask-unknown"
+        door.show(None).unwrap()[0].pending[0].ask_id,
+        id,
+        "an agent caller leaves the ask pending"
     );
 }
 
@@ -356,8 +348,7 @@ fn a_digest_bound_subject_refuses_without_a_digest_and_a_grant_for_another_diges
         code(door.ask(&merge(None), &question())).0,
         "consent-subject-unknown"
     );
-    door.grant(GrantTarget::Subject(&merge(Some("d1"))), None, None)
-        .unwrap();
+    door.grant(&merge(Some("d1")), None).unwrap();
     door.require(&merge(Some("d1"))).unwrap();
     assert_eq!(code(door.require(&merge(Some("d2")))).0, "consent-stale");
 }
@@ -366,8 +357,7 @@ fn a_digest_bound_subject_refuses_without_a_digest_and_a_grant_for_another_diges
 fn a_step_outside_the_granted_frame_or_above_its_risk_class_is_refused() {
     let (log, questions) = (MemLog::default(), FakeQuestions::default());
     let door = door(&log, &questions, &ASKS);
-    door.grant(GrantTarget::Subject(&plan(&["docs/**"])), None, None)
-        .unwrap();
+    door.grant(&plan(&["docs/**"]), None).unwrap();
     door.require(&plan(&["docs/a.md"])).unwrap();
     assert_eq!(
         code(door.require(&plan(&["src/a.mjs"]))).0,
@@ -462,7 +452,18 @@ fn merge_consent_runs_on_auto_or_a_same_digest_grant_lets_the_owner_consent_and_
             ..FakeQuestions::default()
         },
     );
-    let refused = code(door(&log, &agent, &ASKS).merge_consent(&merge(Some("d1"))));
+    let first = door(&log, &agent, &ASKS)
+        .merge_consent(&merge(Some("d1")))
+        .expect_err("refused");
+    // The refusal names the one verb that answers the ask, with its approving option's label.
+    assert!(
+        first
+            .detail
+            .contains(r#"fgos questions answer q-t0 --option "approve""#),
+        "{}",
+        first.detail
+    );
+    let refused = (first.code, first.pending);
     assert_eq!(
         refused,
         ("merge-consent-missing".into(), Some("q-t0".into()))
