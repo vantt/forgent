@@ -528,10 +528,10 @@
       reason: portfolio scheduling, plan eligibility, and footprint overlap rules
       hexagon: domain
     - path: packages/supervision/rust/src/lib.rs
-      reason: "crate root: it only declares the modules of the crate, holds no logic, and its modules share no one value; only the composition root apps/fgos depends on the crate"
+      reason: "crate root: it only declares the modules of the crate, holds no logic, and its modules share no one value; only the composition root apps/fgos depends on the crate; removed by p-bvyl3pda2x"
       hexagon: entry
     - path: packages/supervision/rust/src/portfolio_verdict.rs
-      reason: "pure portfolio verdict: builds plan facts and asks write-scope, graph and resource-referee, with no I/O"
+      reason: "pure portfolio verdict: builds plan facts and asks write-scope, graph and resource-referee, with no I/O; removed by p-qe4u6pwu7r"
       hexagon: domain
   owns:
     - project supervisor orchestration
@@ -565,7 +565,7 @@
       reason: "the land door: it reaches the git and lock ports (merge, scoped commit, push, the merge slot) and spawns nothing"
       hexagon: infra
     - path: packages/land/rust/src/lib.rs
-      reason: "crate root: it only declares the land module and one include_str! constant, holds no logic, and its one module is infra"
+      reason: "crate root: it only declares the land module and one include_str! constant, holds no logic, and its one module is infra; removed by p-bvyl3pda2x"
       hexagon: infra
   owns:
     - "the land door: commits an accepted change to the trunk through the git and lock ports"
@@ -736,7 +736,7 @@
     - packages/execution/engine/src/confinement/
   exceptions:
     - path: packages/execution/engine/src/confinement/request/
-      reason: builds and prepares the confinement request of one run from its accounts and transport, which is dispatch work
+      reason: builds and prepares the confinement request of one run from its accounts and transport, which is dispatch work; removed by p-kwo2umui67
       orchestration-ring: dispatcher
   owns:
     - agent confinement enforcement

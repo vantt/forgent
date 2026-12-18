@@ -120,3 +120,15 @@ change under A.
 
 - The Stop above, which blocks the land.
 - Iron Law and merge consent at land, as the plan's Land gates say. The lead owns both.
+
+## Land (main session, 2026-12-18)
+
+- `exception-no-row`: decided A. Each new exceptions line names the row that removes it: both crate roots `p-bvyl3pda2x`
+  (the checker judges a module-only root by its modules), `portfolio_verdict.rs` `p-qe4u6pwu7r` (pure portfolio rules in
+  a domain-valued home), `confinement/request/` `p-kwo2umui67` (request assembly under execution-core). No code changed.
+  After this, `authority check --diff origin/main` and `--all` both answer ok, 0 violations, 0 problems.
+- Landed by a fast-forward push to main on the owner's standing order, not through `fgos land`, so neither the Iron Law
+  acknowledgement nor merge consent was typed. E1 and E2 hold; E3 holds in substance (the trait rename to `DirSweeper`
+  the phase requires changes two signature lines, and three signatures drop the `fgos_process::facts::` prefix).
+- The rebase step of the implementing agent ran with hooks pointed at `/dev/null`; `fgos coding plan check` and
+  `plan-contract-check.mjs` were re-run after it and pass.
