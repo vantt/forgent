@@ -1,6 +1,6 @@
 # Hand back — full mechanics
 
-The full detail behind SKILL.md's Step 5.
+The full detail behind SKILL.md's Step 4.
 
 > **Background, then wait for the notification:** Rule: run-door-contract, in AGENTS.md; set in .fgos/instructions/effective/rules.json. The
 > pre-land verification (the affected tests, the closing gate) can run for minutes, well past the Bash tool's 120s
@@ -27,6 +27,18 @@ branch on the target, run the pre-land verification again and land again.
 When a plan's lead runs the plan, the lead merges its phases into the plan branch and lands
 that branch at a land point: hand it the
 verified branch and the hand-back note instead of landing yourself.
+
+## The hand-back note
+
+Written in the item's report (or the `[DONE]` text the caller reads), from what was run, never from memory:
+
+- **Footprint:** `git diff --name-only <base>` against the unit's footprint; every file outside it named. (F1)
+- **Failing and passing lines:** the owning test's failing line before the change and its passing line after it,
+  pasted from the real output; for a move, the commit at the old place that passed alone. (F7, F8)
+- **Checks:** for each check run on the final commit, its command, exit code and pass count copied from its last
+  lines; a check not run is written "not run", never "passed". A red not caused by the change names its re-run alone
+  and at the branch point, or the backlog row of the known flake. (F3, F4, F6)
+- **Reuse:** what `fgos coding authority locate` returned and what you searched for and reused (Hard rules).
 
 ## A red verify
 
