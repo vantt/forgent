@@ -2,7 +2,7 @@
 id: p-pdnsgsjkl7
 title: State once where questions ends and human-gate begins, and decide whether fgos gate grant stays beside fgos questions answer
 status: proposed
-priority: P3
+priority: P1
 area: human-gate
 workType: task
 parent: p-nbgjswut6j
