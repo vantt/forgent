@@ -89,10 +89,11 @@ fn events_of(root: &Path, id: &str) -> Vec<Value> {
 fn guide() -> Value {
     json!({
         "id": "case-fixture", "kind": "guide",
-        "milestones": [{ "id": "request-received" }, { "id": "plan-ready" }, { "id": "child-built", "subject": "the tested paths" }],
+        "milestones": [{ "id": "request-received" }, { "id": "decisions-locked" }, { "id": "plan-validated" }, { "id": "child-built", "subject": "the tested paths" }],
         "activities": [
-            { "id": "plan", "entry": ["request-received"], "produces": ["plan-ready"], "effects": "none", "unit": { "pattern": "solo" } },
-            { "id": "build-a", "entry": ["plan-ready"], "produces": ["child-built"], "effects": "writes", "unit": { "pattern": "solo" } }
+            { "id": "judge", "entry": ["request-received"], "produces": ["decisions-locked"], "effects": "none", "unit": { "pattern": "solo" } },
+            { "id": "validate", "entry": ["decisions-locked"], "produces": ["plan-validated"], "effects": "none", "unit": { "pattern": "solo" } },
+            { "id": "build-a", "entry": ["plan-validated"], "produces": ["child-built"], "effects": "writes", "unit": { "pattern": "solo" } }
         ],
         "decisions": [], "must": [], "closure": []
     })
@@ -934,7 +935,7 @@ fn a_real_settle_follows_a_not_started_release_once_and_never_a_real_one() {
     assert_eq!(settled_as(root, "wf-case")["r1"], "not-started");
 
     let real = |outcome: &str| {
-        json!({ "reservationId": "r1", "outcome": outcome, "receipts": [], "achieved": [{ "milestone": "plan-ready", "subjectDigest": "sha256:plan" }],
+        json!({ "reservationId": "r1", "outcome": outcome, "receipts": [], "achieved": [{ "milestone": "plan-validated", "subjectDigest": "sha256:plan" }],
                 "seatLaunchesUsed": 1, "activity": "build-a", "blind": false, "unitRunId": "unit-run-r1", "settledAt": "now" })
     };
     let hold = acquire_advance(root, "wf-case", None).unwrap();
@@ -961,7 +962,7 @@ fn a_real_settle_follows_a_not_started_release_once_and_never_a_real_one() {
     );
     let read = read_case_projection(root, "wf-case", false).unwrap();
     assert_eq!(
-        read.projection["milestones"]["plan-ready"]["state"],
+        read.projection["milestones"]["plan-validated"]["state"],
         json!("achieved")
     );
 }
@@ -1345,14 +1346,20 @@ fn a_missing_record_the_open_ledger_shows_bound_is_rebuilt_by_its_hold() {
     );
 }
 
-// ---- 4. inherit.rs refusals -------------------------------------------------------------------------------------
+// ---- 4. inherit.rs refusals and take-over ---------------------------------------------------------------------
 
-/// A case of `request` that planned (`plan-ready` at `sha256:plan`) unless `planned` is false, closed when `closed`.
+/// A case of `request` that locked its decisions and validated its plan (`decisions-locked` at `sha256:decisions`,
+/// `plan-validated` at `sha256:plan`) unless `planned` is false, closed when `closed`.
 fn inherit_source(root: &Path, id: &str, request: &str, planned: bool, closed: bool) {
     let mut events = case_head(id, request);
     if planned {
-        events.push(ev("reservation", json!({ "reservationId": "r-plan", "activity": "plan", "writes": [], "counters": { "dispatches": 1, "mutatingDispatches": 0 } })));
-        events.push(ev("settle", json!({ "reservationId": "r-plan", "outcome": "pass", "receipts": [], "achieved": [{ "milestone": "plan-ready", "subjectDigest": "sha256:plan" }], "seatLaunchesUsed": 1, "activity": "plan", "blind": false })));
+        for (rid, activity, milestone, digest) in [
+            ("r-judge", "judge", "decisions-locked", "sha256:decisions"),
+            ("r-validate", "validate", "plan-validated", "sha256:plan"),
+        ] {
+            events.push(ev("reservation", json!({ "reservationId": rid, "activity": activity, "writes": [], "counters": { "dispatches": 1, "mutatingDispatches": 0 } })));
+            events.push(ev("settle", json!({ "reservationId": rid, "outcome": "pass", "receipts": [], "achieved": [{ "milestone": milestone, "subjectDigest": digest }], "seatLaunchesUsed": 1, "activity": activity, "blind": false })));
+        }
     }
     if closed {
         events.push(ev("case.closed", json!({ "closedAt": TS })));
@@ -1360,8 +1367,26 @@ fn inherit_source(root: &Path, id: &str, request: &str, planned: bool, closed: b
     write_ledger(root, id, &events);
 }
 
+/// The milestones a projection shows achieved, each with the case it was taken over from (`None` when reached here).
+fn achieved_of(root: &Path, id: &str) -> BTreeMap<String, Option<String>> {
+    let read = read_case_projection(root, id, false).unwrap();
+    read.projection["milestones"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, m)| m["state"] == json!("achieved"))
+        .map(|(id, m)| {
+            let from = m["inherited"]["fromCase"].as_str().map(str::to_string);
+            (id.clone(), from)
+        })
+        .collect()
+}
+
 /// case-verbs.test.mjs: "inherit: each condition that has moved is refused by name and creates no case"; the
-/// milestones taken over are only the non-delivery ones the source reached.
+/// milestones taken over are only the non-delivery ones the source reached. Extended for the lead's parallel phases
+/// (plan `261218-2315-lead-case-followups` phase 2): two successor cases, each opened in its own phase worktree of one
+/// plan (`<plan dir>-p01`, `<plan dir>-p02`) on the source's base commit, both take over `decisions-locked` and
+/// `plan-validated` from one closed source; the worktree path plays no part, and a source still open is refused.
 #[test]
 fn inherit_from_refuses_each_moved_condition_by_name_and_takes_over_only_what_may_be() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1423,11 +1448,58 @@ fn inherit_from_refuses_each_moved_condition_by_name_and_takes_over_only_what_ma
     let taken = inherit_from(root, "wf-from", &guide, &sha, &request, Some("c0ffee")).unwrap();
     assert_eq!(taken["fromCase"], json!("wf-from"));
     assert_eq!(taken["baseCommit"], json!("c0ffee"));
-    assert_eq!(taken["milestones"].as_array().unwrap().len(), 1);
-    assert_eq!(taken["milestones"][0]["milestone"], json!("plan-ready"));
+    let names: Vec<&Value> = taken["milestones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| &m["milestone"])
+        .collect();
     assert_eq!(
-        taken["milestones"][0]["subjectDigest"],
+        names,
+        [&json!("decisions-locked"), &json!("plan-validated")],
+        "only the milestones of the activities that write nothing"
+    );
+    assert_eq!(
+        taken["milestones"][1]["subjectDigest"],
         json!("sha256:plan")
+    );
+
+    // Two phase cases of one plan, each in its own worktree, continue the one closed source the same way.
+    let frame = json!({ "dispatches": 8 });
+    for phase in ["p01", "p02"] {
+        let id = format!("wf-{phase}");
+        let worktree = worktree_dir(root, &format!("261218-2315-lead-case-followups-{phase}"));
+        let inherits =
+            inherit_from(root, "wf-from", &guide, &sha, &request, Some("c0ffee")).unwrap();
+        write_ledger(root, &id, &case_head(&id, "Ship the change")[..1]);
+        let hold = acquire_advance(root, &id, None).unwrap();
+        let opening = fgos_workflow::start::Opening {
+            guide: &guide,
+            frame: &frame,
+            request: Some("Ship the change"),
+            base_commit: Some("c0ffee".into()),
+            legacy: false,
+            parent: None,
+            inherits: Some(&inherits),
+            worktree: Some((&worktree, Value::Null, Value::Null)),
+        };
+        assert!(fgos_workflow::start::open_case_on_ledger(root, &hold, opening).unwrap());
+        drop(hold);
+        assert_eq!(
+            achieved_of(root, &id),
+            BTreeMap::from([
+                ("request-received".to_string(), None),
+                ("decisions-locked".to_string(), Some("wf-from".to_string())),
+                ("plan-validated".to_string(), Some("wf-from".to_string())),
+            ]),
+            "the {phase} case starts past the lock and the validation"
+        );
+        assert_eq!(read_binding(root, &worktree, Some(&id)).answer, "bound");
+    }
+    // A sibling case of the same wave that is still open is no source: inheritance waits for its close.
+    assert_eq!(
+        code("wf-p01", &sha, &request, Some("c0ffee")),
+        "inherit-source-open"
     );
 }
 

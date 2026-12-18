@@ -175,8 +175,12 @@ The phase table has these columns (order free); `wave` is optional, all or none 
   by file boundary first. A phase file with more than 8 numbered steps under its `## Steps`
   heading draws a warning from the plan check, never an error.
 - **Execution**: each parallel phase runs as its own Workflow case in its own worktree.
-  Judge and validate run once for the plan; every other phase's case continues it with
-  `--inherit`. Keep at most 2 slices per case; a project with one family counts solo as a
+  A phase case continues a closed case with `--inherit` (judge and validate not run again)
+  only when that case ran the same guide and request on the commit the phase worktree starts
+  on, and closed before the phase case opened; it takes over `decisions-locked` and
+  `plan-validated`, never the owner's frame approval. A sibling still open is no source
+  (`inherit-source-open`), and a phase worktree branched after a merge moved the plan branch
+  starts on another commit and runs judge and validate itself. Keep at most 2 slices per case; a project with one family counts solo as a
   deviation (one slice per case).
 - **Integration**: the last wave holds an integration phase that runs on the plan branch, where the
   phase branches were merged, and re-runs the closing gate on the combined tree. A branch that passes alone does not prove the

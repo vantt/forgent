@@ -78,7 +78,12 @@ plan included) needs no separate plan branch: that phase's branch is the plan br
    fits the approved one needs no new question, and one past it is a deviation: stop and raise it, never widen the
    frame yourself. After the approval run the proposal's `commands` in order: reuse the worktree when it exists,
    `fgos workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <phase worktree>` (its
-   `workflowRunId` is the case id; `--inherit` when the proposal offers it), then each slice. Decide first (Rule:
+   `workflowRunId` is the case id; `--inherit` when the proposal offers it), then each slice. `--inherit` takes over
+   only `decisions-locked` and `plan-validated` from a closed case of the same guide, request and base commit, so its
+   judge and validate are not run again; it carries no owner approval (the frame approval above stays your one
+   question per plan). The source must be closed (`inherit-source-open`), so a phase case never inherits from a
+   sibling still open, and a phase worktree branched after a merge moved the plan branch starts on another commit and
+   gets no offer. Decide first (Rule:
    dispatch-decide-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json); an `out-of-process` answer runs
    the slice's printed line,
    `fgos run "<prompt naming the phase file>" --case <caseId> --activity <a> [--route <r>] [--reason <text>] [--rigor <r>] [--pattern <p>] [--input <files>] [--provider <id>] [--capability <purpose>] --worktree <path> --writes <paths> --plan plans/<dir> --phase <id>`
