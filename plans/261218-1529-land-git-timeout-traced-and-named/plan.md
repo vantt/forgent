@@ -12,11 +12,15 @@ footprint:
   - apps/fgos/src/wiring/land.rs
   - apps/fgos/src/wiring/land/refusal.rs
   - packages/supervision/rust/observe-kinds.json
+  - packages/land/rust/observe-kinds.json
+  - apps/fgos/src/wiring/supervision.rs
   - packages/git/rust/src/land.rs
   - packages/git/rust/src/refs.rs
   - packages/git/rust/src/inspect.rs
   - packages/git/rust/src/driver.rs
   - packages/git/rust/tests/land_push_catch_up.rs
+  - packages/git/rust/src/scoped_commit.rs
+  - packages/git/rust/tests/support/land.rs
   - docs/platform/git/spec.md
   - docs/platform/land/spec.md
   - changelog.d/261218-1529-land-git-timeout-traced-and-named.md
@@ -124,14 +128,22 @@ Read at `a4d1318c55` (main) on 2026-12-18, load average 22 to 29.
 | A land's catch-up settles its own writer's pending Land chain once the recorded process is judged dead | git | survivor: `settle_pending_chain` and `writer_proven_dead` in packages/git/rust/src/incidents.rs; retired: the own-writer exclusion (`chain_writer == writer`) in the catch-up of packages/git/rust/src/land.rs |
 | The catch-up's worktree and dirty checks read only what the move touches | git | survivor: `catch_up_once`, `land_gate`, `checkouts`; retired: the repeated whole-checkout reads the trace names (no new door) |
 
+Footprint widened during the run (2026-12-18): `packages/land/rust/observe-kinds.json` and
+`packages/supervision/rust/observe-kinds.json` declared `fgos.land.refusal.step` twice and every record fails when
+the two differ, so phase 1 moves the `fgos.land.refusal` kind and its attributes to the land crate's declaration (the
+hand-over `c614f30b4b` left pending); `apps/fgos/src/wiring/supervision.rs` is the second caller of `run_land`, whose
+out-parameter now carries the land's refusal. Phase 3 adds `packages/git/rust/src/scoped_commit.rs` (its
+`dirty_paths` is the slowest whole-checkout read the trace names) and `packages/git/rust/tests/support/land.rs` (the
+dead-process helper phase 4 copied into `land_push_catch_up.rs` folds into it).
+
 ## Phases
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Refusal names step and command](phase-01-refusal-names-step-and-command.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, apps/fgos/src/wiring/land.rs, apps/fgos/src/wiring/land/refusal.rs, packages/supervision/rust/observe-kinds.json | 1 | draft |
+| 1 | [Refusal names step and command](phase-01-refusal-names-step-and-command.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, apps/fgos/src/wiring/land.rs, apps/fgos/src/wiring/land/refusal.rs, packages/supervision/rust/observe-kinds.json, packages/land/rust/observe-kinds.json, apps/fgos/src/wiring/supervision.rs | 1 | draft |
 | 2 | [Trace on a loaded machine](phase-02-trace-on-a-loaded-machine.md) | - | plans/261218-1529-land-git-timeout-traced-and-named/reports/trace-land-git-timeout.md | 1 | draft |
 | 4 | [A retry settles its own dead run's chain](phase-04-retry-settles-own-dead-chain.md) | - | packages/git/rust/src/land.rs, packages/git/rust/tests/land_push_catch_up.rs, docs/platform/git/spec.md | 1 | draft |
-| 3 | [Catch-up cost follows the move, and integration](phase-03-catch-up-cost-and-integration.md) | 1, 2, 4 | packages/git/rust/src/land.rs, packages/git/rust/src/refs.rs, packages/git/rust/src/inspect.rs, packages/git/rust/src/driver.rs, packages/git/rust/tests/land_push_catch_up.rs, docs/platform/git/spec.md, docs/platform/land/spec.md, changelog.d/261218-1529-land-git-timeout-traced-and-named.md | 2 | draft |
+| 3 | [Catch-up cost follows the move, and integration](phase-03-catch-up-cost-and-integration.md) | 1, 2, 4 | packages/git/rust/src/land.rs, packages/git/rust/src/refs.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/tests/support/land.rs, packages/git/rust/src/inspect.rs, packages/git/rust/src/driver.rs, packages/git/rust/tests/land_push_catch_up.rs, docs/platform/git/spec.md, docs/platform/land/spec.md, changelog.d/261218-1529-land-git-timeout-traced-and-named.md | 2 | draft |
 
 Phases 1, 2 and 4 share no file: phase 1 writes the land crate and its host wiring, phase 2 writes one report, phase 4
 writes the Git crate's catch-up settle condition, its owning test and the Git spec's dead-writer rule. Phase 3

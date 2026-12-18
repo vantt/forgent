@@ -882,6 +882,36 @@ fn a_git_refusal_passes_through_with_its_own_code() {
     assert_eq!(refusal.code, "main-checkout-dirty-overlap");
 }
 
+/// The pass-through above reads only the code; a Git deadline also names the land step it arose in and the Git
+/// command that ran out of time with its times, which `fgos backlog checkpoint` forwards in its own detail. The
+/// stalled call is the sync's ancestry read (`merge-base`), a plumbing read with the driver's 30 s deadline.
+#[test]
+fn a_git_call_out_of_time_in_the_sync_refuses_at_step_sync_naming_the_command_and_its_times() {
+    let f = Fixture::new();
+    f.move_remote("moved.txt", "from elsewhere\n");
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    fs::write(f.temp.join("stall-merge-base"), "").unwrap();
+    let refusal = f.land(&paths(&["a"])).unwrap_err();
+    assert_eq!(refusal.code, "git-timeout", "{refusal:?}");
+    assert_eq!(refusal.step, Some("sync"), "{refusal:?}");
+    let call = refusal
+        .timed_out
+        .clone()
+        .expect("the timed-out call is named");
+    assert!(
+        call.starts_with("git merge-base --is-ancestor ran out of time: prepare "),
+        "{call}"
+    );
+    let run_ms: u64 = call
+        .rsplit_once("run ")
+        .and_then(|(_, ms)| ms.strip_suffix(" ms"))
+        .and_then(|ms| ms.parse().ok())
+        .expect("a run time");
+    assert!(run_ms >= 30_000, "{call}");
+    assert!(refusal.detail.contains(&call), "{refusal:?}");
+    assert_eq!(f.local_tip(), git(&f.other, &["rev-parse", "HEAD~1"]));
+}
+
 /// Owns AC2: a paths land commits exactly the named paths and runs nothing: no gate, no generator, no index or
 /// door write, whatever else is dirty in the checkout.
 #[test]
@@ -1488,12 +1518,14 @@ fn install_git_shim() -> &'static Path {
 cmd=''; dir=''
 for a in "$@"; do
   case "$a" in
-    push|ls-remote|merge-tree) [ -z "$cmd" ] && cmd=$a ;;
+    push|ls-remote|merge-tree|merge-base) [ -z "$cmd" ] && cmd=$a ;;
     */remote.git) dir=$(dirname "$a") ;;
   esac
 done
 # A merge-tree names no remote: it runs in the fixture's main checkout, whose parent holds the hook files.
 if [ "$cmd" = merge-tree ] && [ -z "$dir" ]; then dir=$(dirname "$(pwd)"); fi
+# A stalled ancestry read outlasts the driver's plumbing deadline.
+if [ "$cmd" = merge-base ] && [ -f "$(dirname "$(pwd)")/stall-merge-base" ]; then exec sleep 60; fi
 if [ "$cmd" = merge-tree ] && [ -f "$dir/before-merge-tree" ]; then sh "$dir/before-merge-tree" >/dev/null 2>&1; fi
 mode=$(cat "$dir/fault-mode" 2>/dev/null)
 if [ "$cmd" = push ] && [ -f "$dir/before-push" ]; then sh "$dir/before-push" >/dev/null 2>&1; fi

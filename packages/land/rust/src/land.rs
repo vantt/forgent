@@ -135,6 +135,14 @@ pub struct LandRefusal {
     /// Git's own Busy class: the refusal came from a held lock or a live writer's pending operation, and the same
     /// request may succeed later.
     pub retryable: bool,
+    /// The land step the refusal arose in (`sync`, `prepare`, `commit`, `push`, `publish`); `None` when it arose
+    /// outside every step.
+    pub step: Option<&'static str>,
+    /// Where inside the step the Git call that refused ran (`fetch`, `fast-forward main`, `push`, ...).
+    pub at: Option<&'static str>,
+    /// The Git command that ran out of time and where its time went, as the driver records it: the subcommand and
+    /// flags, never a value, so it may be recorded beside the code.
+    pub timed_out: Option<String>,
 }
 
 impl LandRefusal {
@@ -153,7 +161,18 @@ fn refuse(code: &str, detail: impl Into<String>) -> LandRefusal {
         detail: detail.into(),
         cleanup_note: None,
         retryable: false,
+        step: None,
+        at: None,
+        timed_out: None,
     }
+}
+
+/// A refusal raised inside the land step `step` carries that step; one an inner step already named keeps its own.
+fn in_step<T>(step: &'static str, result: Result<T, LandRefusal>) -> Result<T, LandRefusal> {
+    result.map_err(|mut refusal| {
+        refusal.step.get_or_insert(step);
+        refusal
+    })
 }
 
 /// The Land request of a branch land. It declares no files: a conflict refuses, so the merge result is the merge.
@@ -178,20 +197,40 @@ fn at(step: &'static str) -> impl Fn(OperationError) -> LandRefusal {
     move |e| {
         let mut r = from_git(e);
         r.detail = format!("{step}: {}", r.detail);
+        r.at = Some(step);
         r
     }
+}
+
+/// `git <command> ran out of time: prepare <n> ms, spawn <n> ms, run <n> ms`, from the `command` and `steps` the
+/// driver stamps on a `git-timeout`; `None` for any other failure.
+fn timed_out_call(detail: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
+    let command = detail.get("command")?.as_str()?;
+    let steps = detail.get("steps")?;
+    let ms = |key: &str| steps.get(key).and_then(|v| v.as_u64()).unwrap_or(0);
+    Some(format!(
+        "git {command} ran out of time: prepare {} ms, spawn {} ms, run {} ms",
+        ms("prepare_ms"),
+        ms("spawn_ms"),
+        ms("run_ms")
+    ))
 }
 
 /// A Git refusal passes through with its own code; the diagnostic and bounded stderr go to the detail.
 fn from_git(e: OperationError) -> LandRefusal {
     let mut detail = e.cause.clone();
+    let mut timed_out = None;
     if let Some(serde_json::Value::Object(map)) = e.detail.as_deref() {
         if let Some(d) = map.get("diagnostic").and_then(|d| d.as_str()) {
             detail = format!("{detail}: {d}");
         }
+        timed_out = timed_out_call(map);
     }
     if !e.stderr.is_empty() {
         detail = format!("{detail}: {}", tail(&e.stderr));
+    }
+    if let Some(call) = &timed_out {
+        detail = format!("{detail}; {call}");
     }
     if e.cause == "land-recovery-required" || e.cause == "land-abandoned-writer-mismatch" {
         detail = format!("{detail}; run `fgos git recover`");
@@ -201,6 +240,9 @@ fn from_git(e: OperationError) -> LandRefusal {
         detail,
         cleanup_note: None,
         retryable: e.retryable,
+        step: None,
+        at: None,
+        timed_out,
     }
 }
 
@@ -774,8 +816,16 @@ impl Lander<'_> {
     /// lends a lock the caller already holds (a paths land's merge slot) to every Git door called here.
     /// A catch-up that settles a dead writer's pending Land chain always does so under the merge
     /// slot: the one lent through `held`, or, when none is lent, the one the settle takes itself
-    /// (without waiting). A busy slot returns the original refusal, never a settle.
+    /// (without waiting). A busy slot returns the original refusal, never a settle. A refusal here is at step `sync`.
     fn sync_target<'h>(
+        &self,
+        branch: &str,
+        held: &dyn Fn() -> Held<'h>,
+    ) -> Result<(), LandRefusal> {
+        in_step("sync", self.fetch_and_fast_forward(branch, held))
+    }
+
+    fn fetch_and_fast_forward<'h>(
         &self,
         branch: &str,
         held: &dyn Fn() -> Held<'h>,
@@ -1384,7 +1434,8 @@ impl Lander<'_> {
                     self.hold.add(Duration::from_millis(ms));
                 }
                 at("prepare")(e)
-            })?;
+            });
+        let session = in_step("prepare", session)?;
         let taken = session.slot_taken().unwrap_or_else(Instant::now);
         self.hold.wait(asked, taken);
         self.hold.outside.borrow_mut().push(TailStep {
@@ -1574,7 +1625,7 @@ impl Lander<'_> {
         self.progress("pushing");
         // Once the push was attempted, only a clean rejection proves nothing was published; any
         // other outcome leaves the session unsettled for `fgos git recover`.
-        match self.push_candidate(session, target_branch) {
+        match in_step("push", self.push_candidate(session, target_branch)) {
             Ok(true) => {}
             Ok(false) => return Ok(Attempt::RemoteMoved),
             Err(refusal) if is_unknown_outcome(&refusal) => {
@@ -1619,7 +1670,11 @@ impl Lander<'_> {
                 .publish_land(p.repo, session, &evidence, &wal::OsFileSystem, p.wait_ms);
         let receipt = match published {
             Ok(receipt) => receipt,
-            Err(e) => return Err(self.unsettled(live, at("publish")(e))),
+            Err(e) => {
+                let mut refusal = at("publish")(e);
+                refusal.step = Some("publish");
+                return Err(self.unsettled(live, refusal));
+            }
         };
         let checkout_warning = match receipt.checkout {
             Checkout::RecoveryRequired => Some(format!(
@@ -1890,10 +1945,14 @@ impl Lander<'_> {
         let tip = self
             .resolve(dest)?
             .ok_or_else(|| refuse("land-target-unknown", format!("{dest} is absent")))?;
-        self.paths_commit(command, paths, target, held, retries, &tip)
+        in_step(
+            "commit",
+            self.paths_commit(command, paths, target, held, retries, &tip),
+        )
     }
 
-    /// The commit and push of a paths land: exactly `writes` is committed.
+    /// The commit and push of a paths land: exactly `writes` is committed. A refusal from the push on is at step
+    /// `push`, any earlier one at the caller's `commit`.
     fn paths_commit<'h>(
         &self,
         command: &LandCommand,
@@ -1976,41 +2035,50 @@ impl Lander<'_> {
         // A push the door refused before sending anything left the remote untouched: undo it too.
         let push_id = self.id();
         let mut push_record_warning: Option<String> = None;
-        let pushed = match self.push_local_door(target, held()?, &push_id) {
-            Ok(pushed) => pushed,
-            Err((code, refusal)) if code != ResultCode::RemoteOutcomeUnknown => {
-                return Err(unpublished(refusal));
-            }
-            Err((_, refusal)) => match self.read_delivery(held()?, target, &commit, tip) {
-                // The remote holds the commit: the land is delivered whatever the push answered.
-                Delivery::Delivered => {
-                    push_record_warning = match held() {
-                        Ok(held) => self
-                            .close_push(&push_id, held)
-                            .err()
-                            .map(|e| open_push_warning(&push_id, &e.detail)),
-                        Err(e) => Some(open_push_warning(&push_id, &e.detail)),
-                    };
-                    true
+        let pushed =
+            match self
+                .push_local_door(target, held()?, &push_id)
+                .map_err(|(code, mut refusal)| {
+                    refusal.step = Some("push");
+                    (code, refusal)
+                }) {
+                Ok(pushed) => pushed,
+                Err((code, refusal)) if code != ResultCode::RemoteOutcomeUnknown => {
+                    return Err(unpublished(refusal));
                 }
-                Delivery::NotDelivered => {
-                    self.close_push(&push_id, held()?)?;
-                    return Err(unpublished(LandRefusal {
-                        retryable: true,
-                        ..refusal
-                    }));
-                }
-                Delivery::Undecided => return Err(name_recovery(refusal)),
-            },
-        };
+                Err((_, refusal)) => match self.read_delivery(held()?, target, &commit, tip) {
+                    // The remote holds the commit: the land is delivered whatever the push answered.
+                    Delivery::Delivered => {
+                        push_record_warning = match held() {
+                            Ok(held) => self
+                                .close_push(&push_id, held)
+                                .err()
+                                .map(|e| open_push_warning(&push_id, &e.detail)),
+                            Err(e) => Some(open_push_warning(&push_id, &e.detail)),
+                        };
+                        true
+                    }
+                    Delivery::NotDelivered => {
+                        self.close_push(&push_id, held()?)?;
+                        return Err(unpublished(LandRefusal {
+                            retryable: true,
+                            ..refusal
+                        }));
+                    }
+                    Delivery::Undecided => return Err(name_recovery(refusal)),
+                },
+            };
         if !pushed {
-            let refusal = refuse(
-                "land-paths-push-rejected",
-                format!(
-                    "local commit {} was not pushed: the remote {target} moved",
-                    commit.as_str()
-                ),
-            );
+            let refusal = LandRefusal {
+                step: Some("push"),
+                ..refuse(
+                    "land-paths-push-rejected",
+                    format!(
+                        "local commit {} was not pushed: the remote {target} moved",
+                        commit.as_str()
+                    ),
+                )
+            };
             return match self.undo_commit(target, &commit, tip, held) {
                 Ok(()) => Ok(None),
                 Err(e) => Err(LandRefusal {
