@@ -48,7 +48,7 @@ pub use shape::{
 };
 pub use workspace_paths::{
     validate_workspace_paths, MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE,
-    WORKSPACE_PATHS_RESOURCE,
+    PROJECT_TRANSCRIPTS_RESOURCE, WORKSPACE_PATHS_RESOURCE,
 };
 
 /// How long a seat may run when its request names no timeout.

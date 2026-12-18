@@ -16,24 +16,29 @@ command, never edit them by hand.
 
 1. Run `fgos coding authority check --all` and keep the output. If it names an edge that `plan.md` does not list, fix it
    here only when it belongs to one of the same files; otherwise report it to the lead.
-2. Supervision types. Move the `PendingWiden` struct, with its doc comment and derives, from `pending.rs` to
+2. The proof comes first, as its own commit. In `packages/execution/engine/tests/transport.rs` add one Linux-only test,
+   `a_directory_sweep_stops_what_runs_inside_and_spares_what_runs_outside`, against today's
+   `worker_home::ProcSweeper`: a child whose working directory is inside a temporary directory is stopped, a child
+   outside it keeps running, and the answer lists no survivor. Commit that file alone, before any other edit, with the
+   test green. This commit is E1 and E2 of the plan's Land gates. No existing test proves this: the engine tests use
+   doubles, or a home with no process in it.
+3. Supervision types. Move the `PendingWiden` struct, with its doc comment and derives, from `pending.rs` to
    `portfolio.rs`, and import it in `pending.rs`. Do not re-export it from `pending`. Change every import:
    `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/src/wiring/backlog_checkpoint.rs`,
    `apps/fgos/tests/backlog_checkpoint.rs` and `packages/supervision/rust/tests/portfolio.rs`. `PendingPlan`,
-   `PendingStore` and `PendingFile` stay where they are. The JSON on disk does not change.
-3. Move `admissible` from `portfolio.rs` to `pull_order.rs`, beside `commitment_hold`. Update `supervisor.rs` and the
+   `PendingStore` and `PendingFile` stay where they are. The JSON on disk does not change. Then move `admissible` from `portfolio.rs` to `pull_order.rs`, beside `commitment_hold`. Update `supervisor.rs` and the
    helper in `packages/supervision/rust/tests/portfolio.rs`.
 4. The sweeper. Create `packages/process/rust/src/sweep.rs` and declare it in `lib.rs`. Move `HomeSweeper`,
    `ProcSweeper`, `processes_inside` and `without_deleted_suffix` there from `worker_home.rs`, bodies unchanged. Rename
    the trait to `DirSweeper`, because this crate knows no worker home, and word its comment for any directory. Keep in
    `remove_worker_home` the note on why an agent CLI leaves a server behind. Update `round.rs`, `cleanup/host.rs`, the
    comment in `cleanup/mod.rs`, `unit_run_host/terminal.rs` and the two engine test files.
-5. Prove the sweep in `packages/process/rust/tests/sweep.rs`, declared in `tests/all.rs`, Linux only like
-   `signal_identity.rs`. One test: a child whose working directory is inside the directory is stopped, a child outside
-   it keeps running, and the answer lists no survivor. No existing test proves this: the engine tests use doubles, or a
-   home with no process in it.
+5. Move the test of step 2 into `packages/process/rust/tests/sweep.rs`, declared in `tests/all.rs`, Linux only like
+   `signal_identity.rs`, and point it at `DirSweeper`. Remove it from the engine test file. Its assertions do not
+   change.
 6. The model. Read each row fresh, then run `fgos coding authority declare --kind component --update --row <file>` once
-   per component. A field you send replaces the whole field, so `exceptions` and `paths` carry every current line you
+   per component. `--update` needs no `--approved-by`. Write the two crate-root exceptions only when `q-s74xar5r3e`
+   is answered A; on any other answer stop and report to the lead. A field you send replaces the whole field, so `exceptions` and `paths` carry every current line you
    keep.
    - `land`: drop `apps/fgos/src/wiring/land.rs` and `apps/fgos/src/wiring/land/` from `paths`. Add the exception
      `packages/land/rust/src/lib.rs`, `hexagon: infra`.
@@ -64,7 +69,8 @@ command, never edit them by hand.
 | `fgos coding test run --base <branch point>` | no red that the branch point does not have |
 | `fgos coding verify --base main` | green on the committed tree |
 
-Then check criteria 2, 3, 4 and 7 of `plan.md` by command or by reading the diff.
+Then check criteria 2, 3, 4 and 7 of `plan.md` by command or by reading the diff, and run E1 to E3 of the plan's Land
+gates. Do not squash or rewrite the commit of step 2: E1 and E2 read it.
 
 ## Rollback
 

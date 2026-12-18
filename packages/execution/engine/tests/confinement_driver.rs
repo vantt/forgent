@@ -1498,3 +1498,144 @@ fn the_prepared_prefix_puts_the_command_at_pid_1_of_a_fresh_namespace_and_keeps_
         ["1", "1"]
     );
 }
+
+/// No existing test proves this: the `project-transcripts` grant is new. Under the machine's real bwrap, with the
+/// resources the production resolver gives a coach's session launch, the project's transcript inside a masked login
+/// store reads, the store's credential file beside `projects/` does not, the transcript directory is read-only, the
+/// drafts directory is writable and the launch names the config directories that yielded a bind.
+#[cfg(unix)]
+#[test]
+fn project_transcripts_probe() {
+    use fgos_execution_engine::confinement::cleanup::probes::PolicyResolver;
+    let usable = std::process::Command::new("bwrap")
+        .args([
+            "--unshare-pid",
+            "--as-pid-1",
+            "--ro-bind",
+            "/",
+            "/",
+            "--proc",
+            "/proc",
+            "true",
+        ])
+        .status()
+        .is_ok_and(|s| s.success());
+    if !usable {
+        eprintln!(
+            "skipped: project_transcripts_probe: bwrap with a pid namespace is not usable here"
+        );
+        return;
+    }
+    let dir = scratch("transcripts");
+    let text = |p: &Path| p.to_string_lossy().into_owned();
+    let project = dir.join("proj");
+    let fgos_dir = project.join(".fgos");
+    let home = dir.join("home");
+    let store = home.join(".fgos/private/claude-a");
+    let enc = text(&project).replace(['/', '.'], "-");
+    let transcripts = store.join("projects").join(&enc);
+    for d in [
+        &fgos_dir,
+        &transcripts,
+        &store.join("projects/-elsewhere-other"),
+    ] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(transcripts.join("t.jsonl"), "TRANSCRIPT\n").unwrap();
+    std::fs::write(store.join(".credentials.json"), "SECRET").unwrap();
+    let grant = json!({ "resource": "project-transcripts", "access": "read", "scope": "dispatch", "optional": false, "drafts": "coach" });
+    let resources = PolicyResolver
+        .resolve(&json!({
+            "dispatchId": "d-coach",
+            "context": { "cwd": text(&project), "repoRoot": text(&project), "fgosDir": text(&fgos_dir) },
+            "grants": [grant],
+            "homeDir": text(&home),
+            "claudeSocketBase": text(&dir.join("sock")),
+            "loginStores": [text(&store)],
+        }))
+        .expect("the production resolver resolves the grant");
+    let drafts = fgos_dir.join("observe/private/coach");
+    let script = "r() { if \"$@\" >/dev/null 2>&1; then echo ok; else echo no; fi; }; \
+        echo \"transcript=$(r cat \"$1/t.jsonl\")\"; \
+        echo \"credentials=$(r cat \"$2/.credentials.json\")\"; \
+        echo \"other=$(r ls \"$2/projects/-elsewhere-other\")\"; \
+        echo \"transcriptWrite=$(r sh -c 'printf x > \"$1/new.jsonl\"' x \"$1\")\"; \
+        echo \"draftsWrite=$(r sh -c 'printf DRAFT > \"$1/memory.md\"' x \"$3\")\"; \
+        echo \"configDirs=$FGOS_TRANSCRIPT_CONFIG_DIRS\"";
+    let request = json!({
+        "dispatchId": "d-coach",
+        "requirement": { "mode": "required", "policyId": "host-write-denied", "policy": {
+            "controls": { "hostWrite": "deny", "hostRead": "allow", "networkEgress": "allow", "process": "host", "home": "host", "session": "shared", "workspace": "shared" },
+            "grants": [grant] } },
+        "assignmentLaunchContext": { "kind": "session", "session": { "role": "coach" } },
+        "context": { "cwd": text(&project), "repoRoot": text(&project), "fgosDir": text(&fgos_dir) },
+        "invocation": { "command": "sh", "args": ["-c", script, "sh", text(&transcripts), text(&store), text(&drafts)], "env": {} },
+        "resourceNeeds": [],
+    });
+    let driver = driver_with(
+        Arc::new(FixedResolver(Ok(resources.clone()))),
+        Arc::new(RecordingHomes::default()),
+        FakeCredentials::default(),
+        env_of(&[("FGOS_CONFINEMENT_ATTESTATION_STORE_PATH", "/srv/state/att")]),
+    );
+    let backend = json!({ "config": { "type": "bwrap", "executable": "bwrap", "tempRoot": text(&dir.join("temp-root")) } });
+    let mismatches = driver.assess(&request, &backend).unwrap().mismatches;
+    assert!(
+        mismatches.is_empty(),
+        "a head session may carry the grant: {mismatches:?}"
+    );
+    let mut worker = request.clone();
+    worker
+        .as_object_mut()
+        .unwrap()
+        .remove("assignmentLaunchContext");
+    assert!(
+        driver
+            .assess(&worker, &backend)
+            .unwrap()
+            .mismatches
+            .iter()
+            .any(|m| m.code == "confinement-grant-invalid"),
+        "a launch that is not a head session never carries it"
+    );
+    let prepared = driver
+        .prepare(&json!({ "resources": resources }), &request, &backend)
+        .unwrap();
+    let invocation = &prepared.invocation;
+    let args: Vec<String> = invocation["args"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_str().unwrap().to_string())
+        .collect();
+    let env: Vec<(String, String)> = invocation["env"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string()))
+        .collect();
+    let out = std::process::Command::new(invocation["command"].as_str().unwrap())
+        .args(&args)
+        .envs(env)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(
+        stdout.lines().collect::<Vec<_>>(),
+        [
+            "transcript=ok",
+            "credentials=no",
+            "other=no",
+            "transcriptWrite=no",
+            "draftsWrite=ok",
+            &*format!("configDirs={}", text(&store)),
+        ],
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        std::fs::read_to_string(drafts.join("memory.md")).unwrap(),
+        "DRAFT"
+    );
+    assert!(!transcripts.join("new.jsonl").exists());
+}

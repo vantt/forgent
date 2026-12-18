@@ -10,6 +10,37 @@ created: 2026-08-15
 
 Item neo: `tsk-1y6`
 
+## Đối chiếu với main, 2026-12-18 (đóng cuộc bàn)
+
+Tóm tắt (Vietnamese):
+- Cổng Iron Law Node cũ (`approve`, `sync-root`, `merge next`, skill `merge-loop`) đã bị xoá (`4b667b497c`); nay Iron Law chạy ở `fgos land` lên trunk, đọc các lớp `riskPaths` trong config, và không còn đọc mô tả.
+- D1 (chỉ hỏi ở trunk), D3 (`ask`/`warn`, key riêng `ironLaw.level`) và D5 (không nghẽn item khác) đã được main trả lời hoặc không còn nghĩa; D6 (nửa từ khoá) đã bị gỡ.
+- Còn treo hai việc, đều đã có row (`p-susgoatxp3` cần làm mới, `p-maologahtb` nên đóng); chỉ còn một ý chưa có row: đo độ chính xác của tín hiệu hỏi. Đề xuất ở báo cáo, chưa mở.
+
+Cuộc bàn viết khi gate còn là mã Node (`bin/fgos.mjs`, `src/evolve/iron-law.mjs`); các mã `tsk-*` thuộc kho item Node cũ. Đối chiếu từng mục với main (mục ghi "suy luận" chưa kiểm từng điểm):
+
+**Đã được giải hoặc không còn nghĩa**
+
+| Mục | Kết quả |
+|---|---|
+| D1 (chỉ hỏi khi đích là trunk) | Main trả lời: Iron Law và `merge_consent` chạy ở `fgos land` của một nhánh vào trunk; land vào nhánh khác và land `--paths` không bị hỏi (`docs/platform/human-gate/spec.md` §8, bảng ghi "A land onto another branch and a paths land are not asked"). Ba chỗ bắn cũ đã xoá cùng `approve`, `sync-root`, `merge` (`4b667b497c`). |
+| D2 (người quyết, agent thao tác) | Phần cơ chế đã có: câu trả lời của người đi qua `fgos gate ask|grant`, grant gắn với digest của diff (spec §7, lịch sử 2026-12-15). Cờ `--acknowledge-iron-law` vẫn là cờ của người gọi `land`; việc agent có được tự bật cờ này hay không thuộc luật hỏi, suy luận: nằm trong các row con của `p-nbgjswut6j`. |
+| D3 (`ask`/`warn`, key riêng) | Main trả lời: `core/config-standard/ironLaw.yaml` có `ironLaw.level: ask|warn`, mặc định `ask`, tách khỏi `gateBypass.level` (spec §3: "The level never touches the Iron Law"). Ở `warn`, land đi tiếp và báo ở stderr (spec §8). Ghi chú: bản ghi acknowledge/`warn` trong Work decision log không được chuyển sang (spec lịch sử 2026-12-15). |
+| D4 (không có field bypass trên workitem) | Không thấy spec nào thêm field đó; cửa gate chỉ cấp grant theo diff. |
+| D5 (không nghẽn item khác, park, `skipped`) | Không còn nghĩa: `merge next`, `merge-loop`, `merge-next` và skill `/fgOS:approve` đã xoá (`4b667b497c`); mỗi land là một nhánh một lần. Row `p-n6ikjsgvnq` (trỏ người sang `/fgOS:approve`) đã `wontfix`. Cuộc bàn vẫn đúng ở ý "một câu hỏi treo không nghẽn việc khác"; ý đó nay thuộc `p-nbgjswut6j`. |
+| D6, §3 hàng 9 (Q7, nửa từ khoá) | Đã gỡ: Iron Law đọc lớp `riskPaths` có `ironLaw: true` và "never reads a description" (spec §6); danh sách từ khoá dùng chung (RUL35) bị thay. |
+| §3 hàng 1 (ba bản copy-paste) | Không còn nghĩa: một cửa `risk::iron_law` ở land. |
+| §3 hàng 3, 4, 10 (`/fgOS:approve`, luật RUL34/37, supersede) | Không còn nghĩa hoặc đã ghi: RUL34 nay là "Iron Law applies on an `ironLaw: true` path class" (spec §1), RUL64 là key `ironLaw.level`. |
+| §3 hàng 12 (Iron Law chỉ quản fgOS) | Một phần: `MODULE_RULES` đã đổi thành config (`riskPaths.classes`, lớp `iron-law` của repo này nằm trong `.fgos/config.yaml`); bộ chuẩn chung (`core/config-standard/riskPaths.yaml`) ship với release nhưng không lớp nào có `ironLaw: true` (spec §6). Suy luận: một project khác chỉ có Iron Law khi tự khai lớp `ironLaw: true`. Chưa kiểm hành vi thực trên một project ngoài. Phần còn lại ở `p-susgoatxp3`. |
+
+**Còn lại, và row backlog**
+
+- `p-susgoatxp3` (P3, `proposed`, từ `tsk-1js`): đúng chủ đề hàng 12, nhưng nội dung viết theo mã Node đã xoá. Nên làm mới: câu hỏi nay là "project ngoài có lớp `ironLaw: true` nào không, và land có báo gì khi không có".
+- `p-maologahtb` (P3, `proposed`): lỗi từ khoá khớp cả câu phủ định. Suy luận: không còn nghĩa vì từ khoá không còn được đọc; nên đóng `wontfix` hoặc `superseded`.
+- §3 hàng 13 (đo độ chính xác của từng tín hiệu qua nhãn từ câu trả lời của người): chưa có row nào. Không thấy row backlog nào nhắc "precision" cho tín hiệu hỏi; `p-nbgjswut6j` đo khối lượng hỏi merge-consent, không đo tỷ lệ hỏi sai. Đề xuất ở báo cáo giao việc này; chưa mở row.
+
+---
+
 ## 1. Trạng thái hiện tại
 
 Hết vòng 8. Thiết kế đã hội tụ: §6 ổn định, §7 đã chia task. Sẵn sàng bàn

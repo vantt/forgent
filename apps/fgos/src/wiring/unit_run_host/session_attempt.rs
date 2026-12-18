@@ -164,11 +164,18 @@ impl SessionRequest {
                 Some(_) => Err(format!("grant.{key} must be a boolean")),
             }
         };
-        // The grant is the cage size (writes, mailbox, peers); what the persona may ask is the permission table's.
+        let transcripts = match grant.get("transcripts") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(drafts)) => Some(drafts.clone()),
+            Some(_) => return Err("grant.transcripts must be a string".into()),
+        };
+        // The grant is the cage size (writes, mailbox, peers, transcripts); what the persona may ask is the
+        // permission table's.
         let grant = HeadGrant {
             writes: strings(grant.get("writes"), "grant.writes")?,
             mailbox: flag("mailbox")?,
             peers: flag("peers")?,
+            transcripts,
         };
         let opening = request
             .get("opening")

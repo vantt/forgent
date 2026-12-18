@@ -1,6 +1,6 @@
 //! The transcript citation source: one record per needle and citing transcript with its first matching line, one
 //! zero record per needle nothing cites, no transcript text in any record, and a byte cap that stops the scan with one
-//! health note. The Claude config directory is handed in, so no test touches process-wide environment.
+//! health note. The Claude config directories are handed in, so no test touches process-wide environment.
 
 use fgos_observe::contract::{RecordSource, Window};
 use fgos_observe::record::store::HEALTH_KIND;
@@ -59,8 +59,29 @@ fn project(tag: &str) -> Project {
     Project { base, root, claude }
 }
 
+/// A second Claude config directory beside the project's first, as a login store is: the project's transcript
+/// directory there holds one transcript citing `cited-rule` and its memory directory one memory of its own.
+fn second_store(p: &Project) -> PathBuf {
+    let from = fixtures().join("second-store");
+    let claude = p.base.join("login-store");
+    let dir = claude.join("projects").join(encode_project_dir(&p.root));
+    for part in ["memory", "transcripts"] {
+        let to = if part == "memory" {
+            dir.join("memory")
+        } else {
+            dir.clone()
+        };
+        std::fs::create_dir_all(&to).unwrap();
+        for entry in std::fs::read_dir(from.join(part)).unwrap() {
+            let path = entry.unwrap().path();
+            std::fs::copy(&path, to.join(path.file_name().unwrap())).unwrap();
+        }
+    }
+    claude
+}
+
 fn records(p: &Project, cap: u64) -> Vec<Record> {
-    TranscriptCitationSource::new(Some(p.claude.clone()), Box::new(move |_| Ok(cap)))
+    TranscriptCitationSource::new(vec![p.claude.clone()], Box::new(move |_| Ok(cap)))
         .records(&p.root, &Window::default())
         .unwrap()
 }
@@ -179,7 +200,7 @@ fn the_byte_cap_stops_the_scan_and_leaves_one_health_note() {
 #[test]
 fn a_scan_that_reaches_no_transcript_says_its_zero_counts_are_not_evidence() {
     let p = project("blind");
-    let all = TranscriptCitationSource::new(None, Box::new(|_| Ok(u64::MAX)))
+    let all = TranscriptCitationSource::new(Vec::new(), Box::new(|_| Ok(u64::MAX)))
         .records(&p.root, &Window::default())
         .unwrap();
     assert_eq!(count(needle(&all, "cited-rule")[0]), 0);
@@ -193,4 +214,45 @@ fn a_scan_that_reaches_no_transcript_says_its_zero_counts_are_not_evidence() {
         panic!("the note names the empty scan");
     };
     assert!(message.starts_with("transcript-scan-empty: "), "{message}");
+}
+
+#[test]
+fn every_config_directory_handed_in_is_scanned_for_transcripts_and_memory() {
+    let p = project("stores");
+    let login = second_store(&p);
+    let all = TranscriptCitationSource::new(
+        vec![p.claude.clone(), login.clone(), p.claude.clone()],
+        Box::new(|_| Ok(u64::MAX)),
+    )
+    .records(&p.root, &Window::default())
+    .unwrap();
+    let cited = needle(&all, "cited-rule");
+    let mut found: Vec<(String, u64)> = cited
+        .iter()
+        .map(|r| {
+            let AttrValue::Str(path) = &r.attrs["fgos.citation.transcript"] else {
+                panic!("transcript is a path");
+            };
+            (path.rsplit('/').next().unwrap().to_owned(), count(r))
+        })
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [("login.jsonl".to_owned(), 1), ("newer.jsonl".to_owned(), 2)],
+        "one record per citing transcript in either store, a store named twice read once"
+    );
+    let login_memory = needle(&all, "login-memory");
+    assert_eq!(
+        login_memory.len(),
+        1,
+        "the second store's memory is a needle"
+    );
+    assert_eq!(count(login_memory[0]), 1);
+    assert_eq!(
+        needle(&all, "cited-memory").len(),
+        1,
+        "the first store's memory too"
+    );
+    assert!(all.iter().all(|r| r.kind != HEALTH_KIND));
 }

@@ -1,10 +1,12 @@
 ---
 contract: plan-v1
 title: "macOS: the Node test suite runs on macOS, portable tests pass and every platform gap is named"
-status: ready
+status: running
 priority: P3
 blockedBy: []
-base: e9122bb7740a24b627a1aa299c04f95a3f74fd59
+lead: head:lead-forgent-261217-2011-macos-9b0ef
+host: fg-server2-jdp2bv
+base: 9035753703f0709dcc1d4d7a9c3b806873a5c0f5
 footprint:
   - plans/261217-2011-macos-node-suite-portable/**
   - .github/workflows/ci.yml
@@ -145,10 +147,10 @@ define no product decision, so no model row owns them; `fgos coding authority lo
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The macOS leg reaches the Node suite](phase-01-leg-reaches-node-suite.md) | - | .github/workflows/ci.yml, packages/execution/node-addon/src/single_load.rs, scripts/lib/release-artifact.mjs, test/distribution/native-addon.test.mjs, docs/platform/packaging-distribution/spec.md | 1 | draft |
-| 2 | [The process driver scans on macOS](phase-02-macos-process-scan.md) | - | packages/process/rust/src/platform/macos.rs, packages/process/rust/tests/all.rs, packages/process/rust/tests/macos_scan.rs, scripts/run-rust-dev-host.mjs, docs/platform/process/spec.md, docs/platform/holder-lock/spec.md, changelog.d/261217-2011-macos-process-scan.md | 1 | draft |
-| 3 | [Fixtures that assumed Linux](phase-03-portable-fixtures.md) | - | test/helpers/tar-rename.mjs, test/git/inspect.test.mjs, test/install/install-ps1.test.mjs, test/install/install-sh.test.mjs, test/scripts/fgos-shell-integration.test.mjs, test/scripts/test-dep-recorder.test.mjs | 1 | draft |
-| 4 | [Name every platform gap](phase-04-named-gaps.md) | - | test/helpers/macos-gaps.mjs, test/helpers/macos-gaps.test.mjs, test/cli/execution-outcome-exit-codes.test.mjs, test/cli/fgos-lock-fence.test.mjs, test/cli/fgos-setup.test.mjs, test/cli/fgos-workflow-propose.test.mjs, test/cli/run-verb.test.mjs, test/event-store/door-fixtures.test.mjs, test/event-store/facade.test.mjs, test/event-store/triggers.test.mjs, test/event-store/verbs.test.mjs, test/git/e2e-consumer-noncoding.test.mjs, test/git/land-recovery.test.mjs, test/git/land.test.mjs, test/git/native-load.test.mjs, test/git/recovery.test.mjs, test/git/refs.test.mjs, test/git/remote.test.mjs, test/git/repository-config.test.mjs, test/git/safe-restore.test.mjs, test/git/scoped-commit.test.mjs, test/git/sync.test.mjs, test/git/worktree-recovery.test.mjs, test/git/worktree.test.mjs, test/runner/worktree-ports.test.mjs, test/run-supervisor/terminal-crash-matrix.test.mjs, test/run-supervisor/terminal-cutover.test.mjs, test/rust-host/closing-block.test.mjs, test/rust-host/fgctl-upgrade.test.mjs, test/rust-host/harness.test.mjs, test/rust-host/release-tree.test.mjs, test/scripts/full-suite-queue.test.mjs, test/scripts/install-git-hooks.test.mjs, test/skills/fgos-coding-knowledge.test.mjs, plans/261217-2011-macos-node-suite-portable/reports/gap-tags.md | 1 | draft |
+| 1 | [The macOS leg reaches the Node suite](phase-01-leg-reaches-node-suite.md) | - | .github/workflows/ci.yml, packages/execution/node-addon/src/single_load.rs, scripts/lib/release-artifact.mjs, test/distribution/native-addon.test.mjs, docs/platform/packaging-distribution/spec.md | 1 | done |
+| 2 | [The process driver scans on macOS](phase-02-macos-process-scan.md) | - | packages/process/rust/src/platform/macos.rs, packages/process/rust/tests/all.rs, packages/process/rust/tests/macos_scan.rs, scripts/run-rust-dev-host.mjs, docs/platform/process/spec.md, docs/platform/holder-lock/spec.md, changelog.d/261217-2011-macos-process-scan.md | 1 | done |
+| 3 | [Fixtures that assumed Linux](phase-03-portable-fixtures.md) | - | test/helpers/tar-rename.mjs, test/git/inspect.test.mjs, test/install/install-ps1.test.mjs, test/install/install-sh.test.mjs, test/scripts/fgos-shell-integration.test.mjs, test/scripts/test-dep-recorder.test.mjs | 1 | done |
+| 4 | [Name every platform gap](phase-04-named-gaps.md) | - | test/helpers/macos-gaps.mjs, test/helpers/macos-gaps.test.mjs, test/cli/execution-outcome-exit-codes.test.mjs, test/cli/fgos-lock-fence.test.mjs, test/cli/fgos-setup.test.mjs, test/cli/fgos-workflow-propose.test.mjs, test/cli/run-verb.test.mjs, test/event-store/door-fixtures.test.mjs, test/event-store/facade.test.mjs, test/event-store/triggers.test.mjs, test/event-store/verbs.test.mjs, test/git/e2e-consumer-noncoding.test.mjs, test/git/land-recovery.test.mjs, test/git/land.test.mjs, test/git/native-load.test.mjs, test/git/recovery.test.mjs, test/git/refs.test.mjs, test/git/remote.test.mjs, test/git/repository-config.test.mjs, test/git/safe-restore.test.mjs, test/git/scoped-commit.test.mjs, test/git/sync.test.mjs, test/git/worktree-recovery.test.mjs, test/git/worktree.test.mjs, test/runner/worktree-ports.test.mjs, test/run-supervisor/terminal-crash-matrix.test.mjs, test/run-supervisor/terminal-cutover.test.mjs, test/rust-host/closing-block.test.mjs, test/rust-host/fgctl-upgrade.test.mjs, test/rust-host/harness.test.mjs, test/rust-host/release-tree.test.mjs, test/scripts/full-suite-queue.test.mjs, test/scripts/install-git-hooks.test.mjs, test/skills/fgos-coding-knowledge.test.mjs, plans/261217-2011-macos-node-suite-portable/reports/gap-tags.md | 1 | done |
 | 5 | [Integrate, read the macOS runs, close](phase-05-integrate-and-close.md) | 1, 2, 3, 4 | plans/261217-2011-macos-node-suite-portable/reports/integration.md, plans/261217-2011-macos-node-suite-portable/reports/macos-leg-after.md, plans/261217-2011-macos-node-suite-portable/reports/closing.md | 2 | draft |
 
 If a sibling row (WAL, Event Store, lock driver) lands before phase 4 merges, phase 4 leaves that gap out of the table

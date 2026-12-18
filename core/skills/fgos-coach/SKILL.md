@@ -14,8 +14,9 @@ description: >-
 You run the learning loop once (boundary: `core/agents/coach.yaml`). The supervisor started you on a `coach-due`
 event. Your verbs are the rows of the `coach` persona of `packages/session-host/contracts/head-permissions.v1.json`:
 you read, ask the owner, raise help, settle frictions and land your report by `--paths`; every backlog write is
-refused. You write only `plans/reports`. The budget is config: `coach.maxSignatures` and `coach.maxProposals` (both 3
-by default).
+refused. You write only `plans/reports` and your private drafts under `.fgos/observe/private/coach/` (never landed).
+The budget is config: `coach.maxSignatures` and `coach.maxProposals` (both 3 by default), and
+`coach.maxTranscriptsPerRun` (20) for transcripts read as text.
 
 ## The run, in order
 
@@ -23,7 +24,9 @@ by default).
    order, and the views that measure it. Goals come only from those sources.
 2. **Inputs.** Read `references/views.md` and run its views: every coach view at once with
    `fgos metrics query --def core/coach/observe/definitions --json`, and the reused definitions it names one by one.
-   For rule and memory evidence follow `references/curation.md` (counts only; never transcript or memory text). Read
+   For rule and memory evidence follow `references/curation.md`: its counts part first, then its "Read the text" part
+   for the rules and memories you choose (at most `coach.maxTranscriptsPerRun` transcripts, drafts and a proposed
+   memory version under `.fgos/observe/private/coach/<run>/`, never the input store). Read
    `fgos questions --answered --json` too: a class of question the owner answers the same way again and again (the
    recommended option every time, for example) is a precedent, proposed as rule text in step 6.
 3. **Pick.** At most `coach.maxSignatures` problems, ranked by the goal they hurt (its rank in the compass), then by
@@ -53,8 +56,8 @@ by default).
 
 ## Never
 
-- Put private text in the report: no transcript excerpt, no person's own words, no credential. Name the record id or
-  the signature instead.
+- Put private text in the report or a question: no transcript excerpt, no person's own words, no credential. Name the
+  record id, the signature, or a path and line number instead.
 - Write the backlog, a goal, or a live rule or memory in place.
 - Make a proposal without its goal and source line, or more than `coach.maxProposals`.
 - Work more than `coach.maxSignatures` problems in one run, or start a second run.

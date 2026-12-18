@@ -1,6 +1,6 @@
 {
   "contract": { "id": "session-host-head-permissions", "version": 1 },
-  "description": "What a head session's persona may ask of the host, as data: one row per persona and `fgos` verb prefix, decided allow | ask | deny. Compiled into the crate `packages/session-host/rust` (`permissions.rs`) and read only there; it is not a config key, so `config patch` can never widen it, and it changes only through a landed code change. The run supervisor resolves the caller's persona from the digest-protected envelope (`session.persona`, else the persona of `session.role`) and asks `permissions::decide`; the sandbox cannot change the answer.",
+  "description": "What a head session's persona may ask of the host, as data: one row per persona and `fgos` verb prefix, decided allow | ask | deny. Compiled into the crate `packages/session-host/rust` (`permissions.rs`) and read only there; it is not a config key, so `config patch` can never widen it, and it changes only through a landed code change. The run supervisor resolves the caller's persona from the digest-protected envelope (`session.persona`, else the persona of `session.role`) and asks `permissions::decide`; the sandbox cannot change the answer. A persona's cage is its `writes`, `mailbox`, `peers` and `transcripts`; `transcripts: true` (absent is false, and the base `head` never sets it) also binds this project's Claude transcript directories read-only and the drafts directory `.fgos/observe/private/<persona>/` writable at launch (grant `project-transcripts`, Agent Confinement spec section 9.9).",
   "decision": {
     "allow": "the verb runs: a `forward` row is exec'd by the run supervisor from Rust (host `fgos` of the envelope, argv plus --json, project root, no shell, no Node hop); a `node` row is the policy branch of `fgos internal head-request`; a `native` row is answered by the supervisor itself",
     "ask": "one five-part owner question carrying the exact argv is filed and the reply is `asked` with the question id",
@@ -90,8 +90,10 @@
       "writes": ["plans/reports"],
       "mailbox": false,
       "peers": false,
+      "transcripts": true,
       "rules": [
         { "prefix": "friction resolve", "decision": "allow" },
+        { "prefix": "config explain", "decision": "allow", "read": true },
         { "prefix": "land", "decision": "allow", "policy": "node", "refuseFlags": ["--branch", "--squash", "--target", "--footprint"] },
         { "prefix": "backlog add", "decision": "deny" },
         { "prefix": "backlog set", "decision": "deny" },
