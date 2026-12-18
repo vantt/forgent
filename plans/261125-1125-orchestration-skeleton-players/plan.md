@@ -181,7 +181,7 @@ evidence in the facts report.
 Waves: wave 1 runs 8, 11 and 12 in parallel worktrees (disjoint footprints). Wave 2 is 13 (after 12: both write the
 coding plan reader and `plan_check.rs`). Wave 3 is 14 (after 13: the lead's harness calls the propose that checks the
 plan). Wave 4 is the integration. Phase 2 moved out of the plan on 2026-12-18 (row `p-jctgbaw444`). Phase 14 is
-`draft` until the owner's grant is recorded on `q-x6m4ptz4po`; 8, 11, 12 and 13 do not wait on it. Generated skill
+unblocked: the owner recorded the grant (A) on `q-x6m4ptz4po` on 2026-12-18; 8, 11, 12 and 13 did not wait on it. Generated skill
 surfaces and component views are rebuilt by the land's `verify.regenerate`, so no phase lists them. Specs and the
 changelog fragment are written only in phase 15.
 
@@ -198,7 +198,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| New grant: the lead persona gets `workflow propose`, `workflow status` (read) and `workflow start`, `workflow gate` (through the head relay) (phase 14) | q-x6m4ptz4po: answered A by owner in chat 2026-12-18; recorded by the owner on q-x6m4ptz4po |
+| New grant: the lead persona gets `workflow propose`, `workflow status` (read) and `workflow start`, `workflow gate` (through the head relay) (phase 14) | q-x6m4ptz4po: answered A by the owner, recorded 2026-12-18 |
 
 ### Split
 Parallel phases by file boundary in four waves, each phase one reversible commit on the plan branch; no staged
