@@ -1,0 +1,1 @@
+- Added: every `fgos coding test run` line in `.fgos/runtime/test-affected-runs.jsonl` records `cargoCpuSeconds`, the user plus system CPU seconds of the cargo child tree, beside its wall `cargoSeconds` (null where the platform has no reader).

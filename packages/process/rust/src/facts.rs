@@ -419,6 +419,25 @@ pub fn load_average_1m() -> Option<f64> {
     }
 }
 
+/// User plus system CPU seconds of every child this process has waited for, and of their waited descendants
+/// (`getrusage(RUSAGE_CHILDREN)`): the delta around one waited child is the CPU its whole tree spent. `None` where
+/// this platform has no reader.
+pub fn children_cpu_seconds() -> Option<f64> {
+    #[cfg(unix)]
+    {
+        let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+        if unsafe { libc::getrusage(libc::RUSAGE_CHILDREN, &mut usage) } != 0 {
+            return None;
+        }
+        let seconds = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1_000_000.0;
+        Some(seconds(usage.ru_utime) + seconds(usage.ru_stime))
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
 /// Memory the machine can hand out without swapping (`MemAvailable`), in bytes. `None` where this platform has
 /// no reader: "unknown", which never holds anything.
 pub fn memory_available_bytes() -> Option<u64> {

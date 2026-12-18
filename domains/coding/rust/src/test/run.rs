@@ -501,9 +501,10 @@ fn run_body(
         let _ = std::fs::remove_file(&record_file);
         let _ = std::fs::remove_file(&failed_log);
     }
-    let (mut cargo_seconds, mut cargo_status) = (None, None);
+    let (mut cargo_seconds, mut cargo_cpu_seconds, mut cargo_status) = (None, None, None);
     if shape.runs_cargo && interrupted().is_none() {
         let started = Instant::now();
+        let cpu_before = fgos_process::facts::children_cpu_seconds();
         let code = (ports.spawn)(&ChildSpec {
             program: "cargo".to_owned(),
             args: ["test".to_owned()]
@@ -515,6 +516,9 @@ fn run_body(
             scrub: true,
         });
         cargo_seconds = Some(started.elapsed().as_secs_f64());
+        cargo_cpu_seconds = cpu_before
+            .zip(fgos_process::facts::children_cpu_seconds())
+            .map(|(before, after)| (after - before).max(0.0));
         cargo_status = Some(code);
         if status == 0 {
             status = code;
@@ -548,6 +552,7 @@ fn run_body(
     line["rust"] = rust;
     line["nodeSeconds"] = json!(rounded(node_seconds));
     line["cargoSeconds"] = json!(rounded(cargo_seconds));
+    line["cargoCpuSeconds"] = json!(rounded(cargo_cpu_seconds));
     line["nodeStatus"] = json!(node_status);
     line["cargoStatus"] = json!(cargo_status);
     if let Some(rerun) = rerun {

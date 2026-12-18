@@ -278,6 +278,15 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     let spawn = |spec: &ChildSpec| {
         log.borrow_mut().push(spec.program.clone());
         specs.borrow_mut().push(spec.clone());
+        if spec.program == "cargo" && cfg!(unix) {
+            // A real child that spends CPU, so the run line's `cargoCpuSeconds` has a waited tree to measure.
+            let burn = "i=0; while [ $i -lt 50000 ]; do i=$((i+1)); done";
+            assert!(Command::new("sh")
+                .args(["-c", burn])
+                .status()
+                .unwrap()
+                .success());
+        }
         0
     };
     let queue = || -> Result<Hold, String> {
@@ -328,6 +337,19 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         .collect();
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0]["mode"], "full");
+    // The cargo child's tree CPU (user+sys of the waited children around the spawn) beside its wall seconds;
+    // null where the platform has no reader.
+    for line in &lines {
+        assert!(line["cargoSeconds"].as_f64().is_some());
+        if cfg!(unix) {
+            let cpu = line["cargoCpuSeconds"]
+                .as_f64()
+                .expect("cargoCpuSeconds on unix");
+            assert!(cpu > 0.0, "the burning child's CPU is counted: {line}");
+        } else {
+            assert!(line["cargoCpuSeconds"].is_null());
+        }
+    }
     assert_eq!(lines[1]["counts"]["run"], 1);
     assert_eq!(
         lines[1]["rust"],
