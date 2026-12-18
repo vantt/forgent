@@ -117,7 +117,10 @@ plan included) needs no separate plan branch: that phase's branch is the plan br
    `fgos release check --worktree <path>`; it checks the worktree's committed tip (the ticket's `result.tip`), so commit first: uncommitted edits are not checked. The gate proves no new red against the target at the branch point, not target-wide green; red you did not cause goes to a trunk-red owner, and each `[live-proof]` criterion becomes one named follow-up row. At close, follow the cleanup,
    debt-recording and done steps of the unit `ready-plan-runs-unattended` (Rule: in AGENTS.md; set in
    .fgos/instructions/effective/rules.json).
-6. Record each phase's progress through the door, not in the phase table: `fgos backlog set plan:<dir>#phase-<id>
+6. Record each phase's progress through the door, not in the phase table. When a phase's work starts, inline in your
+   own session or as a unit, record `fgos backlog set plan:<dir>#phase-<id> --status running`; a phase lifted from
+   `parked` back to `ready` records `running` again when it starts again. Its `done` is then the phase's end, and the
+   pair is how phase time is read (`phase-time`). Record `fgos backlog set plan:<dir>#phase-<id>
    --status done` once the phase is merged into the plan branch and verified there, `--status parked --reason <why>
    --lifts <lifter>` to park it. `fgos land --paths` is for
    the plan directory's text (the phase file's note, a decision, a corrected brief), never for a status; the head land frame
