@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The Event Store has a native file identity on macOS, and its tests run there"
-status: ready
+status: running
 priority: P2
 blockedBy: []
 footprint:
@@ -12,7 +12,9 @@ footprint:
   - .github/workflows/ci.yml
   - docs/platform/event-store/spec.md
   - docs/platform/packaging-distribution/spec.md
-base: 0725168437fe9c2490462e7a03feee8ea0a1f791
+lead: head:lead-forgent-261217-2009-macos-bbab5
+host: fg-server2-jdp2bv
+base: 2a7676904b3ffd178f0870c687cc0ac1222b937b
 source:
   - p-udfc3pk6f2
 created: 2026-12-17

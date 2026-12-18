@@ -5,6 +5,7 @@ status: proposed
 priority: P3
 area: coding-pack
 workType: task
+parent: p-nbgjswut6j
 created: 2026-12-18
 createdBy: agent:claude-c4po@fg-server
 ---
