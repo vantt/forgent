@@ -11,6 +11,7 @@
 use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use fgos_durable_file::Installed;
 use fgos_durable_file::{install_once_with_mode, replace_durably_with_mode};
@@ -183,15 +184,51 @@ struct Plan {
     notes: Vec<(Vec<Segment>, Vec<String>)>,
 }
 
-/// The paths no release reads any more (`retired` of the migration contract): migration drops them and
-/// doctor names a file key under one `retired` instead of `unknown`.
-pub(crate) fn retired_paths() -> Vec<Vec<Segment>> {
-    contract()["retired"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|row| parse_path(row["path"].as_str()?).ok())
-        .collect()
+/// The paths no release reads any more (`retired` of the migration contract): migration drops them, validation
+/// skips them and doctor names a file key under one `retired` instead of `unknown`.
+fn retired_paths() -> &'static [Vec<Segment>] {
+    static RETIRED: OnceLock<Vec<Vec<Segment>>> = OnceLock::new();
+    RETIRED.get_or_init(|| {
+        contract()["retired"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| parse_path(row["path"].as_str()?).ok())
+            .collect()
+    })
+}
+
+/// The retired path `path` lies at or under, if any, compared key by key; a key `*` of a retired path stands for
+/// any one key (`riskPaths.classes.*.ironLaw`).
+pub(crate) fn retired(path: &[Segment]) -> Option<&'static [Segment]> {
+    let wild = Segment::Key("*".into());
+    retired_paths()
+        .iter()
+        .find(|gone| {
+            path.len() >= gone.len()
+                && gone
+                    .iter()
+                    .zip(path)
+                    .all(|(g, p)| g == p || (*g == wild && matches!(p, Segment::Key(_))))
+        })
+        .map(Vec::as_slice)
+}
+
+/// `value` at `at` without the keys a retired path names, so a release that retired a field inside a closed
+/// mapping still reads a file that holds it.
+pub(crate) fn without_retired(value: &Doc, at: &mut Vec<Segment>) -> Doc {
+    let Doc::Map(entries) = value else {
+        return value.clone();
+    };
+    let mut kept = Vec::with_capacity(entries.len());
+    for (key, child) in entries {
+        at.push(Segment::Key(key.clone()));
+        if retired(at).is_none() {
+            kept.push((key.clone(), without_retired(child, at)));
+        }
+        at.pop();
+    }
+    Doc::Map(kept)
 }
 
 fn classify(
@@ -200,7 +237,6 @@ fn classify(
     kind: SourceKind,
     report: &mut MigrationReport,
 ) -> Result<Plan, SnapshotError> {
-    let retired = retired_paths();
     let mut items = Vec::new();
     walk(doc, &mut Vec::new(), &mut items);
     let mut plan = Plan {
@@ -223,7 +259,7 @@ fn classify(
                 }
                 continue;
             }
-            Item::Leaf(path, value) => match retired.iter().find(|r| path.starts_with(r)) {
+            Item::Leaf(path, value) => match retired(&path) {
                 Some(gone) => {
                     let gone = format_path(gone);
                     if !report.dropped_retired.contains(&gone) {

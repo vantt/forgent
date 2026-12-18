@@ -1,6 +1,6 @@
 {
  "version": 1,
- "about": "What fgos setup seeds today for the 13 small sections, dumped once from the registry, against the bundled standard files. The runner section is the authoring equivalence fixture's. Owning test: tests/registry_defaults.rs.",
+ "about": "What fgos setup seeds today for the 12 small sections, dumped once from the registry (a section retired since then dropped), against the bundled standard files. The runner section is the authoring equivalence fixture's. Owning test: tests/registry_defaults.rs.",
  "source": "src/setup/registrations.mjs at commit 5a33989fa (the 14 registerConfigDefault calls)",
  "how": "node scratch script: import CONFIG_DEFAULT_REGISTRATIONS from src/setup/registrations.mjs and print { [key]: shape } as JSON; the runner entry dropped",
  "defaults": {
@@ -28,9 +28,6 @@
   },
   "worktreeSetup": {
    "commands": []
-  },
-  "ironLaw": {
-   "level": "ask"
   },
   "gateway": {
    "port": 4170,

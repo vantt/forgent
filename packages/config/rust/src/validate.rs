@@ -186,7 +186,12 @@ impl Schemas {
                 .get_or_init(|| Checker::new(section.doc.value(), &[]))
                 .as_ref()
                 .map_err(Clone::clone)?;
-            for mut found in checker.check(value)? {
+            // A retired key inside a closed mapping is skipped, never refused: doctor names it retired.
+            let value = crate::migrate::without_retired(
+                value,
+                &mut vec![Segment::Key(section.name.clone())],
+            );
+            for mut found in checker.check(&value)? {
                 found.path.insert(0, Segment::Key(section.name.clone()));
                 out.push(found);
             }
