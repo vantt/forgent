@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.44] - 2026-12-18
+
+- Added: a `kind: tool` executor may declare an invocation `via: job` (an argv `command`, `params`, `writes` and a required `timeoutSec`); a Unit whose capability such a tool serves runs the job through `fgos run` in its worktree, and the job's exit settles the seat (`job-exit`, `job-timeout`, `job-not-started`) with its `writes` committed. A job whose writes fall outside the unit's write scope is refused `job-writes-outside-scope`; a lookup-only tool is still never bound as a player.
+- Changed: a confined lead's writing `run` that names no workflow case is refused `lead-run-outside-case`, naming `fgos workflow propose` and `--case`; a lead's run now carries `--case`, `--activity`, `--route`, `--reason`, `--rigor`, `--pattern` and `--input`, and the lead may call `workflow propose`, `workflow status`, and `workflow start` and `workflow gate` in its own plan worktree (`worktree-not-own` otherwise). Read-only runs and the secretary's and the supervisor's runs are unchanged.
+
 ## [v0.2.0-rc.43] - 2026-12-18
 
 - Added: the coach reads this project's Claude transcripts and memory read-only through a new confinement grant, `project-transcripts`, carried by the coach persona only (no login or credential file, no other project), and proposes new memory versions as private drafts under `.fgos/observe/private/coach/<run>/` (duplicates merged, contradictions marked `CONFLICT:`); `coach.maxTranscriptsPerRun` now bounds how many transcripts one run reads, and citation counts read every granted Claude config directory.
