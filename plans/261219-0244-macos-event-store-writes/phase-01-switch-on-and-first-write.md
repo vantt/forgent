@@ -1,5 +1,7 @@
 # Phase 1: turn the switch on for macOS and prove the first write
 
+> Parked 2026-12-19: no writing workflow case can open (`fgos workflow propose` refuses `gate-command-missing` while `runner.capabilities.code:implement.verify` is undeclared). Lifts: q-hy4qub6k6x. Slice list ready: `slices-phase-01.json`.
+
 ## Inputs
 
 - `plan.md` of this plan, sections Facts and Choices.
