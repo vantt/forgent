@@ -4,6 +4,7 @@ title: "One verb answers a question; gate grant keeps only the subject form"
 status: draft
 priority: P3
 blockedBy: []
+base: 3fddf83b72b247938a1eb1688db95eaecd540d20
 footprint:
   - plans/261218-1049-questions-gate-answer-boundary/**
   - docs/platform/questions/spec.md
