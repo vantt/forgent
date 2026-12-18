@@ -1,0 +1,59 @@
+name: event-store-macos
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'packages/event-store/**'
+      - 'packages/durable-file/**'
+      - '.github/workflows/event-store-macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  event-store-macos:
+    name: event-store (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      # macOS's default temp directory is about 50 bytes long, and a unix socket path under it passes the
+      # 104 bytes of sun_path; the suites build their socket paths under the temp directory.
+      TMPDIR: /private/tmp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure git identity for fixture repos
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+
+      - name: Event Store tests
+        shell: bash
+        run: cargo test --locked -p fgos-event-store --no-fail-fast

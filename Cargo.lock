@@ -734,6 +734,7 @@ dependencies = [
  "fgos-holder-lock",
  "fgos-identity",
  "fgos-secrets",
+ "libc",
  "serde",
  "serde_json",
  "sha2",

@@ -1,3 +1,4 @@
+// Requires a Git write (`seal_checkpointed` writes Git refs).
 #![cfg(target_os = "linux")]
 //! How many git processes one seal and one checkpointed read start. The Git driver finds `git`
 //! once per process on PATH, so this binary puts a logging `git` first on PATH before any driver

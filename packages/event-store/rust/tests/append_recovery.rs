@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use crate::common::{append_with_fs, batch, inputs, Repo};
 use fgos_event_store::{
     append::{AppendRequest, Positions},
@@ -57,7 +56,7 @@ fn append_returns_each_event_as_it_is_stored_whatever_the_payload_key_order() {
         payload: json!({"title":"t","id":"a","kind":{"z":1,"b":2}}),
         ts: "2026-10-18T05:00:00.000Z".into(),
     }];
-    let a = fgos_event_store::append::append(
+    let a = fgos_event_store::append::append_in_env(
         &r.layout,
         &r.registry,
         AppendRequest {
@@ -68,6 +67,7 @@ fn append_returns_each_event_as_it_is_stored_whatever_the_payload_key_order() {
             machine: "test-aa2345",
             held_ranks: &[60],
         },
+        &std::collections::HashMap::new(),
     )
     .unwrap();
     let stored = read_own(&r.layout, &a.ack.origin, &r.stream)
@@ -327,6 +327,7 @@ fn validation_precedes_lock_and_initialization() {
     code(err, "event-store-unregistered-type");
     assert!(!r.layout.store().exists());
 }
+#[cfg(unix)]
 #[test]
 fn missing_wide_and_symlink_lock_dirs_refuse() {
     use std::os::unix::fs::{symlink, PermissionsExt};
@@ -764,6 +765,8 @@ fn a_store_written_before_masking_replays_unchanged_and_new_appends_leave_it_alo
         .unwrap()
         .contains(FAKE));
 }
+// Requires a Git write (`seal` uses the Git journal).
+#[cfg(target_os = "linux")]
 #[test]
 fn a_declared_secret_is_masked_in_the_stored_events_and_in_the_published_events_blob() {
     use fgos_event_store::append::{append_in_env, EventInput};

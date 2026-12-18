@@ -1,3 +1,4 @@
+// Requires a Git write (seals and publishes history onto Git refs).
 #![cfg(target_os = "linux")]
 //! A process's repeat read: answered from what the last read concluded only
 //! while every real input it observes is exactly the remembered one.
