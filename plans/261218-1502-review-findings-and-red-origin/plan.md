@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A review answers with a finding table where only P0 and P1 block, and each red check of the closing gate says where it came from"
-status: draft
+status: done
 priority: P2
 blockedBy: []
 footprint:

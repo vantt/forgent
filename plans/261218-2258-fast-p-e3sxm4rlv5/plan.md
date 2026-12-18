@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Measure which of the 180 Node black-box CLI tests duplicate an existing Rust proof, before any move to Rust"
 lane: fast
-status: running
+status: done
 priority: P3
 blockedBy: []
 base: 4eef3679c5f97d5ad03ca5e12d958c3aa124798c
@@ -41,7 +41,7 @@ Measure which of the 180 Node black-box CLI tests duplicate an existing Rust pro
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-e3sxm4rlv5](phase-01-fast-lane.md) | - | `plans/261218-2258-fast-p-e3sxm4rlv5/**` | 1 | running |
+| 1 | [Execute fast-lane row p-e3sxm4rlv5](phase-01-fast-lane.md) | - | `plans/261218-2258-fast-p-e3sxm4rlv5/**` | 1 | done |
 
 ## Unattended run
 

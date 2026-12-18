@@ -1,7 +1,8 @@
 ---
 id: p-fitrhijwu5
 title: "Review verdict is only APPROVED or REJECT and a red check has no origin: a nit can block a merge, an inherited red can block a plan (coding pack, P2)"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: coding
 workType: task
