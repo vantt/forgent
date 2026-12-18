@@ -70,10 +70,27 @@ plan included) needs no separate plan branch: that phase's branch is the plan br
    A refusal: Rule: driver-discipline (in AGENTS.md; set in .fgos/instructions/effective/rules.json). A refused verb is reported in the plan file or with
    `fgos questions ask`; never investigate it in the host's source. A lock refusal is neither of those: `lock-busy` is
    read on its ticket and `lock-unavailable` is raised as coordination-help (Land refusals, below).
-2. Decide first (Rule: dispatch-decide-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json); an `out-of-process` answer runs through
-   `fgos run "<prompt naming the phase file>" [--provider <id>] [--capability <purpose>] --worktree <path> --writes <paths> --plan plans/<dir> --phase <id>`
-   (only these flags pass), with `--writes` inside the plan footprint and `--provider` naming the executor `decide`
-   answered.
+2. **Run each phase inside a workflow case (one harness).** A run of yours that writes and names no case is refused
+   `lead-run-outside-case`; a read-only run needs none. Per phase worktree (a case is bound to one worktree):
+   write the phase's slice list into your plan directory and run
+   `fgos workflow propose --slices plans/<dir>/<slices file> --plan plans/<dir>/plan.md --worktree <phase worktree> --branch <phase branch>`
+   (fields: `../fgos-cook/references/propose.md`). The owner approves the mapping and frame once per plan: put the
+   first wave's proposals in one approval question (`fgos questions ask`, five-part form); a later proposal whose frame
+   fits the approved one needs no new question, and one past it is a deviation: stop and raise it, never widen the
+   frame yourself. After the approval run the proposal's `commands` in order: reuse the worktree when it exists,
+   `fgos workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <phase worktree>` (its
+   `workflowRunId` is the case id; `--inherit` when the proposal offers it), then each slice. Decide first (Rule:
+   dispatch-decide-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json); an `out-of-process` answer runs
+   the slice's printed line,
+   `fgos run "<prompt naming the phase file>" --case <caseId> --activity <a> [--route <r>] [--reason <text>] [--rigor <r>] [--pattern <p>] [--input <files>] [--provider <id>] [--capability <purpose>] --worktree <path> --writes <paths> --plan plans/<dir> --phase <id>`
+   (only these flags pass; your socket never carries `--verify`, whose shell command would run outside your cage, so
+   drop it from the printed line and prove the slice by the gate and the phase verification below), with `--writes`
+   inside the plan footprint and `--provider` naming the executor `decide` answered. End each phase's case with its
+   printed `fgos workflow gate <caseId> --worktree <path> --writes <paths> --capability <c>` (a ticket) and read
+   `fgos workflow status <caseId>`. Every later writing run of the phase (a fix, the merge into the plan branch, a
+   refresh) names a case too, with the activity `fgos workflow status` lists as eligible (`fix-verify-red`,
+   `integrate`). Cases are machine-local and do not travel with a claim advanced to another machine
+   (`fgos backlog claim --advance`): a successor lead there proposes its own cases.
 3. Read the outcome with `fgos request result <id> --wait <seconds>` (at most 110; one status line every 10 s). A failed ticket's `code` and `message` (with `argv` and `stderrTail`) say why; read it, never retry blind.
    After starting a `run` or `land` ticket you may end your turn: the runner mails you when it settles, and you then read the ticket. A watcher wake that finds the ticket still `running` means read it again.
 4. Review each result with a `code-reviewer` subagent on the phase's own diff (`git diff <plan slug>/plan...HEAD` of a
@@ -123,7 +140,8 @@ phase, footprint the plan directory only. Read the row (`fgos backlog show <id>`
 1. Widen once: `fgos supervisor widen <dir> --phase 1 --path <p> [--path <p> ...] --criterion 1`, naming every path
    the change needs, and read its ticket. A wrong widen still waiting is taken back with
    `fgos supervisor widen <dir> --phase 1 --path <p> --withdraw`.
-2. One unit in one phase worktree, one `code-reviewer` review, at most one fix unit for blocking findings.
+2. One unit in one phase worktree, inside its case (Per wave, step 2), one `code-reviewer` review, at most one fix unit
+   for blocking findings.
 3. The closing gate is the domain doctrine's pre-land verification without its closing gate step, then
    `fgos land <branch>`; a fast plan runs no `fgos release check`. After the
    land set the plan `done` (`fgos backlog set plan:<dir> --status done`); the next checkpoint closes the row, so a
@@ -150,9 +168,10 @@ and keep the worktree. The row then goes the full path; nothing is lost.
 
 | Code | Do |
 |---|---|
+| `lead-run-outside-case` | the run writes and names no case: open the phase's case (Per wave, step 2) and run it again with `--case <caseId> --activity <a>` |
 | `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos request result <id> --wait 110`, then retry the run; otherwise ask the owner in the five-part form (`../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
 | `land-outside-footprint` | the branch changed a path outside the footprint: fix the branch; if the path is needed to meet the plan's acceptance, widen it with `fgos supervisor widen` as above, never the owner |
-| `land-conflict-aborted` | the land door did not take the branch because the target moved and the branch no longer applies cleanly; it changes no branch for you. Bring the branch up to the target and redo the verification exactly as the plan's domain doctrine says (its pre-land verification), as a unit in the phase worktree: `fgos run "<bring this phase branch up to the target and re-verify per the domain doctrine; the phase file>" --sync <trunk> --writes <the phase's footprint paths> --worktree <path>` (a run always takes one prompt); the conflicted paths join the worker's scope. Read the ticket with `fgos request result <id> --wait 110`, then land again. Never resolve the conflict by hand in the main checkout. After two refusals of this code on one branch raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "land-conflict-aborted twice: <paths>"` |
+| `land-conflict-aborted` | the land door did not take the branch because the target moved and the branch no longer applies cleanly; it changes no branch for you. Bring the branch up to the target and redo the verification exactly as the plan's domain doctrine says (its pre-land verification), as a unit in the phase worktree: `fgos run "<bring this phase branch up to the target and re-verify per the domain doctrine; the phase file>" --sync <trunk> --writes <the phase's footprint paths> --worktree <path> --case <caseId> --activity fix-verify-red` (a run always takes one prompt and, when it writes, a case); the conflicted paths join the worker's scope. Read the ticket with `fgos request result <id> --wait 110`, then land again. Never resolve the conflict by hand in the main checkout. After two refusals of this code on one branch raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "land-conflict-aborted twice: <paths>"` |
 | `land-base-overlap` | the target changed, since the branch's base, a path the branch also changed (the detail names the paths and the target's commits); nothing was pushed. Bring the branch up to the target and redo the verification exactly as the plan's domain doctrine says, as a unit in the phase worktree as for `land-conflict-aborted`, then land again. After two refusals of this code on one branch raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "land-base-overlap twice: <paths>"` |
 | `land-recovery-required` | raise it for the supervisor, which holds `fgos git recover` |
 | `lock-busy` | the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 110` (a busy `session write`, and a land waiting for the merge slot at its start, wait up to the 15-minute ceiling `BUSY_CEILING_MS`); never an owner question |

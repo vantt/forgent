@@ -636,6 +636,8 @@ const BUILT_FRAMES: &[&str] = &[
     "land",
     "run",
     "worktree create",
+    "workflow start",
+    "workflow gate",
     "request result",
     "session start",
     "session rotate",
@@ -673,8 +675,17 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
             "phase",
             "timeout",
             "effort",
+            "case",
+            "activity",
+            "route",
+            "reason",
+            "rigor",
+            "pattern",
+            "input",
         ],
         "worktree create" => &["branch", "base"],
+        "workflow start" => &["request", "frame", "inherit", "worktree"],
+        "workflow gate" => &["worktree", "writes", "capability"],
         "request result" => &["wait"],
         "session start" => &["name", "for-question"],
         "session rotate" => &["name", "reason"],
@@ -920,6 +931,13 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     "phase",
                     "timeout",
                     "effort",
+                    "case",
+                    "activity",
+                    "route",
+                    "reason",
+                    "rigor",
+                    "pattern",
+                    "input",
                 ] {
                     text(&mut args, flag, flag)?;
                 }
@@ -934,6 +952,27 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 args.insert("path".to_owned(), json!(path));
                 text(&mut args, "branch", "branch")?;
                 text(&mut args, "base", "base")?;
+            }
+            // A lead's case: the relay checks the worktree is one of its own plan's.
+            "workflow start" => {
+                let [guide] = words.as_slice() else {
+                    return Err("bad-args: workflow start takes one guide".to_owned());
+                };
+                args.insert("guide".to_owned(), json!(guide));
+                for flag in ["request", "frame", "inherit", "worktree"] {
+                    text(&mut args, flag, flag)?;
+                }
+            }
+            "workflow gate" => {
+                let [case] = words.as_slice() else {
+                    return Err("bad-args: workflow gate takes one case id".to_owned());
+                };
+                args.insert("case".to_owned(), json!(case));
+                text(&mut args, "worktree", "worktree")?;
+                text(&mut args, "capability", "capability")?;
+                if let Some(writes) = list("writes")? {
+                    args.insert("writes".to_owned(), json!(writes));
+                }
             }
             "request result" => {
                 match words.as_slice() {
@@ -1745,6 +1784,8 @@ mod confined_tests {
         let extra: &[&str] = match prefix.join(" ").as_str() {
             "run" => &["p"],
             "worktree create" => &["../w"],
+            "workflow start" => &["coding/deliver"],
+            "workflow gate" => &["c1"],
             "session stop" => &["lead"],
             "session start" => &["lead"],
             "session rotate" => &["lead"],
