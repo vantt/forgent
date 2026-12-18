@@ -85,6 +85,12 @@ fn register() -> Result<Marker, String> {
         },
     };
     let root = fgos_holder_lock::state_root().0;
+    // A machine that never ran fgos has no state root yet; the marker directory is its first user.
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&root)
+        .map_err(|e| e.to_string())?;
     let root = std::fs::canonicalize(root).map_err(|e| e.to_string())?;
     let run = root.join("run");
     match DirBuilder::new().mode(0o700).create(&run) {
