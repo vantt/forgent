@@ -1,7 +1,8 @@
 ---
 id: p-a35yslgjvu
 title: "Trunk red: decision citation drift in backlog rows p-jctgbaw444 and p-mi3rofswm7"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: governance
 workType: task
