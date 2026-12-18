@@ -11,6 +11,7 @@ footprint:
   - packages/human-gate/rust/src/subject.rs
   - packages/human-gate/rust/src/ops.rs
   - packages/human-gate/rust/src/lib.rs
+  - packages/human-gate/rust/src/project.rs
   - packages/human-gate/rust/tests/decide.rs
   - packages/human-gate/rust/tests/require.rs
   - docs/platform/human-gate/spec.md
@@ -39,7 +40,7 @@ Law stays a separate refusal, for the reason under Non-goals.
 
 ## Facts this plan rests on
 
-Read at `3fddf83b72` (main) on 2026-12-18.
+Read at `3fddf83b72` (main) on 2026-12-18; refreshed at `cb95575664` (main, after `261218-1049-questions-gate-answer-boundary` landed at `b84b03bc51`) on 2026-12-18.
 
 | Fact | Evidence |
 |---|---|
@@ -50,6 +51,9 @@ Read at `3fddf83b72` (main) on 2026-12-18.
 | The Git door reads file contents at a commit without a new primitive. | `packages/git/rust/src/lib.rs` (`Inspect::read_paths_at`) |
 | `portfolio::read_plan` parses a plan's frontmatter footprint; the run door's `plan_effective_footprint` is the nearest reader. | `packages/supervision/rust/src/portfolio.rs`; `apps/fgos/src/wiring/unit_run_host/host.rs` |
 | Measured 2026-12-18: 20 of the last 80 non-merge commits were `high` (25 percent); the 28 triggering files cluster in `packages/execution` (8), `packages/*/contracts` (12), `packages/git`, `core/config-schema` and `.github/workflows`. | backlog row p-i3g5mef3w7 |
+| `fgos gate show` displays a policy grant through `project::Grant`, which carries no reasons today; the basis entry reaches `show` only if the projection copies the `human-gate.auto` reasons onto the grant. | `packages/human-gate/rust/src/project.rs` (`Grant`, `project`) |
+| The land spec says the land "reads no plan, backlog, discussion or rendered file" (section 1), while its consent step already reads plan files for the plan-file guard (section 5). Phase 2 states the one further read: the served plan's admitted `plan.md` at the claim base and its claim, at the consent step only. | `docs/platform/land/spec.md` sections 1 and 5 |
+| The human-gate crate has one aggregate test target (`tests/all.rs`); `decide` and `require` are its modules, so their proofs run as `--test all decide::` and `--test all require::`. | `packages/human-gate/rust/Cargo.toml`, `tests/all.rs` |
 | The spec's section 6 still lists the retired Node Iron Law paths (`src/runner/**`, `bin/fgos.mjs`); the live `iron-law` class in `.fgos/config.yaml` lists the Rust files. | `docs/platform/human-gate/spec.md` section 6; `.fgos/config.yaml` `riskPaths.classes.iron-law` |
 
 ## Decisions this plan takes
@@ -62,7 +66,12 @@ Read at `3fddf83b72` (main) on 2026-12-18.
 - **D2. A high class counts as shown only when a footprint entry names it.** An entry names class C when it is a
   concrete path C matches, or a glob whose literal prefix lies inside the literal prefix of one of C's patterns. For
   example `packages/human-gate/rust/src/**` names `human-gate` (`packages/human-gate/**`); `packages/**` and `**`
-  name nothing. This is the row's "a class the plan did not name still asks".
+  name nothing. This is the row's "a class the plan did not name still asks". Made exact at refresh, only ever
+  asking more: a class pattern counts only in the form `<Q>/**` with no `**` inside `Q`, and a glob entry names it
+  when its leading literal segments match `Q` segment by segment (or the entry equals the pattern); a class whose
+  patterns start with `**` (`**/migrations/**`, `**/*.sql`, `**/.env*`) is named only by a concrete entry. Each
+  high-class write must lie inside an entry that names one of its high classes, so one listed file of a class does
+  not open the rest of that class through a wide glob.
 - **D3. Which plan a land serves comes from the branch, through the one helper that already answers it**
   (`land_plan`), extended so `<slug>/plan` resolves to the one running plan whose directory is
   `<YYMMDD-HHMM>-<slug>`. Zero or several matches resolve nothing, and the land asks. No flag is added, because a
@@ -91,11 +100,11 @@ Read at `3fddf83b72` (main) on 2026-12-18.
 1. [core] A merge subject whose high-class writes all lie inside an admitted plan footprint that names each touched
    class, with no deletion and no outside reach, decides `auto`; the same subject with one write outside, one
    deletion, or a class reached only through a wide glob decides `ask` with the same reasons as today. Proof:
-   `cargo test -p fgos-human-gate --test decide`.
+   `cargo test -p fgos-human-gate --test all decide::`.
 2. [core] The policy grant of such a merge is recorded as `human-gate.auto` whose `reasons` carry one entry
    `approved-scope:plan:<plan dir>@<base>` naming the plan and base that granted it, and `fgos gate show` displays it;
    the payload contract is unchanged (`reasons` is already a list of text). Proof:
-   `cargo test -p fgos-human-gate --test require`.
+   `cargo test -p fgos-human-gate --test all require::`.
 3. [core] `fgos land <slug>/plan` of a branch inside its running plan's admitted footprint lands with no
    `merge-consent-missing`; the same land with one high path outside that footprint is refused
    `merge-consent-missing` with a `q-` id, as is a branch that serves no running plan. Proof: the land consent
@@ -139,7 +148,7 @@ against those files as they stand after it lands.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The door grants a merge inside an admitted plan footprint](phase-01-door-plan-footprint-grant.md) | - | packages/human-gate/rust/src/decide.rs, packages/human-gate/rust/src/subject.rs, packages/human-gate/rust/src/ops.rs, packages/human-gate/rust/src/lib.rs, packages/human-gate/rust/tests/decide.rs, packages/human-gate/rust/tests/require.rs, docs/platform/human-gate/spec.md | 1 | draft |
+| 1 | [The door grants a merge inside an admitted plan footprint](phase-01-door-plan-footprint-grant.md) | - | packages/human-gate/rust/src/decide.rs, packages/human-gate/rust/src/subject.rs, packages/human-gate/rust/src/ops.rs, packages/human-gate/rust/src/lib.rs, packages/human-gate/rust/src/project.rs, packages/human-gate/rust/tests/decide.rs, packages/human-gate/rust/tests/require.rs, docs/platform/human-gate/spec.md | 1 | draft |
 | 2 | [The land hands the served plan's admitted footprint to the door](phase-02-land-reads-served-plan.md) | 1 | apps/fgos/src/wiring/human_gate.rs, apps/fgos/src/wiring/land.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/land/spec.md, changelog.d/261218-1049-merge-consent-plan-footprint.md | 2 | draft |
 
 Checked with `fgos resource-check --plan` and `node scripts/plan-contract-check.mjs --plan`: the two phases are
