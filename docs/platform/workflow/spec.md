@@ -374,8 +374,8 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   conductor case, the operation of the reservation's activity (the last segment of the guide's `operation`) names a
   result kind (`declared_stamp::result_kind_of`). For `review-verdict` (`review-item`) and `gate-verdict`
   (`validate-plan`) the port reads each seat's `agentClaim` and its report (`handoff_reports::report_ref_of`) and asks
-  `run_result::evidence::evidence_gaps`: a review names a candidate diff and a verify result in `evidenceRefs`; a
-  validation scores the six reality-gate dimensions (mode fit, repo fit, assumptions, smaller path, proof surface,
+  `run_result::evidence::evidence_gaps`: a review names a candidate diff and a verify result in `evidenceRefs`, and
+  carries a finding table its verdict agrees with (below); a validation scores the six reality-gate dimensions (mode fit, repo fit, assumptions, smaller path, proof surface,
   impact-analysis posture) PASS or FAIL, each with a concrete citation (an existing file, a URL, an `evidence:` /
   `diff:` / `verify:` / `test:` ref, a command), and backs every medium+ risk of the plan its Unit serves (risk table or
   `- name: level` list of `plans/<unit.plan.dir>/plan.md`, read in the Unit run's worktree) with a cited feasibility
@@ -384,6 +384,16 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   is refused `receipt-evidence-missing` with the gaps. The check is shape only: it never resolves a ref against a
   branch and is no proof; claims and reports are untrusted data, matched and never run. The rules are the Node
   operation choice's (`src/runner/operation-choice.mjs`, deleted in `471aa547aa`).
+  **The review finding table (D-ADR0097 (a review answers with a finding table; only an open P0 or P1 blocks)).** A review claim states `assessment.verdict` (`pass` or `findings`; the
+  former `APPROVED | REJECT` words are retired) and `findings: [{id, severity, route, evidence, disposition}]`:
+  `severity` is `P0` to `P3`, `route` is `patch`, `decision-needed` or `defer`, `evidence` is one non-placeholder
+  line, and `disposition` is `open` as the reviewer writes it or the driver's `accepted`, `rejected` or `deferred`. A
+  P0 or P1 row is open unless it is `rejected` or `deferred`. Only an open P0 or P1 row makes the verdict `findings`,
+  which blocks the merge; a P2 or P3 row rides a `pass`. The shape check names as gaps: a verdict that is neither
+  `pass` nor `findings`, a claim with no table (an empty list is the table of a clean `pass`), a malformed row (by its
+  id, or its position when it has none), `findings` with no open P0 or P1 row, and `pass` with one. Blocking stays the
+  reviewer's verdict: the receipt's `passed` still comes from the outcome, and nothing derives a second verdict from
+  the table. A `blocked` review judged nothing, so its run has no verdict evaluation and its settle carries no receipt.
 
 - **RUL-WF-44 (a validation is pinned to the plan it judged).** When a `gate-verdict` activity (`validate-plan`)
   settles and its Unit run's record names a plan (`unit.plan.dir`) whose `plan.md` can be read in the run's tree (the
@@ -871,6 +881,21 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - **Accepted remainder:** the check is shape only (a ref is not resolved against a branch). The coding
   `plan` and `deliver` workflows name the check as MUST rows on `verify-receipt` (`validate-report-shape`,
   `review-cites-diff-and-verify`).
+
+### D-ADR0097 — A review answers with a finding table; only an open P0 or P1 blocks (plan `261218-1502-review-findings-and-red-origin`, row `p-fitrhijwu5`, 2026-12-18)
+
+- **Why:** any `findings` verdict counted as failed whatever the finding was, so a nit blocked a merge the same way
+  a defect did; and `review-item` promised `verdict: APPROVED | REJECT`, a key no code read, while the runner acts
+  on the claim's `assessment.verdict`.
+- **Decided:** (a) one verdict vocabulary: `review-item` and the assignment prompt name `assessment.verdict`
+  (`pass | findings`) and the finding table; `APPROVED | REJECT` is retired with no mapping layer. (b) the finding
+  table is a claim key that the existing RUL-WF-43 shape check (`review_gaps`) reads; it adds no checker, guard or
+  receipt field. (c) blocking stays the reviewer's verdict, kept consistent with the table by the check. (d) this
+  record extends RUL-WF-43. The plan's other half, the origin of each red check of the closing gate, is written under
+  this id in the [run-supervisor spec](../run-supervisor/spec.md) by its own phase, after owner question
+  `q-qmfoj45uwe`.
+- **Accepted remainder:** a live reviewer that still writes `findings` for a nit gets a named gap instead of a
+  plain block (the same outcome, now with the fix named); history documents that quote `APPROVED` keep it.
 
 ## 18. Pointers
 
