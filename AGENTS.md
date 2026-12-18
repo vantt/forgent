@@ -542,8 +542,7 @@ Items (backlog rows and the facts on them) live in the event record; the markdow
 - Take a plan or discussion claim with `fgos backlog claim <plan:dir|discussion:id> --holder <role>`; `--advance --claim-base <ref>` hands it to a successor on this machine and `--release --reason ...` gives it up. The claim is a ref on origin, so a holder on another machine refuses with `held-other-machine:<host>`.
 - Never hand-edit rendered fields (stage, version, derived order); the door derives them and refuses a hand-written stage.
 - Without fgOS, edit the markdown, then use `fgos backlog import <path>`: it records valid field edits with the caller's writer and answers each field's verdict (`import`, `refused:<code>` or `both-sides`). Automatic reverse load at land is not available yet.
-
-- A backlog row closes `done` only through a plan whose status is `done` and that cites the row under `source`; the door has no other way to done, and `wontfix` is not a stand-in for "fixed". So work that has a row starts as a plan: open the row, then run `fgos supervisor fast-lane <row>` for small work, and keep the fix, its evidence and the close in that one plan. An urgent fix made first (for example to clear a red trunk) still gets its row and a thin plan in the same change, never later.
+- A backlog row closes `done` only through a plan whose status is `done` and that cites the row under `source`; the door has no other way to done, and `wontfix` is not a stand-in for "delivered". So work that has a row starts as a plan: open the row, then run `fgos supervisor fast-lane <row>` for small work, and keep the work, its evidence and the close in that one plan. Work done urgently before a plan exists still gets its row and a thin plan in the same change, never later.
 
 Verbs, arguments, answers and refusal codes: `packages/work-item/contracts/backlog-door.v1.json`.
 
