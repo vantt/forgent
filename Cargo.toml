@@ -61,15 +61,17 @@ resolver = "2"
 [profile.release]
 strip = "symbols"
 
+# Dev and test builds, workspace crates and dependencies alike, keep line tables only: a panic backtrace still names
+# file and line, a debugger shows no variable or type info. Full debug info was half of every test binary's bytes,
+# and a full workspace test compile is bound by disk writes: line tables measured -36 % CPU-s and -56 % bytes written
+# (plans/261218-2353-rust-test-run-faster/reports/measure-protocol.md section 6). This is the one place the dev debug
+# level is set; `fgos coding test run` builds with it as is, so dev and gate builds share one set of artifacts.
+[profile.dev]
+debug = "line-tables-only"
+
 # A host process verifies its release (every declared file re-hashed, the native addon included) before it hands
 # a run its payload root. Unoptimized SHA-256 made that 2.7 s of every dev-built `run-unit` over a 225 MB debug
 # addon (0.16 s in a release build); the hash crates are optimized in dev builds too.
-# Dependencies keep line tables only (file and line in a backtrace, no variable or type info): their full debug info
-# was half of every test binary (the pkm closure's test binary 214 MB -> 114 MB, its target 1.5 GB -> 1.1 GB).
-# Workspace crates keep full debug info.
-[profile.dev.package."*"]
-debug = "line-tables-only"
-
 [profile.dev.package.sha2]
 opt-level = 3
 [profile.dev.package.digest]

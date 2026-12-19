@@ -78,11 +78,12 @@ The cargo run passes `--no-fail-fast`, so a red test binary does not stop the
 rest: one red run shows every red binary, and the metrics line lists them under
 `cargoFailedTargets` as the arguments cargo prints to rerun each one (such as
 `-p fgos-coding --test all`). The list is empty when cargo went red before any
-test ran (a compile error). A red cargo binary is not rerun. The cargo run
-builds workspace crates with line tables only (`CARGO_PROFILE_DEV_DEBUG=line-tables-only`):
-a panic still names file and line, and the test binaries are about half the size.
-In a target dir shared with plain `cargo` builds, the two keep separate artifacts,
-so the first such run compiles the workspace crates once more.
+test ran (a compile error). A red cargo binary is not rerun. Dev and test
+builds keep line tables only (`[profile.dev] debug = "line-tables-only"` in the
+root `Cargo.toml`): a panic still names file and line, a debugger shows no
+variable or type info, and the test binaries are about half the size. The cargo
+run sets no profile of its own, so it shares its artifacts with plain `cargo`
+builds in the same target dir.
 
 A suite-sized job (at least 100 Node files, the whole Rust workspace, or at
 least 6 crates) waits for the machine-wide `full-suite` queue and holds it across

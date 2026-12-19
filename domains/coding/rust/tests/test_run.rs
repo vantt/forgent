@@ -318,12 +318,22 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         "a whole run gives the runner no files"
     );
     assert_eq!(taken[1].args, ["test", "--no-fail-fast", "--workspace"]);
-    // The gate compiles workspace crates with line tables only; the Node runner gets no cargo setting.
-    assert_eq!(
-        env_of(&taken[1], "CARGO_PROFILE_DEV_DEBUG"),
-        Some("line-tables-only")
+    // The debug level of dev and gate builds has one source, the root Cargo.toml's dev profile: the cargo child
+    // sets no profile of its own, so a gate build and a plain `cargo` build share one set of artifacts.
+    assert!(
+        taken
+            .iter()
+            .all(|s| s.env.iter().all(|(k, _)| !k.starts_with("CARGO_PROFILE_"))),
+        "no child overrides a cargo profile"
     );
-    assert_eq!(env_of(&taken[0], "CARGO_PROFILE_DEV_DEBUG"), None);
+    let manifest =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Cargo.toml"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    assert!(
+        manifest.contains("[profile.dev]\ndebug = \"line-tables-only\"\n"),
+        "the root Cargo.toml's dev profile keeps line tables only"
+    );
     // The cargo child shares the machine's cores with the other builds the queue admits; a suite-sized run's cargo
     // child builds in the suite seat it holds and takes no build seat.
     let jobs = cargo_build_jobs().to_string();
