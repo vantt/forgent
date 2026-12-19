@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "09a73b6a8f6abc0b224943ff77e6433b9fca2e44800ff8c5c8efd9c9f669f32d",
+  "payloadDigest": "48dc7a7277ed2d74271c977945039bc41155028014b06b6fafe2bc3cd4beb88d",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1348,9 +1348,9 @@
     "packages/run-supervisor/rust/src/go_pipe.rs": "0994684b54f1765799e4198c6e39ea2c8d83660ae1336cdac447ea1acd3681b0",
     "packages/run-supervisor/rust/src/head_client.rs": "f1ce66341a5bd69ddc68ce4e19e5134a55c98982d96bfff8c27b2092da628955",
     "packages/run-supervisor/rust/src/head_relay.rs": "f71be5c9f7497eed108ea8fa10f1858ff88fe0be211742b74c16fabf67d98faa",
-    "packages/run-supervisor/rust/src/head_request.rs": "7be4ba1dcfb6791ec06e21dc0600f7956e0dc88606c6b5de112621d128c8fd22",
-    "packages/run-supervisor/rust/src/head_request_names.rs": "f52a043f5bffb94f5dc08d56a960e88e7c27368e831f0f0a0d9ad8b74d4f5ba5",
-    "packages/run-supervisor/rust/src/head_request_unsupported.rs": "b45ceaf332209bdeceecef23ba5ef00e4ccb72e88c88c0d8b13bbd9082382b08",
+    "packages/run-supervisor/rust/src/head_request.rs": "c681b91ce595caa798762ae6480fcc2208ef5cf3bd6e0110f6c8380509068537",
+    "packages/run-supervisor/rust/src/head_request_names.rs": "6e7ff12805fa7214a772a357a2877324a68d7b631f60331013fab9f794ae4b0b",
+    "packages/run-supervisor/rust/src/head_request_unsupported.rs": "9989ff56a3a7ed2b68423afa7cea4155b4c0320a7a4fea8ea79fd5816597ed95",
     "packages/run-supervisor/rust/src/head_ticket.rs": "ea4415ecdd1e526f400246dd9c2dea866970b473a04360da23627ed232eedf14",
     "packages/run-supervisor/rust/src/lanes.rs": "b1ad97159a41250de90a3b3d8aa19bebee580af10f835db05092856f4c6f7e14",
     "packages/run-supervisor/rust/src/lib.rs": "c07a18f50de2af72ecf8b5c26e2b8bdd51cf5e1bd74d6afa8d053c667369a597",
@@ -4508,14 +4508,14 @@
     },
     {
       "path": "packages/run-supervisor/rust/src/head_request.rs",
-      "line": 4281,
-      "spawn": "Command::new <- packages/run-supervisor/rust/src/head_request.rs:2644",
+      "line": 4282,
+      "spawn": "Command::new <- packages/run-supervisor/rust/src/head_request.rs:2645",
       "binary": "(uncalled run_with_env)",
       "class": "uncalled-wrapper"
     },
     {
       "path": "packages/run-supervisor/rust/src/head_request.rs",
-      "line": 5115,
+      "line": 5116,
       "spawn": "Command::new",
       "binary": "? match cfg.request_host_bin.as_ref().map(|read| read()) { Some(Ok(host)) => host,",
       "siteId": "run_verb:aeba26434cfca4863448bf70db3ec085b1bbfca9377e9ee5cc082405c9d742df",
