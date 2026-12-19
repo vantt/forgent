@@ -6,6 +6,7 @@ verification".
 
 ## Files it may write
 `reports/integration.md`, `reports/macos-leg-after.md` and `reports/closing.md` in the plan directory.
+The land refresh (`phase-05-slices.json`) also writes the six paths changed on both main and the plan branch since merge base 1f5c1277a6 (`.github/workflows/ci.yml`, `docs/platform/packaging-distribution/spec.md`, `docs/platform/process/spec.md`, `scripts/run-rust-dev-host.mjs`, `test/distribution/native-addon.test.mjs`, `packages/git/contracts/mutation-census.v1.json`) and `test/helpers/macos-gaps.mjs` with its test: the git-wal gap retires (row p-l3hszu75mw is done) and the event-store gap moves to the open row p-zsy3fmbcpd (p-udfc3pk6f2 is done, but the Event Store still refuses on macOS).
 
 ## Steps
 1. Run the pre-land verification of the coding doctrine on the merged branch, ending with
