@@ -24,6 +24,9 @@
     "fgos.coordination.from": { "type": "string" },
     "fgos.coordination.to": { "type": "string" },
     "fgos.coordination.outcome": { "type": "string" },
+    "fgos.coordination.wakeAt": { "type": "string" },
+    "fgos.coordination.verdict": { "type": "string", "values": ["true", "false", "unjudged"] },
+    "fgos.coordination.reason": { "type": "string" },
     "fgos.coordination.questionId": { "type": "string" },
     "fgos.coordination.askedAt": { "type": "string" },
     "fgos.coordination.relayedAt": { "type": "string" }
@@ -93,6 +96,18 @@
         "fgos.coordination.from",
         "fgos.coordination.to",
         "fgos.coordination.outcome"
+      ],
+      "measures": [],
+      "prunable": true,
+      "retention": "30d"
+    },
+    "fgos.coordination.wake-judged": {
+      "subjects": ["event", "session"],
+      "attrs": [
+        "fgos.supervisor.trigger",
+        "fgos.coordination.wakeAt",
+        "fgos.coordination.verdict",
+        "fgos.coordination.reason"
       ],
       "measures": [],
       "prunable": true,

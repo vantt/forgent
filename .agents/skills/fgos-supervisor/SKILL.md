@@ -54,7 +54,13 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
    whose plan is not `done`, or whose `ref` is not a plan, stays open.
 3. Inspect all running plans, even when the queue is empty; close and restart work as below. The keeper fills a freed lane from the owner's order with no wake (standing order, below). Admission and hard caps
    belong to the wake door, not this session.
-4. `fgos supervisor done` last, and always: every wake ends with it, and a turn never ends without it. `done` is refused while this head's own release run still runs; wait for that run to settle, then call it again. Handle every
+4. Record what you judged. For every event this wake handled, judge the wake true or false by "Measuring wakes" in
+   `core/watcher/README.md` (it names the evidence each trigger reads, for `lead-turn-ended` and `session-idle` your own
+   `fgos session read` of the head), and write all the verdicts in one `fgos metrics record --json -` call before
+   `done`: one `fgos.coordination.wake-judged` record per event, with the event's subject, its kind as the trigger and
+   its instant as `wakeAt`. A verdict you cannot make is `unjudged`, with the reason. A refused or failed record never
+   holds `done`: the door is fail-open.
+5. `fgos supervisor done` last, and always: every wake ends with it, and a turn never ends without it. `done` is refused while this head's own release run still runs; wait for that run to settle, then call it again. Handle every
    event first: mark handled what needs no further action. Except for the `session-idle` check below, a still-running
    ticket or lead is not a reason to stay or to leave the event open: the next wake reads `fgos request result` and the plan state. An idle open session is never
    woken again (nothing types into a live pane), so events queued behind it would be stranded. If `done` refuses,

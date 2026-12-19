@@ -3089,6 +3089,51 @@ fn metrics_prune_reports_a_dry_run_unless_apply_is_given() {
 }
 
 #[test]
+fn a_judged_wake_is_stored_with_a_closed_verdict_and_an_unknown_verdict_writes_nothing() {
+    let scene = Scene::new("wake-judged", WATCHER_CONFIG);
+    let record = |verdict: &str| {
+        let line = format!(
+            r#"{{"kind":"fgos.coordination.wake-judged","subject":{{"kind":"event","id":"head:lead-x"}},"attrs":{{"fgos.supervisor.trigger":"lead-turn-ended","fgos.coordination.wakeAt":"2026-12-20T03:10:00Z","fgos.coordination.verdict":"{verdict}","fgos.coordination.reason":"mid-work"}}}}"#
+        );
+        let mut child = scene
+            .command(&["metrics", "record", "--json", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(line.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let stored = record("false");
+    assert!(stored.status.success(), "{}", text(&stored));
+    let stored: Value = serde_json::from_slice(&stored.stdout).unwrap();
+    assert_eq!(stored["data"]["written"], 1, "{stored}");
+    let refused = record("maybe");
+    let refused: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(refused["data"]["written"], 0, "{refused}");
+    assert_eq!(refused["data"]["rejected"], 1, "{refused}");
+    let counted = scene.data(&[
+        "metrics",
+        "query",
+        "--kind",
+        "fgos.coordination.wake-judged",
+        "--by",
+        "fgos.coordination.verdict",
+        "--agg",
+        "count",
+        "--json",
+    ]);
+    let rows = counted.to_string();
+    assert!(rows.contains("false") && !rows.contains("maybe"), "{rows}");
+}
+
+#[test]
 fn a_confined_head_sends_the_coordination_verbs_through_the_request_socket() {
     let scene = Scene::new("confined-coordination", WATCHER_CONFIG);
     let socket = scene.root.join("head.sock");
@@ -3208,6 +3253,14 @@ fn a_confined_head_sends_the_coordination_verbs_through_the_request_socket() {
     assert_eq!(
         record["args"]["records"][0]["kind"],
         "fgos.coordination.act"
+    );
+    let judged = ask(
+        &["metrics", "record", "--json", "-"],
+        Some(r#"{"kind":"fgos.coordination.wake-judged","subject":{"kind":"event","id":"e1"}}"#),
+    );
+    assert_eq!(
+        judged["args"]["records"][0]["kind"],
+        "fgos.coordination.wake-judged"
     );
 }
 
