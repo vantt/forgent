@@ -523,7 +523,7 @@ fn a_store_opens_after_its_volume_comes_back_under_another_device_number() {
     assert_eq!(reopened.store_id, created.store_id);
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 #[test]
 fn a_production_append_is_refused_where_the_store_does_not_run() {
     use fgos_event_store::append::{append, AppendRequest, EventInput, Positions};

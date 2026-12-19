@@ -142,12 +142,12 @@ pub struct Questions<'a> {
 }
 
 fn platform() -> Result<(), Refusal> {
-    if cfg!(target_os = "linux") {
+    if fgos_event_store::lifecycle::platform_supported() {
         Ok(())
     } else {
         Err(Refusal::new(
             "event-store-unsupported-platform",
-            "the Event Store runs on Linux only, so questions are unavailable on this platform",
+            "the Event Store does not run on this platform, so questions are unavailable",
         ))
     }
 }

@@ -11,9 +11,9 @@ use crate::{
 };
 use std::path::Path;
 
-/// The Event Store runs on Linux only: the one answer every caller asks.
+/// The Event Store runs on Linux and macOS: the one answer every caller asks.
 pub fn platform_supported() -> bool {
-    cfg!(target_os = "linux")
+    cfg!(any(target_os = "linux", target_os = "macos"))
 }
 
 /// The code a caller reports when this platform has no Event Store.

@@ -1,5 +1,3 @@
-// Requires a supported platform (`append::append`) and a Git write (`sync`).
-#![cfg(target_os = "linux")]
 use crate::sync_support::*;
 #[test]
 fn three_real_clones_join_offline_and_retain_a_departed_machine() {

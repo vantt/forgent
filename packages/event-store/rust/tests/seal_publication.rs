@@ -1,5 +1,3 @@
-// Requires a Git write (`seal` writes Git refs) and a supported platform (`append::append`).
-#![cfg(target_os = "linux")]
 use crate::common;
 use crate::common::Repo;
 use fgos_event_store::{

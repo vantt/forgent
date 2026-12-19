@@ -1,5 +1,3 @@
-// Requires a supported platform (`append::append`) and a Git write (`sync`).
-#![cfg(target_os = "linux")]
 use crate::sync_support::*;
 #[test]
 fn shared_machine_diverges_merges_two_parents_and_can_append_after_merge() {
