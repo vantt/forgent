@@ -4,23 +4,56 @@ title: The coding domain gets a per-language toolchain port, Rust first
 domain: coding
 source:
   - p-ne4dy2tgvr
-status: open
+status: settled
 created: 2026-12-19
 ---
 
+## Hand-off {#handoff}
+
+discussion: settled
+
+- **Outcome.** Rust-specific coding behaviour has one place: a per-language toolchain port inside the `fgos-coding`
+  crate, with Rust (cargo) and Node adapters, the same shape as the authority check's `EdgeReader`. The coding domain
+  stays language-free above it; another language is added as one more adapter. Rust-only doctrine loads only in Rust
+  projects through a new `language` when-key.
+- **Decisions.** D-pending-1 (shape), D-pending-2 (scope), D-pending-3 (doctrine placement and the `language` key),
+  §4. Owner answers: `q-fhiabx3rlg` = A, `q-l45atkvat3` = A + B + lint setup, `q-3l2mtvpik2` = A + B. The D-ADR
+  numbers are not minted (shaper sandbox read-only; coordination-help `bd1772fe11be0691`): the supervisor or the
+  planner mints three with `fgos identity mint d-adr` and writes them over the pending ids.
+- **Constraints.** No change to `domain-pack.v1`, `pack.yaml`, verbs or `verify.tests` keys. The test select/run
+  move is behaviour-preserving: existing `run.rs`/`select.rs` tests move, never weaken (principle 8). Config always
+  overrides adapter defaults. One marker table feeds both the `language` key and the adapter registry; core never calls
+  into the coding pack (principle 2). Start only after plan 261218-2353-rust-test-run-faster lands (shares `run.rs`).
+- **Non-goals.** A separate Rust pack or sub-pack mechanism; a project/test setup verb (Q2 C); deleting the Node
+  adapter; changing CI commands beyond keeping the default clippy argv in step with them.
+- **Acceptance criteria** (unmarked = `[core]`, per the ready-plan rule):
+  1. `select`, `depmap` and `run` call one toolchain trait; `test/cargo.rs`, `test/node.rs` and the cargo spawn of
+     `run.rs` are its Rust and Node adapters; `fgos coding test run` output is unchanged on this repo.
+  2. With `verify.checks` empty, a Rust project gets the adapter's default ladder: `cargo check` -> clippy
+     (`--workspace --all-targets -- -D warnings`, as ci.yml) -> affected tests, plus a build step; a configured
+     `verify.checks` replaces it.
+  3. Lint setup: a Rust project without lint configuration gets the adapter's lint baseline written or proposed
+     (exact mechanism is the planner's; this repo keeps `clippy.toml` as its anchor).
+  4. `language` is a key of the ACE when-key registry, filled at start from the marker table (several values allowed);
+     a unit with `when: {language: [rust]}` loads in this repo and not in a project with only `package.json`.
+  5. The coding verification unit states the ladder with no language named; the cargo-specific text lives in a
+     `language: [rust]` unit.
+  6. `fgos coding authority check --diff <base>` passes; any new row is declared first.
+- **Open for the planner (not blocking the shape).** Whether adding a key bumps the when-key registry to v3 with a
+  recompile (§3 row 12); where the marker table sits (lowest layer both ASC and the coding pack can read); whether
+  `EdgeReader` and the new trait share the language registry (one door).
+- **For another owner.** Plan 261218-2353 phase 9 writes the cargo ladder into the always-loaded coding unit; under
+  D-pending-3 that text belongs in the `language: [rust]` unit (§3 row 13). The shaper edits no plan; its lead or
+  planner decides.
+- **Sources.** p-ne4dy2tgvr; owner request 2026-12-19; plans 261215-1327 and 261218-2353.
+
 ## 1. Trạng thái hiện tại
 
-Round 4 (2026-12-19). Settled (held from round 3, confirmed round 4): Q1 = A, port inside the pack; Q2 = A + B +
-lint setup, with the lint reading of §3 row 9 confirmed by the owner. New: Q3 = A and B (owner, round 4): the
-coding unit keeps a language-free rule with commands from config/adapter defaults, AND a `language` when-key is
-added so Rust-only text loads only in Rust projects. Q3 is provisional until it holds a round.
-D-IDs for Q1/Q2 are not minted yet: `fgos identity mint d-adr` refused `sequence-unreachable` (read-only filesystem
-in the shaper's sandbox); §4 carries them as pending.
+Round 5 (2026-12-19). Settled. The owner recorded all three answers in the store (acked). Q3 held; the source of
+the `language` value is settled by the shaper inside the approved frame (one marker table). D-ADR numbers could not
+be minted from the shaper sandbox (friction recorded, coordination-help `bd1772fe11be0691`); §4 carries pending ids
+and the hand-off names who mints them. Handed to the planner.
 
-- Open:
-  - Where the `language` value comes from (§3 row 12). Recommended: one data table of marker files, read by both the
-    start-context matcher and the coding port. To settle next round.
-  - Owner records Q1/Q2/Q3 answers in the store (the shaper's `questions answer` is refused `answer-not-owner`).
 - Authority: Q3 B touches `agent-context-engine` (owns the when-key registry, `packages/agent-context-engine/contracts/when-keys.v2.json`)
   and `agent-start-context` (fills values at start). Both rows exist (`fgos coding authority locate`); no new
   component for the key.
@@ -54,7 +87,7 @@ this discussion decides what later moves into a Rust adapter.
 | 9 | What "lint setup" means (owner, Q2 answer) | Clear (owner confirmed round 4). B already gives a default lint step (clippy argv in the Rust adapter's ladder, used when `verify.checks` is empty). "Lint setup" is read as: the adapter also owns the project's lint configuration baseline, i.e. the default clippy argv matches CI (`cargo clippy --locked --workspace --all-targets -- -D warnings`, ci.yml:293) and a project without lint config gets one written or proposed (this repo keeps an empty anchor `clippy.toml`, no `[workspace.lints]` in Cargo.toml). Project setup and test setup (C) are not chosen. | ci.yml:293; `clippy.toml`; Cargo.toml |
 | 10 | Order against plan 261218-2353 | Clear risk: that plan's footprint includes `domains/coding/rust/src/test/run.rs`; a move of run.rs before it lands collides (L10, shared-file). Propose: port plan after it lands. | its plan.md footprint |
 | 11 | Authority row | Open: no row for the port; needs `declare` after Q1. | `fgos coding authority locate` |
-| 12 | Source of the `language` when-key value (Q3 B) | Open, recommended. The registry has three groups; `language` is "what the work is", next to `project` (`when-keys.v2.json`; ACE spec §4). ACE owns keys, ASC fills values from live data. Layering: ASC is core and must not call into the coding pack. Recommended: one data table of marker files (`Cargo.toml` -> rust, `package.json` -> node), overridable by a project config key, held at the lowest layer that needs it and read by both ASC and the toolchain port's adapter registry (one source; principle 7). A project may have several languages (this repo: rust, node); `when: {language: [rust]}` matches any-of. Whether adding a key bumps the registry to v3 and forces a recompile (as v1 -> v2 did) is for the planner. | `packages/agent-context-engine/contracts/when-keys.v2.json`; ACE spec §4 and decision row "when-key registry v2"; `packages/agent-start-context/contracts/start-contributors.v1.json` |
+| 12 | Source of the `language` when-key value (Q3 B) | Clear (round 5): one marker table, as below; the registry bump is the planner's. The registry has three groups; `language` is "what the work is", next to `project` (`when-keys.v2.json`; ACE spec §4). ACE owns keys, ASC fills values from live data. Layering: ASC is core and must not call into the coding pack. Recommended: one data table of marker files (`Cargo.toml` -> rust, `package.json` -> node), overridable by a project config key, held at the lowest layer that needs it and read by both ASC and the toolchain port's adapter registry (one source; principle 7). A project may have several languages (this repo: rust, node); `when: {language: [rust]}` matches any-of. Whether adding a key bumps the registry to v3 and forces a recompile (as v1 -> v2 did) is for the planner. | `packages/agent-context-engine/contracts/when-keys.v2.json`; ACE spec §4 and decision row "when-key registry v2"; `packages/agent-start-context/contracts/start-contributors.v1.json` |
 | 13 | Phase 9 of plan 261218-2353 (cargo ladder text in the always-loaded unit) | Open for the plan owner, not the shaper. Under Q3 A+B its cargo-specific text belongs in a `language: [rust]` unit, the generic rule in the coding unit. The shaper does not edit plans; the hand-off names it. | plan 261218-2353 phase 9 |
 
 ## 4. Quyết định đã chốt
@@ -63,9 +96,7 @@ this discussion decides what later moves into a Rust adapter.
 |---|---|---|
 | D-pending-1 (mint refused) | Per-language toolchain port lives inside the `fgos-coding` crate (trait + Rust and Node adapters, like `EdgeReader`); no sub-pack, no `domain-pack.v1` change, verbs and `pack.yaml` unchanged. Owner Q1 = A. | 3-4 |
 | D-pending-2 (mint refused) | Scope: move what exists (test select/run) + Rust default ladder (check -> clippy -> test, build) used when `verify.checks` is empty + lint setup (clippy argv in step with CI, lint config baseline). No setup verb (C not chosen). Owner Q2. | 3-4 |
-
-Provisional (answered once, round 4): Q3 = A + B. The coding unit states the ladder language-free with commands from
-config and adapter defaults; a new `language` when-key lets a Rust-only unit load only in Rust projects.
+| D-pending-3 (mint refused) | Doctrine placement: the coding unit states the check -> lint -> test ladder with no language named, commands from config and adapter defaults; a new `language` key in the ACE when-key registry, filled at start from one marker table (overridable by project config), lets a Rust-only unit carry cargo specifics and load only in Rust projects. Owner Q3 = A + B. | 4-5 |
 
 ## 5. Q&A log
 
@@ -85,10 +116,13 @@ config and adapter defaults; a new `language` when-key lets a Rust-only unit loa
   registry (`when-keys.v2.json`, ACE spec §4, owner `agent-context-engine`; values filled by `agent-start-context`)
   and ASC's contributors contract. Q1/Q2 held -> settled; `identity mint d-adr` refused `sequence-unreachable`
   (read-only FS), so §4 rows carry pending ids. Opened §3 rows 12 (language value source) and 13 (phase 9).
+- 2026-12-19 22:35 (Asia/Saigon): round 5. Owner recorded Q1-Q3 in the store; acked. Mint retried once, same
+  refusal; owner asked to record it as friction (done) rather than mint by hand. Settled §3 row 12 (one marker
+  table), minted nothing, wrote the hand-off, set `discussion: settled`.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Not settled; this is the recommended shape, for review.
+Settled (round 5). D-pending-1..3.
 
 ```mermaid
 flowchart LR
