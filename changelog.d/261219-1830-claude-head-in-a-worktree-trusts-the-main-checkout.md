@@ -1,1 +1,0 @@
-- Fixed: a claude head opened in a linked worktree, such as a shaper, no longer ends at once on the folder-trust question; its private config now also carries trust for the main checkout when the operator already trusts it, and never for one they do not trust (p-7t2jdbzscj).
