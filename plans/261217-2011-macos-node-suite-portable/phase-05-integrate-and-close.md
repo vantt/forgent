@@ -1,7 +1,5 @@
 # Phase 5: integrate, read the macOS runs, close
 
-Parked: the refresh for land needs skip-worktree cleared on `.fgos/instructions/effective/rules.json` and `.fgos/config.yaml` in the plan worktree (main changed both, so git refuses the merge); q-2rr2cdk4og defaulted to waiting, so the runner fix lifts it; lifts: p-e3arjew7jh
-
 ## Inputs
 The merged plan branch `macos-node-suite-portable/plan`, the phase reports, and `domains/coding/AGENTS.md`, "Pre-land
 verification".

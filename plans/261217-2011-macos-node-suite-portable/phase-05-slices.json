@@ -3,9 +3,19 @@
   "slices": [
     {
       "id": "refresh-census",
-      "objective": "Phase 5 land refresh (phase-05-integrate-and-close.md): with origin/main merged into the plan branch, take origin/main's side of a census conflict, regenerate packages/git/contracts/mutation-census.v1.json with node scripts/git-one-door-scan.mjs --root . --write-census until stable, and append the result to reports/integration.md.",
-      "writes": ["packages/git/contracts/mutation-census.v1.json", "plans/261217-2011-macos-node-suite-portable/reports/integration.md"],
-      "verify": "node scripts/git-one-door-scan.mjs --root .",
+      "objective": "Phase 5 land refresh (phase-05-integrate-and-close.md): merge main into the plan branch. Paths changed on both sides since the merge base 1f5c1277a6 are .github/workflows/ci.yml, docs/platform/packaging-distribution/spec.md, docs/platform/process/spec.md, scripts/run-rust-dev-host.mjs, test/distribution/native-addon.test.mjs and packages/git/contracts/mutation-census.v1.json; resolve any conflict keeping both sides' intent (main's changes plus this plan's macOS changes). For the census take main's side, then regenerate it with node scripts/git-one-door-scan.mjs --root . --write-census until stable. The git-wal gap's row p-l3hszu75mw is done on main, so delete the 'git-wal' entry from MACOS_GAPS in test/helpers/macos-gaps.mjs (keep it in KNOWN_MACOS_GAPS) and move test/helpers/macos-gaps.test.mjs off that entry onto a gap still open. Append what merged, what conflicted and how it was resolved, and the census result to reports/integration.md.",
+      "writes": [
+        ".github/workflows/ci.yml",
+        "docs/platform/packaging-distribution/spec.md",
+        "docs/platform/process/spec.md",
+        "scripts/run-rust-dev-host.mjs",
+        "test/distribution/native-addon.test.mjs",
+        "packages/git/contracts/mutation-census.v1.json",
+        "test/helpers/macos-gaps.mjs",
+        "test/helpers/macos-gaps.test.mjs",
+        "plans/261217-2011-macos-node-suite-portable/reports/integration.md"
+      ],
+      "verify": "node scripts/git-one-door-scan.mjs --root . && node --test test/helpers/macos-gaps.test.mjs test/distribution/native-addon.test.mjs",
       "inputs": ["plans/261217-2011-macos-node-suite-portable/phase-05-integrate-and-close.md"]
     }
   ]
