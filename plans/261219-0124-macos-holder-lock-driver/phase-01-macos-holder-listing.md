@@ -1,6 +1,6 @@
 # Phase 1: List lock holders on macOS and measure the kernel's lock flag
 
-Parked: workflow propose answers reply-too-large (225 KB over the 60 KB head reply cap) for the slice writing packages/process/rust/src/platform/macos.rs, because the wide-test-scan fix lists every dependent test inline (row p-a3pwwllx27); lifts: supervisor
+Parked: the code is written on macos-es-writes-manual (b37cd7249f and follow-ups, map in reports/lead-261219-2250-existing-code-map.md) on top of the node-suite plan's macos.rs; it applies after plans/261217-2011-macos-node-suite-portable lands, with propose fitting the reply cap (rc.48); lifts: 261217-2011-macos-node-suite-portable
 
 Capability: `code:implement`. Wave 1.
 
