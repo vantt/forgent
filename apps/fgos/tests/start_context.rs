@@ -131,6 +131,55 @@ fn the_door_composes_a_worker_start_from_the_compiled_set_and_writes_one_start_c
     let _ = fs::remove_dir_all(&root);
 }
 
+/// A worker start in a project whose compiled set holds one rule with `when: {domain: [coding], language: [rust]}`.
+fn places_language_rule(root: &PathBuf) -> bool {
+    fs::create_dir_all(root.join("domains/coding")).unwrap();
+    let mut when = std::collections::BTreeMap::new();
+    when.insert("domain".to_owned(), vec!["coding".to_owned()]);
+    when.insert("language".to_owned(), vec!["rust".to_owned()]);
+    let set = EffectiveSet::new(vec![fgos_agent_context_engine::set::EffectiveRule {
+        id: "rust-loop".into(),
+        owner: "coding".into(),
+        kind: "procedure".into(),
+        scope: "repo".into(),
+        specificity: 10,
+        title: Some("rust-loop".into()),
+        body: "cargo check first.".into(),
+        sources: vec!["domains/coding/instructions/rust-loop.md".into()],
+        when,
+        origin: None,
+    }]);
+    fs::write(
+        root.join(".fgos/instructions/effective/rules.json"),
+        set.to_bytes(),
+    )
+    .unwrap();
+    let (code, answer) = compose(
+        root,
+        &json!({
+            "facts": {"sessionType": "worker", "role": "producer", "project": "demo", "agentCli": "claude", "domain": "coding"},
+            "payloads": [],
+            "delivery": "prompt-arg"
+        }),
+    );
+    assert_eq!(code, 0, "{answer}");
+    answer["result"]["matched"] == json!(["rust-loop"])
+}
+
+#[test]
+fn the_door_fills_the_language_fact_from_the_project_markers_so_a_rust_rule_is_placed_only_where_cargo_toml_is(
+) {
+    let both = project("lang-both");
+    fs::write(both.join("Cargo.toml"), "[package]\n").unwrap();
+    fs::write(both.join("package.json"), "{}").unwrap();
+    assert!(places_language_rule(&both), "Cargo.toml and package.json");
+    let node = project("lang-node");
+    fs::write(node.join("package.json"), "{}").unwrap();
+    assert!(!places_language_rule(&node), "package.json alone");
+    let _ = fs::remove_dir_all(&both);
+    let _ = fs::remove_dir_all(&node);
+}
+
 #[test]
 fn the_door_refuses_a_value_the_live_source_does_not_allow_and_writes_no_record() {
     let root = project("refused");

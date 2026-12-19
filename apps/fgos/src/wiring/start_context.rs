@@ -139,10 +139,11 @@ pub fn run(args: &[String], input: &str) -> (i32, Value) {
             )
         }
     };
-    let request = match StartRequest::from_json(&request_json) {
+    let mut request = match StartRequest::from_json(&request_json) {
         Ok(request) => request,
         Err(refusal) => return refused(&refusal),
     };
+    fill_language(&root, &mut request);
     let bytes = std::fs::read(fgos_dir(&root).join(RULES)).unwrap_or_default();
     let rules = match AceRules::read(&bytes) {
         Ok(rules) => rules,
@@ -172,6 +173,31 @@ pub fn run(args: &[String], input: &str) -> (i32, Value) {
         ),
         Err(Failure::Refused(refusal)) => refused(&refusal),
         Err(Failure::Unwired(message)) => error(op, "contributor-unwired", &message, EXIT_FAILED),
+    }
+}
+
+/// Fills the `language` fact of a request that does not carry it from `startContext.languages` (set, or detected
+/// from the marker files at the project root), so every start kind gets it with no change to its builder. Only ids
+/// of the marker table count: a value no rule can name would otherwise refuse the start. A read failure or no
+/// language leaves the fact out; it never refuses a start.
+fn fill_language(root: &std::path::Path, request: &mut StartRequest) {
+    if request.has_fact("language") {
+        return;
+    }
+    let Ok(Some(Value::Array(items))) =
+        fgos_config::provider::effective_value(root, "startContext.languages")
+    else {
+        return;
+    };
+    let known = fgos_config::detect::language_ids();
+    let languages: Vec<String> = items
+        .iter()
+        .filter_map(|item| item.as_str())
+        .filter(|id| known.iter().any(|k| k == id))
+        .map(str::to_owned)
+        .collect();
+    if !languages.is_empty() {
+        request.list_facts.insert("language".to_owned(), languages);
     }
 }
 
@@ -323,10 +349,12 @@ impl RecordSink for ObserveSink {
         if !self.start.is_empty() {
             put("start", self.start.to_owned());
         }
-        put(
-            "facts",
-            serde_json::to_string(&record.facts).unwrap_or_default(),
-        );
+        // One object: a single-string fact stays a string, a list fact is an array.
+        let mut facts = json!(&record.facts);
+        for (key, values) in &record.list_facts {
+            facts[key] = json!(values);
+        }
+        put("facts", facts.to_string());
         put("ruleset", record.rule_set_digest.clone());
         put("matched", record.matched.join(","));
         put(

@@ -29,7 +29,6 @@ footprint:
   - packages/session-host/contracts/head-permissions.v1.json
   - packages/session-host/rust/tests/permissions.rs
   - packages/session-host/rust/tests/forwarder.rs
-  - core/instructions/ready-plan-runs-unattended.md
   - core/skills/fgos-lead/SKILL.md
   - .agents/skills/**
   - plugins/fgOS/skills/**
@@ -148,10 +147,9 @@ of the ten child rows meets its own Done when, with one owning proof each.
 9. [core] `npm run build:skills` fails with a named error when the activated host refuses the
    `.fgos/instructions/effective/rules.json` it just compiled, and passes when that host reads it; owning test in
    `test/setup/instruction-projections.test.mjs` (p-z6j6jvmlk5).
-10. [core] Per the answer to q-dx3msof2gg: (A) the supervisor's `worktree remove --delivered-to` row allows `main` and
-    a `<slug>/plan` branch and still refuses any other value, tested in `packages/session-host/rust/tests/permissions.rs`
-    and `forwarder.rs`; or (B) `core/instructions/ready-plan-runs-unattended.md` says the supervisor removes phase
-    worktrees only after the plan lands (p-xj5x3zyncm).
+10. [core] Per the owner's answer A to q-dx3msof2gg: the supervisor's `worktree remove --delivered-to` row allows
+    `main` and a `<slug>/plan` branch and still refuses any other value, tested in
+    `packages/session-host/rust/tests/permissions.rs` and `forwarder.rs` (p-xj5x3zyncm).
 11. [core] `core/skills/fgos-lead/SKILL.md` states that a lead hands every phase to a worker, takes the capability
     from the phase file's `Capability:` line and the executor only from `fgos dispatch decide`, and never implements a
     phase itself; the renders are regenerated and `test/setup/skill-wrappers.test.mjs` passes (p-56oslt7ejt).
@@ -202,12 +200,12 @@ of the ten child rows meets its own Done when, with one owning proof each.
 | 04 | [Dead-runner tickets close; a nudge event lets the supervisor type](phase-04-tickets-and-nudge-target.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/run-supervisor/rust/src/head_ticket.rs, packages/run-supervisor/rust/tests/head_relay.rs, changelog.d/dead-runner-tickets-and-nudge-target.md | draft |
 | 05 | [One tested Claude version list, pinned at the installed CLI](phase-05-claude-tested-versions.md) | - | packages/agent-protocol/rust/src/terminal/claude.rs, packages/agent-protocol/contracts/fixtures/terminal/claude/**, packages/session-host/rust/tests/typed_wake.rs, packages/mailbox/contracts/adapters.v1.json, packages/mailbox/rust/store/src/adapters/mod.rs, packages/mailbox/rust/store/tests/nudge_typed.rs, changelog.d/claude-tested-versions.md | draft |
 | 06 | [A rules file the activated host refuses never lands](phase-06-rules-readback.md) | - | scripts/lib/instruction-projections.mjs, test/setup/instruction-projections.test.mjs, changelog.d/rules-readback.md | draft |
-| 07 | [The supervisor frees merged phase worktrees](phase-07-supervisor-phase-worktree-remove.md) | - | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/session-host/rust/tests/forwarder.rs, core/instructions/ready-plan-runs-unattended.md | draft |
+| 07 | [The supervisor frees merged phase worktrees](phase-07-supervisor-phase-worktree-remove.md) | - | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, packages/session-host/rust/tests/forwarder.rs | draft |
 | 08 | [The lead skill says how a phase's worker is chosen](phase-08-lead-worker-choice.md) | - | core/skills/fgos-lead/SKILL.md, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, docs/platform/supervision/spec.md | draft |
 | 09 | [Integration: combined gate and live proofs](phase-09-integration.md) | 01, 02, 03, 04, 05, 06, 07, 08 | plans/261220-0028-supervisor-and-lead-self-driving/reports/** | draft |
 
-Phases 01 to 08 have disjoint footprints and run in parallel; phase 07 is parked on its owner question and on plan
-`261220-0011-head-grants-and-confinement-gaps` landing its value matcher. Phase 09 runs the closing gate on the
+Phases 01 to 08 have disjoint footprints and run in parallel; phase 07 (owner answered q-dx3msof2gg A) waits for plan
+`261220-0011-head-grants-and-confinement-gaps` to land its `<slug>/plan` value matcher. Phase 09 runs the closing gate on the
 plan branch, lands it, and later records the live proofs. Implementation phases dispatch capability
 `code:implement`; phase 09 uses `code:test`.
 
@@ -248,11 +246,11 @@ named follow-ups recorded at close, never a hold on `done`.
 ## Owner questions
 
 - q-dx3msof2gg: Let the supervisor remove a clean phase worktree already merged into its plan branch
-  (`--delivered-to <slug>/plan`)? (phase 07, grant; no default)
+  (`--delivered-to <slug>/plan`)? (phase 07, grant) Answered A on 2026-12-20.
 
 ## Outstanding questions
 
-- q-dx3msof2gg: Let the supervisor remove a clean phase worktree already merged into its plan branch?
+None.
 
 ## Risks and rollback
 

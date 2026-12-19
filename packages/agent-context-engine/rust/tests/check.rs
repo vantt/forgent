@@ -28,7 +28,8 @@ struct Live(Vec<&'static str>);
 
 impl ValueSource for Live {
     fn values(&self, key: &str) -> Option<Vec<String>> {
-        (key == "agentCli").then(|| self.0.iter().map(|s| s.to_string()).collect())
+        matches!(key, "agentCli" | "language")
+            .then(|| self.0.iter().map(|s| s.to_string()).collect())
     }
 }
 
@@ -459,4 +460,18 @@ mod nearest {
         assert!(out.refusals[0].message.contains("the model is missing"));
         assert_eq!(out.advisories, []);
     }
+}
+
+#[test]
+fn the_language_key_is_checked_against_the_marker_table_values_and_an_unknown_language_is_refused()
+{
+    let ok = rule("x-rule").when("language", &["rust"]).build().unit.when;
+    assert!(check_when("x-rule", &ok, &Live(vec!["node", "rust"])).is_ok());
+    let bad = rule("x-rule")
+        .when("language", &["cobol"])
+        .build()
+        .unit
+        .when;
+    let refused = check_when("x-rule", &bad, &Live(vec!["node", "rust"])).unwrap_err();
+    assert_eq!(refused.code, RefusalCode::WhenValueInvalid);
 }

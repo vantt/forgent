@@ -1,0 +1,61 @@
+{
+  "description": "A start whose language fact lacks rust (a Node-only project) does not place the rust rule.",
+  "ruleSet": {
+    "schemaVersion": 1,
+    "whenKeysVersion": 2,
+    "digest": "6e08de093ad9d843239460bf95d7b09903cec95563799a4d374c12370aa3b161",
+    "rules": [
+      {
+        "id": "rust-rule",
+        "owner": "core",
+        "kind": "procedure",
+        "scope": "repo",
+        "specificity": 10,
+        "title": "Rust rule",
+        "body": "Run cargo check.",
+        "sources": [
+          "core/instructions/rust-rule.md"
+        ],
+        "when": {
+          "language": [
+            "rust"
+          ]
+        }
+      }
+    ]
+  },
+  "liveValues": {
+    "language": [
+      "node",
+      "rust"
+    ],
+    "role": [
+      "producer"
+    ],
+    "project": [
+      "forgent"
+    ],
+    "agentCli": [
+      "claude"
+    ]
+  },
+  "request": {
+    "facts": {
+      "sessionType": "worker",
+      "role": "producer",
+      "project": "forgent",
+      "agentCli": "claude",
+      "language": [
+        "node"
+      ]
+    },
+    "payloads": [],
+    "delivery": "prompt-arg"
+  },
+  "expect": {
+    "matched": [],
+    "blockSources": [],
+    "ruleSetDigest": "6e08de093ad9d843239460bf95d7b09903cec95563799a4d374c12370aa3b161",
+    "dropped": []
+  }
+}

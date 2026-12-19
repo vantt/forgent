@@ -165,7 +165,7 @@ fn every_golden_vector_gets_its_expected_context_or_refusal() {
         }
         ran += 1;
     }
-    assert_eq!(ran, 9, "every vector ran");
+    assert_eq!(ran, 11, "every vector ran");
 }
 
 /// A rule scoped to worker starts, so the worker start below places it.

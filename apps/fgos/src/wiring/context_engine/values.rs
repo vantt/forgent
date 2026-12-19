@@ -6,6 +6,7 @@
 //! * `domain`: the directories of `domains/`.
 //! * `workType`, `role`: the `classification.kind` and `roleGraph.roles` values of every
 //!   `domains/<d>/registry.yaml`; a domain without a registry contributes nothing.
+//! * `language`: the ids of the config crate's marker table (`detected.v1.json`, `languageMarkers`).
 //! * `workflow`, `stage`: the `id` and the step ids of the files in `domains/*/workflows/`.
 
 use std::collections::BTreeSet;
@@ -158,6 +159,7 @@ impl ValueSource for LiveValues {
             "domain" => Some(self.domain.clone()),
             "workflow" => Some(self.workflow.clone()),
             "stage" => Some(self.stage.clone()),
+            "language" => Some(fgos_config::detect::language_ids()),
             _ => None,
         }
     }

@@ -230,6 +230,7 @@ fn the_when_key_registry_is_the_contract_with_its_version() {
             "workflow",
             "stage",
             "project",
+            "language",
             "persona",
             "role",
             "sessionType",

@@ -152,7 +152,7 @@ Each port has one adapter today, wired by the host. The crate itself does no I/O
 
 | Argument | Type | Schema | Owner of the values |
 |---|---|---|---|
-| `facts` | a map from fact key to value | [start-request.v1.json](../../../packages/agent-start-context/contracts/start-request.v1.json), keys from ACE's `when-keys.v2.json` | the live sources named by each key |
+| `facts` | a map from fact key to a value: a string, or a non-empty list of strings for a fact a project has several of (`language`); a `when:` matches a list fact when any of its values is allowed | [start-request.v1.json](../../../packages/agent-start-context/contracts/start-request.v1.json), keys from ACE's `when-keys.v2.json` | the live sources named by each key |
 | `payloads` | a list of a closed tagged union: `assignment`, `task`, `handoff`, `for-question` | the same schema | each variant's producer |
 | `delivery` | one of `opening`, `prompt-arg`, `agent-file`, `hook-context` | the same schema | Agent Protocol (how the text reaches the agent) |
 
@@ -181,6 +181,11 @@ fails closed:
 | `start-delivery-unsupported` | The delivery is not one of the four, or the caller's CLI cannot take it. |
 
 ## 6. Fail closed, fail open
+
+The `language` fact is filled by the host's `start-context` route for every request that does not carry it, from
+`startContext.languages` (set in config, else detected from the marker files at the project root), so head, worker and
+hand-opened starts all get it with no change to their builders. Only ids of the marker table count; a config read
+failure or no language leaves the fact out and never refuses a start.
 
 A request that does not validate, and a rule set that does not verify, refuse the whole start: no partial text is
 returned. A contributor that errors or exceeds its timeout is left out and listed in `dropped[]` with its reason: one
@@ -246,3 +251,4 @@ and passes it as a payload. An architecture test (`test/architecture.test.mjs`) 
 The owner approval of 2026-11-22 that called ASC "the first slice of ACE"
 ([owner-approval-ace-boundary.md](../../../plans/261122-1946-agent-start-context/reports/owner-approval-ace-boundary.md))
 is superseded by the 2026-11-25 decision that ACE and ASC are two components joined by a contract and kept as a record.
+| List-valued start facts and the `language` fact | A fact value is a string or a list of strings (additive); matching is any-of on both sides. The host fills `language` from `startContext.languages` in one place, the `start-context` route. | 2026-12-19 | [plan 261219-2224-coding-toolchain-port-rust-first](../../../plans/261219-2224-coding-toolchain-port-rust-first/plan.md); D-ADR0100 (one language marker table; a list-valued start fact for the language when-key) |

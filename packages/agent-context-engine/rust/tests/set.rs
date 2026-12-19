@@ -134,3 +134,14 @@ fn a_rule_with_an_unknown_kind_scope_or_no_source_is_malformed() {
         );
     }
 }
+
+#[test]
+fn a_version_2_set_holding_a_language_rule_reads_and_the_rule_is_not_placed_without_the_fact() {
+    let mut with_language = rule("rust-loop");
+    with_language
+        .when
+        .insert("language".into(), vec!["rust".into()]);
+    let set = EffectiveSet::new(vec![with_language]);
+    let read = EffectiveSet::read(&set.to_bytes()).expect("the set reads under version 2");
+    assert_eq!(read, set);
+}
