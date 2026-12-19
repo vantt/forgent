@@ -65,7 +65,9 @@ Evidence base (measured 2026-12-18, owner's brief; the points this plan leans on
 9. [core] Phase 7 (owner chose B, `q-tj56npvbns`): an opt-in, local, off-by-default sccache env (0.21.0 or later) through the spawn port; measured on the full workspace 2026-12-19: warm fresh-path build 381 vs 526 CPU-s (-28%), 206 of 257 Rust units hit; a concurrent-build stress check is recorded first; with the switch off the run is identical to today.
 10. [core] Phase 8: every fgOS cargo spawn (test run, release check, land gate) takes a slot from one machine-wide limit and runs with a bounded job count; the before and after wall under comparable load is recorded, and the phase reverts if wall does not improve.
 11. [debt-ok] Agents' raw `cargo` outside the fgOS doors stays uncontrolled; one backlog row names the options (PATH wrapper, sandbox rule).
-12. [core][live-proof: lead] After the next activated release, the protocol re-run on the activated `fgos` shows `--no-fail-fast` behaviour on `fgos coding test run`; recorded as one named follow-up, never a blocker.
+12. [core] Phase 9: the cost of `cargo check`, `check --all-targets`, `clippy` and `test --no-run` is measured on two crates and after a one-line edit (CPU-s, protocol), and `domains/coding/AGENTS.md` (domain doctrine, not `core/instructions`) carries a short ladder "check while editing, test once when done; no hand-run `--workspace` or `--release`", with an anchor phrase asserted by name by an automated check.
+13. [debt-ok] The hook that blocks `cargo build|test --workspace` and `cargo build --release` in agent shells is one backlog row with its owner question (shared configuration, trust boundary); not done here.
+14. [core][live-proof: lead] After the next activated release, the protocol re-run on the activated `fgos` shows `--no-fail-fast` behaviour on `fgos coding test run`; recorded as one named follow-up, never a blocker.
 
 ## Non-goals
 
@@ -97,6 +99,10 @@ Evidence base (measured 2026-12-18, owner's brief; the points this plan leans on
 | 6 | [apps/fgos lib split spike](phase-06-fgos-lib-spike.md) | 1 | plans/261218-2353-rust-test-run-faster/reports/spike-fgos-lib-split.md | 2 | draft |
 | 7 | [Content-addressed compile cache (sccache): opt-in local cache, owner chose B](phase-07-content-addressed-cache.md) | 4 | plans/261218-2353-rust-test-run-faster/phase-07-content-addressed-cache.md, domains/coding/rust/src/test/run.rs, domains/coding/rust/tests/, packages/distribution/contracts/doctor-registry.v1.json, changelog.d/261219-1400-opt-in-local-compile-cache.md | 5 | draft |
 | 8 | [Cap concurrent cargo builds on the machine (contention, the measured bottleneck)](phase-08-cap-concurrent-builds.md) | 2 | domains/coding/rust/src/test/run.rs, domains/coding/rust/tests/, changelog.d/261219-1400-cargo-builds-wait-for-a-slot.md | 3 | draft |
+| 9 | [A cheap compile loop for coding agents: check before build or test (domain doctrine)](phase-09-compile-loop-ladder.md) | 1 | domains/coding/AGENTS.md, plans/261218-2353-rust-test-run-faster/reports/compile-loop.md, changelog.d/261219-1500-coding-compile-loop-ladder.md | 3 | draft |
+
+Phase 9 touches no Rust source: it measures and writes doctrine in the coding domain's own file (placement decided by
+L8's test: the rule only matters while coding work runs, so it is not core doctrine).
 
 Phase 8 is the highest-value phase after the 2026-12-19 measurement (a 585 CPU-s workspace build took 17 wall minutes
 at load 65-225); it runs in wave 3, after phase 2 on `run.rs` (one writer per wave: phase 2, then 8 in wave 3, then 4 in wave 4, then 7
