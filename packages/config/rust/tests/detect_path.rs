@@ -31,7 +31,7 @@ fn path_of(dirs: &[&Path]) -> Option<OsString> {
 fn found(path: Option<OsString>) -> Option<Value> {
     let executor = [key("runner"), key("executor")];
     PathDetectors { path }
-        .detect(&executor)
+        .detect(&executor, Path::new(""))
         .map(|v| v.to_json())
 }
 
@@ -94,7 +94,7 @@ fn only_the_default_executor_path_is_ever_detected() {
         vec![key("runner"), key("other")],
         vec![key("gateway"), key("executor")],
     ] {
-        assert!(detectors.detect(&path).is_none(), "{path:?}");
+        assert!(detectors.detect(&path, Path::new("")).is_none(), "{path:?}");
     }
 }
 
@@ -127,7 +127,7 @@ fn a_snapshot_names_the_detected_layer_for_an_executor_no_file_sets() {
 fn the_fingerprint_changes_exactly_when_the_answer_can() {
     let dir = common::temp("detect", "fingerprint");
     let bin = dir.join("bin");
-    let print = |path: Option<OsString>| PathDetectors { path }.fingerprint();
+    let print = |path: Option<OsString>| PathDetectors { path }.fingerprint(Path::new(""));
     let (empty, same) = (print(path_of(&[&bin])), print(path_of(&[&bin])));
     assert_eq!(empty, same);
     program(&bin, "claude", 0o755);
@@ -141,4 +141,63 @@ fn the_fingerprint_changes_exactly_when_the_answer_can() {
         print(path_of(&[&bin])),
         "another PATH"
     );
+}
+
+fn languages(root: &Path) -> Option<Value> {
+    let path = [key("startContext"), key("languages")];
+    PathDetectors { path: None }
+        .detect(&path, root)
+        .map(|v| v.to_json())
+}
+
+#[test]
+fn the_languages_of_a_project_are_the_ids_whose_marker_file_is_at_its_root() {
+    let root = common::temp("detect", "languages");
+    fs::create_dir_all(&root).unwrap();
+    assert_eq!(languages(&root), Some(json!([])), "no marker");
+    fs::write(root.join("Cargo.toml"), "").unwrap();
+    assert_eq!(languages(&root), Some(json!(["rust"])));
+    fs::write(root.join("package.json"), "").unwrap();
+    assert_eq!(languages(&root), Some(json!(["node", "rust"])));
+    assert_eq!(
+        languages(Path::new("")),
+        None,
+        "the machine view has no project"
+    );
+    assert_eq!(languages(Path::new("relative")), None);
+}
+
+#[test]
+fn a_project_value_wins_over_the_detected_languages_and_a_marker_changes_the_fingerprint() {
+    let dir = common::temp("detect", "languages-snapshot");
+    let project = dir.join("project");
+    fs::create_dir_all(project.join(".fgos")).unwrap();
+    fs::write(project.join("Cargo.toml"), "").unwrap();
+    let detectors = PathDetectors { path: None };
+    let ctx = context(&detectors).unwrap();
+    let req = SnapshotRequest {
+        trusted_root: project.clone(),
+        project_root: project.clone(),
+        global_dir: dir.join("home/.fgos"),
+        class: SessionClass::Unconfined,
+    };
+    let snap = snapshot(&ctx, &req).unwrap();
+    assert_eq!(snap.value["startContext"]["languages"], json!(["rust"]));
+    let origin = snap
+        .origins
+        .iter()
+        .find(|o| o.path.starts_with(&[key("startContext"), key("languages")]));
+    assert_eq!(origin.map(|o| o.provenance.layer), Some("detected"));
+
+    let before = detectors.fingerprint(&project);
+    fs::write(project.join("package.json"), "").unwrap();
+    assert_ne!(detectors.fingerprint(&project), before, "a marker appeared");
+
+    fs::write(
+        project.join(".fgos/config.yaml"),
+        "# @fgos:v1\nstartContext:\n  languages:\n    - go\n",
+    )
+    .unwrap();
+    let snap = snapshot(&ctx, &req).unwrap();
+    assert_eq!(snap.value["startContext"]["languages"], json!(["go"]));
 }

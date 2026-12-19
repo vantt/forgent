@@ -437,7 +437,7 @@ pub(crate) fn build(
     };
     let mut detected = Value::Null;
     for path in detect::paths(ctx.schemas).iter().filter(|p| !held(p)) {
-        if let Some(value) = ctx.detectors.detect(path) {
+        if let Some(value) = ctx.detectors.detect(path, &req.project_root) {
             json_put(&mut detected, path, Some(value.to_json()));
         }
     }

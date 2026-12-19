@@ -1,5 +1,5 @@
 $schema: https://json-schema.org/draft/2020-12/schema
-$id: urn:fgos:config-schema:startContext:v1
+$id: urn:fgos:config-schema:startContext:v2
 $comment: "owner: agent-start-context"
 description: "What a session opened by hand receives at its start from the start-context composer."
 type: object
@@ -9,3 +9,12 @@ properties:
     type: string
     pattern: "^[a-z][a-z0-9-]{0,63}$"
     x-fgos-scope: both
+  languages:
+    description: "The languages of the project, as ids (rust, node). Detected at read time from the marker files at the project root (contracts/detected.v1.json, languageMarkers) when the project does not set it; a set value wins. Fills the language fact of every agent start and picks the coding toolchain adapters."
+    type: array
+    items:
+      type: string
+      pattern: "^[a-z][a-z0-9-]{0,31}$"
+    uniqueItems: true
+    x-fgos-scope: project-only
+    x-fgos-absent: detected

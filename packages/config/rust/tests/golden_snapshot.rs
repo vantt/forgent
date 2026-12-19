@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 struct Fixed(Value);
 
 impl Detectors for Fixed {
-    fn detect(&self, path: &[Segment]) -> Option<Doc> {
+    fn detect(&self, path: &[Segment], _: &std::path::Path) -> Option<Doc> {
         self.0.get(format_path(path)).map(Doc::from_json)
     }
 }
