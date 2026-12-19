@@ -1,7 +1,8 @@
 ---
 id: p-zsy3fmbcpd
 title: Work and the Event Store refuse on macOS
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: event-store
 ceiling: execute
