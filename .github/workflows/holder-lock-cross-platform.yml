@@ -198,6 +198,11 @@ jobs:
               tail -5 "crate-$crate.log"
             fi
           done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-crate-logs
+          path: crate-*.log
 
   # The predecessor stress gate needs hundreds of repeats on the owner's own
   # machine; this job builds the exe the owner runs there, and runs it once
