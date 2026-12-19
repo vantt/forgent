@@ -1,6 +1,6 @@
 # Phase 1: List lock holders on macOS and measure the kernel's lock flag
 
-Parked: workflow propose refuses the slice writing packages/process/rust/src/platform/macos.rs with test-scan-too-wide (row p-l7tqnmzss3; owner chose A on q-dq7ehjecvj, fix still open, q-hbk6nlzbaz); lifts: q-dq7ehjecvj
+Parked: workflow propose answers reply-too-large (225 KB over the 60 KB head reply cap) for the slice writing packages/process/rust/src/platform/macos.rs, because the wide-test-scan fix lists every dependent test inline (row p-a3pwwllx27); lifts: supervisor
 
 Capability: `code:implement`. Wave 1.
 
