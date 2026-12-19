@@ -65,7 +65,7 @@ on how you got here:
 - Reuse before you add; retire what you replace: Rule: design-principles, in AGENTS.md; set in .fgos/instructions/effective/rules.json (principles 1-2).
   Here, find the owner first with `fgos coding authority locate "<one sentence saying what it does>"` and read the row it
   returns; when no row owns the job, `fgos coding authority declare` adds one (a new component needs the
-  owner's answered question, `--approved-by <q-id>`) before the code is written. `locate` ranks the model's names, so
+  owner's answered question, `--approved-by <q-id>`, or a decision of a settled discussion, `--approved-by discussion:<ds-id>#<D-ID>`) before the code is written. `locate` ranks the model's names, so
   also search the repository (`rg` by name and by the primitive it touches). Where the project has no model, `locate`
   answers `authority: inactive`: record that in the hand-back note. Record what you located, searched and reused in the
   hand-back note.

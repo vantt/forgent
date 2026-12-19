@@ -53,7 +53,7 @@ default for the portfolio flow) there are none.
 - Before the discussion or a spec names a component or contract, run
   `fgos coding authority locate "<one sentence>"` and use the owning row's name; when a
   spec creates one, run `fgos coding authority declare` (a new component or decision
-  kind needs the owner's answered question, `--approved-by <q-id>`). Where
+  kind needs the owner's answered question, `--approved-by <q-id>`, or a decision of a settled discussion, `--approved-by discussion:<ds-id>#<D-ID>`). Where
   the project has no model, `locate` answers `authority: inactive`: note
   `authority: inactive` and go on.
 - Save the discussion files at the end of every round that changed them, by the
