@@ -1189,3 +1189,20 @@ fn a_lane_the_vocabulary_does_not_name_is_refused_when_the_plan_is_read() {
     assert_eq!(refused.code(), "plan-frontmatter-entry-invalid");
     assert!(refused.to_string().contains("turbo"), "{refused}");
 }
+
+#[test]
+fn a_plans_head_name_is_the_one_in_its_recorded_lead_and_the_derived_name_only_when_none_is_recorded(
+) {
+    use fgos_supervision::portfolio::lead_head_name;
+    let file = "---\ntitle: t\nstatus: running\npriority: P1\ncreated: 2026-11-01\n---\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | x/ | 1 | todo |\n";
+    let mut plan = read_plan("261209-0854-land-and-run-fail-early", file).unwrap();
+    assert_eq!(
+        lead_head_name(&plan, "forgent"),
+        head_name("forgent", "261209-0854-land-and-run-fail-early")
+    );
+    plan.lead = Some("head:lead-forgent-261209-0854-land-and".to_owned());
+    assert_eq!(
+        lead_head_name(&plan, "forgent"),
+        "forgent-261209-0854-land-and"
+    );
+}

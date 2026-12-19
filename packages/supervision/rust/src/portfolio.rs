@@ -597,8 +597,9 @@ pub trait ArtifactRecord {
     fn set_status(&self, address: &str, status: &str) -> Result<(), String>;
 }
 
-/// A plan read from its file, with status, lead and host taken from the record. The body (footprint, phases,
-/// `blockedBy`) stays the file's. The record is the one authority for readiness: a plan it does not hold, or
+/// A plan read from its file, with status, lead and host taken from the record, and each phase's status where the
+/// record holds one (a park is seen the moment it is recorded, before a checkpoint renders it). The rest of the body
+/// (footprint, phases, `blockedBy`) stays the file's. The record is the one authority for readiness: a plan it does not hold, or
 /// holds without a status, is never `ready`, whatever its file says.
 pub fn plan_on_record(
     mut plan: Plan,
@@ -613,6 +614,14 @@ pub fn plan_on_record(
     if let Some(facts) = facts.filter(|f| f.holder.is_some()) {
         plan.lead = facts.holder.clone();
         plan.host = facts.host.clone();
+    }
+    for phase in &mut plan.phases {
+        let status = artifacts
+            .get(&format!("plan:{}#phase-{}", plan.dir, phase.id))
+            .and_then(|f| f.status.as_ref());
+        if let Some(status) = status {
+            phase.status = status.clone();
+        }
     }
     plan
 }
@@ -1219,6 +1228,16 @@ pub fn head_name(project_handle: &str, dir: &str) -> String {
     let tag = name_tag(dir, vocab.head_name_hash_chars);
     let keep = room.saturating_sub(tag.chars().count() + 1);
     format!("{prefix}-{}-{tag}", cut(dir, keep).trim_end_matches('-'))
+}
+
+/// The name a plan's lead goes by: the name inside its recorded lead role (`head:lead-<name>`), and only when the
+/// plan records none (or a role of another shape) the derived [`head_name`].
+pub fn lead_head_name(plan: &Plan, project_handle: &str) -> String {
+    plan.lead
+        .as_deref()
+        .and_then(|role| role.strip_prefix("head:lead-"))
+        .filter(|name| !name.is_empty())
+        .map_or_else(|| head_name(project_handle, &plan.dir), str::to_owned)
 }
 
 /// The name of the project's supervisor head: the project handle cut to the name limit.

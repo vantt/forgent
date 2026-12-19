@@ -590,3 +590,34 @@ fn a_settled_discussion_and_an_admitted_plan_each_start_once_and_an_unadmitted_r
     assert_eq!(planners, 1, "no second planner round");
     assert!(rt.raised.borrow().contains(&"round-cap".to_string()));
 }
+
+#[test]
+fn a_park_recorded_on_a_phase_keeps_the_keeper_from_a_lead_need_before_the_trunk_render_shows_it() {
+    let text = "---\ntitle: Test\npriority: P1\nstatus: running\nlead: head:lead-project-plan\n---\n| id | title | depends-on | footprint | wave | status |\n|---|---|---|---|---|---|\n| 1 | Build | - | src/x | 1 | done |\n| 2 | Wait | - | src/y | 2 | draft |\n";
+    let mut record = std::collections::BTreeMap::new();
+    let on_record = |status: Option<&str>, record: &mut std::collections::BTreeMap<_, _>| {
+        if let Some(status) = status {
+            record.insert(
+                "plan:plan-one#phase-2".to_owned(),
+                portfolio::ArtifactFacts {
+                    status: Some(status.to_owned()),
+                    ..portfolio::ArtifactFacts::default()
+                },
+            );
+        }
+        portfolio::plan_on_record(portfolio::read_plan("plan-one", text).unwrap(), record)
+    };
+    let facts = Facts::default();
+    for (fact, needs) in [(None, true), (Some("parked"), false)] {
+        let plans = [on_record(fact, &mut record)];
+        let source = Plans {
+            plans: &plans,
+            heads: &facts,
+        };
+        assert_eq!(
+            source.records().unwrap()[0].needs.is_some(),
+            needs,
+            "{fact:?}"
+        );
+    }
+}

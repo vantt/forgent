@@ -2,7 +2,8 @@
 //! `successor`, `queue`, `handled` and `done`.
 use crate::{
     portfolio::{
-        admission_verdict, all_parked, head_name, placement, plan_overlaps, Placement, Plan,
+        admission_verdict, all_parked, head_name, lead_head_name, placement, plan_overlaps,
+        Placement, Plan,
     },
     pull_order::admissible,
     queue::{QueueError, RaisedEvent},
@@ -146,7 +147,7 @@ pub fn plans(
     let rows = plans
         .iter()
         .map(|p| {
-            let name = head_name(project_handle, &p.dir);
+            let name = lead_head_name(p, project_handle);
             let running = p.status == "running";
             let place = placement(p, machine);
             let elsewhere = running && matches!(place, Placement::Elsewhere(_));
