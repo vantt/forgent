@@ -1,6 +1,6 @@
 # Phase 1: List lock holders on macOS and measure the kernel's lock flag
 
-Parked: the code is written on macos-es-writes-manual (b37cd7249f and follow-ups, map in reports/lead-261219-2250-existing-code-map.md) on top of the node-suite plan's macos.rs; it applies after plans/261217-2011-macos-node-suite-portable lands, with propose fitting the reply cap (rc.48); lifts: 261217-2011-macos-node-suite-portable
+Parked: validate-plan settles 'findings' every pass (third: executable as written, caveats only macOS can prove), so case wf-run-1797704514737-c0a5782b never reaches plan-validated and the accepted fixes in reports/lead-261220-0131-review-dispositions.md cannot run; the plan branch carries all code; lifts: supervisor
 
 Capability: `code:implement`. Wave 1.
 
