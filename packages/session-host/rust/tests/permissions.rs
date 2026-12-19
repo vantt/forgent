@@ -220,6 +220,19 @@ fn a_persona_the_table_does_not_name_has_no_verdict() {
 }
 
 #[test]
+fn only_the_supervisor_and_the_secretary_query_observe_records_and_no_other_persona_does() {
+    for persona in ["supervisor", "secretary"] {
+        let verdict = decide(persona, &argv("metrics query --kind fgos.supervisor.wake")).unwrap();
+        assert_eq!(verdict.decision, Decision::Allow, "{persona}");
+    }
+    // A lead holds no `metrics query` row and no persona holds it as a read row, so it is asked, as before.
+    assert_eq!(
+        decision("lead", "metrics query --kind fgos.supervisor.wake"),
+        Decision::Ask
+    );
+}
+
+#[test]
 fn the_strictest_decision_wins_a_tie() {
     // `activate` and `release activate` are denied on the head row; nothing below may loosen a deny of the same length.
     assert_eq!(decision("secretary", "activate"), Decision::Deny);

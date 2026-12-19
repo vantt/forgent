@@ -53,20 +53,41 @@ The unhandled-event fallback wakes only for kinds whose action is `wake-supervis
 
 A tick also turns full when a plan or discussion status commit reached the trunk since the last tick, but only where the source asks `Definitions::status_changed_since`. The production source (`QueryDefinitions` in `apps/fgos/src/wiring/supervision.rs`) answers it from the plan and discussion status records since the last tick; a phase's status fact (`fgos.plan.change: phase-status`) does not count. `watcher-active` cannot carry it: Observe has no per-record age filter, so a status branch there would keep every done plan active for good.
 
-Re-measure after the release carrying this change is activated, over 24 hours, once for each of the two windows (before and after activation):
+## Measuring wakes
+
+One door measures true and false wakes: the count query, the definition below, and a verdict written as a record.
+
+Count the window's wakes per trigger and outcome (`--since`/`--until` are the window; name the release and the machine in the report, because Observe records are local to the machine whose watcher raised the wakes):
 
 ```sh
 fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.trigger --by fgos.supervisor.outcome \
   --agg count --since <start> --until <end>
 ```
 
-And filter for `session-idle` or `lead-turn-ended` at the new limits (`watcher.sessionIdleLimit: 2`):
+Add `--where fgos.supervisor.trigger=session-idle` (or `lead-turn-ended`) to read one trigger, for example at the limits `watcher.sessionIdleLimit: 2`.
+
+**True or false, per trigger.** A false wake is one that needed nothing from the supervisor: the head was still mid-work, waiting on a settled ticket, or already done.
+
+- `session-no-result`: see the true and false wake definition in its section above. Read `fgos.run.settled`, then the plan and phase status through `fgos backlog show`; this one can be judged afterwards.
+- `lead-turn-ended`: true when the lead's turn ended with phases left and nothing running for it, so it needs a nudge or a read; false when it was mid-work, waiting on a ticket, or its plan was already done. Judged live from the supervisor's `fgos session read <role>`.
+- `session-idle`: true when the head sat idle past the limit with work undone; false when it was working, waiting on a ticket, or finished. Judged live from `fgos session read`.
+- Any other trigger seen in the window: judge it by the same question, "did the supervisor have to act?", from the evidence its event names.
+
+No record keeps what a head was doing at the time, so a verdict for `lead-turn-ended` and `session-idle` is written live, by the supervisor that handles the event. A wake with no verdict, or whose evidence is missing, is `unjudged`; the count of unjudged wakes is part of the answer.
+
+Write the verdicts in one call before `fgos supervisor done`. The subject is the wake record's own (`event:<subject>` or `session:<writer>`), `fgos.supervisor.trigger` is the event's kind, `fgos.coordination.wakeAt` its instant, `fgos.coordination.verdict` is `true`, `false` or `unjudged`, and `fgos.coordination.reason` is one line:
 
 ```sh
-fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.trigger --by fgos.supervisor.outcome \
-  --where fgos.supervisor.trigger=session-idle --agg count --since <start> --until <end>
-fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.trigger --by fgos.supervisor.outcome \
-  --where fgos.supervisor.trigger=lead-turn-ended --agg count --since <start> --until <end>
+fgos metrics record --json - <<'JSON'
+{"kind":"fgos.coordination.wake-judged","subject":{"kind":"event","id":"lead-p1"},
+ "attrs":{"fgos.supervisor.trigger":"lead-turn-ended","fgos.coordination.wakeAt":"2026-12-20T03:10:00Z",
+          "fgos.coordination.verdict":"false","fgos.coordination.reason":"lead was mid-work: a ticket was still running"}}
+JSON
 ```
 
-Count `session-no-result`, `lead-turn-ended` and `session-idle` wakes as true or false (a false wake is a wake while the head was still mid-work, waiting on a settled ticket, or already done).
+Read the verdicts back for the same window:
+
+```sh
+fgos metrics query --kind fgos.coordination.wake-judged --by fgos.supervisor.trigger --by fgos.coordination.verdict \
+  --agg count --since <start> --until <end>
+```

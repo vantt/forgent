@@ -135,6 +135,7 @@
         { "prefix": "watcher tune", "decision": "allow" },
         { "prefix": "run", "decision": "allow", "policy": "node" },
         { "prefix": "metrics record", "decision": "allow", "policy": "node" },
+        { "prefix": "metrics query", "decision": "allow" },
         { "prefix": "metrics prune", "decision": "allow" },
         { "prefix": "config patch", "decision": "allow", "append": ["--project-only"], "refuseFlags": ["--global", "--project-only"] },
         { "prefix": "worktree remove --delivered-to", "decision": "allow", "args": { "--delivered-to": ["main"] } },

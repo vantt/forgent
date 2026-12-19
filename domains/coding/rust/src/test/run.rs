@@ -11,8 +11,9 @@
 
 use super::changes::commit_and_tree;
 use super::depmap::{self, DepMap, DEP_MAP_PATH};
-use super::plan::{audit, render_audit, render_text, Graph, PlanOutcome};
+use super::plan::{audit, render_audit, render_text, Checkout, Graph, PlanOutcome};
 use super::select::{read_json_lines, summarize_runs};
+use super::toolchain::{side, ChildRequest, Toolchain};
 use crate::settings::TestSettings;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -268,6 +269,8 @@ pub struct RunPorts<'a> {
     pub main: PathBuf,
     /// The opt-in local compile cache, asked once right before the cargo child starts ([`compile_cache`]).
     pub compile_cache: &'a dyn Fn() -> Option<CompileCache>,
+    /// The adapters of the project's languages.
+    pub toolchains: &'a [Box<dyn Toolchain>],
 }
 
 impl RunPorts<'_> {
@@ -599,34 +602,25 @@ impl JobShape {
     }
 }
 
-/// The job a plan makes. The Node side is off when the project has no test file, the cargo side when it has no
-/// workspace; a whole run gives the runner no files (it runs its whole suite) and cargo `--workspace`.
-pub fn job_shape(plan: &PlanOutcome, args: &RunArgs, root: &Path) -> JobShape {
-    let node_args: Vec<String> = if plan.full {
-        args.rest.clone()
-    } else {
-        plan.run.iter().chain(&args.rest).cloned().collect()
-    };
+/// The job a plan makes. A side is off when its adapter is not among the project's languages or says it has nothing
+/// to run (no test file for Node, no workspace for cargo); a whole run gives the runner no files (it runs its whole
+/// suite) and cargo `--workspace`.
+pub fn job_shape(
+    plan: &PlanOutcome,
+    args: &RunArgs,
+    root: &Path,
+    toolchains: &[Box<dyn Toolchain>],
+) -> JobShape {
     let ran_files = if plan.full {
         plan.all_tests.clone()
     } else {
         plan.run.clone()
     };
-    let runs_node = args.only.as_deref() != Some("rust")
-        && !plan.all_tests.is_empty()
-        && (plan.full || !plan.run.is_empty());
-    let rust_none = !plan.full && plan.crates.as_ref().is_some_and(|c| c.tests.is_empty());
-    let runs_cargo =
-        args.only.as_deref() != Some("node") && root.join("Cargo.toml").is_file() && !rust_none;
+    let node = side(toolchains, NODE_SIDE);
+    let cargo = side(toolchains, CARGO_SIDE);
+    let runs_node = node.is_some_and(|t| t.runs(plan, args, root));
+    let runs_cargo = cargo.is_some_and(|t| t.runs(plan, args, root));
     let whole = plan.full || plan.crates.is_none();
-    let cargo_args = match (&plan.crates, whole) {
-        (Some(crates), false) => crates
-            .tests
-            .iter()
-            .flat_map(|name| ["-p".to_owned(), name.clone()])
-            .collect(),
-        _ => vec!["--workspace".to_owned()],
-    };
     JobShape {
         node_files: if runs_node { ran_files.len() } else { 0 },
         rust_scope: match (runs_cargo, whole) {
@@ -634,12 +628,34 @@ pub fn job_shape(plan: &PlanOutcome, args: &RunArgs, root: &Path) -> JobShape {
             (true, true) => Some(None),
             (true, false) => Some(plan.crates.as_ref().map(|c| c.tests.len())),
         },
-        node_args,
+        node_args: node.map(|t| t.job_args(plan, args)).unwrap_or_default(),
         ran_files,
         runs_node,
         runs_cargo,
-        cargo_args,
+        cargo_args: cargo.map(|t| t.job_args(plan, args)).unwrap_or_default(),
     }
+}
+
+/// The adapter of the runner side and of the cargo side.
+const NODE_SIDE: &str = "node";
+const CARGO_SIDE: &str = "rust";
+
+/// The runner over `files_then_rest`, the Node adapter's child.
+fn runner_spec(
+    settings: &TestSettings,
+    files_then_rest: Vec<String>,
+    env: Vec<(String, String)>,
+    ports: &RunPorts<'_>,
+) -> ChildSpec {
+    side(ports.toolchains, NODE_SIDE)
+        .expect("a runner side runs only with a Node adapter")
+        .child_spec(ChildRequest {
+            settings,
+            args: files_then_rest,
+            env,
+            root: &ports.root,
+            stderr_copy: None,
+        })
 }
 
 fn now() -> String {
@@ -684,24 +700,6 @@ fn read_failed(log: &Path, root: &Path, known: &[String]) -> Vec<String> {
     failed.sort();
     failed.dedup();
     failed
-}
-
-/// The runner over `files` then `rest`.
-fn runner_spec(
-    settings: &TestSettings,
-    files_then_rest: Vec<String>,
-    env: Vec<(String, String)>,
-    root: &Path,
-) -> ChildSpec {
-    let run = settings.node_run.clone().unwrap_or_default();
-    ChildSpec {
-        program: run.first().cloned().unwrap_or_default(),
-        args: run.iter().skip(1).cloned().chain(files_then_rest).collect(),
-        env,
-        cwd: root.to_path_buf(),
-        scrub: true,
-        stderr_copy: None,
-    }
 }
 
 /// After a recorded run: each file that passed gets its map entry replaced; failed files keep their old one.
@@ -758,7 +756,7 @@ pub fn run(
         require_artifacts(settings, &ports.root)?;
     }
     print!("{}", render_text(plan));
-    let shape = job_shape(plan, args, &ports.root);
+    let shape = job_shape(plan, args, &ports.root, ports.toolchains);
     let waited = Instant::now();
     let hold = if shape.heavy() {
         Some((ports.queue)(Seat::Suite).map_err(|detail| Refusal {
@@ -809,12 +807,7 @@ fn run_body(
             ));
         }
         let started = Instant::now();
-        let mut code = (ports.spawn)(&runner_spec(
-            settings,
-            shape.node_args.clone(),
-            env,
-            &ports.root,
-        ));
+        let mut code = (ports.spawn)(&runner_spec(settings, shape.node_args.clone(), env, ports));
         node_seconds = Some(started.elapsed().as_secs_f64());
         if recording && interrupted().is_none() {
             merge_recorded(
@@ -867,24 +860,23 @@ fn run_body(
         let cpu_before = fgos_process::facts::children_cpu_seconds();
         let load_before = fgos_process::facts::load_average_1m();
         slot_wait = build_wait.or(suite_wait);
-        // Every selected test binary runs even after a red one, so one red run names every red binary.
-        let code = (ports.spawn)(&ChildSpec {
-            program: "cargo".to_owned(),
-            args: ["test".to_owned(), "--no-fail-fast".to_owned()]
-                .into_iter()
-                .chain(shape.cargo_args.iter().cloned())
-                .collect(),
-            env: [(
-                "CARGO_BUILD_JOBS".to_owned(),
-                cargo_build_jobs().to_string(),
-            )]
-            .into_iter()
-            .chain(cache.iter().flat_map(|c| c.env.iter().cloned()))
-            .collect(),
-            cwd: ports.root.clone(),
-            scrub: true,
-            stderr_copy: Some(cargo_stderr.clone()),
-        });
+        let code = (ports.spawn)(
+            &side(ports.toolchains, CARGO_SIDE)
+                .expect("a cargo side runs only with a Rust adapter")
+                .child_spec(ChildRequest {
+                    settings,
+                    args: shape.cargo_args.clone(),
+                    env: [(
+                        "CARGO_BUILD_JOBS".to_owned(),
+                        cargo_build_jobs().to_string(),
+                    )]
+                    .into_iter()
+                    .chain(cache.iter().flat_map(|c| c.env.iter().cloned()))
+                    .collect(),
+                    root: &ports.root,
+                    stderr_copy: Some(cargo_stderr.clone()),
+                }),
+        );
         cargo_seconds = Some(started.elapsed().as_secs_f64());
         cargo_cpu_seconds = cpu_before
             .zip(fgos_process::facts::children_cpu_seconds())
@@ -974,7 +966,7 @@ fn rerun_failed(
         settings,
         failed.iter().chain(&args.rest).cloned().collect(),
         env,
-        &ports.root,
+        ports,
     ));
     let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
     let mut out = json!({"files": failed, "status": status, "seconds": seconds});
@@ -1026,7 +1018,7 @@ pub fn refresh(
         ),
         (QUEUE_HELD_ENV.to_owned(), "1".to_owned()),
     ];
-    let status = (ports.spawn)(&runner_spec(settings, rest.to_vec(), env, &ports.root));
+    let status = (ports.spawn)(&runner_spec(settings, rest.to_vec(), env, ports));
     let out = (|| {
         if let Some(code) = interrupted() {
             return code;
@@ -1051,8 +1043,11 @@ pub fn refresh(
             sha.as_deref().unwrap_or("HEAD"),
             &failed,
             all_tests,
-            &ports.root,
-            graph,
+            &Checkout {
+                root: &ports.root,
+                graph,
+                toolchains: ports.toolchains,
+            },
         );
         append_line(&ports.main.join(AUDIT_PATH), &line);
         print!("{}", render_audit(&line));

@@ -5,10 +5,14 @@
 //! The evidence file is `<main checkout>/.fgos/runtime/coding/verify/<tree>/<mergeBase>-<checksDigest[..12]>.json`:
 //! a run against another base or another policy never replaces an earlier record of the same tree. A tree that is
 //! not clean, or that a check changes, has no evidence; a verify started by one of its own checks is refused.
+//!
+//! With no `verify.checks` the checks are the default ladder of the project's toolchains (D-ADR0099), and the
+//! toolchains' lint proposals ride along as advice; with neither, `verify-checks-undeclared`.
 
 use crate::settings::{checks_digest, VerifyCheck};
 use crate::test::changes::{commit_and_tree, head_and_merge_base, status_clean};
 use crate::test::run::{interrupted, ChildSpec, Refusal};
+use crate::test::toolchain::{project_languages, toolchains};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -36,6 +40,8 @@ pub struct VerifyInput<'a> {
     pub main: &'a Path,
     pub base: &'a str,
     pub checks: &'a [VerifyCheck],
+    /// Advice to print with the answer (never part of the evidence).
+    pub proposals: &'a [String],
     /// The digest of the test policy the `tests` check runs under.
     pub tests_digest: &'a str,
 }
@@ -44,7 +50,32 @@ pub struct VerifyInput<'a> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verified {
     pub evidence: Value,
+    /// Advice from the default ladder's toolchains, empty when the project declared its checks.
+    pub proposals: Vec<String>,
     pub path: PathBuf,
+}
+
+/// The checks a verify runs and the advice that goes with them.
+#[derive(Debug, Default, PartialEq)]
+pub struct Ladder {
+    pub checks: Vec<VerifyCheck>,
+    pub proposals: Vec<String>,
+}
+
+/// The declared checks, or when there are none the default checks of the project's toolchains in toolchain order,
+/// with their lint proposals. Nothing is written into the project.
+pub fn ladder(root: &Path, declared: Vec<VerifyCheck>) -> Result<Ladder, String> {
+    if !declared.is_empty() {
+        return Ok(Ladder {
+            checks: declared,
+            proposals: Vec::new(),
+        });
+    }
+    let tcs = toolchains(&project_languages(root)?);
+    Ok(Ladder {
+        checks: tcs.iter().flat_map(|t| t.default_checks()).collect(),
+        proposals: tcs.iter().filter_map(|t| t.lint_proposal(root)).collect(),
+    })
 }
 
 fn refusal(code: &'static str, detail: String) -> Refusal {
@@ -181,6 +212,7 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
     })?;
     Ok(Verified {
         evidence,
+        proposals: input.proposals.to_vec(),
         path: dir.join(name),
     })
 }
@@ -195,6 +227,9 @@ pub fn render_text(verified: &Verified) -> String {
             check["exit"],
             check["seconds"]
         ));
+    }
+    for proposal in &verified.proposals {
+        out.push_str(&format!("lint baseline: {proposal}\n"));
     }
     out.push_str(&format!(
         "verified {} ({}); evidence {}\n",

@@ -4,13 +4,14 @@
 use fgos_coding::settings::TestSettings;
 use fgos_coding::test::cargo::Affected;
 use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
-use fgos_coding::test::plan::{audit, plan, render_text, PlanInput, PlanOutcome};
+use fgos_coding::test::plan::{audit, plan, render_text, Checkout, PlanInput, PlanOutcome};
 use fgos_coding::test::run::{
     cargo_build_jobs, compile_cache_with, full_suite_queue, run, sccache_version, spawn_child,
     ChildSpec, CompileCache, Hold, RunArgs, RunPorts, Seat, BUILD_SEAT_WAIT, CARGO_SLOTS,
     DEP_RECORD_ENV, FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV,
     QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
 };
+use fgos_coding::test::toolchain::{toolchains, Toolchain};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -98,6 +99,19 @@ fn record(owner: &str, deps: &[&str]) -> depmap::Record {
     }
 }
 
+/// The adapters of a project that uses both languages.
+fn both() -> Vec<Box<dyn Toolchain>> {
+    toolchains(&["rust".to_owned(), "node".to_owned()])
+}
+
+fn checkout<'a>(root: &'a Path, toolchains: &'a [Box<dyn Toolchain>]) -> Checkout<'a> {
+    Checkout {
+        root,
+        graph: &no_graph,
+        toolchains,
+    }
+}
+
 fn no_graph(_: &Path) -> Result<Vec<fgos_coding::test::cargo::Crate>, String> {
     Ok(Vec::new())
 }
@@ -112,6 +126,7 @@ fn plan_of(root: &Path, base: &str) -> PlanOutcome {
         weights: &weights,
         map_path: root.join(DEP_MAP_PATH),
         graph: &no_graph,
+        toolchains: &both(),
     })
 }
 
@@ -175,7 +190,14 @@ fn the_audit_judges_the_old_map_by_paths_since_its_commit_and_skips_with_a_reaso
     let head = git(&root, &["rev-parse", "HEAD"]);
     let failed = strings(&["test/c.test.mjs"]);
 
-    let line = audit(Some(&old), &new, &head, &failed, &all, &root, &no_graph);
+    let line = audit(
+        Some(&old),
+        &new,
+        &head,
+        &failed,
+        &all,
+        &checkout(&root, &both()),
+    );
     assert_eq!(line["changedPaths"], 1, "{line}");
     assert_eq!(line["selected"], 1);
     assert_eq!(line["misses"], serde_json::json!(["test/c.test.mjs"]));
@@ -183,7 +205,7 @@ fn the_audit_judges_the_old_map_by_paths_since_its_commit_and_skips_with_a_reaso
         line["drift"],
         serde_json::json!([{"test": "test/c.test.mjs", "via": "reads scripts/lib/a.mjs, changed: scripts/lib/a.mjs"}])
     );
-    let none = audit(None, &new, &head, &failed, &all, &root, &no_graph);
+    let none = audit(None, &new, &head, &failed, &all, &checkout(&root, &both()));
     assert_eq!(none["skipped"], "no previous map");
     let mut nameless = old.clone();
     nameless.sha = None;
@@ -193,8 +215,7 @@ fn the_audit_judges_the_old_map_by_paths_since_its_commit_and_skips_with_a_reaso
         &head,
         &failed,
         &all,
-        &root,
-        &no_graph,
+        &checkout(&root, &both()),
     );
     assert_eq!(unnamed["skipped"], "the previous map names no commit");
     let _ = fs::remove_dir_all(&root);
@@ -313,6 +334,7 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         root: root.clone(),
         main: root.clone(),
         compile_cache: &compile_cache,
+        toolchains: &both(),
     };
     assert_eq!(
         run(&full_plan(120), &args(false, &[]), &settings(), &ports),
@@ -493,6 +515,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        toolchains: &both(),
     };
     let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
     assert_eq!(
@@ -556,6 +579,7 @@ fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_r
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        toolchains: &both(),
     };
     let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
     assert_eq!(run(&plan, &args(true, &[]), &settings(), &ports), Ok(1));
@@ -586,6 +610,7 @@ fn a_metrics_write_that_fails_only_warns() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        toolchains: &both(),
     };
     assert_eq!(
         run(
@@ -631,6 +656,7 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        toolchains: &both(),
     };
     assert_eq!(
         run(&light_plan(&[]), &args(false, &[]), &settings(), &ports),
@@ -719,6 +745,7 @@ fn node_test_files_without_a_declared_runner_refuse_instead_of_a_green_empty_run
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        toolchains: &both(),
     };
     let refusal = run(
         &light_plan(&["test/t1.test.mjs"]),
@@ -744,6 +771,7 @@ fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
+        toolchains: &both(),
     };
     let refusal = run(
         &light_plan(&["test/t1.test.mjs"]),

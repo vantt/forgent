@@ -20,12 +20,4 @@ A coding worker runs the verification its unit declares (a Work item's `verify`,
 
 When the unit's diff touches a coverage root of a project with a component authority model, also run `fgos coding authority check --diff <base>` in the unit's worktree before claiming done (`<base>` is the commit the unit's branch started from). A refused edge is fixed, or gets an `exceptions` line with a `reason` and the backlog row that removes it. Where the project answers `authority: inactive`, skip the check and say so in the return note.
 
-**Compile loop for Rust: check while editing, test once when done.** While editing a cargo crate, climb this ladder from cheap to costly, and enter each rung only after the one above is green:
-
-1. After each edit: `cargo check -p <crate>`, with `--all-targets` when test, bench or example code changed.
-2. Once before handing over: `cargo clippy -p <crate> --all-targets`.
-3. To run behaviour: `cargo test -p <crate> <filter>`, only in the crate that owns the behaviour.
-4. The affected set and the closing gate: `fgos coding test run --base <branch point>` and `fgos release check --worktree <path>`; they go through the machine-wide build queue.
-5. Never by hand: `cargo build --release` and any `--workspace` cargo command. To run working-tree code use `npm run fgos:dev -- <verb>`, not `cargo run`.
-
-After a one-line edit, `cargo check` costs 77-96 % less CPU than `cargo test --no-run` of the same crate, and `clippy --all-targets` about what `check --all-targets` costs; check and test share no compile products, so running both after every edit costs 7-25 % more than the test build alone. Numbers and method: `plans/261218-2353-rust-test-run-faster/reports/compile-loop.md`.
+**Compile loop: check while editing, test once when done.** While editing, climb this ladder from cheap to costly, and enter each rung only after the one above is green: check after each edit, lint once before handing over, run the behaviour's own tests in the unit that owns the behaviour, then the affected set and the closing gate (`fgos coding test run --base <branch point>` and `fgos release check --worktree <path>`, which go through the machine-wide build queue). The commands come from the project's `verify.checks` or, when it is empty, from its toolchain defaults (`fgos coding verify`); language-specific commands live in language units. To run working-tree code use `npm run fgos:dev -- <verb>`.

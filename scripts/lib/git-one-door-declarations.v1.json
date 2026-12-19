@@ -79,8 +79,8 @@
       "retireWhen": "the scanner's Rust path resolves a host binary read from the activation record or FGOS_HOST_BIN"
     },
     {
-      "path": "domains/coding/rust/src/test/run.rs",
-      "siteId": "runner_spec:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
+      "path": "domains/coding/rust/src/test/node.rs",
+      "siteId": "child_spec:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
       "class": "configured-binary",
       "reason": "the project's Node test runner, verify.tests.node.run of the main checkout's config (for example node scripts/run-tests.mjs), started by fgos coding test with the chosen test files; it is never git",
       "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"

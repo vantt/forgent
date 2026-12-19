@@ -108,6 +108,9 @@ pub struct CheckpointRequest<'a> {
     /// A file's text as the trunk tip holds it (`None`: absent): the last landed render of a portfolio file, the
     /// baseline every clone shares when its own record of the last render is empty.
     pub base: &'a dyn Fn(&str) -> Result<Option<String>, CheckpointRefusal>,
+    /// A file's text in the commit that created it on the trunk (`None`: never created): the values a
+    /// never-checkpointed artifact started with, which the store's later writes replace without a question.
+    pub created: &'a dyn Fn(&str) -> Result<Option<String>, CheckpointRefusal>,
     /// Only the reverse load of `committing`, nothing rendered or closed: a head's `session write` of one portfolio
     /// file imports its writer's edit before the file lands, and leaves the render to the next checkpoint.
     pub reverse_only: bool,
@@ -485,6 +488,75 @@ impl<'p> TipFiles<'p> {
             .transpose()
     }
 
+    /// The text of `path` in the commit that created it: a commit that holds the file while none of its parents
+    /// does (the oldest such one when history has several). `None` when no commit of the tip's history holds it.
+    fn created_text(&self, path: &str) -> Result<Option<String>, CheckpointRefusal> {
+        let unreadable = |cause: String| {
+            refusal(
+                "checkpoint-object-unreadable",
+                format!("{path} history at {}: {cause}", self.tip.as_str()),
+            )
+        };
+        let mut walked: Vec<fgos_git::WalkCommit> = Vec::new();
+        let mut cursor = None;
+        loop {
+            let page = self
+                .ports
+                .git
+                .walk_commits(
+                    self.ports.repo,
+                    std::slice::from_ref(&self.tip),
+                    &[],
+                    cursor,
+                    fgos_git::WalkBounds {
+                        max_commits: 256,
+                        max_bytes: 4 * 1024 * 1024,
+                    },
+                )
+                .map_err(|e| unreadable(e.cause))?;
+            walked.extend(page.commits);
+            match page.next_cursor {
+                Some(next) if !page.complete => cursor = Some(next),
+                _ => break,
+            }
+        }
+        let reads: Vec<(Oid, Vec<Vec<u8>>)> = walked
+            .iter()
+            .map(|c| (c.oid.clone(), vec![path.as_bytes().to_vec()]))
+            .collect();
+        let mut holds: std::collections::BTreeMap<String, Option<Vec<u8>>> = Default::default();
+        for (chunk, commits) in reads.chunks(256).zip(walked.chunks(256)) {
+            let read = self
+                .ports
+                .git
+                .read_paths_at_many(self.ports.repo, chunk, OBJECT_LIMIT)
+                .map_err(|e| unreadable(e.cause))?;
+            for (commit, mut one) in commits.iter().zip(read) {
+                let bytes = match one.pop().map(|r| r.value) {
+                    Some(fgos_git::PathValue::Blob(bytes)) => Some(bytes),
+                    Some(fgos_git::PathValue::Error(e)) => return Err(unreadable(e.cause)),
+                    _ => None,
+                };
+                holds.insert(commit.oid.as_str().to_owned(), bytes);
+            }
+        }
+        let created = walked
+            .iter()
+            .filter(|c| {
+                holds.get(c.oid.as_str()).is_some_and(Option::is_some)
+                    && c.parents
+                        .iter()
+                        .all(|p| holds.get(p.as_str()).is_none_or(Option::is_none))
+            })
+            .next_back();
+        created
+            .and_then(|c| holds.remove(c.oid.as_str()).flatten())
+            .map(|bytes| {
+                String::from_utf8(bytes).map_err(|e| unreadable(format!("not UTF-8: {e}")))
+            })
+            .transpose()
+    }
+
     fn says_done(&self, file: &str) -> Result<bool, CheckpointRefusal> {
         Ok(self
             .bytes(file)?
@@ -708,6 +780,7 @@ fn render(
         let skipped_plans: Vec<String> = held_plan_files(&judgement.held, &committing);
         carried.retain(|path| !skipped_plans.contains(path));
         let base = |path: &str| tip.text(path);
+        let created = |path: &str| tip.created_text(path);
         let answer = (port.load)(&CheckpointRequest {
             root,
             committing: &carried,
@@ -716,6 +789,7 @@ fn render(
             judged: &judgement.accepted,
             caller: port.caller,
             base: &base,
+            created: &created,
             reverse_only: false,
         })?;
         match answer.unclosed.clone() {
@@ -1312,6 +1386,7 @@ pub fn land_reverse_loaded(
             };
             let tip = TipFiles::new(ports, tip);
             let base = |at: &str| tip.text(at);
+            let created = |at: &str| tip.created_text(at);
             let committing = [path.to_owned()];
             let answer = (port.load)(&CheckpointRequest {
                 root: ports.repo.trusted_main_root(),
@@ -1321,6 +1396,7 @@ pub fn land_reverse_loaded(
                 judged: &[],
                 caller: port.caller,
                 base: &base,
+                created: &created,
                 reverse_only: true,
             })?;
             if let Some(skipped) = answer.skipped.first() {
@@ -2384,6 +2460,28 @@ pub fn checkpoint_load(
                     {
                         c.verdict = Verdict::BothSides;
                         unrendered_tip_fields.insert(c.change.field.clone());
+                    }
+                }
+            }
+            // A target the record never imported has no render to compare with: a tip field still holding the value
+            // the file was created with (a plan landed as `draft`, then set `ready` through the door) is the
+            // artifact's origin, not a hand edit, so the store's later write replaces it without a question. Only a
+            // target with no `Imported` event is read this way; a field edited after creation still asks.
+            let never_imported = !events
+                .iter()
+                .any(|(_, e)| e.target() == target && matches!(e, Event::Imported(_)));
+            if never_imported && classified.iter().any(|c| disputed(&c.verdict)) {
+                if let Some(origin) = (request.created)(&path)?
+                    .and_then(|created| fields_of_text(scope, &created).ok())
+                {
+                    for c in classified.iter_mut() {
+                        if disputed(&c.verdict)
+                            && c.change.now.as_ref() == tip_fields.get(&c.change.field)
+                            && c.change.now.as_ref() == origin.get(&c.change.field)
+                        {
+                            c.verdict = Verdict::BothSides;
+                            unrendered_tip_fields.insert(c.change.field.clone());
+                        }
                     }
                 }
             }
