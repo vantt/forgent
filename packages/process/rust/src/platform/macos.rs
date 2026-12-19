@@ -1,7 +1,6 @@
 //! macOS driver: `sysctl` for the boot session, arguments and environment,
 //! `libproc` (`proc_listallpids`, `proc_pidinfo`, `proc_pidpath`) for the
-//! process table, `kill` after an identity check. Lock holders cannot be
-//! listed.
+//! process table and the descriptor tables (lock holders), `kill` after an identity check.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -107,8 +106,26 @@ impl ProcessPlatform for Macos {
         })
     }
 
-    fn lock_holders(&self, _dev: u64, _ino: u64) -> Holders {
-        Holders::Unlistable
+    fn lock_holders(&self, dev: u64, ino: u64) -> Holders {
+        let Some(pids) = all_pids() else {
+            return Holders::Unlistable;
+        };
+        Holders::List(
+            pids.into_iter()
+                .filter(|pid| holds_lock_on(*pid, dev, ino))
+                .filter_map(|pid| self.identity_of(ProcId(pid as u32)))
+                .collect(),
+        )
+    }
+
+    fn lock_holders_among(&self, dev: u64, ino: u64, pids: &[ProcId]) -> Holders {
+        Holders::List(
+            pids.iter()
+                .copied()
+                .filter(|pid| as_pid_t(*pid).is_some_and(|raw| holds_lock_on(raw, dev, ino)))
+                .filter_map(|pid| self.identity_of(pid))
+                .collect(),
+        )
     }
 
     fn scan(&self, filter: &ScanFilter) -> Scan {
@@ -246,6 +263,110 @@ impl Macos {
             unreadable,
         })
     }
+}
+
+/// `PROC_PIDLISTFDS` and `PROC_PIDFDVNODEPATHINFO` flavors of `proc_pidinfo` and `proc_pidfdinfo`.
+const PROC_PIDFDVNODEPATHINFO: libc::c_int = 2;
+
+/// Set in `fi_openflags` (the open file description's flags) while the description holds a `flock`.
+const FLOCK_FLAGS: u32 = FWASLOCKED | FHASLOCK;
+const FHASLOCK: u32 = 0x4000;
+const FWASLOCKED: u32 = 0x4000_0000;
+
+/// `struct proc_fileinfo` of `<sys/proc_info.h>`.
+#[repr(C)]
+struct ProcFileInfo {
+    fi_openflags: u32,
+    fi_status: u32,
+    fi_offset: i64,
+    fi_type: i32,
+    fi_guardflags: u32,
+}
+
+/// `struct vnode_fdinfowithpath`; libc has no definition of it.
+#[repr(C)]
+struct VnodeFdInfoWithPath {
+    pfi: ProcFileInfo,
+    pvip: libc::vnode_info_path,
+}
+
+/// Every pid the kernel lists, or `None` when the list cannot be read.
+fn all_pids() -> Option<Vec<libc::pid_t>> {
+    // SAFETY: a null buffer asks only for the size in bytes.
+    let bytes = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    if bytes <= 0 {
+        return None;
+    }
+    // Room for processes started between the two calls.
+    let mut pids: Vec<libc::pid_t> = vec![0; bytes as usize / std::mem::size_of::<libc::pid_t>() + 64];
+    // SAFETY: the kernel writes at most `buffersize` bytes into `pids`.
+    let got = unsafe {
+        libc::proc_listallpids(
+            pids.as_mut_ptr() as *mut libc::c_void,
+            (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int,
+        )
+    };
+    if got <= 0 {
+        return None;
+    }
+    pids.truncate(got as usize / std::mem::size_of::<libc::pid_t>());
+    pids.retain(|pid| *pid > 0);
+    Some(pids)
+}
+
+/// Every vnode descriptor of `pid` as (device, inode, open flags). A process that cannot be read (another user, or it
+/// exited meanwhile) yields nothing, as on Linux.
+fn vnode_fds(pid: libc::pid_t) -> Vec<(u32, u64, u32)> {
+    // SAFETY: a null buffer asks only for the size in bytes.
+    let bytes = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
+    if bytes <= 0 {
+        return Vec::new();
+    }
+    let entry = std::mem::size_of::<libc::proc_fdinfo>();
+    let mut fds: Vec<libc::proc_fdinfo> = Vec::new();
+    fds.resize_with(bytes as usize / entry + 16, || libc::proc_fdinfo { proc_fd: 0, proc_fdtype: 0 });
+    // SAFETY: the kernel writes at most `buffersize` bytes into `fds`.
+    let got = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDLISTFDS,
+            0,
+            fds.as_mut_ptr() as *mut libc::c_void,
+            (fds.len() * entry) as libc::c_int,
+        )
+    };
+    if got <= 0 {
+        return Vec::new();
+    }
+    fds.truncate(got as usize / entry);
+    let mut out = Vec::new();
+    for fd in fds.iter().filter(|fd| fd.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32) {
+        // SAFETY: plain data, filled within its size by proc_pidfdinfo.
+        let mut info: VnodeFdInfoWithPath = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<VnodeFdInfoWithPath>() as libc::c_int;
+        // SAFETY: the kernel writes at most `size` bytes into `info`.
+        let got = unsafe {
+            libc::proc_pidfdinfo(
+                pid,
+                fd.proc_fd,
+                PROC_PIDFDVNODEPATHINFO,
+                &mut info as *mut _ as *mut libc::c_void,
+                size,
+            )
+        };
+        if got == size {
+            let stat = &info.pvip.vip_vi.vi_stat;
+            out.push((stat.vst_dev, stat.vst_ino, info.pfi.fi_openflags));
+        }
+    }
+    out
+}
+
+/// Whether `pid` has an open description of the file (`dev`, `ino`) that holds a `flock`.
+fn holds_lock_on(pid: libc::pid_t, dev: u64, ino: u64) -> bool {
+    vnode_fds(pid)
+        .into_iter()
+        .any(|(d, i, flags)| d == dev as u32 && i == ino && flags & FLOCK_FLAGS != 0)
 }
 
 fn start_time_of_info(info: &libc::proc_bsdinfo) -> StartTime {
@@ -665,5 +786,58 @@ mod tests {
         unterminated_env.extend_from_slice(&1i32.to_ne_bytes());
         unterminated_env.extend_from_slice(b"/bin/sleep\0\0arg0\0KEY=val");
         assert!(parse_procargs2(&unterminated_env).is_err());
+    }
+
+    /// Prints the open flags libproc reports for a flock holder, a refused contender, a forked copy and a released
+    /// lock, so the rule above is the measured one (`--nocapture`).
+    #[test]
+    fn measure_flock_flags_in_libproc() {
+        use std::os::unix::fs::MetadataExt;
+        use std::process::{Command, Stdio};
+        let dir = std::env::temp_dir().join(format!("fgos-flock-measure-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("lock");
+        std::fs::write(&file, b"x").unwrap();
+        let meta = std::fs::metadata(&file).unwrap();
+        let (dev, ino) = (meta.dev() as u32, meta.ino());
+        // perl keeps the description open and flocks as asked, then sleeps.
+        let child = |script: &str| {
+            Command::new("perl")
+                .args(["-e", script, file.to_str().unwrap()])
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .unwrap()
+        };
+        let ready = |c: &mut std::process::Child| {
+            use std::io::Read;
+            let mut b = [0u8; 1];
+            c.stdout.as_mut().unwrap().read_exact(&mut b).unwrap();
+        };
+        let flags_of = |pid: u32| -> Vec<String> {
+            vnode_fds(pid as libc::pid_t)
+                .into_iter()
+                .filter(|(d, i, _)| *d == dev && *i == ino)
+                .map(|(_, _, f)| format!("{f:#x}"))
+                .collect()
+        };
+        let mut holder = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; $|=1; print "r"; sleep 600"#);
+        ready(&mut holder);
+        eprintln!("holder          : {:?}", flags_of(holder.id()));
+        let mut contender = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; $r=flock(F,LOCK_EX|LOCK_NB); $|=1; print "r"; sleep 600"#);
+        ready(&mut contender);
+        eprintln!("refused         : {:?}", flags_of(contender.id()));
+        let mut forked = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_SH) or die; if(fork()==0){sleep 600} $|=1; print "r"; sleep 600"#);
+        ready(&mut forked);
+        eprintln!("shared + fork   : {:?}", flags_of(forked.id()));
+        let mut released = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; flock(F,LOCK_UN); $|=1; print "r"; sleep 600"#);
+        ready(&mut released);
+        eprintln!("released        : {:?}", flags_of(released.id()));
+        eprintln!("this process    : {:?}", flags_of(std::process::id()));
+        for c in [&mut holder, &mut contender, &mut forked, &mut released] {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

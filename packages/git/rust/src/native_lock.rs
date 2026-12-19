@@ -294,29 +294,6 @@ fn parent_of(path: &Path) -> Result<&Path> {
     path.parent()
         .ok_or_else(|| failure("native-lock-parent-missing"))
 }
-/// Atomically swaps two existing paths; the caller reads `ENOSYS`, `EINVAL`
-/// and `EOPNOTSUPP` as "this filesystem cannot".
-#[cfg(target_os = "linux")]
-fn exchange(old: &Path, new: &Path) -> std::io::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
-    let old = std::ffi::CString::new(old.as_os_str().as_bytes())?;
-    let new = std::ffi::CString::new(new.as_os_str().as_bytes())?;
-    // SAFETY: both arguments are NUL-terminated strings that outlive the call.
-    let result = unsafe {
-        libc::renameat2(
-            libc::AT_FDCWD,
-            old.as_ptr(),
-            libc::AT_FDCWD,
-            new.as_ptr(),
-            libc::RENAME_EXCHANGE,
-        )
-    };
-    if result == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
-}
 pub(crate) fn quarantine_owned_artifact<F: wal::FileSystem>(
     repo: &RepoHandle,
     id: &str,
@@ -502,7 +479,7 @@ pub(crate) fn quarantine_owned_artifact<F: wal::FileSystem>(
         .map_err(failure)?;
     // As with holder-lock's activation tombstone, exchange with a directory
     // guard: ordinary Git cannot create a foreign index.lock in the gap.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let guard = {
         fs::create_dir(&quarantined).map_err(failure)?;
         let guard = File::open(&quarantined).map_err(failure)?;
@@ -518,7 +495,7 @@ pub(crate) fn quarantine_owned_artifact<F: wal::FileSystem>(
         filesystem
             .checkpoint("native-lock-guard-recorded")
             .map_err(failure)?;
-        match exchange(path, &quarantined) {
+        match fgos_durable_file::exchange_paths(path, &quarantined) {
             Ok(()) => Some(guard),
             Err(e) => {
                 fs::remove_dir(&quarantined).map_err(failure)?;
@@ -534,7 +511,7 @@ pub(crate) fn quarantine_owned_artifact<F: wal::FileSystem>(
             }
         }
     };
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let guard: Option<File> = {
         fs::rename(path, &quarantined).map_err(failure)?;
         None
@@ -547,11 +524,11 @@ pub(crate) fn quarantine_owned_artifact<F: wal::FileSystem>(
     // report a substituted inode as repaired, and restore it without overwrite.
     let moved = File::open(&quarantined).map_err(failure)?;
     if key_of(&moved).map_err(failure)? != (owned.device, owned.inode) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(guard) = &guard {
             if File::open(path).and_then(|f| key_of(&f)).ok()
                 == Some(key_of(guard).map_err(failure)?)
-                && exchange(path, &quarantined).is_ok()
+                && fgos_durable_file::exchange_paths(path, &quarantined).is_ok()
             {
                 fs::remove_dir(&quarantined).map_err(failure)?;
                 sync_dirs(&[parent_of(path)?, &destination])?;

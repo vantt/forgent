@@ -110,10 +110,10 @@ fn guarantee_for(kind: FsKind) -> Guarantee {
             driver: "flock",
             exclusion: Level::Kernel,
             borrow: Level::Kernel,
-            holders: Level::Unsupported,
+            holders: Level::Kernel,
             platform: PLATFORM,
             notes: vec![
-                "holders are not listable on macOS".to_string(),
+                "holders are listed through libproc for the user's own processes".to_string(),
                 "containment of a borrowed child is best-effort: its process group is killed after it exits; a setsid escaper survives".to_string(),
             ],
         },
@@ -295,6 +295,41 @@ pub(crate) fn wait_unborrowed(
         members,
     )
     .map(|_| ())
+}
+
+/// macOS admission: wait until libproc lists no process but this one and the lent members as holding the
+/// description. Nothing is killed: no borrowing domain exists here, so a foreign holder refuses admission.
+#[cfg(target_os = "macos")]
+pub(crate) fn wait_unborrowed(
+    file: &File,
+    kill_wait: Duration,
+    members: &[u32],
+) -> Result<(), Leftovers> {
+    use fgos_process::facts::{file_key, lock_holders, Holders};
+    let refused = |pids: Vec<u32>| Leftovers { killed: 0, pids, foreign: false };
+    let Ok((dev, ino)) = file_key(file) else {
+        return Err(refused(Vec::new()));
+    };
+    let me = std::process::id();
+    let deadline = Instant::now() + kill_wait;
+    loop {
+        let foreign = match lock_holders(dev, ino) {
+            // Absence of our own locked description is not proof of an empty holder set.
+            Holders::List(list) if list.iter().any(|t| t.pid.0 == me) => list
+                .into_iter()
+                .map(|t| t.pid.0)
+                .filter(|pid| *pid != me && !members.contains(pid))
+                .collect::<Vec<_>>(),
+            Holders::List(_) | Holders::Unlistable => return Err(refused(Vec::new())),
+        };
+        if foreign.is_empty() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(refused(foreign));
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 /// Which processes a drain reads descriptor tables of.

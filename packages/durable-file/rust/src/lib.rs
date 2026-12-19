@@ -582,8 +582,78 @@ impl Dir {
     }
 }
 
+/// Atomically swaps two existing paths (a file with a directory, say): no instant exists in which either path is
+/// missing. `renameat2(RENAME_EXCHANGE)` on Linux, `renamex_np(RENAME_SWAP)` on macOS, `Unsupported` elsewhere. A
+/// caller reads `ENOSYS`, `EINVAL` and `EOPNOTSUPP` as "this filesystem cannot".
+pub fn exchange_paths(a: &Path, b: &Path) -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let a = std::ffi::CString::new(a.as_os_str().as_bytes())?;
+        let b = std::ffi::CString::new(b.as_os_str().as_bytes())?;
+        // SAFETY: both arguments are NUL-terminated strings that outlive the call.
+        #[cfg(target_os = "linux")]
+        let result = unsafe {
+            libc::renameat2(
+                libc::AT_FDCWD,
+                a.as_ptr(),
+                libc::AT_FDCWD,
+                b.as_ptr(),
+                libc::RENAME_EXCHANGE,
+            )
+        };
+        // SAFETY: as above.
+        #[cfg(target_os = "macos")]
+        let result = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) };
+        if result == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (a, b);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "atomic path exchange is unavailable on this platform",
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn exchanging_a_file_with_a_directory_leaves_no_instant_without_the_path() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = std::env::temp_dir().join(format!("durable-file-exchange-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (file, folder) = (dir.join("a"), dir.join("b"));
+        std::fs::write(&file, b"x").unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let watcher = scope.spawn(|| {
+                let mut missing = 0u32;
+                while !stop.load(Ordering::Relaxed) {
+                    if std::fs::symlink_metadata(&file).is_err() {
+                        missing += 1;
+                    }
+                }
+                missing
+            });
+            for _ in 0..2000 {
+                super::exchange_paths(&file, &folder).unwrap();
+            }
+            stop.store(true, Ordering::Relaxed);
+            assert_eq!(watcher.join().unwrap(), 0, "the path was missing during an exchange");
+        });
+        // An even number of swaps put them back.
+        assert!(file.is_file() && folder.is_dir());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     use super::{is_own_temporary, next_temp_name, read_capped, ReadCappedError};
 
     // One byte past the cap is a named too-large error, apart from an unreadable path.

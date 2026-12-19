@@ -9,6 +9,9 @@ on:
     paths:
       - 'packages/holder-lock/**'
       - 'packages/process/**'
+      - 'packages/durable-file/**'
+      - 'packages/git/rust/src/native_lock.rs'
+      - 'packages/workflow/rust/src/lock.rs'
       - 'packages/distribution/rust/**'
       - 'packages/identity/**'
       - 'apps/fgos/**'
@@ -79,6 +82,68 @@ jobs:
           $inJob = $false
           [void][JobProbe]::IsProcessInJob([JobProbe]::GetCurrentProcess(), [IntPtr]::Zero, [ref]$inJob)
           Write-Host "step process runs inside a job: $inJob"
+
+  # The lock driver on macOS: holder listing by libproc, admission of a borrowed lock, the atomic exchange and the
+  # Git door that stands on them. Each step reads its own result.
+  lock-driver:
+    name: lock-driver (macos-latest)
+    continue-on-error: true
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      # A unix socket path under macOS's default temp directory passes the 104 bytes of sun_path.
+      TMPDIR: /private/tmp
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Configure git identity for fixture repos
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Lock flag measurement
+        run: cargo test --locked -p fgos-process --no-fail-fast -- --nocapture --test-threads=1
+
+      - name: Holder-lock tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p fgos-holder-lock -p fgos-durable-file --no-fail-fast
+
+      - name: Workflow lock tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p fgos-workflow --test case_state --no-fail-fast
+
+      - name: fgos-git tests
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          cargo test --locked -p fgos-git --no-fail-fast 2>&1 | tee git-tests.log
+          if grep -E "borrow-unsupported|publication-borrow-unavailable" git-tests.log; then
+            echo "a borrow refusal is still in the log"; exit 1
+          fi
 
   # The predecessor stress gate needs hundreds of repeats on the owner's own
   # machine; this job builds the exe the owner runs there, and runs it once
