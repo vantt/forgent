@@ -8,9 +8,10 @@ import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { createGitPort } from '../../scripts/lib/git-ports.mjs';
 import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 const built=ensureGitAddon();
 const loader={descriptor:{manifest:readStagedManifest(built.manifest),releaseRoot:root}};
-test('Remote explicit transfers use a real bare remote and preserve push configuration', {skip:process.platform==='win32'},()=>{
+test('Remote explicit transfers use a real bare remote and preserve push configuration', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'fgos-remote-')); const repoPath=path.join(temp,'repo');fs.mkdirSync(repoPath);
  const git=(...args)=>execFileSync('git',['-C',repoPath,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
  try {

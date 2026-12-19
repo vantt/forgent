@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import test, { describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { tarRenameArgs } from '../helpers/tar-rename.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const installScript = path.join(repoRoot, 'scripts', 'install.ps1');
@@ -236,7 +237,7 @@ describe('install.ps1 e2e installer suite', { skip: powershell ? false : 'no Pow
 
   test('an archive with a ../ member, or without fgctl.exe at its root, is refused', async () => {
     for (const [label, build, pattern] of [
-      ['a ../ member', (dir) => buildTarball(dir, tarballName, { 'fgctl.exe': marker, stray: 'x' }, '--transform=s,^stray$,../stray,'), /unsafe path/],
+      ['a ../ member', (dir) => buildTarball(dir, tarballName, { 'fgctl.exe': marker, stray: 'x' }, ...tarRenameArgs('stray', '../stray')), /unsafe path/],
       ['fgctl.exe below a directory', (dir) => buildTarball(dir, tarballName, { 'bin/fgctl.exe': marker }), /no fgctl\.exe at its root/],
     ]) {
       await withDirs(async ({ installDir, env }) => {

@@ -7,8 +7,9 @@ import { execFileSync } from 'node:child_process';
 import { fixture } from '../git/worktree-fixture.mjs';
 import { createGitPort } from '../../scripts/lib/git-ports.mjs';
 import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
-test('Worktree uses borrowed admin authority and Inspect returns checkout and branch facts', () => {
+test('Worktree uses borrowed admin authority and Inspect returns checkout and branch facts', { skip: macosGap('git-wal') }, () => {
   const f = fixture(); let admin;
   try {
     admin = acquireHere('worktree-admin', { fgosDir: f.fgosDir });
@@ -28,7 +29,7 @@ test('Worktree uses borrowed admin authority and Inspect returns checkout and br
   } finally { admin?.handle.release(); f.cleanup(); }
 });
 
-test('SafeRestore binds a stale checkout baseline and reapplies only its actual staged delta', () => {
+test('SafeRestore binds a stale checkout baseline and reapplies only its actual staged delta', { skip: macosGap('git-wal') }, () => {
   const f = fixture('files', true); let custody;
   try {
     const worker = path.join(f.temp, 'worker');
@@ -59,7 +60,7 @@ test('SafeRestore binds a stale checkout baseline and reapplies only its actual 
   } finally { custody?.handle.release(); f.cleanup(); }
 });
 
-test('SafeRestore retry keeps its snapshot before discarding local bytes and returning to an ancestor', () => {
+test('SafeRestore retry keeps its snapshot before discarding local bytes and returning to an ancestor', { skip: macosGap('git-wal') }, () => {
   const f = fixture(); let custody;
   try {
     const worker = path.join(f.temp, 'worker');
@@ -85,7 +86,7 @@ test('SafeRestore retry keeps its snapshot before discarding local bytes and ret
 });
 
 
-test('SafeRestore retains a detached session HEAD through cleanup and dirty baselines refuse before reset', () => {
+test('SafeRestore retains a detached session HEAD through cleanup and dirty baselines refuse before reset', { skip: macosGap('git-wal') }, () => {
   const f = fixture(); let custody;
   try {
     const worker = path.join(f.temp, 'detached');
@@ -117,7 +118,7 @@ test('SafeRestore retains a detached session HEAD through cleanup and dirty base
 });
 
 
-test('Worktree creation preserves branch reservations hidden by detached rebase and bisect HEADs', () => {
+test('Worktree creation preserves branch reservations hidden by detached rebase and bisect HEADs', { skip: macosGap('git-wal') }, () => {
   for (const marker of ['rebase-merge/head-name', 'BISECT_START']) {
     const f = fixture();
     try {

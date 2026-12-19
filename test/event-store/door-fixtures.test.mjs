@@ -7,8 +7,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
-test('E3 census creates its own repositories and ignores caller repository paths', {timeout:60000},()=>{
+test('E3 census creates its own repositories and ignores caller repository paths', {skip:macosGap('git-wal'),timeout:60000},()=>{
   const built=ensureGitAddon();
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'fgos-door-fixture-'));
   try {

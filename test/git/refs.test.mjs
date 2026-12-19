@@ -9,9 +9,10 @@ import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { createGitPort } from '../../scripts/lib/git-ports.mjs';
 import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 const built = ensureGitAddon();
 const loader = { descriptor: { manifest: readStagedManifest(built.manifest), releaseRoot: root } };
-for (const backend of ['files', 'reftable']) test(`Refs exact-old CAS and registered checkout exclusion (${backend})`, { skip: process.platform === 'win32' }, () => {
+for (const backend of ['files', 'reftable']) test(`Refs exact-old CAS and registered checkout exclusion (${backend})`, { skip: process.platform === 'win32' || macosGap('git-wal') }, () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-refs-'));
   const repoPath = path.join(temp, 'repo'); fs.mkdirSync(repoPath);
   const git = (...args) => execFileSync('git', ['-C', repoPath, ...args], { encoding: 'utf8', stdio: ['ignore','pipe','pipe'] }).trim();

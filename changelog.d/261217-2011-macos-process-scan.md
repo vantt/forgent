@@ -1,0 +1,1 @@
+- Fixed: fgOS on macOS now sees running processes, so it can tell that a worktree is in use and clean up processes left behind.

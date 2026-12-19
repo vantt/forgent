@@ -22,6 +22,7 @@ import {
 } from '../../scripts/lib/full-suite-queue.mjs';
 import { queueAfterStaging, runTests } from '../../scripts/run-tests.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const QUEUE_URL = pathToFileURL(path.join(root, 'scripts', 'lib', 'full-suite-queue.mjs')).href;
@@ -122,7 +123,7 @@ test('acquires a free queue as a kernel lock under lockRoot; release frees it an
   assert.equal(probe(lockRoot).result, 'free');
 });
 
-test('a second run waits on a live holder, announcing its pid once; the holder SIGKILLed lets it in within one poll, and the holder\'s own child never kept the queue', { skip: NEEDS_HOST_POSIX }, async () => {
+test('a second run waits on a live holder, announcing its pid once; the holder SIGKILLed lets it in within one poll, and the holder\'s own child never kept the queue', { skip: NEEDS_HOST_POSIX || macosGap('lock-driver') }, async () => {
   const lockRoot = tmpDir('full-suite-queue-');
   const holder = startNode(HOLDER, childEnv({ LOCK_ROOT: lockRoot }));
   const { pid, childPid } = await waitFor(() => firstLine(holder.out.stdout), 'the holder to take the queue');

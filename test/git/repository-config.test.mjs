@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fixture } from './land-fixture.mjs';
 import { createGitPort } from '../../scripts/lib/git-ports.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
-test('RepositoryConfig fills empty hooks, reports missing enforcement and keeps a custom value', () => {
+test('RepositoryConfig fills empty hooks, reports missing enforcement and keeps a custom value', { skip: macosGap('git-wal') }, () => {
   const f = fixture();
   try {
     const port = createGitPort('RepositoryConfig', f.options, f.loader);

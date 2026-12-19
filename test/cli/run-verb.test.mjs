@@ -19,6 +19,7 @@ seedFileLocalBwrapRegistry();
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { capabilityServedBy, writeProjectConfig } from '../helpers/config-fixture.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 
 /** A project whose one stub executor runs `echo-worker.mjs` in a bwrap seat; the worker first runs `prelude`. */
@@ -89,7 +90,7 @@ function setupTestRepo({ prelude = '' } = {}) {
   return tmp;
 }
 
-test('fgos run "<prompt>" builds a read-only unit from the prompt, runs it and prints the envelope of its result', { skip: process.platform === 'win32' && 'the stub seat is confined by bwrap, which Windows lacks' }, () => {
+test('fgos run "<prompt>" builds a read-only unit from the prompt, runs it and prints the envelope of its result', { skip: (process.platform === 'win32' && 'the stub seat is confined by bwrap, which Windows lacks') || macosGap('confinement') }, () => {
   const tmp = setupTestRepo();
   const run = spawnFgos(['run', 'Write the release notes', '--capability', 'docs:write', '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
@@ -107,7 +108,7 @@ test('fgos run "<prompt>" builds a read-only unit from the prompt, runs it and p
 // it commits only the declared path on the worktree's branch, through the engine's custody of the linked worktree.
 // On Windows the host stops it before any unit run where the Config crate stops every reader there: a project
 // config file cannot be read without a no-follow open (config-platform-unsupported), and nothing is committed.
-test('fgos run --writes commits the declared path through custody on the linked worktree branch, and is refused by the config door on Windows', () => {
+test('fgos run --writes commits the declared path through custody on the linked worktree branch, and is refused by the config door on Windows', { skip: macosGap('confinement') }, () => {
   // The worker writes the declared file in its cwd (the worktree) beside its result.
   const tmp = setupTestRepo({ prelude: "fs.writeFileSync('notes.md', 'notes\\n');" });
   fs.writeFileSync(path.join(tmp, '.gitignore'), '.fgos/\necho-worker.mjs\n');

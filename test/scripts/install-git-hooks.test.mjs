@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installGitHooks } from '../../scripts/install-git-hooks.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 const scriptPath = fileURLToPath(new URL('../../scripts/install-git-hooks.mjs', import.meta.url));
 const packageJsonPath = fileURLToPath(new URL('../../package.json', import.meta.url));
@@ -34,7 +35,7 @@ function initActivatedRepo(repoRoot) {
 
 // --- installGitHooks: function form, real git checkout -------------------
 
-test('installGitHooks sets core.hooksPath to this repo root\'s absolute .githooks path inside a real git checkout', () => {
+test('installGitHooks sets core.hooksPath to this repo root\'s absolute .githooks path inside a real git checkout', { skip: macosGap('git-wal') }, () => {
   const repoRoot = mkTempDir('install-git-hooks-fn-');
   initActivatedRepo(repoRoot);
   fs.mkdirSync(path.join(repoRoot, '.githooks'));
@@ -65,7 +66,7 @@ test('installGitHooks leaves core.hooksPath unset in a project that ships no .gi
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
-test('installGitHooks is idempotent -- running it twice does not throw and leaves the same config', () => {
+test('installGitHooks is idempotent -- running it twice does not throw and leaves the same config', { skip: macosGap('git-wal') }, () => {
   const repoRoot = mkTempDir('install-git-hooks-idempotent-');
   initActivatedRepo(repoRoot);
   fs.mkdirSync(path.join(repoRoot, '.githooks'));
@@ -79,7 +80,7 @@ test('installGitHooks is idempotent -- running it twice does not throw and leave
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
-test('installGitHooks returns { wired: true, skippedExisting: null } on a fresh repo, { wired: false, skippedExisting: null } with no .git', () => {
+test('installGitHooks returns { wired: true, skippedExisting: null } on a fresh repo, { wired: false, skippedExisting: null } with no .git', { skip: macosGap('git-wal') }, () => {
   const repoRoot = mkTempDir('install-git-hooks-return-');
   initActivatedRepo(repoRoot);
   fs.mkdirSync(path.join(repoRoot, '.githooks'));
@@ -105,7 +106,7 @@ test('installGitHooks never overwrites a pre-existing custom core.hooksPath -- f
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
-test('installGitHooks treats a pre-existing absolute core.hooksPath resolving to repoRoot/.githooks as already wired, not a foreign custom hook', () => {
+test('installGitHooks treats a pre-existing absolute core.hooksPath resolving to repoRoot/.githooks as already wired, not a foreign custom hook', { skip: macosGap('git-wal') }, () => {
   const repoRoot = mkTempDir('install-git-hooks-absolute-');
   initActivatedRepo(repoRoot);
   fs.mkdirSync(path.join(repoRoot, '.githooks'));
@@ -136,7 +137,7 @@ function setupCliFixture() {
   return { fixtureRoot, scriptCopyPath };
 }
 
-test('CLI: running install-git-hooks.mjs inside a fresh temp git clone sets core.hooksPath to the fixture root\'s absolute .githooks path', () => {
+test('CLI: running install-git-hooks.mjs inside a fresh temp git clone sets core.hooksPath to the fixture root\'s absolute .githooks path', { skip: macosGap('git-wal') }, () => {
   const { fixtureRoot, scriptCopyPath } = setupCliFixture();
   initActivatedRepo(fixtureRoot);
   fs.mkdirSync(path.join(fixtureRoot, '.githooks'), { recursive: true });

@@ -47,9 +47,7 @@ export function nativeAddonLibraryName(platform = process.platform) {
 }
 
 /** ABI provenance shared by release staging and the development host. */
-export function nativeAddonComponent(file, relativePath, repoRoot = REPO_ROOT) {
-  const target = releaseTargetForHost();
-  if (!target) throw new Error('Native addon release target unsupported');
+export function nativeAddonComponent(file, relativePath, repoRoot = REPO_ROOT, platform = process.platform, arch = process.arch) {
   const lock = fs.readFileSync(path.join(repoRoot, 'Cargo.lock'), 'utf8');
   const crateChecksums = {};
   for (const block of lock.split('[[package]]')) {
@@ -63,7 +61,7 @@ export function nativeAddonComponent(file, relativePath, repoRoot = REPO_ROOT) {
     }
   }
   if (Object.keys(crateChecksums).length !== 3) throw new Error('Expected three locked napi crates');
-  return { path: relativePath, digest: hashFile(file).slice(7), target: `${target.platform}-${target.arch}`, napiVersion: 8, crateChecksums, capabilities: gitCapabilitiesForHost() };
+  return { path: relativePath, digest: hashFile(file).slice(7), target: `${platform}-${arch}`, napiVersion: 8, crateChecksums, capabilities: gitCapabilitiesForHost(platform, arch) };
 }
 
 /**

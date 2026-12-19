@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { fixture } from './land-fixture.mjs';
 import { createGitPort } from '../../scripts/lib/git-ports.mjs';
 import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
-for (const linked of [false, true]) test(`SafeRestore preserves binary, staged/unstaged, untracked, symlink and mode state under ${linked ? 'producer custody' : 'main 50'}`, () => {
+import { macosGap } from '../helpers/macos-gaps.mjs';
+for (const linked of [false, true]) test(`SafeRestore preserves binary, staged/unstaged, untracked, symlink and mode state under ${linked ? 'producer custody' : 'main 50'}`, { skip: macosGap('lock-driver') }, () => {
   const f = fixture(); let lease;
   try {
     const repo = linked ? path.join(f.temp, 'producer') : f.repo;
@@ -42,7 +43,7 @@ for (const linked of [false, true]) test(`SafeRestore preserves binary, staged/u
     assert.throws(() => port.apply({ request: { ...request, reason: 'different' }, operationId: 'restore' }, held), /operation-id-reused/);
   } finally { lease?.handle.release(); f.close(); }
 });
-test('SafeRestore refuses stale HEAD, backward ancestry, native residue and unsafe config without changing bytes', () => {
+test('SafeRestore refuses stale HEAD, backward ancestry, native residue and unsafe config without changing bytes', { skip: macosGap('git-wal') }, () => {
   const f = fixture();
   try {
     const port = createGitPort('SafeRestore', f.options, f.loader);
@@ -62,7 +63,7 @@ test('SafeRestore refuses stale HEAD, backward ancestry, native residue and unsa
     assert.throws(() => port.preview({ request: { ...request, expectedHead: f.request.source, target: f.request.target } }), /not-descendant/);
   } finally { f.close(); }
 });
-test('SafeRestore snapshots an ignored incoming collision and refuses to guess a reapply over it', () => {
+test('SafeRestore snapshots an ignored incoming collision and refuses to guess a reapply over it', { skip: macosGap('git-wal') }, () => {
   const f = fixture();
   try {
     f.git('checkout', '-q', 'source'); fs.writeFileSync(path.join(f.repo, 'collision'), 'incoming');

@@ -249,19 +249,24 @@ test('fgos falls back to a real PATH install under zsh, not just bash (regressio
 
 test('fgos prints a clear error when no activation answers and no PATH install exists', () => {
   const repoRoot = setupRepo('fgos-shell-integration-no-bin-no-path-');
+  const tempHome = mkTempDir('fgos-shell-integration-no-bin-home-');
   const bashDir = path.dirname(execFileSync('which', ['bash']).toString().trim());
   const gitDir = path.dirname(execFileSync('which', ['git']).toString().trim());
   const minimalPath = [...new Set([bashDir, gitDir])].join(':');
 
-  const result = spawnSync('bash', ['-c', `source "${scriptPath}"; fgos --x`], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    env: { PATH: minimalPath },
-  });
+  try {
+    const result = spawnSync('bash', ['-c', `source "${scriptPath}"; fgos --x`], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      env: { HOME: tempHome, PATH: minimalPath },
+    });
 
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /no activated release for .* and no fgos install on PATH \(install with fgctl\)/);
-  fs.rmSync(repoRoot, { recursive: true, force: true });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /no activated release for .* and no fgos install on PATH \(install with fgctl\)/);
+  } finally {
+    fs.rmSync(repoRoot, { recursive: true, force: true });
+    fs.rmSync(tempHome, { recursive: true, force: true });
+  }
 });
 
 test('fgos auto-appends --dir "$root" when caller omits --dir', () => {

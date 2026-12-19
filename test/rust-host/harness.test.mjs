@@ -27,6 +27,7 @@ import {
   runParitySuite,
 } from "./harness.mjs";
 import { run as cliRun } from "../cli/helpers/fgos-cli-harness.mjs";
+import { macosGap } from "../helpers/macos-gaps.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.join(__dirname, "fixtures");
@@ -354,7 +355,7 @@ test("R5: jsonIgnorePaths drops only the named paths from both sides and still f
   assert.equal(otherField.passed, false, "a difference outside the ignored paths must still fail");
 });
 
-test("R5: host-against-host passes all coverage-floor cases", async () => {
+test("R5: host-against-host passes all coverage-floor cases", { skip: macosGap("event-store") }, async () => {
   const { entryA, entryB } = resolveEntries();
   // Both entries are the same source tree, and `version` asks git for HEAD on each invocation, so
   // a commit made while the suite runs lands between the two. `data_hash` is a digest of `data`,

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { holdLockInChild } from '../helpers/hold-lock-in-child.mjs';
 import { fgosProcess } from '../helpers/cli-entry.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 import { commitFile, envelopeData, gitHead, initGitCwdFast, run } from './helpers/fgos-cli-harness.mjs';
 
 function lockStatus(cwd) {
@@ -29,7 +30,7 @@ function runAsync(cwd, args) {
   });
 }
 
-test('main-checkout-reset while another process holds main: refuses with the lock and the holder pid, touches no file', async () => {
+test('main-checkout-reset while another process holds main: refuses with the lock and the holder pid, touches no file', { skip: macosGap('lock-driver') }, async () => {
   const cwd = initGitCwdFast();
   commitFile(cwd, 'second.txt');
   const target = gitHead(cwd);

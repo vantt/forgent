@@ -38,7 +38,7 @@ test('the recorder writes the repository files a test process loads, reads, list
       "fs.readFileSync(new URL('./data/note.txt', import.meta.url));",
       "fs.readdirSync(new URL('./data/', import.meta.url).pathname.replace(/\\/$/, ''));",
       "fs.existsSync(new URL('./absent.json', import.meta.url));",
-      "fs.readFileSync('/etc/hostname');",
+      "fs.readFileSync('/etc/hosts');",
       "spawnSync(process.execPath, [new URL('./tool.mjs', import.meta.url).pathname]);",
       '',
     ].join('\n'));

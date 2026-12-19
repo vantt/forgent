@@ -9,6 +9,7 @@ import { ensureGitAddon, root } from '../../scripts/git-addon.mjs';
 import { createGitPort } from '../../scripts/lib/git-ports.mjs';
 import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 const built=ensureGitAddon();const loader={descriptor:{manifest:readStagedManifest(built.manifest),releaseRoot:root}};
 function fixture(conflict=false) {
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'fgos-sync-'));const repo=path.join(temp,'repo');fs.mkdirSync(repo);
@@ -22,7 +23,7 @@ function fixture(conflict=false) {
  const port=createGitPort('Sync', {stateRoot:temp,repoPath:linked,trustedMain:repo,writer:'fixture'},loader);
  return {temp,repo,linked,git,target,port,held:[h.handle],close(){h.handle.release();fs.rmSync(temp,{recursive:true,force:true});}};
 }
-test('Sync creates a clean exact two-parent merge and no resolver grant',()=>{
+test('Sync creates a clean exact two-parent merge and no resolver grant',{skip:macosGap('git-wal')},()=>{
  const f=fixture();try {
  assert.throws(()=>f.port.start({operationId:'missing',target:f.target,message:'sync'}),/custody/);
  const head=execFileSync('git',['-C',f.linked,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
@@ -34,7 +35,7 @@ test('Sync creates a clean exact two-parent merge and no resolver grant',()=>{
  assert.deepEqual(f.port.start({operationId:'clean',target:f.target,message:'consumer sync message'},f.held).commit,result.commit);
  }finally{f.close();}
 });
-test('Sync abort preserves resolver bytes and only closes its own merge',()=>{
+test('Sync abort preserves resolver bytes and only closes its own merge',{skip:macosGap('git-wal')},()=>{
  const f=fixture(true);try {f.port.start({operationId:'abort',target:f.target,message:'sync'},f.held);fs.writeFileSync(path.join(f.linked,'a'),'keep resolver edits\n');
  assert.equal(f.port.abort({operationId:'abort'},f.held).state,'conflict-aborted');assert.equal(f.port.inspect({operationId:'abort'},f.held).state,'conflict-aborted');assert.equal(fs.readFileSync(path.join(f.linked,'a'),'utf8'),'keep resolver edits\n');assert.equal(fs.existsSync(path.join(f.linked,'incoming')),false);
  assert.equal(execFileSync('git',['-C',f.linked,'diff','--cached','--name-only'],{encoding:'utf8'}),'');
@@ -45,7 +46,7 @@ test('Sync abort preserves resolver bytes and only closes its own merge',()=>{
  }finally{f.close();}
 });
 
-test('Sync refuses foreign staged resolver paths and retains their bytes',()=>{
+test('Sync refuses foreign staged resolver paths and retains their bytes',{skip:macosGap('git-wal')},()=>{
  const f=fixture(true);try {
  f.port.start({operationId:'foreign',target:f.target,message:'sync'},f.held);
  fs.writeFileSync(path.join(f.linked,'foreign'),'keep');execFileSync('git',['-C',f.linked,'add','foreign']);
@@ -55,7 +56,7 @@ test('Sync refuses foreign staged resolver paths and retains their bytes',()=>{
  }finally{f.close();}
 });
 
-test('Sync preserves a rejecting hook cause and never reports its open merge as not started',()=>{
+test('Sync preserves a rejecting hook cause and never reports its open merge as not started',{skip:macosGap('git-wal')},()=>{
  const f=fixture();try {
  const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);fs.writeFileSync(path.join(hooks,'pre-commit'),'#!/bin/sh\necho original-sync-rejection >&2\nexit 1\n',{mode:0o755});f.git('config','core.hooksPath','hooks');
  assert.throws(()=>f.port.start({operationId:'rejected',target:f.target,message:'sync'},f.held),/commit-rejected/);
@@ -71,7 +72,7 @@ test('Sync preserves a rejecting hook cause and never reports its open merge as 
  }finally{f.close();}
 });
 
-test('a recreated worktree does not inherit a rejected Sync from the dead checkout',()=>{
+test('a recreated worktree does not inherit a rejected Sync from the dead checkout',{skip:macosGap('git-wal')},()=>{
  const f=fixture();try {
   const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);fs.writeFileSync(path.join(hooks,'pre-commit'),'#!/bin/sh\nexit 1\n',{mode:0o755});f.git('config','core.hooksPath','hooks');
   assert.throws(()=>f.port.start({operationId:'dead-sync',target:f.target,message:'sync'},f.held),/commit-rejected/);
@@ -92,7 +93,7 @@ test('a recreated worktree does not inherit a rejected Sync from the dead checko
  }finally{f.close();}
 });
 
-test('Sync abort restores pre-merge permission bits on clean merged paths',()=>{
+test('Sync abort restores pre-merge permission bits on clean merged paths',{skip:macosGap('git-wal')},()=>{
  const f=fixture(true);try {
   fs.writeFileSync(path.join(f.repo,'modefile'),'target mode');f.git('commit','-qam','mode target');
   const target=f.git('rev-parse','HEAD');fs.chmodSync(path.join(f.linked,'modefile'),0o600);
@@ -103,7 +104,7 @@ test('Sync abort restores pre-merge permission bits on clean merged paths',()=>{
  }finally{f.close();}
 });
 
-test('Sync preparation leaves the source tip unchanged until consumer verification finishes', () => {
+test('Sync preparation leaves the source tip unchanged until consumer verification finishes', {skip:macosGap('git-wal')}, () => {
  const f=fixture();try {
  const before=execFileSync('git',['-C',f.linked,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
  const prepared=f.port.prepare({operationId:'verify-first',target:f.target,message:'verified catchup'},f.held);

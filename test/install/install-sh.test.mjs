@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import test, { describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { tarRenameArgs } from '../helpers/tar-rename.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -356,7 +357,7 @@ const target = 'x86_64-unknown-linux-gnu';
 const hostTools = ['id', 'uname', 'mktemp', 'tar', 'awk', 'cut', 'tr', 'rm', 'mkdir', 'cp', 'chmod', 'mv', 'wc', 'cat', 'date', 'dirname', 'basename', 'head', 'sed', 'grep', 'timeout', 'ls', 'sleep', 'gzip'];
 const withHash = [...hostTools, 'sha256sum'];
 
-function writeFixtureTar(dir, name, entries, { transform } = {}) {
+function writeFixtureTar(dir, name, entries, { rename } = {}) {
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-fx-src-'));
   try {
     for (const [entry, content] of Object.entries(entries)) {
@@ -365,7 +366,7 @@ function writeFixtureTar(dir, name, entries, { transform } = {}) {
       fs.writeFileSync(file, content, { mode: 0o755 });
     }
     const args = ['-czf', path.join(dir, name)];
-    if (transform) args.push('-P', `--transform=${transform}`);
+    if (rename) args.push('-P', ...tarRenameArgs(...rename));
     execFileSync('tar', [...args, ...Object.keys(entries)], { cwd: src });
   } finally {
     fs.rmSync(src, { recursive: true, force: true });
@@ -377,10 +378,10 @@ function sha256Of(file) {
 }
 
 /** A release directory holding one fgctl tarball and its SHA256SUMS; returns its file:// URL. */
-function makeMirror({ version = 'v0.2.0', entries = { fgctl: '#!/bin/sh\necho fixture-fgctl\n' }, transform, sums } = {}) {
+function makeMirror({ version = 'v0.2.0', entries = { fgctl: '#!/bin/sh\necho fixture-fgctl\n' }, rename, sums } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgctl-mirror-'));
   const name = `fgctl-${version}-${target}.tar.gz`;
-  writeFixtureTar(dir, name, entries, { transform });
+  writeFixtureTar(dir, name, entries, { rename });
   const hash = sha256Of(path.join(dir, name));
   fs.writeFileSync(path.join(dir, 'SHA256SUMS'), sums ? sums(name, hash) : `${hash}  ${name}\n`);
   return { dir, name, url: `file://${dir}` };
@@ -693,8 +694,8 @@ describe('install.sh safety and shape', { skip: process.platform === 'win32' ? '
 
   test('an archive that tries to leave its directory, or has no fgctl at its root, is refused', async () => {
     const cases = [
-      ['a ../ member', { entries: { fgctl: 'bin', stray: 'x' }, transform: 's,^stray$,../stray,' }, /unsafe path/],
-      ['an absolute member', { entries: { fgctl: 'bin', stray: 'x' }, transform: 's,^stray$,/tmp/stray,' }, /unsafe path/],
+      ['a ../ member', { entries: { fgctl: 'bin', stray: 'x' }, rename: ['stray', '../stray'] }, /unsafe path/],
+      ['an absolute member', { entries: { fgctl: 'bin', stray: 'x' }, rename: ['stray', '/tmp/stray'] }, /unsafe path/],
       ['fgctl only below a directory', { entries: { 'bin/fgctl': 'bin' } }, /fgctl/],
     ];
     for (const [label, options, pattern] of cases) {

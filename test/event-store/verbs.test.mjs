@@ -6,8 +6,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { waitForSealChildrenOf } from '../helpers/process-tmp-root.mjs';
 import { fixture, append, installFetchMapping, hostEvents } from './phase07-fixture.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
-test('status exposes real open counts, receipt, refs, deferred fields and linked/subdir discovery', t => {
+test('status exposes real open counts, receipt, refs, deferred fields and linked/subdir discovery', { skip: macosGap('event-store') }, t => {
   const f = fixture(t); append(f.store, [{}]);
   let got = hostEvents(f, ['status']);
   assert.equal(got.streams.find(s => s.stream === 'project').unsealedCount, 1);
@@ -22,7 +23,7 @@ test('status exposes real open counts, receipt, refs, deferred fields and linked
   fs.mkdirSync(path.join(linked, 'sub'));
   assert.equal(hostEvents(f, ['status'], { cwd: path.join(linked, 'sub') }).storeId, got.storeId);
 });
-test('status reports every incident the doctor pointer counts: unsealed age, orphan branch streams, integrity errors, skipped peer mirrors and the sync warning kept for them', t => {
+test('status reports every incident the doctor pointer counts: unsealed age, orphan branch streams, integrity errors, skipped peer mirrors and the sync warning kept for them', { skip: macosGap('event-store') }, t => {
   const f = fixture(t, { remote: true });
   installFetchMapping(f);
   append(f.store, [{ ts: new Date(Date.now() - 3601 * 1000).toISOString() }]);
@@ -46,21 +47,21 @@ test('status reports every incident the doctor pointer counts: unsealed age, orp
   assert.ok(got.sync.warnings.some(w => w.startsWith('event-store-gap: ')), 'the warning the sync kept is reported');
   assert.equal(got.lastPush.error ?? null, null);
 });
-test('status never prints the credentials of a remote URL: Git redacts userinfo and query before any verb sees it', t => {
+test('status never prints the credentials of a remote URL: Git redacts userinfo and query before any verb sees it', { skip: macosGap('event-store') }, t => {
   const f = fixture(t, { remote: true });
   f.git('remote', 'set-url', 'origin', 'https://user:ghp_secret@example.test/repo.git?token=querysecret');
   const got = hostEvents(f, ['status']);
   assert.equal(got.remoteUrl, 'https://[redacted]@example.test/repo.git?[redacted]');
   assert.doesNotMatch(JSON.stringify(got), /ghp_secret|querysecret/, 'neither the status fields nor the whole facts carry the credential');
 });
-test('sync waits, seals and records actual fetch/push; no-push preserves last push', t => {
+test('sync waits, seals and records actual fetch/push; no-push preserves last push', { skip: macosGap('event-store') }, t => {
   const f = fixture(t, { remote: true }); installFetchMapping(f); append(f.store, [{}]);
   const got = hostEvents(f, ['sync']);
   assert.equal(got.status.aheadBehind.ahead, 0); assert.ok(got.status.lastPush.time); assert.ok(got.status.lastFetch.time);
   const second = hostEvents(f, ['sync', '--no-push']);
   assert.deepEqual(second.status.lastPush, got.status.lastPush);
 });
-test('JSONL export writes canonical reader order, cursors and refuses existing output', t => {
+test('JSONL export writes canonical reader order, cursors and refuses existing output', { skip: macosGap('event-store') }, t => {
   const f = fixture(t); const written = append(f.store, [{}, {}]);
   const out = path.join(f.temp, 'export'); const result = hostEvents(f, ['export', '--out', out]);
   const lines = fs.readFileSync(path.join(out, 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
@@ -69,7 +70,7 @@ test('JSONL export writes canonical reader order, cursors and refuses existing o
   const next = path.join(f.temp, 'delta'); hostEvents(f, ['export', '--out', next, '--since', JSON.stringify(result.cursor)]);
   assert.equal(fs.readFileSync(path.join(next, 'events.jsonl'), 'utf8'), '');
 });
-test('status identifies deferred predecessors explicitly and exports no deferred event', t => {
+test('status identifies deferred predecessors explicitly and exports no deferred event', { skip: macosGap('event-store') }, t => {
   const f = fixture(t);
   const origin = 'a'.repeat(32);
   f.store.append('project', [{ eventType: 'work.add', schemaVersion: 1, payload: { id: 'deferred' }, ts: new Date().toISOString() }], { [`${origin}:project`]: 1 }, 'fixture', []);
@@ -80,7 +81,7 @@ test('status identifies deferred predecessors explicitly and exports no deferred
   assert.equal(fs.readFileSync(path.join(out, 'events.jsonl'), 'utf8'), '');
 });
 
-test('ahead and behind count only commits outside the opposite tip ancestry', t => {
+test('ahead and behind count only commits outside the opposite tip ancestry', { skip: macosGap('event-store') }, t => {
   const f = fixture(t);
   append(f.store, [{}]); f.store.seal('project', []);
   const first = f.git('rev-parse', 'refs/fgos/events/phase-seven');

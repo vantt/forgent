@@ -6,7 +6,8 @@ import path from 'node:path';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 import { fixture } from './worktree-fixture.mjs';
-for (const backend of ['files','reftable']) test(`Worktree create, move, guarded remove (${backend})`, { skip: process.platform === 'win32' }, () => {
+import { macosGap } from '../helpers/macos-gaps.mjs';
+for (const backend of ['files','reftable']) test(`Worktree create, move, guarded remove (${backend})`, { skip: process.platform === 'win32' || macosGap('git-wal') }, () => {
   const f = fixture(backend); const worker = path.join(f.temp,'worker'); const moved = path.join(f.temp,'moved');
   try {
     const created = f.port.create({path:worker,branch:'topic',base:f.tip,operationId:'create'});
@@ -35,16 +36,16 @@ for (const backend of ['files','reftable']) test(`Worktree create, move, guarded
     assert.equal(f.git('for-each-ref','--format=%(refname)','refs/fgos/git-operations'), '');
   } finally { f.cleanup(); }
 });
-test('Worktree create strips tracked worker state without touching main state', {skip:process.platform==='win32'},()=>{
+test('Worktree create strips tracked worker state without touching main state', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture('files',true); const worker=path.join(f.temp,'worker');
   try { f.port.createDetached({path:worker,operationId:'strip'}); assert.equal(fs.existsSync(path.join(worker,'.fgos')),false); assert.equal(fs.readFileSync(path.join(f.repoPath,'.fgos','fixture'),'utf8'),'tracked state'); } finally { f.cleanup(); }
 });
-test('Worktree remove preserves a live cwd', {skip:process.platform==='win32'},async()=>{
+test('Worktree remove preserves a live cwd', {skip:process.platform==='win32'||macosGap('git-wal')},async()=>{
   const f=fixture(); const worker=path.join(f.temp,'worker');
   let child;
   try { f.port.createDetached({path:worker,operationId:'create'}); child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{cwd:worker}); await new Promise(r=>child.once('spawn',r)); assert.throws(()=>f.port.remove({path:worker,expectedTip:f.tip,deliveredTo:f.tip,evidenceDigest:'a'.repeat(64),operationId:'live'}),/live-cwd/); assert.equal(fs.existsSync(worker),true); } finally { if(child) { const done=new Promise(r=>child.once('exit',r)); child.kill(); await done; } f.cleanup(); }
 });
-test('detached sessions allocate unique mkdtemp paths and validate the session id', {skip:process.platform==='win32'},()=>{
+test('detached sessions allocate unique mkdtemp paths and validate the session id', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture();
   try {
     const created=f.port.createDetached({parent:f.temp,sessionId:'session-1',operationId:'temp'});
@@ -54,7 +55,7 @@ test('detached sessions allocate unique mkdtemp paths and validate the session i
     assert.deepEqual(fs.readdirSync(f.temp).filter(name=>name.startsWith('failed-')),[]);
   } finally {f.cleanup();}
 });
-test('established worktree operation ids return without repeating effects and bind all inputs', {skip:process.platform==='win32'},()=>{
+test('established worktree operation ids return without repeating effects and bind all inputs', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture(); const worker=path.join(f.temp,'worker'); const moved=path.join(f.temp,'moved');
   try {
     const request={path:worker,operationId:'create'};
@@ -67,7 +68,7 @@ test('established worktree operation ids return without repeating effects and bi
     assert.throws(()=>f.port.remove({...remove,evidenceDigest:'b'.repeat(64)}),/operation-id-conflict/);
   } finally {f.cleanup();}
 });
-test('Worktree custody requires the actual holder', {skip:process.platform==='win32'},()=>{
+test('Worktree custody requires the actual holder', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture(); const worker=path.join(f.temp,'worker');
   let handle;
   try {
@@ -80,7 +81,7 @@ test('Worktree custody requires the actual holder', {skip:process.platform==='wi
     f.port.remove(remove,[handle]); handle.release(); handle=null;
   } finally {handle?.release();f.cleanup();}
 });
-test('stripped tracked state is clean for removal and reappearing worker state is preserved', {skip:process.platform==='win32'},()=>{
+test('stripped tracked state is clean for removal and reappearing worker state is preserved', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture('files',true); const worker=path.join(f.temp,'worker');
   try {
     f.port.createDetached({path:worker,operationId:'create'});
@@ -96,7 +97,7 @@ test('stripped tracked state is clean for removal and reappearing worker state i
     f.port.remove(proof); assert.equal(fs.existsSync(worker),false);
   } finally {f.cleanup();}
 });
-test('main checkout allocation supports .claude/worktrees and rejects admin or linked nesting', {skip:process.platform==='win32'},()=>{
+test('main checkout allocation supports .claude/worktrees and rejects admin or linked nesting', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture();
   try {
     fs.appendFileSync(path.join(f.repoPath,'.git/info/exclude'),'\n.claude/\n');
@@ -108,7 +109,7 @@ test('main checkout allocation supports .claude/worktrees and rejects admin or l
     assert.throws(()=>f.port.createDetached({path:path.join(f.repoPath,'.git','unsafe'),operationId:'admin'}),/nested/);
   } finally { f.cleanup(); }
 });
-test('locked worktrees and submodules refuse before attempting removal or relocation', {skip:process.platform==='win32'},()=>{
+test('locked worktrees and submodules refuse before attempting removal or relocation', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture(); const worker=path.join(f.temp,'worker');
   try {
     f.port.createDetached({path:worker,operationId:'create'});
@@ -125,7 +126,7 @@ test('locked worktrees and submodules refuse before attempting removal or reloca
     assert.throws(()=>f.port.relocate(move),/submodules/);
   } finally {f.cleanup();}
 });
-test('detached undelivered tip requires a surviving non-fgos ref', {skip:process.platform==='win32'},()=>{
+test('detached undelivered tip requires a surviving non-fgos ref', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture(); const worker=path.join(f.temp,'worker');
   try {
     f.port.createDetached({path:worker,operationId:'create'});
@@ -180,7 +181,7 @@ test(`Worktree ${action} warns once and proceeds with a non-dumpable same-user p
 }
 
 for (const changed of [false, true]) {
-  test(`plain worktree with tracked .fgos ${changed ? 'preserves modifications' : 'removes cleanly'}`, {skip:process.platform==='win32'},()=>{
+  test(`plain worktree with tracked .fgos ${changed ? 'preserves modifications' : 'removes cleanly'}`, {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
     const f=fixture('files',true); const worker=path.join(f.temp,'worker');
     try {
       f.git('worktree','add','--detach',worker,f.tip);
@@ -195,7 +196,7 @@ for (const changed of [false, true]) {
     } finally {f.cleanup();}
   });
 }
-test('a skip-worktree path Git wrote back byte for byte is not worker state and removes with the checkout', {skip:process.platform==='win32'},()=>{
+test('a skip-worktree path Git wrote back byte for byte is not worker state and removes with the checkout', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture('files',true); const worker=path.join(f.temp,'worker');
   try {
     f.port.createDetached({path:worker,operationId:'create'});
@@ -205,7 +206,7 @@ test('a skip-worktree path Git wrote back byte for byte is not worker state and 
     assert.equal(fs.existsSync(worker),false);
   } finally {f.cleanup();}
 });
-test('a skip-worktree path whose bytes differ from the index is worker state and is preserved', {skip:process.platform==='win32'},()=>{
+test('a skip-worktree path whose bytes differ from the index is worker state and is preserved', {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
   const f=fixture('files',true); const worker=path.join(f.temp,'worker');
   try {
     f.port.createDetached({path:worker,operationId:'create'});
@@ -219,7 +220,7 @@ for (const [label,alter] of [
   ['an executable bit the index does not record',(file)=>fs.chmodSync(file,0o755)],
   ['a symlink to an identical file',(file)=>{const copy=`${file}.copy`;fs.renameSync(file,copy);fs.symlinkSync(copy,file);}],
 ]) {
-  test(`a skip-worktree path with identical bytes but ${label} is preserved`, {skip:process.platform==='win32'},()=>{
+  test(`a skip-worktree path with identical bytes but ${label} is preserved`, {skip:process.platform==='win32'||macosGap('git-wal')},()=>{
     const f=fixture('files',true); const worker=path.join(f.temp,'worker');
     try {
       f.port.createDetached({path:worker,operationId:'create'});

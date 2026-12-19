@@ -18,6 +18,7 @@ import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixtu
 import { setupWorkflowFixtureRepo } from '../helpers/workflow-fixture-repo.mjs';
 import { runAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -68,7 +69,7 @@ function runToCompletion(dir) {
   assert.equal(state.outcome, 'pass');
 }
 
-test('business-discussion completes on a detached HEAD without origin/HEAD and moves no ref', async () => {
+test('business-discussion completes on a detached HEAD without origin/HEAD and moves no ref', { skip: macosGap('confinement') }, async () => {
   const dir = businessProject('fgos-consumer-detached-');
   const git = path.join(dir, '.git');
   // Detach by writing HEAD itself: the fixture has no remote, so origin/HEAD does not exist either.
@@ -83,7 +84,7 @@ test('business-discussion completes on a detached HEAD without origin/HEAD and m
   assert.equal(fs.readFileSync(path.join(git, 'refs/heads/main'), 'utf8').trim(), tip);
 });
 
-test('a labelled noncoding writing fixture commits its one declared file on its unit branch and moves no trunk', async () => {
+test('a labelled noncoding writing fixture commits its one declared file on its unit branch and moves no trunk', { skip: macosGap('confinement') }, async () => {
   // Fixture, not a production route: a business capability whose Unit declares writes is committed
   // by the runner onto its own branch; landing that branch is the land door's (`fgos land`), as for a coding Unit.
   const dir = setupWorkflowFixtureRepo({

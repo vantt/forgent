@@ -43,7 +43,7 @@ export const STALE_RUN_DIR_MS = 10 * 60 * 1000;
 /**
  * Remove one invocation's staged host, unless a process still runs from it: a detached run supervisor
  * (or its gate) started by the host keeps executing it, and its attempt steps run it again by path.
- * Where the door cannot scan (`unsupported`: Windows, macOS) nothing proves the directory unused, so it is kept;
+ * Where the door cannot scan (`unsupported`) nothing proves the directory unused, so it is kept;
  * `pruneRunDirs` removes it once it is stale.
  * A view the scan could not read (`unreadable`) is not treated as a holder: it belongs to another user (permission
  * denied; on Linux most views are such), and the detached child of this launcher always runs as our own user.

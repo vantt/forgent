@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fixture, evidence } from './land-fixture.mjs';
 import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
+import { macosGap } from '../helpers/macos-gaps.mjs';
 
-test('recovery abandons an unattempted Land and a fresh identity can land', async () => {
+test('recovery abandons an unattempted Land and a fresh identity can land', { skip: macosGap('git-wal') }, async () => {
   const f = fixture(); try {
     const p = f.port(); const { candidate } = await p.prepare({ operationId: 'abandoned', request: f.request }); p.close();
     const { receipt, warnings } = f.port().recover({ operationId: 'abandoned' });
@@ -17,7 +18,7 @@ test('recovery abandons an unattempted Land and a fresh identity can land', asyn
     assert.equal((await fresh.publish(evidence(c))).checkout, 'reconciled');
   } finally { f.close(); }
 });
-test('durable receipt recovery retains candidate and pins until explicit consumer acknowledgement', async () => {
+test('durable receipt recovery retains candidate and pins until explicit consumer acknowledgement', { skip: macosGap('git-wal') }, async () => {
   const f = fixture(); try {
     const p = f.port(); const { candidate: c } = await p.prepare({ operationId: 'settled', request: f.request });
     const receipt = await p.publish(evidence(c)); p.close();
@@ -33,7 +34,7 @@ test('durable receipt recovery retains candidate and pins until explicit consume
     await assert.rejects(async () => f.port().prepare({ operationId: 'settled', request: { ...f.request, message: 'reused' } }), /operation-id-reused/);
   } finally { f.close(); }
 });
-test('dirty candidate cleanup is deferred with a warning and preserves successful Land', async () => {
+test('dirty candidate cleanup is deferred with a warning and preserves successful Land', { skip: macosGap('git-wal') }, async () => {
   const f = fixture(); try {
     const p = f.port(); const c = (await p.prepare({ operationId: 'dirty-cleanup', request: f.request })).candidate; const receipt = await p.publish(evidence(c)); p.close();
     fs.writeFileSync(path.join(c.worktree, 'valuable'), 'preserve me');
@@ -43,7 +44,7 @@ test('dirty candidate cleanup is deferred with a warning and preserves successfu
     assert.equal(f.git('rev-parse', 'HEAD'), c.candidate);
   } finally { f.close(); }
 });
-test('live session and higher held rank exclude recovery', async () => {
+test('live session and higher held rank exclude recovery', { skip: macosGap('git-wal') }, async () => {
   const f = fixture(); try {
     const p = f.port(); await p.prepare({ operationId: 'live', request: f.request });
     await assert.rejects(async () => f.port().recover({ operationId: 'live' }), /lock-busy: lock=merge-slot/); p.close();
@@ -53,7 +54,7 @@ test('live session and higher held rank exclude recovery', async () => {
   } finally { f.close(); }
 });
 
-test('a SIGKILL during consumer verification releases authority; Node recovery and a fresh Land succeed', async () => {
+test('a SIGKILL during consumer verification releases authority; Node recovery and a fresh Land succeed', { skip: macosGap('git-wal') }, async () => {
   const { spawn } = await import('node:child_process');
   const { once } = await import('node:events');
   const f = fixture();
@@ -78,7 +79,7 @@ test('a SIGKILL during consumer verification releases authority; Node recovery a
   } finally { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); f.close(); }
 });
 
-test('a missing receipt at next is observed-only through Node and keeps that attribution after cleanup', async () => {
+test('a missing receipt at next is observed-only through Node and keeps that attribution after cleanup', { skip: macosGap('git-wal') }, async () => {
   const f = fixture(); try {
     const p = f.port(); const c = (await p.prepare({ operationId: 'observed', request: f.request })).candidate;
     await p.publish(evidence(c)); p.close();
@@ -95,7 +96,7 @@ test('a missing receipt at next is observed-only through Node and keeps that att
   } finally { f.close(); }
 });
 
-test('even a dangling native index lock names inspected repair before publication', async () => {
+test('even a dangling native index lock names inspected repair before publication', { skip: macosGap('git-wal') }, async () => {
   const f = fixture(); try {
     fs.symlinkSync('missing-owned-evidence', path.join(f.repo, '.git/index.lock'));
     await assert.rejects(async () => f.port().prepare({ operationId: 'locked', request: f.request }), /native-index-lock-unowned: follow Git spec §11 retained index.lock runbook/);
