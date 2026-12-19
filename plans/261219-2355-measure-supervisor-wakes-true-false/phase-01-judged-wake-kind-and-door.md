@@ -13,8 +13,10 @@
   (it forwards a `fgos.coordination.act` record) and the helper `observe_records`.
 - `docs/platform/observe/spec.md`: the line that lists `fgos.coordination.act`.
 - `apps/fgos/src/wiring/supervision.rs`, `impl wake::Telemetry for HostTelemetry`: a wake record's subject is
-  `event:<event id>` when the wake came from an event, else `session:<writer>`. Its trigger is the event kind or the
-  caller's trigger (`manual`, ...).
+  `event:<id>` when the wake came from the watcher, else `session:<writer>`. The id is the raised event's subject (a
+  lead role, a run id), not the event id, and the trigger is the event's kind (`packages/supervision/rust/src/watcher.rs`,
+  `fn wake`) or the caller's trigger (`manual`, ...). A subject can wake twice in a window, which is why the judged
+  record carries the wake's own instant.
 - The owner's answer to q-2uhe2ybncd (`fgos questions show q-2uhe2ybncd`).
 
 ## Files it may write
@@ -25,7 +27,7 @@ answer A), `apps/fgos/tests/supervision_verbs.rs`, `core/watcher/README.md`, `do
 
 ## Steps
 
-1. Declare in `observe-kinds.json` the attrs `fgos.coordination.verdict` (`values: ["true", "false", "unjudged"]`),
+1. Declare in `observe-kinds.json` the attrs `fgos.coordination.wakeAt` (string, RFC 3339), `fgos.coordination.verdict` (`values: ["true", "false", "unjudged"]`),
    `fgos.coordination.reason`, `fgos.coordination.window` and `fgos.coordination.release` (strings). Declare the
    kind `fgos.coordination.wake-judged`: subjects `["event", "session"]` (the wake record's own subject kinds), attrs
    `fgos.supervisor.trigger` plus the four above, `measures: []`, `prunable: true`, `retention: "30d"`.

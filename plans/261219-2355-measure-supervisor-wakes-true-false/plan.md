@@ -35,8 +35,11 @@ The owner asked on 2026-12-19 (row p-3b7h4nmbvs) to answer two debt rows with on
 After this plan:
 
 1. A judged wake is a recorded fact. A new kind, `fgos.coordination.wake-judged`, is declared beside the other
-   coordination kinds in `packages/supervision/rust/observe-kinds.json`. Its subject is the wake's event id. It
-   carries the wake's trigger, a verdict (`true`, `false` or `unjudged`), one reason line, and the window and release
+   coordination kinds in `packages/supervision/rust/observe-kinds.json`. Its subject is the wake record's own
+   subject. That is not an event id: the watcher passes the raised event's kind as the trigger and the event's
+   subject (a lead role, a run id) as the subject (`packages/supervision/rust/src/watcher.rs`, `fn wake`). One subject
+   can wake twice in a window, so the record also carries `fgos.coordination.wakeAt`, the wake record's own instant.
+   It carries the wake's trigger, a verdict (`true`, `false` or `unjudged`), one reason line, and the window and release
    it was measured on. It sits under the `fgos.coordination.` prefix on purpose. A confined head's request socket
    accepts only that prefix for `metrics record` (`packages/run-supervisor/rust/src/head_relay.rs`,
    `COORDINATION_KIND_PREFIX`), so the supervisor can write it with no new relay rule.
@@ -68,8 +71,8 @@ What the plan found while planning (2026-12-19, on fg-server):
 
 ## Acceptance criteria
 
-1. [core] `packages/supervision/rust/observe-kinds.json` declares `fgos.coordination.wake-judged` (subject `event`;
-   attrs `fgos.supervisor.trigger`, `fgos.coordination.verdict` with the closed values `true|false|unjudged`,
+1. [core] `packages/supervision/rust/observe-kinds.json` declares `fgos.coordination.wake-judged` (subjects `event`
+   and `session`, as the wake record's; attrs `fgos.supervisor.trigger`, `fgos.coordination.wakeAt`, `fgos.coordination.verdict` with the closed values `true|false|unjudged`,
    `fgos.coordination.reason`, `fgos.coordination.window`, `fgos.coordination.release`; prunable, retention 30d like
    its siblings). Proof: the extended test in `apps/fgos/tests/supervision_verbs.rs` (phase 1 names it). A
    wake-judged record sent through `fgos metrics record --json -` is stored. The same record with verdict `maybe` is
@@ -137,7 +140,10 @@ What the plan found while planning (2026-12-19, on fg-server):
 | closing gate on the plan's own change | fgos release check --worktree <plan worktree> | lead |
 | land the plan branch | fgos land <plan branch> | lead |
 
-`metrics record` is `allow` for the supervisor persona. `metrics query` matches no row today, so a confined head is
+`metrics record` is `allow` for the supervisor persona and not for the lead (no row, so a lead is asked). The
+supervisor therefore runs phase 2 steps 1-6: the lead asks for it once with
+`fgos supervisor raise --kind coordination-help --ref plan:261219-2355-measure-supervisor-wakes-true-false --reason "run the wake measure"`
+and carries the report into its closing report. `metrics query` matches no row today, so a confined head is
 asked; that is q-2uhe2ybncd. Phase 2 runs after phase 1 has landed and a release carrying the new kind is activated
 on the measuring machine. Until then, a record of the kind is refused as undeclared. This is why criteria 4 and 5 are
 `live-proof`.
