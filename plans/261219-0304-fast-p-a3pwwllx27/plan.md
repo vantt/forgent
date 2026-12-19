@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Lead cannot open a workflow case: fgos workflow propose refusal is cut off (host-output-unreadable)"
 lane: fast
-status: withdrawn
+status: ready
 priority: P1
 blockedBy: []
 base: 38159446eb05b3eab22e8f1760b969d88a0b35bc
