@@ -1,6 +1,6 @@
 # Phase 1: turn the switch on for macOS and prove the first write
 
-> Resumed 2026-12-19 18:08: the stale local branch is gone and the plan-branch worktree exists. Reuse commit 1f27c9cdd0 of the owner's branch `macos-es-writes-manual` (phase 1 and 2 code) instead of rewriting it. Slice list: `slices-phase-01.json`.
+> Parked 2026-12-19 19:50: `fgos workflow propose` answers `host-output-unreadable`, so no case opens and every writing run is refused. Lifts: p-a3pwwllx27 (q-rplvo2hfpn, the gate command, also blocks writing phases). The plan worktree is `/home/vantt/projects/forgent-worktrees/261219-0244-macos-event-store-writes-plan` on `macos-event-store-writes/plan`, at an old main tip. On resume, sync it to main and reuse commit 1f27c9cdd0 of `macos-es-writes-manual`. Slice list: `slices-phase-01.json`.
 
 ## Inputs
 
