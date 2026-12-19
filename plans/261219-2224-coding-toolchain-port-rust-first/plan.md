@@ -4,6 +4,7 @@ title: The coding domain gets a per-language toolchain port, Rust first
 status: draft
 priority: P2
 blockedBy: []
+base: cbb200587519ae122b73e7853c224937e650bb9d
 created: 2026-12-19
 source:
   - plans/discussions/ds-qwiw5qjsjf-coding-language-toolchain-port-rust-first/DISCUSSION.md
