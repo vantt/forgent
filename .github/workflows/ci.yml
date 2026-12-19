@@ -419,10 +419,11 @@ jobs:
       #   write or the supported-platform switch are gated inside the crate (event-store-unsupported-
       #   platform, git-wal-unsupported).
       #   The crates named below still need the Event Store switched on (event-store-unsupported-platform,
-      #   p-zsy3fmbcpd), holder listing or the native lock (borrow-unsupported); row p-6vo5qjaaks carries
+      #   p-zsy3fmbcpd), the native lock (borrow-unsupported); row p-6vo5qjaaks carries
       #   the spawn red of the fgos app and git crates.
-      #   The git journal runs on macOS (proved by git-wal-macos.yml). fgos-git stays out because
-      #   its tests borrow the holder lock, which has no macOS driver (borrow-unsupported): p-ciwn2xwl4i.
+      #   The git journal runs on macOS (proved by git-wal-macos.yml). fgos-git and fgos-holder-lock run
+      #   there too: macOS lists lock holders and admits a borrowed lock (proved by the lock-driver job
+      #   of holder-lock-cross-platform.yml).
       #   fgos-workflow takes the case's advance lock through the same native lock, so its lock tests fail
       #   and one of them (a status-reader loop that never stops once its sibling loop panics) hangs the
       #   run until the job timeout, which ended a release run as `cancelled` with no result.
@@ -434,7 +435,7 @@ jobs:
         run: |
           exclude=()
           for crate in \
-            fgos fgos-questions fgos-work-state fgos-git fgos-checkout fgos-holder-lock fgos-mailbox \
+            fgos fgos-questions fgos-work-state fgos-checkout fgos-mailbox \
             fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe fgos-workflow fgos-coding; do
             exclude+=(--exclude "$crate")
           done
