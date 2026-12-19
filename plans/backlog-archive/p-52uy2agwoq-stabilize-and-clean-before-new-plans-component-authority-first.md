@@ -1,7 +1,8 @@
 ---
 id: p-52uy2agwoq
 title: "Stabilize and clean the system before any new plan: component-authority first, no new Node unless truly needed, keep the node/rust/wasm router (platform, priority high; owner order via Miu, 2026-11-23)"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: supervision
 created: 2026-11-23
@@ -25,3 +26,13 @@ The supervisor orders the plan queue so that stabilization and cleanup rows run 
 # Notes
 
 Which existing rows count as stabilization (reds, leaks, data-loss, one-door debt, dead-code deletion) is for the supervisor to sort from the backlog; open ties go to the owner.
+
+# Closing note (2026-12-19)
+
+Closed at the owner's word as a standing order whose work is delivered elsewhere, not as one deliverable.
+- Order 2 (component-authority first) was carried out: the model, doors, layering check and active gate are done (plans 261121-2109, 261121-2110, 261205-2102, 261209-1119, 261218-0042), and `fgos coding authority check --all` reports 0 violations.
+- Order 4 (router keeps node, rust, wasm and external CLIs) is held by the routing contract and the Node-to-Rust migration plans.
+- Order 3 (no new Node unless needed) is enforced by the no-new-node-files guard (plan 261201-1155).
+- Orders 1 and 3 as a hold on feature plans are lifted by the owner by this close; plans 261204-0825 and 261208-1153 already recorded this row as "a standing order, not work".
+The remaining open component-authority rows stay in the backlog under their own ids.
+
