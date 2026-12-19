@@ -4,7 +4,6 @@ title: The coding domain gets a per-language toolchain port, Rust first
 domain: coding
 source:
   - p-ne4dy2tgvr
-  - owner request 2026-12-19
 status: open
 created: 2026-12-19
 ---
