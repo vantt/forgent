@@ -16,10 +16,9 @@ discussion: settled
   crate, with Rust (cargo) and Node adapters, the same shape as the authority check's `EdgeReader`. The coding domain
   stays language-free above it; another language is added as one more adapter. Rust-only doctrine loads only in Rust
   projects through a new `language` when-key.
-- **Decisions.** D-pending-1 (shape), D-pending-2 (scope), D-pending-3 (doctrine placement and the `language` key),
-  §4. Owner answers: `q-fhiabx3rlg` = A, `q-l45atkvat3` = A + B + lint setup, `q-3l2mtvpik2` = A + B. The D-ADR
-  numbers are not minted (shaper sandbox read-only; coordination-help `bd1772fe11be0691`): the supervisor or the
-  planner mints three with `fgos identity mint d-adr` and writes them over the pending ids.
+- **Decisions.** D-ADR0098 (shape), D-ADR0099 (scope), D-ADR0100 (doctrine placement and the `language` key),
+  §4. Owner answers: `q-fhiabx3rlg` = A, `q-l45atkvat3` = A + B + lint setup, `q-3l2mtvpik2` = A + B. Ids minted
+  by the owner (the shaper sandbox could not mint).
 - **Constraints.** No change to `domain-pack.v1`, `pack.yaml`, verbs or `verify.tests` keys. The test select/run
   move is behaviour-preserving: existing `run.rs`/`select.rs` tests move, never weaken (principle 8). Config always
   overrides adapter defaults. One marker table feeds both the `language` key and the adapter registry; core never calls
@@ -43,7 +42,7 @@ discussion: settled
   recompile (§3 row 12); where the marker table sits (lowest layer both ASC and the coding pack can read); whether
   `EdgeReader` and the new trait share the language registry (one door).
 - **For another owner.** Plan 261218-2353 phase 9 writes the cargo ladder into the always-loaded coding unit; under
-  D-pending-3 that text belongs in the `language: [rust]` unit (§3 row 13). The shaper edits no plan; its lead or
+  D-ADR0100 that text belongs in the `language: [rust]` unit (§3 row 13). The shaper edits no plan; its lead or
   planner decides.
 - **Sources.** p-ne4dy2tgvr; owner request 2026-12-19; plans 261215-1327 and 261218-2353.
 
@@ -51,7 +50,7 @@ discussion: settled
 
 Round 5 (2026-12-19). Settled. The owner recorded all three answers in the store (acked). Q3 held; the source of
 the `language` value is settled by the shaper inside the approved frame (one marker table). D-ADR numbers could not
-be minted from the shaper sandbox (friction recorded, coordination-help `bd1772fe11be0691`); §4 carries pending ids
+be minted from the shaper sandbox (friction recorded, coordination-help `bd1772fe11be0691`); the owner minted D-ADR0098..0100 by hand
 and the hand-off names who mints them. Handed to the planner.
 
 - Authority: Q3 B touches `agent-context-engine` (owns the when-key registry, `packages/agent-context-engine/contracts/when-keys.v2.json`)
@@ -94,9 +93,9 @@ this discussion decides what later moves into a Rust adapter.
 
 | D-ID | Decision | Round |
 |---|---|---|
-| D-pending-1 (mint refused) | Per-language toolchain port lives inside the `fgos-coding` crate (trait + Rust and Node adapters, like `EdgeReader`); no sub-pack, no `domain-pack.v1` change, verbs and `pack.yaml` unchanged. Owner Q1 = A. | 3-4 |
-| D-pending-2 (mint refused) | Scope: move what exists (test select/run) + Rust default ladder (check -> clippy -> test, build) used when `verify.checks` is empty + lint setup (clippy argv in step with CI, lint config baseline). No setup verb (C not chosen). Owner Q2. | 3-4 |
-| D-pending-3 (mint refused) | Doctrine placement: the coding unit states the check -> lint -> test ladder with no language named, commands from config and adapter defaults; a new `language` key in the ACE when-key registry, filled at start from one marker table (overridable by project config), lets a Rust-only unit carry cargo specifics and load only in Rust projects. Owner Q3 = A + B. | 4-5 |
+| D-ADR0098 | Per-language toolchain port lives inside the `fgos-coding` crate (trait + Rust and Node adapters, like `EdgeReader`); no sub-pack, no `domain-pack.v1` change, verbs and `pack.yaml` unchanged. Owner Q1 = A. | 3-4 |
+| D-ADR0099 | Scope: move what exists (test select/run) + Rust default ladder (check -> clippy -> test, build) used when `verify.checks` is empty + lint setup (clippy argv in step with CI, lint config baseline). No setup verb (C not chosen). Owner Q2. | 3-4 |
+| D-ADR0100 | Doctrine placement: the coding unit states the check -> lint -> test ladder with no language named, commands from config and adapter defaults; a new `language` key in the ACE when-key registry, filled at start from one marker table (overridable by project config), lets a Rust-only unit carry cargo specifics and load only in Rust projects. Owner Q3 = A + B. | 4-5 |
 
 ## 5. Q&A log
 
@@ -118,11 +117,12 @@ this discussion decides what later moves into a Rust adapter.
   (read-only FS), so §4 rows carry pending ids. Opened §3 rows 12 (language value source) and 13 (phase 9).
 - 2026-12-19 22:35 (Asia/Saigon): round 5. Owner recorded Q1-Q3 in the store; acked. Mint retried once, same
   refusal; owner asked to record it as friction (done) rather than mint by hand. Settled §3 row 12 (one marker
-  table), minted nothing, wrote the hand-off, set `discussion: settled`.
+  table), wrote the hand-off, set `discussion: settled`, landed. The owner then minted D-ADR0098, 0099, 0100;
+  written over the pending ids.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Settled (round 5). D-pending-1..3.
+Settled (round 5). D-ADR0098..0100.
 
 ```mermaid
 flowchart LR
