@@ -14,7 +14,7 @@ The land refresh (`phase-05-slices.json`) also writes the six paths changed on b
 2. On the pushed plan branch, read the `crates (macos-latest)` job of `holder-lock-cross-platform` and quote the
    `macos_scan` test lines in the same report (criterion 2). The job stays red for other crates; that is not this plan's.
 3. Land with `fgos land macos-node-suite-portable/plan`.
-4. Write `reports/closing.md`. Ask the secretary to add to each of the four gap rows: "when this lands, delete its line
+4. Write `reports/closing.md`. Ask the secretary to add to each of the three gap rows still open (p-zsy3fmbcpd, p-ciwn2xwl4i, p-gl243nld2h): "when this lands, delete its line
    in `test/helpers/macos-gaps.mjs`". Record criterion 7 as the one named follow-up, owned by this plan's lead. It does
    not hold the plan.
 5. When the first CI run of `main` with this plan has finished its `cross-os (macos-latest)` job, read the job log and

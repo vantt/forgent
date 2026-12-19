@@ -184,7 +184,7 @@ None. Whether macOS gets a confinement backend is asked when p-gl243nld2h is pla
 | Risk | Answer |
 |---|---|
 | A skip hides a real macOS fault behind a known gap | Only tests that failed with that gap's own refusal are tagged, each is listed in `reports/gap-tags.md`, and the tag does nothing off macOS |
-| A gap row lands and nobody lifts its tag | The closing report asks the secretary to add "delete the gap's line in `test/helpers/macos-gaps.mjs`" to the four rows |
+| A gap row lands and nobody lifts its tag | The closing report asks the secretary to add "delete the gap's line in `test/helpers/macos-gaps.mjs`" to each gap row still open at close |
 | On a Mac the scan sees another user's process only in part | The view stays in the list with the failed read named, as on Linux; a test checks pid 1 |
 | The scan makes macOS act where it used to do nothing (stray cleanup, worktree removal, `quiesce-scan`) | That is the port's contract on Linux; signals still go through the identity check. Phase 2 reads each caller |
 | `feat/macos-release-target` lands first and carries the same CI lines | Phase 1 takes them unchanged, so the overlap is identical text; a refused land is met by rebasing |
