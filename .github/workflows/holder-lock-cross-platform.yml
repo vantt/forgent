@@ -126,18 +126,27 @@ jobs:
         run: npm install
 
       - name: Lock flag measurement
-        run: cargo test --locked -p fgos-process --no-fail-fast -- --nocapture --test-threads=1
+        timeout-minutes: 8
+        run: cargo test --locked -p fgos-process --lib measure_flock_flags_in_libproc -- --nocapture
+
+      - name: Process tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: cargo test --locked -p fgos-process --no-fail-fast
 
       - name: Holder-lock tests
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: cargo test --locked -p fgos-holder-lock -p fgos-durable-file --no-fail-fast
 
       - name: Workflow lock tests
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: cargo test --locked -p fgos-workflow --test case_state --no-fail-fast
 
       - name: fgos-git tests
         if: ${{ !cancelled() }}
+        timeout-minutes: 12
         run: |
           set -o pipefail
           cargo test --locked -p fgos-git --no-fail-fast 2>&1 | tee git-tests.log
