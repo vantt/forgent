@@ -297,7 +297,8 @@ fn all_pids() -> Option<Vec<libc::pid_t>> {
         return None;
     }
     // Room for processes started between the two calls.
-    let mut pids: Vec<libc::pid_t> = vec![0; bytes as usize / std::mem::size_of::<libc::pid_t>() + 64];
+    let mut pids: Vec<libc::pid_t> =
+        vec![0; bytes as usize / std::mem::size_of::<libc::pid_t>() + 64];
     // SAFETY: the kernel writes at most `buffersize` bytes into `pids`.
     let got = unsafe {
         libc::proc_listallpids(
@@ -317,13 +318,17 @@ fn all_pids() -> Option<Vec<libc::pid_t>> {
 /// exited meanwhile) yields nothing, as on Linux.
 fn vnode_fds(pid: libc::pid_t) -> Vec<(u32, u64, u32)> {
     // SAFETY: a null buffer asks only for the size in bytes.
-    let bytes = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
+    let bytes =
+        unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
     if bytes <= 0 {
         return Vec::new();
     }
     let entry = std::mem::size_of::<libc::proc_fdinfo>();
     let mut fds: Vec<libc::proc_fdinfo> = Vec::new();
-    fds.resize_with(bytes as usize / entry + 16, || libc::proc_fdinfo { proc_fd: 0, proc_fdtype: 0 });
+    fds.resize_with(bytes as usize / entry + 16, || libc::proc_fdinfo {
+        proc_fd: 0,
+        proc_fdtype: 0,
+    });
     // SAFETY: the kernel writes at most `buffersize` bytes into `fds`.
     let got = unsafe {
         libc::proc_pidinfo(
@@ -339,7 +344,10 @@ fn vnode_fds(pid: libc::pid_t) -> Vec<(u32, u64, u32)> {
     }
     fds.truncate(got as usize / entry);
     let mut out = Vec::new();
-    for fd in fds.iter().filter(|fd| fd.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32) {
+    for fd in fds
+        .iter()
+        .filter(|fd| fd.proc_fdtype == libc::PROX_FDTYPE_VNODE as u32)
+    {
         // SAFETY: plain data, filled within its size by proc_pidfdinfo.
         let mut info: VnodeFdInfoWithPath = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<VnodeFdInfoWithPath>() as libc::c_int;
@@ -820,10 +828,14 @@ mod tests {
                 .map(|(_, _, f)| format!("{f:#x}"))
                 .collect()
         };
-        let mut holder = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; $|=1; print "r"; sleep 600"#);
+        let mut holder = child(
+            r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; $|=1; print "r"; sleep 600"#,
+        );
         ready(&mut holder);
         eprintln!("holder          : {:?}", flags_of(holder.id()));
-        let mut contender = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; $r=flock(F,LOCK_EX|LOCK_NB); $|=1; print "r"; sleep 600"#);
+        let mut contender = child(
+            r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; $r=flock(F,LOCK_EX|LOCK_NB); $|=1; print "r"; sleep 600"#,
+        );
         ready(&mut contender);
         eprintln!("refused         : {:?}", flags_of(contender.id()));
         // The shared request below would wait on the exclusive holder: end both earlier children first.
@@ -831,7 +843,9 @@ mod tests {
             let _ = c.kill();
             let _ = c.wait();
         }
-        let mut forked = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; if(fork()==0){sleep 600} $|=1; print "r"; sleep 600"#);
+        let mut forked = child(
+            r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; if(fork()==0){sleep 600} $|=1; print "r"; sleep 600"#,
+        );
         ready(&mut forked);
         eprintln!("exclusive + fork: {:?}", flags_of(forked.id()));
         // The forked child outlives its parent and keeps the first file locked: release on a file of its own.

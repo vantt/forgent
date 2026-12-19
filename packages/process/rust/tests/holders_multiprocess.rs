@@ -29,7 +29,11 @@ fn child_entry() {
     if role != "flock-holder" && role != "flock-contender" {
         return;
     }
-    let flags = if role == "flock-holder" { libc::LOCK_EX } else { libc::LOCK_EX | libc::LOCK_NB };
+    let flags = if role == "flock-holder" {
+        libc::LOCK_EX
+    } else {
+        libc::LOCK_EX | libc::LOCK_NB
+    };
     let lock_path = std::env::var(LOCK_FILE).expect("lock file path");
     let file = OpenOptions::new()
         .read(true)
@@ -157,7 +161,10 @@ fn a_flock_holder_is_listed_by_pid_and_a_refused_contender_is_not() {
     wait_for(&dir.join("ready-contender"), &mut contender);
 
     let pids = holder_pids(&facts::lock_holders(dev, ino));
-    assert!(pids.contains(&holder.id()), "the holder is listed: {pids:?}");
+    assert!(
+        pids.contains(&holder.id()),
+        "the holder is listed: {pids:?}"
+    );
     assert!(
         !pids.contains(&contender.id()),
         "a refused contender holds nothing: {pids:?}"

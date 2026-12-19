@@ -319,7 +319,11 @@ fn end_listed_holders_macos(
 ) -> Result<u32, Leftovers> {
     use fgos_process::control::{signal_by_identity, Signal, SignalOutcome};
     use fgos_process::facts::{file_key, lock_holders, Holders};
-    let stuck = |killed: u32, pids: Vec<u32>| Leftovers { killed, pids, foreign: false };
+    let stuck = |killed: u32, pids: Vec<u32>| Leftovers {
+        killed,
+        pids,
+        foreign: false,
+    };
     let Ok((dev, ino)) = file_key(file) else {
         return Err(stuck(0, Vec::new()));
     };
@@ -391,7 +395,11 @@ pub(crate) fn settle_release(file: File, kill_wait: Duration) -> crate::port::Re
         if Instant::now() >= deadline {
             let me = std::process::id();
             let pids = match lock_holders(dev, ino) {
-                Holders::List(list) => list.into_iter().map(|t| t.pid.0).filter(|p| *p != me).collect(),
+                Holders::List(list) => list
+                    .into_iter()
+                    .map(|t| t.pid.0)
+                    .filter(|p| *p != me)
+                    .collect(),
                 Holders::Unlistable => Vec::new(),
             };
             return Release::Stuck { killed: 0, pids };
@@ -409,7 +417,11 @@ pub(crate) fn wait_unborrowed(
     members: &[u32],
 ) -> Result<(), Leftovers> {
     use fgos_process::facts::{file_key, lock_holders, Holders};
-    let refused = |pids: Vec<u32>| Leftovers { killed: 0, pids, foreign: false };
+    let refused = |pids: Vec<u32>| Leftovers {
+        killed: 0,
+        pids,
+        foreign: false,
+    };
     let Ok((dev, ino)) = file_key(file) else {
         return Err(refused(Vec::new()));
     };

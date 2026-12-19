@@ -627,7 +627,8 @@ mod tests {
     #[test]
     fn exchanging_a_file_with_a_directory_leaves_no_instant_without_the_path() {
         use std::sync::atomic::{AtomicBool, Ordering};
-        let dir = std::env::temp_dir().join(format!("durable-file-exchange-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("durable-file-exchange-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (file, folder) = (dir.join("a"), dir.join("b"));
         std::fs::write(&file, b"x").unwrap();
@@ -647,7 +648,11 @@ mod tests {
                 super::exchange_paths(&file, &folder).unwrap();
             }
             stop.store(true, Ordering::Relaxed);
-            assert_eq!(watcher.join().unwrap(), 0, "the path was missing during an exchange");
+            assert_eq!(
+                watcher.join().unwrap(),
+                0,
+                "the path was missing during an exchange"
+            );
         });
         // An even number of swaps put them back.
         assert!(file.is_file() && folder.is_dir());
