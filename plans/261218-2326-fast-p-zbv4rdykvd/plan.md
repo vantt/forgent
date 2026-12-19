@@ -46,7 +46,7 @@ Retire three Node tests whose behaviour a Rust test already owns
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-zbv4rdykvd](phase-01-fast-lane.md) | - | `plans/261218-2326-fast-p-zbv4rdykvd/**`, `test/cli/dispatch-operability.test.mjs`, `test/event-store/canonical-vectors.test.mjs`, `test/rust-host/verb-parity.test.mjs`, `test/suite-baseline.json`, `test/event-store/index.js` | 1 | running |
+| 1 | [Execute fast-lane row p-zbv4rdykvd](phase-01-fast-lane.md) | - | `plans/261218-2326-fast-p-zbv4rdykvd/**`, `test/cli/dispatch-operability.test.mjs`, `test/event-store/canonical-vectors.test.mjs`, `test/rust-host/verb-parity.test.mjs`, `test/suite-baseline.json`, `test/event-store/index.js` | 1 | ready |
 
 ## Unattended run
 
