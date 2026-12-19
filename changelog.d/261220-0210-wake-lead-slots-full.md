@@ -1,0 +1,1 @@
+- Fixed: a supervisor wake that holds only capacity events (`lane-freed`, `plan-became-ready`, ...) while every lead slot is taken now skips admission and records one `held-max-leads` outcome for the wake, instead of one `nothing-admissible` span per held ready plan; a freed slot is read from the record, so the next wake admits the held plan.

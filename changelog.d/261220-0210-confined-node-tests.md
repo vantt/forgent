@@ -1,0 +1,1 @@
+- Fixed: `scripts/run-tests.mjs` now ends non-zero, with one line saying why, whenever no test reached `node --test`: the native addon or host could not be staged (it used to warn and carry on), the per-file time limit had no temp directory to start in, or a step before the first test threw. A confined head's run can no longer exit 0 after "no test was run".

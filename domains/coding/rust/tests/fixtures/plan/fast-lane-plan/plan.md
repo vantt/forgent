@@ -2,12 +2,11 @@
 contract: plan-v1
 title: "Fix one-hunk supervision edge case"
 lane: fast
-status: running
+status: ready
 priority: P2
 blockedBy: []
 base: 05af4367a8036875ea7eb8ef16d790ac19cb1f52
 host: fg-server-sqs7es
-lead: head:lead-forgent-fast-lane-plan-00001
 source:
   - p-abcdef2345
 footprint:

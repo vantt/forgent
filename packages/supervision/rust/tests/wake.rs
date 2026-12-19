@@ -979,6 +979,40 @@ fn decisions(f: &Fake) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The outcome of every span the wake wrote for itself (not for a plan).
+fn wake_outcomes(f: &Fake) -> Vec<&'static str> {
+    f.spans
+        .borrow()
+        .iter()
+        .filter(|s| !s.subject.starts_with("plan:"))
+        .map(|s| s.outcome)
+        .collect()
+}
+
+#[test]
+fn a_lane_freed_wake_with_every_lead_slot_full_records_one_hold_for_all_held_plans() {
+    let mut f = admission_fixture(1, 4);
+    f.events = RefCell::new(vec![event("0000000000000000", "lane-freed", "x")]);
+    f.plans.push(running("working", Some("head:lead-working")));
+    f.live_roles.borrow_mut().push("head:lead-working".into());
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert!(f.admitted.borrow().is_empty() && f.started.borrow().is_empty());
+    assert_eq!(f.spans.borrow().len(), 1);
+    assert_eq!(wake_outcomes(&f), vec!["held-max-leads"]);
+    assert!(f.handled.borrow().iter().all(|(_, by)| by == "watcher"));
+}
+
+#[test]
+fn a_lead_slot_freed_by_a_closed_plan_admits_the_held_plan_with_no_lane_freed_event() {
+    let mut f = admission_fixture(1, 4);
+    f.plans = vec![plan("held", "ready"), plan("closed", "done")];
+    f.plans[1].lead = Some("head:lead-closed".into());
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert_eq!(f.admitted.borrow().len(), 1);
+    assert_eq!(f.admitted.borrow()[0].0, "held");
+    assert_eq!(decisions(&f), vec![("plan:held".into(), "admitted".into())]);
+}
+
 // No existing proof exercises admission: it previously belonged to the LLM skill.
 #[test]
 fn ready_plans_are_published_in_order_under_the_cap_and_admission_starts_no_lead() {
@@ -1052,10 +1086,8 @@ fn two_running_plans_one_without_a_live_lead_hold_a_third_ready_plan_and_edit_no
     f.live_roles.borrow_mut().push("head:lead-working".into());
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
     assert!(f.admitted.borrow().is_empty() && f.started.borrow().is_empty());
-    assert_eq!(
-        decisions(&f),
-        vec![("plan:third".into(), "held-max-leads".into())]
-    );
+    assert!(decisions(&f).is_empty());
+    assert_eq!(wake_outcomes(&f), vec!["held-max-leads"]);
 }
 
 fn fast(mut p: Plan) -> Plan {
@@ -1114,13 +1146,8 @@ fn with_max_leads_and_the_fast_lane_reserve_both_full_a_ready_fast_plan_is_held(
     );
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
     assert!(f.admitted.borrow().is_empty() && f.started.borrow().is_empty());
-    assert_eq!(
-        decisions(&f),
-        vec![
-            ("plan:quick".into(), "held-max-leads".into()),
-            ("plan:normal".into(), "held-max-leads".into()),
-        ]
-    );
+    assert!(decisions(&f).is_empty());
+    assert_eq!(wake_outcomes(&f), vec!["held-max-leads"]);
 }
 
 #[test]
@@ -1410,10 +1437,8 @@ fn an_urgent_plan_beside_a_lead_of_unknown_activity_never_counts_that_lead_as_fr
     let f = urgent_fixture(1, 2, Activity::Unknown);
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
     assert!(f.started.borrow().is_empty() && f.stopped.borrow().is_empty());
-    assert_eq!(
-        decisions(&f)[0],
-        ("plan:zeta".into(), "held-max-leads".into())
-    );
+    assert!(decisions(&f).is_empty());
+    assert_eq!(wake_outcomes(&f), vec!["held-max-leads"]);
 }
 
 #[test]
@@ -2088,4 +2113,22 @@ fn a_flow_blocker_plan_held_for_room_across_wakes_raises_one_notice_and_stops_no
         "work:it-fixer#pull-flow-blocker-waiting"
     );
     assert!(f.stopped.borrow().is_empty() && f.admitted.borrow().is_empty());
+}
+
+#[test]
+fn running_fast_plans_inside_the_reserve_do_not_count_against_max_leads() {
+    let mut fast = plan("fast-one", "running");
+    fast.lane = Some("fast".to_owned());
+    let normal = plan("normal-one", "running");
+    let plans = [fast, normal];
+    let fast_load = supervisor::fast_lead_load(&plans, M);
+    assert_eq!(fast_load, 1);
+    // Two running plans, one of them fast inside a reserve of 1: the cap sees one lead, so `maxLeads` 1 still holds
+    // a planner start and a lead start for a plan not yet running.
+    assert_eq!(supervisor::capped_lead_load(2, fast_load, 1), 1);
+    // A fast plan beyond the reserve counts as any plan does.
+    assert_eq!(supervisor::capped_lead_load(3, 2, 1), 2);
+    // Admission and the keeper share this arithmetic.
+    assert!(supervisor::lead_slot_free(false, 2, fast_load, 2, 1));
+    assert!(!supervisor::lead_slot_free(false, 3, fast_load, 2, 1));
 }

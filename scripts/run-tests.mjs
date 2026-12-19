@@ -442,11 +442,16 @@ export function buildTestEnv(env = process.env) {
     }
     stageDoorManifest(childEnv);
   } catch (err) {
-    // If cargo is missing or build fails, let tests that require host fail with clear diagnostic
+    // A caller that only builds an env (the canary, the selector) lets a test that needs the host fail with a clear
+    // diagnostic; a run that spawns tests reads `stagingFailure` and refuses (`runSelectedTests`).
     console.error(`run-tests: warning: failed to ensure host binary: ${err.message}`);
+    Object.defineProperty(childEnv, STAGING_FAILURE, { value: err.message, enumerable: false });
   }
   return childEnv;
 }
+
+/** Non-enumerable mark on an env `buildTestEnv` could not stage; never reaches a child process. */
+const STAGING_FAILURE = Symbol('stagingFailure');
 
 /**
  * The nearest `.fgos` directory at or above the temp root the runner gives tests, or null. Test fixtures
@@ -869,6 +874,10 @@ export function runSelectedTests(files, {
     };
   }
   const childEnv = buildTestEnv(env);
+  // No staged addon and host means no test can run its door: refuse by name, never a green "ran nothing".
+  if (childEnv[STAGING_FAILURE]) {
+    return { status: 1, files: relFiles, message: `run-tests: ERROR: no test was run: the native addon and host binary could not be staged: ${childEnv[STAGING_FAILURE]}` };
+  }
   const runner = systemdRun !== undefined ? systemdRun : spawn === spawnSync ? userScopeRunner(childEnv) : null;
   const percent = memoryPercent !== undefined ? memoryPercent : runner ? configuredMemoryPercent() : null;
   // An explicit --test-concurrency wins; otherwise the concurrency is sized from the last measured peak.
@@ -921,7 +930,9 @@ export function runSelectedTests(files, {
   let strayWorktrees = [];
   let strayProcesses = [];
   let strayRefusals = [];
-  const supervisor = watchdog && runTemp
+  const supervisor = watchdog && !runTemp
+    ? { stop: () => [], failure: () => 'the run has no usable temp directory to hold it' }
+    : watchdog
     ? startWatchdog({ files: relFiles, env: childEnv, fileTimeoutMs, pollMs: watchdogPollMs, tempDir: runTemp, cleanDirs: env[KEEP_TMP_ENV] === '1' ? [] : [runTemp, fixtureRoot].filter(Boolean), repo: cwd, log, memoryUnit: runner && percent !== null ? scopeUnit : null })
     : null;
   const spawnLog = path.join(runTemp ?? fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-test-spy-')), GIT_SPAWN_SPY_FILE);
@@ -1278,6 +1289,18 @@ function readsReleaseOutputDir(file, seen = new Set()) {
   return false;
 }
 
+/**
+ * A step before any test starts (staging the addon, the queue, the release artifacts) that throws ends the run with
+ * one line naming why and status 1, never a stack and never a green "ran nothing".
+ */
+export function refusedByName(run) {
+  try {
+    return run();
+  } catch (err) {
+    return { status: 1, files: [], message: `run-tests: ERROR: no test was run: ${err.message}` };
+  }
+}
+
 if (isMainModule(import.meta.url)) {
   // `--shard=k/n` is the only accepted spelling; a bare `--shard` (even followed by a value) is refused rather than
   // passed on to node --test.
@@ -1309,7 +1332,7 @@ if (isMainModule(import.meta.url)) {
     process.exit(1);
   }
   if (chosen.length > 0) {
-    const { status, message } = withRunRoot(() => runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)) }), { log: (msg) => console.error(msg) });
+    const { status, message } = refusedByName(() => withRunRoot(() => runChosenTests(chosen, { forwardedArgs: argv.filter((arg) => !chosen.includes(arg)) }), { log: (msg) => console.error(msg) }));
     if (message) console.error(message);
     process.exit(status);
   }
@@ -1318,12 +1341,12 @@ if (isMainModule(import.meta.url)) {
     const { readSuiteBaseline } = await import('./test-proof-inventory.mjs');
     weights = readSuiteBaseline().fileCpu;
   }
-  const { status, message, files, wallSeconds, cpuSeconds, fileCpu, shard: shardRun, allFiles } = withRunRoot(() => runTests({
+  const { status, message, files, wallSeconds, cpuSeconds, fileCpu, shard: shardRun, allFiles } = refusedByName(() => withRunRoot(() => runTests({
     forwardedArgs: argv,
     shard,
     weights,
     queue: (options) => queueAfterStaging(options),
-  }), { log: (msg) => console.error(msg) });
+  }), { log: (msg) => console.error(msg) }));
   if (message) console.error(message);
   let reportStatus = 0;
   if (files.length > 0) {

@@ -517,6 +517,7 @@ fn close_finished(ports: &Ports, trigger: Trigger, plans: &[Plan], done: &[Strin
 /// Start the supervisor if there is work for it and none is live.
 pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -> WakeOutcome {
     let ports = context.admission_ports();
+    let mut held_full = false;
     let needs_judgement = match ports.portfolio.read_all() {
         Ok((plans, unreadable, refused)) => {
             let done: Vec<String> = plans
@@ -525,7 +526,18 @@ pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -
                 .map(|p| p.dir.clone())
                 .collect();
             close_finished(ports, trigger, &plans, &done);
-            admit_ready(ports, trigger, plans, &done, &unreadable, &refused)
+            let skippable = only_capacity_events(ports);
+            let (judgement, held) = admit_ready(
+                ports,
+                trigger,
+                plans,
+                &done,
+                &unreadable,
+                &refused,
+                skippable,
+            );
+            held_full = held;
+            judgement
         }
         Err(_) => true,
     };
@@ -556,11 +568,17 @@ pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -
         }
     }
     let outcome = decide(ports, settings, needs_judgement || keeper_error.is_some());
+    // One hold for the wake, never one per held plan: admission was skipped and nothing else was left to do.
+    let span_outcome = if held_full && outcome == WakeOutcome::NothingAdmissible {
+        "held-max-leads"
+    } else {
+        outcome.as_str()
+    };
     ports.telemetry.emit(&WakeSpan {
         name: "fgos.supervisor.wake",
         subject: trigger.subject.to_owned(),
         trigger: trigger.trigger.to_owned(),
-        outcome: outcome.as_str(),
+        outcome: span_outcome,
         error: match &outcome {
             WakeOutcome::StartFailed(code) => code.clone(),
             _ => keeper_error.unwrap_or_default(),
@@ -569,8 +587,24 @@ pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -
     outcome
 }
 
+/// Whether every unhandled event is a capacity kind the watcher closes without judgement (and there is one).
+fn only_capacity_events(ports: &Ports) -> bool {
+    ports.queue.unhandled().is_ok_and(|events| {
+        !events.is_empty()
+            && events.iter().all(|e| {
+                CAPACITY_KINDS.contains(&e.kind.as_str())
+                    || e.kind == "plan-became-ready"
+                    || e.kind == PULL_JUMP
+            })
+    })
+}
+
 /// Admit in portfolio order before considering an LLM wake. Holds are final capacity decisions;
 /// an unreadable or unclassifiable plan and a failed side effect leave the event for judgement.
+///
+/// Answers `(judgement, held_full)`. With `skippable` (the wake holds capacity events only) and every lead slot taken,
+/// the first ready plan's own facts end admission: no per-plan hold is written, the wake records one `held-max-leads`.
+/// The slot count comes from the record, so a plan closed in this wake's portfolio read has freed its slot.
 fn admit_ready(
     ports: &Ports,
     trigger: Trigger,
@@ -578,14 +612,15 @@ fn admit_ready(
     done: &[String],
     unreadable: &[String],
     refused: &[String],
-) -> bool {
+    skippable: bool,
+) -> (bool, bool) {
     // Judgement comes from the refused ready plans only; every unreadable directory is still a verdict node.
     let mut judgement = !refused.is_empty();
     // One portfolio verdict per wake: unreadable directories stay read-only nodes, so a `blockedBy` on one is
     // not dangling.
     let verdict = admission_verdict(&plans, unreadable);
     let Some(project) = ports.project.project() else {
-        return false;
+        return (false, false);
     };
     let work = match ports.admission.work(&plans) {
         Ok(work) => work,
@@ -597,7 +632,7 @@ fn admit_ready(
                 outcome: "nothing-admissible",
                 error: code,
             });
-            return true;
+            return (true, false);
         }
     };
     let incidents = incident_items(ports.queue, &work);
@@ -644,6 +679,12 @@ fn admit_ready(
                 break;
             }
         };
+        if skippable
+            && reserved_lanes == 0
+            && no_lead_slot_free(&plans, &project, &machine, &roles, capacity, ports)
+        {
+            return (judgement, true);
+        }
         let mut outcome = "nothing-admissible";
         let mut publication_failed = false;
         let hold = commitment_hold(&plans[i], &work)
@@ -735,7 +776,36 @@ fn admit_ready(
         }
     }
     judgement |= !report_pull(ports, &work, &targets, &incidents, reports, &held_jumps);
-    judgement
+    (judgement, false)
+}
+
+/// Whether neither a normal nor a fast-lane lead slot is free, by the same count `ready_plan_hold` holds on.
+fn no_lead_slot_free(
+    plans: &[Plan],
+    project: &ProjectInfo,
+    machine: &str,
+    roles: &[String],
+    capacity: Capacity,
+    ports: &Ports,
+) -> bool {
+    let load = lead_load(
+        plans,
+        roles,
+        &project.handle,
+        &project.id,
+        &|role| ports.identity.holder(role),
+        machine,
+    );
+    let fast_load = fast_lead_load(plans, machine);
+    [false, true].into_iter().all(|fast| {
+        !lead_slot_free(
+            fast,
+            load,
+            fast_load,
+            capacity.max_leads,
+            capacity.fast_lane_leads,
+        )
+    })
 }
 
 /// A hold that only means "no room now": the next freed slot takes the plan (D21).

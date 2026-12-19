@@ -2,7 +2,10 @@
 //! proves them: the module is new. The rendered text is the golden fixture the plan check also proves
 //! (`test/scripts/fixtures/fast-lane-plan/`).
 
-use fgos_supervision::fast_lane::{check, render, Facts, FastLaneRefusal, Row, PHASE_FILE};
+use fgos_supervision::fast_lane::{
+    check, finish, render, resumable, Facts, FastLaneRefusal, Finish, PostLand, Row, Waits,
+    PHASE_FILE,
+};
 use fgos_supervision::portfolio::{read_plan, Plan};
 use std::path::PathBuf;
 
@@ -25,23 +28,19 @@ fn row() -> Row {
     }
 }
 
-/// The fixture's own values of the fields a real render varies: directory, dates, base, host and lead.
-fn fixture_facts(lead: Option<&str>) -> Facts {
+/// The fixture's own values of the fields a real render varies: directory, dates, base and host.
+fn fixture_facts() -> Facts {
     Facts {
         dir: "fast-lane-plan".into(),
         created: "2026-12-13".into(),
         base: "05af4367a8036875ea7eb8ef16d790ac19cb1f52".into(),
         host: "fg-server-sqs7es".into(),
-        lead: lead.map(str::to_owned),
     }
 }
 
 #[test]
-fn an_admitted_row_renders_the_golden_fast_lane_plan_and_phase_file_byte_for_byte() {
-    let rendered = render(
-        &row(),
-        &fixture_facts(Some("head:lead-forgent-fast-lane-plan-00001")),
-    );
+fn a_row_renders_the_golden_fast_lane_plan_and_phase_file_ready_and_without_a_lead_byte_for_byte() {
+    let rendered = render(&row(), &fixture_facts());
     assert_eq!(rendered.plan_md, fixture("plan.md"));
     assert_eq!(rendered.phase_md, fixture(PHASE_FILE));
     assert_eq!(
@@ -53,19 +52,8 @@ fn an_admitted_row_renders_the_golden_fast_lane_plan_and_phase_file_byte_for_byt
     );
     let plan = read_plan(&rendered.dir, &rendered.plan_md).unwrap();
     assert!(plan.is_fast());
-    assert_eq!(plan.status, "running");
-    assert_eq!(plan.source, ["p-abcdef2345"]);
-}
-
-#[test]
-fn a_held_row_renders_the_same_plan_ready_and_without_a_lead() {
-    let rendered = render(&row(), &fixture_facts(None));
-    let plan = read_plan(&rendered.dir, &rendered.plan_md).unwrap();
     assert_eq!((plan.status.as_str(), plan.lead), ("ready", None));
-    let expected = fixture("plan.md")
-        .replace("status: running", "status: ready")
-        .replace("lead: head:lead-forgent-fast-lane-plan-00001\n", "");
-    assert_eq!(rendered.plan_md, expected);
+    assert_eq!(plan.source, ["p-abcdef2345"]);
 }
 
 fn plan_citing(dir: &str, status: &str, source: &str) -> Plan {
@@ -120,7 +108,220 @@ fn a_rows_why_and_done_when_are_read_from_its_markdown_up_to_the_next_heading() 
 fn a_title_with_a_backslash_and_a_quote_reads_back_equal() {
     let mut with_specials = row();
     with_specials.title = r#"Fix \path\ "quoted" edge case"#.into();
-    let rendered = render(&with_specials, &fixture_facts(None));
+    let rendered = render(&with_specials, &fixture_facts());
     let plan = read_plan(&rendered.dir, &rendered.plan_md).unwrap();
     assert_eq!(plan.title, with_specials.title);
+}
+
+#[test]
+fn a_retry_resumes_the_only_live_fast_plan_that_is_still_ready_and_no_other() {
+    let fast = |status: &str| {
+        let text = render(&row(), &fixture_facts())
+            .plan_md
+            .replace("status: ready", &format!("status: {status}"));
+        read_plan("261213-1200-x", &text).unwrap()
+    };
+    let dir_of = |plans: &[Plan]| resumable(&row(), plans).map(|p| p.dir.clone());
+    assert_eq!(dir_of(&[fast("ready")]).as_deref(), Some("261213-1200-x"));
+    assert_eq!(dir_of(&[fast("running")]), None);
+    assert_eq!(dir_of(&[fast("draft")]), None);
+    // A normal plan, or a second live plan, is the refusal of `check`, never a resume.
+    let normal = read_plan(
+        "261213-1200-x",
+        &render(&row(), &fixture_facts())
+            .plan_md
+            .replace("lane: fast\n", ""),
+    )
+    .unwrap();
+    assert_eq!(dir_of(&[normal]), None);
+    assert_eq!(
+        dir_of(&[fast("ready"), fast("withdrawn")]).as_deref(),
+        Some("261213-1200-x")
+    );
+    let mut other = fast("ready");
+    other.dir = "261213-1300-y".into();
+    assert_eq!(dir_of(&[fast("ready"), other]), None);
+    let mut done = row();
+    done.status = "done".into();
+    assert!(resumable(&done, &[fast("ready")]).is_none());
+}
+
+/// Fake ports for the sequence after the land: a script per port and a log of what ran.
+#[derive(Default)]
+struct Door {
+    ready: Option<&'static str>,
+    origin: std::cell::RefCell<Vec<Result<bool, String>>>,
+    claim: std::cell::RefCell<Vec<Result<(), String>>>,
+    start: Option<&'static str>,
+    undo: Option<&'static str>,
+    log: std::cell::RefCell<Vec<String>>,
+}
+
+impl Door {
+    fn note(&self, what: &str) {
+        self.log.borrow_mut().push(what.to_owned());
+    }
+    fn next<T: Clone>(queue: &std::cell::RefCell<Vec<T>>) -> T {
+        let mut queue = queue.borrow_mut();
+        if queue.len() > 1 {
+            queue.remove(0)
+        } else {
+            queue[0].clone()
+        }
+    }
+    fn ran(&self) -> Vec<String> {
+        self.log.borrow().clone()
+    }
+}
+
+impl PostLand for Door {
+    fn set_ready(&self) -> Result<(), String> {
+        self.note("ready");
+        self.ready.map_or(Ok(()), |e| Err(e.to_owned()))
+    }
+    fn origin_holds(&self) -> Result<bool, String> {
+        self.note("origin");
+        Self::next(&self.origin)
+    }
+    fn claim(&self) -> Result<(), String> {
+        self.note("claim");
+        Self::next(&self.claim)
+    }
+    fn start(&self) -> Result<(), String> {
+        self.note("start");
+        self.start.map_or(Ok(()), |e| Err(e.to_owned()))
+    }
+    fn undo_claim(&self) -> Result<(), String> {
+        self.note("undo");
+        self.undo.map_or(Ok(()), |e| Err(e.to_owned()))
+    }
+    fn pause(&self, _ms: u64) {
+        self.note("pause");
+    }
+}
+
+const WAITS: Waits = Waits {
+    origin_ms: 3,
+    busy_ms: 2,
+    step_ms: 1,
+};
+
+fn door() -> Door {
+    Door {
+        origin: vec![Ok(true)].into(),
+        claim: vec![Ok(())].into(),
+        ..Door::default()
+    }
+}
+
+#[test]
+fn after_the_land_the_plan_is_recorded_ready_then_origin_is_checked_then_claimed_then_started() {
+    let door = door();
+    assert_eq!(finish(&door, None, &WAITS), Finish::Admitted);
+    assert_eq!(door.ran(), ["ready", "origin", "claim", "start"]);
+}
+
+#[test]
+fn a_hold_or_a_refused_record_stops_after_ready_with_no_claim_and_no_start() {
+    let held = door();
+    assert_eq!(
+        finish(&held, Some("held-max-leads".into()), &WAITS),
+        Finish::Held("held-max-leads".into())
+    );
+    assert_eq!(held.ran(), ["ready"]);
+
+    let refused = Door {
+        ready: Some("record-down"),
+        ..door()
+    };
+    assert_eq!(
+        finish(&refused, None, &WAITS),
+        Finish::Held("plan-record-refused: record-down".into())
+    );
+    assert_eq!(refused.ran(), ["ready"]);
+}
+
+#[test]
+fn a_push_seen_late_is_waited_for_within_the_bound_then_named_and_never_claimed_early() {
+    let late = Door {
+        origin: vec![Ok(false), Ok(false), Ok(true)].into(),
+        ..door()
+    };
+    assert_eq!(finish(&late, None, &WAITS), Finish::Admitted);
+    assert_eq!(
+        late.ran(),
+        ["ready", "origin", "pause", "origin", "pause", "origin", "claim", "start"]
+    );
+
+    let never = Door {
+        origin: vec![Ok(false)].into(),
+        ..door()
+    };
+    assert_eq!(
+        finish(&never, None, &WAITS),
+        Finish::Held("held-origin-not-updated".into())
+    );
+    assert!(!never.ran().iter().any(|s| s == "claim" || s == "start"));
+
+    let broken = Door {
+        origin: vec![Err("fetch-failed".to_owned())].into(),
+        ..door()
+    };
+    assert_eq!(
+        finish(&broken, None, &WAITS),
+        Finish::Held("origin-unreadable: fetch-failed".into())
+    );
+}
+
+#[test]
+fn a_busy_claim_is_waited_out_then_named_and_any_other_refusal_is_named_at_once() {
+    let busy = "lock-busy".to_owned();
+    let waits_out = Door {
+        claim: vec![Err(busy.clone()), Ok(())].into(),
+        ..door()
+    };
+    assert_eq!(finish(&waits_out, None, &WAITS), Finish::Admitted);
+
+    let stuck = Door {
+        claim: vec![Err(busy)].into(),
+        ..door()
+    };
+    assert_eq!(
+        finish(&stuck, None, &WAITS),
+        Finish::Held("admission-claim-refused:lock-busy".into())
+    );
+    assert!(!stuck.ran().contains(&"start".to_owned()));
+
+    let other = Door {
+        claim: vec![Err("held-claimed:head:lead-x".to_owned())].into(),
+        ..door()
+    };
+    assert_eq!(
+        finish(&other, None, &WAITS),
+        Finish::Held("admission-claim-refused:held-claimed:head:lead-x".into())
+    );
+    assert!(!other.ran().contains(&"pause".to_owned()));
+}
+
+#[test]
+fn a_refused_lead_start_gives_the_claim_back_so_the_plan_is_ready_again() {
+    let failed = Door {
+        start: Some("session-start-unavailable"),
+        ..door()
+    };
+    assert_eq!(
+        finish(&failed, None, &WAITS),
+        Finish::Held("start-failed:session-start-unavailable".into())
+    );
+    assert_eq!(failed.ran().last().map(String::as_str), Some("undo"));
+
+    let stuck = Door {
+        start: Some("x"),
+        undo: Some("record-down"),
+        ..door()
+    };
+    assert_eq!(
+        finish(&stuck, None, &WAITS),
+        Finish::Held("start-failed:x; claim-not-released:record-down".into())
+    );
 }

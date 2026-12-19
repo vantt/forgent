@@ -3967,7 +3967,8 @@ impl keeper::Recipients for KeeperPlayers<'_> {
 }
 
 /// The count `supervisor.maxLeads` caps right now, through `supervisor::lead_load` over the trunk's plans and this
-/// project's lead roles; a lead started in this snapshot counts as unknown, never free.
+/// project's lead roles, less the running fast plans `supervisor.fastLaneLeads` holds (`supervisor::capped_lead_load`,
+/// the same arithmetic admission uses); a lead started in this snapshot counts as unknown, never free.
 fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result<usize, String> {
     let project = wake::Project::project(&HostProject {
         root: root.to_path_buf(),
@@ -3981,7 +3982,8 @@ fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result
         root: root.to_path_buf(),
     };
     let roles = wake::Identity::lead_roles(&identity, &project.id)?;
-    Ok(supervisor::lead_load(
+    let machine = machine_id()?;
+    let load = supervisor::lead_load(
         &plans,
         &roles,
         &project.handle,
@@ -3993,7 +3995,12 @@ fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result
                 wake::Identity::holder(&identity, role)
             }
         },
-        &machine_id()?,
+        &machine,
+    );
+    Ok(supervisor::capped_lead_load(
+        load,
+        supervisor::fast_lead_load(&plans, &machine),
+        config_count(root, "supervisor.fastLaneLeads")?,
     ))
 }
 
@@ -5241,18 +5248,97 @@ fn run_withdraw(root: &Path, command: &WidenCommand) -> Result<Value, Categorise
 /// The statuses of a backlog row the fast lane takes: open, not started.
 const FAST_LANE_OPEN: [&str; 2] = ["backlog", "todo"];
 
-/// `supervisor fast-lane <row>`: read the row through the work-item door and its Why and Done when from its file,
-/// refuse a row the fast lane does not take (`fast_lane::check`), decide admission for the one plan with the wake
-/// door's own decision (`wake::ready_plan_hold`), land the rendered plan record in one paths land, put it on the
-/// record (`ready`), and when admissible claim it, write it `running` and start its lead through the start port.
+/// The after-land ports of the fast-lane door over the host: the work-item record, the Git door and the start port.
+struct FastLaneDoor<'a> {
+    main: PathBuf,
+    root: &'a Path,
+    plan: Plan,
+    role: String,
+    lead_name: String,
+    /// The landed commit origin must hold; `None` when a retry resumes a plan an earlier call landed.
+    landed: Option<String>,
+    /// Whether the record still needs `ready` written (a fresh land does, a resumed plan already has it).
+    record_ready: bool,
+    admission: &'a HostAdmission,
+}
+
+impl fgos_supervision::fast_lane::PostLand for FastLaneDoor<'_> {
+    fn set_ready(&self) -> Result<(), String> {
+        if !self.record_ready {
+            return Ok(());
+        }
+        let record = DoorRecord::resolved(&self.main)?;
+        portfolio::ArtifactRecord::set_status(&record, &format!("plan:{}", self.plan.dir), "ready")
+    }
+
+    fn origin_holds(&self) -> Result<bool, String> {
+        // The catch-up fetches origin and refuses a local trunk that holds commits origin lacks.
+        match super::land::run_catch_up(self.root) {
+            Ok(()) => {}
+            Err(refusal) if refusal.message.contains("land-target-ahead") => return Ok(false),
+            Err(refusal) => return Err(refusal.message),
+        }
+        let Some(sha) = &self.landed else {
+            return Ok(true);
+        };
+        let (driver, repo) = GitDriver::open_at(&self.main)
+            .map_err(|_| "land-git-unavailable".to_owned())?
+            .ok_or("land-root-not-a-repository")?;
+        let tip = trunk_tip(&driver, &repo)?;
+        let landed = Oid::parse(sha, repo.object_format()).map_err(|e| e.to_string())?;
+        driver.ancestry(&repo, &landed, &tip).map_err(|e| e.cause)
+    }
+
+    fn claim(&self) -> Result<(), String> {
+        wake::Admission::admit(self.admission, &self.plan, &self.role).map_err(|r| r.code)
+    }
+
+    fn start(&self) -> Result<(), String> {
+        let started = RefCell::new(BTreeSet::new());
+        wake::StartSession::start(
+            &HostStart {
+                root: self.main.clone(),
+                started: &started,
+            },
+            "lead",
+            &self.lead_name,
+        )
+    }
+
+    fn undo_claim(&self) -> Result<(), String> {
+        let record = DoorRecord::resolved(&self.main)?;
+        let address = format!("plan:{}", self.plan.dir);
+        portfolio::ArtifactRecord::set_status(&record, &address, "ready")?;
+        let call = super::portfolio::DoorCall {
+            sub: "claim".to_owned(),
+            positional: vec![address],
+            holder: Some(self.role.clone()),
+            release: true,
+            reason: Some("fast-lane lead start failed".to_owned()),
+            ..Default::default()
+        };
+        record.call(&call).map(|_| ()).map_err(DoorRecord::text)
+    }
+
+    fn pause(&self, ms: u64) {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+}
+
+/// `supervisor fast-lane <row>`: under one machine-local lock from the first catch-up to the lead start, read the row
+/// through the work-item door and its Why and Done when from its file, refuse a row the fast lane does not take
+/// (`fast_lane::check`) or resume the `ready` plan an earlier call left (`fast_lane::resumable`), decide admission
+/// for the one plan with the wake door's own decision (`wake::ready_plan_hold`), land the rendered `ready` plan
+/// record in one paths land, then run `fast_lane::finish`: record `ready`, origin check, claim, lead start.
 fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal> {
     use fgos_supervision::fast_lane;
     let main = fgos_git::main_checkout_root(root)
         .map_err(|e| refused("land-root-unreadable", e.cause))?
         .ok_or_else(|| refused("land-root-not-a-repository", root.display()))?;
+    // One call at a time per machine from the check to the lead start: a second call waits, then finds the plan.
+    let _lock = take_fast_lane_lock(&main)?;
     // The portfolio and the admission decision read the trunk tip: catch it up first, as the widen door does.
     super::land::run_catch_up(root)?;
-
     let show = super::portfolio::DoorCall {
         sub: "show".to_owned(),
         positional: vec![row_id.to_owned()],
@@ -5294,7 +5380,10 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
     let host = HostPortfolio { root: main.clone() };
     let (mut plans, unreadable, _) =
         wake::Portfolio::read_all(&host).map_err(|e| refused("portfolio-unreadable", e))?;
-    fast_lane::check(&row, &plans).map_err(|why| refused(why.code(), why))?;
+    let resumed = fast_lane::resumable(&row, &plans).map(|plan| plan.dir.clone());
+    if resumed.is_none() {
+        fast_lane::check(&row, &plans).map_err(|why| refused(why.code(), why))?;
+    }
 
     let now = now_secs();
     let name = fgos_convention::convention_name(&fgos_convention::NameInput {
@@ -5315,19 +5404,29 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         .map_err(|_| refused("land-git-unavailable", main.display()))?
         .ok_or_else(|| refused("land-root-not-a-repository", main.display()))?;
     let base = trunk_tip(&driver, &repo).map_err(|e| refused("land-git-unavailable", e))?;
-    let mut facts = fast_lane::Facts {
+    let facts = fast_lane::Facts {
         dir: name.name.clone(),
         created: name.at.get(..10).unwrap_or_default().to_owned(),
         base: base.as_str().to_owned(),
         host: machine.clone(),
-        lead: None,
     };
+    let rendered = fast_lane::render(&row, &facts);
 
-    // The same decision, in the same order, the wake door makes for a ready plan, over the portfolio with this plan.
-    let ready = fast_lane::render(&row, &facts);
-    let candidate =
-        portfolio::read_plan(&ready.dir, &ready.plan_md).map_err(|why| refused(why.code(), why))?;
-    plans.push(candidate.clone());
+    // The plan this call admits: the one an earlier call landed, or the rendered one over the portfolio with it.
+    let index = match &resumed {
+        Some(dir) => plans.iter().position(|p| &p.dir == dir),
+        None => None,
+    };
+    let (index, candidate) = match index {
+        Some(i) => (i, plans[i].clone()),
+        None => {
+            let candidate = portfolio::read_plan(&rendered.dir, &rendered.plan_md)
+                .map_err(|why| refused(why.code(), why))?;
+            plans.push(candidate.clone());
+            (plans.len() - 1, candidate)
+        }
+    };
+    // The same decision, in the same order, the wake door makes for a ready plan.
     let done: Vec<String> = plans
         .iter()
         .filter(|p| p.status == "done")
@@ -5341,7 +5440,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         &admission,
         &project,
         &plans,
-        plans.len() - 1,
+        index,
         &done,
         &verdict,
         &wake::AdmissionFacts {
@@ -5352,77 +5451,101 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         },
     )
     .map(|(reason, _)| reason);
-    let lead_name = portfolio::head_name(&project.handle, &ready.dir);
+    let plan_dir = candidate.dir.clone();
+    let lead_name = portfolio::head_name(&project.handle, &plan_dir);
     let role = format!("head:lead-{lead_name}");
-    if hold.is_none() {
-        facts.lead = Some(role.clone());
-    }
-    let rendered = fast_lane::render(&row, &facts);
 
-    // One paths land carries the record; a refused land leaves no file of it behind.
-    let paths = rendered.paths();
-    let dir_path = main.join("plans").join(&rendered.dir);
-    std::fs::create_dir_all(&dir_path).map_err(|e| refused("plan-write-failed", e))?;
-    for (path, text) in paths.iter().zip([&rendered.plan_md, &rendered.phase_md]) {
-        std::fs::write(main.join(path), text).map_err(|e| refused("plan-write-failed", e))?;
-    }
-    let command = LandCommand {
-        paths: Some(paths.to_vec()),
-        message: format!("plan(fast-lane): {row_id} as {}", rendered.dir),
-        ..LandCommand::default()
-    };
-    let landed = match super::land::run_land(
-        root,
-        &command,
-        fgos_holder_lock::BUSY_CEILING_MS,
-        &mut super::land::Reached::default(),
-    ) {
-        Ok(landed) => landed,
-        Err(refusal) => {
-            for path in &paths {
-                let _ = std::fs::remove_file(main.join(path));
+    let mut answer = json!({ "plan": plan_dir, "row": row_id, "admitted": false });
+    let landed = match &resumed {
+        Some(_) => {
+            answer["resumed"] = json!(true);
+            None
+        }
+        None => {
+            // One paths land carries the record; a refused land leaves no file of it behind.
+            let paths = rendered.paths();
+            let dir_path = main.join("plans").join(&rendered.dir);
+            std::fs::create_dir_all(&dir_path).map_err(|e| refused("plan-write-failed", e))?;
+            for (path, text) in paths.iter().zip([&rendered.plan_md, &rendered.phase_md]) {
+                std::fs::write(main.join(path), text)
+                    .map_err(|e| refused("plan-write-failed", e))?;
             }
-            let _ = std::fs::remove_dir(&dir_path);
-            return Err(refusal);
+            let command = LandCommand {
+                paths: Some(paths.to_vec()),
+                message: format!("plan(fast-lane): {row_id} as {}", rendered.dir),
+                ..LandCommand::default()
+            };
+            let landed = match super::land::run_land(
+                root,
+                &command,
+                fgos_holder_lock::BUSY_CEILING_MS,
+                &mut super::land::Reached::default(),
+            ) {
+                Ok(landed) => landed,
+                Err(refusal) => {
+                    for path in &paths {
+                        let _ = std::fs::remove_file(main.join(path));
+                    }
+                    let _ = std::fs::remove_dir(&dir_path);
+                    return Err(refusal);
+                }
+            };
+            answer["commit"] = landed["mainSha"].clone();
+            landed["mainSha"].as_str().map(str::to_owned)
         }
     };
 
-    let record = DoorRecord::resolved(&main).map_err(|e| refused(&e, &e))?;
-    let address = format!("plan:{}", rendered.dir);
-    portfolio::ArtifactRecord::set_status(&record, &address, "ready")
-        .map_err(|e| refused("plan-record-refused", e))?;
-    let mut answer = json!({
-        "plan": rendered.dir,
-        "row": row_id,
-        "admitted": false,
-        "commit": landed["mainSha"],
-    });
-    if let Some(hold) = hold {
-        answer["hold"] = json!(hold);
-        return Ok(answer);
+    let door = FastLaneDoor {
+        main: main.clone(),
+        root,
+        plan: candidate,
+        role: role.clone(),
+        lead_name,
+        landed,
+        record_ready: resumed.is_none(),
+        admission: &admission,
+    };
+    let waits = fast_lane::Waits {
+        origin_ms: FAST_LANE_ORIGIN_WAIT_MS,
+        busy_ms: fgos_holder_lock::BUSY_CEILING_MS,
+        step_ms: FAST_LANE_STEP_MS,
+    };
+    match fast_lane::finish(&door, hold, &waits) {
+        fast_lane::Finish::Admitted => {
+            answer["admitted"] = json!(true);
+            answer["lead"] = json!(role);
+        }
+        fast_lane::Finish::Held(hold) => answer["hold"] = json!(hold),
     }
-    // The lead reads its plan at the trunk tip, and the land pushed by URL, which leaves the remote-tracking ref one
-    // land behind: catch up once more so the tip holds the plan this land made.
-    super::land::run_catch_up(root)?;
-    wake::Admission::admit(&admission, &candidate, &role).map_err(|refusal| {
-        refused(
-            &format!("admission-claim-refused:{}", refusal.code),
-            &refusal.code,
-        )
-    })?;
-    let started = RefCell::new(BTreeSet::new());
-    wake::StartSession::start(
-        &HostStart {
-            root: main.clone(),
-            started: &started,
-        },
-        "lead",
-        &lead_name,
-    )
-    .map_err(|code| refused(&format!("start-failed:{code}"), &code))?;
-    answer["admitted"] = json!(true);
-    answer["lead"] = json!(role);
     Ok(answer)
+}
+
+/// How long the fast-lane door waits for origin to show the commit it landed, and between two attempts.
+const FAST_LANE_ORIGIN_WAIT_MS: u64 = 30_000;
+const FAST_LANE_STEP_MS: u64 = 1_000;
+
+/// The fast-lane door's machine-local lock (`.fgos/locks/fast-lane.lock`, the watcher tick lock's directory); a
+/// second call waits for it up to the holder-lock busy ceiling.
+fn take_fast_lane_lock(main: &Path) -> Result<fgos_holder_lock::Handle, CategorisedRefusal> {
+    use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
+    let dir = main.join(".fgos").join("locks");
+    std::fs::create_dir_all(&dir).map_err(|e| refused("fast-lane-lock-unavailable", e))?;
+    match acquire(
+        &Resource::new("fast-lane", dir.join("fast-lane.lock")),
+        Mode::Ex,
+        Wait::Ms(fgos_holder_lock::BUSY_CEILING_MS),
+        0,
+    ) {
+        Acquire::Acquired(handle) => Ok(handle),
+        Acquire::Held { .. } | Acquire::Timeout { .. } => Err(refused(
+            "fast-lane-lock-busy",
+            "another fast-lane call holds the lock",
+        )),
+        Acquire::Unavailable { reason, detail } => Err(refused(
+            "fast-lane-lock-unavailable",
+            format!("{}: {detail}", reason.as_str()),
+        )),
+    }
 }
 
 /// The markdown of a backlog row in the main checkout (`plans/backlog/<id>-*.md`); `None` when the row has no file.
