@@ -834,13 +834,25 @@ mod tests {
         let mut forked = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; if(fork()==0){sleep 600} $|=1; print "r"; sleep 600"#);
         ready(&mut forked);
         eprintln!("exclusive + fork: {:?}", flags_of(forked.id()));
-        // The exclusive request below would wait on the forked pair.
+        // The forked child outlives its parent and keeps the first file locked: release on a file of its own.
         let _ = forked.kill();
         let _ = forked.wait();
-        let mut released = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; flock(F,LOCK_UN); $|=1; print "r"; sleep 600"#);
+        let file2 = dir.join("lock2");
+        std::fs::write(&file2, b"x").unwrap();
+        let meta2 = std::fs::metadata(&file2).unwrap();
+        let (dev2, ino2) = (meta2.dev() as u32, meta2.ino());
+        let mut released = Command::new("perl")
+            .args(["-e", r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; flock(F,LOCK_UN); $|=1; print "r"; sleep 600"#, file2.to_str().unwrap()])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
         ready(&mut released);
-        eprintln!("released        : {:?}", flags_of(released.id()));
-        eprintln!("this process    : {:?}", flags_of(std::process::id()));
+        let flags2: Vec<String> = vnode_fds(released.id() as libc::pid_t)
+            .into_iter()
+            .filter(|(d, i, _)| *d == dev2 && *i == ino2)
+            .map(|(_, _, f)| format!("{f:#x}"))
+            .collect();
+        eprintln!("released        : {flags2:?}");
         for c in [&mut released] {
             let _ = c.kill();
             let _ = c.wait();
