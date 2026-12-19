@@ -268,10 +268,9 @@ impl Macos {
 /// `PROC_PIDLISTFDS` and `PROC_PIDFDVNODEPATHINFO` flavors of `proc_pidinfo` and `proc_pidfdinfo`.
 const PROC_PIDFDVNODEPATHINFO: libc::c_int = 2;
 
-/// Set in `fi_openflags` (the open file description's flags) while the description holds a `flock`.
-const FLOCK_FLAGS: u32 = FWASLOCKED | FHASLOCK;
+/// Set in `fi_openflags` (the open file description's flags) while the description holds a `flock`; a refused
+/// `LOCK_NB` attempt leaves it clear (measured on a macOS runner, see the process spec).
 const FHASLOCK: u32 = 0x4000;
-const FWASLOCKED: u32 = 0x4000_0000;
 
 /// `struct proc_fileinfo` of `<sys/proc_info.h>`.
 #[repr(C)]
@@ -366,7 +365,7 @@ fn vnode_fds(pid: libc::pid_t) -> Vec<(u32, u64, u32)> {
 fn holds_lock_on(pid: libc::pid_t, dev: u64, ino: u64) -> bool {
     vnode_fds(pid)
         .into_iter()
-        .any(|(d, i, flags)| d == dev as u32 && i == ino && flags & FLOCK_FLAGS != 0)
+        .any(|(d, i, flags)| d == dev as u32 && i == ino && flags & FHASLOCK != 0)
 }
 
 fn start_time_of_info(info: &libc::proc_bsdinfo) -> StartTime {
@@ -827,14 +826,19 @@ mod tests {
         let mut contender = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; $r=flock(F,LOCK_EX|LOCK_NB); $|=1; print "r"; sleep 600"#);
         ready(&mut contender);
         eprintln!("refused         : {:?}", flags_of(contender.id()));
-        let mut forked = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_SH) or die; if(fork()==0){sleep 600} $|=1; print "r"; sleep 600"#);
+        // The shared request below would wait on the exclusive holder: end both earlier children first.
+        for c in [&mut holder, &mut contender] {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        let mut forked = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; if(fork()==0){sleep 600} $|=1; print "r"; sleep 600"#);
         ready(&mut forked);
-        eprintln!("shared + fork   : {:?}", flags_of(forked.id()));
+        eprintln!("exclusive + fork: {:?}", flags_of(forked.id()));
         let mut released = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; flock(F,LOCK_UN); $|=1; print "r"; sleep 600"#);
         ready(&mut released);
         eprintln!("released        : {:?}", flags_of(released.id()));
         eprintln!("this process    : {:?}", flags_of(std::process::id()));
-        for c in [&mut holder, &mut contender, &mut forked, &mut released] {
+        for c in [&mut forked, &mut released] {
             let _ = c.kill();
             let _ = c.wait();
         }
