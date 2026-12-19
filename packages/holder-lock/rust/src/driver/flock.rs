@@ -247,7 +247,13 @@ impl LockDriver for FlockDriver {
         {
             end_listed_holders(file, child_pid, kill_wait, since, protected_roots, members)
         }
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(target_os = "macos")]
+        {
+            let _ = since;
+            end_process_group(child_pid, kill_wait)?;
+            end_listed_holders_macos(file, child_pid, kill_wait, protected_roots, members)
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
             let _ = (file, since, protected_roots, members);
             end_process_group(child_pid, kill_wait)
@@ -295,6 +301,98 @@ pub(crate) fn wait_unborrowed(
         members,
     )
     .map(|_| ())
+}
+
+/// macOS: after the child's group is gone, end every other process libproc lists as holding the lock file. This
+/// process holds the exclusive lock, so the kernel refused every other description: whatever else is listed shares
+/// ours (a copy that escaped the child's group, such as a daemonized `git gc`). The lent members and the sibling
+/// domains in `protected_roots` are not ours to end.
+#[cfg(target_os = "macos")]
+fn end_listed_holders_macos(
+    file: &File,
+    child_pid: u32,
+    kill_wait: Duration,
+    protected_roots: &[u32],
+    members: &[u32],
+) -> Result<u32, Leftovers> {
+    use fgos_process::control::{signal_by_identity, Signal, SignalOutcome};
+    use fgos_process::facts::{file_key, lock_holders, Holders};
+    let stuck = |killed: u32, pids: Vec<u32>| Leftovers { killed, pids, foreign: false };
+    let Ok((dev, ino)) = file_key(file) else {
+        return Err(stuck(0, Vec::new()));
+    };
+    let me = std::process::id();
+    let deadline = Instant::now() + kill_wait;
+    let mut killed = 0u32;
+    let mut signaled: std::collections::HashSet<(u32, String)> = std::collections::HashSet::new();
+    loop {
+        let list = match lock_holders(dev, ino) {
+            Holders::List(list) => list,
+            Holders::Unlistable => return Err(stuck(killed, Vec::new())),
+        };
+        let others: Vec<_> = list
+            .into_iter()
+            .filter(|t| {
+                t.pid.0 != me
+                    && t.pid.0 != child_pid
+                    && !members.contains(&t.pid.0)
+                    && !protected_roots.contains(&t.pid.0)
+            })
+            .collect();
+        if others.is_empty() {
+            return Ok(killed);
+        }
+        for tuple in &others {
+            if signaled.insert((tuple.pid.0, tuple.start_time.clone()))
+                && signal_by_identity(tuple, Signal::Kill) == SignalOutcome::Sent
+            {
+                killed += 1;
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(stuck(killed, others.iter().map(|t| t.pid.0).collect()));
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// macOS release: reopen the file as an independent description before closing, close ours, then wait until a
+/// shared try-lock on the probe is granted: an exclusive description (ours or an escaped copy of it) conflicts with
+/// it, so a grant proves the old description gone. A fresh acquirer's lock refuses the probe too, which reads as
+/// stuck after the wait: the kernel gives macOS no way to tell the two apart. Nothing is signalled here.
+#[cfg(target_os = "macos")]
+pub(crate) fn settle_release(file: File, kill_wait: Duration) -> crate::port::Release {
+    use crate::port::Release;
+    use fgos_process::facts::{file_key, lock_holders, Holders};
+    let key = file_key(&file);
+    let probe = FlockDriver
+        .description_path(&file)
+        .and_then(File::open)
+        .ok()
+        .filter(|probe| {
+            key.as_ref()
+                .is_ok_and(|key| file_key(probe).is_ok_and(|actual| actual == *key))
+        });
+    drop(file);
+    let (Some(probe), Ok((dev, ino))) = (probe, key) else {
+        return Release::Released { killed: 0 };
+    };
+    let deadline = Instant::now() + kill_wait;
+    loop {
+        if matches!(FlockDriver.try_lock(&probe, Mode::Sh), Ok(TryLock::Locked)) {
+            FlockDriver.unlock_private(&probe);
+            return Release::Released { killed: 0 };
+        }
+        if Instant::now() >= deadline {
+            let me = std::process::id();
+            let pids = match lock_holders(dev, ino) {
+                Holders::List(list) => list.into_iter().map(|t| t.pid.0).filter(|p| *p != me).collect(),
+                Holders::Unlistable => Vec::new(),
+            };
+            return Release::Stuck { killed: 0, pids };
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 /// macOS admission: wait until libproc lists no process but this one and the lent members as holding the

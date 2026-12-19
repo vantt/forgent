@@ -323,7 +323,7 @@ impl Handle {
             drop(file);
             return Release::Released { killed: 0 };
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.mode == Mode::Ex {
             return driver::flock::settle_release(file, Duration::from_millis(self.kill_wait_ms));
         }
@@ -1938,7 +1938,7 @@ pub fn release_description(lock: &mut NodeLock) -> Release {
     let Some(file) = lock.file.take() else {
         return Release::Released { killed: 0 };
     };
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if lock.mode == Mode::Ex {
         return driver::flock::settle_release(file, Duration::from_millis(lock.kill_wait_ms));
     }

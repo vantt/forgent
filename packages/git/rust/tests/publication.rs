@@ -1122,7 +1122,7 @@ fn publication_admission_waits_for_unrelated_pre_exec_copies() {
     let marker = std::ffi::CString::new(ready.to_str().unwrap()).unwrap();
     std::thread::scope(|scope| {
         let unrelated = scope.spawn(|| {
-            let mut cmd = Command::new("/bin/true");
+            let mut cmd = Command::new("/usr/bin/true");
             // SAFETY: only async-signal-safe syscalls between fork and exec.
             unsafe {
                 cmd.pre_exec(move || {

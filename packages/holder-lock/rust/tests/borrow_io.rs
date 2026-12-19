@@ -386,7 +386,7 @@ fn unrelated_pre_exec_child_survives_borrowed_git() {
     let marker = std::ffi::CString::new(dir.join("ready").to_str().unwrap()).unwrap();
     std::thread::scope(|scope| {
         let unrelated = scope.spawn(|| {
-            let mut cmd = Command::new("/bin/true");
+            let mut cmd = Command::new("/usr/bin/true");
             // SAFETY: only async-signal-safe syscalls between fork and exec.
             unsafe {
                 cmd.pre_exec(move || {
@@ -445,7 +445,7 @@ fn admission_refuses_escapee_and_borrow_cleanup_kills_it() {
                 .then(|| entry.file_name().to_str().unwrap().parse().unwrap())
         })
         .unwrap();
-    let mut cmd = Command::new("/bin/true");
+    let mut cmd = Command::new("/usr/bin/true");
     // Fork an unrelated grandchild before exec, keeping its inherited copy.
     // SAFETY: the child uses only async-signal-safe syscalls, never Rust locks.
     unsafe {
@@ -632,7 +632,7 @@ fn refused_admission_keeps_finding_the_same_leaked_holder() {
                 .then(|| entry.file_name().to_str().unwrap().parse().unwrap())
         })
         .unwrap();
-    let mut cmd = Command::new("/bin/true");
+    let mut cmd = Command::new("/usr/bin/true");
     // SAFETY: the child uses only async-signal-safe syscalls, never Rust locks.
     unsafe {
         cmd.pre_exec(move || {
@@ -1066,7 +1066,7 @@ fn release_waits_or_reports_stuck_without_killing_pre_exec_child_and_shared_plai
         let marker = std::ffi::CString::new(dir.join("ready").to_str().unwrap()).unwrap();
         std::thread::scope(|scope| {
             let child = scope.spawn(|| {
-                let mut cmd = Command::new("/bin/true");
+                let mut cmd = Command::new("/usr/bin/true");
                 // SAFETY: only async-signal-safe calls before exec.
                 unsafe {
                     cmd.pre_exec(move || {
