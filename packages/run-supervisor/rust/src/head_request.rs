@@ -1443,6 +1443,15 @@ fn serve(
             }
             Err(Unread::Busy) => (Err(None), refused("busy")),
             Err(Unread::Bad(id)) => (Err(id), refused("bad-frame")),
+            Err(Unread::Oversize(len)) => (
+                Err(None),
+                Outcome::Refused {
+                    code: "bad-frame",
+                    detail: Some(format!(
+                        "the frame is {len} bytes and a request holds at most {MAX_REQUEST_BYTES}"
+                    )),
+                },
+            ),
         }
     };
     let id = match &request {
@@ -1669,6 +1678,8 @@ struct Request {
 /// frame broke the contract (`bad-frame`, with the request's id when it carried a valid one).
 enum Unread {
     Busy,
+    /// The announced length, over [`MAX_REQUEST_BYTES`]: the refusal names both numbers.
+    Oversize(usize),
     Bad(Option<String>),
 }
 
@@ -1685,7 +1696,7 @@ fn read_request<'a>(
         .map_err(|_| Unread::Bad(None))?;
     let len = u32::from_be_bytes(head) as usize;
     if len > MAX_REQUEST_BYTES {
-        return Err(Unread::Bad(None));
+        return Err(Unread::Oversize(len));
     }
     let slot = if len > MAX_FRAME_BYTES {
         large

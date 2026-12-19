@@ -153,8 +153,15 @@ fn request_head_once(
     timeout: Duration,
 ) -> Result<Value, ClientError> {
     let request = json!({ "type": "REQUEST", "id": id, "verb": verb, "args": args });
-    if request.to_string().len() > crate::go_channel::MAX_FRAME_BYTES {
-        return Err(ClientError::new("request-too-large", None));
+    let size = request.to_string().len();
+    if size > crate::go_channel::MAX_FRAME_BYTES {
+        return Err(ClientError::new(
+            "request-too-large",
+            format!(
+                "the request is {size} bytes and a frame holds at most {}",
+                crate::go_channel::MAX_FRAME_BYTES
+            ),
+        ));
     }
     let meta = std::fs::metadata(socket).map_err(|e| {
         ClientError::new(
@@ -341,6 +348,11 @@ mod tests {
                 .code,
             "request-too-large"
         );
+        let refusal = request_head(&gone, "v", &big, "a", Duration::from_secs(5)).unwrap_err();
+        let limit = crate::go_channel::MAX_FRAME_BYTES;
+        let detail = refusal.detail.unwrap();
+        assert!(detail.contains(&format!("at most {limit}")), "{detail}");
+        assert!(detail.contains("bytes"), "{detail}");
     }
 
     /// Serves `n` connections: the first `pending` answer `role-pending-rotation`, the rest `done`.

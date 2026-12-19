@@ -1032,7 +1032,7 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     })?;
                 if bytes.len() as u64 > MAX_WRITE_INPUT_BYTES {
                     return Err(format!(
-                        "request-too-large: the new content is over {MAX_WRITE_INPUT_BYTES} bytes"
+                        "request-too-large: the new content is more than {MAX_WRITE_INPUT_BYTES} bytes, the most `session write` reads from stdin"
                     ));
                 }
                 let content = String::from_utf8(bytes)

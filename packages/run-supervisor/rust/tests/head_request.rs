@@ -730,6 +730,14 @@ fn an_oversize_or_malformed_frame_gets_bad_frame_and_the_connection_closes() {
         (reply["result"].as_str(), reply["code"].as_str()),
         (Some("refused"), Some("bad-frame"))
     );
+    assert_eq!(
+        reply["detail"],
+        format!(
+            "the frame is {} bytes and a request holds at most {MAX_REQUEST_BYTES}",
+            MAX_REQUEST_BYTES + 1
+        ),
+        "the refusal names the size sent and the limit it hit"
+    );
     assert!(
         read_frame(&mut oversize).is_err(),
         "closed after the refusal"

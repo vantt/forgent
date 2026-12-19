@@ -185,7 +185,7 @@ Refusals and exit codes (the table `exit-codes.v1.json`):
 
 ### 8.9 The confined door: ticket verbs, `session stop`, `forQuestion`
 
-A confined head reaches every verb below through its one request socket (`head-request.v1.json`); the host sends a confined call (`FGOS_CONFINED=1`) of a verb the contract names through its one client (`packages/run-supervisor/rust/src/head_client.rs`, frames built in `apps/fgos/src/routing.rs`). The route child (`internal head-relay`, `head_request::session` for the session verbs) re-checks every argument, because the arguments come from the sandbox: an unknown key, a mistyped value, or a string that becomes a host argv token and starts with `-` is `bad-args`, and the host argv is built from named fields, never from a free string.
+A confined head reaches every verb below through its one request socket (`head-request.v1.json`); the host sends a confined call (`FGOS_CONFINED=1`) of a verb the contract names through its one client (`packages/run-supervisor/rust/src/head_client.rs`, frames built in `apps/fgos/src/routing.rs`). The route child (`internal head-relay`, `head_request::session` for the session verbs) re-checks every argument, because the arguments come from the sandbox: an unknown key, a mistyped value, or a string that becomes a host argv token and starts with `-` is `bad-args`, and the host argv is built from named fields, never from a free string. A request over a size limit is refused naming the limit it hit and the size sent: `request-too-large` from the client (a frame holds at most 65536 bytes; `session write` reads at most 4 MiB less 64 KiB from stdin) and `bad-frame` with that detail from the host (a request holds at most 4 MiB).
 
 | Verb | Who | Does |
 |---|---|---|
