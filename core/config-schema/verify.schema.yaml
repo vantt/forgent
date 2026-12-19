@@ -31,7 +31,7 @@ properties:
           minLength: 1
   checks:
     $comment: "justification: read from the trusted main checkout, so a branch never chooses the checks its own verify evidence records; a head cannot change it (verify is a protected config path)"
-    description: "The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. Default: [] — empty runs the default checks of the project's toolchains (Rust: check, clippy, build, affected tests); no toolchain and no checks is refused."
+    description: "The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. An empty list runs the default checks of the project's toolchains (Rust: check, clippy, build, affected tests); no toolchain and no checks is refused."
     type: array
     x-fgos-scope: both
     x-fgos-sensitivity: command
