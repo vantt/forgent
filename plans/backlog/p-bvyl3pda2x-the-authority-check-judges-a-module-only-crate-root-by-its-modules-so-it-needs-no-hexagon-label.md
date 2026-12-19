@@ -5,6 +5,7 @@ status: proposed
 priority: P3
 area: component-authority
 workType: task
+parent: p-imqzfvepfo
 created: 2026-12-18
 createdBy: agent:claude-aiwa@fg-server
 ---

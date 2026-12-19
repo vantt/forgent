@@ -5,6 +5,7 @@ status: proposed
 priority: P1
 area: component-authority
 workType: task
+parent: p-imqzfvepfo
 created: 2026-12-13
 createdBy: secretary:fgos-hfhq@fg-server2
 ---
