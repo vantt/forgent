@@ -1,5 +1,7 @@
 # Phase 1: List lock holders on macOS and measure the kernel's lock flag
 
+> Parked 2026-12-19 (second time): with the gate command set, `fgos workflow propose` still answers `host-output-unreadable` (the refusal is cut at about 1000 characters, row p-a3pwwllx27). One-path probes show that only a slice writing `packages/process/rust/src/platform/macos.rs` is refused; the other three paths pass alone. The likely code is `test-scan-too-wide` (fgos-process is the bottom layer and one file cannot be split). Lifts: supervisor, once the refusal is readable and the file can be proposed, or the case is opened for the lead. Slice list: `slices.json`.
+
 Capability: `code:implement`. Wave 1.
 
 ## Inputs
