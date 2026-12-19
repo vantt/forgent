@@ -834,11 +834,14 @@ mod tests {
         let mut forked = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; if(fork()==0){sleep 600} $|=1; print "r"; sleep 600"#);
         ready(&mut forked);
         eprintln!("exclusive + fork: {:?}", flags_of(forked.id()));
+        // The exclusive request below would wait on the forked pair.
+        let _ = forked.kill();
+        let _ = forked.wait();
         let mut released = child(r#"use Fcntl ":flock"; open F,"<",$ARGV[0]; flock(F,LOCK_EX) or die; flock(F,LOCK_UN); $|=1; print "r"; sleep 600"#);
         ready(&mut released);
         eprintln!("released        : {:?}", flags_of(released.id()));
         eprintln!("this process    : {:?}", flags_of(std::process::id()));
-        for c in [&mut forked, &mut released] {
+        for c in [&mut released] {
             let _ = c.kill();
             let _ = c.wait();
         }

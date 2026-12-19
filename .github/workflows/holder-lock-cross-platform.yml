@@ -194,7 +194,8 @@ jobs:
               echo "CRATE-RESULT $crate ok"
             else
               echo "CRATE-RESULT $crate red ($(grep -c ' FAILED$' "crate-$crate.log") failed)"
-              grep -E ' FAILED$|^error' "crate-$crate.log" | head -15
+              grep -E ' FAILED$|^error|panicked' "crate-$crate.log" | head -15 || true
+              tail -5 "crate-$crate.log"
             fi
           done
 
