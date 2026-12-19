@@ -100,9 +100,15 @@ pub fn fast_lead_load(plans: &[Plan], machine: &str) -> usize {
         .count()
 }
 
+/// The load `supervisor.maxLeads` caps, for admission, the keeper's lead and planner slots and the standing-order
+/// planner cap: [`lead_load`] less the running fast plans the `supervisor.fastLaneLeads` reserve holds. A fast plan
+/// beyond the reserve stays in the load, as any plan does.
+pub fn capped_lead_load(load: usize, fast_load: usize, fast_lane_leads: usize) -> usize {
+    load.saturating_sub(fast_load.min(fast_lane_leads))
+}
+
 /// Whether a lead slot is free for a ready plan: a fast plan takes a reserved slot while the running fast plans are
-/// below `fast_lane_leads`; otherwise the load, less the fast plans the reserve holds, must be below `max_leads`.
-/// A fast plan beyond the reserve therefore counts against `max_leads` as any plan does.
+/// below `fast_lane_leads`; otherwise [`capped_lead_load`] must be below `max_leads`.
 pub fn lead_slot_free(
     fast: bool,
     load: usize,
@@ -111,7 +117,7 @@ pub fn lead_slot_free(
     fast_lane_leads: usize,
 ) -> bool {
     (fast && fast_load < fast_lane_leads)
-        || load.saturating_sub(fast_load.min(fast_lane_leads)) < max_leads
+        || capped_lead_load(load, fast_load, fast_lane_leads) < max_leads
 }
 
 /// The portfolio rows in the order given (the caller orders them); `unreadable` names the plan directories

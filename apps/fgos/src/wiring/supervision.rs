@@ -3967,7 +3967,8 @@ impl keeper::Recipients for KeeperPlayers<'_> {
 }
 
 /// The count `supervisor.maxLeads` caps right now, through `supervisor::lead_load` over the trunk's plans and this
-/// project's lead roles; a lead started in this snapshot counts as unknown, never free.
+/// project's lead roles, less the running fast plans `supervisor.fastLaneLeads` holds (`supervisor::capped_lead_load`,
+/// the same arithmetic admission uses); a lead started in this snapshot counts as unknown, never free.
 fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result<usize, String> {
     let project = wake::Project::project(&HostProject {
         root: root.to_path_buf(),
@@ -3981,7 +3982,8 @@ fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result
         root: root.to_path_buf(),
     };
     let roles = wake::Identity::lead_roles(&identity, &project.id)?;
-    Ok(supervisor::lead_load(
+    let machine = machine_id()?;
+    let load = supervisor::lead_load(
         &plans,
         &roles,
         &project.handle,
@@ -3993,7 +3995,12 @@ fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result
                 wake::Identity::holder(&identity, role)
             }
         },
-        &machine_id()?,
+        &machine,
+    );
+    Ok(supervisor::capped_lead_load(
+        load,
+        supervisor::fast_lead_load(&plans, &machine),
+        config_count(root, "supervisor.fastLaneLeads")?,
     ))
 }
 

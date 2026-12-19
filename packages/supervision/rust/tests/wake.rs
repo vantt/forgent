@@ -2089,3 +2089,21 @@ fn a_flow_blocker_plan_held_for_room_across_wakes_raises_one_notice_and_stops_no
     );
     assert!(f.stopped.borrow().is_empty() && f.admitted.borrow().is_empty());
 }
+
+#[test]
+fn running_fast_plans_inside_the_reserve_do_not_count_against_max_leads() {
+    let mut fast = plan("fast-one", "running");
+    fast.lane = Some("fast".to_owned());
+    let normal = plan("normal-one", "running");
+    let plans = [fast, normal];
+    let fast_load = supervisor::fast_lead_load(&plans, M);
+    assert_eq!(fast_load, 1);
+    // Two running plans, one of them fast inside a reserve of 1: the cap sees one lead, so `maxLeads` 1 still holds
+    // a planner start and a lead start for a plan not yet running.
+    assert_eq!(supervisor::capped_lead_load(2, fast_load, 1), 1);
+    // A fast plan beyond the reserve counts as any plan does.
+    assert_eq!(supervisor::capped_lead_load(3, 2, 1), 2);
+    // Admission and the keeper share this arithmetic.
+    assert!(supervisor::lead_slot_free(false, 2, fast_load, 2, 1));
+    assert!(!supervisor::lead_slot_free(false, 3, fast_load, 2, 1));
+}

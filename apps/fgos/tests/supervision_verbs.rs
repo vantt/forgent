@@ -3675,3 +3675,35 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
     let one = scene.data(&["supervisor", "records", "--item", PLAN, "--json"]);
     assert_eq!(keys(&one), expected[..1], "{one}");
 }
+
+// The real-door proof of the refused lead start (phase 1 reported it missing; the fake-port case in the supervision
+// crate's fast_lane tests owns the sequence): with no head to start, the claim is given back and the plan stays `ready`.
+#[test]
+fn a_refused_fast_lane_lead_start_leaves_the_plan_ready_in_the_record_with_no_lead() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_refused_fast_lane_lead_start_leaves_the_plan_ready_in_the_record_with_no_lead: running under the fgOS gate");
+        return;
+    }
+    let config = WATCHER_CONFIG.replace(
+        "supervisor:\n",
+        "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n",
+    );
+    let scene = Scene::new("fast-lane-refused", &config);
+    // No `serve_heads`: the lead persona is not there, so the start is refused after the claim.
+    let row = add_backlog_row(&scene, "Fix one hunk");
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    let held = scene.data(&["supervisor", "fast-lane", &row, "--json"]);
+    assert_eq!(held["admitted"], false, "{held}");
+    assert!(
+        held["hold"].as_str().unwrap().starts_with("start-failed:"),
+        "{held}"
+    );
+    let dir = held["plan"].as_str().unwrap();
+    let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
+    assert_eq!(record["status"], "ready", "{record}");
+    // The claim is a ref on origin: it was released, so none is left for this plan.
+    let remote = scene.root.join("remote.git");
+    let claims = git(&remote, &["for-each-ref", "refs/fgos/claims"]);
+    assert!(!claims.contains(dir), "{claims}");
+    assert!(scene.head_starts().is_empty());
+}
