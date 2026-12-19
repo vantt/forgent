@@ -1,6 +1,6 @@
 # Phase 1: turn the switch on for macOS and prove the first write
 
-> Parked 2026-12-19: no writing workflow case can open (`fgos workflow propose` refuses `gate-command-missing` while `runner.capabilities.code:implement.verify` is undeclared). Lifts: q-hy4qub6k6x. Slice list ready: `slices-phase-01.json`.
+> Parked 2026-12-19 09:06: the gate command is now declared (q-hy4qub6k6x lifted), but `fgos workflow propose` refuses every slice that writes a `.rs` file in `fgos-event-store`, `fgos-questions` or `apps/fgos`, even one file: `test-scan-too-wide` (61 tests, limit 30), row p-l7tqnmzss3. Docs, workflow-file and node-addon slices propose ok. Lifts: q-dq7ehjecvj. Slice list ready: `slices-phase-01.json`.
 
 ## Inputs
 
