@@ -227,7 +227,10 @@ impl StartKind {
 /// The one argument of compose.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartRequest {
+    /// The facts whose value is one string.
     pub facts: BTreeMap<String, String>,
+    /// The facts whose value is a list of strings (a project may have several `language`s). A key is in one map only.
+    pub list_facts: BTreeMap<String, Vec<String>>,
     pub payloads: Vec<Payload>,
     pub delivery: Delivery,
 }
@@ -271,20 +274,29 @@ impl StartRequest {
             }
         };
         let mut facts = BTreeMap::new();
+        let mut list_facts = BTreeMap::new();
         match object.get("facts") {
             None => {}
             Some(Value::Object(map)) => {
                 for (key, value) in map {
-                    let text = value
-                        .as_str()
-                        .filter(|text| !text.is_empty())
-                        .ok_or_else(|| {
-                            Refusal::new(
-                                RefusalCode::StartFactValueInvalid,
-                                &format!("fact {key} is not a non-empty string"),
-                            )
-                        })?;
-                    facts.insert(key.clone(), text.to_owned());
+                    let invalid = || {
+                        Refusal::new(
+                            RefusalCode::StartFactValueInvalid,
+                            &format!(
+                                "fact {key} is not a non-empty string or a non-empty list of them"
+                            ),
+                        )
+                    };
+                    let text = |v: &Value| v.as_str().filter(|t| !t.is_empty()).map(str::to_owned);
+                    match value {
+                        Value::Array(items) if !items.is_empty() => {
+                            let list = items.iter().map(text).collect::<Option<Vec<_>>>();
+                            list_facts.insert(key.clone(), list.ok_or_else(invalid)?);
+                        }
+                        other => {
+                            facts.insert(key.clone(), text(other).ok_or_else(invalid)?);
+                        }
+                    }
                 }
             }
             Some(_) => {
@@ -296,8 +308,23 @@ impl StartRequest {
         }
         Ok(StartRequest {
             facts,
+            list_facts,
             payloads,
             delivery,
+        })
+    }
+
+    /// Whether the request carries a fact under `key`, of either shape.
+    pub fn has_fact(&self, key: &str) -> bool {
+        self.facts.contains_key(key) || self.list_facts.contains_key(key)
+    }
+
+    /// Whether a `when:` allows these facts: every key is present and any of its values is in the allowed list.
+    pub fn matches(&self, when: &BTreeMap<String, Vec<String>>) -> bool {
+        when.iter().all(|(key, allowed)| {
+            let one = self.facts.get(key).map(std::slice::from_ref);
+            let values = one.or_else(|| self.list_facts.get(key).map(Vec::as_slice));
+            values.is_some_and(|values| values.iter().any(|v| allowed.contains(v)))
         })
     }
 
@@ -308,7 +335,7 @@ impl StartRequest {
             Some("worker") => Some(StartKind::Worker),
             Some("hand-opened") => Some(StartKind::HandOpened),
             Some(_) => None,
-            None if self.facts.contains_key("persona") => Some(StartKind::AgentFile),
+            None if self.has_fact("persona") => Some(StartKind::AgentFile),
             None => Some(StartKind::Setup),
         }
     }

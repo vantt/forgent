@@ -70,6 +70,7 @@ impl StartContext {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartRecord {
     pub facts: BTreeMap<String, String>,
+    pub list_facts: BTreeMap<String, Vec<String>>,
     pub delivery: String,
     pub rule_set_digest: String,
     pub matched: Vec<String>,
@@ -86,14 +87,6 @@ pub(crate) struct Candidate {
     pub(crate) required: bool,
 }
 
-pub(crate) fn matches(
-    when: &BTreeMap<String, Vec<String>>,
-    facts: &BTreeMap<String, String>,
-) -> bool {
-    when.iter()
-        .all(|(key, allowed)| facts.get(key).is_some_and(|value| allowed.contains(value)))
-}
-
 /// How a start places this rule, the one selector. A rule with no `when:` is standing: it is in AGENTS.md, which every
 /// agent CLI loads, so only the setup projection that writes AGENTS.md places it; every other start places only the
 /// rules whose `when:` its facts match, and never repeats a standing rule. A held outside unit (a rule with an
@@ -107,7 +100,7 @@ pub(crate) fn selects(
         return outside::place(rule, origin, request, ports);
     }
     let setup = request.start_kind() == Some(crate::request::StartKind::Setup);
-    if (setup || !rule.when.is_empty()) && matches(&rule.when, &request.facts) {
+    if (setup || !rule.when.is_empty()) && request.matches(&rule.when) {
         Placement::Rule
     } else {
         Placement::Skipped
@@ -144,7 +137,12 @@ pub(crate) fn block(id: &str, source: String, text: String) -> Block {
 }
 
 fn validate(request: &StartRequest, ports: &Ports<'_>) -> Result<(), Refusal> {
-    for (key, value) in &request.facts {
+    let scalars = request.facts.iter().map(|(k, v)| (k, v.as_str()));
+    let listed = request
+        .list_facts
+        .iter()
+        .flat_map(|(k, vs)| vs.iter().map(move |v| (k, v.as_str())));
+    for (key, value) in scalars.chain(listed) {
         let Some(value_type) = ports.facts.value_type(key) else {
             return Err(Refusal::new(
                 RefusalCode::StartFactUnknown,
@@ -173,7 +171,7 @@ fn validate(request: &StartRequest, ports: &Ports<'_>) -> Result<(), Refusal> {
     let missing: Vec<String> = kind
         .required_facts()
         .iter()
-        .filter(|key| !request.facts.contains_key(*key))
+        .filter(|key| !request.has_fact(key))
         .cloned()
         .collect();
     if !missing.is_empty() {
@@ -208,7 +206,7 @@ pub fn compose(request: &StartRequest, ports: &Ports<'_>) -> Result<StartContext
 
     let mut dropped = Vec::new();
     for (row, contributor) in &ports.contributors {
-        if !matches(&row.when, &request.facts) {
+        if !request.matches(&row.when) {
             continue;
         }
         match contributor.contribute(&request.facts, Duration::from_millis(row.timeout_ms)) {
@@ -266,6 +264,7 @@ pub fn compose(request: &StartRequest, ports: &Ports<'_>) -> Result<StartContext
     });
     let record = StartRecord {
         facts: request.facts.clone(),
+        list_facts: request.list_facts.clone(),
         delivery: request.delivery.as_str().to_owned(),
         rule_set_digest: ports.rules.digest().to_owned(),
         matched: matched.clone(),

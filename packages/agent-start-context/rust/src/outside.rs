@@ -2,7 +2,6 @@
 //! selector that decides, for a rule with an `origin`, whether a start gets it inline, as one skill line, or not at
 //! all, and the text of each. An fgOS rule is placed by `compose::selects` as before.
 
-use crate::compose::matches;
 use crate::ports::{OutsideLoad, Ports, Rule, RuleOrigin};
 use crate::request::{StartKind, StartRequest};
 use std::collections::BTreeMap;
@@ -54,7 +53,7 @@ pub(crate) fn place(
     let setup = kind == Some(StartKind::Setup);
     let load = match origin.load {
         OutsideLoad::Off => {
-            if kind == Some(StartKind::HandOpened) && !request.facts.contains_key("persona") {
+            if kind == Some(StartKind::HandOpened) && !request.has_fact("persona") {
                 OutsideLoad::Inline
             } else {
                 return Placement::Skipped;
@@ -68,9 +67,7 @@ pub(crate) fn place(
     let selected = match (load, setup) {
         (OutsideLoad::Skill, true) => true,
         (OutsideLoad::Inline, true) => rule.when.is_empty(),
-        (OutsideLoad::Inline, false) => {
-            !rule.when.is_empty() && matches(&rule.when, &request.facts)
-        }
+        (OutsideLoad::Inline, false) => !rule.when.is_empty() && request.matches(&rule.when),
         _ => false,
     };
     if !selected {

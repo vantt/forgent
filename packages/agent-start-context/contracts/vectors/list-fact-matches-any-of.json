@@ -1,0 +1,66 @@
+{
+  "description": "A list-valued fact (a project with several languages) matches a when: list when any of its values is allowed: language [node, rust] places the rule whose when: is language rust.",
+  "ruleSet": {
+    "schemaVersion": 1,
+    "whenKeysVersion": 2,
+    "digest": "6e08de093ad9d843239460bf95d7b09903cec95563799a4d374c12370aa3b161",
+    "rules": [
+      {
+        "id": "rust-rule",
+        "owner": "core",
+        "kind": "procedure",
+        "scope": "repo",
+        "specificity": 10,
+        "title": "Rust rule",
+        "body": "Run cargo check.",
+        "sources": [
+          "core/instructions/rust-rule.md"
+        ],
+        "when": {
+          "language": [
+            "rust"
+          ]
+        }
+      }
+    ]
+  },
+  "liveValues": {
+    "language": [
+      "node",
+      "rust"
+    ],
+    "role": [
+      "producer"
+    ],
+    "project": [
+      "forgent"
+    ],
+    "agentCli": [
+      "claude"
+    ]
+  },
+  "request": {
+    "facts": {
+      "sessionType": "worker",
+      "role": "producer",
+      "project": "forgent",
+      "agentCli": "claude",
+      "language": [
+        "node",
+        "rust"
+      ]
+    },
+    "payloads": [],
+    "delivery": "prompt-arg"
+  },
+  "expect": {
+    "matched": [
+      "rust-rule"
+    ],
+    "blockSources": [
+      "rule:rust-rule"
+    ],
+    "ruleSetDigest": "6e08de093ad9d843239460bf95d7b09903cec95563799a4d374c12370aa3b161",
+    "dropped": []
+  }
+}

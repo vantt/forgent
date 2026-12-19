@@ -8,6 +8,7 @@
     { "key": "workflow", "valueType": "enum", "valueSource": { "type": "live", "source": "workflow presets" }, "description": "Workflow preset id." },
     { "key": "stage", "valueType": "enum", "valueSource": { "type": "live", "source": "stages of the workflow preset" }, "description": "Stage of the workflow." },
     { "key": "project", "valueType": "string", "valueSource": { "type": "live", "source": "activated project registry" }, "description": "Project id." },
+    { "key": "language", "valueType": "enum", "valueSource": { "type": "live", "source": "startContext.languages marker table (packages/config/contracts/detected.v1.json)" }, "description": "A language of the project (rust, node); a project may have several, and a rule applies when any of them is in its list." },
     { "key": "persona", "valueType": "enum", "valueSource": { "type": "live", "source": "persona definitions" }, "description": "Persona of the agent: its charter. Head names are persona values." },
     { "key": "role", "valueType": "enum", "valueSource": { "type": "live", "source": "domains/<d>/registry.yaml roleGraph.roles" }, "description": "The agent's part in one workflow step (producer, reviewer, ...); never a head name." },
     { "key": "sessionType", "valueType": "enum", "valueSource": { "type": "static", "values": ["head", "worker", "hand-opened"] }, "description": "What kind of session this is." },

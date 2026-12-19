@@ -1,0 +1,1 @@
+- Added: a rule unit may now say `when: {language: [rust]}`; the `language` fact of every agent start is filled from `startContext.languages` (set in config, else detected from `Cargo.toml` / `package.json` at the project root), and a start-request fact may be a list of strings that a `when:` matches when any value is allowed.

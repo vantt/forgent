@@ -88,6 +88,16 @@ impl PathDetectors {
     }
 }
 
+/// The language ids of `languageMarkers`, sorted: the values a `language` fact may take.
+pub fn language_ids() -> Vec<String> {
+    let mut ids: Vec<String> = contract!("detected.v1.json")["languageMarkers"]
+        .as_object()
+        .map(|table| table.keys().cloned().collect())
+        .unwrap_or_default();
+    ids.sort();
+    ids
+}
+
 /// The ids of `languageMarkers` (`contracts/detected.v1.json`) with a marker file at `root`, sorted.
 /// A relative root would make the answer depend on the working directory, so it finds nothing.
 fn languages_at(root: &Path) -> Option<Vec<String>> {
