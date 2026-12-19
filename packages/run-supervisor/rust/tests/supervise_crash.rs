@@ -2,19 +2,16 @@
 //! lock until the agent is done.
 #![cfg(target_os = "linux")]
 
-mod shared;
-mod support;
-
 use std::fs;
 use std::time::{Duration, Instant};
 
+use crate::support::supervisor::*;
+use crate::support::*;
 use fgos_process::containment::{select, SelectEnv};
 use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::facts;
 use fgos_process::ProcId;
 use serde_json::json;
-use support::supervisor::*;
-use support::*;
 
 #[test]
 fn a_supervisor_killed_midway_leaves_the_agent_running_and_the_lock_held_until_the_gate_exits() {

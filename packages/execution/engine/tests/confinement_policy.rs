@@ -4,7 +4,7 @@
 //! One test per behaviour; each replays every recorded case of that behaviour and reports all that differ at once.
 //! Fixtures are built in a fresh temp directory and `$ROOT` in a vector stands for it.
 
-mod common;
+use crate::common;
 
 use std::fs;
 use std::path::{Path, PathBuf};
