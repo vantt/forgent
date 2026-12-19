@@ -540,15 +540,12 @@ impl<'p> TipFiles<'p> {
                 holds.insert(commit.oid.as_str().to_owned(), bytes);
             }
         }
-        let created = walked
-            .iter()
-            .filter(|c| {
-                holds.get(c.oid.as_str()).is_some_and(Option::is_some)
-                    && c.parents
-                        .iter()
-                        .all(|p| holds.get(p.as_str()).is_none_or(Option::is_none))
-            })
-            .next_back();
+        let created = walked.iter().rfind(|c| {
+            holds.get(c.oid.as_str()).is_some_and(Option::is_some)
+                && c.parents
+                    .iter()
+                    .all(|p| holds.get(p.as_str()).is_none_or(Option::is_none))
+        });
         created
             .and_then(|c| holds.remove(c.oid.as_str()).flatten())
             .map(|bytes| {

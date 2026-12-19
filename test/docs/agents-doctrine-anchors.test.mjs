@@ -41,7 +41,11 @@ const domainAnchors = [
   {
     unit: 'domains/coding/instructions/coding-verification-discipline.md',
     phrase: 'check while editing, test once when done',
-    required: ['cargo check -p <crate>', 'cargo clippy -p <crate> --all-targets', 'cargo test -p <crate>', 'npm run fgos:dev --'],
+    required: ['npm run fgos:dev --'],
+    // The language-free ladder names the phrase; the Rust compile-loop unit holds the cargo commands that realise it.
+    requiredIn: {
+      'domains/coding/instructions/coding-rust-compile-loop.md': ['cargo check -p <crate>', 'cargo clippy -p <crate> --all-targets', 'cargo test -p <crate>', 'npm run fgos:dev --'],
+    },
     citedBy: ['domains/coding/skills', '.agents/skills', 'plugins/fgOS/skills'].map((root) => `${root}/fgos-coding-implement/SKILL.md`),
   },
 ];
@@ -51,9 +55,14 @@ for (const anchor of domainAnchors) {
     const body = fs.readFileSync(path.join(repoRoot, anchor.unit), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '');
     assert.equal(body.split(anchor.phrase).length - 1, 1, `${anchor.unit} must hold the anchor phrase once`);
     for (const required of anchor.required) assert.ok(body.includes(required), `${anchor.unit} is missing "${required}"`);
+    for (const [file, list] of Object.entries(anchor.requiredIn ?? {})) {
+      const text = fs.readFileSync(path.join(repoRoot, file), 'utf8');
+      for (const required of list) assert.ok(text.includes(required), `${file} is missing "${required}"`);
+    }
     for (const surface of anchor.citedBy) {
       const skill = fs.readFileSync(path.join(repoRoot, surface), 'utf8');
-      assert.ok(skill.includes(anchor.phrase), `${surface} must quote "${anchor.phrase}"`);
+      // The skill quotes the phrase at the head of a sentence, so only its capital letter may differ.
+      assert.ok(skill.toLowerCase().includes(anchor.phrase), `${surface} must quote "${anchor.phrase}"`);
       assert.ok(skill.includes(anchor.unit), `${surface} must cite ${anchor.unit}`);
     }
   });

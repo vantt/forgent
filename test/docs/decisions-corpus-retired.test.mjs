@@ -45,7 +45,7 @@ const NARRATIVE_TARGETS = [
   'docs/platform/platform-foundations.md',
   'docs/platform/work-state/decisions/retired-decision-history.md',
   'docs/platform/runner/decisions/h-36d872fbb0e5.md',
-  'docs/platform/architecture-map.md',
+  'docs/platform/system-architecture/history/architecture-map-carriage.md',
   'docs/platform/system-overview/spec.md',
 ];
 
@@ -69,7 +69,7 @@ test('every one of the 34 retired ADR ids has its narrative present in a docs/pl
   const missing = [];
   for (const id of RETIRED_ADR_HEADINGS) {
     const present = combined.some(({ rel, content }) => {
-      const depth = rel === 'docs/platform/architecture-map.md' ? '#####' : '###';
+      const depth = rel === 'docs/platform/system-architecture/history/architecture-map-carriage.md' ? '#####' : '###';
       return new RegExp(`^${depth} (?:D-ADR)?${id} `, 'm').test(content);
     });
     if (!present) missing.push(id);
@@ -87,7 +87,7 @@ test('the real 0032 numbering collision migrated as two distinct sections (both 
 test('each target spec file carries the "Lịch sử quyết định retired" section heading exactly once', () => {
   for (const rel of NARRATIVE_TARGETS) {
     const content = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-    const depth = rel === 'docs/platform/architecture-map.md' ? '####' : '##';
+    const depth = rel === 'docs/platform/system-architecture/history/architecture-map-carriage.md' ? '####' : '##';
     const section = new RegExp(`^${depth} Lịch sử quyết định retired từ docs/decisions/ \\(tsk-1lv-4\\)$`, 'gm');
     const matches = content.match(section) ?? [];
     assert.equal(matches.length, 1, `${rel} must carry exactly one "Lịch sử quyết định retired" heading`);
