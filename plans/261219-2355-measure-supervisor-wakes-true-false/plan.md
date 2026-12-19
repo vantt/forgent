@@ -84,10 +84,10 @@ What the plan found while planning (2026-12-19, on fg-server):
    record. The old "Re-measure" paragraph is replaced, not kept beside it. `docs/platform/observe/spec.md` names the
    kind in the line that lists `fgos.coordination.act`. A `changelog.d/` fragment says what a user can now query.
    Proof: `rg -n "wake-judged" core/watcher/README.md docs/platform/observe/spec.md changelog.d/`.
-3. [core] If the owner answers q-2uhe2ybncd with A, the supervisor persona in
-   `packages/session-host/contracts/head-permissions.v1.json` holds a `metrics query` row (`allow`, `read: true`), and
-   `fgos can-i metrics query --kind fgos.supervisor.wake` answers `allow` inside a supervisor head. With B, no row is
-   added and the phase 1 report says so. Proof: the phase 1 report.
+3. [core] The supervisor persona in `packages/session-host/contracts/head-permissions.v1.json` holds a
+   `metrics query` row (`allow`, `read: true`), as the owner answered q-2uhe2ybncd with A on 2026-12-20. A supervisor
+   head is answered `allow` for `metrics query --kind fgos.supervisor.wake`, and a lead head is still asked. Proof: the
+   permission table's owning test, extended in phase 1.
 4. [core][live-proof: supervisor] On the machine whose watcher raised the wakes, over one 24-hour window wholly on one
    activated release that carries e5833f6a2e and `watcher.sessionIdleLimit: 2`, every `fgos.supervisor.wake` record
    of the window is judged and written through the door. `reports/wake-measure.md` names the machine, the window, the
@@ -119,7 +119,7 @@ What the plan found while planning (2026-12-19, on fg-server):
 |---|---|---|
 | Observe kind `fgos.coordination.wake-judged` (a judged wake as a record) | `supervision` | declared beside `fgos.coordination.act` in the owner's own declaration file; Observe holds no list of coordination kinds (`docs/platform/observe/spec.md`); no new port, verb or module; at: packages/supervision/rust/observe-kinds.json |
 | the measurement door (count query, verdict definition, one record call) | `supervision` | survivor: core/watcher/README.md; retired: the "Re-measure after the release" paragraph of core/watcher/README.md |
-| `metrics query` read row for the supervisor persona (only if q-2uhe2ybncd answers A) | `session-host` | one data row in the existing permission table; no code |
+| `metrics query` read row for the supervisor persona (owner answer q-2uhe2ybncd: A) | `session-host` | one data row in the existing permission table; no code |
 
 ## Phases
 
@@ -144,7 +144,7 @@ What the plan found while planning (2026-12-19, on fg-server):
 supervisor therefore runs phase 2 steps 1-6: the lead asks for it once with
 `fgos supervisor raise --kind coordination-help --ref plan:261219-2355-measure-supervisor-wakes-true-false --reason "run the wake measure"`
 and carries the report into its closing report. `metrics query` matches no row today, so a confined head is
-asked; that is q-2uhe2ybncd. Phase 2 runs after phase 1 has landed and a release carrying the new kind is activated
+asked; phase 1 adds the supervisor's read row (q-2uhe2ybncd, answered A). Phase 2 runs after phase 1 has landed and a release carrying the new kind is activated
 on the measuring machine. Until then, a record of the kind is refused as undeclared. This is why criteria 4 and 5 are
 `live-proof`.
 
@@ -164,6 +164,8 @@ the one measure, as the parent row asks, so they are not split per row.
 ## Owner questions
 
 - q-2uhe2ybncd: Let the supervisor read Observe records (`metrics query`) so it can measure wakes unattended?
+  Answered A on 2026-12-20: add one read-only `metrics query` row for the supervisor persona (the secretary inherits
+  it), and no write row, no other persona, and no change to the request-socket record prefix.
 
 The row p-3b7h4nmbvs also says to keep this plan `draft` and never set it `ready`, because the fg-server supervisor
 would admit it. The plan lands as `draft`. Whoever sets it `ready` should do so on the machine meant to run it.

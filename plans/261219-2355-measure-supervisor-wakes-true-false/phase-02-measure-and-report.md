@@ -16,7 +16,7 @@ writes.
 ## Steps
 
 Steps 1-6 run in the supervisor's session, because only the supervisor may `metrics record` (plan.md, Host
-steps) and the read grant of q-2uhe2ybncd is asked for that persona alone; the lead asks for them once and runs steps 7 and 8. Each verdict record carries the same subject as its
+steps) and the read grant of q-2uhe2ybncd (answered A) is that persona's alone; the lead asks for them once and runs steps 7 and 8. Each verdict record carries the same subject as its
 wake record and that record's `ts` as `fgos.coordination.wakeAt`.
 
 1. **Right machine.** Run `fgos metrics query --kind fgos.watcher.tick --by fgos.watcher.outcome --agg count --since -48h`.

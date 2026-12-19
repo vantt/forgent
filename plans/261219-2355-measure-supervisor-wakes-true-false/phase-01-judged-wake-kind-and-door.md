@@ -17,12 +17,11 @@
   lead role, a run id), not the event id, and the trigger is the event's kind (`packages/supervision/rust/src/watcher.rs`,
   `fn wake`) or the caller's trigger (`manual`, ...). A subject can wake twice in a window, which is why the judged
   record carries the wake's own instant.
-- The owner's answer to q-2uhe2ybncd (`fgos questions show q-2uhe2ybncd`).
+- The owner's answer to q-2uhe2ybncd: A, a read-only `metrics query` row for the supervisor persona alone.
 
 ## Files it may write
 
-`packages/supervision/rust/observe-kinds.json`, `packages/session-host/contracts/head-permissions.v1.json` (only on
-answer A), `apps/fgos/tests/supervision_verbs.rs`, `core/watcher/README.md`, `docs/platform/observe/spec.md`,
+`packages/supervision/rust/observe-kinds.json`, `packages/session-host/contracts/head-permissions.v1.json` , `apps/fgos/tests/supervision_verbs.rs`, `core/watcher/README.md`, `docs/platform/observe/spec.md`,
 `changelog.d/261219-2355-supervisor-wake-judged-records.md`.
 
 ## Steps
@@ -45,15 +44,14 @@ answer A), `apps/fgos/tests/supervision_verbs.rs`, `core/watcher/README.md`, `do
    activated `artifactDigest`. (d) The read-back query by trigger and verdict. Remove the old paragraph.
 4. Add the kind to the `fgos.coordination.act` line of `docs/platform/observe/spec.md`, in one clause.
 5. Write `changelog.d/261219-2355-supervisor-wake-judged-records.md` following `changelog.d/README.md`.
-6. If q-2uhe2ybncd is answered A, add `{ "prefix": "metrics query", "decision": "allow", "read": true }` to the
-   supervisor persona and prove it with the permission table's owning test. Find it with
-   `rg -n "metrics prune" packages/session-host/rust`. If the answer is B, or there is no answer yet, add nothing.
-   Write which case applied in `reports/phase-01.md`.
+6. Add `{ "prefix": "metrics query", "decision": "allow", "read": true }` to the supervisor persona (owner answer
+   q-2uhe2ybncd: A) and to no other persona. Prove it by extending the permission table's owning test (find it with
+   `rg -n "metrics prune" packages/session-host/rust`): a supervisor is allowed, a lead is still asked.
 
 ## Verify
 
-- `cargo test -p fgos --test supervision_verbs <extended test name>` passes. With answer A,
-  `cargo test -p fgos-session-host permissions` also passes.
+- `cargo test -p fgos --test supervision_verbs <extended test name>` passes. `cargo test -p fgos-session-host permissions`
+  also passes.
 - `fgos coding test run --base <branch point>` is green on the affected tests.
 - `rg -n "wake-judged" core/watcher/README.md docs/platform/observe/spec.md changelog.d/` shows all three, and
   `rg -n "Re-measure after the release" core/watcher/README.md` shows nothing.
