@@ -10,12 +10,12 @@ patterns:
   - fs::write\(.*"root\.json"
 allowed:
   - path: packages/durable-file/rust/src/lib.rs
-    count: 4
+    count: 5
   - path: packages/git/rust/src/restore.rs
     count: 3
     reason: Git writes the restored worktree files with Git's own durability, behind the Git door
   - path: packages/git/rust/src/native_lock.rs
-    count: 2
+    count: 1
     reason: Git's own lock file, behind the Git door
   - path: packages/git/rust/src/sequence.rs
     count: 1
@@ -33,8 +33,8 @@ allowed:
     count: 1
     reason: the trait default of sync_file fsyncs an appended segment through an injectable seam; the door installs whole files
   - path: packages/holder-lock/rust/src/tombstone.rs
-    count: 5
-    reason: exchanges two directories with RENAME_EXCHANGE; holder-lock is not a Durable File client and the door has no exchange
+    count: 4
+    reason: syncs the directories its exchange_paths swap touched; holder-lock is not a Durable File client and the door has no exchange
   - path: packages/observe/rust/src/shard.rs
     count: 1
     reason: appends lines to an existing shard file and syncs it; the door installs whole files
