@@ -40,6 +40,7 @@ fn every_recorded_hook_payload_gets_the_answer_the_node_hook_gave() {
             .args(["hook", "decision-question"])
             .args(&flags)
             .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .current_dir(&dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -50,6 +50,7 @@ fn hook(payload: &str, flags: &[&str]) -> Output {
         .args(flags)
         .env("HOME", "/nonexistent-home")
         .env_remove("CLAUDE_PROJECT_DIR")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

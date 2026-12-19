@@ -61,6 +61,7 @@ fn compose_in(root: &PathBuf, request: &Value, vars: &[(&str, &Path)]) -> (i32, 
         ])
         .arg(root)
         .env("FGOS_SESSION_ID", "start-context-test")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -420,6 +421,7 @@ fn table(base: &Path, root: &Path) -> Value {
         .env("HOME", base.join("home"))
         .env("PATH", base.join("bin"))
         .env_remove("CODEX_HOME")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .output()
         .unwrap();
     assert!(

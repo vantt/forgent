@@ -50,6 +50,7 @@ fn the_lock_rows_pass_on_windows_with_a_green_probe_and_green_borrow_vectors() {
             .env("HOME", &home)
             .env("USERPROFILE", &home)
             .env("FGOS_STATE_ROOT", &state)
+            .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .output()
             .expect("failed to execute fgos");
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap_or_else(|error| {

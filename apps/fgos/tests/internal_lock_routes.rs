@@ -71,6 +71,7 @@ fn base(args: &[&str]) -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     cmd.env_remove("FGOS_LOCK_FD");
+    cmd.env_remove("FGOS_HEAD_REQUEST_SOCKET");
     cmd
 }
 
@@ -542,7 +543,11 @@ fn protocol_and_usage_errors_fail_closed() {
         assert_eq!(out.status.code(), Some(2), "{args:?}");
         assert_eq!(json_line(&out)["code"], "usage", "{args:?}");
     }
-    let out = Command::new(fgos()).arg("internal").output().unwrap();
+    let out = Command::new(fgos())
+        .arg("internal")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        .output()
+        .unwrap();
     assert_eq!(out.status.code(), Some(2));
 }
 

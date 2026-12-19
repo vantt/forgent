@@ -85,6 +85,7 @@ fn as_own_writer<'a>(command: &'a mut Command, f: &Fixture) -> &'a mut Command {
         .env("FGOS_STATE_ROOT", f.temp.join("state"))
         .env_remove("FGOS_STATE_HOME")
         .env_remove("FGOS_CONFINED")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .env_remove("FGOS_PARENT_WRITER_ID")
         .env_remove("FGOS_PIDNS_ANCHOR")
         .env("HOME", &f.temp)
@@ -164,6 +165,9 @@ fn kept_ids(answer: &Answer) -> Vec<String> {
 
 #[test]
 fn the_owner_naming_a_writer_dead_settles_what_plain_recover_keeps() {
+    // A test process that runs inside a head carries that head's socket; no call may reach it, and a path no
+    // server listens on makes a call that does fail instead of answering from the fixture.
+    std::env::set_var("FGOS_HEAD_REQUEST_SOCKET", "/nonexistent/sock");
     let f = Fixture::new();
     interrupt_scoped_commit_as(&f, "forgotten-commit", DEAD_WRITER);
 

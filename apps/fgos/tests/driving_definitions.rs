@@ -435,6 +435,7 @@ fn the_real_binary_measures_lead_time_from_the_last_ready_in_git_plan_history() 
         command
             .current_dir(&root)
             .env("FGOS_STATE_ROOT", base.join("state"))
+            .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .env("HOME", base.join("home"));
         command
     };

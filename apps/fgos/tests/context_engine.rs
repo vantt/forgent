@@ -74,6 +74,7 @@ fn door_with(op: &str, extra: &[&str], env: &[(&str, &Path)], request: &Value) -
         // A state root inherited from the caller (a release run sets one) outranks FGOS_STATE_HOME and would
         // point the door at the machine's real model; the case's own env alone decides the state folder.
         .env_remove("FGOS_STATE_ROOT")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -158,6 +159,7 @@ fn a_protocol_other_than_one_and_an_unknown_op_are_refused_by_name() {
     let project = temp_project();
     let out = Command::new(env!("CARGO_BIN_EXE_fgos"))
         .args(["internal", "context-engine", "check", "--protocol", "2"])
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .stdin(Stdio::null())
         .output()
         .unwrap();

@@ -60,6 +60,7 @@ fn door(project: &Path, op: &str) -> (i32, Value) {
         .arg(project)
         .env("HOME", project.parent().unwrap().join("home"))
         .env_remove("CODEX_HOME")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -491,6 +492,7 @@ fn the_route_needs_its_protocol_and_a_known_op() {
         let out = Command::new(env!("CARGO_BIN_EXE_fgos"))
             .args(["internal", "outside-text"])
             .args(args)
+            .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .output()
             .unwrap();
         out.status.code().unwrap()
@@ -511,7 +513,8 @@ fn session_start_context(project: &Path, head: bool) -> Option<String> {
         .env("CLAUDE_PROJECT_DIR", project)
         .env_remove("CODEX_HOME")
         .env_remove("FGOS_HEAD_ROLE")
-        .env_remove("FGOS_HEAD_PROJECT_ROOT");
+        .env_remove("FGOS_HEAD_PROJECT_ROOT")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET");
     if head {
         command
             .env("FGOS_HEAD_ROLE", "lead")

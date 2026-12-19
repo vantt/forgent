@@ -46,6 +46,7 @@ fn child(state: &Path, dir: &Path) -> Output {
         .env("FGOS_STATE_ROOT", state)
         .env("HOME", home)
         .env_remove("XDG_CONFIG_HOME")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .current_dir(dir)
         .output()
         .unwrap()
@@ -193,6 +194,7 @@ fn the_sync_child_ends_quietly_with_status_zero_outside_a_repository_and_on_a_ba
     assert!(out.stdout.is_empty() && out.stderr.is_empty());
     let out = Command::new(env!("CARGO_BIN_EXE_fgos"))
         .args(["hook", "mailbox-sync", "--bogus"])
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .current_dir(&plain)
         .output()
         .unwrap();

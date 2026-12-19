@@ -48,6 +48,7 @@ impl Scene {
             .current_dir(self.root.join("project"))
             .env("HOME", self.root.join("home"))
             .env("USERPROFILE", self.root.join("home"))
+            .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .output()
             .unwrap()
     }

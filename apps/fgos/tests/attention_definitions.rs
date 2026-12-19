@@ -49,6 +49,7 @@ impl Project {
         command
             .current_dir(&self.root)
             .env("FGOS_STATE_ROOT", self.base.join("state"))
+            .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .env("HOME", self.base.join("home"));
         command
     }
