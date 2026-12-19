@@ -6,9 +6,10 @@ use fgos_coding::test::cargo::Affected;
 use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
 use fgos_coding::test::plan::{audit, plan, render_text, PlanInput, PlanOutcome};
 use fgos_coding::test::run::{
-    cargo_build_jobs, full_suite_queue, run, spawn_child, ChildSpec, Hold, RunArgs, RunPorts, Seat,
-    BUILD_SEAT_WAIT, CARGO_SLOTS, DEP_RECORD_ENV, FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES,
-    QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
+    cargo_build_jobs, compile_cache_with, full_suite_queue, run, sccache_version, spawn_child,
+    ChildSpec, CompileCache, Hold, RunArgs, RunPorts, Seat, BUILD_SEAT_WAIT, CARGO_SLOTS,
+    DEP_RECORD_ENV, FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV,
+    QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
 };
 use serde_json::Value;
 use std::cell::RefCell;
@@ -299,11 +300,19 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         });
         Ok(Box::new(Release(log.clone())))
     };
+    // The opt-in compile cache: off for the first run, on for the second; asked once per cargo child.
+    let cache_answer: RefCell<Option<CompileCache>> = RefCell::new(None);
+    let cache_asked = RefCell::new(0);
+    let compile_cache = || {
+        *cache_asked.borrow_mut() += 1;
+        cache_answer.borrow().clone()
+    };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &compile_cache,
     };
     assert_eq!(
         run(&full_plan(120), &args(false, &[]), &settings(), &ports),
@@ -344,6 +353,20 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     );
     assert_eq!(env_of(&taken[0], "CARGO_BUILD_JOBS"), None);
     assert!(taken.iter().all(|s| s.scrub), "every child is scrubbed");
+    // With the compile cache off the cargo child gets the job bound and nothing else: the run is today's.
+    assert_eq!(
+        taken[1].env,
+        [("CARGO_BUILD_JOBS".to_owned(), jobs.clone())],
+        "no cache env when the cache is off"
+    );
+    assert_eq!(*cache_asked.borrow(), 1);
+    *cache_answer.borrow_mut() = Some(CompileCache {
+        env: vec![
+            ("RUSTC_WRAPPER".to_owned(), "/bin/sccache".to_owned()),
+            ("CARGO_INCREMENTAL".to_owned(), "0".to_owned()),
+        ],
+        version: "0.21.0".to_owned(),
+    });
 
     log.borrow_mut().clear();
     specs.borrow_mut().clear();
@@ -363,6 +386,12 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     assert_eq!(taken[0].args, ["--flag", "test/t1.test.mjs", "--x"]);
     assert_eq!(taken[1].args, ["test", "--no-fail-fast", "-p", "one"]);
     assert_eq!(env_of(&taken[1], "CARGO_BUILD_JOBS"), Some(jobs.as_str()));
+    // With the cache on, its env reaches the cargo child only.
+    assert_eq!(env_of(&taken[1], "RUSTC_WRAPPER"), Some("/bin/sccache"));
+    assert_eq!(env_of(&taken[1], "CARGO_INCREMENTAL"), Some("0"));
+    assert_eq!(env_of(&taken[0], "RUSTC_WRAPPER"), None);
+    assert_eq!(*cache_asked.borrow(), 2);
+    *cache_answer.borrow_mut() = None;
     let lines: Vec<Value> = fs::read_to_string(root.join(RUN_METRICS_PATH))
         .unwrap()
         .lines()
@@ -391,6 +420,9 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         }
     }
     assert_eq!(lines[1]["counts"]["run"], 1);
+    // The run line names the sccache version that served the cargo child.
+    assert!(lines[0]["cargoCompileCache"].is_null(), "{}", lines[0]);
+    assert_eq!(lines[1]["cargoCompileCache"], "0.21.0");
     assert_eq!(
         lines[1]["rust"],
         serde_json::json!({"artifacts": 1, "tests": 1})
@@ -460,6 +492,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &|| None,
     };
     let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
     assert_eq!(
@@ -522,6 +555,7 @@ fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_r
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &|| None,
     };
     let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
     assert_eq!(run(&plan, &args(true, &[]), &settings(), &ports), Ok(1));
@@ -551,6 +585,7 @@ fn a_metrics_write_that_fails_only_warns() {
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &|| None,
     };
     assert_eq!(
         run(
@@ -595,6 +630,7 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &|| None,
     };
     assert_eq!(
         run(&light_plan(&[]), &args(false, &[]), &settings(), &ports),
@@ -682,6 +718,7 @@ fn node_test_files_without_a_declared_runner_refuse_instead_of_a_green_empty_run
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &|| None,
     };
     let refusal = run(
         &light_plan(&["test/t1.test.mjs"]),
@@ -706,6 +743,7 @@ fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &|| None,
     };
     let refusal = run(
         &light_plan(&["test/t1.test.mjs"]),
@@ -889,4 +927,75 @@ fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_furth
         let _ = child.wait();
     }
     let _ = fs::remove_dir_all(&state);
+}
+
+/// The opt-in compile cache's gate: a missing or pre-0.21 sccache counts as absent; a usable one gets a user-only
+/// cache directory, a server started without `SCCACHE_BASEDIRS` of its own (a base set on the server would win over
+/// each build's own checkout, measured in phase 7), and a cargo env that strips the build's checkout.
+#[cfg(unix)]
+#[test]
+fn the_compile_cache_needs_sccache_0_21_and_starts_a_user_only_server_without_bases() {
+    assert_eq!(sccache_version("sccache 0.21.0\n"), Some([0, 21, 0]));
+    assert_eq!(sccache_version("sccache 0.10.0"), Some([0, 10, 0]));
+    assert_eq!(sccache_version("sccache 1.2.3-beta"), Some([1, 2, 3]));
+    assert_eq!(sccache_version("sccache"), None);
+    assert_eq!(sccache_version("sccache x.y"), None);
+
+    let at = temp("sccache");
+    let fake = |version: &str| {
+        let bin = at.join(format!("sccache-{version}"));
+        let log = at.join(format!("calls-{version}.txt"));
+        let script = format!(
+            "#!/bin/sh\necho \"$1 basedirs=${{SCCACHE_BASEDIRS-unset}} idle=$SCCACHE_IDLE_TIMEOUT\" >> {}\n\
+             case \"$1\" in --version) echo \"sccache {version}\";; esac\nexit 0\n",
+            log.display()
+        );
+        fgos_process::test_support::install_script(&bin, script.as_bytes());
+        (bin, log)
+    };
+    let (root, main) = (at.join("wt"), at.join("main"));
+    for old in ["0.20.9", "0.10.0"] {
+        let (bin, log) = fake(old);
+        let refused = compile_cache_with(&bin, &at.join("dir-old"), &root, &main).unwrap_err();
+        assert!(refused.contains("older than 0.21.0"), "{refused}");
+        assert_eq!(
+            fs::read_to_string(&log).unwrap().lines().count(),
+            1,
+            "only --version ran"
+        );
+        assert!(!at.join("dir-old").exists());
+    }
+
+    let (bin, log) = fake("0.21.0");
+    let dir = at.join("cache-dir");
+    let cache = compile_cache_with(&bin, &dir, &root, &main).unwrap();
+    assert_eq!(cache.version, "0.21.0");
+    let env: BTreeMap<String, String> = cache.env.into_iter().collect();
+    assert_eq!(env["RUSTC_WRAPPER"], bin.display().to_string());
+    assert_eq!(env["CARGO_INCREMENTAL"], "0");
+    assert_eq!(
+        env["SCCACHE_BASEDIRS"],
+        format!("{}:{}", root.display(), main.display())
+    );
+    assert_eq!(env["SCCACHE_DIR"], dir.join("cache").display().to_string());
+    assert_eq!(
+        env["SCCACHE_SERVER_UDS"],
+        dir.join("server.sock").display().to_string()
+    );
+    assert_eq!(env["SCCACHE_IGNORE_SERVER_IO_ERROR"], "1");
+    let idle: u64 = env["SCCACHE_IDLE_TIMEOUT"].parse().unwrap();
+    assert!(idle > 0, "the server always exits when idle");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+        0o700,
+        "the cache directory and its socket are the user's own"
+    );
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        format!(
+            "--version basedirs=unset idle=\n--start-server basedirs=unset idle={idle}\n\
+             --show-stats basedirs=unset idle={idle}\n"
+        )
+    );
 }

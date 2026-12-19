@@ -89,6 +89,174 @@ pub fn cargo_build_jobs() -> usize {
     (std::thread::available_parallelism().map_or(1, |n| n.get()) / CARGO_SLOTS).max(1)
 }
 
+/// The switch of the opt-in local compile cache: `sccache` turns it on, anything else (the standard's `off`) leaves
+/// it off. A global-only key, so it is set per machine and per user, never by a project.
+pub const COMPILE_CACHE_KEY: &str = "verify.compileCache";
+/// The oldest sccache the cache uses: 0.10.0 ignores `SCCACHE_BASEDIRS` and gets no hit in a second checkout
+/// (plans/261218-2353-rust-test-run-faster/phase-07-content-addressed-cache.md). An older one counts as absent.
+pub const SCCACHE_MIN_VERSION: [u64; 3] = [0, 21, 0];
+/// The server exits after this many idle seconds (never 0, which would keep it forever).
+const SCCACHE_IDLE_SECONDS: &str = "600";
+/// sccache evicts the least recently used entries above this size; a full workspace on one profile is about 0.7 GB.
+const SCCACHE_CACHE_SIZE: &str = "10G";
+/// How long each sccache call before the build may take; a server that does not answer in time means no cache.
+const SCCACHE_PROBE: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// A usable local compile cache: the environment the cargo child gets and the sccache version for the run line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompileCache {
+    pub env: Vec<(String, String)>,
+    pub version: String,
+}
+
+/// The version `sccache --version` printed (`sccache 0.21.0`), as three numbers.
+pub fn sccache_version(text: &str) -> Option<[u64; 3]> {
+    let word = text.split_whitespace().nth(1)?;
+    let mut parts = word.split('.').map(|part| {
+        part.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse::<u64>()
+            .ok()
+    });
+    Some([parts.next()??, parts.next()??, parts.next()??])
+}
+
+/// The machine's cache directory of the compile cache: `$XDG_CACHE_HOME/fgos/sccache` when that is absolute, else
+/// `<home>/.cache/fgos/sccache`.
+pub fn compile_cache_dir() -> Option<PathBuf> {
+    let lookup = |key: &str| std::env::var(key).ok();
+    lookup("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| fgos_config::machine::home_dir(lookup).map(|home| home.join(".cache")))
+        .map(|cache| cache.join("fgos").join("sccache"))
+}
+
+/// The opt-in local compile cache for a cargo child in `root`, or `None` with the reason printed: the switch is
+/// read from the configuration of `main`; sccache must be on the search path and answer `--version` with
+/// [`SCCACHE_MIN_VERSION`] or later. Off by default, and never a shared cache: the cache directory and the server
+/// socket are the user's own.
+pub fn compile_cache(root: &Path, main: &Path) -> Option<CompileCache> {
+    let on = fgos_config::provider::effective_value(main, COMPILE_CACHE_KEY)
+        .ok()
+        .flatten()
+        .is_some_and(|value| value == "sccache");
+    if !on {
+        return None;
+    }
+    let found = fgos_process::spawn::resolve_program_in(
+        "sccache",
+        &std::env::var("PATH").unwrap_or_default(),
+        &std::env::var("PATHEXT").unwrap_or_default(),
+        cfg!(windows),
+        true,
+    );
+    let usable = match (found, compile_cache_dir()) {
+        (None, _) => Err("sccache is not on the search path".to_owned()),
+        (_, None) => Err("no home or cache directory".to_owned()),
+        (Some(sccache), Some(dir)) => compile_cache_with(&sccache, &dir, root, main),
+    };
+    usable
+        .map_err(|why| eprintln!("coding test: no compile cache ({why}) -- building without it."))
+        .ok()
+}
+
+/// [`compile_cache`] once the switch is on and `sccache` found: checks the version, makes the user-only cache
+/// directory `dir`, starts the server unless one runs (with no `SCCACHE_BASEDIRS` of its own, so each build's own
+/// checkout is the base it strips) and asks it for its statistics, each call bounded by [`SCCACHE_PROBE`].
+pub fn compile_cache_with(
+    sccache: &Path,
+    dir: &Path,
+    root: &Path,
+    main: &Path,
+) -> Result<CompileCache, String> {
+    use fgos_process::spawn::{run_bounded, Outcome};
+    let base: Vec<(String, String)> = ["PATH", "HOME", "SYSTEMROOT", "TMPDIR"]
+        .iter()
+        .filter_map(|key| std::env::var(key).ok().map(|v| ((*key).to_owned(), v)))
+        .collect();
+    let call = |args: &[&str], env: &[(String, String)]| match run_bounded(
+        sccache,
+        args,
+        env,
+        None,
+        None,
+        SCCACHE_PROBE,
+    ) {
+        Ok(Outcome::Exited(out)) => Ok((
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+        )),
+        Ok(Outcome::TimedOut { .. }) => Err(format!(
+            "sccache {} did not answer within {} seconds",
+            args.join(" "),
+            SCCACHE_PROBE.as_secs()
+        )),
+        Err(error) => Err(format!("sccache {}: {error}", args.join(" "))),
+    };
+    let (_, printed) = call(&["--version"], &base)?;
+    let version = sccache_version(&printed)
+        .ok_or_else(|| format!("sccache --version printed {:?}", printed.trim()))?;
+    let version_text = version.map(|n| n.to_string()).join(".");
+    if version < SCCACHE_MIN_VERSION {
+        return Err(format!(
+            "sccache {version_text} is older than {}",
+            SCCACHE_MIN_VERSION.map(|n| n.to_string()).join(".")
+        ));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let path = |p: PathBuf| p.to_string_lossy().into_owned();
+    let mut server = vec![
+        ("SCCACHE_DIR".to_owned(), path(dir.join("cache"))),
+        (
+            "SCCACHE_IDLE_TIMEOUT".to_owned(),
+            SCCACHE_IDLE_SECONDS.to_owned(),
+        ),
+        (
+            "SCCACHE_CACHE_SIZE".to_owned(),
+            SCCACHE_CACHE_SIZE.to_owned(),
+        ),
+    ];
+    // A socket in the user-only directory, so no other user reaches this server (unix; elsewhere sccache's port).
+    if cfg!(unix) {
+        server.push((
+            "SCCACHE_SERVER_UDS".to_owned(),
+            path(dir.join("server.sock")),
+        ));
+    }
+    let both: Vec<(String, String)> = base.iter().chain(&server).cloned().collect();
+    // Exit 0 started it; any other answer usually means one already runs, which the statistics call then proves.
+    call(&["--start-server"], &both)?;
+    match call(&["--show-stats"], &both)? {
+        (true, _) => {}
+        (false, _) => return Err("the sccache server does not answer".to_owned()),
+    }
+    let bases = std::env::join_paths([root, main])
+        .map_err(|e| format!("SCCACHE_BASEDIRS: {e}"))?
+        .to_string_lossy()
+        .into_owned();
+    let mut env = vec![
+        ("RUSTC_WRAPPER".to_owned(), path(sccache.to_path_buf())),
+        // Cargo's incremental mode makes every workspace unit uncacheable.
+        ("CARGO_INCREMENTAL".to_owned(), "0".to_owned()),
+        ("SCCACHE_BASEDIRS".to_owned(), bases),
+        // A server that fails mid-build makes sccache compile locally instead of failing the build.
+        ("SCCACHE_IGNORE_SERVER_IO_ERROR".to_owned(), "1".to_owned()),
+    ];
+    env.extend(server);
+    Ok(CompileCache {
+        env,
+        version: version_text,
+    })
+}
+
 /// What a run reaches outside itself: children, the queue and the main checkout's run files. Production fills them
 /// in the CLI; a test passes fakes.
 pub struct RunPorts<'a> {
@@ -98,6 +266,8 @@ pub struct RunPorts<'a> {
     pub root: PathBuf,
     /// The main checkout: its `.fgos/runtime` holds the map, the metrics and the scratch files.
     pub main: PathBuf,
+    /// The opt-in local compile cache, asked once right before the cargo child starts ([`compile_cache`]).
+    pub compile_cache: &'a dyn Fn() -> Option<CompileCache>,
 }
 
 impl RunPorts<'_> {
@@ -675,6 +845,7 @@ fn run_body(
     }
     let (mut cargo_seconds, mut cargo_cpu_seconds, mut cargo_status) = (None, None, None);
     let (mut cargo_failed, mut slot_wait, mut build_wait, mut load) = (None, None, None, None);
+    let mut cache: Option<CompileCache> = None;
     // A light run's cargo child takes a build seat; a suite-sized run's already holds the suite seat.
     let seat = (shape.runs_cargo && !queued && interrupted().is_none()).then(|| {
         let waited = Instant::now();
@@ -691,6 +862,7 @@ fn run_body(
     if shape.runs_cargo && interrupted().is_none() {
         let _ = std::fs::create_dir_all(&scratch);
         let cargo_stderr = scratch.join(format!("cargo-stderr-{pid}.txt"));
+        cache = (ports.compile_cache)();
         let started = Instant::now();
         let cpu_before = fgos_process::facts::children_cpu_seconds();
         let load_before = fgos_process::facts::load_average_1m();
@@ -702,10 +874,13 @@ fn run_body(
                 .into_iter()
                 .chain(shape.cargo_args.iter().cloned())
                 .collect(),
-            env: vec![(
+            env: [(
                 "CARGO_BUILD_JOBS".to_owned(),
                 cargo_build_jobs().to_string(),
-            )],
+            )]
+            .into_iter()
+            .chain(cache.iter().flat_map(|c| c.env.iter().cloned()))
+            .collect(),
             cwd: ports.root.clone(),
             scrub: true,
             stderr_copy: Some(cargo_stderr.clone()),
@@ -758,6 +933,9 @@ fn run_body(
     // seat), and the machine's 1-minute load when the cargo child started and ended: a slow build reads against both.
     line["cargoSlotWaitSeconds"] = json!(rounded(slot_wait));
     line["cargoLoad1m"] = json!(load);
+    // The sccache version when the opt-in compile cache served the cargo child, else null. The server is not a child
+    // of the run, so `cargoCpuSeconds` leaves out the compiles it ran: compare cached runs with cached runs only.
+    line["cargoCompileCache"] = json!(cache.as_ref().map(|c| c.version.clone()));
     line["nodeStatus"] = json!(node_status);
     line["cargoStatus"] = json!(cargo_status);
     line["cargoFailedTargets"] = json!(cargo_failed);

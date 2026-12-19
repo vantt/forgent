@@ -6,6 +6,8 @@ verify:
   regenerate: null
   # @fgos:doc The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. Default: [].
   checks: []
+  # @fgos:doc The local compile cache of the cargo child of `fgos coding test run` (and so of the release check and the land gate) on this machine, per user: sccache turns it on when sccache 0.21.0 or later is on the search path, with a cache directory and server socket of the user's own; a missing or older sccache, or a server that does not answer, leaves it off and the run says why. off never uses one. Never a cache shared between machines or users. Values: off | sccache. Default: off.
+  compileCache: off
   # @fgos:doc How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.
   tests:
     # @fgos:doc The Node test files and the runner that runs them.

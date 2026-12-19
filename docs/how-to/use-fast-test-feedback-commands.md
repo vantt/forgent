@@ -107,6 +107,22 @@ capped; a `cargo` an agent types in its own shell is not. The metrics line
 records the seat wait (`cargoSlotWaitSeconds`) and the machine's 1-minute load
 when the cargo child started and ended (`cargoLoad1m`).
 
+A local compile cache is off by default. To turn it on for your user on one
+machine, install sccache 0.21.0 or later on PATH and set
+`verify.compileCache: sccache` in the global config (`~/.fgos/config.yaml`;
+the key is global-only, so no project can turn it on). The cargo child then
+builds through sccache with `CARGO_INCREMENTAL=0` and `SCCACHE_BASEDIRS` set to
+the checkout and the main checkout, so a second worktree hits the units another
+one compiled. The cache lives in `~/.cache/fgos/sccache` (user-only, at most
+10 GB, least recently used entries evicted), and its server listens on a socket
+there and exits after 10 idle minutes. A missing or older sccache, or a server
+that does not answer within 15 seconds, leaves the cache off for that run and
+the run says why. The metrics line names the sccache version that served the run
+(`cargoCompileCache`); the server is not a child of the run, so
+`cargoCpuSeconds` of a cached run leaves out the compiles the server ran.
+Remove the directory to drop the cache. `fgos doctor` row `compile-cache-tool`
+reports the tool.
+
 Keep the map fresh without the 20-minute full run by adding `--record` to
 `run` (recording in a Cargo workspace needs `verify.tests.rust.artifacts`, else
 `artifacts-undeclared`): it records dependencies for the node test files it runs and, after the

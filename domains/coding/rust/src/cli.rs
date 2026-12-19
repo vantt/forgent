@@ -241,6 +241,7 @@ fn test_verb(
         queue: &run::full_suite_queue,
         root: root.to_path_buf(),
         main: main.to_path_buf(),
+        compile_cache: &|| run::compile_cache(root, main),
     };
     let caught = || fgos_process::interrupt::catch();
     if sub == "refresh" {

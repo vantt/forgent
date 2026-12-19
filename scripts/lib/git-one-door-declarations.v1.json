@@ -86,6 +86,13 @@
       "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
     },
     {
+      "path": "domains/coding/rust/src/test/run.rs",
+      "siteId": "compile_cache:d964f4857426db16376b15ede470b04c46a695994ed682ded20bb35a5b2aac3f",
+      "class": "configured-binary",
+      "reason": "sccache found on the search path when the global-only verify.compileCache is sccache, run bounded with --version, --start-server and --show-stats before the cargo child of fgos coding test; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a binary found on the search path"
+    },
+    {
       "path": "domains/coding/rust/src/verify.rs",
       "siteId": "verify:040167155969efaa6c28224508b2a32f22ab6452cb66002aece3c06c086321d9",
       "class": "configured-binary",

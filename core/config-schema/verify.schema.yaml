@@ -51,6 +51,11 @@ properties:
           items:
             type: string
             minLength: 1
+  compileCache:
+    description: "The local compile cache of the cargo child of `fgos coding test run` (and so of the release check and the land gate) on this machine, per user: sccache turns it on when sccache 0.21.0 or later is on the search path, with a cache directory and server socket of the user's own; a missing or older sccache, or a server that does not answer, leaves it off and the run says why. off never uses one. Never a cache shared between machines or users."
+    type: string
+    enum: [off, sccache]
+    x-fgos-scope: global-only
   tests:
     $comment: "justification: read whole from the trusted main checkout, so a branch never chooses the runner, files or weights whose result its own verify evidence records; project-only, one policy source for what \"tests passed\" means"
     description: How `fgos coding test` finds and runs the project's tests. Read whole from the trusted main checkout, so a branch never chooses the policy its own evidence records.

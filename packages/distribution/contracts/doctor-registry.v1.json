@@ -183,6 +183,12 @@
       "scope": "machine"
     },
     {
+      "id": "compile-cache-tool",
+      "description": "when the opt-in local compile cache is on (verify.compileCache: sccache, a global-only key), sccache resolves on PATH and answers --version; report only, it warns and never fails, since fgos coding test run builds without the cache and says why",
+      "owner": "rust:packaging",
+      "scope": "machine"
+    },
+    {
       "id": "provider-capacity-state",
       "description": "provider-capacity account leases/quarantine state is reportable; doctor never auto-clears quarantine",
       "owner": "rust:execution",
