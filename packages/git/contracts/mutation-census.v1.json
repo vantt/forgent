@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "21dd1e00eb2ea29fa0b0342692baaf6a502dbd9a0b9c6d2ddf0ba5b950129bcc",
+  "payloadDigest": "c674472ace44067835393ede97c9b0600c034b645b55b67d7e6f897126d36371",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -672,7 +672,7 @@
     "packages/execution/engine/src/confinement/cleanup/remove.rs": "1903103cd9863b77ddb863c32260d5cf6da47117b55503dd21f94e0c5b6b2929",
     "packages/execution/engine/src/confinement/cleanup/resolve.rs": "daea21018d570945913f14b4da1f4bc3761c225d8c3eb11a5498b5689246a45e",
     "packages/execution/engine/src/confinement/driver/attestation.rs": "6dde1c0beff5c85288b6e882666f42139b52bc07007e0eb8b16c132203ef9617",
-    "packages/execution/engine/src/confinement/driver/bwrap.rs": "25aee7f708f3773ca72df367c37511cb76aa0edd3bccd2af1602ffbf1bff0630",
+    "packages/execution/engine/src/confinement/driver/bwrap.rs": "4706c4767bf8d8eb76bd7c759e4ac98120a1889a2482c21bfc16c9501280e6e0",
     "packages/execution/engine/src/confinement/driver/contract.rs": "8906bc40a040950f7723843148ad11c60eff051da5787e72b8a07d8dedc5320a",
     "packages/execution/engine/src/confinement/driver/error.rs": "ef745b1f465e88c079cfb874df207184d4dd41bf8d62fb4ae815d1d59b59abad",
     "packages/execution/engine/src/confinement/driver/js.rs": "1fba6ae969e74be869370213996c6553af90cae47ba094654ee1f69d3b65d525",
@@ -769,7 +769,7 @@
     "packages/execution/engine/tests/assignment_runner.rs": "7a7ebe70b0f551fa6a8d3ee949262383abe5b2b8dc943ce6b60d1cbfbf2517a5",
     "packages/execution/engine/tests/common/mod.rs": "a9102690bc43d7379825cdcd176483d19411758dea5b9c0795d6b731aebd30e1",
     "packages/execution/engine/tests/confinement_cleanup.rs": "a5ad46ec4ef1878377117a6273552787d4073623ea7326db9f9371c6aaa73436",
-    "packages/execution/engine/tests/confinement_driver.rs": "0f7f095cd596795e4b3e64e1577b78d40b8782c400563e1313369c8039bb9a98",
+    "packages/execution/engine/tests/confinement_driver.rs": "abd63515628f5a3d56899925da0702584728deaa4820e967a0162ffbd788b983",
     "packages/execution/engine/tests/confinement_policy.rs": "50b4e0279d0c4ca0990dc35ac7540d909b161c740fa13a4e940b4fdef4a0c4b8",
     "packages/execution/engine/tests/confinement_request.rs": "a82aae56ae16f0d46915f078a84085f3e6c29ef4e4a13924e65b4fb9d1d45d8e",
     "packages/execution/engine/tests/contract.rs": "fc9d1086d9409390a24ed28915bd0edfea4d57baf98c99ed26c70405416b5c22",
@@ -1610,7 +1610,7 @@
     "packages/workflow/rust/src/propose/classify.rs": "38efce4c2b942ea847adfffede2c02585bec6a99ddb942502dec10a4bb3e97b8",
     "packages/workflow/rust/src/propose/frame.rs": "33d952f0121b4940d089bb15625fe3a48f99fcd78faaad499b0458b36f03a915",
     "packages/workflow/rust/src/propose/mod.rs": "d56d7a50c74bc793346d0733bda93cf930aa730b1a568f16e55c626c9c2ec039",
-    "packages/workflow/rust/src/propose/validate.rs": "7881c0c538bca454cb56f00bd244c934216b6fc2c1b91bde40ca2c6a99842a39",
+    "packages/workflow/rust/src/propose/validate.rs": "1aa52b478ee3444b3f50cd108482e20662b1c5ecfd41e8c9f2d48bebcd9f46a8",
     "packages/workflow/rust/src/proposer.rs": "cac4886df531e741b56813696dbc62c1c08318c2615b676298e245b86a26d2c2",
     "packages/workflow/rust/src/records.rs": "6179e5f3bfab1701ffd8bda5da161a38bbdc9e49408cd4e1d3ad922aee691929",
     "packages/workflow/rust/src/runtime.rs": "80f5dc2093bdecb4452303b36e868a0a33d32db4f9272c5578353fe25af6646a",
@@ -1623,7 +1623,7 @@
     "packages/workflow/rust/tests/handoff.rs": "04c7ce0245104afe952d315b72abca63c372651623d6955150d8cfc2f051feaf",
     "packages/workflow/rust/tests/ledger_write.rs": "3a9000cdaeb3d1c9820fb2435a9f777488dd3571d01435744742d902c307305f",
     "packages/workflow/rust/tests/projection.rs": "63d9aeec0de26f8682aa167108c2d290a88d2f6749218523471da60f43f85a4d",
-    "packages/workflow/rust/tests/propose.rs": "84752949ca9f6075886672939a543c51c14531b46454ad3bbb968c268bdcc995",
+    "packages/workflow/rust/tests/propose.rs": "c03bfc700a3795f5519ce6c6d12e9dfaee2aa1d0840bb3f32251c1c1b9dc5c09",
     "packages/workflow/rust/tests/proposer.rs": "38f8397bbbed8757a2760f30723bd8438be9226e2cfc72bc3eb206769bc52581",
     "packages/write-scope/src/lib.rs": "1cbebf8d4bb434d15ca8b8fb158ab9ad6840b78d3f1482359f99a3e2dad25131",
     "packages/yaml-doc/rust/fuzz/fuzz_targets/edit_reparse.rs": "1c97dfdda5716a67a6be279bd1fb4e1e8d93e02573c8be0eeef94e69e75ec17b",
@@ -3514,7 +3514,7 @@
     },
     {
       "path": "packages/execution/engine/src/confinement/driver/bwrap.rs",
-      "line": 1321,
+      "line": 1329,
       "spawn": "Command::new <- packages/process/rust/src/spawn.rs:141",
       "binary": "(env PATHEXT)",
       "class": "configured-binary"
@@ -3532,7 +3532,14 @@
     },
     {
       "path": "packages/execution/engine/tests/confinement_driver.rs",
-      "line": 1617,
+      "line": 911,
+      "spawn": "Command::new",
+      "binary": "git",
+      "class": "rust-test"
+    },
+    {
+      "path": "packages/execution/engine/tests/confinement_driver.rs",
+      "line": 1687,
       "spawn": "Command::new",
       "binary": "(parsed configuration (invocation[\"command\"]))",
       "class": "rust-test"
@@ -4841,7 +4848,7 @@
     },
     {
       "path": "packages/workflow/rust/tests/propose.rs",
-      "line": 701,
+      "line": 710,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"

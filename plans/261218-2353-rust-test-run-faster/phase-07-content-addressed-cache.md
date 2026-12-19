@@ -27,7 +27,7 @@ saving is 28% CPU on a fresh path, zero in a shared build dir that already holds
 is about 585 CPU-s but took 17 wall minutes: the run is starved by other agents' builds (phase 8), which sccache does
 not fix. (4) Not measured: a change in a low crate then rebuild; the 2026-11-24 stall under many concurrent builds.
 
-## Implementation record (2026-12-19, worktree `sc13`, branch `plan/sc13`, base 0a9b55a09d)
+## Implementation record (2026-12-19, worktree `sc13`, branch `plan/sc13`, base 0a9b55a09d, rebased on 326eaa4931)
 
 Binary: the spike's prebuilt sccache 0.21.0 (x86_64 musl), re-verified against its archive's sha256
 (`178e37c0...65c80`), copied into a private folder; nothing installed globally, no `~/.cargo/config.toml` or shell
@@ -112,7 +112,7 @@ env is exactly today's, asserted by the owning heavy-run test). 2 [core] met (st
 (`a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_node_child` over the spawn spec, off and
 on; `the_compile_cache_needs_sccache_0_21_and_starts_a_user_only_server_without_bases` for a pre-0.21 binary, the
 user-only folder and the server's start). 4 [debt-ok] met (`docs/how-to/use-fast-test-feedback-commands.md`, the
-unit `fgos doc locate` ranked for the draft). 5 [core] met (commit `ab1d7809d4`; `rg CARGO_PROFILE_DEV_DEBUG` finds
+unit `fgos doc locate` ranked for the draft). 5 [core] met (commit `c28e243361`; `rg CARGO_PROFILE_DEV_DEBUG` finds
 no code; the dependency-only `[profile.dev.package."*"]` entry is folded into `[profile.dev]`). Closing report:
 `reports/implement-261219-1643-phase-07-closing.md`.
 
