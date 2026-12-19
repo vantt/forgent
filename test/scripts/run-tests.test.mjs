@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs, scopeMemoryFile } from '../../scripts/lib/test-file-watchdog.mjs';
-import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo } from '../../scripts/run-tests.mjs';
+import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, refusedByName, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../scripts/lib/native-door.mjs';
 import { asWitnessedSpawn } from '../../scripts/lib/fgos-write-witness.mjs';
 import { HEAVY_NODE_FILES, QUEUE_HELD_ENV } from '../../scripts/lib/full-suite-queue.mjs';
@@ -176,7 +176,7 @@ test('runTests spawns node --test with the discovered files as argv elements and
   const root = tmpFixtureRoot();
   const f = write(root, 'x.test.mjs');
   let captured = null;
-  const fakeEnv = { PATH: '/usr/bin', UNRELATED: 'dropped' };
+  const fakeEnv = { PATH: process.env.PATH, UNRELATED: 'dropped' };
 
   const result = runTests({
     root,
@@ -192,7 +192,7 @@ test('runTests spawns node --test with the discovered files as argv elements and
   assert.equal(result.status, 0);
   assert.equal(captured.execPath, '/fake/node');
   assert.deepEqual(captured.argv, ['--test', REPORTER_ARG, GUARD_ARG, SPY_ARG, WITNESS_ARG, path.relative(root, f)]);
-  assert.equal(captured.opts.env.PATH, '/usr/bin');
+  assert.equal(captured.opts.env.PATH, fakeEnv.PATH);
   assert.equal('UNRELATED' in captured.opts.env, false);
 });
 
@@ -212,7 +212,7 @@ test('the test run starts inside a memory-capped systemd scope when one can be m
   const root = tmpFixtureRoot();
   write(root, 'x.test.mjs');
   let captured = null;
-  runTests({ root, cwd: root, execPath: '/fake/node', env: { PATH: '/usr/bin' }, systemdRun: '/usr/bin/systemd-run', memoryPercent: 35, spawn: (execPath, spawnArgs) => { captured = { execPath, spawnArgs }; return { status: 0 }; } });
+  runTests({ root, cwd: root, execPath: '/fake/node', env: { PATH: process.env.PATH }, systemdRun: '/usr/bin/systemd-run', memoryPercent: 35, spawn: (execPath, spawnArgs) => { captured = { execPath, spawnArgs }; return { status: 0 }; } });
   assert.equal(captured.execPath, '/usr/bin/systemd-run');
   assert.ok(captured.spawnArgs.includes('MemoryMax=35%'));
   assert.equal(captured.spawnArgs[captured.spawnArgs.indexOf('--') + 1], '/fake/node');
@@ -241,7 +241,7 @@ test('with no --test-concurrency the run sizes its concurrency from the recorded
   const argvOf = (forwardedArgs, recordFile = recordPath) => {
     let argv = null;
     const logs = [];
-    runSelectedTests([path.join(root, 'a.test.mjs')], { cwd: root, env: { PATH: '/usr/bin' }, forwardedArgs, memoryRecordPath: recordFile, memoryPercent: 60, readMemory: () => memory, cores: 24, log: (m) => logs.push(m), spawn: (_, args) => { argv = args; return { status: 0 }; } });
+    runSelectedTests([path.join(root, 'a.test.mjs')], { cwd: root, env: { PATH: process.env.PATH }, forwardedArgs, memoryRecordPath: recordFile, memoryPercent: 60, readMemory: () => memory, cores: 24, log: (m) => logs.push(m), spawn: (_, args) => { argv = args; return { status: 0 }; } });
     return { concurrency: argv.filter((a) => a.startsWith('--test-concurrency')), logs };
   };
   const derived = argvOf([]);
@@ -263,7 +263,7 @@ test('a shard runs only the files its partition gives, split by the weights give
   const weights = { 'a.test.mjs': 9, 'b.test.mjs': 1, 'c.test.mjs': 1, 'd.test.mjs': 1 };
   const argvOf = (index) => {
     let argv = null;
-    const result = runTests({ root, cwd: root, shard: { index, total: 2 }, weights, forwardedArgs: ['--test-name-pattern=x'], env: { PATH: '/usr/bin' }, spawn: (_, args) => { argv = args; return { status: 0 }; } });
+    const result = runTests({ root, cwd: root, shard: { index, total: 2 }, weights, forwardedArgs: ['--test-name-pattern=x'], env: { PATH: process.env.PATH }, spawn: (_, args) => { argv = args; return { status: 0 }; } });
     assert.equal(result.shard.index, index);
     assert.equal(result.allFiles.length, 4);
     return argv.slice(argv.indexOf('--test-name-pattern=x') + 1);
@@ -932,6 +932,24 @@ test('a run refuses before running any test when the per-file time limit cannot 
   assert.equal(spawned, false);
   assert.equal(result.status, 1);
   assert.ok(logs.some((line) => line.includes('no test was run') && line.includes('not shipped')));
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
+// The secretary's confined run of 2026-12-08 ended 0 after "no test was run": a run whose addon and host cannot be
+// staged (no cargo, a cage that refuses the write) is a failed run that names the cause, never a green one.
+test('a run whose native addon and host cannot be staged exits non-zero, names it and spawns no test; a throw before any test is one such line', () => {
+  const base = tempBase();
+  // A fresh process: staging is cached per process, so only a new one meets an empty target dir and no cargo.
+  const script = `import { runSelectedTests } from ${JSON.stringify(pathToFileURL(path.join(REPO_ROOT, 'scripts/run-tests.mjs')).href)};
+let spawned = false;
+const r = runSelectedTests(['a.test.mjs'], { cwd: ${JSON.stringify(base)}, env: { PATH: ${JSON.stringify(path.join(base, 'no-bin'))}, TMPDIR: ${JSON.stringify(base)}, CARGO_TARGET_DIR: ${JSON.stringify(path.join(base, 'target'))} }, log: () => {}, watchdog: false, spawn: () => { spawned = true; return { status: 0 }; } });
+console.log(JSON.stringify({ spawned, status: r.status, message: r.message }));`;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { PATH: process.env.PATH } });
+  const out = JSON.parse(run.stdout.trim().split('\n').at(-1));
+  assert.equal(out.spawned, false);
+  assert.equal(out.status, 1);
+  assert.match(out.message, /no test was run: the native addon and host binary could not be staged: /);
+  assert.deepEqual(refusedByName(() => { throw new Error('boom'); }), { status: 1, files: [], message: 'run-tests: ERROR: no test was run: boom' });
   fs.rmSync(base, { recursive: true, force: true });
 });
 
