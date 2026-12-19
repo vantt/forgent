@@ -154,6 +154,50 @@ jobs:
             echo "a borrow refusal is still in the log"; exit 1
           fi
 
+  # Which of the crates the macOS leg of ci.yml leaves out run green here; one line per crate.
+  excluded-crates:
+    name: excluded crates (macos-latest)
+    continue-on-error: true
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      TMPDIR: /private/tmp
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Configure git identity for fixture repos
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+      - name: Install dependencies
+        run: npm install
+      - name: Each crate on its own
+        run: |
+          for crate in fgos-work-state fgos-checkout fgos-mailbox fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe fgos-workflow fgos-coding fgos; do
+            if timeout 900 cargo test --locked -p "$crate" --no-fail-fast > "crate-$crate.log" 2>&1; then
+              echo "CRATE-RESULT $crate ok"
+            else
+              echo "CRATE-RESULT $crate red ($(grep -c ' FAILED$' "crate-$crate.log") failed)"
+              grep -E ' FAILED$|^error' "crate-$crate.log" | head -15
+            fi
+          done
+
   # The predecessor stress gate needs hundreds of repeats on the owner's own
   # machine; this job builds the exe the owner runs there, and runs it once
   # here with a few repeats to prove the artifact works.
