@@ -906,6 +906,76 @@ fn an_attempt_home_is_marked_for_its_attempt_recorded_beside_it_and_written_back
     );
 }
 
+/// Runs git in `dir`, failing the test on a non-zero exit.
+fn git_in(dir: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(args)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?} in {dir:?}");
+}
+
+#[test]
+fn a_claude_launch_in_a_linked_worktree_also_carries_trust_for_the_trusted_main_checkout() {
+    // claude opened from a linked worktree asks about the main checkout too; unanswered, the head ends at once.
+    let f = fixture("claude-trust-worktree");
+    std::fs::write(f.login_home.join(".credentials.json"), "{}").unwrap();
+    let main = f.dir.join("main");
+    let linked = f.dir.join("linked");
+    let operator_home = f.dir.join("operator");
+    std::fs::create_dir_all(&main).unwrap();
+    std::fs::create_dir_all(&operator_home).unwrap();
+    git_in(&main, &["init", "-q"]);
+    git_in(&main, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    git_in(&main, &["worktree", "add", "-q", linked.to_str().unwrap(), "-b", "w"]);
+    let trusted = |dir: &std::path::Path| {
+        json!({ "projects": { dir.to_string_lossy(): { "hasTrustDialogAccepted": true } } })
+            .to_string()
+    };
+    let launch = |operator_trusts: &std::path::Path, f: &Fixture| -> Value {
+        std::fs::write(operator_home.join(".claude.json"), trusted(operator_trusts)).unwrap();
+        let driver = driver_with(
+            empty_resolver(),
+            Arc::new(RecordingHomes::default()),
+            FakeCredentials::default(),
+            env_of(&[
+                ("FGOS_CONFINEMENT_ATTESTATION_STORE_PATH", "/srv/state/att"),
+                ("HOME", operator_home.to_str().unwrap()),
+            ]),
+        );
+        let mut request = home_request(f, false);
+        request["context"]["cwd"] = json!(linked.to_string_lossy());
+        request["context"]["repoRoot"] = json!(main.to_string_lossy());
+        request["invocation"]["command"] = json!("claude");
+        request["invocation"]["args"] = json!([]);
+        request["invocation"]["env"] = json!({});
+        request["invocation"]["credentialStore"] = json!({
+            "use": "claude", "homeEnv": "CLAUDE_CONFIG_DIR", "files": [".credentials.json"] });
+        driver.prepare(&home_plan(f), &request, &json!({})).unwrap();
+        let text = std::fs::read_to_string(f.home.join(".claude.json")).unwrap_or_default();
+        serde_json::from_str(&text).unwrap_or(json!({}))
+    };
+
+    let private = launch(&main, &f);
+    for dir in [&linked, &main] {
+        assert_eq!(
+            private["projects"][dir.to_string_lossy().as_ref()]["hasTrustDialogAccepted"],
+            json!(true),
+            "{dir:?} in {private}"
+        );
+    }
+
+    // A main checkout the operator does not trust is not trusted on the launch's behalf.
+    let f2 = fixture("claude-trust-worktree-untrusted");
+    std::fs::write(f2.login_home.join(".credentials.json"), "{}").unwrap();
+    let private = launch(&f2.dir, &f2);
+    assert_eq!(private["projects"][main.to_string_lossy().as_ref()], Value::Null, "{private}");
+    assert_eq!(private["projects"][linked.to_string_lossy().as_ref()], Value::Null, "{private}");
+}
+
 #[test]
 fn the_private_config_store_of_a_claude_launch_carries_trust_for_its_workspace_and_every_added_dir()
 {
