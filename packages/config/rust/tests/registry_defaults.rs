@@ -1,4 +1,4 @@
-//! Owning proof that the bundled standard files of the thirteen small sections equal what setup
+//! Owning proof that the bundled standard files of the twelve small sections equal what setup
 //! seeds today except the named differences, that every `@fgos:doc` line in a bundled standard file
 //! is the render of its schema node, and that the first-slice `global-only` paths are global-only.
 //! The registry itself is proven by `test/setup/registrations.test.mjs`, not here.
@@ -61,7 +61,7 @@ fn standard_files_equal_what_setup_seeds_except_the_named_differences() {
         .keys()
         .map(String::as_str)
         .collect();
-    assert_eq!(sections.len(), 13, "thirteen small sections are seeded");
+    assert_eq!(sections.len(), 12, "twelve small sections are seeded");
 
     let (mut registry, mut bundled) = (BTreeMap::new(), BTreeMap::new());
     leaves(&seeded["defaults"], "", &mut registry);

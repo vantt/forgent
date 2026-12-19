@@ -438,6 +438,11 @@ fn on_disk_links_are_not_followed_tests_are_found_next_to_the_code_and_by_relati
     put(root, "crates/core/src/lib.rs", "");
     put(root, "outside/note.md", "outside\n");
     put(root, "node_modules/pkg/index.js", "");
+    put(
+        root,
+        ".claude/worktrees/agent-1/src/a/hub.test.mjs",
+        "import '../a/hub.mjs';\n",
+    );
     std::os::unix::fs::symlink(root.join("outside"), root.join("src/escape")).unwrap();
     let repo = FsRepo::new(root);
 
@@ -450,6 +455,10 @@ fn on_disk_links_are_not_followed_tests_are_found_next_to_the_code_and_by_relati
         .list_files(".")
         .iter()
         .any(|f| f.starts_with("node_modules/")));
+    assert!(!repo
+        .find_tests(&["a/hub.mjs".into(), "src/a/hub.mjs".into()])
+        .iter()
+        .any(|f| f.starts_with(".claude/worktrees/")));
     assert_eq!(
         repo.find_tests(&["src/a/hub.mjs".into()]),
         ["src/a/hub.test.mjs", "test/deep/uses.test.mjs"]
@@ -483,6 +492,29 @@ fn on_disk_links_are_not_followed_tests_are_found_next_to_the_code_and_by_relati
     let typed =
         validate_proposal(&[writing("t", &["app/client.ts"])], None, &repo, &served).unwrap();
     assert_eq!(typed["expansions"][0]["add"], json!(["app/client.test.ts"]));
+}
+
+#[test]
+fn a_slice_whose_code_has_more_than_thirty_tests_proposes_and_gives_them_all_as_its_verify_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    put(root, "src/wide/hub.mjs", "");
+    for n in 0..35 {
+        put(
+            root,
+            &format!("src/wide/hub-{n:02}.test.mjs"),
+            "import './hub.mjs';\n",
+        );
+    }
+    let repo = FsRepo::new(root);
+    let served = |_: &str| false;
+    let verdict =
+        validate_proposal(&[writing("w", &["src/wide/hub.mjs"])], None, &repo, &served).unwrap();
+    assert!(verdict["refusals"].as_array().unwrap().is_empty());
+    assert_eq!(
+        verdict["expansions"][0]["add"].as_array().unwrap().len(),
+        35
+    );
 }
 
 #[test]

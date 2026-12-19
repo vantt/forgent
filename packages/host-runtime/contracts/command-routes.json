@@ -660,10 +660,8 @@
         "dir",
         "json",
         "help",
-        "ask",
         "subject",
-        "option",
-        "source"
+        "option"
       ],
       "require": [
         "dir",
@@ -917,8 +915,7 @@
       "footprint",
       "target",
       "squash",
-      "catch-up",
-      "acknowledge-iron-law"
+      "catch-up"
     ],
     "retired_flags": [
       "test"

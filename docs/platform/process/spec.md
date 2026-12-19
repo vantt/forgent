@@ -31,7 +31,7 @@ Related:
 
 The process component is the lowest layer (L0) under every lock, supervisor and gate. It owns two things and nothing else:
 
-- **Facts.** `judge(tuple, observer) → alive | dead | unknown` for a normalized process tuple `{host, bootId, pidNs, pid, startTime}`; the boot id, the start time and the pid namespace of a process; the list of processes holding a lock description; and the read-only scan the stop-everything cutover uses.
+- **Facts.** `judge(tuple, observer) → alive | dead | unknown` for a normalized process tuple `{host, bootId, pidNs, pid, startTime}`; the boot id, the start time and the pid namespace of a process; the list of processes holding a lock description; the CPU seconds (user plus system) of the caller's waited children, whose delta around one waited child is that child tree's CPU (`children_cpu_seconds`, unix; the `fgos coding test run` line's `cargoCpuSeconds`); and the read-only scan the stop-everything cutover uses.
 - **Control.** Spawning with an explicit fd mapping, signalling a process by identity (never by bare pid), and the two domain primitives the predecessor rule of holder-lock needs: is a domain empty, kill a whole domain.
 
 Facts are almost never on the lock decision path any more (the kernel decides); they serve binding a supervisor or gate to its process, the temporary hot path, display, and the `linux-gate` domain. Control knows nothing about a run, an envelope, a lock or a pane.

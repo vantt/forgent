@@ -639,9 +639,11 @@ fn exists_in(files: &'static [&'static str]) -> impl Fn(&str) -> bool {
     move |path: &str| files.contains(&path)
 }
 
-/// A review counts only when `evidenceRefs` names a candidate diff and a verify result; a placeholder value is no ref.
+/// A review counts only when `evidenceRefs` names a candidate diff and a verify result (a placeholder value is no
+/// ref), and its claim carries a finding table its verdict agrees with: only an open P0 or P1 row makes the verdict
+/// `findings`, a P2 or P3 row rides a `pass`, and a malformed row is named by its id.
 #[test]
-fn a_review_claim_needs_a_diff_ref_and_a_verify_ref() {
+fn a_review_claim_needs_a_diff_ref_a_verify_ref_and_a_finding_table_its_verdict_agrees_with() {
     use fgos_execution::run_result::evidence::{evidence_gaps, EvidenceInput, REVIEW_VERDICT};
     let exists = exists_in(&[]);
     let gaps = |claim: Value| {
@@ -655,18 +657,95 @@ fn a_review_claim_needs_a_diff_ref_and_a_verify_ref() {
             },
         )
     };
-    assert!(
-        gaps(json!({"evidenceRefs": ["evidence:candidate-diff", "verify:cargo-test-ok"]}))
-            .is_empty()
-    );
-    assert!(
-        gaps(json!({"evidenceRefs": ["diff:abc123..def456", "evidence:verify-unit"]})).is_empty()
-    );
-    assert!(gaps(json!({"evidenceRefs": ["diff:abc", "test:npm-test"]})).is_empty());
-    let thin = gaps(json!({"evidenceRefs": ["diff:TODO", "looks good"]}));
+    let review = |refs: Value, verdict: &str, findings: Value| {
+        gaps(
+            json!({"evidenceRefs": refs, "assessment": {"verdict": verdict}, "findings": findings}),
+        )
+    };
+    let refs = json!(["evidence:candidate-diff", "verify:cargo-test-ok"]);
+    let row = |id: &str, severity: &str, disposition: &str| {
+        json!({"id": id, "severity": severity, "route": "patch",
+               "evidence": "src/a.rs:12 unwraps a None", "disposition": disposition})
+    };
+
+    // The refs: a candidate diff and a verify result, in any of their spellings.
+    assert!(review(refs.clone(), "pass", json!([])).is_empty());
+    assert!(review(
+        json!(["diff:abc123..def456", "evidence:verify-unit"]),
+        "pass",
+        json!([])
+    )
+    .is_empty());
+    assert!(review(json!(["diff:abc", "test:npm-test"]), "pass", json!([])).is_empty());
+    let thin = review(json!(["diff:TODO", "looks good"]), "pass", json!([]));
     assert_eq!(thin.len(), 2, "{thin:?}");
     assert!(thin[0].contains("candidate diff") && thin[1].contains("verify result"));
-    assert_eq!(gaps(json!({"summary": "fine"})).len(), 2);
+
+    // The table: P2 and P3 ride a pass; an open P0 or P1 is what makes the verdict findings.
+    assert!(review(
+        refs.clone(),
+        "pass",
+        json!([row("F1", "P2", "open"), row("F2", "P3", "open")])
+    )
+    .is_empty());
+    assert!(review(
+        refs.clone(),
+        "findings",
+        json!([row("F1", "P1", "open"), row("F2", "P3", "open")])
+    )
+    .is_empty());
+    let nit_blocks = review(refs.clone(), "findings", json!([row("F1", "P2", "open")]));
+    assert_eq!(nit_blocks.len(), 1, "{nit_blocks:?}");
+    assert!(nit_blocks[0].contains("no open P0 or P1"), "{nit_blocks:?}");
+    let defect_passes = review(refs.clone(), "pass", json!([row("F1", "P0", "open")]));
+    assert_eq!(defect_passes.len(), 1, "{defect_passes:?}");
+    assert!(
+        defect_passes[0].contains("F1") && defect_passes[0].contains("pass"),
+        "{defect_passes:?}"
+    );
+    // A P0 the driver rejected or deferred is no longer open.
+    assert!(review(
+        refs.clone(),
+        "pass",
+        json!([row("F1", "P0", "rejected"), row("F2", "P1", "deferred")])
+    )
+    .is_empty());
+    assert!(review(refs.clone(), "pass", json!([row("F1", "P0", "accepted")])).len() == 1);
+
+    // A malformed row is named by its id: missing id or evidence (a placeholder is missing), an unknown severity,
+    // route or disposition.
+    let mut no_id = row("x", "P3", "open");
+    no_id.as_object_mut().unwrap().remove("id");
+    let bad = review(
+        refs.clone(),
+        "pass",
+        json!([
+            no_id,
+            {"id": "F2", "severity": "P3", "route": "patch", "evidence": "TODO", "disposition": "open"},
+            row("F3", "P9", "open"),
+            {"id": "F4", "severity": "P3", "route": "later", "evidence": "a.rs:1", "disposition": "open"},
+            row("F5", "P3", "maybe"),
+        ]),
+    );
+    assert_eq!(bad.len(), 5, "{bad:?}");
+    assert!(bad[0].contains("row 1") && bad[0].contains("id"), "{bad:?}");
+    for (gap, (id, field)) in bad[1..].iter().zip([
+        ("F2", "evidence"),
+        ("F3", "severity"),
+        ("F4", "route"),
+        ("F5", "disposition"),
+    ]) {
+        assert!(gap.contains(id) && gap.contains(field), "{gap}");
+    }
+
+    // A claim with no table, or no verdict the table can agree with, is told what to add.
+    let bare = gaps(json!({"evidenceRefs": refs, "summary": "fine"}));
+    assert_eq!(bare.len(), 2, "{bare:?}");
+    assert!(
+        bare[0].contains("assessment.verdict") && bare[1].contains("finding table"),
+        "{bare:?}"
+    );
+    assert_eq!(gaps(json!({"summary": "fine"})).len(), 4);
     // Another kind asks for nothing.
     assert!(evidence_gaps(
         "advisory",

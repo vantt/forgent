@@ -15,6 +15,9 @@ mod assignment;
 #[path = "confinement_driver.rs"]
 mod confinement_driver;
 
+#[path = "confinement_policy.rs"]
+mod confinement_policy;
+
 #[path = "confinement_request.rs"]
 mod confinement_request;
 

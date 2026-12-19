@@ -4,7 +4,7 @@
   "attrs": {
     "fgos.land.outcome": { "type": "string" },
     "fgos.land.refusal.code": { "type": "string" },
-    "fgos.land.refusal.step": { "type": "string", "values": ["prepare", "fast-forward", "push"] }
+    "fgos.land.refusal.step": { "type": "string", "values": ["prepare", "sync", "fast-forward", "commit", "push", "publish"] }
   },
   "measures": {
     "fgos.land.slot_held": { "unit": "ms", "aggs": ["sum", "max", "p50"] },
@@ -19,6 +19,11 @@
       "measures": [
         "fgos.duration", "fgos.land.slot_held", "fgos.land.retries", "fgos.land.slot_wait", "fgos.land.tail"
       ]
+    },
+    "fgos.land.refusal": {
+      "subjects": ["branch"],
+      "attrs": ["fgos.land.refusal.code", "fgos.land.refusal.step"],
+      "measures": ["fgos.duration"]
     }
   }
 }

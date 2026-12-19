@@ -11,7 +11,7 @@ Capability: `code:implement`
 - `packages/human-gate/rust/src/decide.rs` (`decide`, `risk_class`, `risk_reasons`), `subject.rs` (`Hint`),
   `frame.rs` (`path_in`), `risk.rs` (`risk_of`, `PathClass`), and `ops.rs` (`merge_consent`, where the
   `human-gate.auto` event is written).
-- `packages/human-gate/rust/tests/decide.rs` and `tests/require.rs`, the owning proofs of the decision and the record.
+- `packages/human-gate/rust/tests/facts.rs` and `tests/require.rs`, the owning proofs of the decision and the record.
 - `.fgos/config.yaml` `riskPaths.classes` and `core/config-standard/riskPaths.yaml`: every pattern shape D2 must handle.
 
 ## Footprint
@@ -20,7 +20,8 @@ Capability: `code:implement`
 - `packages/human-gate/rust/src/subject.rs`
 - `packages/human-gate/rust/src/ops.rs`
 - `packages/human-gate/rust/src/lib.rs`
-- `packages/human-gate/rust/tests/decide.rs`
+- `packages/human-gate/rust/src/project.rs`
+- `packages/human-gate/rust/tests/facts.rs`
 - `packages/human-gate/rust/tests/require.rs`
 - `docs/platform/human-gate/spec.md`
 
@@ -39,8 +40,9 @@ Capability: `code:implement`
    the writes match is named by some scope entry, the verdict is `auto`. Raised reasons still ask. In every other case the
    reasons are exactly today's.
 5. In `merge_consent`, when the verdict is `auto` because of the approved scope, record `human-gate.auto` with one `reasons`
-   entry `approved-scope:<source>`. An ordinary low-risk `auto` keeps empty reasons.
-6. Extend `tests/decide.rs` with the cases of criterion 1 (inside and named: auto; one write outside: ask; one
+   entry `approved-scope:<source>`. An ordinary low-risk `auto` keeps empty reasons. The projection copies an
+   auto's reasons onto its policy grant (`project.rs`, `Grant.reasons`, left out when empty) so `show` displays it.
+6. Extend `tests/facts.rs` (the owning proof of the merge decision) with the cases of criterion 1 (inside and named: auto; one write outside: ask; one
    delete: ask; class reached only through `packages/**`: ask; no approved scope: ask as today) and a table case over
    every class pattern of the bundled standard and this repo's config (one naming entry, one wide glob each).
    Extend `tests/require.rs` so the recorded auto carries the basis entry and `show` displays it. Each new test
@@ -52,7 +54,7 @@ Capability: `code:implement`
 ## Verify
 
 ```bash
-cargo test -p fgos-human-gate
+cargo test -p fgos-human-gate --test all
 fgos coding test run --base <branch point>
 ```
 

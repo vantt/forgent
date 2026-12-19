@@ -4,6 +4,7 @@ title: The committed `.claude/agents/*.md` are stale against `scripts/project-ag
 status: proposed
 priority: P2
 area: unplaced
+parent: p-hfcsr32zyt
 created: 2026-11-17
 ---
 

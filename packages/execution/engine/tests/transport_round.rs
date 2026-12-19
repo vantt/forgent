@@ -1729,7 +1729,6 @@ fn a_prepared_attempt_is_handed_over_with_its_lock_and_a_stub_agent_settles_on_t
     use fgos_run_supervisor::controller::launch::{
         acquire_attempt_locks, start_supervisor, wait_for_binding, AttemptLockRequest, Binding,
     };
-    use std::os::unix::fs::PermissionsExt;
 
     let rig = rig("e2e");
     let panes = FakePanes::default();
@@ -1775,14 +1774,11 @@ fn a_prepared_attempt_is_handed_over_with_its_lock_and_a_stub_agent_settles_on_t
 
     // 2. A stub agent that settles on the brief, and a stub supervisor that runs it with the lock at descriptor 3.
     let agent = rig.dir.join("agent.sh");
-    std::fs::write(&agent, "#!/bin/sh\ngrep -q 'do the thing' \"$1\" || exit 3\nprintf '{\"status\":\"done\"}' > \"$2/result-1.json\"\n").unwrap();
+    fgos_process::test_support::install_script(&agent, b"#!/bin/sh\ngrep -q 'do the thing' \"$1\" || exit 3\nprintf '{\"status\":\"done\"}' > \"$2/result-1.json\"\n");
     // The supervisor sets close-on-exec on the lock descriptor it was handed before anything else, as the real
     // route does; only a copy that stays inheritable counts as a borrower the controller's release ends.
     let supervisor = rig.dir.join("host.py");
-    std::fs::write(&supervisor, "#!/usr/bin/env python3\nimport fcntl, os, subprocess, sys, time\nrun = os.path.dirname(sys.argv[4])\nfcntl.fcntl(3, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\nif os.path.realpath('/proc/self/fd/3') != open(os.path.join(run, 'expected-lock')).read():\n    sys.exit(9)\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nagent = open(os.path.join(run, 'agent')).read()\nrc = subprocess.call([agent, os.path.join(run, 'brief-1.md'), os.path.join(run, 'outbox')])\nfor _ in range(400):\n    if os.path.exists(os.path.join(run, 'controller-released')):\n        break\n    time.sleep(0.05)\nsys.exit(rc)\n").unwrap();
-    for script in [&agent, &supervisor] {
-        std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    fgos_process::test_support::install_script(&supervisor, b"#!/usr/bin/env python3\nimport fcntl, os, subprocess, sys, time\nrun = os.path.dirname(sys.argv[4])\nfcntl.fcntl(3, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\nif os.path.realpath('/proc/self/fd/3') != open(os.path.join(run, 'expected-lock')).read():\n    sys.exit(9)\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nagent = open(os.path.join(run, 'agent')).read()\nrc = subprocess.call([agent, os.path.join(run, 'brief-1.md'), os.path.join(run, 'outbox')])\nfor _ in range(400):\n    if os.path.exists(os.path.join(run, 'controller-released')):\n        break\n    time.sleep(0.05)\nsys.exit(rc)\n");
     std::fs::write(
         rig.run_dir.join("expected-lock"),
         std::fs::canonicalize(&lock_path)

@@ -9,8 +9,8 @@ its answer:
 
 What each answer means: Rule: dispatch-decide-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json. Here:
 
-- **`unavailable`** — do your own Implement work in this session: reading files, writing the real change, running
-  the Iron Law classify yourself; inline is the default (Rule: capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
+- **`unavailable`** — do your own Implement work in this session: reading files, writing the real change; inline is
+  the default (Rule: capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
 - **`in-process`** — pass the returned `agentType` to your Agent/Task tool for the Implement step.
 - **`out-of-process`** — run the Implement step as a writing Unit
   instead of writing the change yourself:

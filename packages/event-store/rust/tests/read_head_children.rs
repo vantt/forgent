@@ -1,3 +1,4 @@
+// Requires a Git write (seals and publishes history onto Git refs).
 #![cfg(target_os = "linux")]
 //! An Event Store read observes HEAD in the listing that reads the event refs: an attached HEAD costs
 //! no separate HEAD children; a detached or unborn HEAD keeps the two-child observation.
@@ -11,7 +12,6 @@ use fgos_event_store::{
 use reader_support::*;
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::Command,
     sync::{Mutex, OnceLock},
@@ -54,15 +54,14 @@ fn logging_git() -> LoggingGit {
             .stdout;
         let real = String::from_utf8(real).unwrap().trim().to_owned();
         let script = dir.join("git");
-        fs::write(
+        fgos_process::test_support::install_script(
             &script,
             format!(
                 "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{real}' \"$@\"\n",
                 log_path().display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+            )
+            .as_bytes(),
+        );
         PATH_SET.get_or_init(|| {
             let mut paths = vec![dir];
             paths.extend(std::env::split_paths(

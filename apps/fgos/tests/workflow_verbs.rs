@@ -142,8 +142,7 @@ impl Project {
             .join(side.file_name().expect("side dir has a name"));
         fs::create_dir_all(&worker_dir).unwrap();
         let worker = worker_dir.join("worker.sh");
-        fs::write(&worker, WORKER).unwrap();
-        fs::set_permissions(&worker, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&worker, WORKER.as_bytes());
         let registry = side.join("confinement-backends.json");
         fs::write(
             &registry,
@@ -2062,7 +2061,6 @@ fn a_resume_continues_the_unit_run_a_dead_controller_left_and_replaces_one_whose
 // member's vote settles on its seat, and the Unit run names the case reservation that admitted it.
 #[test]
 fn a_starts_request_and_stance_options_reach_the_member_briefs_and_the_votes_settle() {
-    use std::os::unix::fs::PermissionsExt;
     let p = Project::new("wf_stance");
     let file = p.home.join(".fgos/config.yaml");
     let config: Value = serde_json::from_str(
@@ -2081,8 +2079,7 @@ fn a_starts_request_and_stance_options_reach_the_member_briefs_and_the_votes_set
     let mut executors = serde_json::Map::new();
     for name in families {
         let command = worker.with_file_name(format!("{name}-bin"));
-        fs::copy(&worker, &command).unwrap();
-        fs::set_permissions(&command, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_executable(&worker, &command);
         let mut executor = config["runner"]["executors"]["test-sh"].clone();
         executor["providerModel"] = serde_json::json!(name);
         executor["invocations"][0]["command"] = serde_json::json!(command.to_string_lossy());

@@ -100,7 +100,7 @@ must:
   - { id: integration-receipt, guard: verify-receipt, subject: integrated, reason: tests on a child's tree prove nothing about the integrated tree }
   - { id: review-cites-diff-and-verify, guard: verify-receipt, subject: child-verified, reason: a review verdict that cites no candidate diff and verify result is not a receipt (RUL-WF-43) }
   - { id: consent-before-merge, guard: human-consent, subject: approved, reason: approving tree A is not approving tree B }
-  - { id: merge-at-approve-door, guard: 'platform:approve-door', subject: merged, reason: the merge happens at the approve door with its Iron Law and post-merge verify }
+  - { id: merge-at-approve-door, guard: 'platform:approve-door', subject: merged, reason: the merge happens at the approve door with merge consent and post-merge verify }
 unenforced:
   - { id: tasteful-architecture, becomes: the receipt verdict of review-item, note: design quality is judged by a reviewer verdict and not by a mechanical check }
 frameDefaults: { dispatches: set-at-approval, mutatingDispatches: set-at-approval, seatLaunchesPerDispatch: set-at-approval, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }

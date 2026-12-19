@@ -120,8 +120,7 @@ impl Scene {
         )
         .unwrap();
         let pack_bin = release.join("bin/fgos-coding");
-        fs::write(&pack_bin, STUB_PACK).unwrap();
-        fs::set_permissions(&pack_bin, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&pack_bin, STUB_PACK.as_bytes());
         let mut files = vec![serde_json::json!({
             "path": "share/fgos/domains/coding/pack.yaml",
             "kind": "file",

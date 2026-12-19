@@ -46,7 +46,7 @@ fgos-process = { path = "../../process/rust", features = ["test-support"] }
 libc = { workspace = true }
 
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
-# per file: 16 targets became 6 (the aggregate plus the files that must keep their own process).
+# per file: 16 targets became 5 (the aggregate plus the files that must keep their own process).
 # `autotests = false` turns off discovery, so every file is declared here or named by `#[path]` in
 # tests/all.rs; `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
 [[test]]
@@ -58,10 +58,6 @@ path = "tests/all.rs"
 [[test]]
 name = "confinement_cleanup"
 
-# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
-[[test]]
-name = "confinement_policy"
-
 # sets process-global env (`std::env::set_var`) and re-executes itself
 [[test]]
 name = "settlement"
@@ -70,6 +66,6 @@ name = "settlement"
 [[test]]
 name = "transport_round"
 
-# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
+# sets process-global env (`std::env::set_var`)
 [[test]]
 name = "unit_run"

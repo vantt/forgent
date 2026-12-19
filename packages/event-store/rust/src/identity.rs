@@ -41,6 +41,8 @@ pub struct StoreIdentity {
     pub machine_id: String,
     pub created_at: String,
     pub common_dir: String,
+    /// File identity of the common directory: `<st_dev>:<st_ino>` on Linux,
+    /// `<volume-uuid-32-lowercase-hex>:<st_ino>` on macOS.
     pub common_dir_dev_ino: String,
 }
 #[cfg(target_os = "linux")]
@@ -49,7 +51,109 @@ fn dev_ino(path: &Path) -> Result<String, Error> {
     let meta = fs::metadata(path).map_err(io("metadata", path))?;
     Ok(format!("{}:{}", meta.dev(), meta.ino()))
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn dev_ino(path: &Path) -> Result<String, Error> {
+    use std::{
+        ffi::{CStr, CString, OsStr},
+        fmt::Write as _,
+        os::unix::{ffi::OsStrExt as _, fs::MetadataExt as _},
+    };
+
+    #[repr(C)]
+    struct VolUuidAttr {
+        length: u32,
+        uuid: [u8; 16],
+    }
+
+    let meta = fs::metadata(path).map_err(io("metadata", path))?;
+    let c_path = CString::new(path.as_os_str().as_bytes()).map_err(|_| {
+        io("statfs", path)(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "path holds a NUL byte",
+        ))
+    })?;
+    // SAFETY: `libc::statfs` is a C POD struct whose all-zero bit pattern is valid before `statfs` initializes it.
+    let mut stat: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `c_path` is a valid NUL-terminated C string and `&mut stat` points to a writable `libc::statfs`.
+    if unsafe { libc::statfs(c_path.as_ptr(), &mut stat) } != 0 {
+        return Err(io("statfs", path)(std::io::Error::last_os_error()));
+    }
+    let mount_bytes = stat.f_mntonname.map(|b| b as u8);
+    let mount_cstr = CStr::from_bytes_until_nul(&mount_bytes).map_err(|_| {
+        io("statfs", path)(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "statfs returned an unterminated mount path",
+        ))
+    })?;
+    let mount_path = Path::new(OsStr::from_bytes(mount_cstr.to_bytes()));
+    let mut attrs = libc::attrlist {
+        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+        reserved: 0,
+        commonattr: 0,
+        volattr: libc::ATTR_VOL_INFO | libc::ATTR_VOL_UUID,
+        dirattr: 0,
+        fileattr: 0,
+        forkattr: 0,
+    };
+    let mut buf = VolUuidAttr {
+        length: 0,
+        uuid: [0; 16],
+    };
+    // SAFETY: `mount_cstr` is NUL-terminated; `attrs` requests `ATTR_VOL_INFO | ATTR_VOL_UUID`,
+    // matching `VolUuidAttr`'s `u32` length header followed by 16 UUID bytes.
+    let rc = unsafe {
+        libc::getattrlist(
+            mount_cstr.as_ptr(),
+            (&mut attrs as *mut libc::attrlist).cast(),
+            (&mut buf as *mut VolUuidAttr).cast(),
+            std::mem::size_of::<VolUuidAttr>(),
+            0,
+        )
+    };
+    if rc != 0 {
+        let err = std::io::Error::last_os_error();
+        if matches!(
+            err.raw_os_error(),
+            Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EINVAL)
+        ) {
+            return Err(Error::new(
+                ErrorCode::EventStoreUnsupportedFilesystem,
+                format!(
+                    "volume at {} (for {}) does not support a persistent volume UUID ({err})",
+                    mount_path.display(),
+                    path.display()
+                ),
+            ));
+        }
+        return Err(Error::new(
+            ErrorCode::EventStoreIo,
+            format!(
+                "{:?}: {err} (during getattrlist of {} for {})",
+                err.kind(),
+                mount_path.display(),
+                path.display()
+            ),
+        ));
+    }
+    if (buf.length as usize) < std::mem::size_of::<VolUuidAttr>()
+        || buf.uuid.iter().all(|&byte| byte == 0)
+    {
+        return Err(Error::new(
+            ErrorCode::EventStoreUnsupportedFilesystem,
+            format!(
+                "volume at {} (for {}) has no persistent volume UUID",
+                mount_path.display(),
+                path.display()
+            ),
+        ));
+    }
+    let mut hex = String::with_capacity(32);
+    for byte in buf.uuid {
+        let _ = write!(&mut hex, "{byte:02x}");
+    }
+    Ok(format!("{hex}:{}", meta.ino()))
+}
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn dev_ino(_: &Path) -> Result<String, Error> {
     Err(Error::new(
         ErrorCode::EventStoreUnsupportedPlatform,

@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use fgos_durable_file::Installed;
 use fgos_durable_file::{install_once_with_mode, replace_durably_with_mode};
 use fgos_identity::WriterIdentity;
-use fgos_yaml_doc::path::{format_path, parse_path};
+use fgos_yaml_doc::path::format_path;
 use fgos_yaml_doc::{parse, Profile, Segment, Value as Doc};
 use serde_json::Value;
 
@@ -23,6 +23,7 @@ use crate::files::{is_tombstone, read_beneath, LoadedFile, PRIVATE_DIR_MODE, PRI
 use crate::files::{JSON_NAME, TOMBSTONE, YAML_NAME};
 use crate::grammar::{doc_lines, is_grammar_line, Actor, Reason};
 use crate::locks::{hold, GLOBAL_CONFIG, PROJECT_CONFIG};
+use crate::retired::retired;
 use crate::schema::{json_at, json_put, Schemas};
 use crate::scope::{judge, SourceKind};
 use crate::snapshot::{split_global, Context, SessionClass, SnapshotError, SnapshotRequest};
@@ -183,24 +184,12 @@ struct Plan {
     notes: Vec<(Vec<Segment>, Vec<String>)>,
 }
 
-/// The paths no release reads any more (`retired` of the migration contract): migration drops them and
-/// doctor names a file key under one `retired` instead of `unknown`.
-pub(crate) fn retired_paths() -> Vec<Vec<Segment>> {
-    contract()["retired"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|row| parse_path(row["path"].as_str()?).ok())
-        .collect()
-}
-
 fn classify(
     ctx: &Context,
     doc: &Doc,
     kind: SourceKind,
     report: &mut MigrationReport,
 ) -> Result<Plan, SnapshotError> {
-    let retired = retired_paths();
     let mut items = Vec::new();
     walk(doc, &mut Vec::new(), &mut items);
     let mut plan = Plan {
@@ -223,7 +212,7 @@ fn classify(
                 }
                 continue;
             }
-            Item::Leaf(path, value) => match retired.iter().find(|r| path.starts_with(r)) {
+            Item::Leaf(path, value) => match retired(&path) {
                 Some(gone) => {
                     let gone = format_path(gone);
                     if !report.dropped_retired.contains(&gone) {

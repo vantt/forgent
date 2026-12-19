@@ -4,7 +4,7 @@ title: The supervisor moot-question drain cancels an owner question that asks to
 status: proposed
 priority: P2
 area: supervision
-parent: p-nbgjswut6j
+parent: p-u6geosaqa2
 created: 2026-12-09
 createdBy: supervisor:fgos-7clj@fg-server2
 ---

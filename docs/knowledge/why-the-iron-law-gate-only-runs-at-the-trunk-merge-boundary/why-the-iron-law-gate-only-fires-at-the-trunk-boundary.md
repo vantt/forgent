@@ -9,6 +9,8 @@ mode: explanation
 ---
 # Why the Iron Law gate only fires at the trunk boundary
 
+> **Current state (2026-12-18): the land no longer refuses for the Iron Law.** D-ADR0096 (the Iron Law refusal leaves the land) deleted the `iron-law-unacknowledged` refusal, the `--acknowledge-iron-law` flag, `ironLaw.level` and the class field `ironLaw`; the `iron-law` class of `.fgos/config.yaml` is now only a `risk: high` class that merge consent asks on. Failing-test-first stays doctrine: the implement skill's step "Failing test first" puts the failing line before the change and the passing line after it into the hand-back note, and no gate reads it. Current truth: `docs/platform/human-gate/spec.md` sections 6 and 8, and `domains/coding/skills/fgos-coding-implement/SKILL.md`.
+
 `tsk-1y6` (parent), piece 1. Full design:
 `docs/history/iron-law-gate-human-ux/CONTEXT.md`. Related:
 `docs/explanation/iron-law-evidence-contract-stays-human-gated.md` (the

@@ -597,7 +597,6 @@ impl ServedSupervisor {
     fn start_as(scene: &Scene, socket: &Path, verbs: &[&str], role: &str, persona: &str) -> Self {
         use fgos_run_supervisor::head_request::HeadRequests;
         use fgos_run_supervisor::route::WritePublisher;
-        use std::os::unix::fs::PermissionsExt;
         use std::sync::atomic::{AtomicBool, Ordering};
         use std::sync::Arc;
 
@@ -606,16 +605,15 @@ impl ServedSupervisor {
         let run_dir = scene.head(role, persona);
         let forwarder = scene.root.join("host.sh");
         let host_log = scene.root.join("host-argv.log");
-        fs::write(
+        fgos_process::test_support::install_script(
             &forwarder,
             format!(
                 "#!/bin/sh\necho \"$@\" >> {}\nexec {} \"$@\"\n",
                 host_log.display(),
                 fgos_bin().display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&forwarder, fs::Permissions::from_mode(0o755)).unwrap();
+            )
+            .as_bytes(),
+        );
         let envelope = json!({
             "v": 3,
             "cwd": scene.project(),

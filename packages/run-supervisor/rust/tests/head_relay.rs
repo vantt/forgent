@@ -252,6 +252,8 @@ fn every_refusal_code_the_vectors_name_is_produced_by_at_least_one_vector_and_no
         "footprint-change-refused",
         "host-change-refused",
         "plan-contract-marker-removed",
+        "lead-run-outside-case",
+        "worktree-not-own",
     ] {
         assert!(codes.contains(code), "no vector produces {code}");
     }

@@ -4,6 +4,7 @@ title: "The seat binding picked a gemini seat for the secretary head (Miu) when 
 status: proposed
 priority: P2
 area: seat-binding
+parent: p-hfcsr32zyt
 created: 2026-11-18
 ---
 

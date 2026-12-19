@@ -1,0 +1,22 @@
+{
+  "request": "Phase 1 of plans/261219-0244-macos-event-store-writes: turn the Event Store platform switch on for macOS, make fgos-questions use it, and prove the first write on a macOS runner.",
+  "slices": [
+    {
+      "id": "switch-on-and-first-write",
+      "objective": "Run phase 1 of plans/261219-0244-macos-event-store-writes/plan.md exactly as written in plans/261219-0244-macos-event-store-writes/phase-01-switch-on-and-first-write.md (steps 1-7): platform_supported() true on linux and macos, fgos-questions asks it instead of its own cfg!, refusal test gated not(any(linux, macos)), doctor and node-addon text name the supported-platform rule, event-store-macos.yml gains the authority_check_verb step and push paths, spec states writes run on macOS and APFS power-loss proof is unmeasured.",
+      "writes": [
+        "packages/event-store/rust",
+        "packages/questions/rust",
+        "packages/execution/node-addon/src/event_store.rs",
+        "apps/fgos/src/wiring/doctor/event_store.rs",
+        ".github/workflows/event-store-macos.yml",
+        "docs/platform/event-store/spec.md"
+      ],
+      "verify": "cargo test --locked -p fgos-event-store -p fgos-questions",
+      "inputs": [
+        "plans/261219-0244-macos-event-store-writes/plan.md",
+        "plans/261219-0244-macos-event-store-writes/phase-01-switch-on-and-first-write.md"
+      ]
+    }
+  ]
+}

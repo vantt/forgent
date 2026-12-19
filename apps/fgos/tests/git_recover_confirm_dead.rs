@@ -21,7 +21,10 @@ fn fgos_bin() -> PathBuf {
 /// A ScopedCommit that `writer` began and never finished.
 fn interrupt_scoped_commit_as(f: &Fixture, id: &str, writer: &str) {
     use fgos_git::wal::*;
-    let baseline = f.driver.preflight_commit(&f.repo, vec![], None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, vec![], None, None)
+        .unwrap();
     let request = CommitRequest {
         writes: vec!["a".into()],
         message: "interrupted commit".into(),

@@ -99,6 +99,9 @@ cover that case instead.
    command. Never weaken it, swap in an easier check, or report `[DONE]` on
    the strength of your own read of the diff. The same rule also says when to run
    `fgos coding authority check --diff <base>` before you claim done.
+   Write or extend the failing test first and report its failing line before the change and its passing line
+   after it. A verify that ran 0 tests, or names a target that does not exist, is a red, not a pass. Your
+   `[DONE]` report gives each check's command, exit code and pass count, or "not run", never "passed".
 3. **Edit files, then stop — never commit.** Rule: run-door-contract (in AGENTS.md; set in .fgos/instructions/effective/rules.json).
    Leave your changes in the item's worktree; the runner commits them after you return,
    with the item id in the message (a fenced JSON Result with a `summary`

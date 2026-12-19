@@ -25,6 +25,8 @@ mod controller_cancel;
 mod controller_config;
 #[path = "controller_cwd_lock.rs"]
 mod controller_cwd_lock;
+#[path = "controller_launch.rs"]
+mod controller_launch;
 #[path = "controller_runtime_dir.rs"]
 mod controller_runtime_dir;
 #[path = "controller_sweep.rs"]
@@ -43,10 +45,16 @@ mod gate_pid1;
 mod gate_portable;
 #[path = "gate_terminal_socket.rs"]
 mod gate_terminal_socket;
+#[path = "head_relay.rs"]
+mod head_relay;
+#[path = "head_request.rs"]
+mod head_request;
 #[path = "head_role_binding.rs"]
 mod head_role_binding;
 #[path = "lanes.rs"]
 mod lanes;
+#[path = "supervise_crash.rs"]
+mod supervise_crash;
 #[path = "supervise_guard.rs"]
 mod supervise_guard;
 #[path = "supervise_lifecycle.rs"]

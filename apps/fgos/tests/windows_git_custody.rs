@@ -157,7 +157,10 @@ impl Drop for Fixture {
 fn a_scoped_commit_of_declared_paths_under_held_custody() {
     let _serial = serial();
     let f = Fixture::new("commit");
-    let baseline = f.driver.preflight_commit(&f.repo, f.held(), None).unwrap();
+    let baseline = f
+        .driver
+        .preflight_commit(&f.repo, f.held(), None, None)
+        .unwrap();
     fs::write(f.tree.join("selected.txt"), "selected").unwrap();
     fs::write(f.tree.join("outside.txt"), "outside").unwrap();
     let request = CommitRequest {

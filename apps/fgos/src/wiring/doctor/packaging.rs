@@ -45,6 +45,7 @@ pub const ROWS: &[&str] = &[
     "agy-permissions-configured",
     "curl-available",
     "bwrap-available",
+    "compile-cache-tool",
     "mailbox-claude-accept",
     "claude-plugin-marketplace",
     "rust-host-binary-present",
@@ -136,6 +137,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 "agy-permissions-configured" => agy_permissions_row(&env),
                 "curl-available" => curl_row(&env),
                 "bwrap-available" => bwrap_row(&env),
+                "compile-cache-tool" => compile_cache_row(root, &env),
                 "mailbox-claude-accept" => mailbox_accept_row(root, &env),
                 "claude-plugin-marketplace" => {
                     let check = check_claude_plugin_marketplace(&env, &BoundedRunner);
@@ -529,6 +531,69 @@ fn bwrap_row(env: &[(String, String)]) -> RowOutcome {
     }
 }
 
+// compile-cache-tool ------------------------------------------------------------------------------------------
+
+/// The global-only switch of the opt-in local compile cache of `fgos coding test run`.
+const COMPILE_CACHE_KEY: &str = "verify.compileCache";
+
+/// Whether the tool of the opt-in compile cache is there when the switch asks for it. The cache only speeds up a
+/// build, and `fgos coding test run` checks the version itself (0.21.0 or later) and says on every run why it
+/// builds without the cache, so this row reports and warns, never fails.
+fn compile_cache_row(root: &Path, env: &[(String, String)]) -> RowOutcome {
+    let switch = fgos_config::provider::effective_value(root, COMPILE_CACHE_KEY)
+        .ok()
+        .flatten();
+    compile_cache_said(
+        switch.as_ref().and_then(|v| v.as_str()) == Some("sccache"),
+        env,
+    )
+}
+
+/// [`compile_cache_row`] once the switch is read.
+fn compile_cache_said(on: bool, env: &[(String, String)]) -> RowOutcome {
+    if !on {
+        return judged(
+            true,
+            format!("the local compile cache is off (opt in per machine: {COMPILE_CACHE_KEY}: sccache in the global config)"),
+        );
+    }
+    let path = var(env, "PATH").unwrap_or_default();
+    let Some(sccache) = fgos_process::spawn::resolve_program_in(
+        "sccache",
+        &path,
+        &pathext_of(env),
+        cfg!(windows),
+        true,
+    ) else {
+        return judged(
+            true,
+            format!("warning: {COMPILE_CACHE_KEY} is sccache but sccache is not on PATH, so `fgos coding test run` builds without the cache -- install sccache 0.21.0 or later"),
+        );
+    };
+    let printed = match fgos_process::spawn::run_bounded(
+        &sccache,
+        ["--version"],
+        env,
+        None,
+        None,
+        TOOL_TIMEOUT,
+    ) {
+        Ok(fgos_process::spawn::Outcome::Exited(out)) if out.status.success() => {
+            String::from_utf8_lossy(&out.stdout).trim().to_owned()
+        }
+        _ => {
+            return judged(
+                true,
+                format!("warning: {} --version did not answer, so `fgos coding test run` builds without the cache", sccache.display()),
+            )
+        }
+    };
+    judged(
+        true,
+        format!("{printed} at {}: `fgos coding test run` uses it from 0.21.0 on and says when it builds without it", sccache.display()),
+    )
+}
+
 // bin-discovery-cache (fix) -----------------------------------------------------------------------------------
 
 /// The cache of the global `fgos` path is filled and refreshed only here, from `fgos doctor --fix`, never on
@@ -652,11 +717,10 @@ mod tests {
         let bin = root.join("bin");
         std::fs::create_dir_all(&bin).unwrap();
         let bash = bin.join("bash");
-        std::fs::write(&bash, "#!/bin/sh\necho 'GNU bash, version 5.test'\n").unwrap();
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&bash, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        fgos_process::test_support::install_script(
+            &bash,
+            b"#!/bin/sh\necho 'GNU bash, version 5.test'\n",
+        );
         let env = vec![("PATH".to_owned(), bin.to_string_lossy().into_owned())];
         let (passed, absent) = said_by(shell_pinned_row(&root, &env));
         assert!(
@@ -736,6 +800,34 @@ mod tests {
             Ran::Failed(cause) => assert_eq!(cause, "Command failed: false --version"),
             Ran::Ok => panic!("false succeeded"),
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_compile_cache_row_is_quiet_when_off_warns_without_sccache_and_names_the_version_it_finds(
+    ) {
+        let fixture = crate::wiring::doctor::testkit::Fixture::new("compile-cache-row");
+        let empty: Vec<(String, String)> = vec![("PATH".to_owned(), String::new())];
+        let (passed, off) = said_by(compile_cache_said(false, &empty));
+        assert!(
+            passed && off.starts_with("the local compile cache is off"),
+            "{off}"
+        );
+        let (passed, missing) = said_by(compile_cache_said(true, &empty));
+        assert!(passed, "a missing sccache warns, never fails");
+        assert!(
+            missing
+                .starts_with("warning: verify.compileCache is sccache but sccache is not on PATH"),
+            "{missing}"
+        );
+        let bin = fixture.temp.join("bin");
+        fgos_process::test_support::install_script(
+            &bin.join("sccache"),
+            b"#!/bin/sh\necho 'sccache 0.21.0'\n",
+        );
+        let found = vec![("PATH".to_owned(), bin.to_string_lossy().into_owned())];
+        let (passed, named) = said_by(compile_cache_said(true, &found));
+        assert!(passed && named.starts_with("sccache 0.21.0 at "), "{named}");
     }
 
     #[test]

@@ -1,3 +1,4 @@
+// Requires a Git write (`seal` writes Git refs) and a supported platform (`append::append`).
 #![cfg(target_os = "linux")]
 use crate::common;
 use crate::common::Repo;
@@ -39,17 +40,10 @@ fn exact_changeset_bytes_determinism_receipt_deletion_and_private_git_context() 
     std::fs::write(r.root.join("untracked"), "keep").unwrap();
     let hooks = r.layout.common_dir.join("hooks");
     let marker = r.root.join("hook-ran");
-    std::fs::write(
-        hooks.join("reference-transaction"),
-        format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(
-        hooks.join("reference-transaction"),
-        std::fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
+    fgos_process::test_support::install_script(
+        &hooks.join("reference-transaction"),
+        format!("#!/bin/sh\ntouch '{}'\n", marker.display()).as_bytes(),
+    );
     let head = std::fs::read(r.layout.common_dir.join("HEAD")).unwrap();
     assert_eq!(run(&r).last_seq, 3);
     let receipt = Receipt::read(&r.layout.stream(&r.stream).sealed()).unwrap();

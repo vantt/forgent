@@ -382,8 +382,8 @@ fn state_word(state: State) -> &'static str {
 
 /// The state `list` and `show` report: a defaulted question stays `defaulted` until an answer
 /// (or cancel) arrives, even after the asker acks the default, so `answer still accepted` and
-/// `scripts/plan-contract-check.mjs` (`ANSWERED_STATES`) never mistake an acked default for an
-/// owner answer. The ack itself stays visible in its own `acked` field.
+/// `fgos coding plan check` (`domains/coding/rust/src/host.rs`) never mistake an acked default for
+/// an owner answer. The ack itself stays visible in its own `acked` field.
 fn display_state(question: &Question) -> State {
     if question.state == State::Acked && question.answer.is_none() {
         State::Defaulted
@@ -1068,14 +1068,8 @@ mod tests {
 
     #[test]
     fn the_checkout_head_maps_a_real_repository_to_branch_and_commit_or_a_worded_error() {
-        let state = scratch("state");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
-        }
-        std::env::set_var("FGOS_STATE_ROOT", &state);
-
+        // The driver opens on the process state root; no test of this process re-points it, since a
+        // sibling test opening a driver meanwhile would read a root it did not choose.
         let outside = scratch("outside");
         let err = HostFacts.checkout_head(&outside).unwrap_err();
         assert!(err.contains("not in a repository"), "{err}");

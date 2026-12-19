@@ -1,0 +1,20 @@
+{
+  "request": "Deliver plan plans/261219-0124-macos-holder-lock-driver/plan.md: on macOS list lock holders, admit borrowed locks and exchange paths atomically, proven on a macOS runner.",
+  "slices": [
+    {
+      "id": "p1-macos-holder-listing",
+      "objective": "Phase 1 of the plan (phase-01-macos-holder-listing.md): implement lock_holders and lock_holders_among for macOS through libproc in fgos-process, add the multiprocess lock-flag measurement test, add the macOS lock-driver job to holder-lock-cross-platform.yml, and state the measured listing rule in the process spec.",
+      "writes": [
+        "packages/process/rust/src/platform/macos.rs",
+        "packages/process/rust/tests/holders_multiprocess.rs",
+        ".github/workflows/holder-lock-cross-platform.yml",
+        "docs/platform/process/spec.md"
+      ],
+      "verify": "cargo test -p fgos-process",
+      "inputs": [
+        "plans/261219-0124-macos-holder-lock-driver/plan.md",
+        "plans/261219-0124-macos-holder-lock-driver/phase-01-macos-holder-listing.md"
+      ]
+    }
+  ]
+}

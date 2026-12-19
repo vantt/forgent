@@ -118,6 +118,7 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
             env: vec![(DEPTH_ENV.to_owned(), "1".to_owned())],
             cwd: input.root.to_path_buf(),
             scrub: false,
+            stderr_copy: None,
         });
         let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
         ran.push(json!({"name": check.name, "argv": argv, "exit": exit, "seconds": seconds}));

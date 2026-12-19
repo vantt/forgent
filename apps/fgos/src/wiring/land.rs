@@ -3,7 +3,9 @@
 //! consent, the worktree removal, the machine's capacity floor) and calls it, then shapes the answer and records the
 //! attempt in Observe.
 //!
-//! Land is a trunk transaction only: it runs no command and reads no plan, backlog or rendered file. The settings it
+//! Land is a trunk transaction only: it runs no command and reads no rendered file. At its consent step it reads the
+//! plan files the branch changes (the plan-file guard) and, for a branch serving a running plan, that plan's claim
+//! and its `plan.md` as the claim base holds it (the scope merge consent was approved for). The settings it
 //! reads are the ones each shipped domain pack names in its manifest (`generatedFiles`), through the config door from
 //! the trusted main checkout, handed to the crate as `LandCommand.derived` so a generated file both sides regenerated
 //! never counts as a base overlap; land names no domain's key and starts no pack process. Supervision decides
@@ -13,14 +15,16 @@ mod refusal;
 
 use super::agents::PayloadRoot;
 use crate::routing::Call;
-use fgos_git::{GitDriver, HeadFact, Inspect, RemoteGrant, RepoHandle};
+use fgos_git::{GitDriver, HeadFact, Inspect, PathValue, RemoteGrant, RepoHandle};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
     ProviderOutcome, VerbAnswer,
 };
+use fgos_human_gate::subject::ApprovedScope;
 use fgos_land::land::{
-    catch_up, land_with, ConsentRefusal, LandCommand, LandHooks, LandPorts, TailStep, TrunkChange,
+    catch_up, land_with, ConsentRefusal, LandCommand, LandHooks, LandPorts, LandRefusal, TailStep,
+    TrunkChange,
 };
 use fgos_observe::record::types::SubjectRef;
 use refusal::refused;
@@ -69,8 +73,8 @@ pub enum LandVerb {
 // ---------------------------------------------------------------------------------------------
 // Reading a call
 
-/// `fgos land [<branch>|--branch b] [--paths a,b --message m] [--footprint ..] [--target t] [--squash]
-/// [--acknowledge-iron-law]` or `fgos land --catch-up`, read with the shared parser. A flag the verb does not take was
+/// `fgos land [<branch>|--branch b] [--paths a,b --message m] [--footprint ..] [--target t] [--squash]` or
+/// `fgos land --catch-up`, read with the shared parser. A flag the verb does not take was
 /// refused before this runs; the retired `--test` reaches here and is refused with its hint.
 pub fn project_request(
     args: &[std::ffi::OsString],
@@ -129,7 +133,6 @@ fn land_command(call: &Call) -> Result<LandCommand, CategorisedRefusal> {
         derived: Vec::new(),
         target: call.value("target").map_err(validation)?,
         squash: call.switch("squash").map_err(validation)?,
-        acknowledge_iron_law: call.switch("acknowledge-iron-law").map_err(validation)?,
     })
 }
 
@@ -235,15 +238,24 @@ fn config_globs(main: &Path, key: &str) -> Result<Vec<String>, CategorisedRefusa
     }
 }
 
+/// What a land reached, delivered or refused: the steps it timed before its merge slot, and the land's own refusal
+/// when it refused (the step it arose in and the Git command that ran out of time). A refusal raised before the land
+/// ran leaves `refusal` empty.
+#[derive(Default)]
+pub(crate) struct Reached {
+    pub outside: Vec<TailStep>,
+    pub refusal: Option<LandRefusal>,
+}
+
 /// Runs the land. `slot_wait_ms` bounds the wait for the target's merge slot; it is the caller's, because a caller that
-/// holds an uncommitted edit in the main checkout must not sit on a held slot while that edit waits. `outside` receives
-/// the steps the land timed before its merge slot, whether it was delivered or refused, so the caller's record carries
-/// them even when the answer is a refusal.
+/// holds an uncommitted edit in the main checkout must not sit on a held slot while that edit waits. `reached` receives
+/// what the land reached, whether it was delivered or refused, so the caller's record carries it even when the answer
+/// is a refusal.
 pub(crate) fn run_land(
     root: &Path,
     command: &LandCommand,
     slot_wait_ms: u64,
-    outside: &mut Vec<TailStep>,
+    reached: &mut Reached,
 ) -> Result<Value, CategorisedRefusal> {
     // Below the machine's free-disk floor a land is refused before anything is made, and asked again before each
     // branch attempt's candidate.
@@ -293,13 +305,12 @@ pub(crate) fn run_land(
             &change.deletes,
             change.changed_lines,
             &change.digest,
+            admitted_scope(&driver, &repo, &main, &command),
         );
-        super::human_gate::land_consent(&main, &subject, change.acknowledge_iron_law).map_err(
-            |refusal| ConsentRefusal {
-                code: refusal.code,
-                detail: refusal.detail,
-            },
-        )
+        super::human_gate::land_consent(&main, &subject).map_err(|refusal| ConsentRefusal {
+            code: refusal.code,
+            detail: refusal.detail,
+        })
     };
     let writer = writer();
     let remove_worktree = |path: &Path, target: &str| -> Result<(), String> {
@@ -334,14 +345,16 @@ pub(crate) fn run_land(
             now: None,
         },
     );
-    *outside = run.outside_steps;
+    reached.outside = run.outside_steps;
     let landed = run.result.map_err(|why| {
         let mut detail = why.detail_with_note();
         // A refused land's answer names the steps it reached, so the time it spent is readable without the log.
-        if !outside.is_empty() {
-            detail.push_str(&format!("\nsteps reached: {}", step_line(outside)));
+        if !reached.outside.is_empty() {
+            detail.push_str(&format!("\nsteps reached: {}", step_line(&reached.outside)));
         }
-        refused(&why.code, detail)
+        let answer = refused(&why.code, detail);
+        reached.refusal = Some(why);
+        answer
     })?;
     // What follows the land call still belongs to its tail: `tail_ms` is the land's own tail plus this.
     let returned = Instant::now();
@@ -468,9 +481,75 @@ fn open_trunk(
 // ---------------------------------------------------------------------------------------------
 // Recording an attempt
 
+/// Bytes read of a plan file at a revision, as the head relay reads one.
+const MAX_PLAN_BYTES: usize = 4 * 1024 * 1024;
+
+/// The running plans of the work-item record of `root`'s clone, by directory, with the claim base each holds (none
+/// when its claim carries no base). An unreadable record holds none.
+fn running_plans(root: &Path) -> Vec<(String, Option<String>)> {
+    super::backlog_host::view(root, "land-reader")
+        .map(|view| {
+            view.artifacts
+                .into_iter()
+                .filter_map(|(address, artifact)| {
+                    let dir = address.strip_prefix("plan:")?.to_owned();
+                    (artifact.status.as_deref() == Some("running")).then(|| {
+                        let base = artifact
+                            .claim
+                            .and_then(|c| c.base)
+                            .filter(|b| !b.is_empty());
+                        (dir, base)
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The scope merge consent was approved for before a branch land: the footprint of the running plan the branch serves
+/// ([`land_plan`]), as its `plan.md` stood at the plan's claim base, the trunk it was admitted on. A widen recorded
+/// since is the lead's own and was never shown, so it does not count. None when the branch serves no running plan,
+/// the claim has no base, or the file at the base cannot be read or names no footprint: the land then asks as before.
+fn admitted_scope(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    main: &Path,
+    command: &LandCommand,
+) -> Option<ApprovedScope> {
+    let running = running_plans(main);
+    let plan = land_plan(command, &|| {
+        running.iter().map(|(dir, _)| dir.clone()).collect()
+    })?;
+    let dir = plan.strip_prefix("plans/")?;
+    let base = running.iter().find(|(d, _)| d == dir)?.1.clone()?;
+    let oid = fgos_git::Oid::parse(&base, repo.object_format()).ok()?;
+    let read = Inspect::read_paths_at(
+        driver,
+        repo,
+        &oid,
+        &[format!("{plan}/plan.md").into_bytes()],
+        MAX_PLAN_BYTES,
+    )
+    .ok()?;
+    let PathValue::Blob(bytes) = read.into_iter().next()?.value else {
+        return None;
+    };
+    let text = String::from_utf8(bytes).ok()?;
+    let footprint = fgos_supervision::portfolio::read_plan(dir, &text)
+        .ok()?
+        .footprint;
+    (!footprint.is_empty()).then(|| ApprovedScope {
+        paths: footprint,
+        source: format!("plan:{dir}@{base}"),
+    })
+}
+
 /// The plan a land serves, read from what the command names: a path under `plans/<dir>/` (a plan, never a backlog,
-/// discussion, report or handoff directory), else a plan directory name inside the branch. None when it names none.
-fn land_plan(command: &LandCommand) -> Option<String> {
+/// discussion, report or handoff directory), else a plan directory name inside the branch, else a branch whose first
+/// segment is a plan slug (`<slug>/plan`, a lead's plan branch): the one plan of `running` (the running plans'
+/// directories, read only for this case) whose directory is `<YYMMDD-HHMM>-<slug>`. None when it names none, or when
+/// no or several running plans carry the slug.
+fn land_plan(command: &LandCommand, running: &dyn Fn() -> Vec<String>) -> Option<String> {
     let is_plan_dir = |name: &str| {
         let bytes = name.as_bytes();
         bytes.len() > 12
@@ -491,9 +570,19 @@ fn land_plan(command: &LandCommand) -> Option<String> {
     let start = branch
         .char_indices()
         .map(|(i, _)| i)
-        .find(|&i| is_plan_dir(&branch[i..]) && (i == 0 || branch.as_bytes()[i - 1] == b'/'))?;
-    let name = branch[start..].split('/').next().unwrap_or_default();
-    Some(format!("plans/{name}"))
+        .find(|&i| is_plan_dir(&branch[i..]) && (i == 0 || branch.as_bytes()[i - 1] == b'/'));
+    if let Some(start) = start {
+        let name = branch[start..].split('/').next().unwrap_or_default();
+        return Some(format!("plans/{name}"));
+    }
+    let slug = branch.split('/').next().filter(|s| !s.is_empty())?;
+    let mut serving = running()
+        .into_iter()
+        .filter(|dir| is_plan_dir(dir) && &dir[12..] == slug);
+    match (serving.next(), serving.next()) {
+        (Some(dir), None) => Some(format!("plans/{dir}")),
+        _ => None,
+    }
 }
 
 /// One land attempt in Observe under `fgos.land.attempt`: how it ended (landed, or the refusal code), how long it took
@@ -544,13 +633,18 @@ fn record_land_attempt(
         record.end_ts = Some(record.ts.clone());
         record.ts = start;
     }
-    let refs: Vec<SubjectRef> = land_plan(command)
-        .map(|plan| SubjectRef {
-            kind: "plan".to_owned(),
-            id: plan,
-        })
-        .into_iter()
-        .collect();
+    let refs: Vec<SubjectRef> = land_plan(command, &|| {
+        running_plans(root)
+            .into_iter()
+            .map(|(dir, _)| dir)
+            .collect()
+    })
+    .map(|plan| SubjectRef {
+        kind: "plan".to_owned(),
+        id: plan,
+    })
+    .into_iter()
+    .collect();
     record.refs.clone_from(&refs);
     let door = super::supervision::record_door(root, payload_root);
     let _ = door.write(record);
@@ -604,16 +698,23 @@ pub fn answer(
         LandVerb::Run(command) => {
             let started = Instant::now();
             let records = record_root(root);
-            let mut outside = Vec::new();
+            let mut reached = Reached::default();
             let result = run_land(
                 root,
                 command,
                 fgos_holder_lock::BUSY_CEILING_MS,
-                &mut outside,
+                &mut reached,
             );
             let elapsed = started.elapsed();
             record_land_attempt(&records, payload_root, command, &result, elapsed);
-            refusal::record(&records, payload_root, command, &result, elapsed);
+            refusal::record(
+                &records,
+                payload_root,
+                command,
+                &result,
+                elapsed,
+                reached.refusal.as_ref(),
+            );
             let data = result?;
             let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
             let warnings = data["checkoutWarning"].as_str().into_iter().chain(
@@ -717,14 +818,11 @@ mod tests {
     // No other test reads the land verb's own flags: the route only proves which flags reach the handler.
     #[test]
     fn a_land_call_reads_its_branch_or_paths_and_refuses_the_retired_test_flag_with_its_hint() {
-        let LandVerb::Run(branch) = call(&["land", "feature", "--acknowledge-iron-law"])
-            .unwrap()
-            .verb
-        else {
+        let LandVerb::Run(branch) = call(&["land", "feature"]).unwrap().verb else {
             panic!("a branch land")
         };
         assert_eq!(branch.branch.as_deref(), Some("feature"));
-        assert!(branch.acknowledge_iron_law && branch.derived.is_empty());
+        assert!(branch.derived.is_empty());
         let LandVerb::Run(paths) = call(&["land", "--paths", "a.md,b.md", "--message", "docs: x"])
             .unwrap()
             .verb
@@ -763,19 +861,54 @@ mod tests {
             branch: Some(b.to_owned()),
             ..LandCommand::default()
         };
+        let none = || Vec::new();
         assert_eq!(
-            land_plan(&paths(&["docs/x.md", "plans/261209-1124-gate/plan.md"])).as_deref(),
+            land_plan(
+                &paths(&["docs/x.md", "plans/261209-1124-gate/plan.md"]),
+                &none
+            )
+            .as_deref(),
             Some("plans/261209-1124-gate")
         );
         assert_eq!(
-            land_plan(&paths(&["plans/backlog/p-1.md", "plans/reports/r.md"])),
+            land_plan(
+                &paths(&["plans/backlog/p-1.md", "plans/reports/r.md"]),
+                &none
+            ),
             None
         );
         assert_eq!(
-            land_plan(&branch("work/261209-1124-gate/p01")).as_deref(),
+            land_plan(&branch("work/261209-1124-gate/p01"), &none).as_deref(),
             Some("plans/261209-1124-gate")
         );
-        assert_eq!(land_plan(&branch("feat/observe-plan-refs")), None);
+        assert_eq!(land_plan(&branch("feat/observe-plan-refs"), &none), None);
+        // A lead's plan branch `<slug>/plan` serves the one running plan with that slug; none or two serve nothing.
+        let running = || {
+            vec![
+                "261215-1220-land-trunk-transaction-only".to_owned(),
+                "261218-1049-gate".to_owned(),
+                "261218-1050-gate".to_owned(),
+            ]
+        };
+        assert_eq!(
+            land_plan(&branch("land-trunk-transaction-only/plan"), &running).as_deref(),
+            Some("plans/261215-1220-land-trunk-transaction-only")
+        );
+        assert_eq!(
+            land_plan(&branch("gate/plan"), &running),
+            None,
+            "two plans carry the slug"
+        );
+        assert_eq!(
+            land_plan(&branch("other/plan"), &running),
+            None,
+            "no plan carries it"
+        );
+        assert_eq!(
+            land_plan(&branch("land-trunk"), &running),
+            None,
+            "a slug matches whole"
+        );
     }
 
     #[test]

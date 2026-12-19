@@ -89,7 +89,8 @@ Then hand the question to a person through a human channel, quoting what
   option labels exactly as `gate ask` printed them, the `[q-<id>]` marker
   included. The hook turns the person's choice into the grant.
 - **Codex, agy, any other CLI** — tell the person where to answer: the
-  dashboard's questions screen, or `fgos gate grant --ask <q-id>` in a
+  dashboard's questions screen, or the `fgos questions answer <q-id>
+  --option "<approving label>"` command `gate ask` printed, in a
   terminal of their own. Park the item on that question until it is
   answered, and return to the caller:
 

@@ -1,0 +1,12 @@
+{
+  "request": "Make a confined lead's fgos workflow propose answer readable through the head socket relay: an opened case or a complete refusal code (row p-a3pwwllx27).",
+  "slices": [
+    {
+      "id": "relay-readable-propose",
+      "objective": "Phase 1 of plans/261219-0304-fast-p-a3pwwllx27: a workflow propose answer that exits non-zero with a JSON document must reach the confined lead whole, with its refusal codes readable, instead of host-output-unreadable with a truncated body.",
+      "writes": ["packages/session-host/rust/src/forwarder.rs"],
+      "verify": "cargo test -p fgos-session-host --test forwarder",
+      "inputs": ["plans/261219-0304-fast-p-a3pwwllx27/phase-01-fast-lane.md"]
+    }
+  ]
+}

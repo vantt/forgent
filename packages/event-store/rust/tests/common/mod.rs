@@ -32,7 +32,8 @@ pub struct Repo {
 }
 impl Repo {
     pub fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let base = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let root = base.join(format!(
             "es-open-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

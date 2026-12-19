@@ -64,42 +64,34 @@ name = "all"
 path = "tests/all.rs"
 required-features = ["supervise"]
 
-# Each of these keeps its own target: it changes process-global state, re-executes itself as a child process, is
-# named by `--test` in a workflow, or is in another running plan's footprint.
-[[test]]
-name = "controller_launch"
-required-features = ["supervise"]
+# Each target below keeps its own process, for the reason written above it.
 
+# the one target that needs only the `lease` feature (the run control ledger alone, what the addon reads), so it
+# still builds and runs with `--no-default-features --features lease`, where the aggregate does not
 [[test]]
 name = "controller_lease"
 
+# sets process-global env (`std::env::set_var("FGOS_STATE_ROOT")`)
 [[test]]
 name = "controller_trust_store"
 required-features = ["supervise"]
 
-[[test]]
-name = "head_request"
-required-features = ["supervise"]
-
-[[test]]
-name = "head_relay"
-required-features = ["supervise"]
-
+# sets process-global env (`std::env::set_var`)
 [[test]]
 name = "release_slot_step"
 required-features = ["supervise"]
 
+# sets process-global env (`std::env::set_var`)
 [[test]]
 name = "steps_portable"
 required-features = ["supervise"]
 
+# re-executes itself (`current_exe` with `--exact <test name>`) to run one of its tests as a child process
 [[test]]
 name = "steps_runner"
 required-features = ["supervise"]
 
-[[test]]
-name = "supervise_crash"
-required-features = ["supervise"]
-
+# installs a process-wide console signal handler, re-executes itself, and is named by `--test` in
+# `.github/workflows/release-assets-check.yml`
 [[test]]
 name = "windows_cancel_on_ctrl_break"

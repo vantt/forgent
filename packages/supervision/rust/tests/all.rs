@@ -10,11 +10,17 @@ mod definitions;
 #[path = "discussion_source.rs"]
 mod discussion_source;
 
+#[path = "fast_lane.rs"]
+mod fast_lane;
+
 #[path = "keeper.rs"]
 mod keeper;
 
 #[path = "plan_guard.rs"]
 mod plan_guard;
+
+#[path = "portfolio.rs"]
+mod portfolio;
 
 #[path = "portfolio_verdict.rs"]
 mod portfolio_verdict;
@@ -30,3 +36,9 @@ mod sources;
 
 #[path = "standing_order_source.rs"]
 mod standing_order_source;
+
+#[path = "wake.rs"]
+mod wake;
+
+#[path = "watcher.rs"]
+mod watcher;

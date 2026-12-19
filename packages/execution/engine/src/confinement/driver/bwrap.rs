@@ -347,9 +347,17 @@ pub fn seed_private_claude_trust(
     let config = private_home.join(".claude.json");
     let mut failed = Vec::new();
     for dir in std::iter::once(cwd).chain(add_dirs.iter().map(String::as_str)) {
-        let seeded = trust_roots(Path::new(dir), repo_root)
+        let roots = trust_roots(Path::new(dir), repo_root);
+        let seeded = roots
             .iter()
             .any(|root| seed_claude_config_trust(&config, dir, root, operator_store).is_ok());
+        // Opened from a linked worktree, claude also asks about the owner main checkout; carry the root's own trust
+        // when the operator already trusts it, never for a root the operator store does not trust.
+        for root in &roots {
+            if root != dir {
+                let _ = seed_claude_config_trust(&config, root, root, operator_store);
+            }
+        }
         if !seeded {
             failed.push(dir.to_string());
         }

@@ -56,16 +56,15 @@ fn a_head_switched_between_the_two_reads_is_refused_not_paired() {
     fs::create_dir(&bin).unwrap();
     let marker = root.join("switched");
     let script = bin.join("git");
-    fs::write(
+    fgos_process::test_support::install_script(
         &script,
         format!(
             "#!/bin/sh\ncase \"$*\" in *--symbolic-full-name*) if [ ! -e '{m}' ]; then touch '{m}'; '{real}' -C '{r}' symbolic-ref HEAD refs/heads/b; fi;; esac\nexec '{real}' \"$@\"\n",
             m = marker.display(),
             r = repo.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+    );
     let driver = GitDriver::new(&root)
         .unwrap()
         .with_git_program(&script)

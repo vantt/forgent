@@ -9,10 +9,23 @@ domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-v
 ## Output
 - `result-1.json` containing:
   - `status`: `"done"` | `"blocked"` | `"failed"`
-  - `verdict`: `"APPROVED"` | `"REJECT"`
+  - `assessment.verdict`: `"pass"` | `"findings"`. Only an open P0 or P1 finding makes the verdict `findings`, which
+    blocks the merge; P2 and P3 findings ride a `pass`.
   - `summary`: concise summary of review findings
   - `evidenceRefs`: array containing both a candidate diff reference (`evidence:candidate-diff` or `diff:...`) and a verify result reference (`evidence:verify-...` or `verify:...`).
-- `report-1.md`: reviewer review findings and evaluation (required on reject with actionable specifics; required on approval with clean code rationale).
+  - `findings`: the finding table, an array (empty on a clean `pass`) of rows
+    `{id, severity, route, evidence, disposition}`:
+    - `id`: a short id unique in this review (`F1`, `F2`, ...);
+    - `severity`: `P0` | `P1` | `P2` | `P3` (P0 and P1 block, P2 and P3 do not);
+    - `route`: `patch` | `decision-needed` | `defer`;
+    - `evidence`: one line naming where the finding stands (a file and line, a command and its output);
+    - `disposition`: `open` as the reviewer writes it; the driver later sets `accepted` | `rejected` | `deferred`.
+      A `rejected` or `deferred` P0/P1 row no longer blocks.
+- `report-1.md`: reviewer review findings and evaluation (actionable specifics for every P0/P1 row; on a `pass`, the
+  clean code rationale).
+
+The case settle refuses a review whose verdict disagrees with its table, whose table has a malformed row, or that
+names no candidate diff and verify result (RUL-WF-43, `docs/platform/workflow/spec.md`).
 
 ## Gates
 - None owned here — the outer approve/merge gate (CTR005, hard, D5) is a

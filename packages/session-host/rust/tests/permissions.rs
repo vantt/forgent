@@ -282,6 +282,15 @@ fn the_policy_verbs_are_node_rows_and_the_supervisors_own_are_native() {
     assert_eq!(policy("shaper", "session save"), Policy::Native);
     assert_eq!(policy("planner", "session bind session"), Policy::Native);
     assert_eq!(policy("supervisor", "supervisor raise"), Policy::Forward);
+    // The lead's one harness (q-x6m4ptz4po): it opens and gates its cases through the relay and reads the proposal
+    // and the case status as read rows, which no other persona holds.
+    assert_eq!(policy("lead", "workflow start"), Policy::Node);
+    assert_eq!(policy("lead", "workflow gate"), Policy::Node);
+    for line in ["workflow propose", "workflow status c1"] {
+        let rule = decide("lead", &argv(line)).unwrap().rule.unwrap();
+        assert!(rule.read && rule.policy == Policy::Forward, "{line}");
+        assert_eq!(decision("planner", line), Decision::Deny, "{line}");
+    }
 }
 
 #[test]

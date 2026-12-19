@@ -1486,20 +1486,6 @@ fn land_doors_refuse_an_unfenced_workspace_without_writing_records() {
     assert!(journal().inspect("fresh").is_err());
 }
 
-/// Rewrites the recorded writer process of chain `id`: this process's own facts with `edit` applied.
-fn set_writer_process(f: &Fixture, id: &str, edit: impl FnOnce(&mut serde_json::Value)) {
-    let mut facts = fgos_process::facts::self_identity()
-        .unwrap()
-        .to_record()
-        .to_json();
-    edit(&mut facts);
-    let path = wal::writer_process_path(f.repo.common_dir(), id).unwrap();
-    fs::write(path, serde_json::to_vec(&facts).unwrap()).unwrap();
-}
-
-/// A pid no kernel hands out (above Linux's largest `pid_max`), so a live process can never have reused it.
-const NEVER_A_PID: u64 = 4_194_305;
-
 fn land_as(f: &Fixture, writer: &str, id: &str) -> fgos_git::Result<LandSession> {
     f.driver.prepare_land(
         &f.repo,

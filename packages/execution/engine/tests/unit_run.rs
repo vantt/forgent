@@ -2104,12 +2104,10 @@ mod run_loop {
 
         // 5. Resuming a failed commit via `finish_pending_commit` checks live writes before committing.
         {
-            use std::os::unix::fs::PermissionsExt;
             let repo = Repo::new();
             let before = repo.head_subject();
             let hook = repo.main.join(".git/hooks/pre-commit");
-            fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
-            fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+            fgos_process::test_support::install_script(&hook, b"#!/bin/sh\nexit 1\n");
             let host = Host::new(
                 &repo,
                 Some(Port::free()),
@@ -2203,20 +2201,18 @@ mod run_loop {
     #[test]
     fn a_resumed_commit_with_inherited_files_and_no_settled_round_refuses_by_name_and_commits_nothing(
     ) {
-        use std::os::unix::fs::PermissionsExt;
         let repo = Repo::new();
         let snapshot = repo.temp.join("unit-at-commit.json");
         let hook = repo.main.join(".git/hooks/pre-commit");
-        fs::write(
+        fgos_process::test_support::install_script(
             &hook,
             format!(
                 "#!/bin/sh\nfor f in {}/.fgos/assignments/*/unit.json; do cp \"$f\" {}; done\n",
                 repo.main.display(),
                 snapshot.display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+            )
+            .as_bytes(),
+        );
         let host = Host::new(
             &repo,
             Some(Port::free()),
@@ -2826,22 +2822,20 @@ mod run_loop {
     #[test]
     fn the_commit_operation_is_recorded_before_the_commit_so_a_resume_recovers_it_and_never_reruns_the_seat(
     ) {
-        use std::os::unix::fs::PermissionsExt;
         let repo = Repo::new();
         // The commit's own hook copies unit.json as it stands while the commit runs: the record a controller that
         // died at that moment leaves behind.
         let snapshot = repo.temp.join("unit-at-commit.json");
         let hook = repo.main.join(".git/hooks/pre-commit");
-        fs::write(
+        fgos_process::test_support::install_script(
             &hook,
             format!(
                 "#!/bin/sh\nfor f in {}/.fgos/assignments/*/unit.json; do cp \"$f\" {}; done\n",
                 repo.main.display(),
                 snapshot.display()
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+            )
+            .as_bytes(),
+        );
         let host = Host::new(
             &repo,
             Some(Port::free()),
@@ -4053,12 +4047,10 @@ mod run_loop {
     }
 
     fn setup_owned_hooks_dir(repo: &Repo, script: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let hooks_dir = repo.main.join(".githooks");
         fs::create_dir_all(&hooks_dir).unwrap();
         let hook = hooks_dir.join("pre-commit");
-        fs::write(&hook, script).unwrap();
-        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&hook, script.as_bytes());
         let driver = GitDriver::new(&repo.temp).unwrap();
         let ResolveRepo::Repository(git_repo) =
             driver.resolve_repo(&repo.tree, &repo.main).unwrap()

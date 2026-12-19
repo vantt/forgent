@@ -4,7 +4,7 @@
 //! answer by reference and returns nothing, so a lost record changes nothing.
 
 use super::super::supervision::{record_door, span_record};
-use super::{CategorisedRefusal, LandCommand, PayloadRoot};
+use super::{CategorisedRefusal, LandCommand, LandRefusal, PayloadRoot};
 use fgos_observe::friction::{record_unless_recent, FrictionInput};
 use fgos_observe::record::types::SubjectRef;
 use serde_json::Value;
@@ -37,7 +37,8 @@ pub(super) fn code_of(refusal: &CategorisedRefusal) -> String {
         .to_owned()
 }
 
-/// The land step a refusal code belongs to; a code no step claims was raised before the merge.
+/// The land step of a refusal the land did not place in a step (one raised before its first step, or by the wiring
+/// before the land ran), read from its code; a code no step claims is `prepare`.
 fn step_of(code: &str) -> &'static str {
     match code {
         "land-conflict-aborted" | "land-retries-exhausted" | "land-target-ahead" => "fast-forward",
@@ -57,17 +58,29 @@ fn ticket_of_env() -> Option<(String, String)> {
     (!head.is_empty() && !id.is_empty()).then(|| (head.to_owned(), id.to_owned()))
 }
 
-/// `root` is the land's record root (the main checkout), the one `record_land_attempt` writes under.
+/// `root` is the land's record root (the main checkout), the one `record_land_attempt` writes under. `land` is the
+/// land's own refusal when the land ran: the step it names wins over the one read from the code.
 pub(super) fn record(
     root: &Path,
     payload_root: PayloadRoot,
     command: &LandCommand,
     result: &Result<Value, CategorisedRefusal>,
     elapsed: Duration,
+    land: Option<&LandRefusal>,
 ) {
     let Err(refusal) = result else { return };
     let code = code_of(refusal);
-    let step = step_of(&code);
+    let step = land
+        .and_then(|why| why.step)
+        .unwrap_or_else(|| step_of(&code));
+    let at = land
+        .and_then(|why| why.at)
+        .map(|at| format!(" ({at})"))
+        .unwrap_or_default();
+    let timed_out = land
+        .and_then(|why| why.timed_out.as_deref())
+        .map(|call| format!("; {call}"))
+        .unwrap_or_default();
     let scope = command.branch.clone().unwrap_or_else(|| "paths".to_owned());
     let (producer, ticket) = match ticket_of_env() {
         Some((head, id)) => (head, id),
@@ -90,7 +103,8 @@ pub(super) fn record(
         vec![("fgos.duration", ms)],
     );
     let _ = record_door(root, payload_root).write(metric);
-    // Only the code, the step, the time and the branch: the ticket holds the message, which is untrusted text.
+    // Only the code, the step, the time, the branch and the Git command (subcommand and flags, never a value): the
+    // ticket holds the message, which is untrusted text.
     let input = FrictionInput {
         subject: SubjectRef {
             kind: "run".to_owned(),
@@ -101,7 +115,9 @@ pub(super) fn record(
         layer: "git".to_owned(),
         error_class: code.clone(),
         disposition: "blocked".to_owned(),
-        detail: format!("land refused at step {step} with {code} after {ms} ms ({scope})"),
+        detail: format!(
+            "land refused at step {step}{at} with {code} after {ms} ms ({scope}){timed_out}"
+        ),
         producer,
         attempts: None,
         doc_type: None,
@@ -152,6 +168,7 @@ mod tests {
             &command,
             &refused_land("merge-slot-busy"),
             ms,
+            None,
         );
         record(
             &root,
@@ -159,6 +176,7 @@ mod tests {
             &command,
             &refused_land("merge-slot-busy"),
             ms,
+            None,
         );
         record(
             &root,
@@ -166,8 +184,16 @@ mod tests {
             &command,
             &refused_land("land-paths-empty"),
             ms,
+            None,
         );
-        record(&root, no_payload, &command, &Ok(serde_json::json!({})), ms);
+        record(
+            &root,
+            no_payload,
+            &command,
+            &Ok(serde_json::json!({})),
+            ms,
+            None,
+        );
         assert_eq!(
             count(&root, "fgos.land.refusal"),
             3,
@@ -188,10 +214,74 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // No other test reads the category or step a land code carries: the crate owns when each code is raised.
+    // No other test reads the category or step a land refusal is recorded at: the crate owns when each code is raised
+    // and in which step (`packages/land/rust/tests/land.rs` proves a Git deadline in the sync names `sync`).
     #[test]
-    fn a_base_overlap_is_a_conflict_at_the_prepare_step_and_a_conflict_abort_is_at_the_fast_forward(
+    fn a_refusal_inside_the_sync_is_recorded_at_sync_with_its_git_command_and_one_before_any_step_at_prepare(
     ) {
+        let root = scratch("step");
+        let command = LandCommand {
+            paths: Some(vec!["plans/backlog.md".to_owned()]),
+            ..LandCommand::default()
+        };
+        let call =
+            "git status --porcelain=v2 ran out of time: prepare 3 ms, spawn 40 ms, run 120002 ms";
+        let in_sync = fgos_land::land::LandRefusal {
+            code: "git-timeout".to_owned(),
+            detail: format!("fast-forward main: git-timeout; {call}"),
+            cleanup_note: None,
+            retryable: false,
+            step: Some("sync"),
+            at: Some("fast-forward main"),
+            timed_out: Some(call.to_owned()),
+        };
+        let ms = Duration::from_millis(5);
+        record(
+            &root,
+            no_payload,
+            &command,
+            &refused_land("git-timeout"),
+            ms,
+            Some(&in_sync),
+        );
+        record(
+            &root,
+            no_payload,
+            &command,
+            &refused_land("merge-slot-busy"),
+            ms,
+            None,
+        );
+        let mut steps: Vec<String> = fgos_observe::record::store::RecordStoreSource
+            .records(&root, &fgos_observe::Window::default())
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.kind == "fgos.land.refusal")
+            .map(|r| match r.attrs.get("fgos.land.refusal.step") {
+                Some(fgos_observe::record::types::AttrValue::Str(step)) => step.clone(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        steps.sort();
+        assert_eq!(steps, vec!["prepare", "sync"]);
+        let mut details: Vec<String> = fgos_observe::friction::list(&root, None, None, None)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["detail"].as_str().unwrap().to_owned())
+            .collect();
+        details.sort();
+        assert_eq!(
+            details,
+            vec![
+                "land refused at step prepare with merge-slot-busy after 5 ms (paths)".to_owned(),
+                format!(
+                    "land refused at step sync (fast-forward main) with git-timeout after 5 ms (paths); {call}"
+                ),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
         let overlap = refused("land-base-overlap", "a.rs changed on the trunk");
         assert_eq!(
             (overlap.category, code_of(&overlap).as_str()),
@@ -210,7 +300,14 @@ mod tests {
         std::fs::write(root.join(".fgos"), "not a directory").unwrap();
         let command = LandCommand::default();
         let answer = refused_land("land-conflict-aborted");
-        record(&root, no_payload, &command, &answer, Duration::from_secs(1));
+        record(
+            &root,
+            no_payload,
+            &command,
+            &answer,
+            Duration::from_secs(1),
+            None,
+        );
         assert_eq!(
             answer.unwrap_err().message,
             "the slot is held [land-conflict-aborted]"

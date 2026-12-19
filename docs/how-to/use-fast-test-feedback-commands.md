@@ -74,12 +74,54 @@ with the file names and records them under `rerun.flaky` in the run's metrics
 line, so a flaky test stays visible and gets fixed. A red run that names no file,
 or more than 10, is not rerun.
 
+The cargo run passes `--no-fail-fast`, so a red test binary does not stop the
+rest: one red run shows every red binary, and the metrics line lists them under
+`cargoFailedTargets` as the arguments cargo prints to rerun each one (such as
+`-p fgos-coding --test all`). The list is empty when cargo went red before any
+test ran (a compile error). A red cargo binary is not rerun. Dev and test
+builds keep line tables only (`[profile.dev] debug = "line-tables-only"` in the
+root `Cargo.toml`): a panic still names file and line, a debugger shows no
+variable or type info, and the test binaries are about half the size. The cargo
+run sets no profile of its own, so it shares its artifacts with plain `cargo`
+builds in the same target dir.
+
 A suite-sized job (at least 100 Node files, the whole Rust workspace, or at
 least 6 crates) waits for the machine-wide `full-suite` queue and holds it across
 the Node and cargo runs; a run started inside one that already holds it
 (`FGOS_FULL_SUITE_QUEUE_HELD=1`) or with `FGOS_FULL_SUITE_QUEUE=off` takes no
 lock. An interrupt is passed to the running child, which is waited for before
 the queue is released.
+
+The same queue caps how many cargo builds fgOS starts on the machine at once:
+three, the suite-sized job's plus two build seats beside it
+(`full-suite-1.lock` and `full-suite-2.lock` next to the queue lock). The cargo
+child of a smaller run takes a free build seat for exactly its own build. When
+both are held it prints `waiting for a build slot, 2 running (pid ...)`, and
+after 10 minutes without a seat it builds without one and says so, so a seat
+that never frees cannot stop every build. A holder that dies frees its seat at
+once. Every cargo child builds with `CARGO_BUILD_JOBS` set to the machine's
+cores divided by three, so the builds the queue admits together use about the
+machine's cores. The command, the release check and the `tests` check of
+`fgos coding verify` all reach cargo through this one run, so all three are
+capped; a `cargo` an agent types in its own shell is not. The metrics line
+records the seat wait (`cargoSlotWaitSeconds`) and the machine's 1-minute load
+when the cargo child started and ended (`cargoLoad1m`).
+
+A local compile cache is off by default. To turn it on for your user on one
+machine, install sccache 0.21.0 or later on PATH and set
+`verify.compileCache: sccache` in the global config (`~/.fgos/config.yaml`;
+the key is global-only, so no project can turn it on). The cargo child then
+builds through sccache with `CARGO_INCREMENTAL=0` and `SCCACHE_BASEDIRS` set to
+the checkout and the main checkout, so a second worktree hits the units another
+one compiled. The cache lives in `~/.cache/fgos/sccache` (user-only, at most
+10 GB, least recently used entries evicted), and its server listens on a socket
+there and exits after 10 idle minutes. A missing or older sccache, or a server
+that does not answer within 15 seconds, leaves the cache off for that run and
+the run says why. The metrics line names the sccache version that served the run
+(`cargoCompileCache`); the server is not a child of the run, so
+`cargoCpuSeconds` of a cached run leaves out the compiles the server ran.
+Remove the directory to drop the cache. `fgos doctor` row `compile-cache-tool`
+reports the tool.
 
 Keep the map fresh without the 20-minute full run by adding `--record` to
 `run` (recording in a Cargo workspace needs `verify.tests.rust.artifacts`, else

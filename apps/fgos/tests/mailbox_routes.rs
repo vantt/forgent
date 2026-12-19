@@ -219,22 +219,20 @@ fn post_tool_use() -> Vec<u8> {
 
 /// A spy `node` first on `PATH` that logs each start; returns its log.
 fn node_spy(dir: &Path) -> (String, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let real =
         String::from_utf8(Command::new("which").arg("node").output().unwrap().stdout).unwrap();
     let log = dir.join("spy.log");
     let spy = dir.join("node");
     fs::create_dir_all(dir).unwrap();
-    fs::write(
+    fgos_process::test_support::install_script(
         &spy,
         format!(
             "#!/bin/sh\necho start >> '{}'\nexec '{}' \"$@\"\n",
             log.display(),
             real.trim()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&spy, fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+    );
     let path = format!(
         "{}:{}",
         dir.display(),
@@ -1168,12 +1166,7 @@ fn a_send_with_wake_to_a_codex_head_on_an_untested_version_says_it_could_not_be_
     let bin = scene.root.join("untested-codex-bin");
     fs::create_dir_all(&bin).unwrap();
     let program = bin.join("codex");
-    fs::write(&program, "#!/bin/sh\necho 'codex-cli 9.9.9'\n").unwrap();
-    fs::set_permissions(
-        &program,
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap();
+    fgos_process::test_support::install_script(&program, b"#!/bin/sh\necho 'codex-cli 9.9.9'\n");
     let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
     )))

@@ -1,10 +1,11 @@
+// Requires a supported platform (`append::append`) and a Git write (`sync`).
 #![cfg(target_os = "linux")]
 //! Own binary: the Git driver resolves its `git` once per process, so the counting
 //! wrapper must be on PATH before the first driver exists and no sibling test may race it.
 mod common;
 mod sync_support;
 use fgos_event_store::sync::sync_status;
-use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+use std::{fs, path::Path};
 use sync_support::*;
 
 /// Puts a `git` that records every invocation ahead of the real one and returns the log path.
@@ -18,16 +19,15 @@ fn install_recording_git(dir: &Path) -> std::path::PathBuf {
     let bin = dir.join("bin");
     fs::create_dir(&bin).unwrap();
     let script = bin.join("git");
-    fs::write(
+    fgos_process::test_support::install_script(
         &script,
         format!(
             "#!/bin/sh\necho \"$PWD $GIT_DIR $*\" >> '{}'\nexec '{}' \"$@\"\n",
             log.display(),
             real.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+    );
     let mut dirs = vec![bin];
     dirs.extend(std::env::split_paths(&path));
     std::env::set_var("PATH", std::env::join_paths(dirs).unwrap());

@@ -1,3 +1,4 @@
+// Requires a supported platform (`append::append`) and a Git write (`sync` and `seal`).
 #![cfg(target_os = "linux")]
 use crate::reader_support;
 use crate::sync_support::*;

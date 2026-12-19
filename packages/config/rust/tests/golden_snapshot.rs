@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 struct Fixed(Value);
 
 impl Detectors for Fixed {
-    fn detect(&self, path: &[Segment]) -> Option<Doc> {
+    fn detect(&self, path: &[Segment], _: &std::path::Path) -> Option<Doc> {
         self.0.get(format_path(path)).map(Doc::from_json)
     }
 }
@@ -592,6 +592,44 @@ fn a_project_file_that_still_holds_the_retired_land_section_reads_and_moves_noth
         Some(&json!("node scripts/regen.mjs"))
     );
     assert_eq!(at(&snap.value, "verify.regenerate"), Some(&Value::Null));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_project_file_that_still_holds_the_retired_iron_law_keys_reads_on_the_bundled_schemas() {
+    // A project that once set the Iron Law keeps `ironLaw.level` and a class's `ironLaw` field until someone unsets
+    // them; the release that retired them reads such a file without a refusal, even though a class admits no
+    // other field, and keeps both undescribed (doctor names them retired).
+    let (snap, dir) = bundled_snapshot(
+        "retired-iron-law",
+        json!({"project/.fgos/config.yaml": [
+            "ironLaw:",
+            "  level: ask",
+            "riskPaths:",
+            "  classes:",
+            "    core:",
+            "      risk: high",
+            "      ironLaw: true",
+            "      patterns: [\"src/**\"]",
+        ]}),
+    );
+    let snap =
+        snap.unwrap_or_else(|e| panic!("a file holding the Iron Law keys was refused: {e:?}"));
+    for path in ["ironLaw.level", "riskPaths.classes.core.ironLaw"] {
+        let origin = snap
+            .origins
+            .iter()
+            .find(|o| format_path(&o.path) == path)
+            .unwrap_or_else(|| panic!("{path} keeps its origin"));
+        assert!(
+            !origin.described,
+            "{path} is described by no schema any more"
+        );
+    }
+    assert_eq!(
+        at(&snap.value, "riskPaths.classes.core.risk"),
+        Some(&json!("high"))
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 

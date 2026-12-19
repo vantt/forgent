@@ -631,24 +631,58 @@ pub fn read_answer(
     let printed = refusal.as_ref().map(|r| r.text.clone());
     let bracketed = refusal.and_then(|r| r.bracketed);
     let data = document.as_ref().map(|doc| doc.get("data").unwrap_or(doc));
-    let doc_code = document
-        .as_ref()
+    // A verb that refused several things at once (`workflow propose`) lists them in `refusals[]`: the first
+    // entry names the code, and every entry reads as `<code> (<slice>): <detail>`.
+    let listed: Vec<&Value> = data
         .into_iter()
-        .chain(data)
-        .find_map(|d| d["code"].as_str().or_else(|| d["error"]["code"].as_str()))
+        .chain(document.as_ref())
+        .find_map(|d| d["refusals"].as_array())
+        .map(|list| list.iter().collect())
+        .unwrap_or_default();
+    let listed_code = listed
+        .first()
+        .and_then(|r| r["code"].as_str())
         .filter(|c| is_verb_word(c))
         .map(String::from);
-    let doc_message = document
-        .as_ref()
-        .into_iter()
-        .chain(data)
-        .find_map(|d| {
-            d["message"]
-                .as_str()
-                .or_else(|| d["error"]["message"].as_str())
-                .or_else(|| d["text"].as_str())
-        })
-        .map(String::from);
+    let listed_message = listed_code.as_ref().map(|_| {
+        listed
+            .iter()
+            .map(|r| {
+                let code = r["code"].as_str().unwrap_or_default();
+                let slice = r["slice"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map_or(String::new(), |s| format!(" ({s})"));
+                format!(
+                    "{code}{slice}: {}",
+                    r["detail"].as_str().unwrap_or_default()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    });
+    let doc_code = listed_code.or_else(|| {
+        document
+            .as_ref()
+            .into_iter()
+            .chain(data)
+            .find_map(|d| d["code"].as_str().or_else(|| d["error"]["code"].as_str()))
+            .filter(|c| is_verb_word(c))
+            .map(String::from)
+    });
+    let doc_message = listed_message.or_else(|| {
+        document
+            .as_ref()
+            .into_iter()
+            .chain(data)
+            .find_map(|d| {
+                d["message"]
+                    .as_str()
+                    .or_else(|| d["error"]["message"].as_str())
+                    .or_else(|| d["text"].as_str())
+            })
+            .map(String::from)
+    });
     // Legacy mailbox answers print the frame contract, without a code field. Recognize only its fixed leading
     // refusal forms, never a code-shaped word in arbitrary peer content or explanatory text.
     let domain = |text: &str| {

@@ -125,12 +125,12 @@ fn a_new_bundle_digest_a_new_class_or_a_new_root_misses() {
 struct Reads(std::cell::Cell<u32>, std::cell::RefCell<String>);
 
 impl Detectors for Reads {
-    fn detect(&self, _: &[Segment]) -> Option<Doc> {
+    fn detect(&self, _: &[Segment], _: &std::path::Path) -> Option<Doc> {
         self.0.set(self.0.get() + 1);
         Some(Doc::Str(self.1.borrow().clone()))
     }
 
-    fn fingerprint(&self) -> String {
+    fn fingerprint(&self, _: &std::path::Path) -> String {
         self.1.borrow().clone()
     }
 }

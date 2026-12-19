@@ -14,7 +14,7 @@ use fgos_event_store::{
 };
 use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
 use fgos_human_gate::log::{GateLog, LoggedEvent, AUTO, STREAM};
-use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, GrantTarget, LevelPolicy};
+use fgos_human_gate::ops::{AskAnswer, Asker, Clock, Door, LevelPolicy};
 use fgos_human_gate::project::AskState;
 use fgos_human_gate::subject::{Subject, SubjectKind};
 use fgos_human_gate::Refusal;
@@ -368,8 +368,8 @@ impl Asker for RealAsker<'_> {
         self.with(|q| q.ask(input).map(|done| done.value))
     }
 
-    fn answer_as_owner(&self, id: &str, option: &str, source: Option<&str>) -> Result<(), Refusal> {
-        self.with(|q| q.answer(id, Some(option), None, source).map(|_| ()))
+    fn answer_as_owner(&self, id: &str, option: &str) -> Result<(), Refusal> {
+        self.with(|q| q.answer(id, Some(option), None, None).map(|_| ()))
     }
 
     fn answers(&self, ids: &[String]) -> Result<Vec<AskAnswer>, Refusal> {
@@ -471,7 +471,7 @@ fn a_grant_answered_on_store_b_is_honoured_by_require_on_store_a_after_one_sync(
         policy: &policy,
         channel: None,
     };
-    on_b.grant(GrantTarget::Ask(&id), None, None).unwrap();
+    on_b.grant(&step(), None).unwrap();
     on_b.require(&step()).unwrap();
     b.sync();
 

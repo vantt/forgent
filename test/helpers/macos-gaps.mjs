@@ -12,11 +12,6 @@ export const KNOWN_MACOS_GAPS = Object.freeze([
 const KNOWN_GAP_SET = new Set(KNOWN_MACOS_GAPS);
 
 export const MACOS_GAPS = Object.freeze({
-  'git-wal': Object.freeze({
-    refusal: 'git-wal-unsupported',
-    row: 'p-l3hszu75mw',
-    message: 'macOS has no Git WAL yet',
-  }),
   'event-store': Object.freeze({
     refusal: 'event-store-unsupported-platform',
     row: 'p-udfc3pk6f2',

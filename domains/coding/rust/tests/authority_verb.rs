@@ -473,7 +473,6 @@ fn authority_declare_update_changes_a_component_row_and_rerenders_the_views() {
 #[cfg(unix)]
 mod project_without_a_model {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::process::Output;
 
     /// `questions show <id> ...`: the envelope `<own dir>/questions/<id>.json`, or the host's unknown-id refusal.
@@ -507,8 +506,7 @@ exit 4
         let dir = bin.parent().unwrap();
         let _ = fs::remove_dir_all(dir.join("questions"));
         fs::create_dir_all(dir.join("questions")).unwrap();
-        fs::write(bin, HOST_STUB).unwrap();
-        fs::set_permissions(bin, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(bin, HOST_STUB.as_bytes());
         for (id, state, answered) in questions {
             let answer = if *answered {
                 serde_json::json!({ "option": "A" })

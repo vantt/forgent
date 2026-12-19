@@ -99,12 +99,10 @@ fn stage_candidate(root: &Path, wal: bool, version: u32) {
     let host = host.as_slice();
     fs::create_dir_all(root.join("bin")).unwrap();
     for entry in HOST_ENTRIES {
-        fs::write(root.join(entry), host).unwrap();
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(root.join(entry), fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        fgos_process::test_support::install_script(&root.join(entry), host);
+        #[cfg(windows)]
+        fs::write(root.join(entry), host).unwrap();
     }
     let (payload, payload_file): (&[u8], &str) = if version == 1 {
         (

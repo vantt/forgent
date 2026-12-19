@@ -1,8 +1,6 @@
 # Phase 2: read the macOS run, settle the gates, close
 
-Parked: owner decision C (2026-12-18): only the macOS WAL lead runs while disk is low; it resumes when that plan is done and at least 40 GB is free on /home. State at park: steps 1 to 4 done on the plan branch (tip e0fc2959d6, pushed; event-store-macos run 50223804136 green); left: step 5 (pre-land verification, closing gate, land) and step 6 (closing report); lifts: 261217-2007-macos-git-wal-port
-
-Parked: owner decision C (2026-12-18): only the macOS WAL lead runs while disk is low; resumes when that plan is done and /home has at least 40 GB free; lifts: 261217-2007-macos-git-wal-port
+Done 2026-12-19: landed as 2147ce3cf6; closing report reports/lead-261219-0115-macos-event-store-identity-close.md. Step 3 is criterion 8 debt, carried by p-zsy3fmbcpd.
 
 ## Inputs
 

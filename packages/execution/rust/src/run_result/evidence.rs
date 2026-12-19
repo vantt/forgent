@@ -3,7 +3,8 @@
 //! claim lacks the shape is not a receipt; the case settle marks it (`packages/workflow/rust/src/admission/port.rs`).
 //!
 //! The rules are the ones the Node operation choice held (`src/runner/operation-choice.mjs`, deleted in
-//! `471aa547aa`): a review cites a candidate diff and a verify result in `evidenceRefs`; a validation scores the six
+//! `471aa547aa`): a review cites a candidate diff and a verify result in `evidenceRefs` and carries a finding table its
+//! verdict agrees with (only an open P0 or P1 row makes it `findings`); a validation scores the six
 //! reality-gate dimensions, each PASS or FAIL with a concrete citation, and backs every medium+ risk the plan names
 //! with a cited feasibility row. A validation may carry them as structured claim keys (`realityGate`,
 //! `feasibilityMatrix`) or as lines of its report. Nothing here resolves a ref against a branch, and nothing here is
@@ -52,6 +53,13 @@ const CITE_PREFIXES: [&str; 9] = [
 const COMMANDS: [&str; 11] = [
     "node", "npm", "pnpm", "yarn", "git", "fgos", "bash", "sh", "make", "cargo", "rg",
 ];
+/// The finding table of a review: each row's severity, route and disposition. `open` is the reviewer's own mark; the
+/// others are the driver's (`core/skills/_shared/coordination-driver.md`). Only an open P0 or P1 blocks.
+const SEVERITIES: [&str; 4] = ["P0", "P1", "P2", "P3"];
+const BLOCKING: [&str; 2] = ["P0", "P1"];
+const ROUTES: [&str; 3] = ["patch", "decision-needed", "defer"];
+const DISPOSITIONS: [&str; 4] = ["open", "accepted", "rejected", "deferred"];
+const CLOSED: [&str; 2] = ["rejected", "deferred"];
 const MEDIUM_PLUS: [&str; 6] = ["medium", "med", "high", "critical", "severe", "extreme"];
 const BELOW_MEDIUM: [&str; 4] = ["low", "light", "none", "negligible"];
 
@@ -95,7 +103,85 @@ fn review_gaps(claim: Option<&Value>) -> Vec<String> {
             "evidenceRefs names no verify result (evidence:verify-<ref>, verify:<ref> or test:<ref>)".to_string(),
         );
     }
+    gaps.extend(finding_table_gaps(claim));
     gaps
+}
+
+/// What the finding table of a review claim lacks: a verdict it can agree with, the table itself, a well-formed row
+/// (named by its id, or its position when it has none), and agreement between the verdict and the open P0/P1 rows.
+fn finding_table_gaps(claim: Option<&Value>) -> Vec<String> {
+    let mut gaps = Vec::new();
+    let verdict = claim
+        .and_then(|c| c.get("assessment"))
+        .and_then(|a| a.get("verdict"))
+        .and_then(Value::as_str)
+        .filter(|v| matches!(*v, "pass" | "findings"));
+    if verdict.is_none() {
+        gaps.push("assessment.verdict names neither pass nor findings".to_string());
+    }
+    let Some(rows) = claim
+        .and_then(|c| c.get("findings"))
+        .and_then(Value::as_array)
+    else {
+        gaps.push(
+            "the claim names no finding table (findings: [{id, severity, route, evidence, disposition}]; an empty list on pass)"
+                .to_string(),
+        );
+        return gaps;
+    };
+    let mut blocking: Vec<&str> = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let id = row_text(row, "id").filter(|id| real_value(id));
+        let name = id.map_or_else(|| format!("row {}", i + 1), |id| format!("\"{id}\""));
+        let mut bad: Vec<&str> = Vec::new();
+        if id.is_none() {
+            bad.push("id");
+        }
+        let severity = row_text(row, "severity").filter(|s| SEVERITIES.contains(s));
+        let disposition = row_text(row, "disposition").filter(|d| DISPOSITIONS.contains(d));
+        for (key, ok) in [
+            ("severity", severity.is_some()),
+            (
+                "route",
+                row_text(row, "route").is_some_and(|r| ROUTES.contains(&r)),
+            ),
+            (
+                "evidence",
+                row_text(row, "evidence").is_some_and(real_value),
+            ),
+            ("disposition", disposition.is_some()),
+        ] {
+            if !ok {
+                bad.push(key);
+            }
+        }
+        if !bad.is_empty() {
+            gaps.push(format!(
+                "the finding {name} has no valid {}",
+                bad.join(", ")
+            ));
+        }
+        if let (Some(severity), Some(disposition)) = (severity, disposition) {
+            if BLOCKING.contains(&severity) && !CLOSED.contains(&disposition) {
+                blocking.push(id.unwrap_or("?"));
+            }
+        }
+    }
+    match verdict {
+        Some("findings") if blocking.is_empty() => gaps.push(
+            "the verdict is findings but the table holds no open P0 or P1 row (P2 and P3 ride a pass)".to_string(),
+        ),
+        Some("pass") if !blocking.is_empty() => gaps.push(format!(
+            "the verdict is pass but the table holds open P0/P1 rows: {}",
+            blocking.join(", ")
+        )),
+        _ => {}
+    }
+    gaps
+}
+
+fn row_text<'a>(row: &'a Value, key: &str) -> Option<&'a str> {
+    row.get(key).and_then(Value::as_str).map(str::trim)
 }
 
 fn is_diff_ref(r: &str) -> bool {

@@ -6,9 +6,10 @@ use fgos_coding::test::cargo::Affected;
 use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
 use fgos_coding::test::plan::{audit, plan, render_text, PlanInput, PlanOutcome};
 use fgos_coding::test::run::{
-    full_suite_queue, run, spawn_child, ChildSpec, Hold, RunArgs, RunPorts, DEP_RECORD_ENV,
-    FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV,
-    RUN_METRICS_PATH,
+    cargo_build_jobs, compile_cache_with, full_suite_queue, run, sccache_version, spawn_child,
+    ChildSpec, CompileCache, Hold, RunArgs, RunPorts, Seat, BUILD_SEAT_WAIT, CARGO_SLOTS,
+    DEP_RECORD_ENV, FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV,
+    QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
 };
 use serde_json::Value;
 use std::cell::RefCell;
@@ -278,17 +279,40 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     let spawn = |spec: &ChildSpec| {
         log.borrow_mut().push(spec.program.clone());
         specs.borrow_mut().push(spec.clone());
+        if spec.program == "cargo" && cfg!(unix) {
+            // A real child that spends CPU, so the run line's `cargoCpuSeconds` has a waited tree to measure.
+            let burn = "i=0; while [ $i -lt 50000 ]; do i=$((i+1)); done";
+            assert!(Command::new("sh")
+                .args(["-c", burn])
+                .status()
+                .unwrap()
+                .success());
+        }
         0
     };
-    let queue = || -> Result<Hold, String> {
-        log.borrow_mut().push("queue".into());
+    let queue = |seat: Seat| -> Result<Hold, String> {
+        log.borrow_mut().push(match seat {
+            Seat::Suite => "queue".into(),
+            Seat::Build { wait } => {
+                assert_eq!(wait, BUILD_SEAT_WAIT);
+                "build-seat".into()
+            }
+        });
         Ok(Box::new(Release(log.clone())))
+    };
+    // The opt-in compile cache: off for the first run, on for the second; asked once per cargo child.
+    let cache_answer: RefCell<Option<CompileCache>> = RefCell::new(None);
+    let cache_asked = RefCell::new(0);
+    let compile_cache = || {
+        *cache_asked.borrow_mut() += 1;
+        cache_answer.borrow().clone()
     };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &compile_cache,
     };
     assert_eq!(
         run(&full_plan(120), &args(false, &[]), &settings(), &ports),
@@ -302,8 +326,47 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         ["--flag"],
         "a whole run gives the runner no files"
     );
-    assert_eq!(taken[1].args, ["test", "--workspace"]);
+    assert_eq!(taken[1].args, ["test", "--no-fail-fast", "--workspace"]);
+    // The debug level of dev and gate builds has one source, the root Cargo.toml's dev profile: the cargo child
+    // sets no profile of its own, so a gate build and a plain `cargo` build share one set of artifacts.
+    assert!(
+        taken
+            .iter()
+            .all(|s| s.env.iter().all(|(k, _)| !k.starts_with("CARGO_PROFILE_"))),
+        "no child overrides a cargo profile"
+    );
+    let manifest =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Cargo.toml"))
+            .unwrap()
+            .replace("\r\n", "\n");
+    assert!(
+        manifest.contains("[profile.dev]\ndebug = \"line-tables-only\"\n"),
+        "the root Cargo.toml's dev profile keeps line tables only"
+    );
+    // The cargo child shares the machine's cores with the other builds the queue admits; a suite-sized run's cargo
+    // child builds in the suite seat it holds and takes no build seat.
+    let jobs = cargo_build_jobs().to_string();
+    assert_eq!(env_of(&taken[1], "CARGO_BUILD_JOBS"), Some(jobs.as_str()));
+    assert_eq!(
+        cargo_build_jobs(),
+        (std::thread::available_parallelism().unwrap().get() / CARGO_SLOTS).max(1)
+    );
+    assert_eq!(env_of(&taken[0], "CARGO_BUILD_JOBS"), None);
     assert!(taken.iter().all(|s| s.scrub), "every child is scrubbed");
+    // With the compile cache off the cargo child gets the job bound and nothing else: the run is today's.
+    assert_eq!(
+        taken[1].env,
+        [("CARGO_BUILD_JOBS".to_owned(), jobs.clone())],
+        "no cache env when the cache is off"
+    );
+    assert_eq!(*cache_asked.borrow(), 1);
+    *cache_answer.borrow_mut() = Some(CompileCache {
+        env: vec![
+            ("RUSTC_WRAPPER".to_owned(), "/bin/sccache".to_owned()),
+            ("CARGO_INCREMENTAL".to_owned(), "0".to_owned()),
+        ],
+        version: "0.21.0".to_owned(),
+    });
 
     log.borrow_mut().clear();
     specs.borrow_mut().clear();
@@ -316,11 +379,19 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         ),
         Ok(0)
     );
-    assert_eq!(*log.borrow(), ["runner", "cargo"]);
+    // A light run takes no suite seat; its cargo child holds a build seat for exactly its own run.
+    assert_eq!(*log.borrow(), ["runner", "build-seat", "cargo", "release"]);
     let taken = specs.borrow().clone();
     assert_eq!(env_of(&taken[0], QUEUE_HELD_ENV), None);
     assert_eq!(taken[0].args, ["--flag", "test/t1.test.mjs", "--x"]);
-    assert_eq!(taken[1].args, ["test", "-p", "one"]);
+    assert_eq!(taken[1].args, ["test", "--no-fail-fast", "-p", "one"]);
+    assert_eq!(env_of(&taken[1], "CARGO_BUILD_JOBS"), Some(jobs.as_str()));
+    // With the cache on, its env reaches the cargo child only.
+    assert_eq!(env_of(&taken[1], "RUSTC_WRAPPER"), Some("/bin/sccache"));
+    assert_eq!(env_of(&taken[1], "CARGO_INCREMENTAL"), Some("0"));
+    assert_eq!(env_of(&taken[0], "RUSTC_WRAPPER"), None);
+    assert_eq!(*cache_asked.borrow(), 2);
+    *cache_answer.borrow_mut() = None;
     let lines: Vec<Value> = fs::read_to_string(root.join(RUN_METRICS_PATH))
         .unwrap()
         .lines()
@@ -328,7 +399,30 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         .collect();
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0]["mode"], "full");
+    // The cargo child's tree CPU (user+sys of the waited children around the spawn) beside its wall seconds;
+    // null where the platform has no reader.
+    for line in &lines {
+        assert!(line["cargoSeconds"].as_f64().is_some());
+        // The seat wait and the machine's load around the cargo child, to read a slow build against.
+        assert!(line["cargoSlotWaitSeconds"].as_f64().is_some(), "{line}");
+        assert!(line["cargoLoad1m"].is_object(), "{line}");
+        if cfg!(target_os = "linux") {
+            assert!(line["cargoLoad1m"]["start"].as_f64().is_some(), "{line}");
+            assert!(line["cargoLoad1m"]["end"].as_f64().is_some(), "{line}");
+        }
+        if cfg!(unix) {
+            let cpu = line["cargoCpuSeconds"]
+                .as_f64()
+                .expect("cargoCpuSeconds on unix");
+            assert!(cpu > 0.0, "the burning child's CPU is counted: {line}");
+        } else {
+            assert!(line["cargoCpuSeconds"].is_null());
+        }
+    }
     assert_eq!(lines[1]["counts"]["run"], 1);
+    // The run line names the sccache version that served the cargo child.
+    assert!(lines[0]["cargoCompileCache"].is_null(), "{}", lines[0]);
+    assert_eq!(lines[1]["cargoCompileCache"], "0.21.0");
     assert_eq!(
         lines[1]["rust"],
         serde_json::json!({"artifacts": 1, "tests": 1})
@@ -367,7 +461,10 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     specs.borrow_mut().clear();
     assert_eq!(run(&whole, &args(false, &[]), &settings(), &ports), Ok(0));
     assert_eq!(*log.borrow(), ["queue", "runner", "cargo", "release"]);
-    assert_eq!(specs.borrow()[1].args, ["test", "--workspace"]);
+    assert_eq!(
+        specs.borrow()[1].args,
+        ["test", "--no-fail-fast", "--workspace"]
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -389,12 +486,13 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
             0
         }
     };
-    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &|| None,
     };
     let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
     assert_eq!(
@@ -451,12 +549,13 @@ fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_r
         }
         1
     };
-    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &|| None,
     };
     let plan = light_plan(&["test/t1.test.mjs", "test/t2.test.mjs"]);
     assert_eq!(run(&plan, &args(true, &[]), &settings(), &ports), Ok(1));
@@ -480,12 +579,13 @@ fn a_metrics_write_that_fails_only_warns() {
     let root = temp("metrics");
     fs::create_dir_all(root.join(RUN_METRICS_PATH)).unwrap();
     let spawn = |_: &ChildSpec| 0;
-    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &|| None,
     };
     assert_eq!(
         run(
@@ -496,6 +596,85 @@ fn a_metrics_write_that_fails_only_warns() {
         ),
         Ok(0)
     );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target() {
+    // No other test drives a red cargo child: the green tests cannot see whether the run line names red targets.
+    let root = temp("cargo-red");
+    write(&root, "Cargo.toml", "");
+    let specs: RefCell<Vec<ChildSpec>> = RefCell::new(Vec::new());
+    let spawn = |spec: &ChildSpec| {
+        specs.borrow_mut().push(spec.clone());
+        if spec.program != "cargo" {
+            return 0;
+        }
+        // What cargo writes to stderr when two binaries fail under --no-fail-fast.
+        let stderr = "error: test failed, to rerun pass `-p one --lib`\n\
+                      error: test failed, to rerun pass `-p one --test all`\n\
+                      error: 2 targets failed:\n    `-p one --lib`\n    `-p one --test all`\n";
+        fs::write(
+            spec.stderr_copy.as_ref().expect("cargo stderr copied"),
+            stderr,
+        )
+        .unwrap();
+        101
+    };
+    let queue = |seat: Seat| -> Result<Hold, String> {
+        assert_ne!(seat, Seat::Suite, "a light run takes only a build seat");
+        Ok(Box::new(()))
+    };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+    };
+    assert_eq!(
+        run(&light_plan(&[]), &args(false, &[]), &settings(), &ports),
+        Ok(101)
+    );
+    let cargo = specs.borrow().last().cloned().unwrap();
+    assert_eq!(cargo.program, "cargo");
+    assert_eq!(cargo.args, ["test", "--no-fail-fast", "-p", "one"]);
+    let line: Value = serde_json::from_str(
+        fs::read_to_string(root.join(RUN_METRICS_PATH))
+            .unwrap()
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(line["cargoStatus"], 101);
+    assert_eq!(
+        line["cargoFailedTargets"],
+        serde_json::json!(["-p one --lib", "-p one --test all"])
+    );
+    assert!(
+        !cargo.stderr_copy.unwrap().exists(),
+        "the stderr copy is scratch, removed after the run"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_child_with_a_stderr_copy_writes_its_whole_stderr_to_the_file() {
+    // The run's red-target list is read from this copy; no other test spawns a real child with one.
+    let root = temp("tee");
+    let copy = root.join("stderr.txt");
+    let code = spawn_child(&ChildSpec {
+        program: "sh".into(),
+        args: strings(&["-c", "echo out; echo one >&2; echo two >&2; exit 3"]),
+        env: Vec::new(),
+        cwd: root.clone(),
+        scrub: true,
+        stderr_copy: Some(copy.clone()),
+    });
+    assert_eq!(code, 3);
+    assert_eq!(fs::read_to_string(&copy).unwrap(), "one\ntwo\n");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -515,6 +694,7 @@ fn the_cargo_child_never_receives_a_foreign_host_and_keeps_a_pinned_state_root()
         ],
         cwd: root.clone(),
         scrub: true,
+        stderr_copy: None,
     });
     assert_eq!(code, 0);
     assert_eq!(
@@ -532,12 +712,13 @@ fn node_test_files_without_a_declared_runner_refuse_instead_of_a_green_empty_run
         *spawned.borrow_mut() += 1;
         0
     };
-    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &|| None,
     };
     let refusal = run(
         &light_plan(&["test/t1.test.mjs"]),
@@ -556,12 +737,13 @@ fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
     let root = temp("no-artifacts");
     write(&root, "Cargo.toml", "");
     let spawn = |_: &ChildSpec| -> i32 { panic!("no child may start") };
-    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
         root: root.clone(),
         main: root.clone(),
+        compile_cache: &|| None,
     };
     let refusal = run(
         &light_plan(&["test/t1.test.mjs"]),
@@ -611,7 +793,7 @@ fn wait_for(path: &Path, seconds: u64) -> bool {
 #[test]
 fn a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock() {
     if let Ok(state) = std::env::var(QUEUE_ROLE_ENV) {
-        let _hold = full_suite_queue().unwrap();
+        let _hold = full_suite_queue(Seat::Suite).unwrap();
         fs::write(Path::new(&state).join("taken"), "").unwrap();
         std::thread::sleep(Duration::from_secs(20));
         return;
@@ -649,4 +831,171 @@ fn a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock() {
     holder.kill().unwrap();
     holder.wait().unwrap();
     let _ = fs::remove_dir_all(&state);
+}
+
+const SEAT_ROLE_ENV: &str = "FGOS_CODING_TEST_SEAT_ROLE";
+const SEAT_TEST: &str =
+    "test_run::build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_further_one_fails_open";
+
+/// A child of this test binary, state root `state`, that takes a queue seat (`suite`, or a build seat waited for at
+/// most `seat` milliseconds), writes `taken-<tag>` once the queue answered and keeps the hold a while.
+fn seat_child(state: &Path, tag: &str, seat: &str) -> std::process::Child {
+    Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", SEAT_TEST, "--nocapture"])
+        .env(SEAT_ROLE_ENV, format!("{}|{tag}|{seat}", state.display()))
+        .env("FGOS_STATE_ROOT", state)
+        .env_remove(QUEUE_HELD_ENV)
+        .env_remove(QUEUE_SWITCH_ENV)
+        .stderr(fs::File::create(state.join(format!("stderr-{tag}"))).unwrap())
+        .spawn()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_further_one_fails_open()
+{
+    // The light run's new caller of the queue: no other test takes a real build seat.
+    if let Ok(role) = std::env::var(SEAT_ROLE_ENV) {
+        let mut parts = role.split('|');
+        let (state, tag, seat) = (
+            parts.next().unwrap(),
+            parts.next().unwrap(),
+            parts.next().unwrap(),
+        );
+        let seat = match seat {
+            "suite" => Seat::Suite,
+            ms => Seat::Build {
+                wait: Duration::from_millis(ms.parse().unwrap()),
+            },
+        };
+        let _hold = full_suite_queue(seat).unwrap();
+        fs::write(Path::new(state).join(format!("taken-{tag}")), "").unwrap();
+        std::thread::sleep(Duration::from_secs(30));
+        return;
+    }
+    let state = temp("seats");
+    let said = |tag: &str| fs::read_to_string(state.join(format!("stderr-{tag}"))).unwrap();
+    let mut children = vec![seat_child(&state, "suite", "suite")];
+    assert!(wait_for(&state.join("taken-suite"), 30), "no suite seat");
+    // A held suite seat does not hold the build seats: CARGO_SLOTS - 1 builds start beside it.
+    for k in 1..CARGO_SLOTS {
+        let tag = format!("b{k}");
+        children.push(seat_child(&state, &tag, "30000"));
+        assert!(
+            wait_for(&state.join(format!("taken-{tag}")), 30),
+            "build {k} found no seat: {}",
+            said(&tag)
+        );
+        assert!(!said(&tag).contains("without one"), "{}", said(&tag));
+    }
+    // One more waits, says why, and after its bounded wait builds without a seat.
+    children.push(seat_child(&state, "over", "3000"));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(
+        !state.join("taken-over").exists(),
+        "a build took a seat of a full pool"
+    );
+    assert!(
+        said("over").contains(&format!(
+            "waiting for a build slot, {} running",
+            CARGO_SLOTS - 1
+        )),
+        "{}",
+        said("over")
+    );
+    assert!(
+        wait_for(&state.join("taken-over"), 15),
+        "a full pool blocked a build past its wait"
+    );
+    assert!(
+        said("over").contains("building without one"),
+        "{}",
+        said("over")
+    );
+    // A holder that dies frees its seat at once for the next build.
+    children[1].kill().unwrap();
+    children[1].wait().unwrap();
+    children.push(seat_child(&state, "next", "30000"));
+    assert!(
+        wait_for(&state.join("taken-next"), 15),
+        "the dead holder's seat was not freed"
+    );
+    assert!(!said("next").contains("without one"), "{}", said("next"));
+    for mut child in children {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    let _ = fs::remove_dir_all(&state);
+}
+
+/// The opt-in compile cache's gate: a missing or pre-0.21 sccache counts as absent; a usable one gets a user-only
+/// cache directory, a server started without `SCCACHE_BASEDIRS` of its own (a base set on the server would win over
+/// each build's own checkout, measured in phase 7), and a cargo env that strips the build's checkout.
+#[cfg(unix)]
+#[test]
+fn the_compile_cache_needs_sccache_0_21_and_starts_a_user_only_server_without_bases() {
+    assert_eq!(sccache_version("sccache 0.21.0\n"), Some([0, 21, 0]));
+    assert_eq!(sccache_version("sccache 0.10.0"), Some([0, 10, 0]));
+    assert_eq!(sccache_version("sccache 1.2.3-beta"), Some([1, 2, 3]));
+    assert_eq!(sccache_version("sccache"), None);
+    assert_eq!(sccache_version("sccache x.y"), None);
+
+    let at = temp("sccache");
+    let fake = |version: &str| {
+        let bin = at.join(format!("sccache-{version}"));
+        let log = at.join(format!("calls-{version}.txt"));
+        let script = format!(
+            "#!/bin/sh\necho \"$1 basedirs=${{SCCACHE_BASEDIRS-unset}} idle=$SCCACHE_IDLE_TIMEOUT\" >> {}\n\
+             case \"$1\" in --version) echo \"sccache {version}\";; esac\nexit 0\n",
+            log.display()
+        );
+        fgos_process::test_support::install_script(&bin, script.as_bytes());
+        (bin, log)
+    };
+    let (root, main) = (at.join("wt"), at.join("main"));
+    for old in ["0.20.9", "0.10.0"] {
+        let (bin, log) = fake(old);
+        let refused = compile_cache_with(&bin, &at.join("dir-old"), &root, &main).unwrap_err();
+        assert!(refused.contains("older than 0.21.0"), "{refused}");
+        assert_eq!(
+            fs::read_to_string(&log).unwrap().lines().count(),
+            1,
+            "only --version ran"
+        );
+        assert!(!at.join("dir-old").exists());
+    }
+
+    let (bin, log) = fake("0.21.0");
+    let dir = at.join("cache-dir");
+    let cache = compile_cache_with(&bin, &dir, &root, &main).unwrap();
+    assert_eq!(cache.version, "0.21.0");
+    let env: BTreeMap<String, String> = cache.env.into_iter().collect();
+    assert_eq!(env["RUSTC_WRAPPER"], bin.display().to_string());
+    assert_eq!(env["CARGO_INCREMENTAL"], "0");
+    assert_eq!(
+        env["SCCACHE_BASEDIRS"],
+        format!("{}:{}", root.display(), main.display())
+    );
+    assert_eq!(env["SCCACHE_DIR"], dir.join("cache").display().to_string());
+    assert_eq!(
+        env["SCCACHE_SERVER_UDS"],
+        dir.join("server.sock").display().to_string()
+    );
+    assert_eq!(env["SCCACHE_IGNORE_SERVER_IO_ERROR"], "1");
+    let idle: u64 = env["SCCACHE_IDLE_TIMEOUT"].parse().unwrap();
+    assert!(idle > 0, "the server always exits when idle");
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
+        0o700,
+        "the cache directory and its socket are the user's own"
+    );
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        format!(
+            "--version basedirs=unset idle=\n--start-server basedirs=unset idle={idle}\n\
+             --show-stats basedirs=unset idle={idle}\n"
+        )
+    );
 }

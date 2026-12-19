@@ -26,7 +26,6 @@ const STORE_ROOT: &str = ".fgos";
 
 /// How far the search for tests may grow before the slice is called too wide to size honestly.
 pub const TEST_SCAN_TERMS: usize = 40;
-pub const TEST_SCAN_TESTS: usize = 30;
 
 const CODE_EXTENSIONS: [&str; 6] = ["mjs", "cjs", "js", "ts", "tsx", "rs"];
 const TEXT_EXTENSIONS: [&str; 12] = [
@@ -34,6 +33,8 @@ const TEXT_EXTENSIONS: [&str; 12] = [
 ];
 const MAX_TEXT_BYTES: u64 = 512 * 1024;
 const SKIPPED_DIRECTORIES: [&str; 4] = [".git", "node_modules", "target", ".fgos"];
+/// Whole checkouts of agent sessions live here; their copies of the repository are not the repository.
+const SKIPPED_PATHS: [&str; 1] = [".claude/worktrees"];
 
 /// What a repository path is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -425,16 +426,6 @@ pub fn validate_proposal(
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        if found.len() > TEST_SCAN_TESTS {
-            refuse(
-                &mut refusals,
-                "test-scan-too-wide",
-                slice,
-                format!("{} tests exercise the code this slice changes (limit {TEST_SCAN_TESTS}); cut it into smaller slices", found.len()),
-                json!({ "tests": found.len() }),
-            );
-            continue;
-        }
         let own = &covers[id];
         let mut add = Vec::new();
         let mut elsewhere = Vec::new();
@@ -547,6 +538,9 @@ impl FsRepo {
             } else {
                 format!("{rel_dir}/{name}")
             };
+            if SKIPPED_PATHS.contains(&rel.as_str()) && !include_hidden {
+                continue;
+            }
             let Ok(kind) = entry.file_type() else {
                 continue;
             };

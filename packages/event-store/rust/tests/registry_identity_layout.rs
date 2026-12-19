@@ -1,4 +1,3 @@
-#![cfg(target_os = "linux")]
 use fgos_event_store::{
     envelope::Scope,
     identity::{machine_id, StoreIdentity},
@@ -25,7 +24,8 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Repo(PathBuf);
 impl Repo {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let base = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let root = base.join(format!(
             "es-registry-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -375,4 +375,184 @@ fn locked_recovery_sweeps_only_identity_temps() {
     assert!(!stale.exists());
     assert!(layout.root.join("store.other.tmp").exists());
     assert_eq!(StoreIdentity::open(&layout, "machine-1").unwrap(), id);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_store_opens_after_its_volume_comes_back_under_another_device_number() {
+    use std::os::unix::fs::MetadataExt;
+
+    fn hdiutil(args: &[&str]) -> std::process::Output {
+        let out = Command::new("hdiutil").args(args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "hdiutil {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out
+    }
+
+    fn try_detach(mount: &std::path::Path) -> bool {
+        if !mount.exists() {
+            return true;
+        }
+        for _ in 0..5 {
+            if Command::new("hdiutil")
+                .args(["detach", "-quiet"])
+                .arg(mount)
+                .status()
+                .is_ok_and(|s| s.success())
+            {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        Command::new("hdiutil")
+            .args(["detach", "-quiet", "-force"])
+            .arg(mount)
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    struct VolumeGuard {
+        root: PathBuf,
+        mnt_a: PathBuf,
+        mnt_b: PathBuf,
+    }
+    impl Drop for VolumeGuard {
+        fn drop(&mut self) {
+            let _ = try_detach(&self.mnt_a);
+            let _ = try_detach(&self.mnt_b);
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    let base = fs::canonicalize(std::env::temp_dir()).unwrap();
+    let root = base.join(format!(
+        "es-macos-vol-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mnt_a = root.join("mnt-a");
+    let mnt_b = root.join("mnt-b");
+    fs::create_dir_all(&mnt_a).unwrap();
+    fs::create_dir_all(&mnt_b).unwrap();
+    let guard = VolumeGuard {
+        root: root.clone(),
+        mnt_a: mnt_a.clone(),
+        mnt_b: mnt_b.clone(),
+    };
+
+    let img_a = guard.root.join("a.dmg");
+    let img_b = guard.root.join("b.dmg");
+    hdiutil(&[
+        "create",
+        "-quiet",
+        "-size",
+        "16m",
+        "-fs",
+        "APFS",
+        "-volname",
+        "es-test-a",
+        img_a.to_str().unwrap(),
+    ]);
+    hdiutil(&[
+        "create",
+        "-quiet",
+        "-size",
+        "16m",
+        "-fs",
+        "APFS",
+        "-volname",
+        "es-test-b",
+        img_b.to_str().unwrap(),
+    ]);
+
+    hdiutil(&[
+        "attach",
+        "-quiet",
+        "-nobrowse",
+        "-mountpoint",
+        guard.mnt_a.to_str().unwrap(),
+        img_a.to_str().unwrap(),
+    ]);
+    let repo_dir = guard.mnt_a.join("repo");
+    assert!(git()
+        .args(["init", "-q"])
+        .arg(&repo_dir)
+        .status()
+        .unwrap()
+        .success());
+    let layout = Layout::from_common_dir(Some(&repo_dir.join(".git"))).unwrap();
+    let dev_before = fs::metadata(&layout.common_dir).unwrap().dev();
+    let created = StoreIdentity::initialize_under_append_lock(
+        &layout,
+        "machine-1",
+        "2026-10-18T00:00:00.000Z",
+    )
+    .unwrap();
+
+    assert!(
+        try_detach(&guard.mnt_a),
+        "failed to detach volume A before reattaching"
+    );
+    hdiutil(&[
+        "attach",
+        "-quiet",
+        "-nobrowse",
+        "-mountpoint",
+        guard.mnt_b.to_str().unwrap(),
+        img_b.to_str().unwrap(),
+    ]);
+    fs::create_dir_all(&guard.mnt_a).unwrap();
+    hdiutil(&[
+        "attach",
+        "-quiet",
+        "-nobrowse",
+        "-mountpoint",
+        guard.mnt_a.to_str().unwrap(),
+        img_a.to_str().unwrap(),
+    ]);
+
+    let dev_after = fs::metadata(&layout.common_dir).unwrap().dev();
+    assert_ne!(
+        dev_before, dev_after,
+        "common_dir st_dev must change when reattached after another volume"
+    );
+    let reopened = StoreIdentity::open(&layout, "machine-1").unwrap();
+    assert_eq!(reopened.store_id, created.store_id);
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn a_production_append_is_refused_where_the_store_does_not_run() {
+    use fgos_event_store::append::{append, AppendRequest, EventInput, Positions};
+
+    let repo = Repo::new();
+    let layout = repo.layout();
+    let mut registry = Registry::default();
+    registry
+        .register(contract("work.add", "work", "project"))
+        .unwrap();
+    let stream = StreamId::parse("project").unwrap();
+    let err = append(
+        &layout,
+        &registry,
+        AppendRequest {
+            stream: &stream,
+            events: &[EventInput {
+                event_type: "work.add".into(),
+                schema_version: 1,
+                payload: json!({"id": 1}),
+                ts: "2026-10-18T05:00:00.000Z".into(),
+            }],
+            cursor: &Positions::new(),
+            writer: "writer-one",
+            machine: "machine-1",
+            held_ranks: &[],
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code.as_str(), "event-store-unsupported-platform");
+    assert!(!layout.store().exists());
 }

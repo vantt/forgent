@@ -59,7 +59,7 @@ fn cached<'c>(
     let key: Key = (
         req.clone(),
         ctx.digest.to_string(),
-        ctx.detectors.fingerprint(),
+        ctx.detectors.fingerprint(&req.project_root),
         sums.collect(),
         token,
     );

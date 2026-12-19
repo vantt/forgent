@@ -4,6 +4,7 @@ title: fgos can-i outside a head is refused by admission instead of answering lo
 status: proposed
 priority: P3
 area: host-surface
+parent: p-hfcsr32zyt
 created: 2026-12-09
 createdBy: supervisor:fgos-sxwm@fg-server2
 ---

@@ -182,6 +182,69 @@ Per the plan, phase 1 does not take any of these; the lead asks the owner with t
 A alone, or A with E, would bring every median measured here under 100 ms with margin; neither is a new store
 mechanism, but both are outside this plan's frame, so they are a question for the owner, not a cut.
 
+## Re-check on the activated release that carries phase 1 (2026-12-19)
+
+Run 2026-12-19 01:37-01:48 (Asia/Saigon) from worktree `wq13` at `origin/main` f5c5f7dfa6, against the main checkout.
+Phase 1's code (7766e4bdd8) has been on main since 2026-12-17, its changelog line is in `CHANGELOG.md` since rc.36,
+and the activated release is v0.2.0-rc.45 (`sha256:a664b01b…`, built from f6e4ea1831, activated 2026-12-18 19:51),
+which carries it. The start condition of phase 1 (land point 2 on main, its release activated) holds; nothing in the
+read path changed since 7766e4bdd8 (`git log 7766e4bdd8..HEAD` over the phase's source paths touches only test
+install, macOS file identity, `set --status ready`'s plan check and the clone door's tier, none of them on the query
+path). No code change was made in this re-check: no further in-path cut was found (below).
+
+**The data grew.** The read checkpoint now holds 2,771 `project:work-item` events in 2.54 MB (2,363 and 2.2 MB on
+2026-12-17): 17% more in two days. Every in-process stage left (checkpoint parse, hash validation, result copies,
+decode, fold) is linear in that count, so the floor phase 1 left rises with the portfolio.
+
+**Children, rc.45 (strace, binary run directly).** 5 execs, the same as the after-table above: the binary, the
+sandbox probe (`bwrap … /bin/true`, 2 execs) and one `for-each-ref` (2 execs). The pre-phase-1 release
+(`sha256:23e1e47c…`, staged 2026-12-16 16:22) on the same data starts 11: probe, `for-each-ref`, two `cat-file` and
+`ls-tree`. Both answer the same `ready` list (byte-identical but for `generated_at`).
+
+**Times, interleaved A/B.** The machine was shared with other agents' builds, so the two releases were run
+alternately (one warm-up each, then 10 rounds of pre, rc.45) and CPU time of the process tree was read from
+`getrusage(RUSAGE_CHILDREN)` beside the wall time; the ratio, not the absolute value, is the load-robust number.
+01:47-01:48, 1-minute load 54 falling to 47 (over the 4 bar: not criterion 3's measure):
+
+| query | pre wall / CPU median ms | rc.45 wall / CPU median ms | rc.45 / pre (CPU) |
+|---|---|---|---|
+| `ready` | 136.8 / 136.6 | 101.4 / 101.1 | 0.74 |
+| `order` | 167.8 / 165.0 | 125.7 / 124.5 | 0.75 |
+| `what-if p-09351985` | 212.1 / 212.2 | 145.7 / 141.4 | 0.67 |
+| `stale-blocked` | 153.0 / 155.4 | 119.0 / 119.3 | 0.77 |
+
+rc.45 alone, 01:37, load 5.8 (still over the bar), through the `fgos` shim: medians 129.5, 136.5, 139, 146.5 ms;
+the release binary directly: 127.5, 140, 152, 138 ms; CPU medians 95-120 ms (10 ms resolution of `/usr/bin/time`).
+The query is CPU-bound (CPU about equal to wall), so the absolute figures move with clock and cache contention; a
+load below 4 did not occur during the session, so no valid absolute median is recorded here. Criterion 3 stays
+fg-server2's live measure; on this evidence it will not pass on the current data without one of the options above.
+
+**Validation, in isolation.** A scratch release build linking `fgos-event-store` read the same checkpoint file 15
+times (load 6-8): parse 6.4 ms; `Envelope::validate` over all 2,771 events 11.3 ms, of which the copy into a
+`serde_json::Value` (`to_value`) 3.3 ms, the RFC 8785 canonical line 5.1 ms, SHA-256 1.1 ms, field checks about
+1.7 ms; one deep copy of the event list 2.0 ms. The canonical writer (`packages/canonical-json`, outside this plan's
+footprint) allocates a `String` per string and key and looks each key up again; a writer without those could take a
+few ms off validation, and the `to_value` copy goes only if that crate accepts a borrowed record. Together at most
+about 5 ms on this data: a polish item, not a route to 100 ms, and outside the footprint, so not taken.
+
+**No further in-path cut.** What runs is what the after-table names. Nothing repeats inside the process (one probe,
+one `for-each-ref`, one checkpoint load, one validation pass, one fold); the rest of the time is in the options A to
+E above, each beyond phase 1's frame. With the data's growth, the options whose cost does not grow with the stream
+(A, E) save a fixed 16 and 7-8 ms, while B and C remove work that grows with it.
+
+**Closing note of the re-check.** Phase 1 is complete on main: criterion 1 holds (children and reads named above),
+and criterion 2 was re-run on f5c5f7dfa6 on 2026-12-19: `cargo test -p fgos --test backlog_door` 29 passed;
+`cargo test -p fgos-work-item` 130 passed; `cargo test -p fgos-event-store` lib 10 passed, `all` 184 passed with 4
+timing failures under a machine load of 40 to 200 (`kill_append` seal boundaries, `seal_cas_race`, `sync_review`
+unreachable remote, `reader_seal_stress` smoke: a 20 s rendezvous timeout and `event-seal wait exhausted`) and one
+hang (`p02_review::maintenance_reads_beside_a_writer_mid_header…`: its 5 s `recv_timeout` panics under load and leaves
+the paused writer blocked, so the binary never exits); each passed when rerun alone at load 13 to 26, and the four
+other event-store targets passed (13 tests). The affected run (`fgos coding test run --base f5c5f7dfa6`) selected 12
+Node files the map has not seen; 58 of 59 cases pass, and the one red
+(`test/config/verify-regenerate-formats-rust.test.mjs`) reads `.fgos/config.yaml`, which a provisioned worktree does
+not carry. The mutation census regenerates with no diff. The next step is the owner's choice among A to F; the lead
+asks it (plan "Beyond the rule").
+
 ## Reproduce
 
 - Before/after binaries: `cargo build --locked --release -p fgos` with `CARGO_TARGET_DIR` set, in a worktree at the

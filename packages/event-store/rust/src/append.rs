@@ -227,6 +227,12 @@ pub fn append(
     registry: &Registry,
     request: AppendRequest<'_>,
 ) -> Result<AppendResult, Error> {
+    if !crate::lifecycle::platform_supported() {
+        return Err(Error::new(
+            ErrorCode::EventStoreUnsupportedPlatform,
+            "event store writes are not supported on this platform",
+        ));
+    }
     let set = store_redaction(layout);
     append_core(layout, registry, request, Some(&set), &OsFileSystem)
 }

@@ -27,25 +27,9 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
-# per file: 12 targets became 1 aggregate plus the files that must keep their own process.
+# per file: every file under tests/ shares no process-global state, so all 13 are modules of the one aggregate.
 # `autotests = false` turns off discovery, so every file is declared here or named by `#[path]` in
 # tests/all.rs; `test/scripts/rust-test-targets.test.mjs` fails when a file is in neither place.
 [[test]]
 name = "all"
 path = "tests/all.rs"
-
-# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
-[[test]]
-name = "fast_lane"
-
-# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
-[[test]]
-name = "portfolio"
-
-# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
-[[test]]
-name = "wake"
-
-# in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
-[[test]]
-name = "watcher"

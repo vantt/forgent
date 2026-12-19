@@ -733,7 +733,9 @@ dependencies = [
  "fgos-git",
  "fgos-holder-lock",
  "fgos-identity",
+ "fgos-process",
  "fgos-secrets",
+ "libc",
  "serde",
  "serde_json",
  "sha2",
@@ -876,6 +878,7 @@ version = "0.2.0"
 dependencies = [
  "fgos-git",
  "fgos-holder-lock",
+ "fgos-process",
  "fgos-write-scope",
  "serde_json",
  "sha2",

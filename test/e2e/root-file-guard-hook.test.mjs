@@ -43,7 +43,7 @@ function fixture(t, { marker = true } = {}) {
   fs.mkdirSync(path.dirname(hookDestination), { recursive: true });
   fs.copyFileSync(path.join(sourceRoot, '.githooks/pre-commit'), hookDestination);
   // The hook's one static import resolves through a symlink to this checkout's host locator; the
-  // optional checkers beside it (doc-health, plan-contract-check) are left out on purpose (a copied hook without them must pass).
+  // optional checker beside it (doc-health) is left out on purpose (a copied hook without it must pass).
   fs.mkdirSync(path.join(host, 'scripts', 'lib'), { recursive: true });
   fs.symlinkSync(path.join(sourceRoot, 'scripts', 'lib', 'host-bin.mjs'), path.join(host, 'scripts', 'lib', 'host-bin.mjs'));
   fs.chmodSync(path.join(host, '.githooks/pre-commit'), 0o755);

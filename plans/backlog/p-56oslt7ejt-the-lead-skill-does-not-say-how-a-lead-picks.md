@@ -4,6 +4,7 @@ title: "The lead skill does not say how a lead picks the worker that fits each t
 status: proposed
 priority: P2
 area: unplaced
+parent: p-fs3fn3enlo
 created: 2026-11-21
 ---
 

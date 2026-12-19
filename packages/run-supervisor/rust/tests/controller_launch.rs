@@ -639,13 +639,11 @@ fn under_custody_the_callers_lease_is_lent_to_the_supervisor_which_survives_a_bo
 fn a_supervisor_that_binds_is_seen_bound_one_that_exits_is_seen_exited_and_a_failed_start_removes_the_secrets(
 ) {
     use fgos_run_supervisor::controller::scope::FailureDomain;
-    use std::os::unix::fs::PermissionsExt;
     let dir = scratch("supervisor");
     let run_dir = dir.join("run");
     std::fs::create_dir_all(run_dir.join("protected")).unwrap();
     let script = dir.join("host.sh");
-    std::fs::write(&script, "#!/bin/sh\nif [ \"$2\" = supervise ]; then :; fi\ncase \"$(cat \"$(dirname \"$4\")/mode\")\" in bind) : > \"$(dirname \"$4\")/supervisor-binding.json\"; sleep 1;; exit) exit 7;; esac\n").unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(&script, b"#!/bin/sh\nif [ \"$2\" = supervise ]; then :; fi\ncase \"$(cat \"$(dirname \"$4\")/mode\")\" in bind) : > \"$(dirname \"$4\")/supervisor-binding.json\"; sleep 1;; exit) exit 7;; esac\n");
     let side = run_dir.join("protected/attempt-secrets.json");
     std::fs::write(&side, "{}").unwrap();
     let envelope = json!({"runDir": run_dir.to_str().unwrap(), "hostBin": script.to_str().unwrap(), "sideFile": side.to_str().unwrap()});
@@ -742,14 +740,8 @@ fn launch_path_builds_scoped_and_plain_commands_and_binding_carries_failure_doma
     // with the probed runtime directory in the child environment. The argv shapes are owned by scope.rs.
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
         let fake = dir.join("systemd-run");
-        std::fs::write(
-            &fake,
-            "#!/bin/sh\n{ echo \"$0\"; for a in \"$@\"; do echo \"$a\"; done; echo \"XDG=$XDG_RUNTIME_DIR\"; echo \"PATH=$PATH\"; } > argv.txt\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&fake, b"#!/bin/sh\n{ echo \"$0\"; for a in \"$@\"; do echo \"$a\"; done; echo \"XDG=$XDG_RUNTIME_DIR\"; echo \"PATH=$PATH\"; } > argv.txt\n");
         let scope_domain = FailureDomain::SystemdScope {
             unit: "fgos-run-att-scope-1".into(),
             systemd_run_dir: dir.clone(),

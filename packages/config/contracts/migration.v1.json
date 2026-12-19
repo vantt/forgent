@@ -22,6 +22,16 @@
       "path": "land",
       "reason": "Land runs no gate and no regenerate step: land.gates is gone and land.regenerate moved whole to verify.regenerate (move it with fgos config set).",
       "plan": "261215-1220-land-trunk-transaction-only"
+    },
+    {
+      "path": "ironLaw",
+      "reason": "The land no longer refuses on the Iron Law, so nothing reads its level (remove it with fgos config unset ironLaw).",
+      "plan": "261218-1217-iron-law-refusal-from-facts"
+    },
+    {
+      "path": "riskPaths.classes.*.ironLaw",
+      "reason": "The land no longer refuses on the Iron Law, so a path class carries only its risk and patterns (remove the field with fgos config unset riskPaths.classes.<name>.ironLaw).",
+      "plan": "261218-1217-iron-law-refusal-from-facts"
     }
   ]
 }

@@ -34,7 +34,7 @@ Operate normally using standard commands and tooling:
 ### Step 3: Count Interventions
 Track any human intervention required during the case window:
 - **Questions answered:** Prompting or clarifying ambiguities (`fgos questions answer`, human prompts).
-- **Manual reviews / gates approved:** A human answering a gate question of the human gate door (`fgos gate grant`, the dashboard, or the Claude `AskUserQuestion` answer); a relayed answer does not count.
+- **Manual reviews / gates approved:** A human answering a gate question of the human gate door (`fgos questions answer <q-id>`, `fgos gate grant --subject`, the dashboard, or the Claude `AskUserQuestion` answer); a relayed answer does not count.
 - **Manual git resolutions:** Resolving git conflicts or fixing test breaks manually.
 
 ### Step 4: Close the Case

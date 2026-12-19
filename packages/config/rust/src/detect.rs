@@ -2,18 +2,20 @@
 //! `PATH`. The crate reads no environment itself; the caller's detectors answer, and only for the
 //! paths whose schema says `x-fgos-absent: detected`.
 use std::ffi::OsString;
+use std::path::Path;
 
 use fgos_yaml_doc::{Segment, Value};
 
 use crate::schema::{At, Inherited, Schemas};
 
 pub trait Detectors {
-    fn detect(&self, path: &[Segment]) -> Option<Value>;
+    /// `project_root` is the project the snapshot is read for: empty for the machine view, which has no project.
+    fn detect(&self, path: &[Segment], project_root: &Path) -> Option<Value>;
 
     /// What detection reads, as text: equal text means equal answers, so a snapshot holding a detected
     /// value is reused while it is unchanged (the snapshot cache keys on it). Detectors that read
     /// nothing keep the empty default.
-    fn fingerprint(&self) -> String {
+    fn fingerprint(&self, _project_root: &Path) -> String {
         String::new()
     }
 }
@@ -22,7 +24,7 @@ pub trait Detectors {
 pub struct NoDetectors;
 
 impl Detectors for NoDetectors {
-    fn detect(&self, _path: &[Segment]) -> Option<Value> {
+    fn detect(&self, _path: &[Segment], _project_root: &Path) -> Option<Value> {
         None
     }
 }
@@ -62,8 +64,8 @@ pub(crate) fn paths(s: &Schemas) -> Vec<Vec<Segment>> {
     out
 }
 
-/// Finds the default executor on the `PATH` the caller passes (the crate reads no environment). The
-/// candidates in order and the template of each come from `contracts/detected.v1.json`: the first
+/// Finds the default executor on the `PATH` the caller passes (the crate reads no environment), and the
+/// languages of a project from the marker files at its root. The executor candidates in order and the template of each come from `contracts/detected.v1.json`: the first
 /// candidate found decides, and one with no template (no verified argv) yields no executor.
 pub struct PathDetectors {
     pub path: Option<OsString>,
@@ -86,26 +88,51 @@ impl PathDetectors {
     }
 }
 
+/// The ids of `languageMarkers` (`contracts/detected.v1.json`) with a marker file at `root`, sorted.
+/// A relative root would make the answer depend on the working directory, so it finds nothing.
+fn languages_at(root: &Path) -> Option<Vec<String>> {
+    if !root.is_absolute() {
+        return None;
+    }
+    let table = contract!("detected.v1.json")["languageMarkers"].as_object()?;
+    let mut found: Vec<String> = table
+        .iter()
+        .filter(|(_, markers)| {
+            let markers = markers.as_array().into_iter().flatten();
+            markers
+                .filter_map(|m| m.as_str())
+                .any(|m| root.join(m).is_file())
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    found.sort();
+    Some(found)
+}
+
 impl Detectors for PathDetectors {
-    fn detect(&self, path: &[Segment]) -> Option<Value> {
+    fn detect(&self, path: &[Segment], project_root: &Path) -> Option<Value> {
         let is = |s: &Segment, name: &str| matches!(s, Segment::Key(k) if k == name);
-        let [runner, executor] = path else {
+        let [section, key] = path else {
             return None;
         };
-        if !is(runner, "runner") || !is(executor, "executor") {
+        if is(section, "startContext") && is(key, "languages") {
+            return languages_at(project_root).map(|ids| Value::from_json(&serde_json::json!(ids)));
+        }
+        if !is(section, "runner") || !is(key, "executor") {
             return None;
         }
         let template = contract!("detected.v1.json")["templates"].get(self.first_found()?)?;
         Some(Value::from_json(template))
     }
 
-    /// The `PATH` and the candidate found on it: the only two things `detect` reads.
-    fn fingerprint(&self) -> String {
+    /// The `PATH`, the candidate found on it and the languages found at the root: the only things `detect` reads.
+    fn fingerprint(&self, project_root: &Path) -> String {
         let path = self.path.as_deref().map(|p| p.to_string_lossy());
         format!(
-            "{}\n{}",
+            "{}\n{}\n{}",
             path.unwrap_or_default(),
-            self.first_found().unwrap_or("")
+            self.first_found().unwrap_or(""),
+            languages_at(project_root).unwrap_or_default().join(",")
         )
     }
 }

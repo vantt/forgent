@@ -4,6 +4,7 @@ title: "Clear the remainder of the architecture gate: the run-supervisor to writ
 status: proposed
 priority: P1
 area: component-authority
+parent: p-imqzfvepfo
 created: 2026-12-07
 createdBy: secretary:fgos-tmsv@fg-server2
 ---

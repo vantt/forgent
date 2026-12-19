@@ -4,6 +4,7 @@ title: "fgos authority locate answers authority: inactive in a linked worktree w
 status: proposed
 priority: P2
 area: component-authority
+parent: p-imqzfvepfo
 created: 2026-12-09
 createdBy: shaper:fgos-7lhp@fg-server
 ---

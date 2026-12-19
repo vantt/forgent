@@ -2602,12 +2602,10 @@ mod tests {
         std::fs::create_dir_all(root.join("libexec").join("legacy-node").join("bin")).unwrap();
 
         let fgos_bin = root.join("bin").join("fgos");
-        std::fs::write(&fgos_bin, host_entry_body).unwrap();
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&fgos_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        fgos_process::test_support::install_script(&fgos_bin, host_entry_body.as_bytes());
+        #[cfg(not(unix))]
+        std::fs::write(&fgos_bin, host_entry_body).unwrap();
 
         let legacy_body: &[u8] = b"console.log('legacy');\n";
         let legacy_entry = root
@@ -2989,7 +2987,6 @@ mod tests {
     /// the gate code is the same as in production.
     #[cfg(unix)]
     fn git_that_ignores_gc_switch(dir: &Path) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let real = Command::new("sh")
             .args(["-c", "command -v git"])
             .output()
@@ -3007,8 +3004,7 @@ mod tests {
              done\n\
              exec '{real}' \"$@\"\n"
         );
-        std::fs::write(&wrapper, script).unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&wrapper, script.as_bytes());
         wrapper
     }
 

@@ -614,11 +614,7 @@ fn a_branch_land_onto_the_trunk_refuses_without_consent_before_any_candidate_and
     assert_eq!(f.local_tip(), before, "the refused land moved local trunk");
 
     granted.set(true);
-    let command = LandCommand {
-        acknowledge_iron_law: true,
-        ..branch("topic")
-    };
-    let landed = land_with(&command, &ports, hooks)
+    let landed = land_with(&branch("topic"), &ports, hooks)
         .result
         .expect("the granted land");
     assert_eq!(f.remote_tip(), landed.main_sha);
@@ -638,7 +634,6 @@ fn a_branch_land_onto_the_trunk_refuses_without_consent_before_any_candidate_and
             deletes: vec!["b".into()],
             changed_lines: 3,
             digest: asked[0].digest.clone(),
-            acknowledge_iron_law: false,
         }
     );
     assert!(
@@ -646,10 +641,6 @@ fn a_branch_land_onto_the_trunk_refuses_without_consent_before_any_candidate_and
         "a patch id: {asked:?}"
     );
     assert_eq!(asked[1].digest, asked[0].digest, "the same diff");
-    assert!(
-        asked[1].acknowledge_iron_law,
-        "the caller's word is carried"
-    );
 }
 
 #[test]
@@ -891,6 +882,36 @@ fn a_git_refusal_passes_through_with_its_own_code() {
     assert_eq!(refusal.code, "main-checkout-dirty-overlap");
 }
 
+/// The pass-through above reads only the code; a Git deadline also names the land step it arose in and the Git
+/// command that ran out of time with its times, which `fgos backlog checkpoint` forwards in its own detail. The
+/// stalled call is the sync's ancestry read (`merge-base`), a plumbing read with the driver's 30 s deadline.
+#[test]
+fn a_git_call_out_of_time_in_the_sync_refuses_at_step_sync_naming_the_command_and_its_times() {
+    let f = Fixture::new();
+    f.move_remote("moved.txt", "from elsewhere\n");
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    fs::write(f.temp.join("stall-merge-base"), "").unwrap();
+    let refusal = f.land(&paths(&["a"])).unwrap_err();
+    assert_eq!(refusal.code, "git-timeout", "{refusal:?}");
+    assert_eq!(refusal.step, Some("sync"), "{refusal:?}");
+    let call = refusal
+        .timed_out
+        .clone()
+        .expect("the timed-out call is named");
+    assert!(
+        call.starts_with("git merge-base --is-ancestor ran out of time: prepare "),
+        "{call}"
+    );
+    let run_ms: u64 = call
+        .rsplit_once("run ")
+        .and_then(|(_, ms)| ms.strip_suffix(" ms"))
+        .and_then(|ms| ms.parse().ok())
+        .expect("a run time");
+    assert!(run_ms >= 30_000, "{call}");
+    assert!(refusal.detail.contains(&call), "{refusal:?}");
+    assert_eq!(f.local_tip(), git(&f.other, &["rev-parse", "HEAD~1"]));
+}
+
 /// Owns AC2: a paths land commits exactly the named paths and runs nothing: no gate, no generator, no index or
 /// door write, whatever else is dirty in the checkout.
 #[test]
@@ -1113,7 +1134,7 @@ fn a_paths_land_finishes_an_unpublished_land_door_commit_without_a_hand_push() {
     let baseline = f
         .env
         .driver
-        .preflight_commit(&f.env.repo, slot.lend().unwrap(), None)
+        .preflight_commit(&f.env.repo, slot.lend().unwrap(), None, None)
         .unwrap();
     fs::write(f.main.join("a"), "first unpushed commit\n").unwrap();
     // Simulate an interrupted land door where compaction was not completed, leaving the chain retained:
@@ -1223,6 +1244,7 @@ fn a_linked_worktree_commit_fast_forwarded_to_main_still_refuses_land_target_ahe
             &wt_repo,
             vec![fgos_holder_lock::BorrowedHandle::new(&lease).unwrap()],
             None,
+            None,
         )
         .unwrap();
     fs::write(wt.join("c"), "worktree commit\n").unwrap();
@@ -1276,7 +1298,7 @@ fn a_branch_land_does_not_push_unpushed_commits_without_holding_a_slot() {
     let baseline = f
         .env
         .driver
-        .preflight_commit(&f.env.repo, slot.lend().unwrap(), None)
+        .preflight_commit(&f.env.repo, slot.lend().unwrap(), None, None)
         .unwrap();
     fs::write(f.main.join("a"), "unpushed\n").unwrap();
     let commit_res = f
@@ -1385,13 +1407,11 @@ fn two_concurrent_lands_into_one_target_serialize() {
 
 #[test]
 fn a_paths_land_whose_hook_changes_the_commit_refuses_with_nothing_pushed() {
-    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     let hooks = f.temp.join("hooks");
     fs::create_dir(&hooks).unwrap();
     let hook = hooks.join("pre-commit");
-    fs::write(&hook, "#!/bin/sh\nprintf hook > c\ngit add c\n").unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(&hook, b"#!/bin/sh\nprintf hook > c\ngit add c\n");
     git(
         &f.main,
         &["config", "core.hooksPath", hooks.to_str().unwrap()],
@@ -1408,7 +1428,6 @@ fn a_paths_land_whose_hook_changes_the_commit_refuses_with_nothing_pushed() {
 #[test]
 fn a_paths_land_whose_commit_call_ends_containment_unproven_undoes_the_commit_and_leaves_main_not_ahead(
 ) {
-    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     // The commit lands, then its hook leaves a process outside the call's domain (no inherited
     // descriptor, its own session, started before the hook exits): the call succeeded in Git but its
@@ -1416,7 +1435,7 @@ fn a_paths_land_whose_commit_call_ends_containment_unproven_undoes_the_commit_an
     let hooks = f.temp.join("hooks");
     fs::create_dir(&hooks).unwrap();
     let hook = hooks.join("post-commit");
-    fs::write(
+    fgos_process::test_support::install_script(
         &hook,
         format!(
             "#!/bin/sh\n\
@@ -1424,10 +1443,9 @@ fn a_paths_land_whose_commit_call_ends_containment_unproven_undoes_the_commit_an
              (setsid sh -c 'echo $$ > {0}/escapee.pid; exec sleep 5' </dev/null >/dev/null 2>&1 &)\n\
              while [ ! -s {0}/escapee.pid ]; do sleep 0.05; done\n",
             f.temp.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        )
+        .as_bytes(),
+    );
     git(
         &f.main,
         &["config", "core.hooksPath", hooks.to_str().unwrap()],
@@ -1482,7 +1500,6 @@ fn lose_push_answer(f: &Fixture, mode: &str) {
 /// Writes the fault-injecting `git` once and returns its path; every driver in this file is given it through
 /// `with_git_program`, so no test changes the process environment.
 fn install_git_shim() -> &'static Path {
-    use std::os::unix::fs::PermissionsExt;
     static SHIM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     SHIM.get_or_init(|| {
         let path = std::env::var("PATH").unwrap_or_default();
@@ -1497,12 +1514,14 @@ fn install_git_shim() -> &'static Path {
 cmd=''; dir=''
 for a in "$@"; do
   case "$a" in
-    push|ls-remote|merge-tree) [ -z "$cmd" ] && cmd=$a ;;
+    push|ls-remote|merge-tree|merge-base) [ -z "$cmd" ] && cmd=$a ;;
     */remote.git) dir=$(dirname "$a") ;;
   esac
 done
 # A merge-tree names no remote: it runs in the fixture's main checkout, whose parent holds the hook files.
 if [ "$cmd" = merge-tree ] && [ -z "$dir" ]; then dir=$(dirname "$(pwd)"); fi
+# A stalled ancestry read outlasts the driver's plumbing deadline.
+if [ "$cmd" = merge-base ] && [ -f "$(dirname "$(pwd)")/stall-merge-base" ]; then exec sleep 60; fi
 if [ "$cmd" = merge-tree ] && [ -f "$dir/before-merge-tree" ]; then sh "$dir/before-merge-tree" >/dev/null 2>&1; fi
 mode=$(cat "$dir/fault-mode" 2>/dev/null)
 if [ "$cmd" = push ] && [ -f "$dir/before-push" ]; then sh "$dir/before-push" >/dev/null 2>&1; fi
@@ -1518,8 +1537,7 @@ exec REAL "$@"
 "#
         .replace("REAL", &format!("'{}'", real.display()));
         let shim = dir.join("git");
-        fs::write(&shim, script).unwrap();
-        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&shim, script.as_bytes());
         shim
     })
 }
@@ -1820,7 +1838,7 @@ fn a_paths_land_finishes_a_land_door_commit_whose_journal_was_compacted_by_a_lat
         let baseline = f
             .env
             .driver
-            .preflight_commit(&f.env.repo, slot.lend().unwrap(), None)
+            .preflight_commit(&f.env.repo, slot.lend().unwrap(), None, None)
             .unwrap();
         fs::write(f.main.join(name), format!("{name}\n")).unwrap();
         f.env

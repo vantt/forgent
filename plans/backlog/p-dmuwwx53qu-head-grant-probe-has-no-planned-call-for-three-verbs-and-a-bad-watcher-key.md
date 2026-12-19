@@ -4,6 +4,7 @@ title: "The head-grant probe reports five failed rows in every head: no planned 
 status: proposed
 priority: P2
 area: agent-confinement
+parent: p-hfcsr32zyt
 created: 2026-12-09
 createdBy: claude:vantt@fg-server
 ---

@@ -1,30 +1,24 @@
 # @fgos:v1
 # see: fgos config standard
-# @fgos:doc Which written or deleted paths make an action risky, read by the human gate and the Iron Law.
+# @fgos:doc Which written or deleted paths make an action risky, read by the human gate.
 riskPaths:
-  # @fgos:doc Path classes by name; a path any class matches carries that class's risk, and a class with ironLaw true makes the Iron Law apply. A file adds or changes one class by its name and sets a class to null to switch it off.
+  # @fgos:doc Path classes by name; a path any class matches carries that class's risk. A file adds or changes one class by its name and sets a class to null to switch it off.
   classes:
     # @fgos:doc One path class.
     migrations:
       # @fgos:doc Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for. Values: high | medium. Default: high.
       risk: high
-      # @fgos:doc Whether a change to a path in this class needs failing-test-first proof before it lands (the Iron Law). Default: false.
-      ironLaw: false
       # @fgos:doc Path globs, relative to the project root, in the write-scope glob grammar. Default: ["**/migrations/**","**/*.sql"].
       patterns: ["**/migrations/**", "**/*.sql"]
     # @fgos:doc One path class.
     ci:
       # @fgos:doc Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for. Values: high | medium. Default: high.
       risk: high
-      # @fgos:doc Whether a change to a path in this class needs failing-test-first proof before it lands (the Iron Law). Default: false.
-      ironLaw: false
       # @fgos:doc Path globs, relative to the project root, in the write-scope glob grammar. Default: [".github/workflows/**"].
       patterns: [".github/workflows/**"]
     # @fgos:doc One path class.
     secrets:
       # @fgos:doc Risk of a path in this class; a step that writes a path of any class asks a human, and a grant covers it only up to the risk it was given for. Values: high | medium. Default: high.
       risk: high
-      # @fgos:doc Whether a change to a path in this class needs failing-test-first proof before it lands (the Iron Law). Default: false.
-      ironLaw: false
       # @fgos:doc Path globs, relative to the project root, in the write-scope glob grammar. Default: ["**/.env*","**/*secret*","**/*.pem","**/*.key"].
       patterns: ["**/.env*", "**/*secret*", "**/*.pem", "**/*.key"]

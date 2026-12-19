@@ -1,3 +1,4 @@
+// Requires a Git write (`seal` and `promote` write Git refs) and a supported platform (`append::append`).
 #![cfg(target_os = "linux")]
 //! Long qualification uses real repos, locks, Publication and file boundaries.
 use crate::common::Repo;

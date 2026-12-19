@@ -90,17 +90,11 @@ fn a_local_build_upgrade_reads_as_an_explained_override_not_unexplained_drift() 
 #[cfg(unix)]
 fn write_local_build(root: &std::path::Path) {
     use sha2::{Digest, Sha256};
-    use std::os::unix::fs::PermissionsExt;
     let sha = |bytes: &[u8]| format!("sha256:{:x}", Sha256::digest(bytes));
     std::fs::create_dir_all(root.join("bin")).unwrap();
     std::fs::create_dir_all(root.join("libexec/legacy-node/bin")).unwrap();
     let host: &[u8] = b"#!/bin/sh\nexit 0\n";
-    std::fs::write(root.join("bin/fgos"), host).unwrap();
-    std::fs::set_permissions(
-        root.join("bin/fgos"),
-        std::fs::Permissions::from_mode(0o755),
-    )
-    .unwrap();
+    fgos_process::test_support::install_script(&root.join("bin/fgos"), host);
     let legacy: &[u8] = b"console.log('legacy');\n";
     std::fs::write(root.join("libexec/legacy-node/bin/fgos.mjs"), legacy).unwrap();
     let mut manifest = json!({

@@ -2,8 +2,8 @@
 //!
 //! A subject is its kind, its ref (`work:<id>[#<gate>]` or `case:<run>#<step>`), the facts of the action (paths it
 //! writes and deletes, capabilities, reach outside the worktree, size), a digest when it is digest-bound, and the
-//! reasons a caller raises. The policy's `hint` (the item's size, the gated artifact, the session's cost verdict)
-//! feeds the decision only and is never recorded; no code matches words in it.
+//! reasons a caller raises. The policy's `hint` (the item's size, the gated artifact, the session's cost verdict, a
+//! merge's approved scope) feeds the decision only and is never recorded; no code matches words in it.
 
 use crate::Refusal;
 use serde::{Deserialize, Serialize};
@@ -92,8 +92,17 @@ pub fn child_footprints(children: &Value) -> Vec<String> {
         .collect()
 }
 
-/// What the policy reads besides the facts: the Work item's size, the gated artifact and the session's cost
-/// verdict. Never recorded.
+/// A set of path globs a caller says was approved before the action, and the text naming where it comes from (the
+/// `approved-scope:<source>` reason a grant on it records). The door never reads its source: the host that supplies
+/// a scope answers for it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ApprovedScope {
+    pub paths: Vec<String>,
+    pub source: String,
+}
+
+/// What the policy reads besides the facts: the Work item's size, the gated artifact, the session's cost verdict
+/// and, for a merge, the approved scope. Never recorded.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hint {
     pub work: Option<WorkFacts>,
@@ -103,6 +112,9 @@ pub struct Hint {
     pub plan_text: Option<String>,
     /// The session's own cost verdict (`Plan`): only exactly `REVERSIBLE` lets the gate pass.
     pub cost: Option<String>,
+    /// The scope approved before a merge (`Merge`): a high diff inside it that names each high class it touches
+    /// runs alone.
+    pub approved_scope: Option<ApprovedScope>,
 }
 
 /// The subject of one gate.

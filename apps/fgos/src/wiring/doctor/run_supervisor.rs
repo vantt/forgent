@@ -1081,10 +1081,11 @@ mod tests {
 
     #[cfg(unix)]
     fn fake_host(dir: &Path, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join("host");
-        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(
+            &path,
+            format!("#!/bin/sh\n{body}\n").as_bytes(),
+        );
         path
     }
 

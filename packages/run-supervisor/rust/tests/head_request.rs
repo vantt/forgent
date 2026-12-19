@@ -6,13 +6,10 @@
 //! `src/head_request.rs`.
 #![cfg(unix)]
 
-mod shared;
-mod support;
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -186,17 +183,10 @@ fn serve_config(
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("host.sh");
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o755)
-        .open(&script)
-        .unwrap();
-    file.write_all(format!("#!/bin/sh\n{script_body}\n").as_bytes())
-        .unwrap();
-    drop(file);
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    fgos_process::test_support::install_script(
+        &script,
+        format!("#!/bin/sh\n{script_body}\n").as_bytes(),
+    );
 
     let socket = dir.join("req.sock");
     let listener = UnixListener::bind(&socket).unwrap();
@@ -395,8 +385,7 @@ fn live_requests_pick_up_activation_but_dev_hosts_stay_pinned_and_bad_activation
                         .join("bin");
                     fs::create_dir_all(&bin).unwrap();
                     let host = bin.join("fgos");
-                    fs::write(&host, format!("#!/bin/sh\necho '{{\"result\":\"done\",\"data\":{{\"release\":\"{release}\"}}}}'\n")).unwrap();
-                    fs::set_permissions(host, fs::Permissions::from_mode(0o755)).unwrap();
+                    fgos_process::test_support::install_script(&host, format!("#!/bin/sh\necho '{{\"result\":\"done\",\"data\":{{\"release\":\"{release}\"}}}}'\n").as_bytes());
                 }
                 let installation = project.join(".fgos/installation");
                 fs::create_dir_all(&installation).unwrap();
@@ -1381,7 +1370,7 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
         .join(".fgos/runtime/head-tickets/lead-x/chk1.log");
     assert_eq!(
         settled["result"]["checks"],
-        json!([{"argv": ["sh", "-c", "pwd > \"$OUT/check-cwd\""], "exit": 0}, {"argv": ["false"], "exit": 1, "log": log}])
+        json!([{"argv": ["sh", "-c", "pwd > \"$OUT/check-cwd\""], "exit": 0}, {"argv": ["false"], "exit": 1, "log": log, "origin": "inherited"}])
     );
     // The checks ran in the check checkout of the worktree's committed tip, not in the worktree, and the checkout
     // is gone afterwards; the ticket names the tip it checked.
@@ -1437,7 +1426,8 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
 }
 
 #[test]
-fn a_red_check_names_its_log_and_only_its_own_failing_tests_in_the_ticket() {
+fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_point_in_the_ticket(
+) {
     let recipe = json!({
         "reversible": false,
         "checks": [
@@ -1473,6 +1463,10 @@ fn a_red_check_names_its_log_and_only_its_own_failing_tests_in_the_ticket() {
     assert!(fs::read_to_string(log)
         .unwrap()
         .contains("breaks the frame"));
+    // The red check reran once at the branch point (main's HEAD), red there with the same names: inherited.
+    assert!(checks[0].get("origin").is_none(), "{settled}");
+    assert_eq!(checks[1]["origin"], "inherited", "{settled}");
+    assert_eq!(settled["result"]["noNewRed"], true, "{settled}");
     let _ = fs::remove_dir_all(&worktree);
 }
 
@@ -3984,12 +3978,7 @@ fn a_forwarded_raise_uses_the_project_store_and_leaves_the_worktree_snapshot_unt
         // Observe cwd at the real-host boundary: both nested and top-level projects share
         // Git's event log, so the event alone cannot distinguish their invocation roots.
         let launcher = main.join("real-host.sh");
-        fs::write(
-            &launcher,
-            "#!/bin/sh\npwd > \"$CWD_RECORD\"\nprintf '%s\\n' \"$@\" > \"$CWD_RECORD.argv\"\nexec \"$REAL_HOST\" \"$@\"\n",
-        )
-        .unwrap();
-        fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
+        fgos_process::test_support::install_script(&launcher, b"#!/bin/sh\npwd > \"$CWD_RECORD\"\nprintf '%s\\n' \"$@\" > \"$CWD_RECORD.argv\"\nexec \"$REAL_HOST\" \"$@\"\n");
         let cwd_record = main.join("host-cwd");
         // Exercise the real envelope reader, not a test-only root override.
         let mut envelope = session_envelope(&worktree, &launcher);
@@ -4518,6 +4507,8 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "session write",
             "supervisor done",
             "supervisor widen",
+            "workflow gate",
+            "workflow start",
             "worktree create"
         ]
     );
@@ -4750,22 +4741,14 @@ fn a_server_built_from_an_envelope_runs_the_route_with_the_first_process_steps_e
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("host.sh");
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o755)
-        .open(&script)
-        .unwrap();
-    file.write_all(
+    fgos_process::test_support::install_script(
+        &script,
         br#"#!/bin/sh
 cat > /dev/null
 env > "$OUT/env.txt"
 echo '{"v":1,"protocol":1,"result":"done","data":{"ok":true}}'
 "#,
-    )
-    .unwrap();
-    drop(file);
+    );
     let root = state_root("env-ok", true);
     let envelope = session_envelope(&dir, &script);
     // The attempt's own session holds the role in the real Identity, so the whole check runs unstubbed.

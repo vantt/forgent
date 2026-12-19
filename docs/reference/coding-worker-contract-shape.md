@@ -5,8 +5,8 @@ authoritative_for: coding-worker-contract.md shape, driver/worker split, worker 
 # `coding-worker-contract.md` — shape and what proved it
 
 `tsk-2uf-2` split `fgos-coding-implement` into a **driver** half (claim,
-decide, dispatch, verify, return, Iron Law — stays exclusively the
-claiming session's job) and a **worker** half, and pulled the worker half
+decide, dispatch, verify, return — stays exclusively the claiming
+session's job) and a **worker** half, and pulled the worker half
 out into its own shared fragment:
 `.agents/skills/_shared/coding-worker-contract.md`. The point: in-process
 execution (a live session doing the work itself) and out-of-process
