@@ -212,8 +212,6 @@ fn sigkill_at_new_active_file_ack_boundaries_preserves_rotated_and_new_events() 
     }
 }
 
-// Requires a Git write (`seal` uses the Git journal).
-#[cfg(target_os = "linux")]
 #[test]
 fn sigkill_at_seven_seal_boundaries_recovers_without_loss_or_duplicate() {
     for point in [
@@ -292,8 +290,6 @@ fn sigkill_at_seven_seal_boundaries_recovers_without_loss_or_duplicate() {
     }
 }
 
-// Requires a Git write (`seal_all` uses the Git journal) and a supported platform (`append::append`).
-#[cfg(target_os = "linux")]
 #[test]
 fn shared_ref_sigkill_then_sibling_and_seal_all_recover() {
     use crate::common;

@@ -6,6 +6,8 @@ on:
     paths:
       - 'packages/event-store/**'
       - 'packages/durable-file/**'
+      - 'packages/questions/**'
+      - 'domains/coding/**'
       - '.github/workflows/event-store-macos.yml'
   workflow_dispatch:
 
@@ -57,3 +59,11 @@ jobs:
       - name: Event Store tests
         shell: bash
         run: cargo test --locked -p fgos-event-store --no-fail-fast
+
+      - name: Questions tests
+        shell: bash
+        run: cargo test --locked -p fgos-questions --no-fail-fast
+
+      - name: First recorded write through the coding verb
+        shell: bash
+        run: cargo test --locked -p fgos-coding --test authority_check_verb --no-fail-fast

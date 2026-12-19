@@ -765,8 +765,6 @@ fn a_store_written_before_masking_replays_unchanged_and_new_appends_leave_it_alo
         .unwrap()
         .contains(FAKE));
 }
-// Requires a Git write (`seal` uses the Git journal).
-#[cfg(target_os = "linux")]
 #[test]
 fn a_declared_secret_is_masked_in_the_stored_events_and_in_the_published_events_blob() {
     use fgos_event_store::append::{append_in_env, EventInput};

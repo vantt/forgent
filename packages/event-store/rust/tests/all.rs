@@ -5,10 +5,7 @@
 //! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
 
 mod common;
-// Requires a Git write (every file that uses `reader_support` or `sync_support` seals, publishes or syncs on Git refs).
-#[cfg(target_os = "linux")]
 mod reader_support;
-#[cfg(target_os = "linux")]
 mod sync_support;
 
 #[path = "append_recovery.rs"]
