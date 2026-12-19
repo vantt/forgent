@@ -39,3 +39,18 @@ see only gate builds. No `Cargo.toml` change and no owner question are needed.
   same way (`[profile.dev.package."*"]`).
 - Criterion 10's live proof now also covers this env: after the next activated release, the protocol re-run on
   `fgos coding test run` should show test executables about half the size.
+
+## Gates (worktree `ge13`, rebased on origin/main daa6563f81)
+
+| gate | exit | note |
+|---|---|---|
+| `cargo fmt --all --check` | 0 | |
+| `cargo clippy -p fgos-coding --all-targets -- -D warnings` | 0 | |
+| `cargo test -p fgos-coding --no-fail-fast` | 0 | 100 + 153; the owning test fails with the env removed |
+| one-door scan (`--write-census`); census tests (3 files, 15 tests) | 0; 0 | census regenerated after rebase |
+| `fgos coding plan check plans/261218-2353-rust-test-run-faster` | 0 | |
+| `fgos coding test run --base daa6563f81` | 1 (cargo 101) | node 862/862 green; cargo red only from `ld` SIGBUS: the disk filled (1 GB free) because the measurement dir held 84 GB. Environment, caused by this phase's measuring; dir deleted |
+| same, `--only rust`, fresh target dir | stopped | 49 test binaries green, none red, when stopped inside `wal::ten_thousand_terminal_operations...` (over 20 min at load 2) because the owner asked to land now |
+
+The activated `fgos` runs trunk's `run.rs`, so these runs did not use the new env; the env is proven by the owning
+unit test and by section 6's measurements. Friction recorded: `disk-full-during-cargo-link`.
