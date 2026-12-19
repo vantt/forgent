@@ -26,7 +26,6 @@ const STORE_ROOT: &str = ".fgos";
 
 /// How far the search for tests may grow before the slice is called too wide to size honestly.
 pub const TEST_SCAN_TERMS: usize = 40;
-pub const TEST_SCAN_TESTS: usize = 30;
 
 const CODE_EXTENSIONS: [&str; 6] = ["mjs", "cjs", "js", "ts", "tsx", "rs"];
 const TEXT_EXTENSIONS: [&str; 12] = [
@@ -425,16 +424,6 @@ pub fn validate_proposal(
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        if found.len() > TEST_SCAN_TESTS {
-            refuse(
-                &mut refusals,
-                "test-scan-too-wide",
-                slice,
-                format!("{} tests exercise the code this slice changes (limit {TEST_SCAN_TESTS}); cut it into smaller slices", found.len()),
-                json!({ "tests": found.len() }),
-            );
-            continue;
-        }
         let own = &covers[id];
         let mut add = Vec::new();
         let mut elsewhere = Vec::new();

@@ -486,6 +486,26 @@ fn on_disk_links_are_not_followed_tests_are_found_next_to_the_code_and_by_relati
 }
 
 #[test]
+fn a_slice_whose_code_has_more_than_thirty_tests_proposes_and_gives_them_all_as_its_verify_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    put(root, "src/wide/hub.mjs", "");
+    for n in 0..35 {
+        put(
+            root,
+            &format!("src/wide/hub-{n:02}.test.mjs"),
+            "import './hub.mjs';\n",
+        );
+    }
+    let repo = FsRepo::new(root);
+    let served = |_: &str| false;
+    let verdict =
+        validate_proposal(&[writing("w", &["src/wide/hub.mjs"])], None, &repo, &served).unwrap();
+    assert!(verdict["refusals"].as_array().unwrap().is_empty());
+    assert_eq!(verdict["expansions"][0]["add"].as_array().unwrap().len(), 35);
+}
+
+#[test]
 fn over_this_repository_the_coding_table_classifies_validates_and_sizes_the_same_slices() {
     let root = repo_root();
     let repo = FsRepo::new(&root);
