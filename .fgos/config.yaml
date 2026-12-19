@@ -367,7 +367,7 @@ verify:
       - components/*/instructions/**
       - fgos/agents/**
       - test/**/*.rs
-  # @fgos:doc The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. Default: [].
+  # @fgos:doc The checks `fgos coding verify` runs in the branch worktree, in order, stopping at the first that fails: each a name and a list of words run with no shell, where the word `{base}` becomes the merge base of the branch and the base. Read whole from the trusted main checkout. An empty list runs the default checks of the project's toolchains (Rust: check, clippy, build, affected tests); no toolchain and no checks is refused. Default: [].
   # @fgos:why [824114] the plan contract check runs first on every branch that changes a plan
   # @fgos:why plan 261215-1327 (coding pack test and verify, owner decision 2026-12-15): release.checks certifies the trunk tip before a release, verify.checks certifies a branch tree before land; the two lists overlap by design. Cheap checks first.
   checks:

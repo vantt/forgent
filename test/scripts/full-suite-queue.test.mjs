@@ -201,7 +201,7 @@ test('runTests takes the queue only when there are files to run, marks the child
     root: dir,
     cwd: dir,
     queue,
-    env: {},
+    env: { PATH: process.env.PATH },
     spawn: asWitnessedSpawn((_exec, _argv, opts) => { childEnvSeen = opts.env; return { status: 0 }; }),
   });
   assert.equal(result.status, 0);
