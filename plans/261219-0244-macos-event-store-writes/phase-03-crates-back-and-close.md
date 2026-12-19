@@ -16,7 +16,9 @@
 ## Steps
 
 1. Candidates: `fgos`, `fgos-questions`, `fgos-work-state`, `fgos-checkout`, `fgos-mailbox`, `fgos-execution-engine`,
-   `fgos-run-supervisor`, `fgos-distribution`, `fgos-observe`. Never `fgos-git` or `fgos-holder-lock`.
+   `fgos-run-supervisor`, `fgos-distribution`, `fgos-observe`, `fgos-coding`. Never `fgos-git`, `fgos-holder-lock` or
+   `fgos-workflow` (its advance lock takes the native lock; holder-lock plan). Read the list in `ci.yml` as it is on main
+   when the phase starts: other plans edit it.
 2. Add one step to `event-store-macos.yml` that runs `cargo test --locked --no-fail-fast -p <crate>` for each candidate
    (one `-p` per crate, `TMPDIR` as in the job), plus the matching `paths` entries. Push and read the run per crate.
 3. For each red crate, give each failure one cause: fixture, code (fix), or another row (name it: holder borrow
