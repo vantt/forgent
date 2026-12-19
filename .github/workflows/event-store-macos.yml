@@ -66,4 +66,4 @@ jobs:
 
       - name: First recorded write through the coding verb
         shell: bash
-        run: cargo test --locked -p fgos-coding --test authority_check_verb --no-fail-fast
+        run: cargo test --locked -p fgos-coding --test all authority_check_verb --no-fail-fast
