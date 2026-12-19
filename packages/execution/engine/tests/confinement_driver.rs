@@ -930,7 +930,10 @@ fn a_claude_launch_in_a_linked_worktree_also_carries_trust_for_the_trusted_main_
     std::fs::create_dir_all(&operator_home).unwrap();
     git_in(&main, &["init", "-q"]);
     git_in(&main, &["commit", "-q", "--allow-empty", "-m", "init"]);
-    git_in(&main, &["worktree", "add", "-q", linked.to_str().unwrap(), "-b", "w"]);
+    git_in(
+        &main,
+        &["worktree", "add", "-q", linked.to_str().unwrap(), "-b", "w"],
+    );
     let trusted = |dir: &std::path::Path| {
         json!({ "projects": { dir.to_string_lossy(): { "hasTrustDialogAccepted": true } } })
             .to_string()
@@ -972,8 +975,16 @@ fn a_claude_launch_in_a_linked_worktree_also_carries_trust_for_the_trusted_main_
     let f2 = fixture("claude-trust-worktree-untrusted");
     std::fs::write(f2.login_home.join(".credentials.json"), "{}").unwrap();
     let private = launch(&f2.dir, &f2);
-    assert_eq!(private["projects"][main.to_string_lossy().as_ref()], Value::Null, "{private}");
-    assert_eq!(private["projects"][linked.to_string_lossy().as_ref()], Value::Null, "{private}");
+    assert_eq!(
+        private["projects"][main.to_string_lossy().as_ref()],
+        Value::Null,
+        "{private}"
+    );
+    assert_eq!(
+        private["projects"][linked.to_string_lossy().as_ref()],
+        Value::Null,
+        "{private}"
+    );
 }
 
 #[test]
