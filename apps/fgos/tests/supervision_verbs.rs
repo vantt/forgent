@@ -1100,10 +1100,11 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         assert!(files.lines().any(|l| l == file), "{file}: {files}");
     }
     let plan = git(&remote, &["show", &format!("{tip}:plans/{dir}/plan.md")]);
-    assert!(plan.contains("lane: fast\nstatus: running\n"), "{plan}");
+    // The landed file is always `ready` and names no lead: `running` and the lead come from the claim.
+    assert!(plan.contains("lane: fast\nstatus: ready\n"), "{plan}");
+    assert!(!plan.contains("lead:"), "{plan}");
     assert!(plan.contains(&format!("source:\n  - {first}\n")), "{plan}");
     let lead = admitted["lead"].as_str().unwrap();
-    assert!(plan.contains(&format!("lead: {lead}\n")), "{plan}");
     let name = lead.strip_prefix("head:lead-").unwrap();
     assert_eq!(scene.head_starts(), vec![format!("head-lead-{name}-1")]);
     let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
@@ -1128,6 +1129,52 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         "{}",
         text(&again)
     );
+}
+
+// No other test proves the door's lock: two calls for one row must leave one plan (plan 261219-2354-fast-lane-hardening,
+// criterion 1).
+#[test]
+fn two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_second_by_name() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_second_by_name: running under the fgOS gate");
+        return;
+    }
+    let config = WATCHER_CONFIG.replace(
+        "supervisor:\n",
+        "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n",
+    );
+    let scene = Scene::new("fast-lane-twice", &config);
+    let _heads = scene.serve_heads();
+    let row = add_backlog_row(&scene, "Fix one hunk");
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    let args = ["supervisor", "fast-lane", row.as_str(), "--json"];
+    let spawn = || {
+        let mut command = scene.command(&args);
+        command.stdout(std::process::Stdio::piped());
+        command.stderr(std::process::Stdio::piped());
+        command.spawn().unwrap()
+    };
+    let (first, second) = (spawn(), spawn());
+    let (a, b) = (
+        first.wait_with_output().unwrap(),
+        second.wait_with_output().unwrap(),
+    );
+    let wins = [&a, &b].iter().filter(|o| o.status.success()).count();
+    assert_eq!(wins, 1, "one call wins: {} / {}", text(&a), text(&b));
+    let loser = if a.status.success() { &b } else { &a };
+    assert!(
+        text(loser).contains("row-already-planned"),
+        "{}",
+        text(loser)
+    );
+    let remote = scene.root.join("remote.git");
+    let plans = git(&remote, &["ls-tree", "--name-only", "main:plans/"]);
+    let planned = plans
+        .lines()
+        .filter(|l| l.ends_with(&format!("-fast-{row}")))
+        .count();
+    assert_eq!(planned, 1, "{plans}");
+    assert_eq!(scene.head_starts().len(), 1, "one lead");
 }
 
 /// What `fgos internal claim-planner --row <id>` answered: its exit success and its one JSON line.

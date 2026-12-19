@@ -1,7 +1,8 @@
 //! The fast lane: a small backlog row rendered as a one-phase `lane: fast` plan record (spec section 1.2). Pure over
 //! the row and the facts the caller read; the verb `fgos supervisor fast-lane` in the host wiring reads the row, the
 //! portfolio and the authority model, then lands what [`render`] answers and admits it through the wake door's
-//! admission decision ([`crate::wake::ready_plan_hold`]). The golden fixture of the text is
+//! admission decision ([`crate::wake::ready_plan_hold`]). The plan always lands `ready`; what follows the land (origin
+//! check, claim, lead start) is [`finish`], over the ports of [`PostLand`]. The golden fixture of the text is
 //! `test/scripts/fixtures/fast-lane-plan/`, the same file the plan check proves.
 
 use crate::portfolio::Plan;
@@ -22,15 +23,14 @@ pub struct Row {
 }
 
 /// The facts the caller read for the plan record: its directory (from the convention door), the day it is created
-/// (`YYYY-MM-DD`), the trunk tip it starts from, this machine's Identity id, and the lead role when it is admitted
-/// (`None` writes the plan `ready`).
+/// (`YYYY-MM-DD`), the trunk tip it starts from, and this machine's Identity id. The record always says `ready`:
+/// `running` and `lead` come from the claim, never from the landed file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
     pub dir: String,
     pub created: String,
     pub base: String,
     pub host: String,
-    pub lead: Option<String>,
 }
 
 /// The plan record to land: `plans/<dir>/plan.md` and its one phase file.
@@ -105,27 +105,109 @@ pub fn check(row: &Row, plans: &[Plan]) -> Result<(), FastLaneRefusal> {
     }
 }
 
-/// The one-phase plan record of `row`: `running` with `lead` when `facts.lead` is set, else `ready`.
+/// The plan a retry of the door resumes: the row is `open` and its only live plan is a `lane: fast` plan still
+/// `ready` on the record (an earlier call landed it and stopped before the claim). Any other plan refuses by
+/// [`check`].
+pub fn resumable<'a>(row: &Row, plans: &'a [Plan]) -> Option<&'a Plan> {
+    let mut live = plans
+        .iter()
+        .filter(|p| p.status != "withdrawn" && p.source.iter().any(|s| s == &row.id));
+    let plan = live.next()?;
+    (row.status == "open" && live.next().is_none() && plan.is_fast() && plan.status == "ready")
+        .then_some(plan)
+}
+
+/// The ports of the sequence after the land. Every refusal is the text the door or the host gave.
+pub trait PostLand {
+    /// Writes the landed plan `ready` on the work-item record (a no-op for a plan already `ready` there).
+    fn set_ready(&self) -> Result<(), String>;
+    /// Whether origin holds the landed commit now: `Ok(false)` is "not yet" (a push seen late), `Err` a refusal.
+    fn origin_holds(&self) -> Result<bool, String>;
+    /// Claims the plan and writes it `running`; a busy record lock answers text containing `lock-busy`.
+    fn claim(&self) -> Result<(), String>;
+    /// Starts the plan's lead session.
+    fn start(&self) -> Result<(), String>;
+    /// Gives the claim back and writes the plan `ready` again, so a retry or the wake admits it.
+    fn undo_claim(&self) -> Result<(), String>;
+    /// Waits `ms` milliseconds between two attempts.
+    fn pause(&self, ms: u64);
+}
+
+/// How long [`finish`] waits for a push seen late and for a busy record lock, and the pause between attempts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Waits {
+    pub origin_ms: u64,
+    pub busy_ms: u64,
+    pub step_ms: u64,
+}
+
+/// How [`finish`] ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Finish {
+    Admitted,
+    /// The plan stays `ready` with no claim; the text names the hold or the refusal code.
+    Held(String),
+}
+
+/// The sequence after the land: record `ready`, stop at `hold` (the admission decision made before the land), wait
+/// for origin to hold the landed commit, claim (waiting out a busy lock), start the lead. A refusal at any step
+/// leaves the plan `ready` with no claim, so the next call for the row, or the wake, picks it up.
+pub fn finish(door: &dyn PostLand, hold: Option<String>, waits: &Waits) -> Finish {
+    if let Err(why) = door.set_ready() {
+        return Finish::Held(format!("plan-record-refused: {why}"));
+    }
+    if let Some(hold) = hold {
+        return Finish::Held(hold);
+    }
+    let mut waited = 0;
+    loop {
+        match door.origin_holds() {
+            Ok(true) => break,
+            Ok(false) if waited < waits.origin_ms => {
+                door.pause(waits.step_ms);
+                waited += waits.step_ms.max(1);
+            }
+            Ok(false) => return Finish::Held("held-origin-not-updated".to_owned()),
+            Err(why) => return Finish::Held(format!("origin-unreadable: {why}")),
+        }
+    }
+    let mut waited = 0;
+    loop {
+        match door.claim() {
+            Ok(()) => break,
+            Err(why) if why.contains("lock-busy") && waited < waits.busy_ms => {
+                door.pause(waits.step_ms);
+                waited += waits.step_ms.max(1);
+            }
+            Err(why) => return Finish::Held(format!("admission-claim-refused:{why}")),
+        }
+    }
+    match door.start() {
+        Ok(()) => Finish::Admitted,
+        Err(why) => match door.undo_claim() {
+            Ok(()) => Finish::Held(format!("start-failed:{why}")),
+            Err(undo) => Finish::Held(format!("start-failed:{why}; claim-not-released:{undo}")),
+        },
+    }
+}
+
+/// The one-phase plan record of `row`, `ready`.
 pub fn render(row: &Row, facts: &Facts) -> Rendered {
     let id = &row.id;
     let dir = &facts.dir;
     let area = row.area.as_deref().unwrap_or_default();
-    let (status, lead) = match &facts.lead {
-        Some(lead) => ("running", format!("lead: {lead}\n")),
-        None => ("ready", String::new()),
-    };
     let title = escape_yaml_double_quoted(&row.title);
     let plan_md = format!(
         r#"---
 contract: plan-v1
 title: "{title}"
 lane: fast
-status: {status}
+status: ready
 priority: {priority}
 blockedBy: []
 base: {base}
 host: {host}
-{lead}source:
+source:
   - {id}
 footprint:
   - plans/{dir}/**
