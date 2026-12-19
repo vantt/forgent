@@ -325,13 +325,26 @@ fn a_linked_worktree_without_its_own_project_config_reads_the_model_its_main_che
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let _ = fs::remove_dir_all(wt.parent().unwrap());
     let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         envelope["data"]["drift"],
         serde_json::json!([]),
         "{envelope}"
     );
+    // `locate` and `model` reach the model through the same door as `render`.
+    let located = authority_data_in(&wt, &["locate", "atomic file write"]);
+    assert_ne!(located["authority"], "inactive", "{located}");
+    assert_eq!(located["matches"][0]["id"], "durable-file", "{located}");
+    let model = authority_data_in(&wt, &["model"]);
+    assert_ne!(model["authority"], "inactive", "{model}");
+    let ids: Vec<&str> = model["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    assert!(ids.contains(&"durable-file"), "{ids:?}");
+    let _ = fs::remove_dir_all(wt.parent().unwrap());
 }
 
 #[test]
