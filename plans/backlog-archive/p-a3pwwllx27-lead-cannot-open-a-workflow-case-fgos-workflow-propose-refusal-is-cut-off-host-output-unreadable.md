@@ -1,7 +1,8 @@
 ---
 id: p-a3pwwllx27
 title: "Lead cannot open a workflow case: fgos workflow propose refusal is cut off (host-output-unreadable)"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: workflow
 workType: task
