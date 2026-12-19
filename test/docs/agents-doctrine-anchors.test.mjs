@@ -33,3 +33,28 @@ for (const anchor of anchors) {
     for (const phrase of anchor.required) assert.ok(matches[0].includes(phrase), `missing "${phrase}"`);
   });
 }
+
+// A domain procedure unit is not rendered into AGENTS.md: it reaches a worker through the domain's start context and
+// through the skill step that cites it. Its anchor phrase is held once by the unit and quoted by every surface of the
+// citing skill (the canonical source and each rendered projection), so the rule cannot thin out in silence (L8 rule 3).
+const domainAnchors = [
+  {
+    unit: 'domains/coding/instructions/coding-verification-discipline.md',
+    phrase: 'check while editing, test once when done',
+    required: ['cargo check -p <crate>', 'cargo clippy -p <crate> --all-targets', 'cargo test -p <crate>', 'npm run fgos:dev --'],
+    citedBy: ['domains/coding/skills', '.agents/skills', 'plugins/fgOS/skills'].map((root) => `${root}/fgos-coding-implement/SKILL.md`),
+  },
+];
+
+for (const anchor of domainAnchors) {
+  test(`${anchor.unit} holds the anchor phrase "${anchor.phrase}" once, and every surface of the citing skill quotes it`, () => {
+    const body = fs.readFileSync(path.join(repoRoot, anchor.unit), 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '');
+    assert.equal(body.split(anchor.phrase).length - 1, 1, `${anchor.unit} must hold the anchor phrase once`);
+    for (const required of anchor.required) assert.ok(body.includes(required), `${anchor.unit} is missing "${required}"`);
+    for (const surface of anchor.citedBy) {
+      const skill = fs.readFileSync(path.join(repoRoot, surface), 'utf8');
+      assert.ok(skill.includes(anchor.phrase), `${surface} must quote "${anchor.phrase}"`);
+      assert.ok(skill.includes(anchor.unit), `${surface} must cite ${anchor.unit}`);
+    }
+  });
+}

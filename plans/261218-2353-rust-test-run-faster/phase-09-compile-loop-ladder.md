@@ -64,3 +64,34 @@ the anchor suite) and extends it rather than adding a second mechanism.
 
 ## Rollback
 Revert one commit; no code or config changes.
+
+## Closing note (2026-12-19, implementer of phase 9)
+
+- Prior art: `git log -S'cargo check'` finds it only in plans and reports (cross-platform checks, the macOS and Windows
+  plans) and in discussion `ds-qwiw5qjsjf` (coding per-language toolchain port, round 1), which names this phase as the
+  source of a Rust `cargo check` rung and leaves open (its Q3) where Rust-only rules live. No doctrine unit or skill
+  taught a compile loop before. Reused: the existing procedure unit `coding-verification-discipline.md` (extended, not
+  duplicated), the implement skill's Step 2, the skill render door (`npm run build:skills`) for `.agents/skills` and
+  `plugins/fgOS/skills`, and the anchor suite `test/docs/agents-doctrine-anchors.test.mjs` (a second table for domain
+  units, whose transport is the citing skill rather than `AGENTS.md`). `domains/coding/task-specs/implement-item.md`
+  needed no change: its verify template is about the unit's declared verify, not the edit loop. `compiled.json` holds
+  no instruction text and did not change.
+- Numbers (`reports/compile-loop.md`, CPU-s of the cargo tree, `CARGO_INCREMENTAL=0`, fresh dir per arm): after a
+  one-line edit, `check` vs `test --no-run` is 0.5 vs 12.7 CPU-s on `fgos-identity` (-96 %) and 2.1 vs 23.5 on
+  `fgos-execution-engine` (-91 %); `check --all-targets` -83 % and -77 %; `clippy --all-targets` costs about what
+  `check --all-targets` costs; check then test costs 7 % and 25 % more than the test build alone. Cold: `check` -61 % and
+  -64 %. The saving is far above the 30 % bar, so the ladder claims it. Deviations from the protocol: one cold run per
+  arm, load not waited for (another agent's 23-crate `cargo test` ran alongside; CPU-s is the comparable figure).
+- Gates run: `node --test test/docs/agents-doctrine-anchors.test.mjs` 3/3 green (the new case failed first on the
+  missing phrase); `test/setup/skill-wrappers.test.mjs` green; `scripts/check-decision-citation-drift.mjs` no new
+  findings; the three census tests: `e3-census` and `census-drift` green, `git-mutation-census` red with "mutation census
+  was not built from this payload: core/skills/fgos-cook/references/propose.md", identically red at the branch point
+  `f061d5da6a` (trunk red, not this phase); after the rebase onto `ddf03a9763` (which regenerated the census) all five
+  files, anchors, skill wrappers and the three census tests, are green: 64 of 64. `test/docs/run-doors-doctrine.test.mjs` (1 of 15) and
+  `test/setup/instruction-projections.test.mjs` (19 of 39) are red identically at the branch point: no fgos host binary
+  usable from a linked worktree's test sandbox (environment). No Rust was touched, so `cargo fmt` was not needed.
+- The render also rewrote `AGENTS.md` in the linked worktree (dropped the "Outside tools" section); that is the known
+  worktree artifact (`p-aho4qjp3fl`) and was restored, not committed.
+- Criterion 3 (debt-ok): the hook that blocks `cargo build|test --workspace` and `cargo build --release` in agent shells
+  is not built; it changes shared configuration (a trust boundary), so it is proposed to the lead as one backlog row
+  with its owner question, for the secretary to open.
