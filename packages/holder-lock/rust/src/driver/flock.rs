@@ -250,8 +250,9 @@ impl LockDriver for FlockDriver {
         #[cfg(target_os = "macos")]
         {
             let _ = since;
-            end_process_group(child_pid, kill_wait)?;
+            let grouped = end_process_group(child_pid, kill_wait)?;
             end_listed_holders_macos(file, child_pid, kill_wait, protected_roots, members)
+                .map(|killed| killed + grouped)
         }
         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         {
@@ -306,7 +307,8 @@ pub(crate) fn wait_unborrowed(
 /// macOS: after the child's group is gone, end every other process libproc lists as holding the lock file. This
 /// process holds the exclusive lock, so the kernel refused every other description: whatever else is listed shares
 /// ours (a copy that escaped the child's group, such as a daemonized `git gc`). The lent members and the sibling
-/// domains in `protected_roots` are not ours to end.
+/// domains in `protected_roots` are not ours to end. A direct child of this process that is still before its
+/// `exec` (another thread's fork) is waited for, never killed: it closes its copy at the `exec`.
 #[cfg(target_os = "macos")]
 fn end_listed_holders_macos(
     file: &File,
@@ -342,7 +344,10 @@ fn end_listed_holders_macos(
         if others.is_empty() {
             return Ok(killed);
         }
-        for tuple in &others {
+        for tuple in others
+            .iter()
+            .filter(|t| fgos_process::facts::relation_of(t.pid).is_none_or(|r| r.parent != me))
+        {
             if signaled.insert((tuple.pid.0, tuple.start_time.clone()))
                 && signal_by_identity(tuple, Signal::Kill) == SignalOutcome::Sent
             {
