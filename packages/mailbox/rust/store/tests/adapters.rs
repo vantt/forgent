@@ -121,6 +121,7 @@ fn every_adapter_word_is_a_cli_the_core_accepts() {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn every_channel_a_tested_cli_delivers_through_has_the_output_shape_it_was_recorded_injecting() {
     use fgos_mailbox::adapters::TestedClis;

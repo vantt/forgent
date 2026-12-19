@@ -328,7 +328,7 @@ fn the_attempt_step_route_hands_only_a_step_of_a_verified_envelope_to_the_step_r
     );
     // An envelope that names another host binary.
     let foreign = support::adopt_fixture::attempt_in(&root, "foreign", &["settle-attempt"]);
-    foreign.bind_release(Path::new("/bin/true"));
+    foreign.bind_release(Path::new("/usr/bin/true"));
     let (exit, line) = attempt_step("settle-attempt", &foreign.dir);
     assert_eq!(
         (exit, line["code"].as_str()),

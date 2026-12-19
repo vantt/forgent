@@ -85,7 +85,7 @@ pub fn require_bwrap() -> Option<PathBuf> {
                 "--proc",
                 "/proc",
                 "--",
-                "/bin/true",
+                "/usr/bin/true",
             ])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

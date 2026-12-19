@@ -77,7 +77,7 @@ fn usable_bwrap() -> Option<PathBuf> {
             "--proc",
             "/proc",
             "--",
-            "/bin/true",
+            "/usr/bin/true",
         ])
         .stdin(Stdio::null())
         .output()

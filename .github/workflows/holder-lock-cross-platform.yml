@@ -154,12 +154,16 @@ jobs:
             echo "a borrow refusal is still in the log"; exit 1
           fi
 
-  # Which of the crates the macOS leg of ci.yml leaves out run green here; one line per crate.
+  # One runner per crate the macOS leg of ci.yml still leaves out: each crate's whole test run, its log kept.
   excluded-crates:
-    name: excluded crates (macos-latest)
+    name: crate ${{ matrix.crate }} (macos-latest)
     continue-on-error: true
     runs-on: macos-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [fgos-checkout, fgos-mailbox, fgos-execution-engine, fgos-run-supervisor, fgos-distribution, fgos-observe, fgos]
     env:
       TMPDIR: /private/tmp
     defaults:
@@ -187,21 +191,16 @@ jobs:
           pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
       - name: Install dependencies
         run: npm install
-      - name: Each crate on its own
+      - name: Build the host the supervisor tests start
+        run: cargo build --locked -p fgos --bin fgos
+      - name: Crate tests
         run: |
-          for crate in fgos-work-state fgos-checkout fgos-mailbox fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe fgos-workflow fgos-coding fgos; do
-            if perl -e 'alarm 900; exec @ARGV' cargo test --locked -p "$crate" --no-fail-fast > "crate-$crate.log" 2>&1; then
-              echo "CRATE-RESULT $crate ok"
-            else
-              echo "CRATE-RESULT $crate red ($(grep -c ' FAILED$' "crate-$crate.log") failed)"
-              grep -E ' FAILED$|^error|panicked' "crate-$crate.log" | head -15 || true
-              tail -5 "crate-$crate.log"
-            fi
-          done
+          perl -e 'alarm 3000; exec @ARGV' cargo test --locked -p "${{ matrix.crate }}" --no-fail-fast 2>&1 | tee "crate-${{ matrix.crate }}.log"
+          exit "${PIPESTATUS[0]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: macos-crate-logs
+          name: macos-crate-log-${{ matrix.crate }}
           path: crate-*.log
 
   # The predecessor stress gate needs hundreds of repeats on the owner's own

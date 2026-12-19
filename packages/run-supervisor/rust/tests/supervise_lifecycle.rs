@@ -293,7 +293,7 @@ fn the_cwd_lease_is_free_the_moment_the_gate_is_gone_while_a_step_still_runs() {
 #[test]
 fn a_host_bin_that_is_not_the_running_binary_spawns_nothing() {
     let mut opts = RunOpts::agent(300);
-    opts.host_bin = Some("/bin/true".into());
+    opts.host_bin = Some("/usr/bin/true".into());
     let mut run = SupRun::new("mismatch", &opts);
     let supervisor = run.start();
     let (code, line) = finish(supervisor, LIMIT);

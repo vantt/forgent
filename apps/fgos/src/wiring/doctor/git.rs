@@ -961,8 +961,8 @@ mod tests {
         fix(&f.run(), id).unwrap()
     }
 
-    // The Git door keeps its operation journal on Linux only; elsewhere it refuses by name.
-    #[cfg(target_os = "linux")]
+    // The Git door keeps its operation journal on Linux and macOS; elsewhere it refuses by name.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn the_journal_row_fails_with_git_fence_missing_when_a_git_wal_has_lost_the_controller_activation_fence(
     ) {
@@ -1032,8 +1032,8 @@ mod tests {
         assert_eq!(row.detail.unwrap()["journal"]["initialized"], json!(false));
     }
 
-    // The Git door keeps its operation journal on Linux only; elsewhere it refuses by name.
-    #[cfg(target_os = "linux")]
+    // The Git door keeps its operation journal on Linux and macOS; elsewhere it refuses by name.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn the_wal_fix_initializes_once_and_reports_nothing_changed_the_second_time() {
         let f = Fixture::new("walfix");
@@ -1047,7 +1047,7 @@ mod tests {
         assert!(row_of(&f, "git-operation-journal").passed);
     }
 
-    #[cfg(all(unix, not(target_os = "linux")))]
+    #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
     #[test]
     fn without_a_git_journal_on_this_platform_the_wal_fix_refuses_by_name_once_the_directories_exist(
     ) {
@@ -1154,8 +1154,8 @@ mod tests {
         );
     }
 
-    // The Git door keeps its operation journal on Linux only; elsewhere it refuses by name.
-    #[cfg(target_os = "linux")]
+    // The Git door keeps its operation journal on Linux and macOS; elsewhere it refuses by name.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn the_repository_config_row_skips_naming_the_command_that_adds_a_remote_while_there_is_no_remote(
     ) {
@@ -1170,8 +1170,8 @@ mod tests {
         assert!(message(&row).contains("no Git remote \"origin\""));
     }
 
-    // The Git door keeps its operation journal on Linux only; elsewhere it refuses by name.
-    #[cfg(target_os = "linux")]
+    // The Git door keeps its operation journal on Linux and macOS; elsewhere it refuses by name.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn the_fetch_mapping_fix_has_nothing_to_repair_and_says_so_without_a_failure_while_there_is_no_remote(
     ) {
@@ -1363,8 +1363,8 @@ mod tests {
         assert!(after.passed, "{}", message(&after));
     }
 
-    // The Git door keeps its operation journal on Linux only; elsewhere it refuses by name.
-    #[cfg(target_os = "linux")]
+    // The Git door keeps its operation journal on Linux and macOS; elsewhere it refuses by name.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn the_repository_config_row_names_an_untrusted_transport_setting_without_echoing_its_value() {
         let f = Fixture::new("transport");
@@ -1397,8 +1397,8 @@ mod tests {
         assert!(message(&helper).contains("persist-credentials: false"));
     }
 
-    // The Git door keeps its operation journal on Linux only; elsewhere it refuses by name.
-    #[cfg(target_os = "linux")]
+    // The Git door keeps its operation journal on Linux and macOS; elsewhere it refuses by name.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn an_obsolete_legacy_mapping_on_the_origin_or_the_configured_remote_fails_the_row_and_the_fix_repairs_each(
     ) {
@@ -1456,8 +1456,8 @@ mod tests {
         assert!(row_of(&f, "git-repository-config").passed);
     }
 
-    // The Git door keeps its operation journal on Linux only; elsewhere it refuses by name.
-    #[cfg(target_os = "linux")]
+    // The Git door keeps its operation journal on Linux and macOS; elsewhere it refuses by name.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn an_obsolete_mapping_on_only_the_configured_remote_is_repaired_there_and_never_on_an_origin_that_does_not_exist(
     ) {

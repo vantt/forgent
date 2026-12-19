@@ -155,7 +155,7 @@ fn session_seed_refusals() {
     let (main, _) = repo(&scratch);
     let (bin, _) = stub_bin(&scratch);
     let host = AttemptHost {
-        host_bin: "/bin/true".into(),
+        host_bin: "/usr/bin/true".into(),
         payload_root: env!("CARGO_MANIFEST_DIR").replace("/apps/fgos", ""),
     };
     let request = |seed: Value| {
@@ -193,7 +193,7 @@ fn session_seed_failed() {
     let (main, _) = repo(&scratch);
     let (bin, _) = stub_bin(&scratch);
     let host = AttemptHost {
-        host_bin: "/bin/true".into(),
+        host_bin: "/usr/bin/true".into(),
         payload_root: env!("CARGO_MANIFEST_DIR").replace("/apps/fgos", ""),
     };
     let request = |seed: Value| {
@@ -417,7 +417,7 @@ fn session_refuse_unlinked_workdir() {
     let (main, tree) = repo(&scratch);
     let (bin, _) = stub_bin(&scratch);
     let host = AttemptHost {
-        host_bin: "/bin/true".into(),
+        host_bin: "/usr/bin/true".into(),
         payload_root: env!("CARGO_MANIFEST_DIR").replace("/apps/fgos", ""),
     };
 

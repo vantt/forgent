@@ -35,7 +35,7 @@ pub fn attempt_in(root: &Path, name: &str, steps: &[&str]) -> Fixture {
         "cwd": dir,
         "mutation": "read-only",
         "launch": {
-            "command": "/bin/true",
+            "command": "/usr/bin/true",
             "args": [],
             "env": {},
             "stdinPolicy": "null",

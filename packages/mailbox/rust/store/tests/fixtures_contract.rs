@@ -480,6 +480,7 @@ fn limits_keys() -> Vec<Value> {
     contract["keys"].as_array().unwrap().clone()
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn every_drained_cli_names_its_hook_topology_shell_head_executables_and_output_bound() {
     use fgos_mailbox::adapters::TestedClis;
@@ -524,6 +525,7 @@ fn every_drained_cli_names_its_hook_topology_shell_head_executables_and_output_b
     assert!(!tested.contains(Adapter::Agy) && tested.facts(Adapter::Agy).is_none());
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn every_drained_cli_lists_both_channel_facts_and_only_a_channel_not_reaching_the_model_as_user_delivers(
 ) {
@@ -647,6 +649,7 @@ fn the_adapters_contract_refuses_missing_or_inconsistent_hook_facts() {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn hook_facts_measured_on_another_platform_are_not_used_so_that_cli_is_quiet_as_untested() {
     use fgos_mailbox::adapters::TestedClis;
@@ -692,6 +695,22 @@ fn the_limits_contract_holds_the_breaker_and_p95_keys_with_their_sources() {
         assert!(
             entry["status"].as_str().is_some_and(|s| !s.is_empty()),
             "{name}"
+        );
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn off_linux_every_tested_cli_is_quiet_as_untested_because_its_hook_facts_were_measured_on_linux() {
+    use fgos_mailbox::adapters::TestedClis;
+    use fgos_mailbox::hook::Adapter;
+    let tested = TestedClis::embedded();
+    for adapter in [Adapter::Claude, Adapter::Codex] {
+        assert!(tested.contains(adapter), "{adapter:?} is still a tested CLI");
+        assert!(
+            tested.facts(adapter).is_none(),
+            "facts measured on Linux never drive the caller check on {}",
+            std::env::consts::OS
         );
     }
 }

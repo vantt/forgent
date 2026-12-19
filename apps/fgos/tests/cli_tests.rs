@@ -3474,24 +3474,7 @@ fn recording_node(prefix: &str, request: &Path) -> (PathBuf, String) {
     scripted_node(prefix, &format!("cat > '{}'", request.display()))
 }
 
-#[cfg(target_os = "macos")]
-#[test]
-fn init_on_macos_installs_and_names_the_event_store_unsupported() {
-    let world = InitWorld::new("fgos_init_macos");
-    let request = world.base.join("request.json");
-    let (node_dir, path) = recording_node("fgos_init_macos_node", &request);
-
-    let answer = world.data(&world.init(&path, &["--json"]));
-    assert_eq!(answer["eventStore"], "unsupported-platform");
-    for file in ["config.yaml", "coexistence.json"] {
-        assert!(world.fgos_file(file).is_file(), "{file}");
-    }
-    assert!(world.state.join("machine-id").is_file());
-    assert!(answer["gitWalWarning"].is_string(), "{answer}");
-    let _ = fs::remove_dir_all(node_dir);
-}
-
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn init_makes_the_machine_and_project_files_in_process_and_never_starts_node() {
     if fgos_identity::confined_by_os() == Some(true) {
@@ -5274,7 +5257,7 @@ impl RunWorld {
         world.path = format!("{}:{agent_free}", node_dir.display());
         fs::write(
             world.home.join(".fgos/config.yaml"),
-            "runner:\n  executors:\n    stub:\n      kind: agent\n      providerModel: stub\n      allowCrossProvider: true\n      invocations:\n        - id: stub-cli\n          via: cli\n          adapter: cli-spawn\n          command: /bin/true\n          args: [\"{prompt}\"]\n",
+            "runner:\n  executors:\n    stub:\n      kind: agent\n      providerModel: stub\n      allowCrossProvider: true\n      invocations:\n        - id: stub-cli\n          via: cli\n          adapter: cli-spawn\n          command: /usr/bin/true\n          args: [\"{prompt}\"]\n",
         )
         .unwrap();
         world.project_config("runner:\n  defaults:\n    tier: standard\n  modelPolicies:\n    stub:\n      standard: stub-model\n  capabilities:\n    docs:write:\n      prefer:\n        - executor: stub\n      tier: standard\n");

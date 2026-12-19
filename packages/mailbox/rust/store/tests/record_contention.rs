@@ -229,6 +229,7 @@ fn wakes_spent(state: &MailboxState) -> u64 {
         .unwrap()
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn two_senders_never_spend_one_remaining_wake_allowance() {
     let fgos = TempFgos::new("race-wake");
@@ -457,6 +458,7 @@ fn first_hook_call(fgos_dir: &std::path::Path) -> fgos_mailbox::hook::shell::She
     outcome
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn an_unbound_heads_hook_call_waits_past_the_hook_wait_for_the_lock_and_still_registers() {
     let fgos = TempFgos::new("register-waits");

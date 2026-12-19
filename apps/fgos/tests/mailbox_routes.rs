@@ -3,7 +3,8 @@
 //! the `mailbox send|inbox [--claim]` verbs. One wiring proof per path; the
 //! behaviours behind them are owned by the store's tests
 //! (`packages/mailbox/rust/store/tests/`).
-#![cfg(unix)]
+// Hook facts are measured on Linux only; elsewhere every CLI is quiet as untested and the hook registers nothing.
+#![cfg(target_os = "linux")]
 
 use std::fs;
 use std::io::Write;

@@ -155,7 +155,7 @@ impl Attempt {
             "runDir": dir,
             "mode": "direct",
             "protocolId": 1,
-            "hostBin": "/bin/true",
+            "hostBin": "/usr/bin/true",
             "payloadRoot": "/",
             "cwd": dir,
             "mutation": "read-only",

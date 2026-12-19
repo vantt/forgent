@@ -9,18 +9,28 @@ mod common;
 #[path = "adapters.rs"]
 mod adapters;
 
+// Hook facts are measured on Linux only; elsewhere the CLIs are quiet as untested (`macos_is_quiet_as_untested`).
+#[cfg(target_os = "linux")]
 #[path = "ancestry.rs"]
 mod ancestry;
 
+// Hook facts are measured on Linux only; elsewhere the CLIs are quiet as untested (`macos_is_quiet_as_untested`).
+#[cfg(target_os = "linux")]
 #[path = "head.rs"]
 mod head;
 
+// Hook facts are measured on Linux only; elsewhere the CLIs are quiet as untested (`macos_is_quiet_as_untested`).
+#[cfg(target_os = "linux")]
 #[path = "head_finder.rs"]
 mod head_finder;
 
+// Hook facts are measured on Linux only; elsewhere the CLIs are quiet as untested (`macos_is_quiet_as_untested`).
+#[cfg(target_os = "linux")]
 #[path = "hook_shell.rs"]
 mod hook_shell;
 
+// Hook facts are measured on Linux only; elsewhere the CLIs are quiet as untested (`macos_is_quiet_as_untested`).
+#[cfg(target_os = "linux")]
 #[path = "hook_payloads.rs"]
 mod hook_payloads;
 
@@ -30,6 +40,8 @@ mod limits_contract;
 #[path = "limits_loader.rs"]
 mod limits_loader;
 
+// Hook facts are measured on Linux only; elsewhere the CLIs are quiet as untested (`macos_is_quiet_as_untested`).
+#[cfg(target_os = "linux")]
 #[path = "nudge.rs"]
 mod nudge;
 

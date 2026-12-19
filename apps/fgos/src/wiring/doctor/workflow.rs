@@ -1626,6 +1626,8 @@ pub(crate) mod tests {
         json!({ "kind": "agent", "providerModel": family, "invocations": [{ "id": "cli", "via": "cli", "command": family, "args": ["-p", "{prompt}"] }] })
     }
 
+    // Confinement (the seat posture) has a driver on Linux only.
+    #[cfg(target_os = "linux")]
     #[test]
     fn core_capabilities_and_agent_pools_bind_a_writing_producer_and_list_their_executor() {
         let world = World::new();
@@ -1660,6 +1662,8 @@ pub(crate) mod tests {
         );
     }
 
+    // Confinement (the seat posture) has a driver on Linux only.
+    #[cfg(target_os = "linux")]
     #[test]
     fn an_executor_that_cannot_carry_the_posture_fails_and_a_core_capability_with_no_pool_is_information(
     ) {
@@ -1754,6 +1758,8 @@ pub(crate) mod tests {
             .unwrap()
     }
 
+    // Confinement (the seat posture) has a driver on Linux only.
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_committed_config_binds_every_seat_of_every_shipped_workflow_and_a_missing_cli_is_only_a_warning(
     ) {
@@ -1880,6 +1886,8 @@ pub(crate) mod tests {
         assert!(passed, "{message}");
     }
 
+    // Confinement (the seat posture) has a driver on Linux only.
+    #[cfg(target_os = "linux")]
     #[test]
     fn an_unproven_family_or_transport_fails_naming_the_executor_the_invocation_and_the_fix() {
         let world = World::shipping(&blind_workflow(true));
@@ -1907,6 +1915,8 @@ pub(crate) mod tests {
         );
     }
 
+    // Confinement (the seat posture) has a driver on Linux only.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_blind_pool_is_resolved_as_a_run_resolves_it() {
         let world = World::shipping(&blind_workflow(true));
@@ -1930,6 +1940,8 @@ pub(crate) mod tests {
         assert!(passed, "{message}");
     }
 
+    // Confinement (the seat posture) has a driver on Linux only.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_project_definition_of_a_shipped_id_is_the_blind_unit_judged() {
         let world = World::shipping(&blind_workflow(false));

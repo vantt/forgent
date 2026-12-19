@@ -46,6 +46,7 @@ fn with_head(fgos: &TempFgos, writer: &str) -> String {
     name_of(&held.value.value)
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn send_records_the_message_and_answers_with_the_delivery_report() {
     let fgos = TempFgos::new("verb-send");
@@ -275,6 +276,7 @@ fn a_claude_head_without_a_session_file_takes_its_version_from_the_executable_it
     assert_eq!(read(&elsewhere.head_text()), None);
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_pi_or_omp_heads_version_is_the_package_version_behind_the_script_or_binary_its_process_runs() {
     use fgos_mailbox::adapters::version::launch_version;

@@ -774,7 +774,7 @@ fn head_sandbox(scene: &Scene, socket: &Path) -> Result<(String, Vec<String>, Pa
         "dispatchId": "head-sandbox-proof",
         "launchMode": "terminal",
         "attemptId": "head-sandbox-proof",
-        "gateCommand": ["/bin/true", "internal", "gate", "--go-socket", runtime_dir.join("fgos/go.sock")],
+        "gateCommand": ["/usr/bin/true", "internal", "gate", "--go-socket", runtime_dir.join("fgos/go.sock")],
         "requestSocket": socket,
         "invocation": { "command": "agent", "args": [], "env": {} },
         "context": context,
