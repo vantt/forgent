@@ -4,6 +4,7 @@ title: "Clean architecture-map.md and component-boundary.md: brief-card layout, 
 status: proposed
 priority: P2
 area: component-authority
+parent: p-imqzfvepfo
 created: 2026-11-28
 ---
 
