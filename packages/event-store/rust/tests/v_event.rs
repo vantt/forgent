@@ -1,3 +1,5 @@
+// Requires a supported platform (`append::append`) and a Git write (`seal` and `sync`).
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 mod common;
 mod reader_support;
 mod sync_support;

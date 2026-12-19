@@ -1,3 +1,5 @@
+// Requires a supported platform (`append::append`) and a Git write (`sync`).
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 //! Own binary: the Git driver resolves its `git` once per process, so the counting
 //! wrapper must be on PATH before the first driver exists and no sibling test may race it.
 mod common;

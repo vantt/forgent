@@ -1,3 +1,5 @@
+// Requires a supported platform (`append::append`) and a Git write (`sync`).
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::sync_support::*;
 use fgos_event_store::{errors::ErrorCode, sync::SyncRecord};
 #[test]

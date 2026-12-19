@@ -1,3 +1,5 @@
+// Requires a Git write (seals and publishes history onto Git refs).
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 //! An Event Store read observes HEAD in the listing that reads the event refs: an attached HEAD costs
 //! no separate HEAD children; a detached or unborn HEAD keeps the two-child observation.
 mod reader_support;

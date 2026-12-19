@@ -1,3 +1,5 @@
+// Requires a Git write (publishes legacy and seal Git refs).
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::reader_support::*;
 use fgos_event_store::{
     cursor::Cursor,

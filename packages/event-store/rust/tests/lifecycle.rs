@@ -1,3 +1,5 @@
+// Requires a supported platform (`lifecycle::maintain`, `append::append`) and a Git write (`seal`).
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 //! Owning proof of the maintain policy of the lifecycle triggers: what a trigger seals, when a publish is due,
 //! and that one failing step does not stop the next.
 use crate::common::Repo;

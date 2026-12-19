@@ -1,6 +1,7 @@
 //! One run of the verbs over a real Event Store in a temp repository, through a test-only adapter of the
 //! `QuestionLog` port: the stream is registered by the shipped consumer registry, payloads pass the store's
 //! validation, and a second writer's answer folds as a conflict behind the first.
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 
 mod store_support;
 use fgos_event_store::{

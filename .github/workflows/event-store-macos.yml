@@ -8,6 +8,7 @@ on:
       - 'packages/durable-file/**'
       - 'packages/questions/**'
       - 'domains/coding/**'
+      - 'apps/fgos/**'
       - '.github/workflows/event-store-macos.yml'
   workflow_dispatch:
 
@@ -67,3 +68,27 @@ jobs:
       - name: First recorded write through the coding verb
         shell: bash
         run: cargo test --locked -p fgos-coding --test authority_check_verb --no-fail-fast
+
+      # One result line per crate the macOS leg of ci.yml still leaves out for the Event Store: a crate whose
+      # whole test run is green here leaves that list. Each crate runs on its own so one red crate never hides
+      # the others, and the step fails after the last one when any was red.
+      - name: Crates the macOS leg leaves out for the Event Store
+        shell: bash
+        timeout-minutes: 25
+        run: |
+          failed=()
+          for crate in \
+            fgos fgos-questions fgos-work-state fgos-checkout fgos-mailbox \
+            fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe fgos-coding; do
+            echo "::group::cargo test -p $crate"
+            if perl -e 'alarm 600; exec @ARGV' cargo test --locked --no-fail-fast -p "$crate" > "crate-$crate.log" 2>&1; then
+              echo "CRATE-RESULT $crate green"
+            else
+              echo "CRATE-RESULT $crate red"
+              failed+=("$crate")
+            fi
+            grep -E '^(test result|error|failures:|     Running)|FAILED|panicked' "crate-$crate.log" | tail -80
+            echo "::endgroup::"
+          done
+          echo "red crates: ${failed[*]:-none}"
+          test "${#failed[@]}" -eq 0

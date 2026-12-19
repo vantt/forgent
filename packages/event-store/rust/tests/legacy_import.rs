@@ -1,3 +1,5 @@
+// Requires a Git write (writes legacy seal trees and Git refs).
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::reader_support::{fenced_legacy, Fixture};
 use fgos_event_store::legacy_import::*;
 use std::{fs, process::Command};

@@ -5,7 +5,9 @@
 //! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
 
 mod common;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod reader_support;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod sync_support;
 
 #[path = "append_recovery.rs"]

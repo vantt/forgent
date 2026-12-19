@@ -1,3 +1,5 @@
+// Requires a supported platform (`append::append`) and a Git write (`sync` and `seal`).
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::reader_support;
 use crate::sync_support::*;
 use fgos_event_store::{envelope::Seal, errors::ErrorCode, sync::sync_status};
