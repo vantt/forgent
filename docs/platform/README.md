@@ -149,7 +149,7 @@ Hand-written registry rows the model does not hold (non-component areas and port
 5. Use a discussion scratchpad for multi-round shaping.
 6. Promote settled content into the right canonical doc.
 7. Update links and verification pointers. For cross-area changes, follow the
-   [map registration and verification ritual](architecture-map.md#9-luật-vận-hành-bản-đồ),
+   [map registration and verification ritual](system-architecture/history/architecture-map-carriage.md#9-luật-vận-hành-bản-đồ),
    [boundary change rule](component-boundary.md#5-how-to-change) and
    [six-question acceptance test](platform-foundations.md#l5-definition-of-done-sáu-câu-hỏi).
 
