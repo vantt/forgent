@@ -27,6 +27,95 @@ saving is 28% CPU on a fresh path, zero in a shared build dir that already holds
 is about 585 CPU-s but took 17 wall minutes: the run is starved by other agents' builds (phase 8), which sccache does
 not fix. (4) Not measured: a change in a low crate then rebuild; the 2026-11-24 stall under many concurrent builds.
 
+## Implementation record (2026-12-19, worktree `sc13`, branch `plan/sc13`, base 0a9b55a09d)
+
+Binary: the spike's prebuilt sccache 0.21.0 (x86_64 musl), re-verified against its archive's sha256
+(`178e37c0...65c80`), copied into a private folder; nothing installed globally, no `~/.cargo/config.toml` or shell
+change. Every measurement used a private `SCCACHE_DIR`, a private socket (`SCCACHE_SERVER_UDS`) and its own build
+folders, all deleted at the end.
+
+### Step 1: stress check (the 2026-11-24 stall risk)
+
+Five cold `cargo build -p fgos-coding` at once, each in its own fresh build folder, 24 jobs each, against one
+server (private socket, `CARGO_INCREMENTAL=0`, `SCCACHE_BASEDIRS` set), each bounded by a 30-minute timeout, started
+at 1-minute load 1.0: 1545 compile requests (1225 executed, more than the 754 of the stall), all five exited 0 in
+122-128 s, load peak about 18, `Cache errors 0`, `Cache timeouts 0`. The 10 "compilation failures" in the
+statistics are build-script probe compiles that fail by design (every build exited 0). No stall, no hang: adopted.
+
+### Where `SCCACHE_BASEDIRS` is read (measured, decides the server's start)
+
+Build from a second checkout path into a fresh folder, cache warm from the first path, Rust hits / misses:
+
+| server's `SCCACHE_BASEDIRS` | build's `SCCACHE_BASEDIRS` | Rust hits / misses |
+|---|---|---|
+| unset | the build's own checkout | 209 / 2 |
+| the build's own checkout | the same | 209 / 2 |
+| a list holding the build's checkout | the build's own checkout | 209 / 2 |
+| a path that is not the checkout | the build's own checkout | 191 / 20 (every workspace crate missed) |
+| a list holding the build's checkout | a path that is not the checkout | 194 / 17 |
+
+A value on the server wins over the build's; with none on the server, each build's own value is used. So `run.rs`
+starts the server itself, with no `SCCACHE_BASEDIRS` in its environment, before the cargo child (a server
+auto-started by the first `rustc` call would inherit the first build's checkout and miss every other worktree).
+
+### Step 4: the cache on the new dev profile (`[profile.dev] debug = "line-tables-only"`)
+
+Arm `ws` of the protocol (`cargo test --workspace --no-run`), `CARGO_BUILD_JOBS=8` (the gate's bound), from a
+throw-away worktree at the branch head. A repeat started at 1-minute load at most 6 or after at most 300 s of
+waiting (other agents kept the load at 20-30; every repeat waited 30-255 s). CPU-s = user+sys of the cargo tree plus
+the sccache server's own tree (the server ran in the foreground under `time`, one server per repeat); `written` =
+`/proc/diskstats` delta of the whole disk; `out` = the build folder after the repeat. Arm `none` is today's default
+(`CARGO_INCREMENTAL` unset); arm `cache` is the env `run.rs` now passes (`RUSTC_WRAPPER`, `CARGO_INCREMENTAL=0`,
+`SCCACHE_BASEDIRS=<checkout>:<main>`).
+
+A fresh build folder each repeat (a new worktree with its own build folder, or one after a clean), the cache warm
+from a build at another checkout path, interleaved:
+
+| rep | start | wall s | CPU-s (cargo + server) | written GB | out GB | Rust hits | load 1m start / end |
+|---|---|---|---|---|---|---|---|
+| cache cold (warm-up, other path) | 16:44 | 260.4 | 482.4 (268.6 + 213.8) | 8.0 | 10.8 | 0 / 257 | 6.0 / 61.4 |
+| none 1 | 16:52 | 366.9 | 523.0 | 11.7 | 15.0 | | 5.8 / 21.9 |
+| cache 1 | 17:00 | 182.6 | 307.3 (277.4 + 29.9) | 7.1 | 10.8 | 253 / 257 | 5.6 / 52.0 |
+| none 2 | 17:07 | 327.5 | 519.6 | 11.8 | 15.0 | | 5.9 / 23.3 |
+| cache 2 | 17:15 | 167.5 | 285.6 (269.5 + 16.1) | 6.9 | 10.8 | 257 / 257 | 5.9 / 42.6 |
+| none 3 | 17:20 | 328.3 | 500.8 | 11.4 | 15.0 | | 5.9 / 24.9 |
+| cache 3 | 17:27 | 180.7 | 283.7 (267.6 + 16.1) | 6.9 | 10.8 | 257 / 257 | 5.5 / 44.6 |
+| **median none / cache** | | **328.3 / 180.7 (-45 %)** | **519.6 / 285.6 (-45 %)** | **11.7 / 6.9 (-41 %)** | **15.0 / 10.8** | | |
+
+The first cached build costs no more than an uncached one (482 vs 520 CPU-s). The cache held 288-299 MB after it.
+
+A warm build folder per arm, a one-line edit in `packages/process/rust/src/lib.rs` (a new public constant; nearly
+every workspace crate depends on fgos-process) before each pair, 27 packages rebuilt, interleaved (warm-ups: none
+529.4 CPU-s, cache 313.7 CPU-s with 238 / 257 hits):
+
+| rep | wall s none / cache | CPU-s none / cache (cargo + server) | written GB none / cache | Rust hits (cache) |
+|---|---|---|---|---|
+| 1 | 309.8 / 155.7 | 166.3 / 293.4 (232.4 + 61.0) | 11.1 / 5.7 | 0 / 22 |
+| 2 | 207.8 / 153.5 | 159.3 / 283.7 (225.3 + 58.4) | 7.5 / 4.9 | 0 / 22 |
+| 3 | 205.3 / 160.4 | 162.6 / 287.1 (228.2 + 58.9) | 7.7 / 5.1 | 0 / 22 |
+| **median** | **207.8 / 155.7 (-25 %)** | **162.6 / 287.1 (+77 %)** | **7.7 / 5.1 (-34 %)** | |
+
+Build folders at the end: none 17 GB (incremental state), cache 11 GB. The cache grew by about 66 MB per edit.
+
+Reading: on a fresh path the cache halves CPU-s and wall (it serves 253-257 of 257 cacheable units; test
+executables, build scripts, proc-macros and linking stay uncached). After an edit to a low crate in a warm folder
+nothing below the edit hits (every rebuilt unit depends on the edited crate), so the cost is `CARGO_INCREMENTAL=0`:
++77 % CPU-s, but -25 % wall and -34 % bytes written, since incremental state is what the disk-bound build writes.
+That trade (fresh worktrees and cleaned folders much cheaper, the edit loop dearer in CPU, cheaper in wall) is a
+per-user choice, which is what the opt-in switch is. Not measured: the cache with incremental kept (sccache cannot
+cache incremental units at all), more than five concurrent builds against one server.
+
+### Closing note
+
+Criteria: 1 [core] met (this record; the default path is unchanged: with `verify.compileCache` off the cargo child's
+env is exactly today's, asserted by the owning heavy-run test). 2 [core] met (step 1 above, no hang). 3 [core] met
+(`a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_node_child` over the spawn spec, off and
+on; `the_compile_cache_needs_sccache_0_21_and_starts_a_user_only_server_without_bases` for a pre-0.21 binary, the
+user-only folder and the server's start). 4 [debt-ok] met (`docs/how-to/use-fast-test-feedback-commands.md`, the
+unit `fgos doc locate` ranked for the draft). 5 [core] met (commit `ab1d7809d4`; `rg CARGO_PROFILE_DEV_DEBUG` finds
+no code; the dependency-only `[profile.dev.package."*"]` entry is folded into `[profile.dev]`). Closing report:
+`reports/implement-261219-1643-phase-07-closing.md`.
+
 ## Prior art (read before this phase, so it is not rediscovered)
 
 - Row `p-vyzy7isj3z` (archived, wontfix/dropped) asked "stop rebuilding the same code on every machine". Its cause list
@@ -119,6 +208,10 @@ Outcome: the owner chose B (opt-in, local). The full-workspace measurement above
 
 Now: this phase file only. If option B: `Cargo.toml` (dev profile, step 5), `domains/coding/rust/src/test/run.rs`, `domains/coding/rust/tests/`, the land gate's
 cargo spawn site, `packages/distribution/contracts/doctor-registry.v1.json`, `changelog.d/`.
+Touched as well (implementation record): `domains/coding/rust/src/cli.rs` (the port), `core/config-standard/verify.yaml`
+and `core/config-schema/verify.schema.yaml` (the switch), `apps/fgos/src/wiring/doctor/` (the row's adapter), the
+doctor docs the registry tests read, `scripts/lib/git-one-door-declarations.v1.json` and the mutation census, the
+coding pack's `test` description and its component-authority paragraph, and the how-to of the run.
 
 ## Owner question (one, batched; trust boundary: sandbox and a new long-lived process)
 
