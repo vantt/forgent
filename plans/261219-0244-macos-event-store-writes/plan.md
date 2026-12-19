@@ -103,9 +103,9 @@ switch could go on.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Turn the switch on for macOS and prove the first write](phase-01-switch-on-and-first-write.md) | - | packages/event-store/rust/**, packages/questions/rust/**, packages/execution/node-addon/src/event_store.rs, apps/fgos/src/wiring/doctor/event_store.rs, .github/workflows/event-store-macos.yml, docs/platform/event-store/spec.md | 1 | ready |
-| 2 | [Lift the in-crate gates](phase-02-lift-the-gates.md) | 1 | packages/event-store/rust/**, .github/workflows/event-store-macos.yml | 2 | ready |
-| 3 | [Bring the crates back into the macOS leg and close](phase-03-crates-back-and-close.md) | 2 | .github/workflows/event-store-macos.yml, .github/workflows/ci.yml, packages/questions/rust/**, docs/platform/event-store/spec.md, docs/platform/packaging-distribution/spec.md, changelog.d/261219-0244-macos-event-store-writes.md, plans/261219-0244-macos-event-store-writes/reports | 3 | ready |
+| 1 | [Turn the switch on for macOS and prove the first write](phase-01-switch-on-and-first-write.md) | - | packages/event-store/rust/**, packages/questions/rust/**, packages/execution/node-addon/src/event_store.rs, apps/fgos/src/wiring/doctor/event_store.rs, .github/workflows/event-store-macos.yml, docs/platform/event-store/spec.md | 1 | parked |
+| 2 | [Lift the in-crate gates](phase-02-lift-the-gates.md) | 1 | packages/event-store/rust/**, .github/workflows/event-store-macos.yml | 2 | parked |
+| 3 | [Bring the crates back into the macOS leg and close](phase-03-crates-back-and-close.md) | 2 | .github/workflows/event-store-macos.yml, .github/workflows/ci.yml, packages/questions/rust/**, docs/platform/event-store/spec.md, docs/platform/packaging-distribution/spec.md, changelog.d/261219-0244-macos-event-store-writes.md, plans/261219-0244-macos-event-store-writes/reports | 3 | parked |
 
 ## Unattended run
 
