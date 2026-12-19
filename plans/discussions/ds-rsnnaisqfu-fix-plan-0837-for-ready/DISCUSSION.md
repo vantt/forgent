@@ -1,7 +1,7 @@
 ---
 id: ds-rsnnaisqfu
 title: "Make plan 261124-0837 pass the plan contract so it can be approved as ready"
-status: paused
+status: settled
 source:
   - p-jz2d2oid2m
 created: 2026-11-24
