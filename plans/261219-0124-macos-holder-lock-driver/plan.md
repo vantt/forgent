@@ -115,7 +115,7 @@ need it are ignored. This plan does not change that. No macOS listing existed be
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [List lock holders on macOS and measure the kernel's lock flag](phase-01-macos-holder-listing.md) | - | packages/process/rust/src/platform/macos.rs, packages/process/rust/tests/holders_multiprocess.rs, .github/workflows/holder-lock-cross-platform.yml, docs/platform/process/spec.md | 1 | parked |
+| 1 | [List lock holders on macOS and measure the kernel's lock flag](phase-01-macos-holder-listing.md) | - | packages/process/rust/src/platform/macos.rs, packages/process/rust/tests/holders_multiprocess.rs, .github/workflows/holder-lock-cross-platform.yml, docs/platform/process/spec.md | 1 | ready |
 | 2 | [Admit borrowed locks, read holders and add the atomic exchange](phase-02-macos-port-admission.md) | 1 | packages/holder-lock/rust/src/**, packages/holder-lock/rust/tests/**, packages/durable-file/rust/src/lib.rs, docs/platform/holder-lock/spec.md, `apps/fgos/src/wiring/doctor/holder_lock.rs` | 2 | parked |
 | 3 | [Move Git to the exchange, run Git on macOS, close](phase-03-git-on-macos-and-close.md) | 2 | packages/git/rust/src/native_lock.rs, packages/git/contracts/mutation-census.v1.json, .github/workflows/holder-lock-cross-platform.yml, .github/workflows/ci.yml, docs/platform/git/spec.md, docs/platform/packaging-distribution/spec.md, changelog.d/261219-0124-macos-holder-lock.md, plans/261219-0124-macos-holder-lock-driver/reports, `packages/git/rust/tests/publication.rs` | 3 | parked |
 
