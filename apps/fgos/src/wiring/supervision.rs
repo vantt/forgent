@@ -5608,10 +5608,27 @@ fn run_slots(root: &Path) -> Value {
         .iter()
         .map(|s| json!({"k": s.k, "held": s.held}))
         .collect();
-    json!({"lanes": {
-        "ceiling": ceiling, "live": view.live,
-        "free": ceiling.map(|_| view.free), "seats": seats,
-    }})
+    json!({
+        "lanes": {
+            "ceiling": ceiling, "live": view.live,
+            "free": ceiling.map(|_| view.free), "seats": seats,
+        },
+        "heads": {"stranded": stranded_heads_of(root, &running_heads(root, &[]))},
+    })
+}
+
+/// The live heads started on a release other than the active one, each `{head, release, active}` from the
+/// `hostBin` of its envelope: they call the retired route name and must be restarted (run-supervisor spec, section 7).
+fn stranded_heads_of(root: &Path, heads: &BTreeSet<String>) -> Vec<Value> {
+    heads
+        .iter()
+        .filter_map(|role| {
+            let run_dir = PathBuf::from(head_placement(root, role)?["runDir"].as_str()?);
+            let envelope = read_json(&run_dir.join("envelope.json"))?;
+            let (release, active) = fgos_run_supervisor::envelope::stranded_on(&envelope, root)?;
+            Some(json!({"head": role, "release": release, "active": active}))
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -6703,8 +6720,9 @@ pub fn answer(
         Verb::Slots => {
             let data = run_slots(root);
             let lanes = &data["lanes"];
+            let stranded = data["heads"]["stranded"].as_array().map_or(0, Vec::len);
             let text = format!(
-                "lanes: ceiling {} live {} free {}",
+                "lanes: ceiling {} live {} free {}; stranded heads (restart): {stranded}",
                 lanes["ceiling"], lanes["live"], lanes["free"]
             );
             Ok(done(data, text))
@@ -7735,6 +7753,58 @@ mod tests {
             }]
         );
         assert_eq!(dead_sockets_of(root, &heads, &ports), first);
+    }
+
+    #[test]
+    fn a_live_head_whose_host_lies_in_another_release_than_the_active_one_is_listed_stranded() {
+        let scratch = scratch_root("stranded-heads");
+        let root = scratch.as_path();
+        let hex = |c: char| c.to_string().repeat(64);
+        std::fs::create_dir_all(root.join(".fgos/installation")).unwrap();
+        std::fs::write(
+            root.join(".fgos/installation/activation.json"),
+            json!({"status": "ready", "artifactDigest": format!("sha256:{}", hex('b'))})
+                .to_string(),
+        )
+        .unwrap();
+        let mut heads = BTreeSet::new();
+        for (role, host) in [
+            (
+                "head:lead-old",
+                format!("/s/releases/sha256-{}/bin/fgos", hex('a')),
+            ),
+            (
+                "head:lead-new",
+                format!("/s/releases/sha256:{}/bin/fgos", hex('b')),
+            ),
+            ("head:lead-dev", "/work/target/debug/fgos".to_owned()),
+        ] {
+            let lineage = role.strip_prefix("head:").unwrap();
+            let run_dir = root.join("runs").join(lineage);
+            std::fs::create_dir_all(&run_dir).unwrap();
+            std::fs::write(
+                run_dir.join("envelope.json"),
+                json!({"hostBin": host}).to_string(),
+            )
+            .unwrap();
+            let rotation = root.join(".fgos/runtime/session-rotation").join(lineage);
+            std::fs::create_dir_all(&rotation).unwrap();
+            std::fs::write(
+                rotation.join("placement.json"),
+                json!({"placement": {"host": "terminal", "key": "k"}, "runDir": run_dir})
+                    .to_string(),
+            )
+            .unwrap();
+            heads.insert(role.to_owned());
+        }
+        assert_eq!(
+            stranded_heads_of(root, &heads),
+            vec![json!({
+                "head": "head:lead-old",
+                "release": format!("sha256:{}", hex('a')),
+                "active": format!("sha256:{}", hex('b')),
+            })]
+        );
     }
 
     fn idle_pane(_: &fgos_session_host::Placement, _: &Path) -> wake::Activity {

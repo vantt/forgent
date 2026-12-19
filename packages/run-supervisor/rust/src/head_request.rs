@@ -5126,6 +5126,45 @@ fn run_verb(
     run_bounded_command(cmd, body, cfg.verb_timeout, |_| ())
 }
 
+/// What the retired route name `internal head-request` answers: a head whose supervisor still speaks the old
+/// route name is running an older release than this host, so it is refused `head-restart-required` (never served:
+/// a second live route would outlive the rename). `args` are the route's own (`--protocol 1 --run-dir <dir>`); the
+/// detail names the head's release (from the run dir's envelope) and the active one. Returns the exit code
+/// (`EXIT_VERSION_MISMATCH`) and the one answer line.
+pub fn restart_required(args: &[String]) -> (i32, Value) {
+    let envelope = args
+        .iter()
+        .position(|a| a == "--run-dir")
+        .and_then(|at| args.get(at + 1))
+        .and_then(|dir| crate::envelope::read_verified(&Path::new(dir).join("envelope.json")).ok());
+    let release = |at: Option<String>| at.unwrap_or_else(|| "unknown".to_owned());
+    let (head, active) = envelope
+        .as_ref()
+        .map(|envelope| {
+            let root = envelope["session"]["projectRoot"]
+                .as_str()
+                .or_else(|| envelope["cwd"].as_str())
+                .map(PathBuf::from)
+                .unwrap_or_default();
+            (
+                envelope["hostBin"]
+                    .as_str()
+                    .and_then(crate::envelope::release_of_host_bin),
+                crate::envelope::active_release(&root),
+            )
+        })
+        .unwrap_or_default();
+    let message = format!(
+        "this head started on release {} and the active release is {}: the route head-request was replaced by head-relay; restart the head (the supervisor rotates it with session rotate) to run on the active release",
+        release(head),
+        release(active)
+    );
+    (
+        crate::route::EXIT_VERSION_MISMATCH,
+        json!({"v": 1, "protocol": 1, "result": "error", "code": "head-restart-required", "message": message}),
+    )
+}
+
 /// The host route that answers a policy verb: `head-questions` for `questions *`, `head-relay` for every other one
 /// (the relay verbs of [`crate::head_relay::RELAY_VERBS`] and the session lineage verbs of [`SESSION_VERBS`]).
 fn policy_route(verb: &str) -> &'static str {

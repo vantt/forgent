@@ -1,0 +1,1 @@
+- Fixed: a long-lived agent session started before a release upgrade that renames an internal route now gets a clear "restart this head" refusal naming both releases, and `fgos slots` lists such stranded sessions.

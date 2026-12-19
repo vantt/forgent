@@ -97,6 +97,35 @@ pub fn host_bin_is_current(envelope: &Value) -> bool {
         .is_some_and(|me| me == named)
 }
 
+/// The release a host path lies in: the digest directory after the last `releases` component of
+/// `<state>/releases/<digest>/bin/fgos`, spelled `sha256:<hex>` (the store also writes `sha256-<hex>`). A host
+/// outside a release store (a dev build) names none.
+pub fn release_of_host_bin(host_bin: &str) -> Option<String> {
+    let parts: Vec<_> = std::path::Path::new(host_bin).components().collect();
+    let at = parts.iter().rposition(|c| c.as_os_str() == "releases")?;
+    let dir = parts.get(at + 1)?.as_os_str().to_str()?;
+    let hex = dir
+        .strip_prefix("sha256:")
+        .or_else(|| dir.strip_prefix("sha256-"))?;
+    Some(format!("sha256:{hex}"))
+}
+
+/// The `artifactDigest` of the project's ready activation, if there is one.
+pub fn active_release(project_root: &std::path::Path) -> Option<String> {
+    fgos_host_runtime::activation::ready_activation(project_root)?["artifactDigest"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// `(the head's release, the active one)` when the envelope's `hostBin` lies in a release other than the
+/// active one: the head runs old code against a newer host and must be restarted. A dev host, or a project with
+/// no ready activation, strands nobody.
+pub fn stranded_on(envelope: &Value, project_root: &std::path::Path) -> Option<(String, String)> {
+    let head = release_of_host_bin(envelope["hostBin"].as_str()?)?;
+    let active = active_release(project_root)?;
+    (head != active).then_some((head, active))
+}
+
 #[cfg(test)]
 mod tests {
     use super::host_of;

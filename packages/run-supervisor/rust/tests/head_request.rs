@@ -4441,6 +4441,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "busy",
             "caller-not-under-gate",
             "footprint-change-refused",
+            "head-restart-required",
             "land-branch-lead-only",
             "lock-busy",
             "not-a-file",
@@ -7285,4 +7286,39 @@ fn a_queued_check_names_the_seat_holder_on_its_ticket_and_keeps_its_waiting_mark
         "a check that takes the seat removes its waiting marker"
     );
     let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn the_retired_route_name_head_request_is_refused_head_restart_required_naming_both_releases() {
+    let root = std::env::temp_dir().join(format!("fgos-head-restart-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let run_dir = root.join("run");
+    fs::create_dir_all(&run_dir).unwrap();
+    fs::create_dir_all(root.join(".fgos/installation")).unwrap();
+    let old = format!("sha256:{}", "a".repeat(64));
+    let active = format!("sha256:{}", "b".repeat(64));
+    fs::write(
+        root.join(".fgos/installation/activation.json"),
+        json!({"status": "ready", "artifactDigest": active}).to_string(),
+    )
+    .unwrap();
+    let mut envelope = json!({
+        "v": 3, "protocolId": 1, "cwd": root,
+        "hostBin": format!("/state/releases/sha256-{}/bin/fgos", "a".repeat(64)),
+    });
+    let digest = fgos_run_supervisor::envelope::digest(&envelope).unwrap();
+    envelope["digest"] = json!(digest);
+    fs::write(run_dir.join("envelope.json"), envelope.to_string()).unwrap();
+    let args: Vec<String> = ["--protocol", "1", "--run-dir", run_dir.to_str().unwrap()]
+        .map(String::from)
+        .to_vec();
+    let (exit, answer) = fgos_run_supervisor::head_request::restart_required(&args);
+    assert_eq!(exit, 3);
+    assert_eq!(answer["code"], "head-restart-required", "{answer}");
+    let message = answer["message"].as_str().unwrap();
+    assert!(
+        message.contains(&old) && message.contains(&active),
+        "{message}"
+    );
+    let _ = fs::remove_dir_all(&root);
 }

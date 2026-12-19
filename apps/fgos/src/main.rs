@@ -298,6 +298,17 @@ fn main() {
                 wiring::head_relay::ticket_main(&rest)
             });
         }
+        // `head-request ...`: the retired route name a head started on an older release still calls; refused, never
+        // served (see `fgos_run_supervisor::head_request::restart_required`).
+        if args.get(2).is_some_and(|a| a == "head-request") {
+            let rest: Vec<String> = args[3..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            let (code, answer) = fgos_run_supervisor::head_request::restart_required(&rest);
+            println!("{answer}");
+            std::process::exit(code);
+        }
         // `source-payload <root>`: the one source-payload rule, for the release builder (see
         // `fgos_distribution::source_payload`).
         if args.get(2).is_some_and(|a| a == "source-payload") {

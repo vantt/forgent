@@ -348,6 +348,7 @@
     "path-outside-grant": "land and session save: a path that lies in no entry of envelope.session.writes",
     "write-outside-footprint": "run only: a writes path the lead's plan footprint (the effective one: trunk tip plus pending widens) does not cover",
     "footprint-change-refused": "land only: a lead's paths land that changes the footprint of its own plan's plan.md against the trunk tip by anything other than the pending widens the door writes in; the widen verb is the one door a lead changes its footprint through",
+    "head-restart-required": "answered by the host to the retired route name `internal head-request`, which a head started on an older release still calls: the detail names the head's release and the active one; the head must be restarted (session rotate), never served",
     "verb-failed": "the route child failed; detail is the entry's own code (for example head-key-used, bad-persona, start-refused) or the exit",
     "verb-timeout": "the verb ran longer than verbTimeoutMs",
     "reply-too-large": "the verb answered, but its data does not fit one reply frame (maxReplyBytes); the detail names the size. A route child that sees a host answer over its own bound refuses with this code too"
