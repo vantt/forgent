@@ -5,7 +5,7 @@ domain: coding
 source:
   - p-ne4dy2tgvr
   - owner request 2026-12-19
-discussion: open
+status: open
 ---
 
 ## 1. Trạng thái hiện tại
