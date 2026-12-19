@@ -435,8 +435,7 @@ jobs:
         run: |
           exclude=()
           for crate in \
-            fgos fgos-questions fgos-work-state fgos-checkout fgos-mailbox \
-            fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe fgos-workflow fgos-coding; do
+            fgos fgos-mailbox fgos-execution-engine fgos-run-supervisor fgos-workflow; do
             exclude+=(--exclude "$crate")
           done
           cargo test --locked --workspace --no-fail-fast "${exclude[@]}"
