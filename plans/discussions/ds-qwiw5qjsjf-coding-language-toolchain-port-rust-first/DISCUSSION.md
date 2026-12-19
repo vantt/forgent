@@ -6,6 +6,7 @@ source:
   - p-ne4dy2tgvr
   - owner request 2026-12-19
 status: open
+created: 2026-12-19
 ---
 
 ## 1. Trạng thái hiện tại
