@@ -2,12 +2,11 @@
 contract: plan-v1
 title: "A shaper head opened by fgos session start exits at once on the folder-trust question: the confined claude home trusts the worktree path but not the main checkout (runner, P1)"
 lane: fast
-status: running
+status: done
 priority: P1
 blockedBy: []
-base: 0a9b55a09d8562d808ec79e446cabccdef86c1b7
 host: fg-server-sqs7es
-lead: head:lead-forgent-261219-1634-fast-p-55ff7
+lead: lead
 source:
   - p-7t2jdbzscj
 footprint:

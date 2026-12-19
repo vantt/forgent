@@ -1,7 +1,8 @@
 ---
 id: p-7t2jdbzscj
 title: "A shaper head opened by fgos session start exits at once on the folder-trust question: the confined claude home trusts the worktree path but not the main checkout (runner, P1)"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: runner
 workType: task
