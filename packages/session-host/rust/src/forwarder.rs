@@ -60,11 +60,17 @@ impl Refused {
     }
 }
 
-/// Whether `value` is one of `allowed`: an exact match, or, for an allowed value ending in `*`, any value with that prefix.
+/// Whether `value` is one of `allowed`: an exact match; for an allowed value ending in `*`, any value with that prefix;
+/// for one starting with `*` (such as `*/plan`), any value with that suffix.
 fn value_allowed(allowed: &[String], value: &str) -> bool {
-    allowed.iter().any(|a| match a.strip_suffix('*') {
-        Some(prefix) => value.starts_with(prefix),
-        None => a == value,
+    allowed.iter().any(|a| {
+        if let Some(prefix) = a.strip_suffix('*') {
+            value.starts_with(prefix)
+        } else if let Some(suffix) = a.strip_prefix('*') {
+            value.ends_with(suffix)
+        } else {
+            a == value
+        }
     })
 }
 
@@ -756,4 +762,26 @@ pub fn read_answer(
             }
         });
     Err((code, message))
+}
+
+#[cfg(test)]
+mod value_matcher_tests {
+    use super::value_allowed;
+
+    fn allowed(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| (*v).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_leading_star_value_matches_by_suffix_and_the_other_forms_are_unchanged() {
+        let plan = allowed(&["main", "*/plan"]);
+        assert!(value_allowed(&plan, "main"));
+        assert!(value_allowed(&plan, "261220-0011-head-grants/plan"));
+        for refused in ["feature", "HEAD~1", "plan", "a/plan/x", "main2", ""] {
+            assert!(!value_allowed(&plan, refused), "{refused}");
+        }
+        let prefixed = allowed(&["head:secretary-*"]);
+        assert!(value_allowed(&prefixed, "head:secretary-miu"));
+        assert!(!value_allowed(&prefixed, "head:lead-x"));
+    }
 }
