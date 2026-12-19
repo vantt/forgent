@@ -31,6 +31,8 @@ pub const QUEUE_SWITCH_ENV: &str = "FGOS_FULL_SUITE_QUEUE";
 /// The run metrics and audit files, relative to the main checkout (the Node selector's names, so history stays).
 pub const RUN_METRICS_PATH: &str = ".fgos/runtime/test-affected-runs.jsonl";
 pub const AUDIT_PATH: &str = ".fgos/runtime/test-affected-audit.jsonl";
+/// How long a finished child's stderr copy may take to drain.
+const TEE_DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long a map writer waits for another.
 const MAP_LOCK_WAIT_MS: u64 = 15_000;
 
@@ -53,6 +55,8 @@ pub struct ChildSpec {
     pub env: Vec<(String, String)>,
     pub cwd: PathBuf,
     pub scrub: bool,
+    /// When set, the child's stderr still reaches the caller's stderr and is also copied to this file.
+    pub stderr_copy: Option<PathBuf>,
 }
 
 /// A hold on the `full-suite` queue; dropping it releases the queue.
@@ -140,6 +144,22 @@ pub fn spawn_child(spec: &ChildSpec) -> i32 {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+    let copy = match &spec.stderr_copy {
+        Some(path) => match std::fs::File::create(path) {
+            Ok(file) => {
+                command.stderr(Stdio::piped());
+                Some(file)
+            }
+            Err(error) => {
+                eprintln!(
+                    "coding test: stderr not copied: {}: {error}",
+                    path.display()
+                );
+                None
+            }
+        },
+        None => None,
+    };
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
@@ -147,11 +167,23 @@ pub fn spawn_child(spec: &ChildSpec) -> i32 {
             return 127;
         }
     };
+    let tee = copy
+        .zip(child.stderr.take())
+        .map(|(file, from)| std::thread::spawn(move || tee_stderr(from, file)));
     let record = fgos_process::facts::identity_of_child(fgos_process::ProcId(child.id()))
         .map(|tuple| tuple.to_record());
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => return exit_code(status),
+            Ok(Some(status)) => {
+                // The copy ends when every holder of the pipe closes it; a process the child left behind may keep
+                // it open, so the wait is bounded and the copy holds what the child itself wrote by then.
+                let waited = Instant::now();
+                while tee.as_ref().is_some_and(|t| !t.is_finished()) && waited.elapsed() < TEE_DRAIN
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                return exit_code(status);
+            }
             Ok(None) => {}
             Err(_) => return 1,
         }
@@ -167,6 +199,39 @@ pub fn spawn_child(spec: &ChildSpec) -> i32 {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+}
+
+/// Copies a child's stderr to the caller's stderr and to `file` until the child closes it; a failed write to the
+/// file stops only the copy, never the passthrough.
+fn tee_stderr(mut from: impl std::io::Read, mut file: std::fs::File) {
+    use std::io::Write;
+    let mut buffer = [0u8; 8192];
+    let mut copying = true;
+    while let Ok(n) = from.read(&mut buffer) {
+        if n == 0 {
+            break;
+        }
+        let mut out = std::io::stderr().lock();
+        let _ = out.write_all(&buffer[..n]);
+        let _ = out.flush();
+        copying = copying && file.write_all(&buffer[..n]).is_ok();
+    }
+}
+
+/// The targets cargo names in its `error: test failed, to rerun pass `<target>`` lines, first seen first, once each.
+fn failed_cargo_targets(stderr: &str) -> Vec<String> {
+    const MARK: &str = "to rerun pass `";
+    let mut targets: Vec<String> = Vec::new();
+    for line in stderr.lines() {
+        let Some(at) = line.find(MARK) else { continue };
+        let rest = &line[at + MARK.len()..];
+        let Some(end) = rest.find('`') else { continue };
+        let target = rest[..end].to_owned();
+        if !targets.contains(&target) {
+            targets.push(target);
+        }
+    }
+    targets
 }
 
 fn exit_code(status: std::process::ExitStatus) -> i32 {
@@ -362,6 +427,7 @@ fn runner_spec(
         env,
         cwd: root.to_path_buf(),
         scrub: true,
+        stderr_copy: None,
     }
 }
 
@@ -502,24 +568,33 @@ fn run_body(
         let _ = std::fs::remove_file(&failed_log);
     }
     let (mut cargo_seconds, mut cargo_cpu_seconds, mut cargo_status) = (None, None, None);
+    let mut cargo_failed = None;
     if shape.runs_cargo && interrupted().is_none() {
+        let _ = std::fs::create_dir_all(&scratch);
+        let cargo_stderr = scratch.join(format!("cargo-stderr-{pid}.txt"));
         let started = Instant::now();
         let cpu_before = fgos_process::facts::children_cpu_seconds();
+        // Every selected test binary runs even after a red one, so one red run names every red binary.
         let code = (ports.spawn)(&ChildSpec {
             program: "cargo".to_owned(),
-            args: ["test".to_owned()]
+            args: ["test".to_owned(), "--no-fail-fast".to_owned()]
                 .into_iter()
                 .chain(shape.cargo_args.iter().cloned())
                 .collect(),
             env: Vec::new(),
             cwd: ports.root.clone(),
             scrub: true,
+            stderr_copy: Some(cargo_stderr.clone()),
         });
         cargo_seconds = Some(started.elapsed().as_secs_f64());
         cargo_cpu_seconds = cpu_before
             .zip(fgos_process::facts::children_cpu_seconds())
             .map(|(before, after)| (after - before).max(0.0));
         cargo_status = Some(code);
+        cargo_failed = Some(failed_cargo_targets(
+            &std::fs::read_to_string(&cargo_stderr).unwrap_or_default(),
+        ));
+        let _ = std::fs::remove_file(&cargo_stderr);
         if status == 0 {
             status = code;
         }
@@ -555,6 +630,7 @@ fn run_body(
     line["cargoCpuSeconds"] = json!(rounded(cargo_cpu_seconds));
     line["nodeStatus"] = json!(node_status);
     line["cargoStatus"] = json!(cargo_status);
+    line["cargoFailedTargets"] = json!(cargo_failed);
     if let Some(rerun) = rerun {
         line["rerun"] = rerun;
     }

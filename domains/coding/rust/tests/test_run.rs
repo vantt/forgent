@@ -311,7 +311,7 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         ["--flag"],
         "a whole run gives the runner no files"
     );
-    assert_eq!(taken[1].args, ["test", "--workspace"]);
+    assert_eq!(taken[1].args, ["test", "--no-fail-fast", "--workspace"]);
     assert!(taken.iter().all(|s| s.scrub), "every child is scrubbed");
 
     log.borrow_mut().clear();
@@ -329,7 +329,7 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     let taken = specs.borrow().clone();
     assert_eq!(env_of(&taken[0], QUEUE_HELD_ENV), None);
     assert_eq!(taken[0].args, ["--flag", "test/t1.test.mjs", "--x"]);
-    assert_eq!(taken[1].args, ["test", "-p", "one"]);
+    assert_eq!(taken[1].args, ["test", "--no-fail-fast", "-p", "one"]);
     let lines: Vec<Value> = fs::read_to_string(root.join(RUN_METRICS_PATH))
         .unwrap()
         .lines()
@@ -389,7 +389,10 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     specs.borrow_mut().clear();
     assert_eq!(run(&whole, &args(false, &[]), &settings(), &ports), Ok(0));
     assert_eq!(*log.borrow(), ["queue", "runner", "cargo", "release"]);
-    assert_eq!(specs.borrow()[1].args, ["test", "--workspace"]);
+    assert_eq!(
+        specs.borrow()[1].args,
+        ["test", "--no-fail-fast", "--workspace"]
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -521,6 +524,81 @@ fn a_metrics_write_that_fails_only_warns() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[test]
+fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target() {
+    // No other test drives a red cargo child: the green tests cannot see whether the run line names red targets.
+    let root = temp("cargo-red");
+    write(&root, "Cargo.toml", "");
+    let specs: RefCell<Vec<ChildSpec>> = RefCell::new(Vec::new());
+    let spawn = |spec: &ChildSpec| {
+        specs.borrow_mut().push(spec.clone());
+        if spec.program != "cargo" {
+            return 0;
+        }
+        // What cargo writes to stderr when two binaries fail under --no-fail-fast.
+        let stderr = "error: test failed, to rerun pass `-p one --lib`\n\
+                      error: test failed, to rerun pass `-p one --test all`\n\
+                      error: 2 targets failed:\n    `-p one --lib`\n    `-p one --test all`\n";
+        fs::write(
+            spec.stderr_copy.as_ref().expect("cargo stderr copied"),
+            stderr,
+        )
+        .unwrap();
+        101
+    };
+    let queue = || -> Result<Hold, String> { panic!("a light run takes no queue") };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        root: root.clone(),
+        main: root.clone(),
+    };
+    assert_eq!(
+        run(&light_plan(&[]), &args(false, &[]), &settings(), &ports),
+        Ok(101)
+    );
+    let cargo = specs.borrow().last().cloned().unwrap();
+    assert_eq!(cargo.program, "cargo");
+    assert_eq!(cargo.args, ["test", "--no-fail-fast", "-p", "one"]);
+    let line: Value = serde_json::from_str(
+        fs::read_to_string(root.join(RUN_METRICS_PATH))
+            .unwrap()
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(line["cargoStatus"], 101);
+    assert_eq!(
+        line["cargoFailedTargets"],
+        serde_json::json!(["-p one --lib", "-p one --test all"])
+    );
+    assert!(
+        !cargo.stderr_copy.unwrap().exists(),
+        "the stderr copy is scratch, removed after the run"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_child_with_a_stderr_copy_writes_its_whole_stderr_to_the_file() {
+    // The run's red-target list is read from this copy; no other test spawns a real child with one.
+    let root = temp("tee");
+    let copy = root.join("stderr.txt");
+    let code = spawn_child(&ChildSpec {
+        program: "sh".into(),
+        args: strings(&["-c", "echo out; echo one >&2; echo two >&2; exit 3"]),
+        env: Vec::new(),
+        cwd: root.clone(),
+        scrub: true,
+        stderr_copy: Some(copy.clone()),
+    });
+    assert_eq!(code, 3);
+    assert_eq!(fs::read_to_string(&copy).unwrap(), "one\ntwo\n");
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[cfg(unix)]
 #[test]
 fn the_cargo_child_never_receives_a_foreign_host_and_keeps_a_pinned_state_root() {
@@ -537,6 +615,7 @@ fn the_cargo_child_never_receives_a_foreign_host_and_keeps_a_pinned_state_root()
         ],
         cwd: root.clone(),
         scrub: true,
+        stderr_copy: None,
     });
     assert_eq!(code, 0);
     assert_eq!(

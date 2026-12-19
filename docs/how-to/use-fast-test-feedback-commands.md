@@ -74,6 +74,12 @@ with the file names and records them under `rerun.flaky` in the run's metrics
 line, so a flaky test stays visible and gets fixed. A red run that names no file,
 or more than 10, is not rerun.
 
+The cargo run passes `--no-fail-fast`, so a red test binary does not stop the
+rest: one red run shows every red binary, and the metrics line lists them under
+`cargoFailedTargets` as the arguments cargo prints to rerun each one (such as
+`-p fgos-coding --test all`). The list is empty when cargo went red before any
+test ran (a compile error). A red cargo binary is not rerun.
+
 A suite-sized job (at least 100 Node files, the whole Rust workspace, or at
 least 6 crates) waits for the machine-wide `full-suite` queue and holds it across
 the Node and cargo runs; a run started inside one that already holds it

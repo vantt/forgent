@@ -294,7 +294,7 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: cargo test
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --no-fail-fast
 
       # The identity crate ships with no features, with only the directory, and whole.
       - name: cargo check identity feature sets
