@@ -1,6 +1,7 @@
 //! `fgos coding test run|refresh|report`: run what a plan selects (the project's Node runner over the chosen files,
 //! `cargo test` over the reached crates), inside the machine-wide `full-suite` queue when the job is as big as a
-//! suite; rebuild the dependency map from a recorded whole run; summarise the recorded runs.
+//! suite, else with its cargo child in one of the queue's build seats; rebuild the dependency map from a recorded
+//! whole run; summarise the recorded runs.
 //!
 //! The pack's contract with the project's runner is an environment protocol whose names do not change: the runner
 //! gets the chosen files and then the arguments after `--`, names each failing file in `FGOS_TEST_FAILED_FILES_TO`,
@@ -38,6 +39,15 @@ pub const AUDIT_PATH: &str = ".fgos/runtime/test-affected-audit.jsonl";
 /// A dev build without it keeps its own artifacts beside these in a shared target dir: the first gate there compiles
 /// the workspace crates once more, and after that switching between the two rebuilds nothing.
 const CARGO_GATE_ENV: [(&str, &str); 1] = [("CARGO_PROFILE_DEV_DEBUG", "line-tables-only")];
+/// The most cargo builds the `full-suite` queue lets run at once on the machine: its suite seat (a suite-sized job)
+/// plus `CARGO_SLOTS - 1` build seats (a light run's cargo child). Each build gets [`cargo_build_jobs`] jobs, so the
+/// builds the queue admits together use about the machine's cores, not a multiple of them.
+pub const CARGO_SLOTS: usize = 3;
+/// How long a light run's cargo child waits for a build seat before it builds without one (fail open: a seat that
+/// never frees must not stop every build).
+pub const BUILD_SEAT_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
+/// How often a waiting run tries the queue again.
+const QUEUE_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 /// How long a finished child's stderr copy may take to drain.
 const TEE_DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long a map writer waits for another.
@@ -66,14 +76,31 @@ pub struct ChildSpec {
     pub stderr_copy: Option<PathBuf>,
 }
 
-/// A hold on the `full-suite` queue; dropping it releases the queue.
+/// A hold on a seat of the `full-suite` queue; dropping it releases the seat.
 pub type Hold = Box<dyn std::any::Any>;
+
+/// Which seat of the `full-suite` queue a run asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seat {
+    /// A suite-sized job: the queue lock itself (seat 0, the one the Node door takes too), waited for however long,
+    /// held across the Node and cargo runs.
+    Suite,
+    /// A light run's cargo child: any free build seat (seats 1 to `CARGO_SLOTS - 1`), waited for at most `wait`,
+    /// then none (the build runs without a seat and says so).
+    Build { wait: std::time::Duration },
+}
+
+/// Cargo's job count for one build: the machine's cores shared by the [`CARGO_SLOTS`] builds the queue admits at
+/// once, at least 1.
+pub fn cargo_build_jobs() -> usize {
+    (std::thread::available_parallelism().map_or(1, |n| n.get()) / CARGO_SLOTS).max(1)
+}
 
 /// What a run reaches outside itself: children, the queue and the main checkout's run files. Production fills them
 /// in the CLI; a test passes fakes.
 pub struct RunPorts<'a> {
     pub spawn: &'a dyn Fn(&ChildSpec) -> i32,
-    pub queue: &'a dyn Fn() -> Result<Hold, String>,
+    pub queue: &'a dyn Fn(Seat) -> Result<Hold, String>,
     /// The checkout the tests run in.
     pub root: PathBuf,
     /// The main checkout: its `.fgos/runtime` holds the map, the metrics and the scratch files.
@@ -127,6 +154,16 @@ pub fn interrupted() -> Option<i32> {
         0 => None,
         n => Some(128 + n),
     }
+}
+
+/// Records an interrupt the pack caught, so the run ends `128+n` once its child is waited for.
+fn note_interrupt(caught: fgos_process::interrupt::Interrupt) {
+    use fgos_process::interrupt::Interrupt;
+    let number = match caught {
+        Interrupt::Interrupt => 2,
+        Interrupt::Terminate => 15,
+    };
+    INTERRUPTED.store(number, Ordering::SeqCst);
 }
 
 /// Runs one child to its end in its own process group, forwarding the interrupts the pack catches to that group
@@ -195,11 +232,11 @@ pub fn spawn_child(spec: &ChildSpec) -> i32 {
             Err(_) => return 1,
         }
         if let Some(caught) = take() {
-            let (signal, number) = match caught {
-                Interrupt::Interrupt => (Signal::Int, 2),
-                Interrupt::Terminate => (Signal::Term, 15),
+            let signal = match caught {
+                Interrupt::Interrupt => Signal::Int,
+                Interrupt::Terminate => Signal::Term,
             };
-            INTERRUPTED.store(number, Ordering::SeqCst);
+            note_interrupt(caught);
             if let Some(record) = &record {
                 let _ = signal_record_group(record, signal);
             }
@@ -253,12 +290,11 @@ fn exit_code(status: std::process::ExitStatus) -> i32 {
 }
 
 /// The production queue: a no-op hold when the caller's run already holds it (`FGOS_FULL_SUITE_QUEUE_HELD=1`) or the
-/// queue is switched off (`FGOS_FULL_SUITE_QUEUE=off`); else the `full-suite` kernel lock under the state root,
-/// waited for in rounds of two seconds, saying who holds it while it waits.
-pub fn full_suite_queue() -> Result<Hold, String> {
-    use fgos_holder_lock::{
-        acquire, holders, lock_path, Acquire, HoldersList, Mode, Resource, Wait,
-    };
+/// queue is switched off (`FGOS_FULL_SUITE_QUEUE=off`); else a seat of the `full-suite` queue under the state root:
+/// the queue lock itself for [`Seat::Suite`], one of the build seats beside it (`full-suite-<k>.lock`) for
+/// [`Seat::Build`]. Both are kernel locks, so a holder that dies frees its seat at once. A wait says who holds what.
+pub fn full_suite_queue(seat: Seat) -> Result<Hold, String> {
+    use fgos_holder_lock::lock_path;
     if std::env::var(QUEUE_SWITCH_ENV).as_deref() == Ok("off")
         || std::env::var(QUEUE_HELD_ENV).as_deref() == Ok("1")
     {
@@ -272,13 +308,41 @@ pub fn full_suite_queue() -> Result<Hold, String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    let resource = Resource::new("full-suite", &path);
+    match seat {
+        Seat::Suite => suite_seat(&path),
+        Seat::Build { wait } => Ok(build_seat(&path, wait)),
+    }
+}
+
+/// The pids holding `resources`, for a waiting run's message.
+fn holder_pids(resources: &[fgos_holder_lock::Resource]) -> String {
+    use fgos_holder_lock::{holders, HoldersList};
+    let pids: Vec<String> = resources
+        .iter()
+        .filter_map(|resource| match holders(resource) {
+            Ok(HoldersList::List(list)) => Some(list),
+            _ => None,
+        })
+        .flatten()
+        .map(|holder| holder.pid.0.to_string())
+        .collect();
+    if pids.is_empty() {
+        "holders not listable or just left".to_owned()
+    } else {
+        format!("pid {}", pids.join(", "))
+    }
+}
+
+/// Seat 0, the queue lock, waited for in rounds of [`QUEUE_POLL`].
+fn suite_seat(path: &Path) -> Result<Hold, String> {
+    use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
+    let resource = Resource::new("full-suite", path);
     let mut announced: Option<String> = None;
     loop {
         match acquire(
             &resource,
             Mode::Ex,
-            Wait::Ms(2000),
+            Wait::Ms(QUEUE_POLL.as_millis() as u64),
             fgos_holder_lock::DEFAULT_KILL_WAIT_MS,
         ) {
             Acquire::Acquired(handle) => return Ok(Box::new(handle)),
@@ -291,23 +355,62 @@ pub fn full_suite_queue() -> Result<Hold, String> {
                 if fgos_process::interrupt::take().is_some() {
                     return Err("interrupted while waiting for the full-suite queue".to_owned());
                 }
-                let holder = match holders(&resource) {
-                    Ok(HoldersList::List(list)) if !list.is_empty() => format!(
-                        "pid {}",
-                        list.iter()
-                            .map(|h| h.pid.0.to_string())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    ),
-                    Ok(HoldersList::List(_)) => "holder just left".to_owned(),
-                    _ => "holder not listable".to_owned(),
-                };
+                let holder = holder_pids(std::slice::from_ref(&resource));
                 if announced.as_deref() != Some(holder.as_str()) {
                     eprintln!("coding test: another full-suite run holds the machine-wide queue ({holder}) -- waiting. Set {QUEUE_SWITCH_ENV}=off to skip the queue.");
                     announced = Some(holder);
                 }
             }
         }
+    }
+}
+
+/// The first free build seat, tried every [`QUEUE_POLL`] for at most `wait`. Fails open: with no seat by then, or
+/// no lock driver, the build runs without one and says so. An interrupt while waiting is recorded for the run's exit
+/// and answers no seat; the run then starts no cargo child.
+fn build_seat(suite: &Path, wait: std::time::Duration) -> Hold {
+    use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
+    let seats: Vec<Resource> = (1..CARGO_SLOTS)
+        .map(|k| {
+            Resource::new(
+                "full-suite",
+                suite.with_file_name(format!("full-suite-{k}.lock")),
+            )
+        })
+        .collect();
+    let started = Instant::now();
+    let mut announced = false;
+    loop {
+        for seat in &seats {
+            match acquire(seat, Mode::Ex, Wait::Try, 0) {
+                Acquire::Acquired(handle) => return Box::new(handle),
+                Acquire::Unavailable { detail, .. } => {
+                    eprintln!("coding test: no build slot (lock-driver-unavailable: {detail}) -- building without one.");
+                    return Box::new(());
+                }
+                _ => {}
+            }
+        }
+        if let Some(caught) = fgos_process::interrupt::take() {
+            note_interrupt(caught);
+            return Box::new(());
+        }
+        if started.elapsed() >= wait {
+            eprintln!(
+                "coding test: no build slot freed in {} s -- building without one.",
+                wait.as_secs()
+            );
+            return Box::new(());
+        }
+        if !announced {
+            eprintln!(
+                "coding test: waiting for a build slot, {} running ({}). Set {QUEUE_SWITCH_ENV}=off to skip the queue.",
+                seats.len(),
+                holder_pids(&seats)
+            );
+            announced = true;
+        }
+        std::thread::sleep(QUEUE_POLL.min(wait.saturating_sub(started.elapsed())));
     }
 }
 
@@ -493,15 +596,17 @@ pub fn run(
     }
     print!("{}", render_text(plan));
     let shape = job_shape(plan, args, &ports.root);
+    let waited = Instant::now();
     let hold = if shape.heavy() {
-        Some((ports.queue)().map_err(|detail| Refusal {
+        Some((ports.queue)(Seat::Suite).map_err(|detail| Refusal {
             code: "queue-unavailable",
             detail,
         })?)
     } else {
         None
     };
-    let status = run_body(plan, args, settings, ports, &shape, hold.is_some());
+    let suite_wait = hold.as_ref().map(|_| waited.elapsed().as_secs_f64());
+    let status = run_body(plan, args, settings, ports, &shape, suite_wait);
     drop(hold);
     Ok(interrupted().unwrap_or(status))
 }
@@ -512,8 +617,9 @@ fn run_body(
     settings: &TestSettings,
     ports: &RunPorts<'_>,
     shape: &JobShape,
-    queued: bool,
+    suite_wait: Option<f64>,
 ) -> i32 {
+    let queued = suite_wait.is_some();
     let recording = args.record && shape.runs_node && !(plan.full && !args.rest.is_empty());
     if args.record && shape.runs_node && !recording {
         eprintln!("coding test: --record needs the whole file set: not recording a full run with extra runner arguments");
@@ -575,12 +681,27 @@ fn run_body(
         let _ = std::fs::remove_file(&failed_log);
     }
     let (mut cargo_seconds, mut cargo_cpu_seconds, mut cargo_status) = (None, None, None);
-    let mut cargo_failed = None;
+    let (mut cargo_failed, mut slot_wait, mut build_wait, mut load) = (None, None, None, None);
+    // A light run's cargo child takes a build seat; a suite-sized run's already holds the suite seat.
+    let seat = (shape.runs_cargo && !queued && interrupted().is_none()).then(|| {
+        let waited = Instant::now();
+        let seat = (ports.queue)(Seat::Build {
+            wait: BUILD_SEAT_WAIT,
+        })
+        .unwrap_or_else(|detail| {
+            eprintln!("coding test: no build slot ({detail}) -- building without one.");
+            Box::new(())
+        });
+        build_wait = Some(waited.elapsed().as_secs_f64());
+        seat
+    });
     if shape.runs_cargo && interrupted().is_none() {
         let _ = std::fs::create_dir_all(&scratch);
         let cargo_stderr = scratch.join(format!("cargo-stderr-{pid}.txt"));
         let started = Instant::now();
         let cpu_before = fgos_process::facts::children_cpu_seconds();
+        let load_before = fgos_process::facts::load_average_1m();
+        slot_wait = build_wait.or(suite_wait);
         // Every selected test binary runs even after a red one, so one red run names every red binary.
         let code = (ports.spawn)(&ChildSpec {
             program: "cargo".to_owned(),
@@ -591,6 +712,10 @@ fn run_body(
             env: CARGO_GATE_ENV
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .chain([(
+                    "CARGO_BUILD_JOBS".to_owned(),
+                    cargo_build_jobs().to_string(),
+                )])
                 .collect(),
             cwd: ports.root.clone(),
             scrub: true,
@@ -600,6 +725,7 @@ fn run_body(
         cargo_cpu_seconds = cpu_before
             .zip(fgos_process::facts::children_cpu_seconds())
             .map(|(before, after)| (after - before).max(0.0));
+        load = Some(json!({"start": load_before, "end": fgos_process::facts::load_average_1m()}));
         cargo_status = Some(code);
         cargo_failed = Some(failed_cargo_targets(
             &std::fs::read_to_string(&cargo_stderr).unwrap_or_default(),
@@ -609,6 +735,7 @@ fn run_body(
             status = code;
         }
     }
+    drop(seat);
     let rust = match &plan.crates {
         Some(crates) if !plan.full && crates.tests.is_empty() => json!("none"),
         Some(crates) if !plan.full => {
@@ -638,6 +765,10 @@ fn run_body(
     line["nodeSeconds"] = json!(rounded(node_seconds));
     line["cargoSeconds"] = json!(rounded(cargo_seconds));
     line["cargoCpuSeconds"] = json!(rounded(cargo_cpu_seconds));
+    // How long the run waited for its queue seat (the suite seat of a suite-sized run, else the cargo child's build
+    // seat), and the machine's 1-minute load when the cargo child started and ended: a slow build reads against both.
+    line["cargoSlotWaitSeconds"] = json!(rounded(slot_wait));
+    line["cargoLoad1m"] = json!(load);
     line["nodeStatus"] = json!(node_status);
     line["cargoStatus"] = json!(cargo_status);
     line["cargoFailedTargets"] = json!(cargo_failed);
@@ -708,7 +839,7 @@ pub fn refresh(
                 .to_owned(),
         });
     }
-    let hold = (ports.queue)().map_err(|detail| Refusal {
+    let hold = (ports.queue)(Seat::Suite).map_err(|detail| Refusal {
         code: "queue-unavailable",
         detail,
     })?;

@@ -251,3 +251,54 @@ Verdict: adopt D on the gate's cargo child through the spawn port (`CARGO_GATE_E
 - A workspace-wide `Cargo.toml` setting is not needed to avoid the split (switching rebuilds nothing once both sets
   exist), so no owner question. Whether developers' own builds should take D too (all builds smaller, no second set) is
   a separate choice about their debugging; named as a follow-up idea in the phase 4 closing note.
+
+## 7. Phase 8: a bounded job count per build (`ws` arm, 2026-12-19, base ddf03a9763)
+
+Same `ws` arm and dirtying as section 1, run from worktree `cb13` with its own target dir and the gate env of section 6
+(`CARGO_PROFILE_DEV_DEBUG=line-tables-only`, `CARGO_INCREMENTAL` unset). The two arms differ only in
+`CARGO_BUILD_JOBS`: `before` is cargo's default (24 jobs on this machine, today's gate), `after` is 8 (the machine's
+24 cores divided by the queue's 3 build slots, what the gate now passes). A repeat started at 1-minute load below 6
+or after at most 300 s of waiting; every repeat waited 150-300 s, mostly for the load of the previous repeat to
+decay. No other `rustc` ran at any start (`pgrep -c rustc` = 0). Rep 0 was a cold warm-up (266 units, 350 s,
+646 CPU-s, 13.1 GB written). Columns as in section 6; `written` is the `/proc/diskstats` delta of the whole disk.
+
+### Single build, interleaved
+
+| arm rep | start | wall s | CPU-s | machine CPU-s | written GB | load 1m start / end |
+|---|---|---|---|---|---|---|
+| before 1 | 14:54 | 262.0 | 161.3 | 261 | 8.4 | 7.5 / 46.5 |
+| after 1 | 15:01 | 200.8 | 145.0 | 197 | 7.0 | 5.0 / 34.0 |
+| before 2 | 15:07 | 209.5 | 155.0 | 202 | 7.2 | 5.3 / 63.2 |
+| after 2 | 15:14 | 194.7 | 154.1 | 197 | 7.1 | 5.0 / 27.6 |
+| before 3 | 15:19 | 206.7 | 152.0 | 196 | 7.1 | 4.8 / 57.9 |
+| after 3 | 15:26 | 214.7 | 142.4 | 191 | 7.5 | 5.7 / 23.6 |
+| **median before / after** | | **209.5 / 200.8** | **155.0 / 145.0** | | 7.2 / 7.1 | end 57.9 / 27.6 |
+
+Alone on the machine, 8 jobs build the workspace as fast as 24 (wall -4 %, inside the repeat spread; CPU-s -6 %),
+and the build's own load falls by half: the build is bound by disk writes (section 3), so more parallel `rustc` and
+link jobs only queue on the disk.
+
+### Two builds at once, interleaved (the contention the cap is for)
+
+The `ws` build in its target dir and, started the same second after the same touch, the narrow arm of
+`critical-path.md` (`cargo test -p fgos-execution -p fgos-execution-engine --no-run`) in a second, warmed target dir
+(2.3 GB, deleted after the four pairs). Both builds take the arm's `CARGO_BUILD_JOBS`.
+
+| arm rep | start | `ws` wall s / CPU-s | narrow wall s / CPU-s | machine CPU-s | load 1m start / at narrow end / end |
+|---|---|---|---|---|---|
+| before 1 | 15:33 | 252.3 / 160.4 | 93.2 / 17.1 | 241 | 5.2 / 90.5 / 62.4 |
+| after 1 | 15:40 | 224.7 / 150.0 | 16.4 / 15.1 | 224 | 5.0 / 10.0 / 37.2 |
+| before 2 | 15:46 | 261.0 / 161.0 | 233.8 / 17.5 | 238 | 5.7 / 62.0 / 44.6 |
+| after 2 | 15:54 | 233.5 / 146.5 | 18.7 / 15.9 | 237 | 5.2 / 7.8 / 25.9 |
+
+With 24 jobs each, the small build beside a workspace build took 93 and 234 s for about 17 CPU-s (its quiet wall is
+about 15 s, `critical-path.md` section 1); with 8 jobs each it took 16 and 19 s, and the workspace build itself was
+about 11 % faster (252 / 261 -> 225 / 233 s). Mechanism read from the numbers, not traced in the kernel: 24 parallel
+jobs of one build fill the disk's write queue and every other build's writes wait behind them; 8 leave room.
+
+Slot wait: these runs called plain `cargo`, not the queue, so no repeat waited for a seat. The wait is on the run
+line (`cargoSlotWaitSeconds`) from the next activated release; the queue's own test proves the seat count and the
+fail-open wait. Not measured: other slot and job splits (2 slots of 12 jobs), and more than three builds at once
+(two workspace target dirs at once would not fit the disk's free space).
+
+Verdict: adopt. Wall improves under contention (criterion 2), and does not get worse for a build alone.

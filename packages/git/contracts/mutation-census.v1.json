@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "09cb5410155b437e6eb52f43252ecca46cf621967d03be17f0001bfe19dd3cfc",
+  "payloadDigest": "cc798aadf7ddf9251b442ebf170ceae282f63c30802eab84ab72cd4a7e346dcf",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -299,7 +299,7 @@
     "domains/coding/rust/src/test/mod.rs": "f2c024304bf393478411601db7edfe1aeb051a9dbd04a7d82ed7a365d1e0b4dc",
     "domains/coding/rust/src/test/node.rs": "43b9f61a873f508c7282fba6d74b769088e26ef3d54b9c5041083071e4292c34",
     "domains/coding/rust/src/test/plan.rs": "eff28ab02bbe0d9e731d2aad6fe0772cc6b637acf9dfd9bf65f4e4112f9c77d6",
-    "domains/coding/rust/src/test/run.rs": "c0dc727348ff7e5a94bd582c19e2ec03bcc79602c26f67f15906b9dccdfebe6c",
+    "domains/coding/rust/src/test/run.rs": "8dae6cccc4ba66c2df12a7519af487bd159a048ec6439be32147f7ce5da2b45e",
     "domains/coding/rust/src/test/select.rs": "0f9695fc1aaebe03096cc3037d316811f41b2d8f4f2cc4f7a374b27926dd69d4",
     "domains/coding/rust/src/verify.rs": "a5a68f632c9e878373ba27b36df18f82e8167ef0bb8cebadfdc3074dfe994605",
     "domains/coding/rust/tests/all.rs": "e13ca29c56e3a13163590e6992c901cf23fd3a3c37ac1e1d7c7de57e8938cea2",
@@ -313,7 +313,7 @@
     "domains/coding/rust/tests/test_cargo_adapter.rs": "642a20d6acc70d7b75c99d917515ba5c976d528a1c52a63c930523d8c05d0720",
     "domains/coding/rust/tests/test_changes_git.rs": "f8a07c553036dcd117b5467d793ad6380673699c363c4393867b6b0d61b5a25b",
     "domains/coding/rust/tests/test_depmap_lock.rs": "987d9e359fcbfc639a6b10e4fed37116dfa2a80ad8fe5c86475d2a2050bbaf22",
-    "domains/coding/rust/tests/test_run.rs": "d50c2999f225fd6dacad46805ff7a4d7c38493df0806aaa16d0248e5f53e6bdd",
+    "domains/coding/rust/tests/test_run.rs": "fc870e475d8a2112af4ce50af9bf7d38417560b0221de75c8c2927eb74829e15",
     "domains/coding/rust/tests/test_verbs.rs": "b074f081e1de9333ae9fedac60141c646e355479b086af6c070db0cbd592068a",
     "domains/coding/rust/tests/verify.rs": "fbca6c1ec5043ed5744f792d14877c739dacdd5763b16950eb829c6d84de26c8",
     "domains/coding/skills/fgos-coding-discovering/SKILL.md": "523ce5b5f93c6ca4e9076c779874a811c9ad4a2d6cf81e83d1dcad2f751c2df9",
@@ -3059,16 +3059,16 @@
     },
     {
       "path": "domains/coding/rust/src/test/run.rs",
-      "line": 138,
+      "line": 175,
       "spawn": "Command::new",
       "binary": "cargo",
       "class": "argv-runner",
-      "resolvedAt": "domains/coding/rust/src/test/run.rs:585"
+      "resolvedAt": "domains/coding/rust/src/test/run.rs:706"
     },
     {
       "path": "domains/coding/rust/src/test/run.rs",
-      "line": 431,
-      "spawn": "Command::new <- domains/coding/rust/src/test/run.rs:138",
+      "line": 534,
+      "spawn": "Command::new <- domains/coding/rust/src/test/run.rs:175",
       "binary": "? run.first().cloned()",
       "siteId": "runner_spec:930a1640805698fc72a2c0212eb679ecdc2d2914d9e82e85e7b37a240c56b6ad",
       "family": "unresolved-binary",
@@ -3079,7 +3079,7 @@
     {
       "path": "domains/coding/rust/src/verify.rs",
       "line": 115,
-      "spawn": "Command::new <- domains/coding/rust/src/test/run.rs:138",
+      "spawn": "Command::new <- domains/coding/rust/src/test/run.rs:175",
       "binary": "? argv[0]",
       "siteId": "verify:040167155969efaa6c28224508b2a32f22ab6452cb66002aece3c06c086321d9",
       "family": "unresolved-binary",

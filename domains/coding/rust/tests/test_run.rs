@@ -6,9 +6,9 @@ use fgos_coding::test::cargo::Affected;
 use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
 use fgos_coding::test::plan::{audit, plan, render_text, PlanInput, PlanOutcome};
 use fgos_coding::test::run::{
-    full_suite_queue, run, spawn_child, ChildSpec, Hold, RunArgs, RunPorts, DEP_RECORD_ENV,
-    FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV, QUEUE_SWITCH_ENV,
-    RUN_METRICS_PATH,
+    cargo_build_jobs, full_suite_queue, run, spawn_child, ChildSpec, Hold, RunArgs, RunPorts, Seat,
+    BUILD_SEAT_WAIT, CARGO_SLOTS, DEP_RECORD_ENV, FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES,
+    QUEUE_HELD_ENV, QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
 };
 use serde_json::Value;
 use std::cell::RefCell;
@@ -289,8 +289,14 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         }
         0
     };
-    let queue = || -> Result<Hold, String> {
-        log.borrow_mut().push("queue".into());
+    let queue = |seat: Seat| -> Result<Hold, String> {
+        log.borrow_mut().push(match seat {
+            Seat::Suite => "queue".into(),
+            Seat::Build { wait } => {
+                assert_eq!(wait, BUILD_SEAT_WAIT);
+                "build-seat".into()
+            }
+        });
         Ok(Box::new(Release(log.clone())))
     };
     let ports = RunPorts {
@@ -318,6 +324,15 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         Some("line-tables-only")
     );
     assert_eq!(env_of(&taken[0], "CARGO_PROFILE_DEV_DEBUG"), None);
+    // The cargo child shares the machine's cores with the other builds the queue admits; a suite-sized run's cargo
+    // child builds in the suite seat it holds and takes no build seat.
+    let jobs = cargo_build_jobs().to_string();
+    assert_eq!(env_of(&taken[1], "CARGO_BUILD_JOBS"), Some(jobs.as_str()));
+    assert_eq!(
+        cargo_build_jobs(),
+        (std::thread::available_parallelism().unwrap().get() / CARGO_SLOTS).max(1)
+    );
+    assert_eq!(env_of(&taken[0], "CARGO_BUILD_JOBS"), None);
     assert!(taken.iter().all(|s| s.scrub), "every child is scrubbed");
 
     log.borrow_mut().clear();
@@ -331,11 +346,13 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         ),
         Ok(0)
     );
-    assert_eq!(*log.borrow(), ["runner", "cargo"]);
+    // A light run takes no suite seat; its cargo child holds a build seat for exactly its own run.
+    assert_eq!(*log.borrow(), ["runner", "build-seat", "cargo", "release"]);
     let taken = specs.borrow().clone();
     assert_eq!(env_of(&taken[0], QUEUE_HELD_ENV), None);
     assert_eq!(taken[0].args, ["--flag", "test/t1.test.mjs", "--x"]);
     assert_eq!(taken[1].args, ["test", "--no-fail-fast", "-p", "one"]);
+    assert_eq!(env_of(&taken[1], "CARGO_BUILD_JOBS"), Some(jobs.as_str()));
     let lines: Vec<Value> = fs::read_to_string(root.join(RUN_METRICS_PATH))
         .unwrap()
         .lines()
@@ -347,6 +364,13 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     // null where the platform has no reader.
     for line in &lines {
         assert!(line["cargoSeconds"].as_f64().is_some());
+        // The seat wait and the machine's load around the cargo child, to read a slow build against.
+        assert!(line["cargoSlotWaitSeconds"].as_f64().is_some(), "{line}");
+        assert!(line["cargoLoad1m"].is_object(), "{line}");
+        if cfg!(target_os = "linux") {
+            assert!(line["cargoLoad1m"]["start"].as_f64().is_some(), "{line}");
+            assert!(line["cargoLoad1m"]["end"].as_f64().is_some(), "{line}");
+        }
         if cfg!(unix) {
             let cpu = line["cargoCpuSeconds"]
                 .as_f64()
@@ -420,7 +444,7 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
             0
         }
     };
-    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
@@ -482,7 +506,7 @@ fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_r
         }
         1
     };
-    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
@@ -511,7 +535,7 @@ fn a_metrics_write_that_fails_only_warns() {
     let root = temp("metrics");
     fs::create_dir_all(root.join(RUN_METRICS_PATH)).unwrap();
     let spawn = |_: &ChildSpec| 0;
-    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
@@ -552,7 +576,10 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
         .unwrap();
         101
     };
-    let queue = || -> Result<Hold, String> { panic!("a light run takes no queue") };
+    let queue = |seat: Seat| -> Result<Hold, String> {
+        assert_ne!(seat, Seat::Suite, "a light run takes only a build seat");
+        Ok(Box::new(()))
+    };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
@@ -639,7 +666,7 @@ fn node_test_files_without_a_declared_runner_refuse_instead_of_a_green_empty_run
         *spawned.borrow_mut() += 1;
         0
     };
-    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
@@ -663,7 +690,7 @@ fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
     let root = temp("no-artifacts");
     write(&root, "Cargo.toml", "");
     let spawn = |_: &ChildSpec| -> i32 { panic!("no child may start") };
-    let queue = || -> Result<Hold, String> { Ok(Box::new(())) };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
@@ -718,7 +745,7 @@ fn wait_for(path: &Path, seconds: u64) -> bool {
 #[test]
 fn a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock() {
     if let Ok(state) = std::env::var(QUEUE_ROLE_ENV) {
-        let _hold = full_suite_queue().unwrap();
+        let _hold = full_suite_queue(Seat::Suite).unwrap();
         fs::write(Path::new(&state).join("taken"), "").unwrap();
         std::thread::sleep(Duration::from_secs(20));
         return;
@@ -755,5 +782,101 @@ fn a_nested_heavy_run_under_a_held_or_disabled_queue_takes_no_lock() {
     assert!(said.contains("holds the machine-wide queue"), "{said}");
     holder.kill().unwrap();
     holder.wait().unwrap();
+    let _ = fs::remove_dir_all(&state);
+}
+
+const SEAT_ROLE_ENV: &str = "FGOS_CODING_TEST_SEAT_ROLE";
+const SEAT_TEST: &str =
+    "test_run::build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_further_one_fails_open";
+
+/// A child of this test binary, state root `state`, that takes a queue seat (`suite`, or a build seat waited for at
+/// most `seat` milliseconds), writes `taken-<tag>` once the queue answered and keeps the hold a while.
+fn seat_child(state: &Path, tag: &str, seat: &str) -> std::process::Child {
+    Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", SEAT_TEST, "--nocapture"])
+        .env(SEAT_ROLE_ENV, format!("{}|{tag}|{seat}", state.display()))
+        .env("FGOS_STATE_ROOT", state)
+        .env_remove(QUEUE_HELD_ENV)
+        .env_remove(QUEUE_SWITCH_ENV)
+        .stderr(fs::File::create(state.join(format!("stderr-{tag}"))).unwrap())
+        .spawn()
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn build_seats_admit_cargo_slots_minus_one_builds_beside_a_suite_run_and_a_further_one_fails_open()
+{
+    // The light run's new caller of the queue: no other test takes a real build seat.
+    if let Ok(role) = std::env::var(SEAT_ROLE_ENV) {
+        let mut parts = role.split('|');
+        let (state, tag, seat) = (
+            parts.next().unwrap(),
+            parts.next().unwrap(),
+            parts.next().unwrap(),
+        );
+        let seat = match seat {
+            "suite" => Seat::Suite,
+            ms => Seat::Build {
+                wait: Duration::from_millis(ms.parse().unwrap()),
+            },
+        };
+        let _hold = full_suite_queue(seat).unwrap();
+        fs::write(Path::new(state).join(format!("taken-{tag}")), "").unwrap();
+        std::thread::sleep(Duration::from_secs(30));
+        return;
+    }
+    let state = temp("seats");
+    let said = |tag: &str| fs::read_to_string(state.join(format!("stderr-{tag}"))).unwrap();
+    let mut children = vec![seat_child(&state, "suite", "suite")];
+    assert!(wait_for(&state.join("taken-suite"), 30), "no suite seat");
+    // A held suite seat does not hold the build seats: CARGO_SLOTS - 1 builds start beside it.
+    for k in 1..CARGO_SLOTS {
+        let tag = format!("b{k}");
+        children.push(seat_child(&state, &tag, "30000"));
+        assert!(
+            wait_for(&state.join(format!("taken-{tag}")), 30),
+            "build {k} found no seat: {}",
+            said(&tag)
+        );
+        assert!(!said(&tag).contains("without one"), "{}", said(&tag));
+    }
+    // One more waits, says why, and after its bounded wait builds without a seat.
+    children.push(seat_child(&state, "over", "3000"));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(
+        !state.join("taken-over").exists(),
+        "a build took a seat of a full pool"
+    );
+    assert!(
+        said("over").contains(&format!(
+            "waiting for a build slot, {} running",
+            CARGO_SLOTS - 1
+        )),
+        "{}",
+        said("over")
+    );
+    assert!(
+        wait_for(&state.join("taken-over"), 15),
+        "a full pool blocked a build past its wait"
+    );
+    assert!(
+        said("over").contains("building without one"),
+        "{}",
+        said("over")
+    );
+    // A holder that dies frees its seat at once for the next build.
+    children[1].kill().unwrap();
+    children[1].wait().unwrap();
+    children.push(seat_child(&state, "next", "30000"));
+    assert!(
+        wait_for(&state.join("taken-next"), 15),
+        "the dead holder's seat was not freed"
+    );
+    assert!(!said("next").contains("without one"), "{}", said("next"));
+    for mut child in children {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
     let _ = fs::remove_dir_all(&state);
 }

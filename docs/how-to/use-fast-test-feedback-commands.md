@@ -91,6 +91,21 @@ the Node and cargo runs; a run started inside one that already holds it
 lock. An interrupt is passed to the running child, which is waited for before
 the queue is released.
 
+The same queue caps how many cargo builds fgOS starts on the machine at once:
+three, the suite-sized job's plus two build seats beside it
+(`full-suite-1.lock` and `full-suite-2.lock` next to the queue lock). The cargo
+child of a smaller run takes a free build seat for exactly its own build. When
+both are held it prints `waiting for a build slot, 2 running (pid ...)`, and
+after 10 minutes without a seat it builds without one and says so, so a seat
+that never frees cannot stop every build. A holder that dies frees its seat at
+once. Every cargo child builds with `CARGO_BUILD_JOBS` set to the machine's
+cores divided by three, so the builds the queue admits together use about the
+machine's cores. The command, the release check and the `tests` check of
+`fgos coding verify` all reach cargo through this one run, so all three are
+capped; a `cargo` an agent types in its own shell is not. The metrics line
+records the seat wait (`cargoSlotWaitSeconds`) and the machine's 1-minute load
+when the cargo child started and ended (`cargoLoad1m`).
+
 Keep the map fresh without the 20-minute full run by adding `--record` to
 `run` (recording in a Cargo workspace needs `verify.tests.rust.artifacts`, else
 `artifacts-undeclared`): it records dependencies for the node test files it runs and, after the
