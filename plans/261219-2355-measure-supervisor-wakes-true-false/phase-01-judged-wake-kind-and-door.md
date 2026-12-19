@@ -21,7 +21,7 @@
 
 ## Files it may write
 
-`packages/supervision/rust/observe-kinds.json`, `packages/session-host/contracts/head-permissions.v1.json` , `apps/fgos/tests/supervision_verbs.rs`, `core/watcher/README.md`, `docs/platform/observe/spec.md`,
+`packages/supervision/rust/observe-kinds.json`, `packages/session-host/contracts/head-permissions.v1.json`, `packages/session-host/rust/tests/permissions.rs`, `apps/fgos/tests/supervision_verbs.rs`, `core/watcher/README.md`, `docs/platform/observe/spec.md`,
 `changelog.d/261219-2355-supervisor-wake-judged-records.md`.
 
 ## Steps
@@ -45,8 +45,7 @@
 4. Add the kind to the `fgos.coordination.act` line of `docs/platform/observe/spec.md`, in one clause.
 5. Write `changelog.d/261219-2355-supervisor-wake-judged-records.md` following `changelog.d/README.md`.
 6. Add `{ "prefix": "metrics query", "decision": "allow", "read": true }` to the supervisor persona (owner answer
-   q-2uhe2ybncd: A) and to no other persona. Prove it by extending the permission table's owning test (find it with
-   `rg -n "metrics prune" packages/session-host/rust`): a supervisor is allowed, a lead is still asked.
+   q-2uhe2ybncd: A) and to no other persona. Prove it by extending the permission table's owning test `packages/session-host/rust/tests/permissions.rs`: a supervisor is allowed, a lead is still asked.
 
 ## Verify
 
