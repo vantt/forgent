@@ -1,6 +1,6 @@
 # Phase 1: turn the switch on for macOS and prove the first write
 
-> Resumed 2026-12-19 22:50: the gate command is set (`fgos coding test run --base main`) and propose answers again. Commit 1f27c9cdd0 of `macos-es-writes-manual` already does steps 2, 3, 4, 6 and 7 and lifts the phase 2 gates; main has not moved under its paths since its parent. Step 5 needs no edit: the doctor row and the node addon return only the store's code, and the only "Linux only" text is in the two strings that commit fixes. The unit applies that commit and syncs to main; it rewrites nothing. Slice list: `slices-phase-01.json`.
+> Parked 2026-12-19 23:05 on p-a3pwwllx27: `fgos workflow propose` for this slice answers `reply-too-large` (120-153 KB, cap 60 KB; shown as `host-output-unreadable` when larger), because its test scan still lists copies under `.claude/worktrees/agent-*` and `plans/*/reports` (46 of 61 in a small probe). On resume: commit 1f27c9cdd0 of `macos-es-writes-manual` already does steps 2, 3, 4, 6 and 7 and lifts the phase 2 gates; main has not changed its 32 files since its parent. Step 5 needs no edit. The unit fast-forwards the plan worktree to main, applies that commit and rewrites nothing. Slice list: `slices-phase-01.json`.
 
 ## Inputs
 
