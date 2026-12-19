@@ -369,7 +369,7 @@ impl Judged<'_> {
             out.push(found);
         }
         for path in ctx.schemas.undescribed(&json) {
-            let gone = crate::migrate::retired(&path).is_some();
+            let gone = crate::retired::retired(&path).is_some();
             let detail = if gone { "retired" } else { "unknown" };
             self.put(out, "config-unknown-key", &path, detail);
         }

@@ -187,7 +187,7 @@ impl Schemas {
                 .as_ref()
                 .map_err(Clone::clone)?;
             // A retired key inside a closed mapping is skipped, never refused: doctor names it retired.
-            let value = crate::migrate::without_retired(
+            let value = crate::retired::without_retired(
                 value,
                 &mut vec![Segment::Key(section.name.clone())],
             );

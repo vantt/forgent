@@ -43,6 +43,7 @@ pub mod redact;
 pub mod relocate;
 #[cfg(unix)]
 pub mod repair;
+pub mod retired;
 pub mod schema;
 pub mod scope;
 pub mod secrets_seam;
