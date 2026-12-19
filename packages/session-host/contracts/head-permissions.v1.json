@@ -138,7 +138,7 @@
         { "prefix": "metrics query", "decision": "allow" },
         { "prefix": "metrics prune", "decision": "allow" },
         { "prefix": "config patch", "decision": "allow", "append": ["--project-only"], "refuseFlags": ["--global", "--project-only"] },
-        { "prefix": "worktree remove --delivered-to", "decision": "allow", "args": { "--delivered-to": ["main"] } },
+        { "prefix": "worktree remove --delivered-to", "decision": "allow", "args": { "--delivered-to": ["main", "*/plan"] } },
         { "prefix": "git status", "decision": "allow", "read": true },
         { "prefix": "git recover", "decision": "allow" },
         { "prefix": "dispatch probe-account", "decision": "allow" }

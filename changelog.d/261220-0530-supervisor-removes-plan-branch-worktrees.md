@@ -1,0 +1,1 @@
+- Changed: the supervisor (and the secretary through inheritance) may run `fgos worktree remove --delivered-to` with `main` or any `<slug>/plan` branch, so a merged phase worktree frees its disk before the plan lands; the verb still refuses a dirty, live or undelivered worktree.

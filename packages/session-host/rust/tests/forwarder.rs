@@ -532,13 +532,15 @@ fn a_planner_or_shaper_raises_only_a_help_event() {
 }
 
 #[test]
-fn a_worktree_is_removed_only_once_delivered_to_main() {
-    let ok = run(
-        "supervisor",
-        json!(["worktree", "remove", "w1", "--delivered-to", "main"]),
-        Path::new("/p"),
-    );
-    assert!(ok.is_ok());
+fn a_worktree_is_removed_only_once_delivered_to_main_or_a_plan_branch() {
+    for target in ["main", "sd7/plan"] {
+        let ok = run(
+            "supervisor",
+            json!(["worktree", "remove", "w1", "--delivered-to", target]),
+            Path::new("/p"),
+        );
+        assert!(ok.is_ok(), "{target}");
+    }
     for refs in [
         json!(["--delivered-to", "feature"]),
         json!(["--delivered-to=HEAD~1"]),
