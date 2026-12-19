@@ -38,8 +38,11 @@ Evidence base (measured 2026-12-18, owner's brief; the points this plan leans on
   (`domains/coding/rust/src/test/run.rs` ~509, `env: Vec::new(), scrub: true`); the CI linux leg `ci.yml:297` lacks it,
   the macOS/Windows legs have it (`ci.yml:430`, `:502`).
 - Compile and link is the cost, not test execution: `cargo test --workspace --no-run` 11-21 min; execution about
-  100-200 s. Test-target units are 78% of CPU-s (8412 of 10838); the critical path ends in fgos-execution (297 s),
-  fgos-execution-engine (314 s), then the `fgos` bin test unit (222 s).
+  100-200 s. CORRECTION 2026-12-19: the earlier "10838 CPU-s, test units 78%" figures were `--timings` unit durations
+  (wall seconds under load 40-60), not CPU. Measured with `time -v`, a full workspace build is about 585 CPU-s but
+  17 wall minutes, because other agents' builds starve it (load 65-225 on 24 cores). Contention, not compile work, is
+  the main cost (phase 8). The critical path ends in fgos-execution, fgos-execution-engine, then the `fgos` bin test
+  unit; its unit durations are inflated by the same load, so order of the chain holds but seconds do not.
 - Prior art: `d218f347f9` ("one test binary per crate for 19 more crates") built the `tests/all.rs` pattern and the guard
   `test/scripts/rust-test-targets.test.mjs`. What is left apart in supervision and run-supervisor carries the comment "in
   the footprint of a running plan (261213-0816-fast-lane-and-unblocking)"; that plan is `done`, so the reason is stale.
@@ -59,12 +62,14 @@ Evidence base (measured 2026-12-18, owner's brief; the points this plan leans on
 6. [core] The gate-only compile environment is decided on the full workspace by the protocol: adopted (through the spawn port, or Cargo.toml only if the cache split in Risks argues for it) only if CPU-s falls and a dev/gate alternation does not force full recompiles; otherwise dropped with the numbers recorded.
 7. [debt-ok] Critical-path report for fgos-execution and fgos-execution-engine (what the json! heavy tests and inline `cfg(test)` blocks cost, measured) with a go/no-go per candidate; each recommended change opens its own backlog row.
 8. [debt-ok] apps/fgos lib split spike (`reports/spike-fgos-lib-split.md`): worth doing only if the spike shows more than 400 CPU-s saved on the protocol; the move itself is a follow-up row, never done here.
-9. [debt-ok] Phase 7 keeps the sccache spike record (warm fresh-path library units hit 94 of 94, test binaries and build scripts are not cacheable) and the owner's answer to `q-tj56npvbns`; code follows only if the owner picks the opt-in option.
-10. [core][live-proof: lead] After the next activated release, the protocol re-run on the activated `fgos` shows `--no-fail-fast` behaviour on `fgos coding test run`; recorded as one named follow-up, never a blocker.
+9. [core] Phase 7 (owner chose B, `q-tj56npvbns`): an opt-in, local, off-by-default sccache env (0.21.0 or later) through the spawn port; measured on the full workspace 2026-12-19: warm fresh-path build 381 vs 526 CPU-s (-28%), 206 of 257 Rust units hit; a concurrent-build stress check is recorded first; with the switch off the run is identical to today.
+10. [core] Phase 8: every fgOS cargo spawn (test run, release check, land gate) takes a slot from one machine-wide limit and runs with a bounded job count; the before and after wall under comparable load is recorded, and the phase reverts if wall does not improve.
+11. [debt-ok] Agents' raw `cargo` outside the fgOS doors stays uncontrolled; one backlog row names the options (PATH wrapper, sandbox rule).
+12. [core][live-proof: lead] After the next activated release, the protocol re-run on the activated `fgos` shows `--no-fail-fast` behaviour on `fgos coding test run`; recorded as one named follow-up, never a blocker.
 
 ## Non-goals
 
-- A machine-wide or cross-machine compile cache (sccache) in the default path: phase 7 records why (cannot cache test binaries).
+- A shared cross-machine compile cache, or sccache on by default: the owner chose the local opt-in option (phase 7).
 
 - Any Node-side change (selector dependency map 1212 commits stale, node rerun, readers of node `rerun.flaky`): named follow-ups for the Node retirement work.
 - Automatic retry of a red cargo run, and flaky-test visibility for cargo. Decision: not now. `--no-fail-fast` plus the failed-binary list on the run line is the smaller change that removes the repeated-compile cost; a retry would add a mechanism with no evidence yet (RUL104). If the failed-binary lists show one binary flipping between runs, that is the evidence for a follow-up row.
@@ -87,10 +92,15 @@ Evidence base (measured 2026-12-18, owner's brief; the points this plan leans on
 | 1 | [Measurement: CPU-s on the run line and one protocol](phase-01-measure.md) | - | domains/coding/rust/src/test/run.rs, domains/coding/rust/tests/, plans/261218-2353-rust-test-run-faster/reports/measure-protocol.md | 1 | draft |
 | 2 | [A red cargo run reports every red binary](phase-02-no-fail-fast.md) | 1 | domains/coding/rust/src/test/run.rs, domains/coding/rust/tests/, .github/workflows/ci.yml, changelog.d/261219-0900-cargo-test-reports-every-red-target.md | 2 | draft |
 | 3 | [Merge test binaries with no state reason to be apart](phase-03-merge-binaries.md) | 1 | packages/supervision/rust/, packages/workflow/rust/, packages/execution/engine/, packages/run-supervisor/rust/ | 2 | draft |
-| 4 | [Gate-only cargo compile environment, decided by measurement](phase-04-gate-env.md) | 2, 3 | domains/coding/rust/src/test/run.rs, domains/coding/rust/tests/, Cargo.toml | 3 | draft |
+| 4 | [Gate-only cargo compile environment, decided by measurement](phase-04-gate-env.md) | 2, 3, 8 | domains/coding/rust/src/test/run.rs, domains/coding/rust/tests/, Cargo.toml | 4 | draft |
 | 5 | [Critical-path report: fgos-execution and engine](phase-05-critical-path.md) | 3 | plans/261218-2353-rust-test-run-faster/reports/critical-path.md | 3 | draft |
 | 6 | [apps/fgos lib split spike](phase-06-fgos-lib-spike.md) | 1 | plans/261218-2353-rust-test-run-faster/reports/spike-fgos-lib-split.md | 2 | draft |
-| 7 | [Content-addressed compile cache (sccache): spike result and decision](phase-07-content-addressed-cache.md) | 1 | plans/261218-2353-rust-test-run-faster/phase-07-content-addressed-cache.md | 3 | parked |
+| 7 | [Content-addressed compile cache (sccache): opt-in local cache, owner chose B](phase-07-content-addressed-cache.md) | 4 | plans/261218-2353-rust-test-run-faster/phase-07-content-addressed-cache.md, domains/coding/rust/src/test/run.rs, domains/coding/rust/tests/, packages/distribution/contracts/doctor-registry.v1.json, changelog.d/261219-1400-opt-in-local-compile-cache.md | 5 | draft |
+| 8 | [Cap concurrent cargo builds on the machine (contention, the measured bottleneck)](phase-08-cap-concurrent-builds.md) | 2 | domains/coding/rust/src/test/run.rs, domains/coding/rust/tests/, changelog.d/261219-1400-cargo-builds-wait-for-a-slot.md | 3 | draft |
+
+Phase 8 is the highest-value phase after the 2026-12-19 measurement (a 585 CPU-s workspace build took 17 wall minutes
+at load 65-225); it runs in wave 3, after phase 2 on `run.rs` (one writer per wave: phase 2, then 8 in wave 3, then 4 in wave 4, then 7
+in wave 5).
 
 Order is (saving)/(effort): phase 2 is the cheapest and removes whole repeated compiles (35 of 44 runs red); phase 3 is
 mechanical with an existing pattern; phase 4 is the largest per-build saving but needs the protocol and phase 3's
@@ -125,7 +135,7 @@ touch disjoint files; no staged-release shims: the old `[[test]]` entries are re
 
 ## Owner questions
 
-One: `q-tj56npvbns` (phase 7, sandbox boundary: record sccache result only, or a local opt-in cache). Parks only phase 7.
+One, answered: `q-tj56npvbns` (phase 7, sandbox boundary), owner answer B (local opt-in cache), 2026-12-19. Nothing parked.
 
 ## Risks and rollback
 

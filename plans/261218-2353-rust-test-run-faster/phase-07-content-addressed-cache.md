@@ -1,6 +1,31 @@
 # Phase 7: Content-addressed compile cache (sccache), spike result and decision
 
-Parked: owner decision on sandbox and a new long-lived process; lifts: q-tj56npvbns
+Unparked: the owner answered `q-tj56npvbns` with **B** on 2026-12-19 (local, per machine, per user, opt-in cache; never
+a shared cache, never on by default). Steps below apply; step 1's full-workspace re-measure is already done (next section).
+
+## Full-workspace measurement (2026-12-19, supersedes the one-crate extrapolation below)
+
+`cargo test --workspace --no-run`, fresh build dir each run, `CARGO_INCREMENTAL=0`, CPU-s = `time -v` of the cargo tree
+plus the sccache server's own tree. Records: `~/.cache/fg-exp2/out/`, `out2/` (small logs, machine-local).
+
+| run | CPU-s | wall | Rust hits |
+|---|---|---|---|
+| no sccache, full debuginfo | 585 | 17:24 (load 90-225) | - |
+| sccache 0.10.0 cold, same config | 635 (+9%) | 10:48 | 0 |
+| sccache 0.10.0 warm, other path, `SCCACHE_BASEDIRS` | 638 | 9:05 | **0 of 257**: 0.10.0 ignores `SCCACHE_BASEDIRS` |
+| sccache 0.21.0 cold, debuginfo off | 526 | 3:11 | 0 of 257 |
+| sccache 0.21.0 warm, other path, `SCCACHE_BASEDIRS` | **381 (-28%)** | 2:44 | **206 of 257 (80%)** |
+
+The last two rows set `CARGO_PROFILE_DEV_DEBUG=0` to fit the disk (full-debuginfo builds were 18 GB each); they compare
+with each other only. Cache size 349-693 MB. Not cacheable by sccache's own count: 56 `bin` units (every test
+executable and build script), 15 proc-macros, 159 other crate-type calls, plus linking.
+
+Consequences: (1) sccache 0.21.0 or later is required; 0.10.0 silently gets zero hits. (2) The "78% of CPU is test
+binaries, so at most 22% is cacheable" statement in the spike record below came from `--timings` unit durations taken
+under load 40-60; those are wall seconds, not CPU-s, so that ratio and the 1,500-2,200 estimate are void. Measured
+saving is 28% CPU on a fresh path, zero in a shared build dir that already holds the units. (3) A whole workspace build
+is about 585 CPU-s but took 17 wall minutes: the run is starved by other agents' builds (phase 8), which sccache does
+not fix. (4) Not measured: a change in a low crate then rebuild; the 2026-11-24 stall under many concurrent builds.
 
 ## Prior art (read before this phase, so it is not rediscovered)
 
@@ -53,17 +78,19 @@ test binaries and the build scripts that stay uncached. Extrapolated to the work
 when a shared target already holds the units for the same path. A rebuild after a change in a low crate cascades to every
 dependent's lib (E1 only measured a leaf). This is a modest gain on a run whose cost is test-binary compile and link
 (phases 3, 5 and 6 attack those directly), against a new runtime dependency, a long-lived server and a cache dir.
-Recommendation: do not adopt now; adopt only as an opt-in, local-only, per-machine cache if the full-workspace
-re-measure below shows more than 1,000 CPU-s saved on a fresh-path run.
+Outcome: the owner chose B (opt-in, local). The full-workspace measurement above replaces this paragraph's estimates.
 
-## Steps (only if the owner picks option B)
+## Steps (owner picked option B)
 
-1. Re-measure on the full workspace with the phase 1 protocol, one cold run and one warm fresh-path run, with and
-   without sccache; record CPU-s including the server's children.
-2. Put the env through the one door: `domains/coding/rust/src/test/run.rs` where cargo is spawned with
+1. Done: the full-workspace re-measure (section above). Remaining before code: one stress check of the stall risk,
+   four to six concurrent cold builds against one server on the real machine load, bounded by a timeout; if the server
+   hangs, stop and report, do not adopt.
+2. Opt-in, off by default: put the env through the one door: `domains/coding/rust/src/test/run.rs` where cargo is spawned with
    `env: Vec::new(), scrub: true` (the spec's `env` field), gated on the sccache binary being found: `RUSTC_WRAPPER`,
    `SCCACHE_BASEDIRS` (the main checkout and linked worktree root), `SCCACHE_DIR` under the machine's cache root and
-   `CARGO_INCREMENTAL=0`. Never `~/.cargo/config.toml`. The land gate gets the same env where its cargo child is built
+   `CARGO_INCREMENTAL=0`; sccache 0.21.0 or later, an older binary counts as absent. Enabled only when the caller sets
+   an opt-in switch (name chosen by the phase author, registered in `core/config-standard`), never by default. Never
+   `~/.cargo/config.toml`. The land gate gets the same env where its cargo child is built
    (same-target path of `b5b2e09e29`).
 3. Server lifecycle: started per run with a bounded idle timeout (never `SCCACHE_IDLE_TIMEOUT=0`), stopped by the
    runner; the cache dir gets a size budget in the shared-target budget rows (phase 13 of 261205-1653).
@@ -72,9 +99,10 @@ re-measure below shows more than 1,000 CPU-s saved on a fresh-path run.
 
 ## Acceptance criteria
 
-1. [core] This phase's record (above) is the one place the spike result lives, so a later session finds why sccache was not adopted by default; no code change in the default path.
-2. [debt-ok] Full-workspace re-measure with and without sccache, recorded with CPU-s including the server's children, decides option B.
-3. [debt-ok] If option B is chosen: the spawn-port env is proven by one run.rs test over the spawn spec, and a missing sccache binary changes nothing (the run is identical to today).
+1. [core] This phase's record (above) is the one place the spike and full-workspace results live; the default path is unchanged (cache off unless opted in).
+2. [core] The concurrent-build stress check of step 1 is recorded with its result; a hang stops the phase.
+3. [core] The opt-in env is proven by one run.rs test over the spawn spec, and with the switch off or a missing or pre-0.21 sccache binary the run is identical to today.
+4. [debt-ok] A short how-to line for turning the cache on, through the documentation write door (`fgos doc locate`).
 
 ## Footprint
 
@@ -83,7 +111,7 @@ cargo spawn site, `packages/distribution/contracts/doctor-registry.v1.json`, `ch
 
 ## Owner question (one, batched; trust boundary: sandbox and a new long-lived process)
 
-Asked with `fgos questions ask`; the q- id is in plan.md. Option A (recommended): record only. Option B: opt-in local
+Asked with `fgos questions ask`; the q- id is in plan.md. Answered B by the owner on 2026-12-19. Option A (was recommended): record only. Option B: opt-in local
 cache, after the re-measure. Option C: shared cache across machines (rejected in advance: a poisoned entry would run on
 every machine).
 
