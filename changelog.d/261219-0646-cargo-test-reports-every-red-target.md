@@ -1,1 +1,0 @@
-- Changed: `fgos coding test run` passes `--no-fail-fast` to `cargo test`, so a red Rust run runs every selected test binary and reports every red one in one pass; its line in `.fgos/runtime/test-affected-runs.jsonl` lists them under `cargoFailedTargets`.

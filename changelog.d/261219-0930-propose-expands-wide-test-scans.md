@@ -1,1 +1,0 @@
-- Fixed: `fgos workflow propose` no longer refuses a writing slice whose crate has more than 30 tests (`test-scan-too-wide`); every test found becomes the slice's verify scope through `expansions`, and the head-socket relay now reports a propose refusal list as its first code and a joined `<code> (<slice>): <detail>` message instead of `host-output-unreadable`.
