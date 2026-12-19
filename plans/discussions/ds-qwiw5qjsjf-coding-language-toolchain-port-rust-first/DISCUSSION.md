@@ -10,18 +10,16 @@ created: 2026-12-19
 
 ## 1. Trạng thái hiện tại
 
-Round 2 (2026-12-19, resume). Q1-Q3 still unanswered; one more scout closed §3 row 8 (no other project on this
-machine configures `verify.tests`). Nothing is settled yet, no D-ID minted (no point has held past an answer).
+Round 3 (2026-12-19). The owner answered in chat: Q1 = A (port inside the pack), Q2 = A + B + lint setup.
+Q3 the owner did not yet understand; explained in round 3, answer pending. Answers are recorded here; the store
+refused the shaper's `questions answer` (`answer-not-owner`), so the owner records them in the store. No D-ID yet:
+a D-ID waits until these hold across the next round.
 
-- Finding: a "plugin of the coding domain" cannot be a sub-pack under `domain-pack.v1` (see §3), but the same
-  per-language port already exists once in the pack (`EdgeReader` in the authority check). The smallest honest shape is
-  a port inside the `fgos-coding` crate with Rust (cargo) and Node as adapters. This is a recommendation, not a decision.
-- Of the owner's list (project setup, test setup, lint, check, build, release test) only test select/run, the fmt check
-  and the regenerate command exist today. The rest is new capability (RUL104: owner chooses).
-- Open, parked in the owner question store (the shaper never blocks on them):
-  - Q1 `q-fhiabx3rlg` shape: port inside the pack / separate pack / no split. Recommended A.
-  - Q2 `q-l45atkvat3` scope of the first plan: move what exists / plus default ladder / all six. Recommended A, then B.
-  - Q3 `q-3l2mtvpik2` where Rust-only rules live (no `language` when-key exists). Recommended A.
+- Open:
+  - Q3 `q-3l2mtvpik2` where Rust-only rules live. Recommended A; with Q2 B chosen, A gets stronger (the Rust adapter's
+    default ladder carries the cargo commands, the unit names none).
+  - What "lint setup" adds beyond B's default clippy step (§3 row 9). Provisional reading below; to confirm.
+- Answered in chat, to record in the store: Q1 `q-fhiabx3rlg` = A; Q2 `q-l45atkvat3` = "A + B + lint setup".
 - Authority: `fgos coding authority locate` finds no row for a toolchain port. The owner row is `coding-pack`
   (spec `docs/platform/component-authority/spec.md`, parent `coding-domain`). If Q1 = A, a new component row under
   `coding-pack` is needed: `fgos coding authority declare` after the owner answers Q1 (a new component needs an
@@ -49,7 +47,7 @@ this discussion decides what later moves into a Rust adapter.
 | 6 | Doctrine is language-free | Clear. `coding-verification-discipline.md` and `fgos-coding-implement/SKILL.md` name no language; phase 9 of plan 261218-2353 adds the cargo ladder there. Units are selected by `when:` keys (domain, sessionType, persona...); there is no `language` key. | domains/coding/instructions; ACE spec when-key registry |
 | 7 | Do `compiled.json` and the skill projections survive a split | Mostly clear. `compiled.json` is the compile of `registry.yaml` (roleGraph, workflows); it holds no Rust. Option A touches only the `fgos-coding` crate, so it and the projections (`.claude/skills`, `.agents/skills`, `plugins/`) are untouched. Not verified: a build, because the shaper ran none (machine loaded). | `domains/coding/compiled.json`, `registry.yaml`, domainization spec §337 |
 | 8 | Node treatment | Clear in direction: Node tests are retiring in this repo (the owner), but `node.rs` is the adapter other JS projects use (mission #1). As an adapter of the port it can stay without cost; deleting it needs a named user check. Checked 2026-12-19: of the fgOS projects on this machine (`_demo-ps`, `forgent`, `pkm`) only `forgent` sets `verify.tests` at all; projects on other machines are not visible to the shaper. So today the Node adapter has one user, this repo, whose Node tests are retiring. Not a reason to delete it in the port plan (mission #1, the pack defaults to it), but no other user holds it in place. | settings.rs, spec §17; `/home/vantt/projects/*/.fgos/config.yaml` |
-| 9 | What "project setup" and "test setup" would be | Unclear. No verb or doc for them. Probably default `verify.*` values for a project with `Cargo.toml`, or a verb that writes them. Needs the owner's meaning (Q2 option C). | none found |
+| 9 | What "lint setup" means (owner, Q2 answer) | Provisional. B already gives a default lint step (clippy argv in the Rust adapter's ladder, used when `verify.checks` is empty). "Lint setup" is read as: the adapter also owns the project's lint configuration baseline, i.e. the default clippy argv matches CI (`cargo clippy --locked --workspace --all-targets -- -D warnings`, ci.yml:293) and a project without lint config gets one written or proposed (this repo keeps an empty anchor `clippy.toml`, no `[workspace.lints]` in Cargo.toml). Project setup and test setup (C) are not chosen. Reversal trigger: the owner means something else. | ci.yml:293; `clippy.toml`; Cargo.toml |
 | 10 | Order against plan 261218-2353 | Clear risk: that plan's footprint includes `domains/coding/rust/src/test/run.rs`; a move of run.rs before it lands collides (L10, shared-file). Propose: port plan after it lands. | its plan.md footprint |
 | 11 | Authority row | Open: no row for the port; needs `declare` after Q1. | `fgos coding authority locate` |
 
@@ -59,8 +57,10 @@ this discussion decides what later moves into a Rust adapter.
 |---|---|---|
 | (none yet: nothing has held across more than one round) | | |
 
-Provisional (not settled): port inside the pack (Q1 A), first plan moves what exists (Q2 A), Rust-only rules stay
-generic in the unit with commands from config (Q3 A).
+Provisional (answered once, not yet held across a round): port inside the `fgos-coding` crate (Q1 A, owner
+2026-12-19); scope = move what exists + Rust default ladder check -> clippy -> test + lint setup (Q2 A+B+lint setup,
+owner 2026-12-19); no setup verb (C not chosen). Still recommended, not answered: Rust-only rules stay generic in
+the unit with commands from config and adapter defaults (Q3 A).
 
 ## 5. Q&A log
 
@@ -71,6 +71,11 @@ generic in the unit with commands from config (Q3 A).
 - 2026-12-19 19:35 (Asia/Saigon): round 2, resume. `fgos questions`: Q1-Q3 still open. Scouted the other fgOS
   projects on this machine for `verify.tests`: only this repo sets it (§3 row 8 updated). Nothing else moves without
   an answer; saved and stopped.
+- 2026-12-19 22:10 (Asia/Saigon): round 3. Owner asked what "the domain-pack format can't hold a per-language
+  sub-pack" means; explained (`domain-pack.v1` is closed, one pack = one domain name = one binary). Owner answered:
+  Q1 A; Q2 "A + B + lint setup"; Q3 "explain the suggestion, not understood yet". `fgos questions answer` from the
+  shaper refused `answer-not-owner` (friction recorded); the owner records the answers. Scouted lint config: clippy
+  only in CI (ci.yml:293, `-D warnings`), empty anchor `clippy.toml`. Explained Q3 in chat.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -91,7 +96,9 @@ flowchart LR
   Rust adapter; `test/node.rs` becomes the Node adapter; `select`, `depmap` and `run` call the trait. Whether
   `EdgeReader` and the new trait share one registry of languages is a question for the plan (one door).
 - Stays: the verbs and flags, `verify.tests` config keys, the doctrine units (language-free), CI commands.
-- Not in the first plan unless the owner chooses: default check/lint/build, a setup verb, a `language` when-key.
+- Chosen for the plan (owner Q2): the Rust adapter also offers a default ladder (cargo check -> clippy -> test,
+  plus build) used when `verify.checks` is empty, and a lint setup baseline (§3 row 9). Config still overrides.
+- Not in the plan: a project/test setup verb (Q2 C not chosen); a `language` when-key (Q3 open, B not recommended).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
@@ -104,13 +111,14 @@ flowchart LR
 - Draft verify: `fgos coding test run --base <branch point>` plus the existing run.rs and select.rs tests unchanged in
   assertion (design principle 8: moved, not weakened); `fgos coding authority check --diff <base>`.
 
-### Default ladder for the Rust adapter (idea, owner chooses) {#task-rust-ladder-defaults}
+### Default ladder for the Rust adapter (owner chose, Q2 B) {#task-rust-ladder-defaults}
 
 - Why (RUL104 idea list): a new Rust project gets `verify.checks: []`; clippy runs only in CI; agents have no cheap
   `cargo check` step (plan 261218-2353 phase 9). Benefit: working ladder with no config.
-- Depends on Q2 B and on the first task.
+- Includes lint setup (owner Q2): default clippy argv in step with CI, and a lint config baseline (§3 row 9).
+- Depends on the first task.
 
-### Setup verb for a new project (idea, owner chooses) {#task-project-setup}
+### Setup verb for a new project (not chosen, Q2 C) {#task-project-setup}
 
 - Why: owner listed project setup and test setup; no evidence yet of a real project asking. Depends on Q2 C and on the
   owner's meaning of "setup".
