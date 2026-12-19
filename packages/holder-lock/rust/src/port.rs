@@ -1036,7 +1036,8 @@ pub fn validate(handle: &Handle) -> Result<(), BorrowError> {
 /// Windows: a `LockFileEx` lock belongs to the process that took it and no
 /// handle copy outside this process or a borrow job can carry it, so nothing
 /// else can hold this lock; once `validate` has proven the handle exclusive
-/// and the resource unreplaced, it is proven alone. macOS refuses.
+/// and the resource unreplaced, it is proven alone. macOS waits on the libproc listing, as Linux does on `/proc`,
+/// but never signals.
 pub fn validate_quiescent(handle: &Handle) -> Result<(), BorrowError> {
     validate(handle)?;
     #[cfg(target_os = "linux")]
@@ -1057,7 +1058,19 @@ pub fn validate_quiescent(handle: &Handle) -> Result<(), BorrowError> {
     {
         Ok(())
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    {
+        let started = fgos_process::facts::creation_mark();
+        driver::flock::wait_unborrowed(
+            handle.file(),
+            Duration::from_millis(handle.kill_wait_ms),
+            &handle.lent_members(),
+        )
+        .map_err(|left| BorrowError::ForeignHolder { pids: left.pids })?;
+        handle.proven_alone_at(started);
+        validate(handle)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         Err(BorrowError::Unsupported)
     }

@@ -2,12 +2,12 @@
 //! and the replacement lock throughout placement and activation publication.
 use crate::{validate, Handle};
 use std::fs;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::fs::File;
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use std::fs::OpenOptions;
 use std::io;
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -99,7 +99,7 @@ fn sweep_fence_leftovers(parent: &Path) {
 
 /// A sibling directory holding the flushed TOMBSTONE record, ready to be
 /// published at the legacy path.
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 fn prepare_tombstone_dir(parent: &Path, lock: &str, by: &str, at: &str) -> io::Result<PathBuf> {
     let temporary = parent.join(format!(
         ".activation-fence-{}-{}",
@@ -117,7 +117,7 @@ fn prepare_tombstone_dir(parent: &Path, lock: &str, by: &str, at: &str) -> io::R
             .open(temporary.join("TOMBSTONE"))?;
         writeln!(file, "{}", serde_json::json!({"lock":lock,"at":at,"by":by}))?;
         file.sync_all()?;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         File::open(&temporary)?.sync_all()?;
         Ok(())
     })();
@@ -128,25 +128,11 @@ fn prepare_tombstone_dir(parent: &Path, lock: &str, by: &str, at: &str) -> io::R
     Ok(temporary)
 }
 
-/// Linux: exchange the prepared directory with the held file atomically. An
-/// old contender sees the held inode or EISDIR, never an unlink/mkdir gap.
-#[cfg(target_os = "linux")]
+/// Linux and macOS: exchange the prepared directory with the held file atomically. An old contender sees the held
+/// inode or EISDIR, never an unlink/mkdir gap.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn place(path: &Path, parent: &Path, temporary: &Path) -> io::Result<()> {
-    use std::os::unix::ffi::OsStrExt;
-    let old = std::ffi::CString::new(path.as_os_str().as_bytes())?;
-    let new = std::ffi::CString::new(temporary.as_os_str().as_bytes())?;
-    // SAFETY: both C paths remain alive; flags request an atomic exchange.
-    let exchanged = unsafe {
-        libc::renameat2(
-            libc::AT_FDCWD,
-            old.as_ptr(),
-            libc::AT_FDCWD,
-            new.as_ptr(),
-            libc::RENAME_EXCHANGE,
-        )
-    };
-    if exchanged != 0 {
-        let error = io::Error::last_os_error();
+    if let Err(error) = fgos_durable_file::exchange_paths(path, temporary) {
         let _ = fs::remove_dir_all(temporary);
         return Err(error);
     }
@@ -226,7 +212,7 @@ fn move_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn prepare_tombstone_dir(_: &Path, _: &str, _: &str, _: &str) -> io::Result<PathBuf> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
@@ -234,7 +220,7 @@ fn prepare_tombstone_dir(_: &Path, _: &str, _: &str, _: &str) -> io::Result<Path
     ))
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn place(_path: &Path, _parent: &Path, _temporary: &Path) -> io::Result<()> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
