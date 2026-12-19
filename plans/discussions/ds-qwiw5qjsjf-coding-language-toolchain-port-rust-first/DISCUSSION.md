@@ -10,16 +10,20 @@ created: 2026-12-19
 
 ## 1. Trạng thái hiện tại
 
-Round 3 (2026-12-19). The owner answered in chat: Q1 = A (port inside the pack), Q2 = A + B + lint setup.
-Q3 the owner did not yet understand; explained in round 3, answer pending. Answers are recorded here; the store
-refused the shaper's `questions answer` (`answer-not-owner`), so the owner records them in the store. No D-ID yet:
-a D-ID waits until these hold across the next round.
+Round 4 (2026-12-19). Settled (held from round 3, confirmed round 4): Q1 = A, port inside the pack; Q2 = A + B +
+lint setup, with the lint reading of §3 row 9 confirmed by the owner. New: Q3 = A and B (owner, round 4): the
+coding unit keeps a language-free rule with commands from config/adapter defaults, AND a `language` when-key is
+added so Rust-only text loads only in Rust projects. Q3 is provisional until it holds a round.
+D-IDs for Q1/Q2 are not minted yet: `fgos identity mint d-adr` refused `sequence-unreachable` (read-only filesystem
+in the shaper's sandbox); §4 carries them as pending.
 
 - Open:
-  - Q3 `q-3l2mtvpik2` where Rust-only rules live. Recommended A; with Q2 B chosen, A gets stronger (the Rust adapter's
-    default ladder carries the cargo commands, the unit names none).
-  - What "lint setup" adds beyond B's default clippy step (§3 row 9). Provisional reading below; to confirm.
-- Answered in chat, to record in the store: Q1 `q-fhiabx3rlg` = A; Q2 `q-l45atkvat3` = "A + B + lint setup".
+  - Where the `language` value comes from (§3 row 12). Recommended: one data table of marker files, read by both the
+    start-context matcher and the coding port. To settle next round.
+  - Owner records Q1/Q2/Q3 answers in the store (the shaper's `questions answer` is refused `answer-not-owner`).
+- Authority: Q3 B touches `agent-context-engine` (owns the when-key registry, `packages/agent-context-engine/contracts/when-keys.v2.json`)
+  and `agent-start-context` (fills values at start). Both rows exist (`fgos coding authority locate`); no new
+  component for the key.
 - Authority: `fgos coding authority locate` finds no row for a toolchain port. The owner row is `coding-pack`
   (spec `docs/platform/component-authority/spec.md`, parent `coding-domain`). If Q1 = A, a new component row under
   `coding-pack` is needed: `fgos coding authority declare` after the owner answers Q1 (a new component needs an
@@ -47,20 +51,21 @@ this discussion decides what later moves into a Rust adapter.
 | 6 | Doctrine is language-free | Clear. `coding-verification-discipline.md` and `fgos-coding-implement/SKILL.md` name no language; phase 9 of plan 261218-2353 adds the cargo ladder there. Units are selected by `when:` keys (domain, sessionType, persona...); there is no `language` key. | domains/coding/instructions; ACE spec when-key registry |
 | 7 | Do `compiled.json` and the skill projections survive a split | Mostly clear. `compiled.json` is the compile of `registry.yaml` (roleGraph, workflows); it holds no Rust. Option A touches only the `fgos-coding` crate, so it and the projections (`.claude/skills`, `.agents/skills`, `plugins/`) are untouched. Not verified: a build, because the shaper ran none (machine loaded). | `domains/coding/compiled.json`, `registry.yaml`, domainization spec §337 |
 | 8 | Node treatment | Clear in direction: Node tests are retiring in this repo (the owner), but `node.rs` is the adapter other JS projects use (mission #1). As an adapter of the port it can stay without cost; deleting it needs a named user check. Checked 2026-12-19: of the fgOS projects on this machine (`_demo-ps`, `forgent`, `pkm`) only `forgent` sets `verify.tests` at all; projects on other machines are not visible to the shaper. So today the Node adapter has one user, this repo, whose Node tests are retiring. Not a reason to delete it in the port plan (mission #1, the pack defaults to it), but no other user holds it in place. | settings.rs, spec §17; `/home/vantt/projects/*/.fgos/config.yaml` |
-| 9 | What "lint setup" means (owner, Q2 answer) | Provisional. B already gives a default lint step (clippy argv in the Rust adapter's ladder, used when `verify.checks` is empty). "Lint setup" is read as: the adapter also owns the project's lint configuration baseline, i.e. the default clippy argv matches CI (`cargo clippy --locked --workspace --all-targets -- -D warnings`, ci.yml:293) and a project without lint config gets one written or proposed (this repo keeps an empty anchor `clippy.toml`, no `[workspace.lints]` in Cargo.toml). Project setup and test setup (C) are not chosen. Reversal trigger: the owner means something else. | ci.yml:293; `clippy.toml`; Cargo.toml |
+| 9 | What "lint setup" means (owner, Q2 answer) | Clear (owner confirmed round 4). B already gives a default lint step (clippy argv in the Rust adapter's ladder, used when `verify.checks` is empty). "Lint setup" is read as: the adapter also owns the project's lint configuration baseline, i.e. the default clippy argv matches CI (`cargo clippy --locked --workspace --all-targets -- -D warnings`, ci.yml:293) and a project without lint config gets one written or proposed (this repo keeps an empty anchor `clippy.toml`, no `[workspace.lints]` in Cargo.toml). Project setup and test setup (C) are not chosen. | ci.yml:293; `clippy.toml`; Cargo.toml |
 | 10 | Order against plan 261218-2353 | Clear risk: that plan's footprint includes `domains/coding/rust/src/test/run.rs`; a move of run.rs before it lands collides (L10, shared-file). Propose: port plan after it lands. | its plan.md footprint |
 | 11 | Authority row | Open: no row for the port; needs `declare` after Q1. | `fgos coding authority locate` |
+| 12 | Source of the `language` when-key value (Q3 B) | Open, recommended. The registry has three groups; `language` is "what the work is", next to `project` (`when-keys.v2.json`; ACE spec §4). ACE owns keys, ASC fills values from live data. Layering: ASC is core and must not call into the coding pack. Recommended: one data table of marker files (`Cargo.toml` -> rust, `package.json` -> node), overridable by a project config key, held at the lowest layer that needs it and read by both ASC and the toolchain port's adapter registry (one source; principle 7). A project may have several languages (this repo: rust, node); `when: {language: [rust]}` matches any-of. Whether adding a key bumps the registry to v3 and forces a recompile (as v1 -> v2 did) is for the planner. | `packages/agent-context-engine/contracts/when-keys.v2.json`; ACE spec §4 and decision row "when-key registry v2"; `packages/agent-start-context/contracts/start-contributors.v1.json` |
+| 13 | Phase 9 of plan 261218-2353 (cargo ladder text in the always-loaded unit) | Open for the plan owner, not the shaper. Under Q3 A+B its cargo-specific text belongs in a `language: [rust]` unit, the generic rule in the coding unit. The shaper does not edit plans; the hand-off names it. | plan 261218-2353 phase 9 |
 
 ## 4. Quyết định đã chốt
 
 | D-ID | Decision | Round |
 |---|---|---|
-| (none yet: nothing has held across more than one round) | | |
+| D-pending-1 (mint refused) | Per-language toolchain port lives inside the `fgos-coding` crate (trait + Rust and Node adapters, like `EdgeReader`); no sub-pack, no `domain-pack.v1` change, verbs and `pack.yaml` unchanged. Owner Q1 = A. | 3-4 |
+| D-pending-2 (mint refused) | Scope: move what exists (test select/run) + Rust default ladder (check -> clippy -> test, build) used when `verify.checks` is empty + lint setup (clippy argv in step with CI, lint config baseline). No setup verb (C not chosen). Owner Q2. | 3-4 |
 
-Provisional (answered once, not yet held across a round): port inside the `fgos-coding` crate (Q1 A, owner
-2026-12-19); scope = move what exists + Rust default ladder check -> clippy -> test + lint setup (Q2 A+B+lint setup,
-owner 2026-12-19); no setup verb (C not chosen). Still recommended, not answered: Rust-only rules stay generic in
-the unit with commands from config and adapter defaults (Q3 A).
+Provisional (answered once, round 4): Q3 = A + B. The coding unit states the ladder language-free with commands from
+config and adapter defaults; a new `language` when-key lets a Rust-only unit load only in Rust projects.
 
 ## 5. Q&A log
 
@@ -76,6 +81,10 @@ the unit with commands from config and adapter defaults (Q3 A).
   Q1 A; Q2 "A + B + lint setup"; Q3 "explain the suggestion, not understood yet". `fgos questions answer` from the
   shaper refused `answer-not-owner` (friction recorded); the owner records the answers. Scouted lint config: clippy
   only in CI (ci.yml:293, `-D warnings`), empty anchor `clippy.toml`. Explained Q3 in chat.
+- 2026-12-19 22:25 (Asia/Saigon): round 4. Owner: lint reading correct; Q3 = A and B. Scouted the when-key
+  registry (`when-keys.v2.json`, ACE spec §4, owner `agent-context-engine`; values filled by `agent-start-context`)
+  and ASC's contributors contract. Q1/Q2 held -> settled; `identity mint d-adr` refused `sequence-unreachable`
+  (read-only FS), so §4 rows carry pending ids. Opened §3 rows 12 (language value source) and 13 (phase 9).
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -87,6 +96,10 @@ flowchart LR
   UC -->|Toolchain port| P{{"Toolchain trait"}}
   P --> R["Rust adapter: cargo metadata, cargo test -p, later check/lint/build defaults"]
   P --> N["Node adapter: test files, import graph, runner from verify.tests.node.run"]
+  MT[("marker table: Cargo.toml->rust, package.json->node")] --> P
+  MT --> ASC["start context: fills when-key language"]
+  ASC --> U1["coding unit: language-free ladder"]
+  ASC -->|"when language: rust"| U2["Rust unit: cargo check, clippy, build limits"]
   AU["authority check"] -->|EdgeReader port| E{{"EdgeReader"}}
   E --> R2["Node, Rust, Cargo readers"]
 ```
@@ -98,7 +111,10 @@ flowchart LR
 - Stays: the verbs and flags, `verify.tests` config keys, the doctrine units (language-free), CI commands.
 - Chosen for the plan (owner Q2): the Rust adapter also offers a default ladder (cargo check -> clippy -> test,
   plus build) used when `verify.checks` is empty, and a lint setup baseline (§3 row 9). Config still overrides.
-- Not in the plan: a project/test setup verb (Q2 C not chosen); a `language` when-key (Q3 open, B not recommended).
+- Chosen (owner Q3 A+B): the coding unit keeps the ladder language-free; a `language` when-key (ACE registry, value
+  filled at start by ASC from one marker table) lets a Rust-only unit carry cargo specifics and load only in Rust
+  projects.
+- Not in the plan: a project/test setup verb (Q2 C not chosen).
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
@@ -123,6 +139,11 @@ flowchart LR
 - Why: owner listed project setup and test setup; no evidence yet of a real project asking. Depends on Q2 C and on the
   owner's meaning of "setup".
 
-### Rust-only doctrine placement (idea) {#task-language-doctrine}
+### `language` when-key and Rust-only doctrine unit (owner chose, Q3 A+B) {#task-language-doctrine}
 
-- Why: Rust text in an always-loaded coding unit reaches non-Rust projects. Depends on Q3.
+- Goal: add `language` to the ACE when-key registry, filled at start from one marker table; move cargo-specific
+  doctrine into a `when: {language: [rust]}` unit; the coding unit states the ladder language-free.
+- Owners: `agent-context-engine` (key), `agent-start-context` (value). Open: value source (§3 row 12), registry bump.
+- Siblings: plan 261218-2353 phase 9 (§3 row 13); the toolchain port (shares the marker table).
+- Draft verify: ACE rule compile refuses an unknown `language` value; a start in a repo with only `package.json`
+  does not load the Rust unit; `fgos coding test run --base <branch point>`.
