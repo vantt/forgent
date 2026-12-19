@@ -1,0 +1,116 @@
+---
+id: ds-qwiw5qjsjf
+title: The coding domain gets a per-language toolchain port, Rust first
+domain: coding
+source:
+  - p-ne4dy2tgvr
+  - owner request 2026-12-19
+discussion: open
+---
+
+## 1. Trạng thái hiện tại
+
+Round 1 (2026-12-19). Scouted; nothing is settled yet, no D-ID minted (one round only).
+
+- Finding: a "plugin of the coding domain" cannot be a sub-pack under `domain-pack.v1` (see §3), but the same
+  per-language port already exists once in the pack (`EdgeReader` in the authority check). The smallest honest shape is
+  a port inside the `fgos-coding` crate with Rust (cargo) and Node as adapters. This is a recommendation, not a decision.
+- Of the owner's list (project setup, test setup, lint, check, build, release test) only test select/run, the fmt check
+  and the regenerate command exist today. The rest is new capability (RUL104: owner chooses).
+- Open, parked in the owner question store (the shaper never blocks on them):
+  - Q1 `q-fhiabx3rlg` shape: port inside the pack / separate pack / no split. Recommended A.
+  - Q2 `q-l45atkvat3` scope of the first plan: move what exists / plus default ladder / all six. Recommended A, then B.
+  - Q3 `q-3l2mtvpik2` where Rust-only rules live (no `language` when-key exists). Recommended A.
+- Authority: `fgos coding authority locate` finds no row for a toolchain port. The owner row is `coding-pack`
+  (spec `docs/platform/component-authority/spec.md`, parent `coding-domain`). If Q1 = A, a new component row under
+  `coding-pack` is needed: `fgos coding authority declare` after the owner answers Q1 (a new component needs an
+  answered question).
+
+## 2. Mục tiêu & đề bài
+
+The owner asked (2026-12-19) to split Rust out of the coding domain into a plugin that handles Rust-only coding work:
+project setup, test setup, lint setup, check, build and release test. The reason behind it is measured: a full
+`cargo test --workspace --no-run` is about 585 CPU-seconds but took 17 wall minutes under load 65-225 on 24 cores, and
+the Rust commands and rules are scattered (config, CI, language-free doctrine, hardcoded cargo calls in the pack). The
+outcome wanted: Rust-specific behaviour has one place, the coding domain stays language-free above it, and another
+language can be added through the same door later. Plan 261218-2353-rust-test-run-faster (phases 7-9) stays separate;
+this discussion decides what later moves into a Rust adapter.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Point | State | Evidence |
+|---|---|---|---|
+| 1 | `domain-pack.v1` can carry a per-language sub-pack | Clear: no. Top level is closed (`additionalProperties: false`): contract, name, version, binary, verbs, generatedFiles, planModel, permissions. One pack = one binary = one domain name (the route selector). | `packages/host-runtime/contracts/domain-pack.v1.json` |
+| 2 | Where cargo and Node are hardcoded | Clear. `test/cargo.rs` (436 lines, `Command::new("cargo")` for metadata), `test/node.rs` (343), `test/run.rs` (821; spawns `cargo` at ~579, Node runner from `verify.tests.node.run`), `settings.rs` (node_run, node_files, artifacts). `select.rs` and `depmap.rs` consume both. No trait: two modules called directly. | `domains/coding/rust/src/test/`, `settings.rs` |
+| 3 | A per-language port already exists in the pack | Clear. `EdgeReader` (kind, reads, edges) with `NodeReader`, `RustReader`, `CargoReader`, `DomainScopeReader`; the spec says "Edges are read per language behind one port ... a reader for another language is added when a project needs it". Two per-language seams with two shapes is the "tum lum" to gather (RUL11). | `domains/coding/rust/src/authority/check/edges.rs`; `docs/platform/component-authority/spec.md` §2.3 |
+| 4 | Earlier decision on Node and Rust handling | Clear. Plan 261215-1327 (owner decision 2026-12-15) ported the Node selector into the pack "behind cargo and Node adapters"; the project's runner, weights and artifact table became config (`verify.tests`), "so every project can use it, not only this repo". Spec §17 records it. No decision named a toolchain port or language pack; `git log -S` on toolchain, language pack, per-language found nothing about it. | `plans/261215-1327-coding-pack-test-and-verify/plan.md`; component-authority spec §17 |
+| 5 | Where the Rust commands live now | Clear. `.fgos/config.yaml` `verify.regenerate.run` (`cargo fmt --all && ...`), `verify.checks` (fmt, tests via `fgos coding test run`), `release.checks` (fmt), `verify.tests.rust.artifacts`; `.github/workflows/ci.yml` (clippy at :293, `cargo test`). Defaults in `core/config-standard/verify.yaml` are empty (`checks: []`), so a new Rust project gets nothing. | config, ci.yml |
+| 6 | Doctrine is language-free | Clear. `coding-verification-discipline.md` and `fgos-coding-implement/SKILL.md` name no language; phase 9 of plan 261218-2353 adds the cargo ladder there. Units are selected by `when:` keys (domain, sessionType, persona...); there is no `language` key. | domains/coding/instructions; ACE spec when-key registry |
+| 7 | Do `compiled.json` and the skill projections survive a split | Mostly clear. `compiled.json` is the compile of `registry.yaml` (roleGraph, workflows); it holds no Rust. Option A touches only the `fgos-coding` crate, so it and the projections (`.claude/skills`, `.agents/skills`, `plugins/`) are untouched. Not verified: a build, because the shaper ran none (machine loaded). | `domains/coding/compiled.json`, `registry.yaml`, domainization spec §337 |
+| 8 | Node treatment | Clear in direction: Node tests are retiring in this repo (the owner), but `node.rs` is the adapter other JS projects use (mission #1). As an adapter of the port it can stay without cost; deleting it needs a named user check. Unknown: whether any project other than this one uses it. | settings.rs, spec §17 |
+| 9 | What "project setup" and "test setup" would be | Unclear. No verb or doc for them. Probably default `verify.*` values for a project with `Cargo.toml`, or a verb that writes them. Needs the owner's meaning (Q2 option C). | none found |
+| 10 | Order against plan 261218-2353 | Clear risk: that plan's footprint includes `domains/coding/rust/src/test/run.rs`; a move of run.rs before it lands collides (L10, shared-file). Propose: port plan after it lands. | its plan.md footprint |
+| 11 | Authority row | Open: no row for the port; needs `declare` after Q1. | `fgos coding authority locate` |
+
+## 4. Quyết định đã chốt
+
+| D-ID | Decision | Round |
+|---|---|---|
+| (none yet: nothing has held across more than one round) | | |
+
+Provisional (not settled): port inside the pack (Q1 A), first plan moves what exists (Q2 A), Rust-only rules stay
+generic in the unit with commands from config (Q3 A).
+
+## 5. Q&A log
+
+- 2026-12-19 14:26 (Asia/Saigon): round 1. Scouted: `domain-pack.v1`, `domains/coding/rust/src/test/*`, `settings.rs`,
+  `authority/check/edges.rs`, `.fgos/config.yaml` verify and release keys, `core/config-standard/verify.yaml`,
+  component-authority spec §2.3 and §17, plan 261215-1327, plan 261218-2353 (phase 9), `git log -S` on terms. Asked Q1,
+  Q2, Q3 (ids in §1). No answers yet.
+
+## 6. Thiết kế đã chốt {#design}
+
+Not settled; this is the recommended shape, for review.
+
+```mermaid
+flowchart LR
+  CLI["fgos coding test|verify (verbs, pack.yaml unchanged)"] --> UC["selection and run use case (select, depmap, run)"]
+  UC -->|Toolchain port| P{{"Toolchain trait"}}
+  P --> R["Rust adapter: cargo metadata, cargo test -p, later check/lint/build defaults"]
+  P --> N["Node adapter: test files, import graph, runner from verify.tests.node.run"]
+  AU["authority check"] -->|EdgeReader port| E{{"EdgeReader"}}
+  E --> R2["Node, Rust, Cargo readers"]
+```
+
+- The port lives inside the `fgos-coding` crate; no contract change, `pack.yaml`/`compiled.json`/projections untouched.
+- Moves (later plan, after 261218-2353 lands): the cargo calls of `test/cargo.rs` and the spawn in `run.rs` become the
+  Rust adapter; `test/node.rs` becomes the Node adapter; `select`, `depmap` and `run` call the trait. Whether
+  `EdgeReader` and the new trait share one registry of languages is a question for the plan (one door).
+- Stays: the verbs and flags, `verify.tests` config keys, the doctrine units (language-free), CI commands.
+- Not in the first plan unless the owner chooses: default check/lint/build, a setup verb, a `language` when-key.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+### Toolchain port for test selection and run {#task-toolchain-port}
+
+- Goal: one trait for per-language test discovery, reach and run, with Rust and Node adapters; no behaviour change.
+- §6 excerpt: port inside `fgos-coding`; move `cargo.rs`, `node.rs` and the spawn of `run.rs` behind it.
+- D-IDs: none yet (depends on Q1, Q2).
+- Siblings: plan 261218-2353-rust-test-run-faster (must land first; shares `run.rs`).
+- Draft verify: `fgos coding test run --base <branch point>` plus the existing run.rs and select.rs tests unchanged in
+  assertion (design principle 8: moved, not weakened); `fgos coding authority check --diff <base>`.
+
+### Default ladder for the Rust adapter (idea, owner chooses) {#task-rust-ladder-defaults}
+
+- Why (RUL104 idea list): a new Rust project gets `verify.checks: []`; clippy runs only in CI; agents have no cheap
+  `cargo check` step (plan 261218-2353 phase 9). Benefit: working ladder with no config.
+- Depends on Q2 B and on the first task.
+
+### Setup verb for a new project (idea, owner chooses) {#task-project-setup}
+
+- Why: owner listed project setup and test setup; no evidence yet of a real project asking. Depends on Q2 C and on the
+  owner's meaning of "setup".
+
+### Rust-only doctrine placement (idea) {#task-language-doctrine}
+
+- Why: Rust text in an always-loaded coding unit reaches non-Rust projects. Depends on Q3.
