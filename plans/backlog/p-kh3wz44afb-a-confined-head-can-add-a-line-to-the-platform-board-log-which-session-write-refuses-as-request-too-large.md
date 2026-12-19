@@ -5,6 +5,7 @@ status: proposed
 priority: P2
 area: supervision
 workType: task
+parent: p-hfcsr32zyt
 created: 2026-12-18
 createdBy: supervisor:fgos-gctj@fg-server2
 ---

@@ -5,6 +5,7 @@ status: proposed
 priority: P2
 area: supervision
 workType: task
+parent: p-fs3fn3enlo
 created: 2026-12-15
 createdBy: supervisor:fgos-ryzw@fg-server2
 ---

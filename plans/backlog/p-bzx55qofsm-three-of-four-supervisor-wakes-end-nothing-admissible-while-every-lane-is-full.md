@@ -4,6 +4,7 @@ title: Three of four supervisor wakes end nothing-admissible while every lane is
 status: proposed
 priority: P2
 area: supervision
+parent: p-fs3fn3enlo
 created: 2026-12-09
 createdBy: supervisor:fgos-436h@fg-server2
 ---

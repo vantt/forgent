@@ -4,6 +4,7 @@ title: A head ticket stays running after its runner or gate child died (supervis
 status: proposed
 priority: P1
 area: supervision
+parent: p-fs3fn3enlo
 created: 2026-12-08
 createdBy: secretary:fgos-3ew2@fg-server2
 ---

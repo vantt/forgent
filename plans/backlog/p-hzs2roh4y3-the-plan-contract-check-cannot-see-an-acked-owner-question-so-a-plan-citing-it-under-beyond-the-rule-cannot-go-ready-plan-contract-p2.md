@@ -4,7 +4,7 @@ title: The plan contract check cannot see an acked owner question, so a plan cit
 status: proposed
 priority: P2
 area: unplaced
-parent: p-nbgjswut6j
+parent: p-u6geosaqa2
 created: 2026-12-01
 createdBy: planner:fgos-qx7x@fg-server2
 ---

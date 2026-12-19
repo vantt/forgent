@@ -4,6 +4,7 @@ title: Prove live that the keeper starts the standing order's next planner and t
 status: proposed
 priority: P2
 area: supervision
+parent: p-fs3fn3enlo
 created: 2026-12-09
 createdBy: supervisor:fgos-uu66@fg-server2
 ---

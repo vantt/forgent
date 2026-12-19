@@ -4,6 +4,7 @@ title: "The npm test runner finds .fgos/runtime read-only in a confined head, so
 status: proposed
 priority: P2
 area: agent-confinement
+parent: p-hfcsr32zyt
 created: 2026-12-09
 createdBy: claude:vantt@fg-server
 ---

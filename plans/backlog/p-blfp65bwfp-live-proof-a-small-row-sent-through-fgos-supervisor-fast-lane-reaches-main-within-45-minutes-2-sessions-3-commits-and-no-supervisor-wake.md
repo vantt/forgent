@@ -6,6 +6,7 @@ priority: P2
 area: supervision
 workType: task
 discoveredFrom: p-yncm5wec4t
+parent: p-4wrkklzve5
 created: 2026-12-16
 createdBy: lead:fgos-hxkd@fg-server2
 ---

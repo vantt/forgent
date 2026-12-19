@@ -4,6 +4,7 @@ title: Plans view headName differs from the plan lead role, so a supervisor rest
 status: proposed
 priority: P2
 area: supervision
+parent: p-fs3fn3enlo
 created: 2026-12-09
 createdBy: supervisor:fgos-l5yx@fg-server2
 ---

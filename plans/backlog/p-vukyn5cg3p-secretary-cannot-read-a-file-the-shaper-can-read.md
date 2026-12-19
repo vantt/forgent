@@ -4,6 +4,7 @@ title: "The secretary cannot read a scratchpad draft that the shaper she started
 status: proposed
 priority: P2
 area: agent-confinement
+parent: p-hfcsr32zyt
 created: 2026-11-23
 ---
 
