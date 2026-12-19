@@ -1,6 +1,6 @@
 # Phase 1: Execute fast-lane row p-zbv4rdykvd
 
-Parked: needs the owner's validateApprove grant (human gate asks a person for every plan on a backlog row); q-jsbwoa4u76 defaulted to stay parked; lifts: owner (fgos gate grant, argv in q-jsbwoa4u76 option A). Detail: reports/lead-261219-0910-validate-approve-park.md
+Parked: the owner granted validateApprove (q-jsbwoa4u76 answered A), but every reviewed seat binds xai first and xai's login fails with no failover, and the frame has no deviation left for a solo route; lifts: supervisor (restore or quarantine the xai reviewer account). Detail: reports/lead-261219-1608-xai-reviewer-seat-park.md
 
 ## Inputs
 
