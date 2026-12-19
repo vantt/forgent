@@ -33,6 +33,8 @@ const TEXT_EXTENSIONS: [&str; 12] = [
 ];
 const MAX_TEXT_BYTES: u64 = 512 * 1024;
 const SKIPPED_DIRECTORIES: [&str; 4] = [".git", "node_modules", "target", ".fgos"];
+/// Whole checkouts of agent sessions live here; their copies of the repository are not the repository.
+const SKIPPED_PATHS: [&str; 1] = [".claude/worktrees"];
 
 /// What a repository path is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -536,6 +538,9 @@ impl FsRepo {
             } else {
                 format!("{rel_dir}/{name}")
             };
+            if SKIPPED_PATHS.contains(&rel.as_str()) && !include_hidden {
+                continue;
+            }
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
