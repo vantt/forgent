@@ -5,6 +5,7 @@
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -171,6 +172,28 @@ test('the real personas project through the start-context door as their golden a
       assert.equal(fs.readFileSync(path.join(targetDir, name), 'utf8'), fs.readFileSync(path.join(goldens, name), 'utf8'), name);
     }
     assert.doesNotThrow(() => projectAll(files, { repoRoot: root, targetDir }));
+  } finally {
+    fs.rmSync(path.dirname(targetDir), { recursive: true, force: true });
+  }
+});
+
+test('every committed .claude/agents file the generator owns equals its output, and the output names no model', () => {
+  const root = path.resolve(import.meta.dirname, '..', '..');
+  const targetDir = path.join(mkTempDir(), 'out');
+  try {
+    projectAll(findAgentYamlFiles(root), { repoRoot: root, targetDir });
+    const tracked = execFileSync('git', ['-C', root, 'ls-files', '--', '.claude/agents'], { encoding: 'utf8' })
+      .split('\n').filter((file) => file.endsWith('.md'));
+    let owned = 0;
+    for (const file of tracked) {
+      const generated = path.join(targetDir, path.basename(file));
+      if (!fs.existsSync(generated)) continue; // not one the generator owns: skipped, not refused
+      owned += 1;
+      const text = fs.readFileSync(generated, 'utf8');
+      assert.doesNotMatch(text, /^model:/m, `${file} pins a model`);
+      assert.equal(fs.readFileSync(path.join(root, file), 'utf8'), text, `${file} drifted from scripts/project-agents.mjs output; rerun it`);
+    }
+    assert.ok(owned > 0, 'no committed agent file is owned by the generator');
   } finally {
     fs.rmSync(path.dirname(targetDir), { recursive: true, force: true });
   }
