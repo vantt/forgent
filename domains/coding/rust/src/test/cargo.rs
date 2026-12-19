@@ -5,6 +5,10 @@
 //! is a source prefix, plus the workspace files of [`RUST_SOURCE_FILES`]. A top-level directory that holds no crate is
 //! never Rust source.
 
+use super::plan::PlanOutcome;
+use super::run::{ChildSpec, RunArgs};
+use super::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
+use crate::settings::TestSettings;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -276,6 +280,65 @@ pub fn rust_reach(
             ),
             crates: Some(affected),
         },
+    }
+}
+
+/// The Rust side of the toolchain port: the workspace's crates, the crates a change reaches, `cargo test`.
+pub struct RustToolchain;
+
+/// The language id of the Rust adapter.
+pub const ID: &str = "rust";
+
+impl Toolchain for RustToolchain {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    /// Rust tests are the crates' own; no test file is discovered.
+    fn discover_tests(&self, _root: &Path, _settings: &TestSettings) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reach(&self, request: &ReachRequest<'_>) -> Reached {
+        Reached {
+            rust: Some(rust_reach(request.paths, request.root, request.graph)),
+            importers: Vec::new(),
+        }
+    }
+
+    /// Off when the project has no workspace, or the plan reached no crate with tests.
+    fn runs(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> bool {
+        let none = !plan.full && plan.crates.as_ref().is_some_and(|c| c.tests.is_empty());
+        args.only.as_deref().is_none_or(|only| only == ID)
+            && root.join("Cargo.toml").is_file()
+            && !none
+    }
+
+    /// `-p <crate>` for each crate with tests the plan reached, else `--workspace`.
+    fn job_args(&self, plan: &PlanOutcome, _args: &RunArgs) -> Vec<String> {
+        match (&plan.crates, plan.full || plan.crates.is_none()) {
+            (Some(crates), false) => crates
+                .tests
+                .iter()
+                .flat_map(|name| ["-p".to_owned(), name.clone()])
+                .collect(),
+            _ => vec!["--workspace".to_owned()],
+        }
+    }
+
+    /// Every selected test binary runs even after a red one, so one red run names every red binary.
+    fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec {
+        ChildSpec {
+            program: "cargo".to_owned(),
+            args: ["test".to_owned(), "--no-fail-fast".to_owned()]
+                .into_iter()
+                .chain(request.args)
+                .collect(),
+            env: request.env,
+            cwd: request.root.to_path_buf(),
+            scrub: true,
+            stderr_copy: request.stderr_copy,
+        }
     }
 }
 

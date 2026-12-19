@@ -5,6 +5,11 @@
 //! The recorded map says what a test loaded when it was recorded; the import graph says who imports whom now, so a
 //! module that gained an import since the recording still reaches the tests of its importers.
 
+use super::changes::{text_at_revision, ReadAt};
+use super::plan::PlanOutcome;
+use super::run::{ChildSpec, RunArgs};
+use super::toolchain::{ChildRequest, ReachRequest, Reached, Toolchain};
+use crate::settings::TestSettings;
 use regex::Regex;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -18,9 +23,6 @@ const EXTENSIONS: [&str; 6] = ["", ".mjs", ".js", ".cjs", "/index.mjs", "/index.
 
 /// importee -> the files that import it by a relative specifier, each list in walk order.
 pub type Importers = BTreeMap<String, Vec<String>>;
-
-/// A text reader at a revision: the file's text, `None` when it is absent there, an error when it cannot be read.
-pub type ReadAt = Box<dyn Fn(&str) -> Result<Option<String>, String>>;
 
 /// A relative module specifier in `import ... from`, `import(...)`, `import '...'` and `require(...)`.
 fn specifier() -> &'static Regex {
@@ -232,6 +234,73 @@ pub fn import_edge_new_since(read_at: Option<ReadAt>) -> EdgeIsNew {
             None => true,
         }
     })
+}
+
+/// The Node side of the toolchain port: test files by glob, importers of changed JavaScript, the declared runner.
+pub struct NodeToolchain;
+
+/// The language id of the Node adapter.
+pub const ID: &str = "node";
+
+impl Toolchain for NodeToolchain {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn discover_tests(&self, root: &Path, settings: &TestSettings) -> Vec<String> {
+        discover_tests(root, &settings.node_files)
+    }
+
+    fn reach(&self, request: &ReachRequest<'_>) -> Reached {
+        let js: Vec<String> = request.paths.iter().filter(|p| is_js(p)).cloned().collect();
+        let mut importers = Vec::new();
+        if !js.is_empty() {
+            // The map's records already hold every import edge that existed at its commit, so only the importer of
+            // an edge new since then joins the change.
+            let is_new = import_edge_new_since(
+                request
+                    .map_sha
+                    .map(|sha| text_at_revision(request.root, sha)),
+            );
+            for path in with_importers(&js, &importer_graph(request.root), &*is_new) {
+                if !request.paths.contains(&path) {
+                    importers.push(path);
+                }
+            }
+        }
+        Reached {
+            rust: None,
+            importers,
+        }
+    }
+
+    fn runs(&self, plan: &PlanOutcome, args: &RunArgs, _root: &Path) -> bool {
+        args.only.as_deref().is_none_or(|only| only == ID)
+            && !plan.all_tests.is_empty()
+            && (plan.full || !plan.run.is_empty())
+    }
+
+    /// The chosen files (a whole run gives the runner none: it runs its whole suite) then the runner arguments.
+    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs) -> Vec<String> {
+        if plan.full {
+            args.rest.clone()
+        } else {
+            plan.run.iter().chain(&args.rest).cloned().collect()
+        }
+    }
+
+    /// The runner over `args`.
+    fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec {
+        let run = request.settings.node_run.clone().unwrap_or_default();
+        ChildSpec {
+            program: run.first().cloned().unwrap_or_default(),
+            args: run.iter().skip(1).cloned().chain(request.args).collect(),
+            env: request.env,
+            cwd: request.root.to_path_buf(),
+            scrub: true,
+            stderr_copy: request.stderr_copy,
+        }
+    }
 }
 
 #[cfg(test)]

@@ -2,11 +2,10 @@
 //! tip itself, which a release check runs) or a missing map runs the whole suite and workspace: an unexplained
 //! change is never a smaller run. Also the audit `refresh` writes: what the old map's selection would have skipped.
 
-use super::cargo::{rust_reach, Affected, Crate};
-use super::changes::{collect_changed, collect_range, text_at_revision, Change};
+use super::changes::{collect_changed, collect_range, Change};
 use super::depmap::{self, DepMap};
-use super::node::{import_edge_new_since, importer_graph, is_js, with_importers};
 use super::select::{audit_selection, defer_heavy, select_affected, DEFER_OVER_SECONDS};
+use super::toolchain::{self, Affected, Crate, ReachRequest, Toolchain};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -20,12 +19,14 @@ pub struct PlanInput<'a> {
     pub root: &'a Path,
     pub base: &'a str,
     pub defer_over: f64,
-    /// Every test file of the checkout (the Node adapter's discovery).
+    /// Every test file of the checkout (the adapters' discovery).
     pub all_tests: Vec<String>,
     pub weights: &'a BTreeMap<String, f64>,
     /// The main checkout's dependency map.
     pub map_path: PathBuf,
     pub graph: Graph<'a>,
+    /// The adapters of the project's languages.
+    pub toolchains: &'a [Box<dyn Toolchain>],
 }
 
 /// A plan: the whole suite with its reason, or the selection.
@@ -112,6 +113,7 @@ pub fn select_for(
     changes: &[Change],
     all_tests: &[String],
     graph: Graph<'_>,
+    toolchains: &[Box<dyn Toolchain>],
 ) -> Reach {
     let mut seen = std::collections::HashSet::new();
     let paths: Vec<String> = changes
@@ -119,20 +121,21 @@ pub fn select_for(
         .filter(|c| seen.insert(c.path.clone()))
         .map(|c| c.path.clone())
         .collect();
-    let reach = rust_reach(&paths, root, graph);
-    let js: Vec<String> = paths.iter().filter(|p| is_js(p)).cloned().collect();
+    let (reach, importers) = toolchain::reach(
+        toolchains,
+        &ReachRequest {
+            paths: &paths,
+            root,
+            map_sha: map.sha.as_deref(),
+            graph,
+        },
+    );
     let mut with_reached = changes.to_vec();
-    if !js.is_empty() {
-        // The map's records already hold every import edge that existed at its commit, so only the importer of an
-        // edge new since then joins the change.
-        let is_new =
-            import_edge_new_since(map.sha.as_deref().map(|sha| text_at_revision(root, sha)));
-        for path in with_importers(&js, &importer_graph(root), &*is_new) {
-            if !seen.contains(&path) {
-                with_reached.push(Change::new(&path, "M", "importer"));
-            }
-        }
-    }
+    with_reached.extend(
+        importers
+            .iter()
+            .map(|path| Change::new(path, "M", "importer")),
+    );
     let rust_crates = reach.crates.as_ref().map(|c| c.artifacts.clone());
     let selection = select_affected(&map.tests, &with_reached, all_tests, rust_crates.as_deref());
     Reach {
@@ -170,6 +173,7 @@ pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
         &collected.changes,
         &all_tests,
         input.graph,
+        input.toolchains,
     );
     let selection = reach.selection;
     let (run, deferred) = defer_heavy(
@@ -240,6 +244,13 @@ pub fn render_text(plan: &PlanOutcome) -> String {
     out
 }
 
+/// The checkout an audit reads: its root, the crate-graph reader and the adapters of its languages.
+pub struct Checkout<'a> {
+    pub root: &'a Path,
+    pub graph: Graph<'a>,
+    pub toolchains: &'a [Box<dyn Toolchain>],
+}
+
 /// The audit line of a refresh: how many failures the OLD map's selection (importers and Rust crates included,
 /// nothing deferred) would have skipped between its commit and `to`, and which files' new dependencies drifted onto
 /// a changed path. Never fails: a skipped audit says why.
@@ -249,8 +260,7 @@ pub fn audit(
     to: &str,
     failed: &[String],
     all_tests: &[String],
-    root: &Path,
-    graph: Graph<'_>,
+    checkout: &Checkout<'_>,
 ) -> Value {
     let mut line = json!({
         "at": fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now()),
@@ -268,11 +278,18 @@ pub fn audit(
     let Some(from) = &old.sha else {
         return skipped(line, "the previous map names no commit".to_owned());
     };
-    let changes = match collect_range(root, from, to) {
+    let changes = match collect_range(checkout.root, from, to) {
         Ok(changes) => changes,
         Err(why) => return skipped(line, why),
     };
-    let reach = select_for(root, old, &changes, all_tests, graph);
+    let reach = select_for(
+        checkout.root,
+        old,
+        &changes,
+        all_tests,
+        checkout.graph,
+        checkout.toolchains,
+    );
     let rust_crates = reach.crates.as_ref().map(|c| c.artifacts.clone());
     let result = audit_selection(
         &old.tests,

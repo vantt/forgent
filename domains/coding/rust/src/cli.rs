@@ -224,9 +224,11 @@ fn test_verb(
     base: String,
     json: bool,
 ) -> Result<i32, Failure> {
-    use crate::test::{cargo, depmap, node, plan, run, select};
+    use crate::test::{depmap, plan, run, select, toolchain};
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
-    let all_tests = node::discover_tests(root, &settings.node_files);
+    let languages = toolchain::project_languages(root).map_err(settings_refusal)?;
+    let toolchains = toolchain::toolchains(&languages);
+    let all_tests = toolchain::discover_tests(&toolchains, root, &settings);
     // The runner's arguments are the tokens after `--`, passed unchanged; nothing else is positional.
     let before = call.flags().positional.len().saturating_sub(1);
     if before > 0 {
@@ -235,13 +237,14 @@ fn test_verb(
         )));
     }
     let rest = call.arguments();
-    let graph = |root: &std::path::Path| cargo::workspace_crates(root);
+    let graph = |root: &std::path::Path| toolchain::workspace_crates(root);
     let ports = run::RunPorts {
         spawn: &run::spawn_child,
         queue: &run::full_suite_queue,
         root: root.to_path_buf(),
         main: main.to_path_buf(),
         compile_cache: &|| run::compile_cache(root, main),
+        toolchains: &toolchains,
     };
     let caught = || fgos_process::interrupt::catch();
     if sub == "refresh" {
@@ -266,6 +269,7 @@ fn test_verb(
         weights: &weights,
         map_path: main.join(depmap::DEP_MAP_PATH),
         graph: &graph,
+        toolchains: &toolchains,
     });
     if sub == "plan" {
         return print_answer(json, &outcome.to_json(), &plan::render_text(&outcome));

@@ -139,8 +139,11 @@ pub fn collect_range(root: &Path, from: &str, to: &str) -> Result<Vec<Change>, S
     })
 }
 
-/// A reader of file texts at `revision`: `None` when absent there, an error when unreadable.
-pub fn text_at_revision(root: &Path, revision: &str) -> super::node::ReadAt {
+/// A reader of file texts at a revision: `None` when absent there, an error when unreadable.
+pub type ReadAt = Box<dyn Fn(&str) -> Result<Option<String>, String>>;
+
+/// A reader of file texts at `revision`.
+pub fn text_at_revision(root: &Path, revision: &str) -> ReadAt {
     let root = root.to_path_buf();
     let revision = revision.to_owned();
     let opened: std::cell::OnceCell<Result<(Checkout, Oid), String>> = std::cell::OnceCell::new();

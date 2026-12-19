@@ -23,7 +23,7 @@ fn git(repo: &Path, args: &[&str]) {
 }
 
 /// A committed project with one Node test file, a stub runner that writes its arguments to `<project>.args`, and
-/// the checks given.
+/// the checks given. No `package.json` marks it Node, so the project says its language.
 fn project(checks: &str) -> PathBuf {
     let base = std::env::temp_dir().join(format!(
         "fgos-coding-verbs-{}-{}",
@@ -41,7 +41,7 @@ fn project(checks: &str) -> PathBuf {
     fs::write(
         root.join(".fgos/config.yaml"),
         format!(
-            "verify:\n  tests:\n    node:\n      run: [sh, -c, 'echo \"$@\" > {}', runner]\n  checks: {checks}\n",
+            "startContext:\n  languages: [node]\nverify:\n  tests:\n    node:\n      run: [sh, -c, 'echo \"$@\" > {}', runner]\n  checks: {checks}\n",
             args_file.display()
         ),
     )
