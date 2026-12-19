@@ -67,12 +67,13 @@ jobs:
 
       - name: First recorded write through the coding verb
         shell: bash
-        run: cargo test --locked -p fgos-coding --test authority_check_verb --no-fail-fast
+        run: cargo test --locked -p fgos-coding --test all authority_check_verb --no-fail-fast
 
       # One result line per crate the macOS leg of ci.yml still leaves out for the Event Store: a crate whose
       # whole test run is green here leaves that list. Each crate runs on its own so one red crate never hides
       # the others, and the step fails after the last one when any was red.
       - name: Crates the macOS leg leaves out for the Event Store
+        if: ${{ !cancelled() }}
         shell: bash
         timeout-minutes: 25
         run: |
