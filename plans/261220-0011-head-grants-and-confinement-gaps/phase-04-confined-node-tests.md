@@ -1,4 +1,4 @@
-# Phase 04: Node tests run in a confined head
+# Phase 04: A run with no test fails
 
 Row: p-sqoycz664j. Capability: `code:implement`.
 
@@ -11,23 +11,25 @@ Row: p-sqoycz664j. Capability: `code:implement`.
 - `docs/platform/packaging-distribution/spec.md` 2026-12-16 entry (release ships no Node; scripts load the addon
   through the dev manifest).
 
+- Validation report `reports/validator-261220-0037-plan-validation.md`, finding 4: the smoke now passes inside a
+  confined head (26/26); the addon stage reuses a fresh staged addon since commit `ad62ba4457`.
+
 ## Footprint
 
-`scripts/run-tests.mjs`, `scripts/lib/git-addon-stage.mjs`, `scripts/lib/native-door.mjs`,
-`test/git/native-load.test.mjs`, `test/scripts/run-tests.test.mjs`, `changelog.d/confined-node-tests.md`.
+`scripts/run-tests.mjs`, `test/scripts/run-tests.test.mjs`, `changelog.d/confined-node-tests.md`.
 
 ## Steps
 
-1. Reproduce: run the smoke with `.fgos/runtime` read-only (a read-only bind or `chmod` on a temp copy of the
-   project); record the exact failure.
-2. Stage the addon where a confined head can write (the cage's writable temp, `TMPDIR`), or load it in place without
-   a staging write; pick the one with no new path the cage must grant.
-3. Make the runner exit non-zero whenever no test ran, in every head (the secretary's exit 0 hid it).
-4. Owning tests: the smoke under a read-only runtime directory runs its tests; a run with zero tests exits non-zero.
+1. Find every path in `scripts/run-tests.mjs` where no test file reaches `node --test` (addon unavailable, host
+   unavailable, limit supervisor failed, an empty selection) and make each end with a non-zero status and one line
+   naming why. The secretary's run of 2026-12-08 exited 0 with "no test was run".
+2. Owning test in `test/scripts/run-tests.test.mjs`: a run whose addon cannot load exits non-zero and names it.
+3. Do not change the addon staging: it already works in a cage (finding 4).
 
 ## Verify
 
-`npm test -- test/scripts/check-decision-citation-drift.test.mjs` passes (26 tests) and the two owning tests pass;
+`npm test -- test/scripts/run-tests.test.mjs` passes, and `npm test -- test/scripts/check-decision-citation-drift.test.mjs`
+still passes (26 tests);
 `fgos coding test run --base c03ada21412b4c271dcdb5d000901dab41946bad` green. The live rerun in confined heads is criterion 6, done in phase 11.
 
 ## Rollback

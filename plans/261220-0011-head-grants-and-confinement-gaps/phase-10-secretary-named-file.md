@@ -28,8 +28,8 @@ Row: p-vukyn5cg3p. Capability: `code:implement` (documentation and skill).
 
 ## Verify
 
-`fgos doc locate` admits the spec edit; `npm test -- test/skills` (skill render checks) and
-`fgos coding test run --base c03ada21412b4c271dcdb5d000901dab41946bad` green.
+`fgos doc locate` names the spec section the edit grows; `fgos coding test run --base c03ada21412b4c271dcdb5d000901dab41946bad` green (it selects
+the skill render checks for the changed skill).
 
 ## Rollback
 
