@@ -330,6 +330,10 @@ Every lock-taking port (worktree, refs, repository config, scoped commit, sync, 
 - **Commit under custody.** A writing Unit's declared paths are committed, synced and verified through the engine's `UnitGit` over the held custody (`apps/fgos/tests/windows_git_custody.rs`, run in the `windows git custody` job with the `fgos` binary as helper).
 - **Writing runs native.** `fgos run` is served by the host on Windows as on Unix: the engine no longer refuses a Windows mutating attempt (`windows-cwd-lease-holder-missing` is gone), the controller serves the cwd lease channel for the attempt's whole life (so a host `run-unit` controller whose caller closed its stdin runs the unit run to its end on Windows instead of exiting at once as on Unix, where the supervisor holds the lent lease), and a writing unit run commits through the borrowed custody above. The registry's per-platform hand-over to the Node payload (`legacyOn`) and the Node `run` arm are deleted; there is no second win32 path. Two refusals outside Git still stop a Windows run before any commit: the Config crate cannot read a project config there (`config-platform-unsupported`, no no-follow open), and a launched agent seat needs a confinement backend for its posture (bwrap only, `posture-unavailable`) (`test/cli/run-verb.test.mjs`, run in the `windows cwd lease owner` job).
 
+### macOS: the Git door
+
+On macOS the Git door takes the same borrowed lock as on Linux (holders are listed through libproc, see the holder-lock spec) and Git's native-lock quarantine swaps the lock path with a directory by `fgos_durable_file::exchange_paths` (`renamex_np`), so `borrow-unsupported` and `publication-borrow-unavailable` are not answered there. Proof: the `fgos-git tests` step of the `lock-driver (macos-latest)` job of `holder-lock-cross-platform.yml`.
+
 ### macOS: the Git journal
 
 The journal (`wal.rs`) opens, records and recovers on macOS with the same refusals as on Linux; `git-wal-unsupported` is left only for a system that is none of Linux, macOS and Windows. What differs from Linux:

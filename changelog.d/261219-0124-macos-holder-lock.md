@@ -1,0 +1,1 @@
+- Added: on macOS the holder-lock port now works as on Linux for Git and the workflow advance lock: lock holders are listed through the system's process tables, a borrowed lock is admitted once no other process holds it, and a lock file is swapped with a directory in one atomic step, so Git writes (seal, publish, scoped commit) run there.
