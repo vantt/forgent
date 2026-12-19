@@ -1,6 +1,6 @@
 # Phase 1: turn the switch on for macOS and prove the first write
 
-> Parked 2026-12-19 17:05: the propose fix (b4ccce0567, rc.46) lifted the test-scan refusal, but `fgos worktree create` of the plan-branch worktree refuses `worktree-branch-tip-stale`: a stale local branch `macos-event-store-writes/plan` (no own commits, never pushed) must be deleted. Lifts: supervisor. On resume reuse commit 1f27c9cdd0 of the owner's branch `macos-es-writes-manual` (phase 1 and 2 code) instead of rewriting it. Slice list ready: `slices-phase-01.json`.
+> Resumed 2026-12-19 18:08: the stale local branch is gone and the plan-branch worktree exists. Reuse commit 1f27c9cdd0 of the owner's branch `macos-es-writes-manual` (phase 1 and 2 code) instead of rewriting it. Slice list: `slices-phase-01.json`.
 
 ## Inputs
 
