@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.47] - 2026-12-19
+
+- Changed: `fgos coding test run` builds the Rust workspace crates of its cargo run with line tables only (`CARGO_PROFILE_DEV_DEBUG=line-tables-only`): a panic still names file and line, the test binaries are about half the size, and a full workspace test compile takes about a third less CPU and writes about half the bytes. In a target dir shared with plain `cargo` builds, the first such run compiles the workspace crates once more.
+- Added: the coding domain's verification rule and the implement skill teach a compile loop for Rust crates, "check while editing, test once when done": `cargo check -p <crate>` after each edit, `cargo clippy -p <crate> --all-targets` once before hand-over, `cargo test -p <crate> <filter>` only in the owning crate, and no `--workspace` or `--release` cargo command by hand. After a one-line edit, `cargo check` measured 77-96 % less CPU than `cargo test --no-run` of the same crate.
+
 ## [v0.2.0-rc.46] - 2026-12-19
 
 - Added: the Git journal opens, records and recovers on macOS with the same refusals as on Linux, and a macOS runner proves it on every change to it; the writing Git verbs still need the activation fence there, which macOS cannot place yet.
