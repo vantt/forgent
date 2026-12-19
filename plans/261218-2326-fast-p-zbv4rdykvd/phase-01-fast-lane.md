@@ -1,6 +1,6 @@
 # Phase 1: Execute fast-lane row p-zbv4rdykvd
 
-Parked: needs the owner's validateApprove grant (human gate asks a person for every plan on a backlog row); lifts: q-jsbwoa4u76. Detail: reports/lead-261219-0910-validate-approve-park.md
+Parked: needs the owner's validateApprove grant (human gate asks a person for every plan on a backlog row); q-jsbwoa4u76 defaulted to stay parked; lifts: owner (fgos gate grant, argv in q-jsbwoa4u76 option A). Detail: reports/lead-261219-0910-validate-approve-park.md
 
 ## Inputs
 
