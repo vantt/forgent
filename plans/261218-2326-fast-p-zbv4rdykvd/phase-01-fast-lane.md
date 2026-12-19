@@ -1,6 +1,6 @@
 # Phase 1: Execute fast-lane row p-zbv4rdykvd
 
-Parked: the owner granted validateApprove (q-jsbwoa4u76 answered A), but every reviewed seat binds xai first and xai's login fails with no failover, and the frame has no deviation left for a solo route; lifts: supervisor (restore or quarantine the xai reviewer account). Detail: reports/lead-261219-1608-xai-reviewer-seat-park.md
+Parked: change committed (dd8c2eb892) and reviewed; the rebase onto main failed because the confined seat's pre-commit hook found no fgos host binary to check main's rule units, and the case has no mutating dispatch left; lifts: supervisor (host binary for the seat's sync commit, plus one more mutating dispatch). Detail: reports/lead-261219-2305-sync-hook-park.md
 
 ## Inputs
 
