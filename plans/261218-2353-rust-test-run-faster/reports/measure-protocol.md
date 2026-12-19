@@ -162,3 +162,92 @@ and is kept only to show the direction holds under contention; the first sets ar
 (44.5 s, 74.6 CPU-s) was taken on a quieter machine; the CPU-s figure is the comparable one, and it falls below it.
 The `ws` arm was not re-run (an 18 GB build on a shared disk): its expected effect is 15 fewer test links, about
 2.4 GB less written of the about 17.9 GB per rebuild, to be confirmed by phase 4's `ws` runs.
+
+## 6. Phase 4: the gate-only compile environment (`ws` arm, 2026-12-19, base 3d6ae1289a)
+
+Same `ws` arm and dirtying as section 1 (`touch packages/process/rust/src/lib.rs`, `cargo test --workspace --no-run`),
+run from worktree `ge13`, all arms in ONE target dir so that each arm's artifacts sit beside the others, as they would
+in a target dir a dev and the gate share. Arms (each changes only the env named; `CARGO_INCREMENTAL` otherwise unset):
+
+| arm | env | what it changes |
+|---|---|---|
+| A | none | today's gate |
+| B | `CARGO_INCREMENTAL=0` | no incremental cache for workspace crates |
+| C | `CARGO_INCREMENTAL=0` + `CARGO_PROFILE_DEV_DEBUG=line-tables-only` | B plus line tables only for workspace crates |
+| D | `CARGO_PROFILE_DEV_DEBUG=line-tables-only` | line tables only for workspace crates, incremental kept |
+| E | `CARGO_PROFILE_DEV_SPLIT_DEBUGINFO=unpacked` | full debug info, split into `.dwo` files (coordinator's request after phase 5) |
+
+Deviations: a repeat started at 1-minute load below 6, and from 12:44 after at most 300 s of waiting (another agent's
+back-to-back workspace builds in `~/.cache/fg-exp2` kept the load above 6; E 2 started at load 114 during the tail of
+one). Columns: CPU-s = user+sys of the cargo tree; `written` = `/sys/block/nvme0n1/stat` delta (the whole disk);
+`out` = total bytes of the files the repeat wrote in the target dir (own bytes, immune to other builds; sampled from
+E 0 on); `units` = packages cargo printed `Compiling` for.
+
+| arm rep | start | wall s | CPU-s | written GB | out GB | units | load 1m start / end | note |
+|---|---|---|---|---|---|---|---|---|
+| A 0 | 09:20 | 813.5 | 840.4 | 27.4 | | 266 | 5.6 / 40.5 | cold warm-up |
+| B 0 (A to B, no touch) | 09:39 | 509.2 | 482.2 | 16.3 | | 46 | 5.1 / 227.8 | first switch: every workspace crate, dir 25.2 -> 42.3 GB |
+| A 1 | 09:51 | 563.6 | 271.1 | 18.8 | | 27 | 5.9 / 55.0 | discounted: phase 5 builds in the same seconds |
+| B 1 | 10:04 | 527.3 | 387.6 | 17.4 | | 27 | 5.5 / 101.7 | |
+| A 2 | 10:16 | 514.2 | 261.5 | 18.4 | | 27 | 5.9 / 46.3 | discounted: phase 5 builds in the same seconds |
+| B 2 | 10:27 | 542.8 | 452.9 | 16.9 | | 27 | 5.9 / 256.6 | |
+| A 3 | 10:40 | 469.2 | 262.5 | 15.9 | | 27 | 4.7 / 65.0 | |
+| B 3 | 10:51 | 441.9 | 428.1 | 14.3 | | 27 | 5.5 / 155.5 | |
+| C 0 (switch) | 11:03 | 184.7 | 388.5 | 6.4 | | 44 | 4.9 / 123.1 | first switch, dir +9.2 GB |
+| C 1 | 11:09 | 206.0 | 313.3 | 7.2 | | 27 | 5.7 / 141.7 | |
+| A 4 | 11:17 | 569.1 | 275.9 | 17.8 | | 27 | 5.1 / 60.3 | |
+| C 2 | 11:30 | 174.9 | 329.1 | 5.4 | | 27 | 5.3 / 136.6 | |
+| E 0 (switch) | 11:36 | 335.7 | 687.8 | 11.6 | 16.8 | 266 | 5.5 / 37.7 | first switch rebuilds EVERY unit, third-party too; dir +14.6 GB |
+| D 0 (switch) | 11:42 | n/a | 501.3 | n/a | | 44 | | first switch; wall includes waiting on E 0's build lock |
+| E 1 | 11:53 | 266.4 | 163.7 | 8.9 | 10.9 | 27 | 4.7 / 15.5 | |
+| A 6 | 11:59 | 1371.6 | 273.2 | 41.8 | 21.5 | 27 | 5.8 / 38.8 | wall and written include another agent's workspace build |
+| E 2 | 12:48 | 224.1 | 159.9 | 7.0 | 10.9 | 27 | 113.9 / 35.4 | started in another build's tail |
+| D 1 | 12:55 | 212.5 | 167.2 | 7.4 | 12.1 | 27 | 4.6 / 48.1 | |
+| A 7 | 13:01 | 419.1 | 251.8 | 16.0 | 21.5 | 27 | 5.2 / 37.1 | |
+| E 3 | 13:11 | 183.1 | 166.2 | 7.0 | 11.0 | 27 | 5.4 / 30.2 | |
+| D 2 | 13:16 | 196.9 | 160.2 | 7.1 | 12.1 | 27 | 5.8 / 39.0 | |
+| D 3 | 13:22 | 160.0 | 167.0 | 7.0 | 12.1 | 27 | 4.7 / 33.5 | |
+
+Medians (A of the clean A 3, A 4, A 7; C of two repeats):
+
+| arm | wall s | CPU-s | written GB | out GB | test executables | vs A |
+|---|---|---|---|---|---|---|
+| A | 469.2 | 262.5 | 16.0 | 21.5 | 186, 15.1 GB | |
+| B | 527.3 | 428.1 | 16.9 | | | CPU +63 % |
+| C | 190 | 321 | 6.3 | | 186, 7.9 GB | CPU +22 %, written -61 % |
+| **D** | **196.9** | **167.0** | **7.1** | **12.1** | **184-186, 7.7 GB** | **CPU -36 %, written -56 %, wall -58 %** |
+| E | 224.1 | 163.7 | 7.0 | 10.9 | 186, 6.7 GB (+ `.dwo`) | CPU -38 %, written -56 % |
+
+Against phase 1's baseline (303 CPU-s, 542 s, 18.8 GB) arm A now reads 262.5 CPU-s, 469 s, 16.0 GB: phase 3's 15
+fewer test links show as about 2.8 GB less written per rebuild (section 5 expected 2.4 GB).
+
+Alternation (step 2). Every one of these env values changes cargo's metadata hash, so an arm's artifacts get new file
+names and live beside the other arm's in the same target dir. The first build of a new arm in a dir compiles every
+workspace crate again (B, C, D: 44-46 path packages, 390-500 CPU-s) or, for E, every unit including third-party
+crates (266, 688 CPU-s), and adds the arm's set to the dir (B +17 GB, C +9 GB, E +15 GB). After that, switching costs
+nothing: with A and D both present, D after A rebuilt 1 package in 3.0 s and A after D 1 package in 2.4 s (the node
+addon, which rebuilds on every call in every arm). A source change is compiled once per set that builds it (A after a
+D repeat recompiled the same 27 packages a touched A repeat does: 262.9 CPU-s).
+
+Panic text (step 3): no test reads `RUST_BACKTRACE` or matches backtrace text (`rg 'RUST_BACKTRACE|backtrace'` over
+`*.rs`: no hit). A scratch crate panicking on an index prints the same `at ./src/main.rs:1:30` frame with no setting,
+with `line-tables-only` and with `split-debuginfo=unpacked`.
+
+Verdict: adopt D on the gate's cargo child through the spawn port (`CARGO_GATE_ENV` in `run.rs`), drop B, C and E.
+- B is dropped: the touch dirtying leaves a dependency's metadata byte-identical, which incremental reuses well, and
+  without it every rebuilt crate compiles from nothing: +63 % CPU-s, no fewer bytes.
+- C is dropped: D minus incremental, and dearer than D on CPU-s.
+- D and E are equal on CPU-s and bytes written (within the repeat spread). D wins on the switch: its first build in
+  a shared dir recompiles only workspace crates (dependencies already build with line tables only from
+  `[profile.dev.package."*"]`), where E recompiles every unit including third-party crates; and D is one value on every
+  platform, where `split-debuginfo=unpacked` is unstable on Windows MSVC (stable rustc refuses it) and already the
+  dev default on macOS, so E would need a per-OS branch. D drops variable and type info from the gate's binaries only;
+  nobody debugs those, and file and line stay.
+- The cache split is paid once per target dir a dev shares with the gate (about 500 CPU-s, about 12 GB more in that
+  dir); the land, release and per-head targets only ever see gate builds and never pay it. Each later gate saves about
+  95 CPU-s and 9 GB written (about 265 s at the disk's 34 MB/s) on a workspace rebuild, and pays for compiling again,
+  with line tables only, what a dev build compiled into the other set (usually one crate's lib and tests). It is paid
+  back after the first few gates.
+- A workspace-wide `Cargo.toml` setting is not needed to avoid the split (switching rebuilds nothing once both sets
+  exist), so no owner question. Whether developers' own builds should take D too (all builds smaller, no second set) is
+  a separate choice about their debugging; named as a follow-up idea in the phase 4 closing note.
