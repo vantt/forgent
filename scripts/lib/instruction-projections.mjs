@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { canonicalJson, replaceDurably } from './native-door.mjs';
-import { resolveHostBin } from './host-bin.mjs';
+import { resolveActiveHostBin, resolveHostBin } from './host-bin.mjs';
 import { composeStart } from './start-context.mjs';
 import { relabelPending } from './outside-labels.mjs';
 
@@ -197,6 +197,34 @@ function compileRuleSet(projectRoot) {
     const detail = refusals.map((refusal) => `${refusal.code}${refusal.source ? ` in ${refusal.source}` : ''}: ${refusal.message}`).join('; ');
     throw contextEngineError('CONTEXT_ENGINE_REFUSED', `The rule units are refused: ${detail || 'no detail given'}`, { refusals });
   }
+  readBackRuleSet(projectRoot);
+}
+
+/**
+ * Reads the compiled set back through the host a head start runs (`fgos internal start-context table`, which reads
+ * `rules.json` with the same reader a start does): the activated release of the project, else the compile host
+ * itself (a project with no activation, a test fixture). A set that host refuses never lands: a build whose compiler
+ * is newer than the release in use (a field the release does not know) would otherwise start every head into
+ * `start-rule-set-invalid` once it merged.
+ */
+function readBackRuleSet(projectRoot) {
+  const hostBin = resolveActiveHostBin({ cwd: projectRoot, ignoreEnv: true }).bin ?? resolveHostBin(projectRoot);
+  const args = ['internal', 'start-context', 'table', '--json', '--root', path.resolve(projectRoot)];
+  const run = spawnSync(hostBin, args, {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    timeout: CONTEXT_ENGINE_TIMEOUT_MS,
+    killSignal: 'SIGKILL',
+    windowsHide: true,
+  });
+  if (!run.error && run.status === 0) return;
+  const version = spawnSync(hostBin, ['--version'], { encoding: 'utf8', timeout: 10_000, windowsHide: true });
+  const versionText = String(version.stdout ?? '').trim() || 'version unknown';
+  const why = run.error ? run.error.message : String(run.stderr ?? '').trim().slice(0, 300) || `exit ${run.status}, no output`;
+  throw contextEngineError(
+    'CONTEXT_ENGINE_RULES_UNREADABLE',
+    `The fgos host at ${hostBin} (${versionText}) cannot read the compiled ${EFFECTIVE_RULES_RELATIVE_PATH}: ${why}`,
+  );
 }
 
 /**

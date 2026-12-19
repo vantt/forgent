@@ -224,6 +224,38 @@ test('computeInstructionProjection names the missing host when no fgos host bina
   }
 });
 
+// The project's activated release is a stub in a temporary state store; FGOS_HOST_BIN (the real host) still compiles.
+function activateStubRelease(t, root, script) {
+  const digest = `sha256:${'a'.repeat(64)}`;
+  const store = mkTempDir('fgos-instruction-projection-store-');
+  const bin = path.join(store, 'releases', digest, 'bin', 'fgos');
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  fs.writeFileSync(bin, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+  fs.mkdirSync(path.join(root, '.fgos', 'installation'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', artifactDigest: digest }));
+  const saved = process.env.FGOS_STATE_ROOT;
+  process.env.FGOS_STATE_ROOT = store;
+  t.after(() => {
+    if (saved === undefined) delete process.env.FGOS_STATE_ROOT;
+    else process.env.FGOS_STATE_ROOT = saved;
+  });
+}
+
+test('a rules file the activated release refuses to read fails the build by name, and one it reads passes', (t) => {
+  const root = mkTempDir('fgos-instruction-projection-readback-');
+  projectionLaw(root);
+  const calls = path.join(root, 'calls.log');
+  activateStubRelease(t, root, `echo "$@" >> '${calls}'\nif [ "$1" = "--version" ]; then echo 'fgos 0.0.1-stub'; exit 0; fi\necho 'start-rule-set-invalid: unknown field origin' >&2\nexit 70`);
+  assert.throws(
+    () => computeInstructionProjection(root),
+    (err) => err.code === 'CONTEXT_ENGINE_RULES_UNREADABLE' && /fgos 0\.0\.1-stub/.test(err.message) && /start-rule-set-invalid/.test(err.message),
+  );
+  assert.match(fs.readFileSync(calls, 'utf8'), /internal start-context table --json --root /, 'the read-back asked the activated release, not FGOS_HOST_BIN');
+
+  activateStubRelease(t, root, 'exit 0');
+  assert.doesNotThrow(() => computeInstructionProjection(root));
+});
+
 test('computeInstructionProjection reports the refusal of a rule set the host refuses', () => {
   const root = mkTempDir('fgos-instruction-projection-refused-');
   writeRule(root, 'bad-scope', { kind: 'law' });
