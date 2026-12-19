@@ -1,30 +1,35 @@
 //! Lock holders and the process scan against real processes. The test
 //! binary re-executes itself as the lock-holding child (`child_entry`), so
 //! `flock` is taken by a process other than the one scanning.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 
 use std::fs::{self, File, OpenOptions};
 use std::os::fd::AsRawFd;
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use fgos_process::facts::{self, Holders, Scan, ScanFilter};
+use fgos_process::facts::{self, Holders};
+#[cfg(target_os = "linux")]
+use fgos_process::facts::{Scan, ScanFilter};
 use fgos_process::ProcId;
 
 const ROLE: &str = "FGOS_PROCESS_TEST_ROLE";
 const LOCK_FILE: &str = "FGOS_PROCESS_TEST_LOCK_FILE";
 const READY_FILE: &str = "FGOS_PROCESS_TEST_READY_FILE";
 
-/// Re-executed by the parent with `ROLE=flock-holder`: take `flock` on the
-/// lock file, write the ready marker, then sleep until killed. Does nothing
-/// in an ordinary test run.
+/// Re-executed by the parent with `ROLE=flock-holder` (take `flock`, blocking) or `ROLE=flock-contender` (ask for
+/// it without waiting and keep the description open whether or not it was granted): write the ready marker, then
+/// sleep until killed. Does nothing in an ordinary test run.
 #[test]
 fn child_entry() {
-    if std::env::var(ROLE).as_deref() != Ok("flock-holder") {
+    let role = std::env::var(ROLE).unwrap_or_default();
+    if role != "flock-holder" && role != "flock-contender" {
         return;
     }
+    let flags = if role == "flock-holder" { libc::LOCK_EX } else { libc::LOCK_EX | libc::LOCK_NB };
     let lock_path = std::env::var(LOCK_FILE).expect("lock file path");
     let file = OpenOptions::new()
         .read(true)
@@ -32,11 +37,8 @@ fn child_entry() {
         .open(&lock_path)
         .expect("open lock file");
     // SAFETY: flock on a descriptor this process owns.
-    assert_eq!(
-        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) },
-        0,
-        "flock in child"
-    );
+    let taken = unsafe { libc::flock(file.as_raw_fd(), flags) };
+    assert!(taken == 0 || role == "flock-contender", "flock in child");
     fs::write(
         std::env::var(READY_FILE).expect("ready file path"),
         b"ready",
@@ -76,6 +78,10 @@ fn wait_for(path: &Path, child: &mut Child) {
 }
 
 fn spawn_flock_holder(lock_path: &Path, ready_path: &Path) -> Child {
+    spawn_child("flock-holder", lock_path, ready_path)
+}
+
+fn spawn_child(role: &str, lock_path: &Path, ready_path: &Path) -> Child {
     Command::new(std::env::current_exe().expect("test binary"))
         .args([
             "--exact",
@@ -83,7 +89,7 @@ fn spawn_flock_holder(lock_path: &Path, ready_path: &Path) -> Child {
             "--nocapture",
             "--test-threads=1",
         ])
-        .env(ROLE, "flock-holder")
+        .env(ROLE, role)
         .env(LOCK_FILE, lock_path)
         .env(READY_FILE, ready_path)
         .stdin(Stdio::null())
@@ -96,7 +102,7 @@ fn spawn_flock_holder(lock_path: &Path, ready_path: &Path) -> Child {
 fn holder_pids(holders: &Holders) -> Vec<u32> {
     match holders {
         Holders::List(holders) => holders.iter().map(|t| t.pid.0).collect(),
-        Holders::Unlistable => panic!("Linux must list holders"),
+        Holders::Unlistable => panic!("this platform must list holders"),
     }
 }
 
@@ -138,6 +144,37 @@ fn a_child_holding_flock_is_listed_and_disappears_when_it_dies() {
 }
 
 #[test]
+fn a_flock_holder_is_listed_by_pid_and_a_refused_contender_is_not() {
+    let dir = temp_dir("holders-contender");
+    let lock_path = dir.join("resource.lock");
+    File::create(&lock_path).expect("create lock file");
+    let (dev, ino) = facts::file_key(&File::open(&lock_path).unwrap()).expect("file key");
+
+    let mut holder = spawn_flock_holder(&lock_path, &dir.join("ready-holder"));
+    wait_for(&dir.join("ready-holder"), &mut holder);
+    // The contender is refused (LOCK_NB) and stays alive with its descriptor open.
+    let mut contender = spawn_child("flock-contender", &lock_path, &dir.join("ready-contender"));
+    wait_for(&dir.join("ready-contender"), &mut contender);
+
+    let pids = holder_pids(&facts::lock_holders(dev, ino));
+    assert!(pids.contains(&holder.id()), "the holder is listed: {pids:?}");
+    assert!(
+        !pids.contains(&contender.id()),
+        "a refused contender holds nothing: {pids:?}"
+    );
+
+    holder.kill().expect("kill holder");
+    holder.wait().expect("reap holder");
+    assert!(
+        !holder_pids(&facts::lock_holders(dev, ino)).contains(&contender.id()),
+        "the contender still holds nothing once the holder is gone"
+    );
+    contender.kill().ok();
+    contender.wait().ok();
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn this_process_is_listed_while_it_holds_flock_and_not_after_close() {
     let dir = temp_dir("holders-self");
     let lock_path = dir.join("resource.lock");
@@ -163,6 +200,7 @@ fn this_process_is_listed_while_it_holds_flock_and_not_after_close() {
     fs::remove_dir_all(&dir).ok();
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn scan_sees_a_child_by_its_environment_and_names_what_it_cannot_read() {
     let dir = temp_dir("scan");
