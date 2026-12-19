@@ -31,6 +31,13 @@ pub const QUEUE_SWITCH_ENV: &str = "FGOS_FULL_SUITE_QUEUE";
 /// The run metrics and audit files, relative to the main checkout (the Node selector's names, so history stays).
 pub const RUN_METRICS_PATH: &str = ".fgos/runtime/test-affected-runs.jsonl";
 pub const AUDIT_PATH: &str = ".fgos/runtime/test-affected-audit.jsonl";
+/// The gate's cargo child builds workspace crates with line tables only (file and line in a panic backtrace, no
+/// variable or type info), as `[profile.dev.package."*"]` already does for dependencies: the debug info was half of
+/// every test binary's bytes, and the workspace test compile is bound by disk writes. Measured on the full workspace
+/// (plans/261218-2353-rust-test-run-faster/reports/measure-protocol.md section 6): CPU-s -36 %, bytes written -56 %.
+/// A dev build without it keeps its own artifacts beside these in a shared target dir: the first gate there compiles
+/// the workspace crates once more, and after that switching between the two rebuilds nothing.
+const CARGO_GATE_ENV: [(&str, &str); 1] = [("CARGO_PROFILE_DEV_DEBUG", "line-tables-only")];
 /// How long a finished child's stderr copy may take to drain.
 const TEE_DRAIN: std::time::Duration = std::time::Duration::from_secs(5);
 /// How long a map writer waits for another.
@@ -581,7 +588,10 @@ fn run_body(
                 .into_iter()
                 .chain(shape.cargo_args.iter().cloned())
                 .collect(),
-            env: Vec::new(),
+            env: CARGO_GATE_ENV
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
             cwd: ports.root.clone(),
             scrub: true,
             stderr_copy: Some(cargo_stderr.clone()),

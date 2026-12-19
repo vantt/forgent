@@ -312,6 +312,12 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         "a whole run gives the runner no files"
     );
     assert_eq!(taken[1].args, ["test", "--no-fail-fast", "--workspace"]);
+    // The gate compiles workspace crates with line tables only; the Node runner gets no cargo setting.
+    assert_eq!(
+        env_of(&taken[1], "CARGO_PROFILE_DEV_DEBUG"),
+        Some("line-tables-only")
+    );
+    assert_eq!(env_of(&taken[0], "CARGO_PROFILE_DEV_DEBUG"), None);
     assert!(taken.iter().all(|s| s.scrub), "every child is scrubbed");
 
     log.borrow_mut().clear();
