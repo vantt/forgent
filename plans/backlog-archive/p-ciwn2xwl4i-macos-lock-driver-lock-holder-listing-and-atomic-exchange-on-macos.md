@@ -1,7 +1,8 @@
 ---
 id: p-ciwn2xwl4i
 title: "macOS: lock driver, lock-holder listing and atomic exchange on macOS"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: holder-lock
 workType: task

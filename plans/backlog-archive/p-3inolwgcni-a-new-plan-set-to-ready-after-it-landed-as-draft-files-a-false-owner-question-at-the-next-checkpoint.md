@@ -1,7 +1,8 @@
 ---
 id: p-3inolwgcni
 title: A new plan set to ready after it landed as draft files a false owner question at the next checkpoint
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: work-item
 workType: task

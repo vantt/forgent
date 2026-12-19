@@ -1,7 +1,8 @@
 ---
 id: p-ne4dy2tgvr
 title: "The coding domain has a per-language toolchain port, Rust first: project setup, test setup, lint, check, build and release test in one place (coding, priority P2; source: owner, 2026-12-19)"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: coding
 workType: task

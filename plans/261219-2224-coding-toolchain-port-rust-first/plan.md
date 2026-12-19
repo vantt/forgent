@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: The coding domain gets a per-language toolchain port, Rust first
-status: ready
+status: done
 priority: P2
 blockedBy: []
 base: cbb200587519ae122b73e7853c224937e650bb9d
@@ -178,10 +178,10 @@ need one door); a comma-joined `language` string (hides a list in a scalar); wri
 |---|---|---|---|---|---|
 | 1 | [Languages of a project: detected config key from one marker table](phase-01-languages-config-key.md) | - | core/config-schema/startContext.schema.yaml, core/config-standard/startContext.yaml, packages/config/contracts/detected.v1.json, packages/config/contracts/fixtures/repo-differences.v1.json, packages/config/rust/src/detect.rs, packages/config/rust/src/provider.rs, packages/config/rust/tests/detect_path.rs, docs/platform/config/spec.md | 1 | done |
 | 2 | [The language when-key and list-valued start facts](phase-02-language-when-key.md) | 1 | packages/agent-context-engine/contracts/when-keys.v2.json, packages/agent-context-engine/rust/**, packages/agent-start-context/**, apps/fgos/src/wiring/start_context.rs, apps/fgos/src/wiring/context_engine/values.rs, apps/fgos/tests/start_context.rs, docs/platform/agent-context-engine/spec.md, docs/platform/agent-start-context/spec.md, changelog.d/261219-2224-coding-language-when-key.md | 2 | done |
-| 3 | [Toolchain port for test selection and run](phase-03-toolchain-port.md) | 1 | domains/coding/rust/src/test/**, domains/coding/rust/src/cli.rs, domains/coding/rust/tests/test_cargo_adapter.rs, domains/coding/rust/tests/test_run.rs, domains/coding/rust/tests/test_verbs.rs, domains/coding/rust/tests/all.rs, plans/261219-2224-coding-toolchain-port-rust-first/reports/plan-output-before-after.md | 2 | draft |
-| 4 | [Rust default ladder and lint proposal](phase-04-rust-default-ladder.md) | 3 | domains/coding/rust/src/verify.rs, domains/coding/rust/src/settings.rs, domains/coding/rust/src/test/toolchain.rs, domains/coding/rust/tests/verify.rs, core/config-schema/verify.schema.yaml, core/config-standard/verify.yaml, docs/platform/component-authority/spec.md, changelog.d/261219-2224-coding-rust-default-ladder.md | 3 | draft |
-| 5 | [Language-free verification rule and the Rust compile-loop unit](phase-05-doctrine-units.md) | 2, 4 | domains/coding/instructions/coding-verification-discipline.md, domains/coding/instructions/coding-rust-compile-loop.md, domains/coding/skills/fgos-coding-implement/SKILL.md | 4 | draft |
-| 6 | [Integration and closing gate](phase-06-integration.md) | 1, 2, 3, 4, 5 | plans/261219-2224-coding-toolchain-port-rust-first/reports/integration.md | 5 | draft |
+| 3 | [Toolchain port for test selection and run](phase-03-toolchain-port.md) | 1 | domains/coding/rust/src/test/**, domains/coding/rust/src/cli.rs, domains/coding/rust/tests/test_cargo_adapter.rs, domains/coding/rust/tests/test_run.rs, domains/coding/rust/tests/test_verbs.rs, domains/coding/rust/tests/all.rs, plans/261219-2224-coding-toolchain-port-rust-first/reports/plan-output-before-after.md | 2 | done |
+| 4 | [Rust default ladder and lint proposal](phase-04-rust-default-ladder.md) | 3 | domains/coding/rust/src/verify.rs, domains/coding/rust/src/settings.rs, domains/coding/rust/src/test/toolchain.rs, domains/coding/rust/tests/verify.rs, core/config-schema/verify.schema.yaml, core/config-standard/verify.yaml, docs/platform/component-authority/spec.md, changelog.d/261219-2224-coding-rust-default-ladder.md | 3 | done |
+| 5 | [Language-free verification rule and the Rust compile-loop unit](phase-05-doctrine-units.md) | 2, 4 | domains/coding/instructions/coding-verification-discipline.md, domains/coding/instructions/coding-rust-compile-loop.md, domains/coding/skills/fgos-coding-implement/SKILL.md | 4 | done |
+| 6 | [Integration and closing gate](phase-06-integration.md) | 1, 2, 3, 4, 5 | plans/261219-2224-coding-toolchain-port-rust-first/reports/integration.md | 5 | done |
 
 Each phase is one `code:implement` unit; phase 6 is `code:test`. Generated files (`.fgos/instructions/effective/rules.json`,
 `AGENTS.md`, `.agents/skills/**`, `.claude/skills/**`, `plugins/fgOS/skills/**`) are not in any footprint: they are

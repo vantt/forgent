@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Fast-lane hardening: one lock from check to lead start, the plan lands ready and is claimed only once origin holds it, and the lead and planner caps honour the fast-lane reserve"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 created: 2026-12-19
@@ -122,8 +122,8 @@ arithmetic, `run_catch_up`, the golden fixture `test/scripts/fixtures/fast-lane-
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Fast-lane door: lock, land ready, claim after origin](phase-01-fast-lane-door.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/supervision/rust/src/fast_lane.rs, packages/supervision/rust/tests/fast_lane.rs, test/scripts/fixtures/fast-lane-plan/plan.md, domains/coding/rust/tests/plan_check.rs | 1 | draft |
-| 2 | [Lead and planner caps honour the fast-lane reserve; spec and changelog](phase-02-caps-honour-reserve.md) | 1 | apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/supervisor.rs, packages/supervision/rust/src/standing_order_source.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/standing_order_source.rs, docs/platform/supervision/spec.md, changelog.d/261219-2354-fast-lane-door-hardening.md | 2 | draft |
+| 1 | [Fast-lane door: lock, land ready, claim after origin](phase-01-fast-lane-door.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/supervision/rust/src/fast_lane.rs, packages/supervision/rust/tests/fast_lane.rs, test/scripts/fixtures/fast-lane-plan/plan.md, domains/coding/rust/tests/plan_check.rs | 1 | done |
+| 2 | [Lead and planner caps honour the fast-lane reserve; spec and changelog](phase-02-caps-honour-reserve.md) | 1 | apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/supervisor.rs, packages/supervision/rust/src/standing_order_source.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/standing_order_source.rs, docs/platform/supervision/spec.md, changelog.d/261219-2354-fast-lane-door-hardening.md | 2 | done |
 
 Both phases write `apps/fgos/src/wiring/supervision.rs`, so they run in order on one plan branch; criterion 7 has no
 phase: it runs after release.

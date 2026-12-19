@@ -1,7 +1,8 @@
 ---
 id: p-tdsq6msanu
 title: A land that carries several plans files a both-sides owner question under the wrong plan, so the drain of moot questions can cancel a live one
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: work-item
 workType: task

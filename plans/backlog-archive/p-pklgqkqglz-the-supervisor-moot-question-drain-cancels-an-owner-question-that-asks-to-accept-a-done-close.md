@@ -1,7 +1,8 @@
 ---
 id: p-pklgqkqglz
 title: The supervisor moot-question drain cancels an owner question that asks to accept a done close
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 parent: p-u6geosaqa2

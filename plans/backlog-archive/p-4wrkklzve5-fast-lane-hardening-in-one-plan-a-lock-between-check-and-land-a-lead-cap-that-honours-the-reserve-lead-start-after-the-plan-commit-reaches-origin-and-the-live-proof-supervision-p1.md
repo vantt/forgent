@@ -1,7 +1,8 @@
 ---
 id: p-4wrkklzve5
 title: "Fast-lane hardening in one plan: a lock between check and land, a lead cap that honours the reserve, lead start after the plan commit reaches origin, and the live proof (supervision, P1)"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: supervision
 workType: task

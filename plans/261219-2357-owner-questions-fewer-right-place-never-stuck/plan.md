@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Owner questions: fewer, in the right place, and never stuck (checkpoint false and misfiled questions, moot drain, acked read)"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 footprint:
@@ -118,9 +118,9 @@ The row says to keep this plan `draft`: the planner lands it as draft and never 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Checkpoint asks only about real conflicts, under the right plan](phase-01-checkpoint-asks-only-real-conflicts.md) | - | apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/tests/backlog_checkpoint.rs, docs/platform/work-state/spec.md, changelog.d/261219-2357-checkpoint-asks-only-real-conflicts.md | 1 | draft |
-| 2 | [Moot drain spares a close-acceptance question](phase-02-moot-drain-spares-close-acceptance.md) | - | core/skills/fgos-supervisor/SKILL.md, core/skills/fgos-lead/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-lead/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-lead/SKILL.md, changelog.d/261219-2357-moot-drain-spares-close-acceptance.md | 1 | draft |
-| 3 | [Integration, acked-read evidence and close](phase-03-integration-and-close.md) | 1, 2 | plans/261219-2357-owner-questions-fewer-right-place-never-stuck/reports/ | 2 | draft |
+| 1 | [Checkpoint asks only about real conflicts, under the right plan](phase-01-checkpoint-asks-only-real-conflicts.md) | - | apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/tests/backlog_checkpoint.rs, docs/platform/work-state/spec.md, changelog.d/261219-2357-checkpoint-asks-only-real-conflicts.md | 1 | done |
+| 2 | [Moot drain spares a close-acceptance question](phase-02-moot-drain-spares-close-acceptance.md) | - | core/skills/fgos-supervisor/SKILL.md, core/skills/fgos-lead/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-lead/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-lead/SKILL.md, changelog.d/261219-2357-moot-drain-spares-close-acceptance.md | 1 | done |
+| 3 | [Integration, acked-read evidence and close](phase-03-integration-and-close.md) | 1, 2 | plans/261219-2357-owner-questions-fewer-right-place-never-stuck/reports/ | 2 | done |
 
 Phase 1 runs as capability `code:implement`. Phase 2 is skill text and also runs as `code:implement`. Phase 3 is
 `code:test` plus the close.
