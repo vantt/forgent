@@ -97,16 +97,27 @@ Outcome: the owner chose B (opt-in, local). The full-workspace measurement above
 4. Register the new tool in `packages/distribution/contracts/doctor-registry.v1.json` (install/setup/doctor gate), no
    config default anywhere else.
 
+5. Owner decision 2026-12-19 (after phase 4 landed `ddf03a9763`, before this phase starts; runs after phase 8 lands):
+   set `[profile.dev] debug = "line-tables-only"` in the root `Cargo.toml` and retire the gate-only
+   `CARGO_PROFILE_DEV_DEBUG` env that phase 4 added in `run.rs` (L10: one setting, old path deleted in the same change).
+   Why: phase 4 measured line tables at -36% CPU-s and -56% bytes written for the gate; dev builds get the same saving,
+   and a build folder shared by dev and gate builds no longer holds two sets of outputs (about 12 GB extra, about
+   500 CPU-s on the first gate run). Cost: a debugger shows no variable or type info; panic backtraces keep file and
+   line (checked in phase 4). Release profile unchanged. The first build after the switch recompiles every unit once in
+   each build folder (phase 4 measured 688 CPU-s and +15 GB for that kind of switch), so measure the sccache arms of
+   this phase on the new profile, and do it after phase 8's before and after measurement so neither is disturbed.
+
 ## Acceptance criteria
 
 1. [core] This phase's record (above) is the one place the spike and full-workspace results live; the default path is unchanged (cache off unless opted in).
 2. [core] The concurrent-build stress check of step 1 is recorded with its result; a hang stops the phase.
 3. [core] The opt-in env is proven by one run.rs test over the spawn spec, and with the switch off or a missing or pre-0.21 sccache binary the run is identical to today.
 4. [debt-ok] A short how-to line for turning the cache on, through the documentation write door (`fgos doc locate`).
+5. [core] The root `Cargo.toml` dev profile carries `debug = "line-tables-only"`, the gate-only env and its run.rs test assertion are removed or moved to assert the profile, and no other place sets the debug level for dev or gate builds.
 
 ## Footprint
 
-Now: this phase file only. If option B: `domains/coding/rust/src/test/run.rs`, `domains/coding/rust/tests/`, the land gate's
+Now: this phase file only. If option B: `Cargo.toml` (dev profile, step 5), `domains/coding/rust/src/test/run.rs`, `domains/coding/rust/tests/`, the land gate's
 cargo spawn site, `packages/distribution/contracts/doctor-registry.v1.json`, `changelog.d/`.
 
 ## Owner question (one, batched; trust boundary: sandbox and a new long-lived process)
