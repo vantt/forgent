@@ -1,0 +1,1 @@
+- Fixed: `fgos backlog checkpoint` no longer files a false owner question when a plan landed as `draft` is set `ready` through the door before its first checkpoint; a real hand edit that conflicts with a store write still asks once, under its own plan.

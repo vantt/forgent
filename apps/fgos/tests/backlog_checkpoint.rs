@@ -278,6 +278,8 @@ mod load {
         pending: PendingFileStore,
         asked: RefCell<Vec<OwnerQuestion>>,
         committed: RefCell<std::collections::BTreeMap<String, String>>,
+        /// Each path's text in the commit that first held it.
+        created: RefCell<std::collections::BTreeMap<String, String>>,
     }
 
     impl Scene {
@@ -290,6 +292,7 @@ mod load {
                 pending,
                 asked: RefCell::default(),
                 committed: RefCell::default(),
+                created: RefCell::default(),
             }
         }
 
@@ -378,6 +381,8 @@ mod load {
             all.extend(pending.iter().map(|f| f.path.clone()));
             let committed = self.committed.borrow().clone();
             let base = |path: &str| Ok(committed.get(path).cloned());
+            let origin = self.created.borrow().clone();
+            let created = |path: &str| Ok(origin.get(path).cloned());
             let caller = fixture_caller();
             let answer = self.with_door(|_, env| {
                 load_of(
@@ -390,6 +395,7 @@ mod load {
                         judged: &judged,
                         caller: &caller,
                         base: &base,
+                        created: &created,
                         reverse_only: false,
                     },
                 )
@@ -435,8 +441,10 @@ mod load {
                 )
             })?;
             let mut tip = self.committed.borrow_mut();
+            let mut origin = self.created.borrow_mut();
             for path in &all {
                 if let Ok(text) = fs::read_to_string(self.main.join(path)) {
+                    origin.entry(path.clone()).or_insert_with(|| text.clone());
                     tip.insert(path.clone(), text);
                 }
             }
@@ -444,6 +452,9 @@ mod load {
                 match &file.bytes {
                     Some(bytes) => {
                         if let Ok(text) = String::from_utf8(bytes.clone()) {
+                            origin
+                                .entry(file.path.clone())
+                                .or_insert_with(|| text.clone());
                             tip.insert(file.path.clone(), text);
                         }
                     }
@@ -731,6 +742,30 @@ mod load {
             "discussion:ds-2222222222-beta#Q1",
             "first question on beta starts at #Q1"
         );
+
+        // A land of two plans files the question under the plan whose field conflicts, though it is listed second.
+        let (first, second) = ("plans/aaa/plan.md", "plans/bbb/plan.md");
+        for plan in [first, second] {
+            scene.write(plan, "---\nstatus: draft\n---\n\n# Plan\n");
+        }
+        scene.land(&[first, second]).unwrap();
+        scene.with_door(|door, _| {
+            for plan in ["plan:aaa", "plan:bbb"] {
+                door.set_artifact(plan, "ready", None, None, &WriteOpts::default())
+                    .unwrap();
+            }
+        });
+        scene.land(&[]).unwrap();
+        let asked = scene.asked.borrow().len();
+        scene.with_door(|door, _| {
+            door.set_artifact("plan:bbb", "withdrawn", None, None, &WriteOpts::default())
+                .unwrap();
+        });
+        let edited = scene.read(second).replace("status: ready", "status: draft");
+        scene.write(second, &edited);
+        scene.land(&[first, second]).unwrap();
+        assert_eq!(scene.asked.borrow().len(), asked + 1);
+        assert_eq!(scene.asked.borrow().last().unwrap().reference, "plan:bbb");
     }
 
     #[test]
@@ -760,6 +795,34 @@ mod load {
         );
         assert_eq!(answer.rendered.iter().filter(|b| b.target == ID).count(), 1);
         assert_eq!(answer.rendered[0].sha.len(), 40);
+    }
+
+    #[test]
+    fn a_plan_landed_as_draft_and_set_ready_through_the_door_checkpoints_with_no_owner_question() {
+        let scene = rendered_row("draft-then-ready");
+        let plan = "plans/demo/plan.md";
+        scene.write(plan, "---\nstatus: draft\n---\n\n# Demo\n");
+        // The file lands as `draft`: no checkpoint has rendered it, so the record holds no render and no import.
+        scene.land(&[plan]).unwrap();
+        scene.with_door(|door, _| {
+            door.set_artifact("plan:demo", "ready", None, None, &WriteOpts::default())
+                .unwrap();
+        });
+        scene.land(&[]).unwrap();
+        assert!(scene.asked.borrow().is_empty(), "{:?}", scene.asked);
+        assert!(scene.read(plan).contains("status: ready"));
+
+        // A checkpointed plan still asks once when a hand edit and a store write meet on the same field.
+        let text = scene.read(plan);
+        scene.with_door(|door, _| {
+            door.set_artifact("plan:demo", "withdrawn", None, None, &WriteOpts::default())
+                .unwrap();
+        });
+        scene.write(plan, &text.replace("status: ready", "status: draft"));
+        scene.land(&[plan]).unwrap();
+        assert_eq!(scene.asked.borrow().len(), 1, "{:?}", scene.asked);
+        assert_eq!(scene.asked.borrow()[0].reference, "plan:demo");
+        assert!(scene.read(plan).contains("status: withdrawn"));
     }
 
     #[test]
@@ -1030,6 +1093,7 @@ mod load {
                         judged,
                         caller: &caller,
                         base: &base,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1092,6 +1156,7 @@ mod load {
                         judged: &judged,
                         caller: &caller,
                         base: &base,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1147,6 +1212,7 @@ mod load {
                         judged,
                         caller: &caller,
                         base: &base,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1354,6 +1420,7 @@ mod load {
                             judged,
                             caller: &caller,
                             base: &base,
+                            created: &|_: &str| Ok(None),
                             reverse_only: false,
                         },
                     )
@@ -1436,6 +1503,7 @@ mod load {
                         judged: &[],
                         caller: &caller,
                         base: &base,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1525,6 +1593,7 @@ mod load {
                         judged: &[],
                         caller: &caller,
                         base: &base,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1580,6 +1649,7 @@ mod load {
                         judged: &[],
                         caller: &caller,
                         base: &base_invalid,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1633,6 +1703,7 @@ mod load {
                         judged: &[],
                         caller: &caller,
                         base: &base_both,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1681,6 +1752,7 @@ mod load {
                         judged: &[],
                         caller: &caller,
                         base: &mixed_base,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1745,6 +1817,7 @@ mod load {
                         judged: &[],
                         caller: &caller,
                         base: &base_1,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1775,6 +1848,7 @@ mod load {
                         judged: &[],
                         caller: &caller,
                         base: &base_2,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1861,6 +1935,7 @@ mod load {
                         judged: &[],
                         caller: &caller,
                         base: &base,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1899,6 +1974,7 @@ mod load {
                         judged: &[],
                         caller: &caller,
                         base: &base,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -1927,6 +2003,7 @@ mod load {
                         judged: &[],
                         caller: &caller,
                         base: &base,
+                        created: &|_: &str| Ok(None),
                         reverse_only: false,
                     },
                 )
@@ -3045,6 +3122,35 @@ mod verb {
         fs::write(scene.project.join(&plan_path), text("Demo again")).unwrap();
         scene.checkpoint().unwrap();
         plan_path
+    }
+
+    #[test]
+    fn a_draft_plan_on_the_trunk_set_ready_in_the_store_is_checkpointed_with_no_question_over_real_history(
+    ) {
+        run_in_child(
+            "verb::a_draft_plan_on_the_trunk_set_ready_in_the_store_is_checkpointed_with_no_question_over_real_history",
+            || {
+                let scene = RepoScene::new("draft-then-ready");
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                let plan_path = "plans/demo/plan.md";
+                fs::write(
+                    scene.project.join(plan_path),
+                    "---\nstatus: draft\n---\n\n# Demo\n",
+                )
+                .unwrap();
+                publish_within(&scene.project, plan_path, ROLE, "att-own", 30_000).unwrap();
+                set_status_call(&scene, "plan:demo", "ready");
+                let out = scene.checkpoint().unwrap();
+                assert!(out.answer.warnings.is_empty(), "{out:?}");
+                let landed = git(
+                    &scene.project,
+                    &["show", &format!("{}:{plan_path}", out.main_sha)],
+                );
+                assert!(landed.contains("status: ready"), "{landed}");
+                let ledger = RenderLedger::read(&scene.project).unwrap();
+                assert!(ledger.asked.is_empty(), "{:?}", ledger.asked);
+            },
+        );
     }
 
     #[test]
