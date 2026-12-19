@@ -438,6 +438,11 @@ fn on_disk_links_are_not_followed_tests_are_found_next_to_the_code_and_by_relati
     put(root, "crates/core/src/lib.rs", "");
     put(root, "outside/note.md", "outside\n");
     put(root, "node_modules/pkg/index.js", "");
+    put(
+        root,
+        ".claude/worktrees/agent-1/src/a/hub.test.mjs",
+        "import '../a/hub.mjs';\n",
+    );
     std::os::unix::fs::symlink(root.join("outside"), root.join("src/escape")).unwrap();
     let repo = FsRepo::new(root);
 
@@ -450,6 +455,10 @@ fn on_disk_links_are_not_followed_tests_are_found_next_to_the_code_and_by_relati
         .list_files(".")
         .iter()
         .any(|f| f.starts_with("node_modules/")));
+    assert!(!repo
+        .find_tests(&["a/hub.mjs".into(), "src/a/hub.mjs".into()])
+        .iter()
+        .any(|f| f.starts_with(".claude/worktrees/")));
     assert_eq!(
         repo.find_tests(&["src/a/hub.mjs".into()]),
         ["src/a/hub.test.mjs", "test/deep/uses.test.mjs"]
