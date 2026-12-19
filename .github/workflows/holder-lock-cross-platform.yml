@@ -190,7 +190,7 @@ jobs:
       - name: Each crate on its own
         run: |
           for crate in fgos-work-state fgos-checkout fgos-mailbox fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-observe fgos-workflow fgos-coding fgos; do
-            if timeout 900 cargo test --locked -p "$crate" --no-fail-fast > "crate-$crate.log" 2>&1; then
+            if perl -e 'alarm 900; exec @ARGV' cargo test --locked -p "$crate" --no-fail-fast > "crate-$crate.log" 2>&1; then
               echo "CRATE-RESULT $crate ok"
             else
               echo "CRATE-RESULT $crate red ($(grep -c ' FAILED$' "crate-$crate.log") failed)"
