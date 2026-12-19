@@ -1,5 +1,7 @@
 # Phase 3: Move Git to the exchange, run Git on macOS, close
 
+Parked: depends on phase 1, parked on the propose test-scan rule (row p-l7tqnmzss3); lifts: q-dq7ehjecvj
+
 Capability: `code:debug`. Wave 3, after phase 2, in the same plan-branch worktree.
 
 ## Inputs

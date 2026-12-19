@@ -1,5 +1,7 @@
 # Phase 2: Admit borrowed locks, read holders and add the atomic exchange
 
+Parked: depends on phase 1, parked on the propose test-scan rule (row p-l7tqnmzss3); lifts: q-dq7ehjecvj
+
 Capability: `code:implement`. Wave 2, after phase 1, in the same plan-branch worktree.
 
 ## Inputs
