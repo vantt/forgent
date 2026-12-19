@@ -50,7 +50,7 @@ discussion: settled
 
 Round 5 (2026-12-19). Settled. The owner recorded all three answers in the store (acked). Q3 held; the source of
 the `language` value is settled by the shaper inside the approved frame (one marker table). D-ADR numbers could not
-be minted from the shaper sandbox (friction recorded, coordination-help `bd1772fe11be0691`); §4 carries pending ids
+be minted from the shaper sandbox (friction recorded, coordination-help `bd1772fe11be0691`); the owner minted D-ADR0098..0100 by hand
 and the hand-off names who mints them. Handed to the planner.
 
 - Authority: Q3 B touches `agent-context-engine` (owns the when-key registry, `packages/agent-context-engine/contracts/when-keys.v2.json`)
