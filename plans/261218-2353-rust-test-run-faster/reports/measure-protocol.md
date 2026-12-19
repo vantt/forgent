@@ -137,3 +137,28 @@ execution-engine 80, run-supervisor 13.
 delta around the spawn; null where the platform has no reader) beside `cargoSeconds` on every line of
 `.fgos/runtime/test-affected-runs.jsonl`. The reader is `fgos_process::facts::children_cpu_seconds`. It reaches plain
 `fgos` with the next activated release.
+
+## 5. Phase 3: merged test binaries (`four` arm, 2026-12-19)
+
+Same arm and dirtying as section 1, run from worktree `mb13` with its own target dir. Deviation: a repeat started at
+1-minute load at most 6 (not 4), because two other agents were building; rep 1 of each set is the warm-up. Extra
+columns: `test bins` is the count and total size of the test executables the arm builds (read from
+`cargo test --no-run --message-format=json`), `written` the `/sys/block/nvme0n1/stat` sectors-written delta.
+
+| set | rep | start | wall s | CPU-s (user+sys) | machine CPU-s | written | test bins | load 1m start / end |
+|---|---|---|---|---|---|---|---|---|
+| before | 2 | 07:07:31 | 106.0 | 65.1 | 201 | 3.6 GB | 34, 5247 MB | 5.7 / 49.7 |
+| before | 3 | 07:12:50 | 78.1 | 67.6 | 81 | 2.8 GB | 34, 5247 MB | 5.6 / 49.0 |
+| before | 4 | 07:17:10 | 82.2 | 73.9 | 88 | 2.9 GB | 34, 5247 MB | 5.5 / 85.0 |
+| after | 2 | 07:23:09 | 22.0 | 38.6 | 42 | 0.8 GB | 19, 2885 MB | 5.1 / 8.1 |
+| after | 3 | 07:24:32 | 25.2 | 42.7 | 49 | 0.9 GB | 19, 2885 MB | 4.7 / 7.6 |
+| after | 4 | 07:25:58 | 22.2 | 40.6 | 44 | 0.8 GB | 19, 2885 MB | 5.1 / 7.4 |
+| before (2nd set) | 2-4 | 07:35-07:48 | 227 / 180 / 251 | 85.1 / 84.4 / 90.1 | 173 / 139 / 199 | 8.2 / 6.4 / 8.5 GB | 34, 5247 MB | 4.5-5.8 / 62-95 |
+| after (2nd set) | 2-4 | 08:00-08:02 | 20.8 / 25.8 / 27.6 | 38.6 / 37.4 / 38.7 | 41 / 42 / 44 | 0.7 / 0.9 / 1.0 GB | 19, 2885 MB | 5.7-5.8 / 5.8-10 |
+
+Medians (first sets): wall 82.2 -> 22.2 s, CPU-s 67.6 -> 40.6 (-40 %), test executables 5247 -> 2885 MB (-45 %),
+written about 2.9 -> 0.8 GB. The second before-set overlapped another agent's workspace build (sp13, end load 62-95)
+and is kept only to show the direction holds under contention; the first sets are the numbers. Phase 1's baseline
+(44.5 s, 74.6 CPU-s) was taken on a quieter machine; the CPU-s figure is the comparable one, and it falls below it.
+The `ws` arm was not re-run (an 18 GB build on a shared disk): its expected effect is 15 fewer test links, about
+2.4 GB less written of the about 17.9 GB per rebuild, to be confirmed by phase 4's `ws` runs.
