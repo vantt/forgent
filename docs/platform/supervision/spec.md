@@ -170,7 +170,7 @@ Flags, defaults and contracts live in `packages/supervision/contracts/` and `cor
 
 A confined caller reaches every socket verb through one host rule: the host hands a confined (`FGOS_CONFINED=1`) call of a verb named in the head-request contract to its one confined arm (`confined_request` in `apps/fgos/src/wiring/supervision.rs`: the head's request socket, with a bounded retry of `busy`), which sends it through the head request (PS-20). A confined `questions` write (`ask`, `ack`, `cancel`, `answer`) uses that same arm; the questions route keeps no socket routing of its own. Long verbs answer with a ticket because request verbs are bounded to 60 s and served one at a time.
 
-Personas and grants: shaper gains writes `plans/discussions` and verb `land`; secretary, planner, supervisor and lead gain `land`. A lead lands a plan branch and a shaper lands its own discussion branch `discussion/<dir>` (`land-branch-not-own` for any other branch); every other persona lands `--paths` only, and only inside its grant writes. The lead's grant also holds `worktree create`.
+Personas and grants: shaper gains writes `plans/discussions` and verb `land`; secretary, planner, supervisor and lead gain `land`. A lead lands a plan branch and a shaper lands its own discussion branch `discussion/<dir>` (`land-branch-not-own` for any other branch); every other persona lands `--paths` only, and only inside its grant writes. The lead's grant also holds `worktree create`. A lead hands every phase to a worker: it takes the capability from the phase file's `Capability:` line, the executor only from `fgos dispatch decide`, and never implements a phase itself (`core/skills/fgos-lead/SKILL.md`).
 
 ### 4.1 Coordination powers of the secretary and the supervisor
 

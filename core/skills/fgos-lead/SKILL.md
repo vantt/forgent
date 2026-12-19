@@ -83,7 +83,10 @@ plan included) needs no separate plan branch: that phase's branch is the plan br
    judge and validate are not run again; it carries no owner approval (the frame approval above stays your one
    question per plan). The source must be closed (`inherit-source-open`), so a phase case never inherits from a
    sibling still open, and a phase worktree branched after a merge moved the plan branch starts on another commit and
-   gets no offer. Decide first (Rule:
+   gets no offer. **Every phase goes to a worker; you never implement, test or edit a phase's files yourself.** Its
+   capability is the phase file's `Capability:` line: pass it to `fgos dispatch decide --for <capability>` and to
+   `fgos run --capability`. The executor is only what `decide` answered (tier and family come from that capability's
+   pool through `bind()`); never pin one of your own choosing. Decide first (Rule:
    dispatch-decide-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json); an `out-of-process` answer runs
    the slice's printed line,
    `fgos run "<prompt naming the phase file>" --case <caseId> --activity <a> [--route <r>] [--reason <text>] [--rigor <r>] [--pattern <p>] [--input <files>] [--provider <id>] [--capability <purpose>] --worktree <path> --writes <paths> --plan plans/<dir> --phase <id>`
