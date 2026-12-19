@@ -1,7 +1,8 @@
 ---
 id: p-zzljnwthbk
 title: pre-commit rule-unit gate refuses every commit staging core/instructions/*.md on main (rule-search-unavailable, rule-unit-invalid)
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: component-authority
 workType: task

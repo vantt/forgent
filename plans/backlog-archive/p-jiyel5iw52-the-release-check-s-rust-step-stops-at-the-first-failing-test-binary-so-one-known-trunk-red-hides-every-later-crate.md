@@ -1,7 +1,8 @@
 ---
 id: p-jiyel5iw52
 title: The release check's Rust step stops at the first failing test binary, so one known trunk red hides every later crate
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: packaging-distribution
 workType: task

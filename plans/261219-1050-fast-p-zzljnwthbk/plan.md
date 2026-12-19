@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "pre-commit rule-unit gate refuses every commit staging core/instructions/*.md on main (rule-search-unavailable, rule-unit-invalid)"
 lane: fast
-status: running
+status: done
 priority: P1
 blockedBy: []
 base: 7ef868b6aa41e247b375723037a1f6375577055c
@@ -41,7 +41,7 @@ Help event 39fa84bf8daca641: on main the gate answers rule-search-unavailable an
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-zzljnwthbk](phase-01-fast-lane.md) | - | `plans/261219-1050-fast-p-zzljnwthbk/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-zzljnwthbk](phase-01-fast-lane.md) | - | `plans/261219-1050-fast-p-zzljnwthbk/**` | 1 | done |
 
 ## Unattended run
 

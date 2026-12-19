@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A Rust test run (fgos coding test run, release check, land gate) is smarter and faster: measured first, a red run reports every red, fewer test binaries, a cheaper gate compile"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 footprint:

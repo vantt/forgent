@@ -1,7 +1,8 @@
 ---
 id: p-rqwepjefce
 title: "The Rust test run (fgos coding test run, release check, land gate) takes 11-20+ minutes and must be smarter and faster (testing, priority high; source: owner, 2026-12-18)"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: testing
 workType: task
