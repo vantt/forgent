@@ -1,6 +1,6 @@
 # Phase 1: turn the switch on for macOS and prove the first write
 
-> Parked 2026-12-19 19:50: `fgos workflow propose` answers `host-output-unreadable`, so no case opens and every writing run is refused. Lifts: p-a3pwwllx27 (q-rplvo2hfpn, the gate command, also blocks writing phases). The plan worktree is `/home/vantt/projects/forgent-worktrees/261219-0244-macos-event-store-writes-plan` on `macos-event-store-writes/plan`, at an old main tip. On resume, sync it to main and reuse commit 1f27c9cdd0 of `macos-es-writes-manual`. Slice list: `slices-phase-01.json`.
+> Resumed 2026-12-19 22:50: the gate command is set (`fgos coding test run --base main`) and propose answers again. Commit 1f27c9cdd0 of `macos-es-writes-manual` already does steps 2, 3, 4, 6 and 7 and lifts the phase 2 gates; main has not moved under its paths since its parent. Step 5 needs no edit: the doctor row and the node addon return only the store's code, and the only "Linux only" text is in the two strings that commit fixes. The unit applies that commit and syncs to main; it rewrites nothing. Slice list: `slices-phase-01.json`.
 
 ## Inputs
 
