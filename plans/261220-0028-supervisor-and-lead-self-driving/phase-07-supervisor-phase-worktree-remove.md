@@ -1,6 +1,6 @@
 # Phase 07: The supervisor frees merged phase worktrees
 
-Parked: grant question open, and the value matcher comes from another plan; lifts: q-dx3msof2gg
+Parked: the `<slug>/plan` value match comes from plan 261220-0011 phase 07; lifts: 261220-0011-head-grants-and-confinement-gaps
 
 Row: p-xj5x3zyncm. Capability: `code:implement`.
 
@@ -15,24 +15,22 @@ Row: p-xj5x3zyncm. Capability: `code:implement`.
   non-`refs/fgos/` ref).
 - Tests `packages/session-host/rust/tests/permissions.rs` (`an_argv_no_row_matches_is_ask`) and `forwarder.rs`
   (`a_worktree_is_removed_only_once_delivered_to_main`, which asserts a non-main ref is refused).
-- The owner's answer to q-dx3msof2gg.
+- The owner's answer to q-dx3msof2gg: A (allow `main` and any `<slug>/plan` branch), 2026-12-20.
 
 ## Footprint
 
 `packages/session-host/contracts/head-permissions.v1.json`, `packages/session-host/rust/tests/permissions.rs`,
-`packages/session-host/rust/tests/forwarder.rs`, `core/instructions/ready-plan-runs-unattended.md`.
+`packages/session-host/rust/tests/forwarder.rs`.
 
 ## Steps
 
-1. Answer A: set the supervisor's `--delivered-to` values to `main` and the plan-branch form the matcher of plan
+1. Set the supervisor's `--delivered-to` values to `main` and the plan-branch form the matcher of plan
    261220-0011 accepts; update `forwarder.rs` so a `<slug>/plan` value is allowed and `feature` and `HEAD~1` are still
    refused; add the supervisor case to `permissions.rs`.
-2. Answer B: change the Cleanup paragraph of `core/instructions/ready-plan-runs-unattended.md` to say phase worktrees
-   are removed after the plan lands, with `--delivered-to main`; no code change.
 
 ## Verify
 
-A: `cargo test -p fgos-session-host --test permissions --test forwarder` pass. Both:
+`cargo test -p fgos-session-host --test permissions --test forwarder` pass;
 `fgos coding test run --base 3522026328881c74ff2a172ebac660c2f5d16403` green.
 
 ## Rollback
