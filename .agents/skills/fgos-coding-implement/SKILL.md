@@ -121,6 +121,11 @@ for the hand-back note. A test that never failed once has not shown it reaches t
 test at the old place that proves the behaviour and passes on that commit alone, then move code and test together in
 the next commit, renames in a commit of their own; `git diff --color-moved=plain` shows every removed line return. (F8)
 
+**Compile loop.** In a Rust crate, check while editing, test once when done: `cargo check -p <crate>` after each
+edit, `cargo clippy -p <crate> --all-targets` once before hand-over, `cargo test -p <crate> <filter>` only in the crate
+that owns the behaviour, and no `--workspace` or `--release` cargo command by hand. The ladder and its numbers: rule
+`coding-verification-discipline` (`domains/coding/instructions/coding-verification-discipline.md`).
+
 **Siblings of a new name.** After adding a verb, contract, lock owner, door, config key or test target, search for an
 existing sibling's name and update every list that holds them in the same change (help tests, manifests, schema
 enums, authority rows, `Cargo.toml` test targets). (F2)
