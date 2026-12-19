@@ -1,7 +1,8 @@
 ---
 id: p-g7ncliattc
 title: fgos supervisor fast-lane starts the lead only after its plan commit has reached origin
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task

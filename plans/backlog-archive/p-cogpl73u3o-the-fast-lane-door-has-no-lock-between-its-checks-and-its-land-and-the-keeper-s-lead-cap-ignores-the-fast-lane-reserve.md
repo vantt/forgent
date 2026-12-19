@@ -1,7 +1,8 @@
 ---
 id: p-cogpl73u3o
 title: The fast-lane door has no lock between its checks and its land, and the keeper's lead cap ignores the fast-lane reserve
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task

@@ -1,7 +1,8 @@
 ---
 id: p-u6geosaqa2
 title: "Owner questions: fewer, in the right place, and never stuck: one plan over the nbgjswut6j umbrella and its open child rows (human-gate, priority P1; source: owner via Miu, 2026-12-19)"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: human-gate
 workType: task
