@@ -16,7 +16,7 @@ planModel:
   check: plan check
 verbs:
 - name: authority
-  invoke: fgos coding authority <locate "<sentence>" [--limit N]|model|declare --kind component|door|contract --row <json|file> [--approved-by <q-id>] [--update]|render [--check] [--preview-holder <path>]|check --all [--record]|--diff <base>|--plan [--input <file|->]>
+  invoke: fgos coding authority <locate "<sentence>" [--limit N]|model|declare --kind component|door|contract --row <json|file> [--approved-by <q-id|discussion:<ds-id>#<D-ID>>] [--update]|render [--check] [--preview-holder <path>]|check --all [--record]|--diff <base>|--plan [--input <file|->]>
   description: 'Find the components, doors and contracts of the component authority model that match a description of the work, print the model, add or update a model row, render its ownership views into the platform docs, or check the layering rules of the model over a tree, a change or a plan. Each component row is a decision scope and may carry a decisions field naming where its decision narrative lives (default: its spec). Run locate before writing a function, module or decision, so new code lands under the row that owns it; run declare when no row owns it.'
   parameters:
     type: object
@@ -68,7 +68,7 @@ verbs:
       examples:
       - fgos coding authority model --json
     declare:
-      description: Add a row to the model of the project, or update a component row. The row is checked against the model schema, against every row already there (canonical names and aliases, parents, owners, providers, consumers, one provider per contract path) and against the files it names. A new component needs --approved-by naming an answered owner question; a component row may carry decisions, where its decision narrative lives. The first declare in a project without a model creates it. Nothing is written when any check refuses.
+      description: Add a row to the model of the project, or update a component row. The row is checked against the model schema, against every row already there (canonical names and aliases, parents, owners, providers, consumers, one provider per contract path) and against the files it names. A new component needs --approved-by naming an answered owner question, or a decision of a settled discussion written discussion:<ds-id>#<D-ID>; a component row may carry decisions, where its decision narrative lives. The first declare in a project without a model creates it. Nothing is written when any check refuses.
       parameters:
         type: object
         properties:
@@ -84,7 +84,7 @@ verbs:
             description: The row as JSON, or the path of a file holding it. A door row also carries slug, the name of its file.
           approved-by:
             type: string
-            description: The id of the answered owner question that approves a new component.
+            description: 'What approves a new component: the id of an answered owner question, or discussion:<ds-id>#<D-ID>, a decision in the Quyết định đã chốt table of a settled discussion.'
           update:
             type: boolean
             description: 'Update an existing component row: the row carries its id and the fields to change; id and parent cannot change. Needs no --approved-by.'
@@ -93,6 +93,7 @@ verbs:
         - row
       examples:
       - fgos coding authority declare --kind component --row component.json --approved-by q-abc123
+      - fgos coding authority declare --kind component --row component.json --approved-by discussion:ds-abc123#D1
       - fgos coding authority declare --kind component --update --row <file>
     render:
       description: Render the generated ownership views (component table, owner table, holder table, area map, shared entities, architecture map) from the model into the platform docs. With no flag it writes the views; --check writes nothing and fails on drift; --preview-holder writes only the holder-view preview report.

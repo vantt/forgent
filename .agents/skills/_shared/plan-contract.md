@@ -232,7 +232,7 @@ The phase table has these columns (order free); `wave` is optional, all or none 
   `fgos coding authority locate` does not return, a `declare` with no reason, an overlap with no `survivor:`).
   Until documentation H2 admission exists, that review is the independent admission step for each `declare`
   in the map; a new component still needs the owner's answered question (`fgos coding authority
-  declare --approved-by <q-id>`). The check for `draft` and `ready` plans fails a missing `Authority map`
+  declare --approved-by <q-id>`, or `--approved-by discussion:<ds-id>#<D-ID>` for a settled discussion's decision). The check for `draft` and `ready` plans fails a missing `Authority map`
   heading, a row id that is not in the model and is not a `declare:` line, and an `overlaps` line without
   `survivor:`, and, for each row with `at:`, the failures of `fgos coding authority check --plan`; it skips the rule where the project has no model, and for plans created before 2026-11-24.
 - No plan ids, phase numbers, audit labels or finding codes in code comments, test names,

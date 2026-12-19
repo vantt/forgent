@@ -1,9 +1,10 @@
-//! What the pack asks the fgOS host, through one door ([`ask`]): the state of an owner question, for
+//! What the pack asks the fgOS host, through one door ([`ask`]): the state of an owner question and the status of a
+//! discussion, for
 //! `authority declare --approved-by` and the plan check (the host's own verb `questions show <id> --json`), and the
 //! plan check's referee and Identity reads. Every call runs on the project's activated host. Only a project with no ready activation (a dev host, a test) falls back to the host
 //! that started the pack (`FGOS_HOST_BIN`): a caller-set `FGOS_HOST_BIN` never stands in for an activated release.
 
-use crate::authority::declare::{Approvals, QuestionState};
+use crate::authority::declare::{Approvals, DecisionState, QuestionState};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -40,13 +41,8 @@ pub struct HostApprovals<'a> {
 
 impl Approvals for HostApprovals<'_> {
     fn state(&self, question: &str) -> Result<QuestionState, String> {
-        let host = host_bin(self.project, &self.release_root)?;
         let root = self.root.to_string_lossy();
-        let output = ask(
-            &host,
-            &["questions", "show", question, "--dir", &root, "--json"],
-            self.root,
-        )?;
+        let output = self.run(&["questions", "show", question, "--dir", &root, "--json"])?;
         if !output.status.success() {
             let said = format!(
                 "{}{}",
@@ -72,6 +68,106 @@ impl Approvals for HostApprovals<'_> {
             )
         })
     }
+
+    fn decision(&self, discussion: &str, decision: &str) -> Result<DecisionState, String> {
+        match self.discussion_status(discussion)?.as_deref() {
+            None => return Ok(DecisionState::Unknown),
+            Some("settled") => {}
+            Some(_) => return Ok(DecisionState::NotSettled),
+        }
+        Ok(match self.discussion_text(discussion)? {
+            Some(text) if section_four_holds(&text, decision) => DecisionState::Settled,
+            _ => DecisionState::Unknown,
+        })
+    }
+}
+
+impl HostApprovals<'_> {
+    /// One call of the project's host with `args`, run in the root.
+    fn run(&self, args: &[&str]) -> Result<Output, String> {
+        let host = host_bin(self.project, &self.release_root)?;
+        ask(&host, args, self.root)
+    }
+
+    /// The status fact of `discussion:<id>` in the work-item record; `None` when the record has no such item.
+    fn discussion_status(&self, discussion: &str) -> Result<Option<String>, String> {
+        let address = format!("discussion:{discussion}");
+        let output = self.run(&["backlog", "show", &address, "--json"])?;
+        if !output.status.success() {
+            let said = format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            if said.contains("unknown-item") {
+                return Ok(None);
+            }
+            return Err(format!("backlog show {address}: {}", said.trim()));
+        }
+        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout)
+            .map_err(|error| format!("backlog show {address}: not an envelope: {error}"))?;
+        Ok(envelope["data"]["status"].as_str().map(str::to_owned))
+    }
+
+    /// The text of the one DISCUSSION.md of `discussion`, in the discussions directory the convention door names;
+    /// `None` when there is no such file or more than one.
+    fn discussion_text(&self, discussion: &str) -> Result<Option<String>, String> {
+        let output = self.run(&[
+            "convention",
+            "path",
+            "--kind",
+            "discussion",
+            "--type",
+            discussion,
+            "--slug",
+            "x",
+            "--json",
+        ])?;
+        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout)
+            .map_err(|error| format!("convention path discussion: {}", error))?;
+        let path = envelope["data"]["path"]
+            .as_str()
+            .ok_or("convention path discussion: no path in the answer")?;
+        let Some(parent) = Path::new(path).parent().and_then(Path::parent) else {
+            return Err(format!("convention path discussion: odd path {path}"));
+        };
+        let prefix = format!("{discussion}-");
+        let Ok(entries) = std::fs::read_dir(self.root.join(parent)) else {
+            return Ok(None);
+        };
+        let mut found = entries
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
+            .map(|entry| entry.path().join("DISCUSSION.md"))
+            .filter(|file| file.is_file());
+        match (found.next(), found.next()) {
+            (Some(file), None) => std::fs::read_to_string(&file)
+                .map(Some)
+                .map_err(|error| format!("{}: {error}", file.display())),
+            _ => Ok(None),
+        }
+    }
+}
+
+/// Whether `text` (a DISCUSSION.md) holds `decision` as the first cell of a row of the table under its section 4
+/// heading, "Quyết định đã chốt", up to the next `## ` heading.
+fn section_four_holds(text: &str, decision: &str) -> bool {
+    let mut in_section = false;
+    for line in text.lines() {
+        if line.starts_with("## ") {
+            in_section = line.starts_with("## 4.") && line.contains("Quyết định đã chốt");
+        } else if in_section {
+            let first = line
+                .trim()
+                .strip_prefix('|')
+                .and_then(|rest| rest.split('|').next())
+                .map(str::trim);
+            if first == Some(decision) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// One call of the host binary `host` with `args`, run in `cwd` with no stdin: its output whatever its exit, or why it
@@ -116,5 +212,15 @@ mod tests {
             None,
             "an unknown state is no state"
         );
+    }
+
+    #[test]
+    fn a_decision_counts_only_as_the_first_cell_of_a_row_under_section_four() {
+        let text = "## 3. Vấn đề\n\n| D7 | not here |\n\n## 4. Quyết định đã chốt\n\n| ID | Decision |\n|----|----|\n| D1 | one, see D2 |\n| D-ADR0101 | two |\n\n## 5. Q&A log\n\n| D3 | later |\n";
+        assert!(section_four_holds(text, "D1"));
+        assert!(section_four_holds(text, "D-ADR0101"));
+        assert!(!section_four_holds(text, "D2"), "only mentioned in a cell");
+        assert!(!section_four_holds(text, "D7"), "before section 4");
+        assert!(!section_four_holds(text, "D3"), "after section 4");
     }
 }

@@ -1,8 +1,8 @@
 # Phase 1: turn the switch on for macOS and prove the first write
 
-Parked: 2026-12-20 00:12, `fgos workflow propose` still answers `host-output-unreadable` after the owner answered q-rplvo2hfpn and q-lvlk3hxjk4 A; this lead's session started 2026-12-19 16:17Z, one minute before activation act_000001a28f191008 (16:18Z) that carries fix 0804a8536f, and no unconfined lead:SUPERVISOR session is running yet; lifts: supervisor
+Parked: 2026-12-20 01:40, validate gate answers ask (size-not-covered, open-items) after judge and validate passed in case wf-run-1797704400343-7cc29814; the owner's grant is asked as q-un37y7oxmr (the lead sandbox cannot append a gate ask); lifts: q-un37y7oxmr
 
-Resume note: `fgos workflow propose` for this slice answered `reply-too-large` (120-153 KB, cap 60 KB; shown as `host-output-unreadable` when larger), because its test scan still lists copies under `.claude/worktrees/agent-*` and `plans/*/reports` (46 of 61 in a small probe). On resume: commit 1f27c9cdd0 of `macos-es-writes-manual` already does steps 2, 3, 4, 6 and 7 and lifts the phase 2 gates; main has not changed its 32 files since its parent. Step 5 needs no edit. The unit fast-forwards the plan worktree to main, applies that commit and rewrites nothing. Slice list: `slices-phase-01.json`.
+Resume note: `fgos workflow propose` for this slice answered `reply-too-large` (120-153 KB, cap 60 KB; shown as `host-output-unreadable` when larger), because its test scan still lists copies under `.claude/worktrees/agent-*` and `plans/*/reports` (46 of 61 in a small probe). On resume: commit 1f27c9cdd0 of `macos-es-writes-manual` already does steps 2, 3, 4, 6 and 7 and lifts the phase 2 gates; main has not changed its 32 files since its parent. Step 5 needs no edit. The unit fast-forwards the plan worktree to main, applies that commit and rewrites nothing. Slice list: `slices-phase-01.json` (writes name the commit's 32 files, not whole crates, which keeps the propose answer under its cap).
 
 ## Inputs
 

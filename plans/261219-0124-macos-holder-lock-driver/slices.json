@@ -2,18 +2,47 @@
   "request": "Deliver plan plans/261219-0124-macos-holder-lock-driver/plan.md: on macOS list lock holders, admit borrowed locks and exchange paths atomically, proven on a macOS runner.",
   "slices": [
     {
-      "id": "p1-macos-holder-listing",
-      "objective": "Phase 1 of the plan (phase-01-macos-holder-listing.md): implement lock_holders and lock_holders_among for macOS through libproc in fgos-process, add the multiprocess lock-flag measurement test, add the macOS lock-driver job to holder-lock-cross-platform.yml, and state the measured listing rule in the process spec.",
+      "id": "refresh-and-process",
+      "objective": "Bring the plan branch up to main (it carries the code of all three phases). Then fix findings 1 and 6 of the review dispositions in fgos-process: delete all_pids and call list_all_pids; the libproc measurement test ends the child it forks.",
       "writes": [
         "packages/process/rust/src/platform/macos.rs",
-        "packages/process/rust/tests/holders_multiprocess.rs",
-        ".github/workflows/holder-lock-cross-platform.yml",
-        "docs/platform/process/spec.md"
+        "packages/process/rust/tests/holders_multiprocess.rs"
       ],
       "verify": "cargo test -p fgos-process",
       "inputs": [
         "plans/261219-0124-macos-holder-lock-driver/plan.md",
-        "plans/261219-0124-macos-holder-lock-driver/phase-01-macos-holder-listing.md"
+        "plans/261219-0124-macos-holder-lock-driver/reports/lead-261219-2250-existing-code-map.md",
+        "plans/261219-0124-macos-holder-lock-driver/reports/lead-261220-0131-review-dispositions.md"
+      ]
+    },
+    {
+      "id": "holder-lock-fixes",
+      "objective": "Fix findings 2, 3, 5 (holder-lock part) and 7 of the review dispositions: the macOS leftover kill spares a protected root's borrow domain and never kills a holder whose parent cannot be read; a contended exclusive release on macOS settles Released by the holders listed before close, proven by a unix test the lock-driver job runs on macOS; borrow_git.rs runs on unix wherever its subject is not /proc.",
+      "writes": [
+        "packages/holder-lock/rust/src/**",
+        "packages/holder-lock/rust/tests/**",
+        "docs/platform/holder-lock/spec.md"
+      ],
+      "verify": "cargo test -p fgos-holder-lock",
+      "inputs": [
+        "plans/261219-0124-macos-holder-lock-driver/plan.md",
+        "plans/261219-0124-macos-holder-lock-driver/reports/lead-261219-2250-existing-code-map.md",
+        "plans/261219-0124-macos-holder-lock-driver/reports/lead-261220-0131-review-dispositions.md"
+      ]
+    },
+    {
+      "id": "exchange-enotsup",
+      "objective": "Fix finding 4 of the review dispositions: Git's quarantine treats libc::ENOTSUP as filesystem-cannot-swap, and the exchange_paths doc names the macOS codes correctly.",
+      "writes": [
+        "packages/git/rust/src/native_lock.rs",
+        "packages/durable-file/rust/src/lib.rs",
+        "packages/git/contracts/mutation-census.v1.json"
+      ],
+      "verify": "cargo test -p fgos-durable-file -p fgos-git",
+      "inputs": [
+        "plans/261219-0124-macos-holder-lock-driver/plan.md",
+        "plans/261219-0124-macos-holder-lock-driver/reports/lead-261219-2250-existing-code-map.md",
+        "plans/261219-0124-macos-holder-lock-driver/reports/lead-261220-0131-review-dispositions.md"
       ]
     }
   ]

@@ -17,7 +17,9 @@ mod rows;
 mod score;
 pub mod verb;
 
-pub use declare::{declare, Approvals, DeclareRequest, Declared, Kind, QuestionState, Refusal};
+pub use declare::{
+    declare, Approvals, DecisionState, DeclareRequest, Declared, Kind, QuestionState, Refusal,
+};
 pub use locate::{fold, locate, rank_components_by_meaning, Match, MatchKind, MatchedOn};
 pub use model::{
     Component, Contract, Coverage, Door, DoorPath, Layering, LayeringValue, Layers, Model,

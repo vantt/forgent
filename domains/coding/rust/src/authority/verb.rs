@@ -1,5 +1,5 @@
 //! `fgos coding authority locate "<sentence>" [--limit N]`, `fgos coding authority model`,
-//! `fgos coding authority declare --kind <kind> --row <json|file> [--approved-by <q-id>] [--update]`,
+//! `fgos coding authority declare --kind <kind> --row <json|file> [--approved-by <q-id|discussion:<ds-id>#<D-ID>>] [--update]`,
 //! `fgos coding authority render [--check] [--preview-holder <path>]` and
 //! `fgos coding authority check --all | --diff <base> | --plan [--input <file|->]`: the components, contracts and
 //! doors of the component authority model that match a description of the work, the whole loaded model, a new or
@@ -144,7 +144,7 @@ pub fn source_tree(root: &Path, cwd: &Path) -> PathBuf {
 }
 
 /// Projects `fgos coding authority locate "<sentence>" [--limit N]`, `fgos coding authority model`,
-/// `fgos coding authority declare --kind <kind> --row <json|file> [--approved-by <q-id>] [--update]` and
+/// `fgos coding authority declare --kind <kind> --row <json|file> [--approved-by <q-id|discussion:<ds-id>#<D-ID>>] [--update]` and
 /// `fgos coding authority render [--check] [--preview-holder <path>]`.
 pub fn project_authority_request(
     args: &[OsString],

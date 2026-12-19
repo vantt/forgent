@@ -1,0 +1,1 @@
+- Changed: `fgos coding authority declare --kind component --approved-by` now also accepts `discussion:<ds-id>#<D-ID>`, a decision in the "Quyết định đã chốt" table of a settled discussion, besides an answered owner question id; a discussion that is not settled is refused `approval-not-settled`.

@@ -1,6 +1,6 @@
 //! `declare`: the one write path into the model. A row is checked against `contracts/model.v1.json`, against the
 //! rows already in the model (names, references, contract providers), against the files it names and, for a new
-//! component, against an owner answer; only then is it written into the model's YAML.
+//! component, against an owner answer or a settled decision; only then is it written into the model's YAML.
 //!
 //! The crate resolves no path and asks no question store itself: the caller passes the model directory, the
 //! project root that the row's paths are relative to, and an [`Approvals`] port that says whether an owner
@@ -118,9 +118,21 @@ pub enum QuestionState {
     Cancelled,
 }
 
-/// The port to the owner question store.
+/// What the work-item record and the discussion file say about one decision of a discussion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecisionState {
+    /// The discussion, or its decision id, does not exist.
+    Unknown,
+    /// The discussion exists and is not `settled`.
+    NotSettled,
+    /// The discussion is `settled` and its "Quyết định đã chốt" table holds the decision id.
+    Settled,
+}
+
+/// The port to the owner question store and to the decisions of settled discussions.
 pub trait Approvals {
     fn state(&self, question: &str) -> Result<QuestionState, String>;
+    fn decision(&self, discussion: &str, decision: &str) -> Result<DecisionState, String>;
 }
 
 /// A refusal by name, with what was wrong.
@@ -161,7 +173,7 @@ pub struct DeclareRequest<'a> {
     pub kind: Kind,
     /// The row as the schema names it. A door row also carries `slug`, its file name without `.yaml`.
     pub row: &'a serde_json::Value,
-    /// The owner question whose answer approves a new component.
+    /// What approves a new component: an answered owner question id, or `discussion:<ds-id>#<D-ID>`.
     pub approved_by: Option<&'a str>,
     /// Updates an existing component row; the row carries `id` and the fields to change, and each given field replaces the row's field.
     pub update: bool,
@@ -215,7 +227,7 @@ pub fn declare(
         }
     };
     if request.kind == Kind::Component && !request.update {
-        require_answered(approvals, request.approved_by)?;
+        require_approval(approvals, request.approved_by)?;
     }
     let mut writes = Vec::new();
     if !present {
@@ -298,29 +310,49 @@ fn bootstrap_writes(dir: &Path, target: &str) -> Vec<FileWrite> {
     writes
 }
 
-fn require_answered(approvals: &dyn Approvals, question: Option<&str>) -> Result<(), Refusal> {
-    let question = question.ok_or_else(|| {
+/// The one approval check of a new component: `approved_by` is an answered owner question id, or
+/// `discussion:<ds-id>#<D-ID>`, a decision of a settled discussion.
+fn require_approval(approvals: &dyn Approvals, approved_by: Option<&str>) -> Result<(), Refusal> {
+    let given = approved_by.ok_or_else(|| {
         Refusal::new(
             "approval-required",
-            "a new component needs --approved-by <question id> naming an answered owner question",
+            "a new component needs --approved-by <question id> naming an answered owner question, or discussion:<ds-id>#<D-ID> naming a decision of a settled discussion",
         )
     })?;
-    match approvals
-        .state(question)
-        .map_err(|reason| Refusal::new("approval-unreadable", reason))?
+    let unreadable = |reason| Refusal::new("approval-unreadable", reason);
+    if let Some((discussion, decision)) = given
+        .strip_prefix("discussion:")
+        .and_then(|rest| rest.split_once('#'))
+        .filter(|(discussion, decision)| !discussion.is_empty() && !decision.is_empty())
     {
+        return match approvals
+            .decision(discussion, decision)
+            .map_err(unreadable)?
+        {
+            DecisionState::Settled => Ok(()),
+            DecisionState::Unknown => Err(Refusal::new(
+                "approval-not-answered",
+                format!("discussion {discussion} or its decision {decision} does not exist"),
+            )),
+            DecisionState::NotSettled => Err(Refusal::new(
+                "approval-not-settled",
+                format!("discussion {discussion} is not settled"),
+            )),
+        };
+    }
+    match approvals.state(given).map_err(unreadable)? {
         QuestionState::Answered => Ok(()),
         QuestionState::Unknown => Err(Refusal::new(
             "approval-not-answered",
-            format!("owner question {question} does not exist"),
+            format!("owner question {given} does not exist"),
         )),
         QuestionState::Open => Err(Refusal::new(
             "approval-not-answered",
-            format!("owner question {question} is still open"),
+            format!("owner question {given} is still open"),
         )),
         QuestionState::Cancelled => Err(Refusal::new(
             "approval-not-answered",
-            format!("owner question {question} was cancelled"),
+            format!("owner question {given} was cancelled"),
         )),
     }
 }
@@ -989,6 +1021,25 @@ mod tests {
         fn state(&self, _question: &str) -> Result<QuestionState, String> {
             Ok(self.0)
         }
+        fn decision(&self, _discussion: &str, _decision: &str) -> Result<DecisionState, String> {
+            Err("this fake answers questions only".to_owned())
+        }
+    }
+
+    /// Answers decisions only: `ds-set#D1` is settled, `ds-open#D1` is in a discussion not settled.
+    struct Decided;
+
+    impl Approvals for Decided {
+        fn state(&self, _question: &str) -> Result<QuestionState, String> {
+            Err("this fake answers decisions only".to_owned())
+        }
+        fn decision(&self, discussion: &str, decision: &str) -> Result<DecisionState, String> {
+            Ok(match (discussion, decision) {
+                ("ds-set", "D1") => DecisionState::Settled,
+                ("ds-open", "D1") => DecisionState::NotSettled,
+                _ => DecisionState::Unknown,
+            })
+        }
     }
 
     const ANSWERED: Answer = Answer(QuestionState::Answered);
@@ -1182,7 +1233,40 @@ coverage:
             &Answer(QuestionState::Unknown),
         );
         assert_eq!(code(unknown), "approval-not-answered");
+        for (approved, expected) in [
+            ("discussion:ds-open#D1", "approval-not-settled"),
+            ("discussion:ds-set#D9", "approval-not-answered"),
+            ("discussion:ds-none#D1", "approval-not-answered"),
+        ] {
+            let refused = declare(
+                &model,
+                &root,
+                &DeclareRequest {
+                    kind: Kind::Component,
+                    row: &row,
+                    approved_by: Some(approved),
+                    update: false,
+                },
+                &Decided,
+            );
+            assert_eq!(code(refused), expected, "{approved}");
+        }
         assert!(!fs::read_to_string(model.join("components.yaml"))
+            .unwrap()
+            .contains("b-canon"));
+        let settled = declare(
+            &model,
+            &root,
+            &DeclareRequest {
+                kind: Kind::Component,
+                row: &row,
+                approved_by: Some("discussion:ds-set#D1"),
+                update: false,
+            },
+            &Decided,
+        );
+        assert_eq!(settled.unwrap().id, "b");
+        assert!(fs::read_to_string(model.join("components.yaml"))
             .unwrap()
             .contains("b-canon"));
     }

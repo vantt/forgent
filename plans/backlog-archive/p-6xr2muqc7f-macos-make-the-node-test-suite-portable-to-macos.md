@@ -1,7 +1,8 @@
 ---
 id: p-6xr2muqc7f
 title: "macOS: make the Node test suite portable to macOS"
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: test
 workType: task
