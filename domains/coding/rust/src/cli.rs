@@ -297,7 +297,8 @@ fn verify_verb(
     json: bool,
 ) -> Result<i32, Failure> {
     use crate::verify::{render_text, verify, VerifyInput, VerifyPorts, DEPTH_ENV};
-    let checks = crate::settings::verify_checks(root).map_err(settings_refusal)?;
+    let declared = crate::settings::verify_checks(root).map_err(settings_refusal)?;
+    let ladder = crate::verify::ladder(root, declared).map_err(settings_refusal)?;
     let settings = crate::settings::test_settings(root).map_err(settings_refusal)?;
     let tests_digest = crate::settings::tests_digest(&settings);
     let now =
@@ -308,7 +309,8 @@ fn verify_verb(
             root,
             main,
             base,
-            checks: &checks,
+            checks: &ladder.checks,
+            proposals: &ladder.proposals,
             tests_digest: &tests_digest,
         },
         &VerifyPorts {
@@ -318,7 +320,11 @@ fn verify_verb(
         },
     )
     .map_err(Failure::Refused)?;
-    print_answer(json, &verified.evidence, &render_text(&verified))?;
+    let mut data = verified.evidence.clone();
+    if !verified.proposals.is_empty() {
+        data["proposals"] = serde_json::json!(verified.proposals);
+    }
+    print_answer(json, &data, &render_text(&verified))?;
     Ok(if verified.evidence["passed"] == true {
         0
     } else {

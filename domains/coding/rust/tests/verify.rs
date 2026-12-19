@@ -5,7 +5,7 @@
 
 use fgos_coding::settings::VerifyCheck;
 use fgos_coding::test::run::spawn_child;
-use fgos_coding::verify::{verify, Verified, VerifyInput, VerifyPorts, EVIDENCE_DIR};
+use fgos_coding::verify::{ladder, verify, Verified, VerifyInput, VerifyPorts, EVIDENCE_DIR};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -70,6 +70,7 @@ fn run(repo: &Path, base: &str, checks: &[VerifyCheck], nested: bool) -> Result<
             main: repo,
             base,
             checks,
+            proposals: &[],
             tests_digest: "tests-digest",
         },
         &VerifyPorts {
@@ -216,4 +217,126 @@ fn verify_called_from_inside_a_check_is_refused() {
         run(&repo, "main", &[check("one", "true")], true),
         Err("verify-nested".into())
     );
+}
+
+/// A project whose only marker is `cargo_toml`, committed on `work`; the ladder reads it.
+fn rust_project(cargo_toml: &str, extra: &[(&str, &str)]) -> PathBuf {
+    let (repo, _) = repo();
+    fs::write(repo.join("Cargo.toml"), cargo_toml).unwrap();
+    for (name, text) in extra {
+        fs::write(repo.join(name), text).unwrap();
+    }
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "rust"]);
+    repo
+}
+
+fn argvs(checks: &[VerifyCheck]) -> Vec<String> {
+    checks.iter().map(|c| c.run.join(" ")).collect()
+}
+
+#[test]
+fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_checks_replace_it() {
+    let repo = rust_project("[workspace]\n", &[]);
+    let defaults = ladder(&repo, Vec::new()).unwrap();
+    let merge_base = git(&repo, &["rev-parse", "main"]);
+    let seen = std::cell::RefCell::new(Vec::new());
+    let spawn = |spec: &fgos_coding::test::run::ChildSpec| {
+        seen.borrow_mut()
+            .push(format!("{} {}", spec.program, spec.args.join(" ")));
+        0
+    };
+    let now = || "2026-12-17T00:00:00.000Z".to_owned();
+    let verified = verify(
+        &VerifyInput {
+            root: &repo,
+            main: &repo,
+            base: "main",
+            checks: &defaults.checks,
+            proposals: &defaults.proposals,
+            tests_digest: "t",
+        },
+        &VerifyPorts {
+            spawn: &spawn,
+            now: &now,
+            nested: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        *seen.borrow(),
+        [
+            "cargo check --locked --workspace --all-targets".to_owned(),
+            "cargo clippy --locked --workspace --all-targets -- -D warnings".to_owned(),
+            "cargo build --locked --workspace".to_owned(),
+            format!("fgos coding test run --base {merge_base}"),
+        ]
+    );
+    assert_eq!(verified.evidence["checks"][3]["name"], "tests");
+    let own = vec![check("own", "true")];
+    let declared = ladder(&repo, own.clone()).unwrap();
+    assert_eq!(declared.checks, own);
+    assert!(declared.proposals.is_empty());
+}
+
+#[test]
+fn the_default_clippy_argv_is_the_cargo_clippy_step_of_ci() {
+    let repo = rust_project("[workspace]\n", &[]);
+    let ci = fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows/ci.yml"),
+    )
+    .unwrap();
+    let line = ci
+        .lines()
+        .skip_while(|l| l.trim() != "- name: cargo clippy")
+        .nth(1)
+        .and_then(|l| l.trim().strip_prefix("run: "))
+        .expect("the cargo clippy step of ci.yml");
+    let clippy = &ladder(&repo, Vec::new()).unwrap().checks[1];
+    assert_eq!(clippy.name, "clippy");
+    assert_eq!(clippy.run.join(" "), line);
+}
+
+#[test]
+fn no_language_and_no_checks_is_refused_and_a_node_only_project_gets_no_default_checks() {
+    let (repo, _) = repo();
+    assert!(ladder(&repo, Vec::new()).unwrap().checks.is_empty());
+    assert_eq!(
+        run(&repo, "main", &[], false),
+        Err("verify-checks-undeclared".into())
+    );
+    fs::write(repo.join("package.json"), "{}\n").unwrap();
+    assert!(argvs(&ladder(&repo, Vec::new()).unwrap().checks).is_empty());
+}
+
+#[test]
+fn a_rust_project_without_a_lint_baseline_is_proposed_one_and_nothing_is_written() {
+    let bare = rust_project("[workspace]\n", &[]);
+    let proposals = ladder(&bare, Vec::new()).unwrap().proposals;
+    assert_eq!(proposals.len(), 1);
+    assert!(proposals[0].contains("lint baseline"), "{proposals:?}");
+    assert_eq!(git(&bare, &["status", "--porcelain"]), "");
+    let mut verified = run(&bare, "main", &[check("one", "true")], false).unwrap();
+    assert!(verified.proposals.is_empty());
+    verified.proposals = proposals;
+    assert!(fgos_coding::verify::render_text(&verified).contains("lint baseline: "));
+
+    for (cargo, extra) in [
+        ("[workspace]\n", vec![("clippy.toml", "")]),
+        ("[workspace]\n", vec![(".clippy.toml", "")]),
+        (
+            "[workspace]\n[workspace.lints.clippy]\nall = \"warn\"\n",
+            vec![],
+        ),
+        (
+            "[package]\nname = \"x\"\n[lints]\nworkspace = true\n",
+            vec![],
+        ),
+    ] {
+        let repo = rust_project(cargo, &extra);
+        assert!(
+            ladder(&repo, Vec::new()).unwrap().proposals.is_empty(),
+            "{cargo}"
+        );
+    }
 }

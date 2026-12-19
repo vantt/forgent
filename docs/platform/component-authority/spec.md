@@ -336,6 +336,12 @@ With the establishment of Component Authority, previous disparate ownership ledg
 
 ## 7. Lịch sử quyết định
 
+### Toolchain port và default ladder trong coding pack
+
+- **Ngày**: 2026-12-20 (D-ADR0098, D-ADR0099)
+- **Nguồn**: [plan 261219-2224-coding-toolchain-port-rust-first](../../../plans/261219-2224-coding-toolchain-port-rust-first/plan.md); thảo luận ds-qwiw5qjsjf
+- **Nội dung**: chọn test, dependency map và chạy test đi qua một trait `Toolchain` (`domains/coding/rust/src/test/toolchain.rs`, cùng dạng với `EdgeReader`; adapter Rust ở `test/cargo.rs`, Node ở `test/node.rs`), chọn adapter theo `startContext.languages`; vẫn thuộc hàng `coding-pack`, không có hàng riêng. Adapter Rust cũng trả default ladder (`cargo check`, `cargo clippy ... -D warnings` đúng như CI, `cargo build`, `fgos coding test run --base {base}`) và một đề xuất lint baseline; `fgos coding verify` dùng ladder khi `verify.checks` rỗng, config luôn thắng, không ngôn ngữ và không checks vẫn bị từ chối `verify-checks-undeclared`. Đề xuất lint chỉ là lời khuyên in ra (dòng `lint baseline:` và `proposals` trong JSON), không bao giờ ghi file vào project. Hàng `coding-pack` giữ nguyên owner; `test::cargo`/`test::node` không còn bị gọi trực tiếp ngoài adapter.
+
 ### Crate root chỉ khai module lấy giá trị chung của các module, hoặc `entry`
 
 - **Ngày**: 2026-12-18 (chủ dự án trả lời q-s74xar5r3e (A))
