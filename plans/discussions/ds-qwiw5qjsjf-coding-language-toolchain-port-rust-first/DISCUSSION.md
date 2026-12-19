@@ -10,7 +10,8 @@ status: open
 
 ## 1. Trạng thái hiện tại
 
-Round 1 (2026-12-19). Scouted; nothing is settled yet, no D-ID minted (one round only).
+Round 2 (2026-12-19, resume). Q1-Q3 still unanswered; one more scout closed §3 row 8 (no other project on this
+machine configures `verify.tests`). Nothing is settled yet, no D-ID minted (no point has held past an answer).
 
 - Finding: a "plugin of the coding domain" cannot be a sub-pack under `domain-pack.v1` (see §3), but the same
   per-language port already exists once in the pack (`EdgeReader` in the authority check). The smallest honest shape is
@@ -47,7 +48,7 @@ this discussion decides what later moves into a Rust adapter.
 | 5 | Where the Rust commands live now | Clear. `.fgos/config.yaml` `verify.regenerate.run` (`cargo fmt --all && ...`), `verify.checks` (fmt, tests via `fgos coding test run`), `release.checks` (fmt), `verify.tests.rust.artifacts`; `.github/workflows/ci.yml` (clippy at :293, `cargo test`). Defaults in `core/config-standard/verify.yaml` are empty (`checks: []`), so a new Rust project gets nothing. | config, ci.yml |
 | 6 | Doctrine is language-free | Clear. `coding-verification-discipline.md` and `fgos-coding-implement/SKILL.md` name no language; phase 9 of plan 261218-2353 adds the cargo ladder there. Units are selected by `when:` keys (domain, sessionType, persona...); there is no `language` key. | domains/coding/instructions; ACE spec when-key registry |
 | 7 | Do `compiled.json` and the skill projections survive a split | Mostly clear. `compiled.json` is the compile of `registry.yaml` (roleGraph, workflows); it holds no Rust. Option A touches only the `fgos-coding` crate, so it and the projections (`.claude/skills`, `.agents/skills`, `plugins/`) are untouched. Not verified: a build, because the shaper ran none (machine loaded). | `domains/coding/compiled.json`, `registry.yaml`, domainization spec §337 |
-| 8 | Node treatment | Clear in direction: Node tests are retiring in this repo (the owner), but `node.rs` is the adapter other JS projects use (mission #1). As an adapter of the port it can stay without cost; deleting it needs a named user check. Unknown: whether any project other than this one uses it. | settings.rs, spec §17 |
+| 8 | Node treatment | Clear in direction: Node tests are retiring in this repo (the owner), but `node.rs` is the adapter other JS projects use (mission #1). As an adapter of the port it can stay without cost; deleting it needs a named user check. Checked 2026-12-19: of the fgOS projects on this machine (`_demo-ps`, `forgent`, `pkm`) only `forgent` sets `verify.tests` at all; projects on other machines are not visible to the shaper. So today the Node adapter has one user, this repo, whose Node tests are retiring. Not a reason to delete it in the port plan (mission #1, the pack defaults to it), but no other user holds it in place. | settings.rs, spec §17; `/home/vantt/projects/*/.fgos/config.yaml` |
 | 9 | What "project setup" and "test setup" would be | Unclear. No verb or doc for them. Probably default `verify.*` values for a project with `Cargo.toml`, or a verb that writes them. Needs the owner's meaning (Q2 option C). | none found |
 | 10 | Order against plan 261218-2353 | Clear risk: that plan's footprint includes `domains/coding/rust/src/test/run.rs`; a move of run.rs before it lands collides (L10, shared-file). Propose: port plan after it lands. | its plan.md footprint |
 | 11 | Authority row | Open: no row for the port; needs `declare` after Q1. | `fgos coding authority locate` |
@@ -67,6 +68,9 @@ generic in the unit with commands from config (Q3 A).
   `authority/check/edges.rs`, `.fgos/config.yaml` verify and release keys, `core/config-standard/verify.yaml`,
   component-authority spec §2.3 and §17, plan 261215-1327, plan 261218-2353 (phase 9), `git log -S` on terms. Asked Q1,
   Q2, Q3 (ids in §1). No answers yet.
+- 2026-12-19 19:35 (Asia/Saigon): round 2, resume. `fgos questions`: Q1-Q3 still open. Scouted the other fgOS
+  projects on this machine for `verify.tests`: only this repo sets it (§3 row 8 updated). Nothing else moves without
+  an answer; saved and stopped.
 
 ## 6. Thiết kế đã chốt {#design}
 
