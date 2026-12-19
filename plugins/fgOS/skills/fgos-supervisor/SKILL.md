@@ -51,7 +51,8 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
    is `plan:<dir>` (with or without a `#phase-<nn>` suffix) and whose plan's `status` is `done` (`fgos backlog show
    plan:<dir>`, never the frontmatter), run `fgos questions cancel <id> --reason "plan <dir> is done"`. Read a
    refusal and record it in your wake report; never retry it blind. Nothing else is cancelled by this step: a question
-   whose plan is not `done`, or whose `ref` is not a plan, stays open.
+   whose plan is not `done`, or whose `ref` is not a plan, stays open, and so does a question whose `stage` is `close`
+   whatever the plan's status, because it asks the owner to accept a close and only makes sense once the plan is `done`.
 3. Inspect all running plans, even when the queue is empty; close and restart work as below. The keeper fills a freed lane from the owner's order with no wake (standing order, below). Admission and hard caps
    belong to the wake door, not this session.
 4. Record what you judged. For every event this wake handled, judge the wake true or false by "Measuring wakes" in
@@ -309,7 +310,7 @@ worktree in that input so the planner can reuse its work; do not remove the work
   flag, and a busy slot answers busy: retry at a later wake, never mail it to another session); land a branch; review a diff; type into a pane of a session no event names as stuck.
 - Ask the owner except through `fgos questions ask`, in the five-part form of `core/skills/_shared/owner-communication.md#decision-question`,
   batched (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json, priority 2),
-  only after its three questions.
+  only after its three questions. A question asking the owner to accept a done close is asked with `stage: close`.
 - Decide outside the approved frame (`core/skills/_shared/owner-communication.md#when-to-ask`).
 - Start a session before checking that its role is not already live.
 
