@@ -97,6 +97,11 @@ export const EXPECTED_DOMAIN_CODES = {
   'supervisor raise': new Set(['bad-args', 'bad-event', 'kind-not-allowed']),
   'watcher tune': new Set(['bad-args', 'watcher-key-forbidden']),
   'release run': new Set(['no-release-in-flight']),
+  'session save': new Set(['path-outside-grant', 'path-not-granted', 'save-needs-linked-worktree']),
+  'release check': new Set(['worktree-not-registered']),
+  'supervisor widen': new Set(['plan-not-own', 'plan-not-found', 'phase-not-found', 'pending-widen-not-found']),
+  'workflow start': new Set(['worktree-not-own', 'role-mismatch']),
+  'workflow gate': new Set(['worktree-not-own', 'role-mismatch']),
   'session read': new Set(['session-not-found', 'target-not-found', 'session-unknown', 'target-unknown', 'ambiguous', 'session-has-no-pane', 'terminal-refused']),
   'session type': new Set(['session-not-found', 'target-not-found', 'session-unknown', 'target-unknown', 'ambiguous', 'target-not-stuck', 'session-has-no-pane', 'terminal-refused']),
   'metrics record': new Set(['kind-not-allowed']),
@@ -140,7 +145,7 @@ export const FRAME_VERBS = new Set(['fgos', 'can-i']);
 export const argvOf = (plan) => plan.args.filter((word) => word !== '--json');
 
 /** Returns CLI arguments and optional stdin for each callable verb, chosen so the call cannot change state. */
-export function planForVerb(verb) {
+export function planForVerb(verb, { watcherOverdueFactor = 3 } = {}) {
   switch (verb) {
     case 'session start':
       return {
@@ -166,6 +171,31 @@ export function planForVerb(verb) {
     case 'questions answer':
       return {
         args: ['questions', 'answer', 'no-such-question-id', '--text', 'probe', '--json'],
+      };
+    case 'session save':
+      // The path lies outside every write grant, so the call is refused before anything is committed.
+      return {
+        args: ['session', 'save', 'outside-grant/probe.txt', '--message', 'probe', '--json'],
+      };
+    case 'release check':
+      // A path that is no linked worktree of the project is refused worktree-not-registered; no check runs.
+      return {
+        args: ['release', 'check', '--worktree', '/dev/null/probe', '--json'],
+      };
+    case 'supervisor widen':
+      // The withdraw form refuses a path that is not pending in the phase (pending-widen-not-found, or plan-not-found
+      // when the plan is unknown, plan-not-own for a lead), so nothing is ever recorded.
+      return {
+        args: ['supervisor', 'widen', 'no-such-plan', '--phase', '00', '--path', 'outside-grant/probe.txt', '--withdraw', '--json'],
+      };
+    case 'workflow start':
+      // A directory that is no linked worktree is refused worktree-not-own before any case opens.
+      return {
+        args: ['workflow', 'start', 'no-such-guide', '--request', 'probe', '--frame', 'probe', '--worktree', '/dev/null/probe', '--json'],
+      };
+    case 'workflow gate':
+      return {
+        args: ['workflow', 'gate', 'no-such-case', '--worktree', '/dev/null/probe', '--writes', 'outside-grant/probe.txt', '--capability', 'probe', '--json'],
       };
     case 'session write':
       return {
@@ -222,7 +252,8 @@ export function planForVerb(verb) {
       };
     case 'watcher tune':
       return {
-        args: ['watcher', 'tune', '--set', 'enabled=1', '--json'],
+        // A tunable key (not one of `UNTUNABLE` in apps/fgos/src/wiring/supervision.rs) set to its current value.
+        args: ['watcher', 'tune', '--set', `overdueFactor=${watcherOverdueFactor}`, '--json'],
       };
     case 'session read':
       return {
@@ -436,12 +467,6 @@ export function classifyOutcome(verb, isGranted, res) {
     };
   }
 
-  const refusalText = `${detail || ''}\n${rawErr}\n${rawOut}`;
-  // watcher tune refuses a non-tunable key as validation, or as host-failed when the forwarder got no host code.
-  if (verb === 'watcher tune' && (code === 'validation' || code === 'host-failed') &&refusalText.includes('is not tunable')) {
-    return { observed: 'served', code, detail: detail || 'domain refusal: key is not tunable', reply };
-  }
-
   // 5. Domain refusal that proves the route ran
   if (code && expectedCodes.has(code)) {
     if (verb === 'friction record') {
@@ -543,6 +568,16 @@ function askCanI(argv) {
   return { decision: 'unknown', reason: (res.stderr || res.stdout || `exit ${res.status}`).trim().slice(0, 300) };
 }
 
+/** The current `watcher.overdueFactor`, so `watcher tune` is probed with the value it already has; the standard default when unreadable. */
+function readWatcherOverdueFactor() {
+  const res = spawnSync(FGOS_BIN, ['config', 'show', '--path', 'watcher.overdueFactor', '--json'], { encoding: 'utf8', env: process.env });
+  try {
+    const value = JSON.parse((res.stdout || '').trim())?.data?.value;
+    if (Number.isInteger(value)) return value;
+  } catch { /* fall through */ }
+  return 3;
+}
+
 export function main() {
   const argv = process.argv.slice(2);
   const dryRun = argv.includes('--dry-run');
@@ -614,9 +649,10 @@ export function main() {
   const stopTraceLastLine = readStopTraceLastLine(REPO_ROOT, persona, name);
 
   const results = [];
+  const planOptions = { watcherOverdueFactor: dryRun ? 3 : readWatcherOverdueFactor() };
 
   for (const verb of contractVerbs) {
-    const plan = planForVerb(verb);
+    const plan = planForVerb(verb, planOptions);
     // One can-i call per decision: the table's answer for this caller's persona, from the supervisor's own function.
     const canI = !plan || dryRun ? null : askCanI(argvOf(plan));
     const isGranted = canI?.decision === 'allow';
@@ -723,6 +759,32 @@ export function main() {
   process.stdout.write(`${JSON.stringify(outputDoc, null, 2)}\n`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+if (process.env.NODE_TEST_CONTEXT) {
+  // Offline self-test (`node --test test/live/head-grant-probe.live.mjs`): the probe's own plan against the contract and the host source.
+  const { test } = await import('node:test');
+  const assert = (await import('node:assert/strict')).default;
+  const verbsOf = () => [
+    ...Object.keys(JSON.parse(fs.readFileSync(CONTRACT_PATH, 'utf8')).verbs).filter((verb) => !FRAME_VERBS.has(verb)),
+    ...WINDOW_VERBS,
+  ];
+
+  test('every policy verb of the head request contract and every window verb has a planned call or a stated reason it is not called', () => {
+    const unplanned = verbsOf().filter((verb) => !NOT_CALLED_VERBS.has(verb) && !planForVerb(verb));
+    assert.deepEqual(unplanned, []);
+    for (const verb of ['session save', 'release check', 'supervisor widen']) {
+      assert.ok(planForVerb(verb), verb);
+    }
+  });
+
+  test('the planned watcher tune call names a key the host lets a head tune', () => {
+    const untunable = /const UNTUNABLE: &\[&str\] = &\[([^\]]*)\]/.exec(
+      fs.readFileSync(path.join(REPO_ROOT, 'apps', 'fgos', 'src', 'wiring', 'supervision.rs'), 'utf8'),
+    );
+    assert.ok(untunable, 'UNTUNABLE list not found in supervision.rs');
+    const keys = [...untunable[1].matchAll(/"([A-Za-z0-9]+)"/g)].map((m) => m[1]);
+    const key = planForVerb('watcher tune').args[planForVerb('watcher tune').args.indexOf('--set') + 1].split('=')[0];
+    assert.ok(!keys.includes(key), `${key} is untunable`);
+  });
+} else if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   main();
 }

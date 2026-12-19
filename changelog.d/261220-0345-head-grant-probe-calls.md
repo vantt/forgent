@@ -1,0 +1,1 @@
+- Fixed: `fgos can-i <verb> <flags...>` now answers outside a head, including for an argv with its own flags (`fgos can-i release check --worktree <path>`), and the head grant probe has a planned call for every request verb, a tunable `watcher tune` key, and an offline self-test.

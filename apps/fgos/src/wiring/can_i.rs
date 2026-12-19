@@ -44,14 +44,31 @@ pub struct CanIRequest {
     pub persona: Option<String>,
 }
 
-/// Reads a call of `can-i` (`args[0]` is the verb).
+/// Reads a call of `can-i` (`args[0]` is the verb): the leading `--json`, `--dir <path>` and a bare `--` are the
+/// call's own; everything from the first other word on is the judged argv, flags included.
 pub fn project_request(args: &[OsString]) -> CanIRequest {
-    let argv = args
+    let mut words = args
         .iter()
         .skip(1)
         .map(|word| word.to_string_lossy().into_owned())
-        .filter(|word| word != "--json")
-        .collect();
+        .peekable();
+    while let Some(word) = words.peek() {
+        match word.as_str() {
+            "--json" => {
+                words.next();
+            }
+            "--dir" => {
+                words.next();
+                words.next();
+            }
+            "--" => {
+                words.next();
+                break;
+            }
+            _ => break,
+        }
+    }
+    let argv = words.collect();
     let persona = std::env::var("FGOS_HEAD_PERSONA")
         .ok()
         .filter(|persona| fgos_session_host::permissions::knows(persona));
@@ -153,5 +170,34 @@ mod tests {
         let inside = answer(&request(Some(persona), &["session", "read", "s1"]));
         assert_eq!(inside["persona"], persona);
         assert!(["allow", "ask", "deny"].contains(&inside["decision"].as_str().unwrap()));
+    }
+
+    #[test]
+    fn can_i_judges_the_argv_whole_with_its_own_flags_and_keeps_only_leading_json_and_dir_for_itself(
+    ) {
+        let read = |words: &[&str]| {
+            let mut all = vec![OsString::from("can-i")];
+            all.extend(words.iter().map(OsString::from));
+            project_request(&all).argv
+        };
+        let want: Vec<String> = ["release", "check", "--worktree", "/x"]
+            .iter()
+            .map(|w| (*w).to_owned())
+            .collect();
+        assert_eq!(read(&["release", "check", "--worktree", "/x"]), want);
+        assert_eq!(
+            read(&[
+                "--json",
+                "--dir",
+                "/p",
+                "release",
+                "check",
+                "--worktree",
+                "/x"
+            ]),
+            want
+        );
+        assert_eq!(read(&["--", "release", "check", "--worktree", "/x"]), want);
+        assert_eq!(read(&["land", "--json"]), ["land", "--json"]);
     }
 }

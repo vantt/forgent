@@ -58,6 +58,10 @@ pub struct CommandRouteDescriptor {
     /// Which invocations are themselves a seal or publish child of the Event Store.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_store_child: Option<Declaration>,
+    /// The verb judges or forwards the words after its first positional as an argv of its own (`can-i`): flags
+    /// count only before that word, so the judged argv keeps its own flags.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argv_tail: Option<bool>,
     /// Flags the verb no longer takes; its handler refuses each with its own migration hint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retired_flags: Option<Vec<String>>,
@@ -385,7 +389,12 @@ fn unknown_flag(route: &CommandRouteDescriptor, call: &Call) -> Option<String> {
         (None, Some(flags)) => flags,
         (None, None) => return None,
     };
-    call.flags()
+    let scope = if route.argv_tail == Some(true) {
+        call.leading_flags()
+    } else {
+        call.flags().clone()
+    };
+    scope
         .names_in_node_order()
         .into_iter()
         .find(|key| !accepted.iter().any(|f| f == key))
@@ -1567,6 +1576,26 @@ mod tests {
             fault.message
         );
         assert!(check_call(route("config"), &call("config", &["show", "--", "--nope"])).is_ok());
+    }
+
+    #[test]
+    fn can_i_takes_the_judged_argv_with_its_own_flags_but_still_refuses_an_unknown_leading_flag() {
+        let words = ["release", "check", "--worktree", "/x"];
+        assert!(check_call(route("can-i"), &call("can-i", &words)).is_ok());
+        assert!(check_call(
+            route("can-i"),
+            &call(
+                "can-i",
+                &["--json", "--dir", "/p", words[0], words[1], words[2], words[3]]
+            )
+        )
+        .is_ok());
+        let fault = check_call(route("can-i"), &call("can-i", &["--bogus", "land"])).unwrap_err();
+        assert!(
+            fault.message.contains("unknown flag \"--bogus\""),
+            "{}",
+            fault.message
+        );
     }
 
     #[test]

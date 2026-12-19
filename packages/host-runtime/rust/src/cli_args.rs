@@ -217,6 +217,22 @@ impl Call {
         &self.flags_scope
     }
 
+    /// The flags before the first positional: for a verb whose words after its first positional are an argv it only
+    /// judges or forwards, never flags of its own.
+    pub fn leading_flags(&self) -> ParsedArgs {
+        let before_separator = self
+            .tokens
+            .iter()
+            .position(|t| t == "--")
+            .unwrap_or(self.tokens.len());
+        let end = self
+            .flags_scope
+            .first_positional_at
+            .unwrap_or(before_separator);
+        let tokens: Vec<OsString> = self.tokens[..end].iter().map(OsString::from).collect();
+        parse_args(&tokens).unwrap_or_default()
+    }
+
     /// The first token after the verb, whatever it is.
     pub fn first(&self) -> Option<&str> {
         self.first.as_deref()

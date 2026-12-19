@@ -205,6 +205,7 @@ fn verb_route(
         mutates_store: None,
         event_store_child: None,
         retired_flags: None,
+        argv_tail: None,
         pack: None,
     }
 }

@@ -121,6 +121,7 @@
       "json",
       "help"
     ],
+    "argv_tail": true,
     "store": "none"
   },
   "coding": {

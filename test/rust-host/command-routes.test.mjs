@@ -36,6 +36,10 @@ test('explain-command-route explains a verb, hook and a pack and rejects unknown
   assert.equal(packInfo.operation_id, undefined);
   assert.equal(packInfo.owner_path, 'domains/coding/pack.yaml');
 
+  const canIInfo = explainCommandRoute('can-i');
+  assert.equal(canIInfo.operation_id, 'can-i.decide');
+  assert.equal(canIInfo.argv_tail, true);
+
   assert.throws(
     () => {
       explainCommandRoute('bogus-selector');
