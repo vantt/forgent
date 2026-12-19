@@ -2502,6 +2502,53 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise) {
     run_sweep_steps(raise, steps);
 }
 
+/// The ticket step of a full tick: a `running` head ticket whose recorded runner is judged `Dead` is closed `failed`
+/// with code `runner-gone`, so its head can look idle again. A runner that is alive, unrecorded or unjudged (another
+/// host, no start time) leaves its ticket as it is. A ticket that cannot be written raises one keeper event.
+fn tend_tickets(root: &Path, raise: &dyn keeper::Raise) {
+    use fgos_process::facts::{judge_here, Record, Verdict};
+    close_dead_runner_tickets(root, &iso_of(now_secs()), raise, &|runner| {
+        runner.is_object() && judge_here(&Record::from_json(runner)) == Verdict::Dead
+    });
+}
+
+fn close_dead_runner_tickets(
+    root: &Path,
+    ended_at: &str,
+    raise: &dyn keeper::Raise,
+    runner_is_dead: &dyn Fn(&Value) -> bool,
+) {
+    use fgos_run_supervisor::head_ticket;
+    let Ok(heads) = std::fs::read_dir(root.join(".fgos/runtime/head-tickets")) else {
+        return;
+    };
+    for head in heads.flatten() {
+        let Ok(files) = std::fs::read_dir(head.path()) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let path = file.path();
+            let Some(ticket) = head_ticket::read_file(&path) else {
+                continue;
+            };
+            if ticket["state"] != "running" || !runner_is_dead(&ticket["runner"]) {
+                continue;
+            }
+            let closed = head_ticket::close_runner_gone(&ticket, ended_at);
+            if let Err(e) = head_ticket::write(&path, &closed, false) {
+                let subject = format!("head:{}", head.file_name().to_string_lossy());
+                raise_tending_failure_with_detail(
+                    raise,
+                    "ticket-close",
+                    &subject,
+                    "ticket-write-failed",
+                    Some(&e.to_string()),
+                );
+            }
+        }
+    }
+}
+
 /// The question step of a full tick: applies the stated default of every due owner question asked on this machine
 /// through the questions door (`apply_due_defaults`, with `watcher.questionDefaultAfterMinutes`; 0 turns it off). The
 /// door owns the record and every skip rule (a `boundary` question, an answered or cancelled one); the tick records
@@ -4971,6 +5018,7 @@ fn tend_on_tick(root: &Path, payload_root: PayloadRoot, queue: &Queue) {
     } else {
         Vec::new()
     };
+    tend_tickets(root, queue);
     tend_disk(root, queue);
     tend_question_defaults(root, queue);
     act_on_lead_turn_ended(root, payload_root, &raised);
@@ -5865,6 +5913,9 @@ fn names_session(subject: &str, session: &fgos_identity::directory::Listed) -> b
         || cli_id == Some(subject)
         || subject == session.handle
         || session.roles.iter().any(|r| r == subject)
+        || subject
+            .rsplit_once(':')
+            .is_some_and(|(role, _step)| session.roles.iter().any(|r| r == role))
         || key == Some(subject)
 }
 
@@ -7989,6 +8040,58 @@ mod tests {
             read: RefCell::new(Vec::new()),
             plans: RefCell::new(Vec::new()),
         };
+    }
+
+    #[test]
+    fn a_dead_runner_closes_its_running_ticket_and_the_head_stops_looking_busy() {
+        struct Sink;
+        impl keeper::Raise for Sink {
+            fn raise(&self, _: &keeper::Decision, _: i64) -> Result<(), String> {
+                panic!("no failure is expected");
+            }
+        }
+        let root = scratch_root("dead-tickets");
+        with_placement(&root, "lead-x");
+        let tickets = root.join(".fgos/runtime/head-tickets/lead-x");
+        std::fs::create_dir_all(&tickets).unwrap();
+        let write = |name: &str, runner: Value| {
+            std::fs::write(
+                tickets.join(name),
+                json!({"id": name, "verb": "run", "state": "running", "runner": runner})
+                    .to_string(),
+            )
+            .unwrap();
+        };
+        let state_of = |name: &str| {
+            let text = std::fs::read_to_string(tickets.join(name)).unwrap();
+            serde_json::from_str::<Value>(&text).unwrap()
+        };
+        write("dead.json", json!({"pid": 1, "mark": "dead"}));
+        write("alive.json", json!({"pid": 2, "mark": "alive"}));
+        write("unrecorded.json", Value::Null);
+        write("unjudged.json", json!({"pid": 4, "mark": "unjudged"}));
+        let judge = |runner: &Value| runner["mark"] == "dead";
+        close_dead_runner_tickets(&root, "2026-12-20T00:00:00Z", &Sink, &judge);
+        let dead = state_of("dead.json");
+        assert_eq!(
+            (dead["state"].as_str(), dead["code"].as_str()),
+            (Some("failed"), Some("runner-gone"))
+        );
+        for stays in ["alive.json", "unrecorded.json", "unjudged.json"] {
+            assert_eq!(state_of(stays)["state"], "running", "{stays}");
+        }
+        assert_eq!(
+            head_activity(&root, "lead-x", idle_pane),
+            wake::Activity::Busy
+        );
+        for stays in ["alive.json", "unrecorded.json", "unjudged.json"] {
+            std::fs::remove_file(tickets.join(stays)).unwrap();
+        }
+        assert_eq!(
+            head_activity(&root, "lead-x", idle_pane),
+            wake::Activity::Idle
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -466,6 +466,23 @@ pub fn settle(
     done
 }
 
+/// The code a ticket closes with when its runner is gone.
+pub const RUNNER_GONE: &str = "runner-gone";
+
+/// A `running` ticket whose runner is proven dead, settled `failed` with code [`RUNNER_GONE`]; any other ticket is
+/// returned as it is. Written by the caller through [`write`], as a settled ticket is.
+pub fn close_runner_gone(ticket: &Value, ended_at: &str) -> Value {
+    let mut closed = ticket.clone();
+    if ticket["state"] == "running" {
+        closed["state"] = json!("failed");
+        closed["exit"] = Value::Null;
+        closed["endedAt"] = json!(ended_at);
+        closed["code"] = json!(RUNNER_GONE);
+        closed["message"] = json!("the runner of this ticket is gone; it never settled the ticket");
+    }
+    closed
+}
+
 /// The line the runner mails the owning head once its ticket settled.
 pub fn wake_line(done: &Value) -> String {
     let id = done["id"].as_str().unwrap_or_default();
@@ -737,6 +754,18 @@ pub fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_running_ticket_whose_runner_is_gone_closes_failed_and_a_settled_one_stays() {
+        let running = json!({"id": "r1", "verb": "run", "state": "running", "runner": {"pid": 1}});
+        let closed = close_runner_gone(&running, "2026-12-20T00:00:00Z");
+        assert_eq!(closed["state"], "failed");
+        assert_eq!(closed["code"], RUNNER_GONE);
+        assert_eq!(closed["endedAt"], "2026-12-20T00:00:00Z");
+        assert_eq!(closed["id"], "r1");
+        let done = json!({"id": "r2", "state": "done"});
+        assert_eq!(close_runner_gone(&done, "x"), done);
+    }
 
     #[test]
     fn a_ticket_id_is_a_bounded_plain_name_and_a_head_role_names_its_folder() {

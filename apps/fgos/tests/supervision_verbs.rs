@@ -3117,6 +3117,43 @@ fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refuse
 }
 
 #[test]
+fn an_open_idle_nudge_event_names_its_head_for_session_type_and_no_other_head() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: an_open_idle_nudge_event_names_its_head_for_session_type_and_no_other_head: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("nudge-type", WATCHER_CONFIG);
+    register_session(&scene, "lead:S7A", "nudge-a");
+    register_session(&scene, "lead:S7B", "nudge-b");
+    // A tending event's subject is `<item>:<step>`: the head's role, then the rule that raised it.
+    scene.data(&[
+        "supervisor",
+        "raise",
+        "--kind",
+        "coordination-help",
+        "--ref",
+        "lead:S7A:idle-nudge",
+        "--reason",
+        "idle with unread mail",
+        "--json",
+    ]);
+    let type_to =
+        |target: &str| scene.run(&["session", "type", target, "--text", "continue", "--json"]);
+    let named = type_to("lead:S7A");
+    assert!(
+        !text(&named).contains("target-not-stuck"),
+        "the idle-nudge event opens the head it names: {}",
+        text(&named)
+    );
+    let other = type_to("lead:S7B");
+    assert!(
+        text(&other).contains("target-not-stuck"),
+        "it opens no other head: {}",
+        text(&other)
+    );
+}
+
+#[test]
 fn metrics_prune_reports_a_dry_run_unless_apply_is_given() {
     let scene = Scene::new("prune", WATCHER_CONFIG);
     let dry = scene.data(&["metrics", "prune", "--json"]);
