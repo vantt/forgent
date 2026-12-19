@@ -502,7 +502,10 @@ fn a_slice_whose_code_has_more_than_thirty_tests_proposes_and_gives_them_all_as_
     let verdict =
         validate_proposal(&[writing("w", &["src/wide/hub.mjs"])], None, &repo, &served).unwrap();
     assert!(verdict["refusals"].as_array().unwrap().is_empty());
-    assert_eq!(verdict["expansions"][0]["add"].as_array().unwrap().len(), 35);
+    assert_eq!(
+        verdict["expansions"][0]["add"].as_array().unwrap().len(),
+        35
+    );
 }
 
 #[test]

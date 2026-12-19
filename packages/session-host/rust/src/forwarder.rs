@@ -653,7 +653,10 @@ pub fn read_answer(
                     .as_str()
                     .filter(|s| !s.is_empty())
                     .map_or(String::new(), |s| format!(" ({s})"));
-                format!("{code}{slice}: {}", r["detail"].as_str().unwrap_or_default())
+                format!(
+                    "{code}{slice}: {}",
+                    r["detail"].as_str().unwrap_or_default()
+                )
             })
             .collect::<Vec<_>>()
             .join("; ")
@@ -667,17 +670,19 @@ pub fn read_answer(
             .filter(|c| is_verb_word(c))
             .map(String::from)
     });
-    let doc_message = listed_message.or_else(|| document
-        .as_ref()
-        .into_iter()
-        .chain(data)
-        .find_map(|d| {
-            d["message"]
-                .as_str()
-                .or_else(|| d["error"]["message"].as_str())
-                .or_else(|| d["text"].as_str())
-        })
-        .map(String::from));
+    let doc_message = listed_message.or_else(|| {
+        document
+            .as_ref()
+            .into_iter()
+            .chain(data)
+            .find_map(|d| {
+                d["message"]
+                    .as_str()
+                    .or_else(|| d["error"]["message"].as_str())
+                    .or_else(|| d["text"].as_str())
+            })
+            .map(String::from)
+    });
     // Legacy mailbox answers print the frame contract, without a code field. Recognize only its fixed leading
     // refusal forms, never a code-shaped word in arbitrary peer content or explanatory text.
     let domain = |text: &str| {
