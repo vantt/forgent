@@ -10,6 +10,7 @@ source:
   - p-cpqkxefwga
   - p-xpd3c42wr7
   - p-xtgvunuvxy
+  - p-iumxmviudu
 footprint:
   - plans/261219-2306-component-authority-small-fixes/**
   - domains/coding/rust/src/authority/declare.rs
@@ -37,6 +38,11 @@ footprint:
   - docs/platform/runner/README.md
   - docs/platform/run-supervisor/spec.md
   - docs/platform/ui-spec/README.md
+  - packages/component-authority/model/components.yaml
+  - docs/platform/governance.md
+  - docs/platform/system-overview/spec.md
+  - docs/platform/observe/spec.md
+  - docs/platform/workflow/spec.md
 created: 2026-12-19
 ---
 
@@ -88,11 +94,11 @@ Two rows were linked as children of p-imqzfvepfo on 2026-12-19, after the first 
   than a small fix, but it needs no design decision: CAS-D25 (ds-zfqskcns7j §4 row 26) already settled that this
   content overlaps the model. Where a carried passage still states a live fact that its owning spec lacks, the
   phase reports it as named debt and does not rewrite the spec (criterion 9, `[debt-ok]`).
-- **p-iumxmviudu** (platform-foundations has no code left) is not in the plan. It is no longer a mechanical fix.
-  The status-without-code check already passes. What is left is a model decision: build a Rust home for the
-  helpers, or retire the row. It is asked as owner question q-ah2p6wkbyp (recommended: retire). It is not under
-  `source`. If the owner answers retire before phase 3 runs, the retirement can be added to this plan by
-  `fgos supervisor widen`; otherwise it stays its own row.
+- **p-iumxmviudu** (platform-foundations has no code left) was a model decision, not a mechanical fix. The
+  status-without-code check already passes. The owner answered q-ah2p6wkbyp with A on 2026-12-19: retire the row.
+  Phase 5 retires it through `declare`. Its helpers already live in the T0 components durable-file,
+  canonical-json, yaml-document, write-scope and process. The laws L1-L10 stay in
+  `docs/platform/platform-foundations.md`, which the row keeps as its spec, so its names still resolve there.
 
 ## Acceptance criteria
 
@@ -132,6 +138,12 @@ Two rows were linked as children of p-imqzfvepfo on 2026-12-19, after the first 
 9. [debt-ok] Each carried passage that states a live fact its owning spec lacks is listed in
    `reports/phase-04-live-facts.md`. That list goes into the closing report as named debt.
 
+10. [core] The model row `platform-foundations` is `retired`, with a reason that names q-ah2p6wkbyp and the five T0
+    components. The retirement is written through `fgos coding authority declare --update`. `render --check` is
+    clean. The governance decision-scope table still routes `platform-foundations` and its two aliases to
+    `docs/platform/platform-foundations.md`. `authority check --all` answers 0 violations and 0 problems. Proof:
+    the phase 5 report.
+
 ## Non-goals
 
 - p-bvyl3pda2x and p-y6kt3hpykj: the checker's Cargo-edge placement and the crate-root rule stay as the locked
@@ -159,7 +171,8 @@ Two rows were linked as children of p-imqzfvepfo on 2026-12-19, after the first 
 | 1 | [Approval by a settled discussion decision](phase-01-approval-by-settled-decision.md) | - | domains/coding/rust/src/authority/declare.rs, domains/coding/rust/src/authority/verb.rs, domains/coding/rust/src/host.rs, domains/coding/pack.yaml, domains/coding/skills/fgos-coding-shaping/SKILL.md, domains/coding/skills/fgos-coding-implement/SKILL.md, core/skills/_shared/plan-contract.md, docs/platform/component-authority/spec.md, changelog.d/261219-2306-authority-declare-approved-by-settled-decision.md, .agents/skills/, plugins/fgOS/skills/ | 1 | draft |
 | 2 | [Locate and model in a stripped worktree: extend the owning proof](phase-02-worktree-locate-proof.md) | - | domains/coding/rust/tests/authority_verb.rs | 1 | draft |
 | 4 | [Reduce component-boundary.md and architecture-map.md to their own content](phase-04-boundary-docs-cleanup.md) | - | docs/platform/component-boundary.md, docs/platform/architecture-map.md, docs/platform/system-architecture/history/, the ten files that link into either document's anchors (plan footprint) | 1 | draft |
-| 3 | [Integration, architecture-gate evidence and close](phase-03-integration-and-close.md) | 1, 2, 4 | plans/261219-2306-component-authority-small-fixes/reports/ | 2 | draft |
+| 5 | [Retire component platform-foundations](phase-05-retire-platform-foundations.md) | 4 | packages/component-authority/model/components.yaml, the seven render targets (generated blocks only) | 2 | draft |
+| 3 | [Integration, architecture-gate evidence and close](phase-03-integration-and-close.md) | 1, 2, 4, 5 | plans/261219-2306-component-authority-small-fixes/reports/ | 3 | draft |
 
 ## Unattended run
 
@@ -178,14 +191,15 @@ None.
 
 ### Split
 Phases 1, 2 and 4 have disjoint footprints and run in parallel in wave 1. Phase 4 is documentation only. It is a
-phase of its own, not folded into a code phase, because its files and its proof differ from the rest. Phase 3 integrates on the plan branch,
+phase of its own, not folded into a code phase, because its files and its proof differ from the rest. Phase 5 runs
+in wave 2, after phase 4, because `render` rewrites the generated blocks of the two documents that phase 4 moves.
+Phase 3 closes in wave 3. Phase 3 integrates on the plan branch,
 records the evidence that closes p-xpd3c42wr7, and runs the closing gate. p-bvyl3pda2x is split out of the plan, not
 staged.
 
 ## Owner questions
 
-- q-ah2p6wkbyp: the fate of component platform-foundations (row p-iumxmviudu). This does not block any phase of
-  this plan. The default if no answer comes is to keep the row as named debt.
+- q-ah2p6wkbyp (answered 2026-12-19, option A): retire component platform-foundations. Phase 5 does it.
 
 Nothing else is asked. The settled-decision reference form (`discussion:<ds-id>#<D-ID>`) is decided here: it names its discussion, so
 it is checked against two existing facts (the status fact and section 4) with no scan and no new store, and it covers
