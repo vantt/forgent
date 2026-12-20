@@ -608,7 +608,7 @@ fn tree(dir: &Path) -> BTreeMap<String, (u32, String)> {
                     path.strip_prefix(root)
                         .unwrap()
                         .to_string_lossy()
-                        .into_owned(),
+                        .replace('\\', "/"),
                     (mode, std::fs::read_to_string(&path).unwrap()),
                 );
             }

@@ -450,7 +450,11 @@ fn the_argv_an_agent_starts_with_is_the_one_node_built() {
                     reservation_id: r,
                 }),
             });
-            assert_eq!(unrooted(&json!(got), &root), case["args"], "{name}");
+            assert_eq!(
+                common::posix(unrooted(&json!(got), &root)),
+                case["args"],
+                "{name}"
+            );
             assert_eq!(
                 terminal_prompt_delivery(&input["resolvedCmd"]),
                 case["delivery"].as_str().unwrap(),
@@ -511,7 +515,7 @@ fn a_pinned_input_is_hashed_only_inside_an_allowed_root() {
         let pins: Vec<String> = strings(&rooted(&case["pins"], &root));
         let got = digest_pinned_inputs(&pins, &main, &OnlyMain);
         assert_eq!(
-            unrooted(&json!(got), &root),
+            common::posix(unrooted(&json!(got), &root)),
             case["digests"],
             "{}",
             case["name"]

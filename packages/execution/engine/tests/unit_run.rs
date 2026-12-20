@@ -4921,7 +4921,9 @@ mod run_unit_runs {
                 .map(|p| json!(*p.calls.lock().unwrap()))
                 .unwrap_or(json!([]));
             assert_eq!(
-                text(&normalize(&calls, &root_text, id, None)),
+                text(&crate::common::posix(normalize(
+                    &calls, &root_text, id, None
+                ))),
                 text(&case["calls"]),
                 "{name}: port calls"
             );

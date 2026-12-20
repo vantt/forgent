@@ -829,7 +829,7 @@ fn credential_stores_are_read_expanded_and_checked_as_the_node_helpers_did() {
         let store = credential_store_dir(Path::new("/rt"), provider, account, s(case, "cli"))
             .map(|p| Value::from(p.to_string_lossy().into_owned()));
         assert_eq!(
-            store.unwrap_or(Value::Null),
+            crate::common::posix(store.unwrap_or(Value::Null)),
             case["storeDir"],
             "store dir of {provider}/{account}/{}",
             case["cli"]
