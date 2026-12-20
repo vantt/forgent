@@ -47,6 +47,12 @@ source:
   - p-7b6bx27ggp
   - p-56oslt7ejt
   - p-z6j6jvmlk5
+  - p-wo2lu2snpq
+keepOpen:
+  - p-bzx55qofsm
+  - p-7r4yxkqx3e
+  - p-56oslt7ejt
+  - p-7b6bx27ggp
 created: 2026-12-20
 ---
 
