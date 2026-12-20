@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createTerminalProject, noHost, readJson, waitUntil } from './support/terminal-harness.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 
 const projects = [];
 after(() => { for (const project of projects) project.stop(); });
@@ -31,7 +32,7 @@ async function bound(project, run) {
 
 const stepReceipt = (dir, id) => readJson(file(dir, 'steps', `${id}.json`));
 
-test('1. a controller killed with SIGKILL after the binding: the supervisor briefs the agent, the result settles, the pane closes', { skip: noHost || macosGap('confinement'), timeout: 180_000 }, async () => {
+test('1. a controller killed with SIGKILL after the binding: the supervisor briefs the agent, the result settles, the pane closes', { skip: noHost || macosGap('confinement') || windowsGap('confinement'), timeout: 180_000 }, async () => {
   const project = await newProject('c1');
   const run = project.startController();
   const { dir } = await bound(project, run);

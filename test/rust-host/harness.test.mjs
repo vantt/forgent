@@ -28,6 +28,7 @@ import {
 } from "./harness.mjs";
 import { run as cliRun } from "../cli/helpers/fgos-cli-harness.mjs";
 import { macosGap } from "../helpers/macos-gaps.mjs";
+import { windowsGap } from "../cli/helpers/windows-gaps.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.join(__dirname, "fixtures");
@@ -43,8 +44,11 @@ test("R1: Entry specification parsing and environment resolution", () => {
   // bin:<path>
   const binEntry = parseEntry("bin:target/debug/fgos", REPO_ROOT);
   assert.equal(binEntry.type, "bin");
-  assert.equal(binEntry.executable, path.join(REPO_ROOT, "target/debug/fgos"));
-  assert.equal(binEntry.target, path.join(REPO_ROOT, "target/debug/fgos"));
+  // On Windows a bin: entry that names a program without its extension resolves to the .exe beside it.
+  const debugHost = path.join(REPO_ROOT, "target/debug/fgos");
+  const debugHostFile = process.platform === "win32" && fs.existsSync(`${debugHost}.exe`) ? `${debugHost}.exe` : debugHost;
+  assert.equal(binEntry.executable, debugHostFile);
+  assert.equal(binEntry.target, debugHostFile);
   assert.equal(binEntry.spec, "bin:target/debug/fgos");
 
   // Invalid spec
@@ -240,7 +244,7 @@ test("R3: Filesystem snapshot and delta capture", () => {
   }
 });
 
-test("R3 & R5: Stdin passthrough and child process evidence", async () => {
+test("R3: Stdin passthrough reaches the entry", async () => {
   const stdinFixture = parseEntry(`node:${path.join(FIXTURES_DIR, "stdin-echo.mjs")}`);
   const stdinRes = await runCaseOnEntry(stdinFixture, {
     id: "stdin-test",
@@ -249,8 +253,9 @@ test("R3 & R5: Stdin passthrough and child process evidence", async () => {
   });
   assert.equal(stdinRes.stdoutText, "stdin:ping-payload-42");
   assert.equal(stdinRes.exitCode, 0);
+});
 
-  // Child process evidence check
+test("R5: A child process the entry starts by name is recorded as evidence", { skip: windowsGap("path-shim") }, async () => {
   const childFixture = parseEntry(`node:${path.join(FIXTURES_DIR, "divergent-child-process.mjs")}`);
   const childRes = await runCaseOnEntry(childFixture, {
     id: "child-spy-test",
@@ -439,7 +444,7 @@ test("R6: Injected divergence: silently dropped/altered argv token fails compari
   );
 });
 
-test("R6: Injected divergence: unexpected child process fails comparison", async () => {
+test("R6: Injected divergence: unexpected child process fails comparison", { skip: windowsGap("path-shim") }, async () => {
   const entryA = parseEntry(`node:${path.join(FIXTURES_DIR, "baseline.mjs")}`);
   const entryB = parseEntry(`node:${path.join(FIXTURES_DIR, "divergent-child-process.mjs")}`);
 

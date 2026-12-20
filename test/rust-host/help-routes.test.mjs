@@ -24,6 +24,7 @@ import { buildRustDistribution, listPayloadSourceFiles } from '../../scripts/bui
 import { nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
 import { parseYaml } from '../../scripts/lib/yaml.mjs';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ROUTES = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'packages/host-runtime/contracts/command-routes.json'), 'utf8'));
@@ -115,7 +116,7 @@ function emptyCwd(name) {
 test('fgos --help --json through the host is the whole manifest, byte-identical to the generated manifest file', () => {
   const cwd = emptyCwd('top-level');
   assert.ok(MANIFEST_BYTES.length > 64 * 1024, `manifest unexpectedly small (${MANIFEST_BYTES.length} bytes): the truncation check needs a large one`);
-  for (const [door, run] of [['--help', devDoor], ['--help', host], ['-h', host]]) {
+  for (const [door, run] of [['--help', host], ['-h', host]]) {
     const result = run([door, '--json'], cwd);
     assert.equal(result.status, 0, `${door}: ${result.stderr}`);
     assert.equal(result.stdout, MANIFEST_BYTES, `${door} --json through the host differs from the manifest file (${result.stdout.length} vs ${MANIFEST_BYTES.length} bytes)`);
@@ -131,6 +132,12 @@ test('fgos --help --json through the host is the whole manifest, byte-identical 
   }
   assert.equal(host(['init', '-h'], cwd).stdout, host(['init', '--help'], cwd).stdout, 'a verb answers -h as --help');
   assert.deepEqual(fs.readdirSync(cwd), [], 'help wrote into the working directory');
+});
+
+test('fgos --help --json through the fgos:dev door is the whole manifest, byte-identical to the generated manifest file', { skip: windowsGap('path-shim') }, () => {
+  const result = devDoor(['--help', '--json'], emptyCwd('dev-door'));
+  assert.equal(result.status, 0, `--help: ${result.stderr}`);
+  assert.equal(result.stdout, MANIFEST_BYTES, `--help --json through the dev door differs from the manifest file (${result.stdout.length} vs ${MANIFEST_BYTES.length} bytes)`);
 });
 
 test('an unlisted leading option still fails closed in the host (R3), and refused help exits 4 with nothing on stdout', () => {
