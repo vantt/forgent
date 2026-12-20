@@ -367,10 +367,9 @@ jobs:
       artifact-prefix: suite
     secrets: inherit
 
-  # Stage after the Linux suite: macOS and Windows run the Rust workspace tests and the Node suite.
-  # macOS is a required leg: it fails the workflow and the release gate like a Linux job. Windows is
-  # advisory: `continue-on-error` keeps a failing Windows leg from failing the workflow. `!cancelled()`
-  # starts a leg even when a Linux job failed, so its result is still recorded; a cancelled run skips it.
+  # Stage after the Linux suite: macOS and Windows run the Rust workspace tests and the Node suite. Both are
+  # required legs: a red job fails the workflow and the release gate like a Linux job. `!cancelled()` starts
+  # a leg even when a Linux job failed, so its result is still recorded; a cancelled run skips it.
   cross-os-macos:
     name: cross-os (macos-latest)
     needs: [test, rust-workspace]
@@ -435,14 +434,18 @@ jobs:
           # have; a runner is one job's own machine, so there is nothing to queue behind.
           FGOS_FULL_SUITE_QUEUE: 'off'
 
-  cross-os-windows:
-    name: cross-os (windows-latest)
+  # The Windows leg is two jobs so each stays well inside its limit: the Rust workspace tests, and the Node suite
+  # in 6 duration-balanced shards (`npm test -- --shard=k/6`, the weights are the Linux ones). Measured on
+  # windows-latest: a shard runs 3 to 6 minutes except the ones holding `fgctl-upgrade` (about 22 minutes),
+  # `fgctl-init`, `fgctl-init-download-sources` (about 17 minutes each) or `closing-block` (about 6 minutes), whose
+  # time is real `fgctl` runtime tails; the release build of the workspace is the other large cost on a cold cache.
+  # Changing the shard count means changing the matrix and the `/6` in the run line together.
+  cross-os-windows-cargo:
+    name: cross-os (windows-latest) cargo test
     needs: [test, rust-workspace]
     if: ${{ !cancelled() }}
     runs-on: windows-latest
-    # tạm không chặn, hoãn theo quyết định owner 2026-12-08, bật lại khi Windows/macOS xanh
-    continue-on-error: true
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -473,37 +476,70 @@ jobs:
       - uses: ./.github/actions/pkm-build-env
         with:
           pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
-      # Runs the crates this OS supports today. The crates named below are left out whole (never one
-      # test at a time) and come back by deleting their name here once the row that fixes them lands.
-      # Every other workspace crate, and any crate added later, runs. --no-fail-fast lets one red target
-      # leave the rest visible.
-      #   Group 1, the Windows runtime is not supported yet: Event Store and Config refuse
-      #   (event-store-unsupported-platform, config-platform-unsupported, EventStoreLockDirInvalid,
-      #   "config patch window is available on Unix only"), so these crates cannot run their tests:
-      #   row p-ffz65fjo6u (Windows runtime support).
-      #   Group 2, Windows-specific test red that is not a missing runtime (path spelling, CRLF checkouts,
-      #   fixtures): rows p-nmhwjv5ymw and p-255ethjzzt, fixed on the windows CI branch; take a crate out
-      #   of this group when its fixes are on main.
+      # Runs every workspace crate: none is left out on Windows, and any crate added later runs too.
+      # --no-fail-fast lets one red target leave the rest visible. A crate whose tests cannot pass here for a
+      # cause outside the crate must be named in an --exclude, with that cause and a backlog row in this comment.
+      # The host binary is compiled first: tests of fgos-run-supervisor and fgos start the debug build of `fgos`.
+      # The step has its own limit so a hung test fails here with its output instead of burning the job.
       - name: cargo test
         shell: bash
+        timeout-minutes: 100
         run: |
-          exclude=()
-          for crate in \
-            fgos fgos-event-store fgos-config fgos-questions fgos-identity fgos-human-gate fgos-execution \
-            fgos-execution-engine fgos-run-supervisor fgos-session-host fgos-work-state fgos-supervision \
-            fgos-host-runtime fgos-mailbox \
-            fgos-agent-context-engine fgos-agent-start-context fgos-coding fgos-distribution \
-            fgos-durable-file fgos-observe fgos-process fgos-semantic-search fgos-terminal-control \
-            fgos-yaml-doc herdr-fgos-common; do
-            exclude+=(--exclude "$crate")
-          done
-          cargo test --locked --workspace --no-fail-fast "${exclude[@]}"
+          cargo build --locked -p fgos --bin fgos
+          cargo test --locked --workspace --no-fail-fast
 
-      - name: Build Rust release binaries for npm tests
-        run: cargo build --locked --release --workspace
+  cross-os-windows-npm:
+    name: cross-os (windows-latest) npm test (${{ matrix.shard }}/6)
+    needs: [test, rust-workspace]
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    runs-on: windows-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: npm test
-        run: npm test
+      - name: Configure git identity for fixture repos
+        shell: bash
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+          git config --global core.longpaths true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show
+      - if: ${{ !inputs.release-gate }}
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+      # The debug host is built first: the suite's own runner tests start it, and without it each would build it cold.
+      - name: Build Rust binaries for npm tests
+        shell: bash
+        timeout-minutes: 50
+        run: |
+          cargo build --locked -p fgos --bin fgos
+          cargo build --locked --release --workspace
+
+      - name: npm test (shard ${{ matrix.shard }}/6)
+        shell: bash
+        timeout-minutes: 60
+        run: npm test -- --shard=${{ matrix.shard }}/6
         env:
           FORCE_COLOR: 1
           # The full-suite queue serialises runs on one machine through a kernel lock that Windows keeps in
