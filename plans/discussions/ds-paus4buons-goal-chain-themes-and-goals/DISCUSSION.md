@@ -226,7 +226,7 @@ thư ký ghi. Có thể dùng chung đầu vào với `ds-h3mryszto4` (đồ th�
 Verify: báo cáo sinh ra mà store không đổi; trên goal 1, báo cáo chứa đủ 13 hàng đã biết.
 
 ### A5. Ghi goal đầu tiên `{#task-first-goal}`
-Thư ký ghi goal 1 (Done-when theo q-ahlxx4jjtq, strategic theme GB, hạng 1, `ceiling` theo q-ejr74cyezo), rồi gắn 13 hàng qua cửa A2.
+Thư ký ghi goal 1 (Done-when theo q-ahlxx4jjtq, strategic theme GB), rồi gắn các hàng qua cửa A2 và đặt `ceiling` từng hàng.
 Cần A2 xong. Việc của thư ký, không code.
 Verify: `fgos backlog query goals` có goal 1 active; `fgos backlog query goal <id>` trả 13 hàng.
 
@@ -237,5 +237,5 @@ discussion này xong.
 
 ## Hand-off
 
-Chưa đủ điều kiện chuyển planner: chờ q-kysu2mefsr, q-dpax7yvggt, q-ejr74cyezo, q-ahlxx4jjtq. Điểm 1–5 cần giữ ổn thêm một vòng
+Chưa đủ điều kiện chuyển planner: chờ q-dpax7yvggt, q-ahlxx4jjtq, điểm 14 (goal GA), và owner ghi vào store q-kysu2mefsr, q-yjcuoi2crm, q-ejr74cyezo. Điểm 1–5
 rồi mới mint D-ID.
