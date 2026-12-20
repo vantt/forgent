@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { invokeHost } from '../../scripts/lib/host-bin.mjs';
 import { nativeDoor } from '../../scripts/lib/native-door.mjs';
@@ -71,7 +72,7 @@ function refusingShim(shimPath, log) {
 
 /** The handlers the generated extension of a `cli` project registers, by event, loaded from what the installer wrote. */
 async function loadedHandlers(repoRoot, cli) {
-  const mod = await import(`${extensionFile(repoRoot, cli)}?load=${Date.now()}-${Math.random()}`);
+  const mod = await import(`${pathToFileURL(extensionFile(repoRoot, cli)).href}?load=${Date.now()}-${Math.random()}`);
   const handlers = {};
   mod.default({ on: (event, fn) => { handlers[event] = fn; } });
   return handlers;
@@ -235,7 +236,7 @@ for (const cli of ['omp', 'pi']) {
     for (const [, spec] of content.matchAll(/^import .* from '([^']+)';$/gm)) {
       assert.match(spec, /^node:/, `the extension imports only node builtins, not ${spec}`);
     }
-    const mod = await import(`${extFile}?load=${Date.now()}`);
+    const mod = await import(`${pathToFileURL(extFile).href}?load=${Date.now()}`);
     assert.equal(typeof mod.default, 'function', 'the extension loads and exports its entry');
 
     // A bash tool call goes to the shim in the Claude Code payload shape, and an exit 2 blocks it with the shim's reason.
