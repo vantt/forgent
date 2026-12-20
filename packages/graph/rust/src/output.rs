@@ -10,6 +10,23 @@ pub struct Edge {
     pub kind: String,
 }
 
+/// Which way `closure` walks the ordering edges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    /// What the start nodes wait for, directly or not.
+    Ancestors,
+    /// What waits for the start nodes, directly or not.
+    Descendants,
+}
+
+/// One node of `descendant_counts`: who waits for it inside the chosen subset.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClosureEntry {
+    pub id: String,
+    pub count: usize,
+    pub descendants: Vec<String>,
+}
+
 /// One step of a cycle: the id and the kind of the edge leaving it (the last step is the closing edge).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CycleStep {

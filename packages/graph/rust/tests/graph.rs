@@ -3,7 +3,7 @@
 //! intended difference from that module is named "intended difference N" after spec section 8. The second half
 //! checks the crate against naive implementations on small seeded graphs.
 
-use fgos_graph::{analyze_value, Analysis, Graph, Refusal};
+use fgos_graph::{analyze_value, Analysis, Direction, Graph, Refusal};
 use serde_json::{json, Value};
 
 // ---- Work-shaped builder: what the door plan's adapter will do ----------------------------------------------
@@ -901,4 +901,117 @@ fn layers_match_a_naive_topological_order_and_honour_every_exclusion() {
             earliest.iter().max().map_or(0, |m| m + 1)
         );
     }
+}
+
+// ---- closure, descendant_counts, redundant_edges -----------------------------------------------------------
+
+fn dag(edges: &[(&str, &str, &str)], ids: &[&str]) -> Graph {
+    let nodes: Vec<Value> = ids.iter().map(|id| json!({"id": id})).collect();
+    let edges: Vec<Value> = edges
+        .iter()
+        .map(|(f, t, k)| json!({"from": f, "to": t, "kind": k}))
+        .collect();
+    Graph::from_value(&json!({"nodes": nodes, "edges": edges})).unwrap()
+}
+
+#[test]
+fn closure_walks_ordering_kinds_both_ways_never_related_and_respects_within() {
+    // a waits for b (depends-on), b waits for c (waits-for), c waits for d (parent-child); a related e.
+    let g = dag(
+        &[
+            ("a", "b", "depends-on"),
+            ("b", "c", "waits-for"),
+            ("c", "d", "parent-child"),
+            ("a", "e", "related"),
+        ],
+        &["a", "b", "c", "d", "e"],
+    );
+    assert_eq!(
+        g.closure(&["a"], Direction::Ancestors, None).unwrap(),
+        strs(&["b", "c", "d"])
+    );
+    assert_eq!(
+        g.closure(&["d"], Direction::Descendants, None).unwrap(),
+        strs(&["a", "b", "c"])
+    );
+    // A start is in the answer only when another start reaches it; input order, not start order.
+    assert_eq!(
+        g.closure(&["c", "a"], Direction::Ancestors, None).unwrap(),
+        strs(&["b", "c", "d"])
+    );
+    // within cuts the walk at the first node outside it.
+    assert_eq!(
+        g.closure(&["a"], Direction::Ancestors, Some(&["a", "b", "d"]))
+            .unwrap(),
+        strs(&["b"])
+    );
+    assert_eq!(
+        g.closure(&["zz"], Direction::Ancestors, None)
+            .unwrap_err()
+            .code,
+        "closure-unknown-id"
+    );
+    assert_eq!(
+        g.closure(&["a"], Direction::Ancestors, Some(&["zz"]))
+            .unwrap_err()
+            .code,
+        "closure-unknown-id"
+    );
+}
+
+#[test]
+fn descendant_counts_answer_every_node_of_within_in_one_call() {
+    let g = dag(
+        &[
+            ("b", "a", "depends-on"),
+            ("c", "b", "depends-on"),
+            ("c", "a", "waits-for"),
+        ],
+        &["a", "b", "c"],
+    );
+    let all = g.descendant_counts(None).unwrap();
+    let shape: Vec<(&str, usize)> = all.iter().map(|e| (e.id.as_str(), e.count)).collect();
+    assert_eq!(shape, vec![("a", 2), ("b", 1), ("c", 0)]);
+    assert_eq!(all[0].descendants, strs(&["b", "c"]));
+    let inside = g.descendant_counts(Some(&["a", "c"])).unwrap();
+    let shape: Vec<(&str, usize)> = inside.iter().map(|e| (e.id.as_str(), e.count)).collect();
+    assert_eq!(shape, vec![("a", 1), ("c", 0)]);
+    assert_eq!(
+        g.descendant_counts(Some(&["zz"])).unwrap_err().code,
+        "closure-unknown-id"
+    );
+}
+
+#[test]
+fn redundant_edges_find_the_shortcut_of_a_diamond_none_on_a_tree_null_on_a_cycle() {
+    let diamond = dag(
+        &[
+            ("a", "b", "depends-on"),
+            ("a", "c", "depends-on"),
+            ("b", "d", "depends-on"),
+            ("c", "d", "depends-on"),
+            ("a", "d", "waits-for"),
+        ],
+        &["a", "b", "c", "d"],
+    );
+    let found = diamond.redundant_edges().unwrap();
+    let shape: Vec<(&str, &str, &str)> = found
+        .iter()
+        .map(|e| (e.from.as_str(), e.to.as_str(), e.kind.as_str()))
+        .collect();
+    assert_eq!(shape, vec![("a", "d", "waits-for")]);
+    let tree = dag(
+        &[
+            ("a", "b", "depends-on"),
+            ("a", "c", "parent-child"),
+            ("b", "d", "depends-on"),
+        ],
+        &["a", "b", "c", "d"],
+    );
+    assert_eq!(tree.redundant_edges().unwrap(), vec![]);
+    let cyclic = dag(
+        &[("a", "b", "depends-on"), ("b", "a", "depends-on")],
+        &["a", "b"],
+    );
+    assert!(cyclic.redundant_edges().is_none());
 }

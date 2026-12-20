@@ -83,6 +83,24 @@
       "output": "the shortest cycle through that id, in the shape of cycleEntry.cycle and cycleKinds, or null when the id is on no cycle",
       "refusals": [ "cycle-through-unknown-id" ],
       "cost": "O(V+E) per call: the ordering adjacency of the whole graph is built, then only what is reachable from the id is searched"
+    },
+    "closure": {
+      "input": "the graph input plus { from: [ids], direction: \"ancestors\" | \"descendants\", within?: [ids] }",
+      "output": "the ids reached by walking ordering edges only (`related` is never walked), in input order. `ancestors` follows what a node waits for, `descendants` follows what waits for it. A start id is in the answer only when reached from another start. With `within`, the walk and the start ids stay inside that subset",
+      "refusals": [ "closure-unknown-id" ],
+      "cost": "O(V+E) per call"
+    },
+    "descendant_counts": {
+      "input": "the graph input plus { within?: [ids] } (default every node)",
+      "output": "for every node of `within`, in input order: { id, count, descendants }, the nodes inside `within` that wait for it directly or not, in input order. One call replaces one `closure` per node for a ranking caller",
+      "refusals": [ "closure-unknown-id" ],
+      "cost": "O(N*(V+E)) for N nodes in `within`; the answer is a pure function of the input including order"
+    },
+    "redundant_edges": {
+      "input": "the graph input",
+      "output": "the ordering edges { from, to, kind } whose `to` is also reached from `from` by a path of two or more ordering edges (the complement of the transitive reduction), ordered by from, to, kind; null when a cycle exists, like `layers`",
+      "refusals": [],
+      "cost": "O(E*V/64) time and at most V*V/8 bytes"
     }
   },
   "tieBreaks": [

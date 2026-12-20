@@ -4,8 +4,8 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::input::{Graph, Refusal, EDGE_KINDS};
 use crate::output::{
-    Analysis, CriticalPath, CycleEntry, CycleStep, DeferralEntry, DeferralReason, Edge, Group,
-    Groups, Layer,
+    Analysis, ClosureEntry, CriticalPath, CycleEntry, CycleStep, DeferralEntry, DeferralReason,
+    Direction, Edge, Group, Groups, Layer,
 };
 
 /// Adjacency of the ordering edges: `(neighbour, kind)` in link input order.
@@ -64,6 +64,137 @@ impl Graph {
             }
         }
         Ok(self.shortest_cycle(root, &|v| seen.contains(&v), &waits_for, &waited_on_by))
+    }
+
+    /// The nodes reached by walking ordering edges from `from`: `Ancestors` follows what a node waits for,
+    /// `Descendants` follows what waits for it. `related` is never walked. `within` limits the walk (and the
+    /// start nodes) to a subset. Start ids are in the answer only when reached from another start. The answer
+    /// is in input order. O(V+E).
+    pub fn closure(
+        &self,
+        from: &[&str],
+        direction: Direction,
+        within: Option<&[&str]>,
+    ) -> Result<Vec<String>, Refusal> {
+        let starts = self.positions(from, "from")?;
+        let allowed = self.allowed(within)?;
+        let (waits_for, waited_on_by) = self.ordering_adjacency();
+        let adjacency = match direction {
+            Direction::Ancestors => &waits_for,
+            Direction::Descendants => &waited_on_by,
+        };
+        let mut seen = vec![false; self.ids.len()];
+        let mut queue: Vec<usize> = starts.into_iter().filter(|&v| allowed[v]).collect();
+        let mut head = 0;
+        while head < queue.len() {
+            let u = queue[head];
+            head += 1;
+            for &(v, _) in &adjacency[u] {
+                if allowed[v] && !seen[v] {
+                    seen[v] = true;
+                    queue.push(v);
+                }
+            }
+        }
+        Ok((0..self.ids.len())
+            .filter(|&v| seen[v])
+            .map(|v| self.ids[v].clone())
+            .collect())
+    }
+
+    /// For every node of `within` (default all), in input order: the nodes that wait for it, directly or
+    /// not, inside `within`, with their count. One call instead of one closure per node.
+    pub fn descendant_counts(&self, within: Option<&[&str]>) -> Result<Vec<ClosureEntry>, Refusal> {
+        let allowed = self.allowed(within)?;
+        let (_, waited_on_by) = self.ordering_adjacency();
+        let n = self.ids.len();
+        // `stamp[v] == u + 1` means v was reached from u: no per-node clearing.
+        let mut stamp = vec![0usize; n];
+        let mut entries = Vec::new();
+        for u in (0..n).filter(|&u| allowed[u]) {
+            let mut queue = vec![u];
+            let mut head = 0;
+            let mut reached = Vec::new();
+            while head < queue.len() {
+                let x = queue[head];
+                head += 1;
+                for &(v, _) in &waited_on_by[x] {
+                    if allowed[v] && stamp[v] != u + 1 {
+                        stamp[v] = u + 1;
+                        reached.push(v);
+                        queue.push(v);
+                    }
+                }
+            }
+            reached.sort_unstable();
+            entries.push(ClosureEntry {
+                id: self.ids[u].clone(),
+                count: reached.len(),
+                descendants: reached.into_iter().map(|v| self.ids[v].clone()).collect(),
+            });
+        }
+        Ok(entries)
+    }
+
+    /// The ordering edges whose `to` is also reached from `from` by a path of two or more edges (the
+    /// complement of the transitive reduction), ordered by from, to, kind; `None` when a cycle exists.
+    /// O(E*V/64) time, V*V/8 bytes of memory at most.
+    pub fn redundant_edges(&self) -> Option<Vec<Edge>> {
+        let (waits_for, waited_on_by) = self.ordering_adjacency();
+        let order = self.topological_order(&waits_for, &waited_on_by);
+        let n = self.ids.len();
+        if order.len() < n {
+            return None;
+        }
+        let words = n.div_ceil(64);
+        // reach[v]: every node v waits for, directly or not (v itself excluded; the graph is acyclic).
+        let mut reach = vec![0u64; n * words];
+        for &v in &order {
+            for &(d, _) in &waits_for[v] {
+                reach[v * words + d / 64] |= 1 << (d % 64);
+                for w in 0..words {
+                    reach[v * words + w] |= reach[d * words + w];
+                }
+            }
+        }
+        let mut found = Vec::new();
+        for link in self.links.iter().filter(|l| EDGE_KINDS[l.kind].1) {
+            let via_other = waits_for[link.from]
+                .iter()
+                .any(|&(s, _)| reach[s * words + link.to / 64] >> (link.to % 64) & 1 == 1);
+            if via_other {
+                found.push(Edge {
+                    from: self.ids[link.from].clone(),
+                    to: self.ids[link.to].clone(),
+                    kind: EDGE_KINDS[link.kind].0.into(),
+                });
+            }
+        }
+        found.sort_by(|a, b| (&a.from, &a.to, &a.kind).cmp(&(&b.from, &b.to, &b.kind)));
+        Some(found)
+    }
+
+    fn positions(&self, ids: &[&str], field: &str) -> Result<Vec<usize>, Refusal> {
+        ids.iter()
+            .enumerate()
+            .map(|(i, id)| {
+                self.index.get(*id).copied().ok_or(Refusal {
+                    code: "closure-unknown-id",
+                    field: field.into(),
+                    index: Some(i),
+                })
+            })
+            .collect()
+    }
+
+    fn allowed(&self, within: Option<&[&str]>) -> Result<Vec<bool>, Refusal> {
+        let mut allowed = vec![within.is_none(); self.ids.len()];
+        if let Some(ids) = within {
+            for v in self.positions(ids, "within")? {
+                allowed[v] = true;
+            }
+        }
+        Ok(allowed)
     }
 
     fn ordering_adjacency(&self) -> (Adjacency, Adjacency) {

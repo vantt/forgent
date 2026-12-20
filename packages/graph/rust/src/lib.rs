@@ -11,8 +11,8 @@ pub use input::{
     Graph, Refusal, EDGE_KINDS, MAX_EDGES, MAX_EXCLUSIONS, MAX_ID_BYTES, MAX_INPUT_BYTES, MAX_NODES,
 };
 pub use output::{
-    Analysis, CriticalPath, CycleEntry, CycleStep, DanglingEntry, DanglingSource, DeferralEntry,
-    DeferralReason, Edge, Group, Groups, Layer,
+    Analysis, ClosureEntry, CriticalPath, CycleEntry, CycleStep, DanglingEntry, DanglingSource,
+    DeferralEntry, DeferralReason, Direction, Edge, Group, Groups, Layer,
 };
 
 /// Parse one input document (JSON text) and compute every fact.
