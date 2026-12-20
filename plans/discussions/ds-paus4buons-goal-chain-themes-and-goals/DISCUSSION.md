@@ -32,7 +32,7 @@ Bound row: `p-e6l64hhbvn` (P1, `work-item`). Hàng thuộc phần này: `p-o3dux
 - Đã rõ từ doctrine có sẵn (không hỏi): thư ký ghi danh sách goal và `ceiling` theo lệnh owner (`core/skills/fgos-secretary/SKILL.md` dòng 111–112);
   P1–P3 không còn là khoá xếp hạng (D-ADR0095, `docs/platform/supervision/spec.md` dòng 246).
 - q-kysu2mefsr: owner trả lời A trong chat (vòng 4), kèm câu hỏi ai ghi; còn mở phần người ghi.
-- q-yjcuoi2crm (mới, vòng 6): component `direction` sở hữu vision/mission/theme; goal ở lại `work-item`.
+- q-yjcuoi2crm (vòng 10, thay q-ne7gn7t6pm, q-wtvlprct4y): component `project-direction` (core) sở hữu vision/mission/theme; goal ở lại `work-item`.
 - Đang chờ owner (ba câu, gom một lần): **q-dpax7yvggt** cách hàng gắn goal (điểm 8),
   **q-ejr74cyezo** goal mang `ceiling` (điểm 11), **q-ahlxx4jjtq** Done-when goal 1 (điểm 9). Mặc định nếu không trả lời trước
   2026-12-22 01:00 UTC: theo phương án A của mỗi câu.
@@ -134,11 +134,11 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 quả cụ thể, phẳng, thuộc một theme, Done-when đo được, thứ hạng, `ceiling`) → work item (trỏ một goal qua trường `goal`).
 
 **Chủ sở hữu (điểm 15, q-yjcuoi2crm):** component mới `project-direction` (core) giữ vision, mission, strategic theme và thứ tự theme, một spec `docs/platform/project-direction/spec.md` là chỗ duy nhất của tri thức đó (kể cả ai ghi theme); skill chỉ trỏ tới.
-Goal trọn vẹn ở `work-item` (nghĩa, field, cửa, ai ghi, khi đóng), một chỗ duy nhất. `direction` chỉ giữ vision, mission,
+Goal trọn vẹn ở `work-item` (nghĩa, field, cửa, ai ghi, khi đóng), một chỗ duy nhất. `project-direction` chỉ giữ vision, mission,
 theme và thứ tự theme; goal nêu theme của nó, đó là điểm nối duy nhất. `supervision` chỉ tiêu thụ goal để kéo việc.
 
-**Theme (owner chọn A):** một file văn xuôi thuộc `direction`: mỗi theme có hạng, trạng thái, ngày xem lại, lời owner.
-Người ghi do spec `direction` nêu, không gắn cứng (điểm 7): chỉ lời owner có ngày và nguồn, không verb mới. `standing-orders.md` chỉ giữ lệnh vận hành và trỏ tới file đó. Máy không đọc theme; goal ghi theme trong `why`; thư
+**Theme (owner chọn A):** một file văn xuôi thuộc `project-direction`: mỗi theme có hạng, trạng thái, ngày xem lại, lời owner.
+Người ghi do spec `project-direction` nêu, không gắn cứng (điểm 7): chỉ lời owner có ngày và nguồn, không verb mới. `standing-orders.md` chỉ giữ lệnh vận hành và trỏ tới file đó. Máy không đọc theme; goal ghi theme trong `why`; thư
 ký đặt `--goal-rank` theo thứ tự theme.
 
 **Goal:** item `workType: goal` đã có (`--goal-rank`, `--reviewed`, `--active`). Thư ký ghi theo lệnh owner (doctrine có
@@ -179,7 +179,7 @@ Một file theme dưới `plans/` (hạng, trạng thái, ngày xem lại, lời
 `p-o3dux35b5f`. Owner chọn A. Không code. Người ghi: chưa gắn cứng (điểm 7).
 Verify: sáu theme đọc được ở một chỗ; không lệnh vận hành nào trong file theme; `standing-orders.md` không còn thứ tự theme.
 
-### A0. Component `direction` `{#task-direction-component}`
+### A0. Component `project-direction` `{#task-project-direction-component}`
 Declare row `project-direction` (`fgos coding authority declare --kind component --approved-by q-yjcuoi2crm`), viết
 `docs/platform/project-direction/spec.md`: vision, mission (trỏ D-ADR0035), theme và thứ tự, người ghi theme, một câu trỏ goal sang `work-item`; chuẩn hoá
 chữ "vision" (`p-6ghv7ioeae`). Chờ q-yjcuoi2crm.
