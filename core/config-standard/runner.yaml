@@ -34,7 +34,7 @@ runner:
           via: cli
           adapter: cli-spawn
           command: claude
-          args: ["-p", "{prompt}", "--model", "{model}", "--permission-mode", acceptEdits, "--allowedTools", "Bash(cargo:*),Bash(node:*),Bash(npm test:*)"]
+          args: ["-p", "{prompt}", "--model", "{model}", "--permission-mode", acceptEdits, "--allowedTools", "Bash(cargo:*),Bash(node:*),Bash(npm test:*),Bash(fgos events:*),Bash(fgos supervisor queue:*),Bash(fgos supervisor plans:*),Bash(fgos workflow records:*)"]
           credentialStore:
             use: claude
             homeEnv: CLAUDE_CONFIG_DIR

@@ -1,9 +1,7 @@
 # Phase 08: The review reads on the claude seat and review-due is back
 
-Parked: owner answer on the grant and protected config key; lifts: q-47nia23qni
-
 Rows: p-cl3rqf4sdb (claude seat refused every fgos read verb), p-pyzphtk4ru (review-due back to start-review).
-Capability: `code:implement`. Waits for phase 02 and the owner's answer (see plan.md, Outstanding questions).
+Capability: `code:implement`. Phase 02 is on main; the owner answered A on q-47nia23qni (2026-12-20).
 
 ## Inputs
 
