@@ -12,6 +12,12 @@ source:
   - p-e3tmgbbeuw
 footprint:
   - plans/261220-1505-fast-p-e3tmgbbeuw/**
+  - packages/config/rust/tests/golden_standard.rs
+  - test/runner/dispatch.test.mjs
+  - test/runner/herdr-claude-invocations.test.mjs
+  - test/runner/herdr-provider-invocations.test.mjs
+  - test/runner/execution/committed-config-login-stores.test.mjs
+  - test/setup/capability-catalog-doctrine.test.mjs
 created: 2026-12-20
 ---
 
@@ -41,7 +47,7 @@ The measurement (plans/261218-2258-fast-p-e3sxm4rlv5/reports/lead-261218-2309-no
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-e3tmgbbeuw](phase-01-fast-lane.md) | - | `plans/261220-1505-fast-p-e3tmgbbeuw/**` | 1 | running |
+| 1 | [Execute fast-lane row p-e3tmgbbeuw](phase-01-fast-lane.md) | - | `plans/261220-1505-fast-p-e3tmgbbeuw/**`, `packages/config/rust/tests/golden_standard.rs`, `test/runner/dispatch.test.mjs`, `test/runner/herdr-claude-invocations.test.mjs`, `test/runner/herdr-provider-invocations.test.mjs`, `test/runner/execution/committed-config-login-stores.test.mjs`, `test/setup/capability-catalog-doctrine.test.mjs` | 1 | parked |
 
 ## Unattended run
 

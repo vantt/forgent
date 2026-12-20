@@ -1,7 +1,8 @@
 ---
 id: p-4fcsepfdom
 title: "macOS npm test: two cases still red and the suite leaves a temp directory behind"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: ci
 workType: task

@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "macOS CI goes green and blocks the release like Linux"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 footprint:
