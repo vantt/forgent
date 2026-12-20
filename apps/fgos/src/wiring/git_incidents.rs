@@ -781,6 +781,9 @@ mod tests {
             .contains("no ticket t-1"));
     }
 
+    // Head tickets are written by the head request socket, which exists on Unix only (named gap: backlog row
+    // p-sxjkhfvguz).
+    #[cfg(unix)]
     #[test]
     fn a_ticket_read_returns_record_log_tail_and_live_processes_and_changes_nothing() {
         let root = std::env::temp_dir().join(format!("fgos-ticket-parts-{}", std::process::id()));

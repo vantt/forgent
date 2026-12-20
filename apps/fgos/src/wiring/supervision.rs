@@ -8566,6 +8566,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    // Head tickets are written by the head request socket, which exists on Unix only (named gap: backlog row
+    // p-sxjkhfvguz).
+    #[cfg(unix)]
     #[test]
     fn done_is_refused_naming_the_ticket_only_while_the_heads_own_release_run_lives_with_its_lock_held(
     ) {
