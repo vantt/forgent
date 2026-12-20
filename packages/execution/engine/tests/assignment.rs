@@ -543,10 +543,10 @@ fn the_brief_and_its_pointer_are_the_text_node_wrote() {
     }
     for case in cases(&v, "pointers") {
         assert_eq!(
-            render_pointer(
+            crate::common::posix_str(&render_pointer(
                 case["runDir"].as_str().unwrap(),
                 case["round"].as_u64().unwrap()
-            ),
+            )),
             case["text"].as_str().unwrap()
         );
     }

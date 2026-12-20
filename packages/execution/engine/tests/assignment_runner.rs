@@ -478,7 +478,11 @@ fn the_argv_an_agent_starts_with_is_the_one_node_built() {
                 }
             };
             let got = with_run_dir_access(&args, &access);
-            assert_eq!(unrooted(&json!(got), &root), case["args"], "{name}");
+            assert_eq!(
+                common::posix(unrooted(&json!(got), &root)),
+                case["args"],
+                "{name}"
+            );
         }
     }
     for case in doc["addDirs"].as_array().unwrap() {
@@ -496,7 +500,9 @@ fn the_argv_an_agent_starts_with_is_the_one_node_built() {
 struct OnlyMain;
 impl CheckoutRoots for OnlyMain {
     fn allowed_roots(&self, main_root: &Path) -> Vec<PathBuf> {
-        vec![std::fs::canonicalize(main_root).unwrap()]
+        vec![fgos_process::path::plain_path(
+            &std::fs::canonicalize(main_root).unwrap(),
+        )]
     }
 }
 
