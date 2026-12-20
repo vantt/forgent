@@ -62,7 +62,7 @@ function install(logFile, root) {
   };
   const SHELLS = new Set(['sh', 'bash', 'dash', 'zsh']);
   // Paths inside a shell string (`bash -c`, `options.shell`, `execSync`) that point at a workspace binary, not a dir.
-  const SHELL_BINARY_PATH = /(?:^|[\s"'=])((?:\/|\.\.?\/|\.fgos\/|target\/)(?:[^\s"';&|()<>]*\/)?(?:fgos|fgctl))(?=$|[\s"';&|()<>])/g;
+  const SHELL_BINARY_PATH = /(?:^|[\s"'=])((?:\/|\.\.?\/|\.fgos\/|target\/|[A-Za-z]:[\\/])(?:[^\s"';&|()<>]*[\\/])?(?:fgos|fgctl))(?=$|[\s"';&|()<>])/g;
   const noteShell = (script, cwd) => {
     for (const [, p] of script.matchAll(SHELL_BINARY_PATH)) if (!isDir(p, cwd)) deps.add(`rust:bin:${path.basename(p)}`);
   };
@@ -109,7 +109,7 @@ function install(logFile, root) {
       if (typeof arg !== 'string') continue;
       if (path.isAbsolute(arg) || arg.startsWith('./')) note(arg);
       // A wrapper process (`env`, `setsid`, `bwrap`) carries the started binary in its args rather than `command`.
-      if (!arg.startsWith('-') && !arg.includes('=') && arg.includes('/')) {
+      if (!arg.startsWith('-') && !arg.includes('=') && /[\\/]/.test(arg)) {
         const bin = path.basename(arg);
         if (WORKSPACE_BINARIES.has(bin) && !isDir(arg, cwd)) deps.add(`rust:bin:${bin}`);
       }
