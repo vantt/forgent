@@ -136,52 +136,50 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 
 ## 6. Thiết kế đề xuất `{#design}`
 
-Đề xuất. Owner đã đồng ý điểm 1–5 ở §3 (chưa D-ID). Các phần đánh dấu (A) theo phương án khuyến nghị của câu hỏi đang chờ;
-đổi nếu owner chọn khác.
+Đề xuất. Owner đã đồng ý: điểm 1–5, 15–17 và chỗ ở strategic theme (q-kysu2mefsr A, trong chat) ở §3, chưa D-ID. Phần ghi
+(A, q-…) theo phương án khuyến nghị của câu hỏi còn chờ; đổi nếu owner chọn khác.
 
 **Chuỗi:** vision → mission → **strategic theme** (ưu tiên của giai đoạn, lời owner, vài tuần tới một quý) → **goal** (kết
-quả cụ thể, phẳng, thuộc một strategic theme, Done-when đo được, thứ hạng, `ceiling`) → work item (trỏ một goal qua trường `goal`).
+quả cụ thể, phẳng, Done-when đo được, hạng, có thể nêu một strategic theme) → work item (trỏ một goal qua trường `goal`).
 
-**Chủ sở hữu (điểm 15, q-yjcuoi2crm):** component mới `project-direction` (core) giữ vision, mission, strategic theme và thứ tự strategic theme, một spec `docs/platform/project-direction/spec.md` là chỗ duy nhất của tri thức đó (kể cả ai ghi strategic theme); skill chỉ trỏ tới.
-Goal trọn vẹn ở `work-item` (nghĩa, field, cửa, ai ghi, khi đóng), một chỗ duy nhất. Goal có thể mang fact `strategic-theme`
-(điểm 16, hướng lai, chờ xác nhận): tuỳ chọn; có thì phải là id trong danh sách của `project-direction`; `query goals` nhóm theo
-strategic theme và hiện goal không strategic theme cùng strategic theme active không goal. Hạng goal do người đặt; máy không kiểm thứ tự; strategic theme không là
-khoá của `pull_order`. `project-direction` chỉ giữ vision, mission,
-strategic theme và thứ tự strategic theme; goal nêu strategic theme của nó, đó là điểm nối duy nhất. `supervision` chỉ tiêu thụ goal để kéo việc.
+**Hai component, mỗi sự thật một chỗ.**
+- `project-direction` (mới, core; chờ q-yjcuoi2crm để declare): định nghĩa khuôn mọi project dùng fgOS giữ: vision, mission,
+  strategic theme (id, hạng, trạng thái, ngày xem lại, lời owner) và ai ghi strategic theme. Spec
+  `docs/platform/project-direction/spec.md` là chỗ duy nhất; nó không định nghĩa goal, chỉ trỏ sang `work-item`. Nội dung là
+  của từng project, ở đường dẫn lấy từ `fgos convention`; của fgOS là một file prose, đầu file có danh sách id máy đọc được
+  (contract của `project-direction`). `standing-orders.md` chỉ giữ lệnh vận hành và trỏ tới đó. Người ghi không gắn cứng:
+  chỉ lời owner, có ngày và nguồn; không verb mới.
+- `work-item`: goal trọn vẹn (nghĩa, field, cửa `fgos backlog`, ai ghi, khi đóng). Goal là item `workType: goal` với
+  `--goal-rank`, `--reviewed`, `--active`, Done-when đo được, (A, q-ejr74cyezo) `ceiling` hàng của nó thừa hưởng, và fact
+  `strategic-theme` **tuỳ chọn** (điểm 16): có thì phải là id trong danh sách (`strategic-theme-unknown`). `query goals` nhóm
+  theo strategic theme và hiện goal không strategic theme cùng strategic theme active không có goal. Thư ký ghi goal theo
+  lệnh owner (doctrine có sẵn). Goal đóng khi Done-when đạt.
 
-**Theme (owner chọn A):** một file văn xuôi thuộc `project-direction`: mỗi strategic theme có hạng, trạng thái, ngày xem lại, lời owner.
-Người ghi do spec `project-direction` nêu, không gắn cứng (điểm 7): chỉ lời owner có ngày và nguồn, không verb mới. `standing-orders.md` chỉ giữ lệnh vận hành và trỏ tới file đó. Máy không đọc strategic theme; goal ghi strategic theme trong `why`; thư
-ký đặt `--goal-rank` theo thứ tự strategic theme.
+**Gắn hàng (A, q-dpax7yvggt):** trường `goal` tường minh trên hàng, ghi qua `fgos backlog set <row> --goal <id>` (cờ mới trên
+verb có sẵn, L10). Component sở hữu và cụm pkm chỉ **đề xuất** ứng viên trong báo cáo không ghi store; owner duyệt; thư ký ghi.
 
-**Goal:** item `workType: goal` đã có (`--goal-rank`, `--reviewed`, `--active`). Thư ký ghi theo lệnh owner (doctrine có
-sẵn). Mỗi goal mang Done-when đo được, strategic theme trong `why`, và (A, q-ejr74cyezo) một `ceiling` mà hàng của nó thừa hưởng nếu
-hàng không có `ceiling` riêng. Goal đóng khi Done-when đạt; `fgos backlog query goal <id>` cho thấy hàng còn mở.
+**Chọn việc:** `pull_order` giữ chuỗi khoá (P0, flow-blocker, một slot không goal, goal theo hạng, tuổi); strategic theme
+không là khoá, chỉ vào thứ tự qua `goal-rank` người đặt. Chỉ đổi phép kiểm `ceiling` để đọc `ceiling` của goal (A,
+q-ejr74cyezo). Vai P1–P3 chuyển sang `ds-sknrxghtdg` (điểm 10).
 
-**Gắn hàng (A, q-dpax7yvggt):** trường `goal` tường minh trên hàng, ghi qua `fgos backlog set <row> --goal <id>` (một cờ mới
-trên verb có sẵn, L10). Component sở hữu (`area`, `fgos coding authority locate`) và cụm pkm chỉ **đề xuất** hàng ứng viên
-và goal ứng viên trong một báo cáo không ghi store; owner duyệt; thư ký ghi. Hàng sinh từ việc của goal (`discovered-from`)
-được đề xuất vào goal đó.
-
-**Chọn việc:** `pull_order` không đổi thứ tự khoá (P0, flow-blocker, một slot không goal, goal theo hạng, tuổi); chỉ đổi phép
-kiểm `ceiling` để đọc `ceiling` của goal (A, q-ejr74cyezo).
-
-**Goal đầu tiên:** "vòng đời seat và account ổn định", strategic theme GB, Done-when theo q-ahlxx4jjtq, 13 hàng ở §3 điểm 9 là danh
-sách đầu.
+**Goal đầu tiên:** "vòng đời seat và account ổn định", strategic theme GB, Done-when theo q-ahlxx4jjtq, 13 hàng ở §3 điểm 9.
+Strategic theme GA (xếp trên) chưa có goal (điểm 14).
 
 ```mermaid
 flowchart TD
-  V[vision: README] --> M[mission: D-ADR0035]
-  subgraph pd [component project-direction, core]
-    V
-    M
-    T[strategic theme: file văn xuôi, lời owner]
+  subgraph pd [project-direction, core]
+    V[vision] --> M[mission: D-ADR0035]
+    M --> T[strategic theme: id, hạng, lời owner]
   end
-  M --> T
-  T -. thứ tự .-> G[goal = work item workType goal, thuộc work-item: Done-when, goal-rank, ceiling]
+  subgraph wi [work-item]
+    G[goal: Done-when, goal-rank, ceiling, strategic-theme tuỳ chọn]
+    W[work item: trường goal]
+  end
+  T -. id, tuỳ chọn .-> G
   C[component + cụm pkm] -. đề xuất .-> R[báo cáo ứng viên]
-  R -->|owner duyệt, thư ký ghi --goal| W[work item: goal]
+  R -->|owner duyệt, ghi --goal| W
   G --> W
-  W --> P[pull_order: ceiling hàng hoặc của goal]
+  W --> P[supervision pull_order: ceiling hàng hoặc của goal]
 ```
 
 ## 7. Danh mục hạng mục `{#tasks}`
