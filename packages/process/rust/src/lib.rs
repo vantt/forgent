@@ -22,6 +22,8 @@ pub mod spawn;
 pub mod sweep;
 #[cfg(feature = "test-support")]
 pub mod test_support;
+#[cfg(feature = "test-support")]
+pub mod vector_paths;
 
 pub use platform::ProcessPlatform;
 

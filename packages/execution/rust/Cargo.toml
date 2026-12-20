@@ -34,6 +34,10 @@ serde = { workspace = true }
 # order is the order the lease tries them in).
 serde_json = { workspace = true, features = ["preserve_order"] }
 
+[dev-dependencies]
+# `vector_paths`: a vector recorded on Linux read on a platform that spells paths another way.
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
+
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
 # per file: 10 targets became 1 aggregate plus the files that must keep their own process.
 # `autotests = false` turns off discovery, so every file is declared here or named by `#[path]` in
