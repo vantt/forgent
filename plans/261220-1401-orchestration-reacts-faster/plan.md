@@ -150,9 +150,11 @@ awaits it.
 10. [core] A head start whose lineage's latest handoff was already answered starts with `agentLifecycle: start` and no
     handoff; a start whose successor still awaits its answer carries it. Owning test in
     `apps/fgos/src/wiring/head_session/start.rs` (p-yvrredtequ).
-11. [core] Per the owner's answer to the question of phase 08: the claude seat's confined invocation allows the
+11. [debt-ok] Per the owner's answer to q-47nia23qni (phase 08): the claude seat's confined invocation allows the
     `fgos` read verbs the review brief runs, and committed `.fgos/config.yaml` sets `watcher.actions.review-due:
-    start-review` (p-cl3rqf4sdb, p-pyzphtk4ru).
+    start-review` (p-cl3rqf4sdb, p-pyzphtk4ru). Phase 08 lands on its own and never holds the plan: if it is not
+    done when phase 09 closes (no answer yet, or answer C), the closing report names both rows as debt and they go
+    in `keepOpen`.
 12. [core][live-proof: supervisor] On an activated release carrying this plan, one watcher-started periodic review
     reaches a model and settles with a pass or findings claim, on the claude seat or another; recorded with its unit
     run id in `reports/live-proof.md` (p-hiuuaescu3, p-cl3rqf4sdb).
@@ -202,11 +204,13 @@ awaits it.
 | 06 | [Watcher definitions raise no false rows](phase-06-definitions-no-false-rows.md) | - | core/watcher/definitions/session-no-result.query.json, core/watcher/definitions/supervisor-wake-failed.query.json, packages/supervision/rust/tests/definitions.rs, changelog.d/261220-1401-session-no-result-real.md | ready |
 | 07 | [A consumed handoff is not handed out again](phase-07-handoff-only-while-awaited.md) | - | apps/fgos/src/wiring/head_session/start.rs, changelog.d/261220-1401-consumed-handoff.md | ready |
 | 08 | [The review reads on the claude seat and review-due is back](phase-08-review-seat-and-review-due.md) | 02 | core/config-standard/runner.yaml, .fgos/config.yaml, changelog.d/261220-1401-review-seat-read-verbs.md | parked |
-| 09 | [Integration: combined gate, checks and live proofs](phase-09-integration.md) | 01, 02, 03, 04, 05, 06, 07, 08 | plans/261220-1401-orchestration-reacts-faster/reports/**, docs/platform/supervision/spec.md | draft |
+| 09 | [Integration: combined gate, checks and live proofs](phase-09-integration.md) | 01, 02, 03, 04, 05, 06, 07 | plans/261220-1401-orchestration-reacts-faster/reports/**, docs/platform/supervision/spec.md | draft |
 
-Phases 01 to 07 have disjoint footprints and run in parallel in wave 1. Phase 08 waits for phase 02 (review-due goes
-back on only once a failed review stops retrying every tick) and for the owner's answer to its question. Phase 09
-runs the closing gate on the plan branch, records the checks, lands, and later records the live proofs.
+Phases 01 to 07 have disjoint footprints and run in parallel in wave 1. Phase 09 runs the closing gate on the plan
+branch over phases 01 to 07, records the checks, lands, and later records the live proofs. Phase 08 is outside that
+path: it waits for phase 02 (review-due goes back on only once a failed review stops retrying every tick) and for
+the owner's answer to q-47nia23qni. Answered before phase 09's gate, it merges into the plan branch and lands with
+it; answered later, it runs on its own branch from main and lands alone; answered C, it is withdrawn.
 Implementation phases dispatch capability `code:implement`; phase 09 uses `code:test`.
 
 Overlaps with other draft plans (advice, met at land): `apps/fgos/src/wiring/supervision.rs` and
@@ -222,6 +226,7 @@ Overlaps with other draft plans (advice, met at land): `apps/fgos/src/wiring/sup
 | affected tests per phase | fgos coding test run --base 466741509ac81b8a6755d415369230906cdc61e5 | lead |
 | closing gate on the plan's own change | fgos release check --worktree <plan-branch worktree> | lead |
 | land the plan branch | fgos land --branch orchestration-reacts-faster/plan | lead |
+| land phase 08 alone, when answered after the plan land | fgos land --branch orchestration-reacts-faster/p08 | lead |
 | release carrying the plan, for the live proofs | fgos release run | supervisor |
 | count wake outcomes over the live window (criterion 13) | fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.outcome --by fgos.supervisor.error --agg count --since <start> --until <end> | supervisor |
 | count watcher errors and problems (criterion 13) | fgos metrics query --kind fgos.watcher.tick --by fgos.watcher.outcome --by fgos.watcher.problem --agg count --since <start> --until <end> | supervisor |
@@ -238,8 +243,8 @@ Standing rule.
 
 ### Split
 
-Parallel by file boundary: seven implementation phases in one wave, phase 08 after phase 02, one integration phase,
-one land. No staged release: each change is small and reverted by reverting the one land commit. Live proofs are
+Parallel by file boundary: seven implementation phases in one wave, one integration phase, one land; phase 08
+(config only, waiting on the owner) joins that land if answered in time, else lands alone. No staged release: each change is small and reverted by reverting the one land commit. Live proofs are
 named follow-ups recorded at close, never a hold on `done`.
 
 ## Owner questions

@@ -30,6 +30,12 @@ Capability: `code:implement`. Waits for phase 02 and the owner's answer (see pla
    `@fgos:why` line is written by the door, and commit the file.
 4. Changelog fragment (`- Fixed:`).
 
+## Land
+
+Answered before phase 09's gate: merge into the plan branch and land with it. Answered after the plan land: run
+on branch `orchestration-reacts-faster/p08` from main, verify as below, then `fgos land --branch
+orchestration-reacts-faster/p08`. Answered C: the lead sets this phase `withdrawn`.
+
 ## Verify
 
 `fgos coding test run --base 466741509ac81b8a6755d415369230906cdc61e5` green; `fgos doctor` shows no new red for config. The behaviour proof is the live

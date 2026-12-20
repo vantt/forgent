@@ -14,7 +14,7 @@ Rows: all source rows. Capability: `code:test`.
 
 ## Steps
 
-1. On the plan branch with phases 01 to 08 merged: `fgos coding verify --base main`, then
+1. On the plan branch with phases 01 to 07 merged (and 08, if it is done by then): `fgos coding verify --base main`, then
    `fgos release check --worktree <plan-branch worktree>`; `noNewRed` must be true.
 2. Write `reports/checks.md`: p-f3vvnxyd43 (the spec section and commit), p-u7t6ws4ezy (`time fgos identity resolve
    <role>` three times on this machine), p-r3qqgwtcai (the trunk-transaction-only land commit that superseded it),
@@ -24,7 +24,9 @@ Rows: all source rows. Capability: `code:test`.
 4. Land the plan branch (Host steps).
 5. After a release carries the plan: record criteria 12 and 13 in `reports/live-proof.md` with unit run ids and the
    two metrics queries. A live proof not yet met at close is one named follow-up in the closing report.
-6. Closing report `reports/closing.md` with `## Named debt` naming p-5qreqhts4k (who opens a case-run hop).
+6. Closing report `reports/closing.md` with `## Named debt` naming p-5qreqhts4k (who opens a case-run hop), and,
+   when phase 08 is not done, p-cl3rqf4sdb and p-pyzphtk4ru (waiting on q-47nia23qni). Every row so named goes in
+   `keepOpen` and lands on main before the plan is set `done`.
 
 ## Verify
 
