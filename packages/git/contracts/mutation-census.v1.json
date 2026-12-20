@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "fcba5fbcfd39bb67430395dd9970b5efa69044d2b2077e1a7a48c65c934301c1",
+  "payloadDigest": "346733ebd8867f8b2a6a283f48abbbae2520c5f4712ff137f8650f175eb6ffa9",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -221,7 +221,7 @@
     "core/skills/_shared/friction-capture.md": "6b975d179656b9c334fd366f91aa543d3344a16ed34e5de0524a7c891625ee77",
     "core/skills/_shared/head-mail.md": "44da9c85cd9e37d09dfb6785d5b6df6781fbed74b8654d96f3c118e9d1b6befc",
     "core/skills/_shared/owner-communication.md": "fb1ab6faf4ebc27369e420ca51c07d4405d6536dcc04de6538c5e891e76bd12e",
-    "core/skills/_shared/plan-contract.md": "6297c460ed3aee856d83c8d919dfae5c33c479ef5efc99f1990f1038723096d9",
+    "core/skills/_shared/plan-contract.md": "3e00d7e59716f2e06df9e5d0558e56fbb1f0731e055dadf6760c03a915ffbfa6",
     "core/skills/_shared/planning-capability-awareness.md": "bda21d0ce942508f89b89d5927b8381814b8b343d1abc9c06d3e0f1abc2e4303",
     "core/skills/_shared/write-door.md": "a1dd9111ba6aebb37ed5e8db01b841386e93f91f0aedca8cfa7e6f435df6215a",
     "core/skills/distill/CREATION-LOG.md": "15a662efd1f47e8ba07be655d4f3397e45901f9666676584c264c43511943486",
@@ -292,7 +292,7 @@
     "domains/coding/rust/src/plan/mod.rs": "16cd5c6336320cad86f6a7a82a26e673e5bcf47aaebe006e4e6c3df8b212efe8",
     "domains/coding/rust/src/plan/port.rs": "61d0c2e1ed2605dde62375f36e30961ec23b0c1ab157085de1b4f7eb499cb157",
     "domains/coding/rust/src/plan/read.rs": "2fdbc142571fc2b1c41d658a7bb16e5f7aa4088c5be638f586950e5749b2256b",
-    "domains/coding/rust/src/plan/rules.rs": "4d101e96d2035534ee7f7ce5204586c10a50f9759e5751d090aea9e7bc9161c6",
+    "domains/coding/rust/src/plan/rules.rs": "8bb19f3a940d6a63dd0c03b7c187a12782989267dd49f8d2b33a7bd560aea5e7",
     "domains/coding/rust/src/settings.rs": "c5b7f68b5cde71ffdfedce93304ed751e209dc1891951815eed247ebc7c15858",
     "domains/coding/rust/src/test/cargo.rs": "4b7ac212c1e60414a090e5b3adcb9dadee1d2cbf3127853b6727f28db7205724",
     "domains/coding/rust/src/test/changes.rs": "52a85a777fbfa8187a7400cf2a3759fe2667a5161f0376f642875ca820397516",
@@ -311,7 +311,7 @@
     "domains/coding/rust/tests/authority_check_verb.rs": "b5430857cc923fbb9417efc20ce3f40a441a216004f79592b5ed0a2fed436f75",
     "domains/coding/rust/tests/authority_model_checks.rs": "1a0f9dec20d688bd8fada09ba8c2a478215575091bbd65548dea808ab3216808",
     "domains/coding/rust/tests/authority_verb.rs": "e3efafd13473ff2a44fd28d1a961d6ed7afd8497254e2b07022ee9b1ed151ff7",
-    "domains/coding/rust/tests/plan_check.rs": "3883b57ed77d07ab97e04056c97ada3edd8d80b4e44bd7c7ff23758b76006375",
+    "domains/coding/rust/tests/plan_check.rs": "7750ac7bd2b67167728945935feafb5f57c088c128e625f444f0f242c0ba5099",
     "domains/coding/rust/tests/test_cargo_adapter.rs": "642a20d6acc70d7b75c99d917515ba5c976d528a1c52a63c930523d8c05d0720",
     "domains/coding/rust/tests/test_changes_git.rs": "f8a07c553036dcd117b5467d793ad6380673699c363c4393867b6b0d61b5a25b",
     "domains/coding/rust/tests/test_depmap_lock.rs": "987d9e359fcbfc639a6b10e4fed37116dfa2a80ad8fe5c86475d2a2050bbaf22",
@@ -1497,7 +1497,7 @@
     "packages/supervision/rust/src/wake.rs": "9bad0632a61727e37d85329f67e32c093dd259acb8202025ce1ab006c32efbb0",
     "packages/supervision/rust/src/watcher.rs": "7265a61b31ef2c38372ef78bd9cc57809aafd4b5db3348bda3c6ec303ebbd680",
     "packages/supervision/rust/tests/all.rs": "dcfcff589e4a3269c5f12c95ea14dbeb7e714b687e8fd6e810504a8cb4ad905b",
-    "packages/supervision/rust/tests/definitions.rs": "68210d326345c8e8395b34862cf04eff0e8456dcc0a4262c7f6db2b276c67297",
+    "packages/supervision/rust/tests/definitions.rs": "b4f79c940f390e051a3c3b4edee802b8826d7e00f659689d840120803c41d948",
     "packages/supervision/rust/tests/discussion_source.rs": "bb19504674865c37025b7ab0811d98ef64de8152bd2856247262397bf6966bb8",
     "packages/supervision/rust/tests/fast_lane.rs": "8985929ac66454186b3b5f8ef0541a19d3ea2d101c93e390e10eae20138dd4dc",
     "packages/supervision/rust/tests/keeper.rs": "e1a2115bba0fe0020fc70bd1eb9266f0eebdd64f5d5de3034f0f928e2cab13ea",
@@ -3138,7 +3138,7 @@
     },
     {
       "path": "domains/coding/rust/tests/plan_check.rs",
-      "line": 1896,
+      "line": 1937,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
