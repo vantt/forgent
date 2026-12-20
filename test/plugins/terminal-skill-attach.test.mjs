@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createFakeHerdr } from '../helpers/fake-herdr-pane.mjs';
 import { startTerminalHarness } from '../helpers/terminal-host-harness.mjs';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 
 // The terminal-control port attaches only the caller's own pane, and no plugin skill
 // calls herdr's pane rename or close directly. The /fgOS:terminal and
@@ -18,6 +19,10 @@ import { startTerminalHarness } from '../helpers/terminal-host-harness.mjs';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const skills = path.join(repo, 'plugins/fgOS/skills');
 const hostBin = process.env.FGOS_HOST_BIN;
+
+// The fake herdr, its sh wrapper and the host's herdr driver are POSIX-only: where that gap is open the port case
+// below is skipped by name and the file scan still runs.
+const herdrGap = windowsGap('confinement');
 
 let harness;
 let scratch;
@@ -48,6 +53,7 @@ esac
 }
 
 before(async () => {
+  if (herdrGap) return;
   assert.ok(hostBin, 'FGOS_HOST_BIN must name a host built from this checkout');
   harness = await startTerminalHarness();
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-terminal-skill-'));
@@ -63,7 +69,7 @@ before(async () => {
 after(() => {
   fake?.cleanup();
   harness?.stop();
-  fs.rmSync(scratch, { recursive: true, force: true });
+  if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
 });
 
 function openPane(label) {
@@ -89,7 +95,7 @@ function siblingProcess() {
   return sleeper.pid;
 }
 
-test('attach names the refusal when the pane belongs to a sibling process, and records nothing', () => {
+test('attach names the refusal when the pane belongs to a sibling process, and records nothing', { skip: herdrGap }, () => {
   const sibling = siblingProcess();
   const foreign = openPane('named-refusal');
   const attach = (pane, key, env) => {
