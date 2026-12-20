@@ -1,11 +1,50 @@
 # Phase 2 report: the Event Store runs on Windows
 
-Status: **partly proven, phase not marked done.** The Windows driver is in and every part of the Event Store that does not
-write through Git is proven green on `windows-latest`. The seal, sync, publish and every reader that opens the seal lock
-still stop on `borrow-spawn-failed: job-keeper did not acknowledge that it opened the job`, which is phase 3's driver
-(`packages/holder-lock/rust/src/borrow_windows.rs`). Those tests are written and compile for Windows; they have no Windows
-verdict until phase 3 lands. Re-run `cargo test -p fgos-event-store` on Windows after phase 3 and mark this phase done only
-if it is green.
+Status: **done, with one named product defect.** After phase 3 landed, the Event Store is green on `windows-latest` except an
+intermittent `borrow-io-failed: a borrowed stream stayed open after the job ended` (row `p-n42gaj6lc2`, holder-lock): one
+test of 184 per full run, a different one each time. Everything else the phase owns is green; "After phase 3" has the
+measurements, and "Phase 2 as first written" keeps the first report (before phase 3) for the record.
+
+## After phase 3 (the re-run the lead asked for)
+
+Rebased on main with phases 1, 3, 4, 5, 7 and 8 (`4071f61589`). Scratch runs 50659354832, 50661565619, 50663768128 and
+50665149327 (branch deleted); the Node files ran with real checkout line endings.
+
+| what | result |
+|---|---|
+| `fgos-event-store`, Windows | unit 9 of 9; integration `all` 183 of 184 in each of the last three runs (one red each, a different test each time; run 50661565619's was a path spelling this phase then fixed, the other two are the intermittent borrow defect below); four own-process tests 4 of 4 |
+| `fgos-questions`, `fgos-work-state`, Windows | all green (the phase 8 gate fix landed) |
+| Node `test/event-store/*.test.mjs` and `test/git/native-load.test.mjs`, Windows | 44 cases: 28 pass, 0 fail, 16 skipped (14 were already Linux-only or macOS-gap skips, one is the new `git-loan-ports` gap, one is the strace case) |
+| `test/git/native-load.test.mjs` | green on Windows; no longer red for `event-store-unsupported-platform` |
+| Linux, same files | 44 cases: 43 pass, 1 skipped; `cargo test -p fgos-event-store` green |
+
+What the re-run found and this phase fixed (phase 3's borrow driver was not enough on its own):
+
+1. **The Event Store builds its own Git driver, and its borrowed child names `HelperExe::current()`.** Inside `node` (the
+   addon) or a Rust test harness the current executable plays no helper role, so every seal, sync and reader on Windows ended
+   `borrow-spawn-failed`. Fix: `HelperExe::set_process_default` (holder-lock) names the executable once per process;
+   `holderLock.setHelperExe` (addon) is called by the native door with the release's `fgos` host when it loads the addon; the
+   Event Store test fixtures name the crate's file-driver binary, which now also answers `internal holder-lock-helper`.
+   Documented in `docs/platform/holder-lock/spec.md` (Helper roles).
+2. `ensureGitFetchMapping` refused on Windows with `git-lock-handover-unsupported` although it takes its own rank-80 lock and
+   loans nothing; the refusal is removed (the Refs, Remote and Publication ports keep it, below).
+3. Test spellings: `git worktree add` gets a plain (non-verbatim) path in the linked-worktree seal case; the two `triggers`
+   cases refuse a seal on Windows with an `icacls` entry that lets Everyone write (the group-writable `chmod` of Unix has no
+   effect there).
+
+New named gap `git-loan-ports` (row `p-m5r2notjov`): the addon's Git Refs, Remote and Publication ports still refuse a Node
+caller's lock loan on Windows; `test/event-store/door-fixtures.test.mjs` (E3 census) is skipped there by that gap. That is
+phase 3's area (`packages/execution/node-addon/src/git/refs.rs`, `remote.rs`, `git.rs`); I only named it.
+
+**The intermittent (row `p-n42gaj6lc2`, P2).** `Capture::finish` in `packages/holder-lock/rust/src/borrow_windows.rs` waits
+`kill_wait_ms` for each reader thread after the job is empty and answers `borrow-io-failed` when it does not hear back. The
+reader polls a pipe with 1 ms sleeps. On the runner the suite takes 270 to 370 seconds (Linux: 6), and a starved thread or a
+process that left the job would both produce this; I did not separate them. Because it returns `RecoveryRequired`, a real
+seal or sync can hit it too, so I did not skip the tests. Hand-over to phase 3 or its owner.
+
+Hand-over 1 below is closed (`fgos-questions` is green). Hand-over 2 (`fgos-human-gate`) was not re-run here.
+
+## Phase 2 as first written (before phase 3)
 
 ## What was wrong, per cause
 
