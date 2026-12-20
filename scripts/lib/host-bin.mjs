@@ -176,14 +176,55 @@ export function resolveActiveHostBin({ fgosDir, cwd = process.cwd(), ignoreEnv =
       const { bin, reason } = activationHostBin(installationDir);
       if (bin) return { bin, tried };
       if (!tried.includes(reason)) tried.push(reason);
-      break;
+      return { bin: null, tried };
     }
     if (path.dirname(dir) === dir) {
       tried.push(`no ${INSTALLATION}/activation.json above ${path.resolve(cwd)}`);
       break;
     }
   }
+  // A linked worktree sits beside the main checkout, not under it, so the walk never reaches the activation the
+  // main checkout holds. Only the main checkout of the same repository is consulted, never another checkout.
+  const main = mainCheckoutOfLinkedWorktree(cwd);
+  if (main) {
+    const installationDir = path.join(main, INSTALLATION);
+    if (fs.existsSync(path.join(installationDir, 'activation.json'))) {
+      tried.push(path.join(installationDir, 'activation.json'));
+      const { bin, reason } = activationHostBin(installationDir);
+      if (bin) return { bin, tried };
+      if (!tried.includes(reason)) tried.push(reason);
+    }
+  }
   return { bin: null, tried };
+}
+
+/**
+ * The main checkout of the repository `dir` is a linked worktree of, or null. Read from the files git itself writes
+ * (no git process: the git one-door rule). A linked worktree's `.git` is a file naming `<common>/worktrees/<id>`;
+ * that directory names the worktree back (`gitdir`) and the common directory (`commondir`). The link counts only when
+ * it points back to this very worktree, so a cloned `.git` file cannot name some other checkout.
+ */
+function mainCheckoutOfLinkedWorktree(dir) {
+  try {
+    let top = path.resolve(dir);
+    while (!fs.existsSync(path.join(top, '.git'))) {
+      const up = path.dirname(top);
+      if (up === top) return null;
+      top = up;
+    }
+    const dotGit = path.join(top, '.git');
+    if (!fs.statSync(dotGit).isFile()) return null;
+    const named = /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'));
+    if (!named) return null;
+    const gitDir = path.resolve(top, named[1]);
+    const backLink = fs.readFileSync(path.join(gitDir, 'gitdir'), 'utf8').trim();
+    if (fs.realpathSync(path.resolve(gitDir, backLink)) !== fs.realpathSync(dotGit)) return null;
+    const commonDir = fs.realpathSync(path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()));
+    if (path.basename(commonDir) !== '.git' || path.dirname(gitDir) !== path.join(commonDir, 'worktrees')) return null;
+    return path.dirname(commonDir);
+  } catch {
+    return null;
+  }
 }
 
 /** This process's environment for a child that is a native route of the host: the same, minus the invocation record path, so an internal route never writes a record. */

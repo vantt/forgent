@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
 import { resolveHostBin, invokeHost } from '../../scripts/lib/host-bin.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -65,6 +66,52 @@ test('resolveHostBin returns the host of the project\'s own active release', {
     if (originalStore === undefined) delete process.env.FGOS_STATE_ROOT;
     else process.env.FGOS_STATE_ROOT = originalStore;
     fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(store, { recursive: true, force: true });
+  }
+});
+
+test('resolveHostBin finds the main checkout\'s active release from a linked worktree beside it, and from no other checkout', {
+  skip: process.platform === 'win32',
+}, () => {
+  const original = process.env.FGOS_HOST_BIN;
+  const originalStore = process.env.FGOS_STATE_ROOT;
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-host-bin-linked-'));
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-host-bin-linked-store-'));
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { cwd, stdio: 'ignore' });
+  try {
+    delete process.env.FGOS_HOST_BIN;
+    process.env.FGOS_STATE_ROOT = store;
+    const artifactDigest = `sha256:${'d'.repeat(64)}`;
+    const release = path.join(store, 'releases', artifactDigest);
+    fs.mkdirSync(path.join(release, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(release, 'bin', 'fgos'), '#!/bin/sh\n', { mode: 0o755 });
+    const activate = (root) => {
+      fs.mkdirSync(path.join(root, '.fgos', 'installation'), { recursive: true });
+      fs.writeFileSync(path.join(root, '.fgos', 'installation', 'activation.json'), JSON.stringify({ status: 'ready', artifactDigest }));
+    };
+    const repo = (name) => {
+      const root = path.join(base, name);
+      fs.mkdirSync(root);
+      git(root, 'init', '-q');
+      git(root, 'commit', '-q', '--allow-empty', '-m', 'init');
+      return root;
+    };
+    const main = repo('main');
+    const beside = path.join(base, 'main-worktrees', 'linked');
+    git(main, 'worktree', 'add', '-q', beside, '-b', 'linked');
+    assert.equal(resolveHostBin(beside), null, 'a main checkout with no activation gives a linked worktree no host');
+    activate(main);
+    assert.equal(resolveHostBin(beside), path.join(release, 'bin', 'fgos'), 'the linked worktree uses the main checkout\'s active release');
+    const below = path.join(beside, 'a', 'b');
+    fs.mkdirSync(below, { recursive: true });
+    assert.equal(resolveHostBin(below), path.join(release, 'bin', 'fgos'), 'from below the linked worktree too');
+    const other = repo('other');
+    assert.equal(resolveHostBin(other), null, 'another checkout of another repository never borrows the host');
+  } finally {
+    if (original !== undefined) process.env.FGOS_HOST_BIN = original;
+    if (originalStore === undefined) delete process.env.FGOS_STATE_ROOT;
+    else process.env.FGOS_STATE_ROOT = originalStore;
+    fs.rmSync(base, { recursive: true, force: true });
     fs.rmSync(store, { recursive: true, force: true });
   }
 });
