@@ -13,7 +13,7 @@ createdBy: shaper:fgos-iz57@fg-server
 
 # Why
 
-Owner, 2026-12-20 (discussion ds-h3mryszto4 §3 points 13-31): the next work should be the one with the best outcome value and impact, and goals make that choice clear and concrete. Today the chain vision -> mission -> strategic theme -> goal -> work item is not joined by any fact a machine reads: 0 goals in the store, themes live as prose in plans/standing-orders.md mixed with operational orders, 0 rows carry a goal, P1-P3 is required on every row yet out of ranking (ds-3in4yb5thk D5), only 7 rows carry a ceiling.
+Owner, 2026-12-20 (discussion ds-h3mryszto4 §3 points 13-31): the next work should be the one with the best outcome value and impact, and goals make that choice clear and concrete. Today the chain vision -> mission -> strategic theme -> goal -> work item is not joined by any fact a machine reads: 0 goals in the store, themes live as prose in plans/standing-orders.md mixed with operational orders, 0 rows carry a goal, P1-P3 is required on every row yet out of ranking (an owner decision settled in discussion ds-3in4yb5thk), only 7 rows carry a ceiling.
 
 # Done when
 
