@@ -11,7 +11,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadNativeAddon, nativeDoor, nativeHelperExe } from './native-door.mjs';
+import { loadNativeAddon, nativeDoor, nativeHelperExe, tryLockFile } from './native-door.mjs';
 import { ensureGitAddon } from '../git-addon.mjs';
 import { repositoryDirs, repositoryFiles } from './git-dir-layout.mjs';
 
@@ -152,6 +152,14 @@ const TAIL = {
   Inspect: (o) => [o.detached ?? false],
   Publication: (o, addon) => [o.reference, o.writer, nativeHelperExe(addon)],
   RepositoryConfig: () => [],
+  // A port that runs a borrowed Git child names the host executable that serves the holder-lock helper roles: on
+  // Windows the job a borrow keeps alive needs it, and this process's own executable is `node.exe`.
+  Worktree: (o, addon) => [o.writer, nativeHelperExe(addon)],
+  ScopedCommit: (o, addon) => [o.writer, nativeHelperExe(addon)],
+  Sync: (o, addon) => [o.writer, nativeHelperExe(addon)],
+  SafeRestore: (o, addon) => [o.writer, nativeHelperExe(addon)],
+  Recovery: (o, addon) => [o.writer, nativeHelperExe(addon)],
+  Land: (o, addon) => [o.writer, nativeHelperExe(addon)],
 };
 
 /**
@@ -209,14 +217,11 @@ let handover = null; // the Git loan capability: one per process
 export function holdLock(lockFile, name) {
   const { holderLock } = nativeDoor();
   lockCapability ??= holderLock.take();
-  fs.mkdirSync(path.dirname(lockFile), { recursive: true });
-  const fd = fs.openSync(lockFile, fs.constants.O_RDWR | fs.constants.O_CREAT, 0o644);
-  const killWaitMs = holderLock.killWaitMs();
-  const answer = holderLock.lockFd(lockCapability, fd, 'ex', { kind: 'try' }, killWaitMs, []);
+  const { fd, answer } = tryLockFile(holderLock, lockCapability, lockFile);
   if (answer.result !== 'acquired') {
-    fs.closeSync(fd);
     throw Object.assign(new Error(`lock-not-acquired: ${name} at ${lockFile}: ${answer.result}`), { code: 'lock-not-acquired', answer });
   }
+  const killWaitMs = holderLock.killWaitMs();
   let released = false;
   return {
     fd, name, path: lockFile, killWaitMs, lock: answer.lock,
@@ -224,7 +229,7 @@ export function holdLock(lockFile, name) {
     release() {
       if (released) return;
       released = true;
-      fs.closeSync(fd);
+      if (fd !== null) fs.closeSync(fd);
       holderLock.releaseFd(lockCapability, answer.lock);
     },
   };

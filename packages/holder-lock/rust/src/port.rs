@@ -468,6 +468,46 @@ impl BorrowedHandle<'static> {
     }
 }
 
+#[cfg(windows)]
+impl BorrowedHandle<'static> {
+    /// Duplicate the handle a Node caller locked ([`lock_file_at`]) for one synchronous call.
+    /// The copy never unlocks: closing it leaves the caller's `LockFileEx` lock held.
+    ///
+    /// # Safety
+    /// `lock` must be the acquired lock of the resource it names and must stay open until the
+    /// synchronous operation and all copies end. `protected_roots` must name every live sibling
+    /// borrow domain.
+    pub unsafe fn from_node_lock(
+        lock: &NodeLock,
+        resource: Resource,
+        kill_wait_ms: u64,
+        protected_roots: Vec<u32>,
+    ) -> Result<Self, BorrowError> {
+        let file = lock
+            .file
+            .as_ref()
+            .ok_or_else(|| BorrowError::InvalidSpec("holder-lock-closed".into()))?
+            .try_clone()
+            .map_err(BorrowError::Io)?;
+        let handle = Handle {
+            protected_roots,
+            file: Some(file),
+            resource,
+            mode: Mode::Ex,
+            kill_wait_ms,
+            terminate_grace_ms: 3000,
+            since: Box::new(std::sync::Mutex::new((lock.since(), lock.since()))),
+            lend: lend_of(None),
+        };
+        let loan = Self {
+            handle,
+            _owner: std::marker::PhantomData,
+        };
+        validate(loan.as_ref())?;
+        Ok(loan)
+    }
+}
+
 impl AsRef<Handle> for BorrowedHandle<'_> {
     fn as_ref(&self) -> &Handle {
         &self.handle
@@ -1760,17 +1800,19 @@ pub fn guarantee(dir: &Path) -> Guarantee {
 /// duplicate lets the drain and the release settle run here, in process.
 /// Dropping it closes the duplicate and never settles: only
 /// [`release_description`] does, and only a lock Node itself closed first.
-#[cfg(unix)]
+/// On Windows the file is the handle [`lock_file_at`] opened, and a loan is a
+/// duplicate of it that never unlocks.
 #[derive(Debug)]
 pub struct NodeLock {
     file: Option<File>,
+    #[cfg_attr(not(unix), allow(dead_code))]
     mode: Mode,
+    #[cfg_attr(not(unix), allow(dead_code))]
     kill_wait_ms: u64,
     since: Marks,
 }
 
-/// Result of [`lock_fd`].
-#[cfg(unix)]
+/// Result of [`lock_fd`] and [`lock_file_at`].
 #[derive(Debug)]
 pub enum LockFd {
     /// The kernel lock is held on the caller's description and the
@@ -1816,6 +1858,66 @@ pub unsafe fn lock_fd(
     predecessor_kinds: &[String],
 ) -> LockFd {
     use std::os::fd::BorrowedFd;
+    let file = match unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned() {
+        Ok(owned) => File::from(owned),
+        Err(err) => {
+            return LockFd::Unavailable {
+                reason: UnavailableReason::IoError,
+                detail: format!("duplicate fd {fd}: {err}"),
+            }
+        }
+    };
+    lock_opened(
+        file,
+        &format!("fd {fd}"),
+        mode,
+        wait,
+        kill_wait_ms,
+        predecessor_kinds,
+    )
+}
+
+/// [`lock_fd`] for Windows, where a descriptor cannot cross from Node to the addon (each has its own C runtime):
+/// this opens the lock file itself, with the sharing every other opener of it uses, and locks that handle. The
+/// handle belongs to the returned [`NodeLock`], and so does the lock: a `LockFileEx` lock belongs to the process
+/// that took it, which is the process of the caller.
+#[cfg(windows)]
+pub fn lock_file_at(
+    path: &Path,
+    mode: Mode,
+    wait: Wait,
+    kill_wait_ms: u64,
+    predecessor_kinds: &[String],
+) -> LockFd {
+    let file = match open_lock_file(path) {
+        Ok(file) => file,
+        Err(err) => {
+            return LockFd::Unavailable {
+                reason: UnavailableReason::IoError,
+                detail: format!("open {}: {err}", path.display()),
+            }
+        }
+    };
+    lock_opened(
+        file,
+        &path.display().to_string(),
+        mode,
+        wait,
+        kill_wait_ms,
+        predecessor_kinds,
+    )
+}
+
+/// Lock `file`, the caller's description or a handle this port opened, and apply the
+/// predecessor rule; `what` names it in diagnostics.
+fn lock_opened(
+    file: File,
+    what: &str,
+    mode: Mode,
+    wait: Wait,
+    kill_wait_ms: u64,
+    predecessor_kinds: &[String],
+) -> LockFd {
     let drv = driver::current();
     let unavailable = |reason, detail: String| LockFd::Unavailable { reason, detail };
     if !drv.supported() {
@@ -1824,15 +1926,6 @@ pub unsafe fn lock_fd(
             drv.unsupported_detail().to_string(),
         );
     }
-    let file = match unsafe { BorrowedFd::borrow_raw(fd) }.try_clone_to_owned() {
-        Ok(owned) => File::from(owned),
-        Err(err) => {
-            return unavailable(
-                UnavailableReason::IoError,
-                format!("duplicate fd {fd}: {err}"),
-            )
-        }
-    };
     let opened_after = fgos_process::facts::creation_mark();
     match drv.file_guarantee(&file) {
         Ok(g) if !g.usable() => {
@@ -1842,7 +1935,7 @@ pub unsafe fn lock_fd(
         Err(err) => {
             return unavailable(
                 UnavailableReason::IoError,
-                format!("fstatfs fd {fd}: {err}"),
+                format!("filesystem of {what}: {err}"),
             )
         }
     }
@@ -1855,16 +1948,14 @@ pub unsafe fn lock_fd(
             }
         }
         Ok(DescriptionLock::Timeout { waited_ms }) => return LockFd::Timeout { waited_ms },
-        Err(err) => {
-            return unavailable(UnavailableReason::IoError, format!("flock fd {fd}: {err}"))
-        }
+        Err(err) => return unavailable(UnavailableReason::IoError, format!("lock {what}: {err}")),
     }
     let record = match drv.description_path(&file) {
         Ok(path) => predecessor::record_path(&path),
         Err(err) => {
             return unavailable(
                 UnavailableReason::IoError,
-                format!("cannot name the lock file behind fd {fd}: {err}"),
+                format!("cannot name the lock file behind {what}: {err}"),
             )
         }
     };
@@ -1888,9 +1979,9 @@ pub unsafe fn lock_fd(
     }
 }
 
-#[cfg(unix)]
 impl NodeLock {
     /// The lagged scan floor: the mark before which no other process held a copy.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub fn since(&self) -> Option<fgos_process::facts::CreationMark> {
         floor_of(&self.since)
     }
@@ -1905,7 +1996,10 @@ impl NodeLock {
     pub fn close(&mut self) {
         drop(self.file.take());
     }
+}
 
+#[cfg(unix)]
+impl NodeLock {
     /// Record a completed handoff while this holder still excludes successors:
     /// `lock_path` must still be the file this description locks, and the
     /// recorded domain must be empty.
@@ -1933,11 +2027,14 @@ impl NodeLock {
 /// Settle the description of a lock Node closed its own descriptor of: close
 /// the duplicate and, on Linux for an exclusive lock, end every escaped copy
 /// and prove the lock gone, as [`release`] does for a [`Handle`].
-#[cfg(unix)]
 pub fn release_description(lock: &mut NodeLock) -> Release {
     let Some(file) = lock.file.take() else {
         return Release::Released { killed: 0 };
     };
+    // Windows: an explicit unlock is deterministic where the close that follows
+    // depends on every copy of the file object being gone.
+    #[cfg(windows)]
+    driver::current().before_close(&file);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     if lock.mode == Mode::Ex {
         return driver::flock::settle_release(file, Duration::from_millis(lock.kill_wait_ms));

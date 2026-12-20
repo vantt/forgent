@@ -50,10 +50,24 @@ pub fn mint_git_loan(
         .map_err(error)?;
         Ok(External::new(Loan(Mutex::new(Some(loan)))))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = (fd, name, path, kill_wait_ms, lock, protected_roots);
-        Err(error("git-lock-handover-unsupported"))
+        // The owner's lock stays on the file object this duplicate shares; the loan never unlocks it.
+        let _ = fd;
+        let loan = unsafe {
+            BorrowedHandle::from_node_lock(
+                lock.0
+                    .lock()
+                    .map_err(error)?
+                    .as_ref()
+                    .ok_or_else(|| error("holder-lock-closed"))?,
+                fgos_holder_lock::Resource::new(name, path),
+                u64::from(kill_wait_ms),
+                protected_roots,
+            )
+        }
+        .map_err(error)?;
+        Ok(External::new(Loan(Mutex::new(Some(loan)))))
     }
 }
 #[napi]

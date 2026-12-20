@@ -43,6 +43,10 @@ pub use borrow_windows::{borrowed_check_job, LOCK_JOB_ENV};
 pub use port::acquire_with_trace;
 #[cfg(target_os = "linux")]
 pub use port::drain_borrowed_description;
+#[cfg(unix)]
+pub use port::lock_fd;
+#[cfg(windows)]
+pub use port::lock_file_at;
 pub use port::{
     acquire, borrowed_check, guarantee, holders, probe, release, run_borrowed, run_borrowed_io,
     run_borrowed_io_watched, validate, validate_quiescent, Acquire, BorrowError, BorrowIo,
@@ -50,6 +54,5 @@ pub use port::{
     Guarantee, Handle, HeldReason, HelperExe, HoldersList, Level, Mode, NotBorrowerReason, Probe,
     Release, Resource, Termination, UnavailableReason, Wait, DEFAULT_KILL_WAIT_MS,
 };
-#[cfg(unix)]
-pub use port::{lock_fd, release_description, LockFd, NodeLock};
+pub use port::{release_description, LockFd, NodeLock};
 pub use state_root::{lock_root, state_root, Source};

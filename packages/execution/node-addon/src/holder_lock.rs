@@ -9,15 +9,13 @@ use fgos_holder_lock::origin::{self, Holder};
 use fgos_holder_lock::{
     state_root, HelperExe, HoldersList, Probe, Resource, UnavailableReason, DEFAULT_KILL_WAIT_MS,
 };
-#[cfg(unix)]
-use fgos_holder_lock::{HeldReason, Mode, NodeLock, Release, Wait};
+use fgos_holder_lock::{HeldReason, LockFd, Mode, NodeLock, Release, Wait};
 use napi::{
     bindgen_prelude::{External, FromNapiValue, ToNapiValue},
     Env, Error, JsObject, Result,
 };
 use napi_derive::napi;
 use serde_json::{json, Value};
-#[cfg(unix)]
 use std::sync::Mutex;
 use std::{cell::Cell, path::Path};
 
@@ -33,10 +31,7 @@ fn answer_object(env: Env, answer: Value) -> Result<JsObject> {
 thread_local! { static TAKEN: Cell<bool> = const { Cell::new(false) }; }
 pub struct Registration;
 /// The lock a successful `lockFd` mints: a duplicate of the description and its creation marks.
-#[cfg(unix)]
 pub struct LockExternal(pub Mutex<Option<NodeLock>>);
-#[cfg(not(unix))]
-pub struct LockExternal;
 
 /// The one error code the facade turns into `lock-driver-unavailable`.
 fn door() -> Result<()> {
@@ -55,7 +50,6 @@ pub fn take() -> Result<External<Registration>> {
     Ok(External::new(Registration))
 }
 
-#[cfg(unix)]
 fn mode_of(mode: &str) -> Result<Mode> {
     match mode {
         "ex" => Ok(Mode::Ex),
@@ -64,7 +58,6 @@ fn mode_of(mode: &str) -> Result<Mode> {
     }
 }
 
-#[cfg(unix)]
 fn wait_of(wait: &Value) -> Result<Wait> {
     match wait.get("kind").and_then(Value::as_str) {
         Some("try") => Ok(Wait::Try),
@@ -79,7 +72,7 @@ fn wait_of(wait: &Value) -> Result<Wait> {
 }
 
 /// Lock the description open on `fd`. `lock` on the answer is the External of an `acquired` lock.
-/// Only where a description can be shared: Windows keeps its lock in the `lock-hold` helper.
+/// Only where a description can be shared with the caller: on Windows `lockPath` takes its place.
 #[cfg(unix)]
 #[napi(namespace = "holderLock", js_name = "lockFd")]
 pub fn lock_fd(
@@ -92,12 +85,41 @@ pub fn lock_fd(
     predecessor_kinds: Vec<String>,
 ) -> Result<JsObject> {
     door()?;
-    use fgos_holder_lock::LockFd;
     let (mode, wait) = (mode_of(&mode)?, wait_of(&wait)?);
     // SAFETY: the facade owns `fd` and does not close it during this synchronous call.
-    let (lock, answer) = match unsafe {
+    let locked = unsafe {
         fgos_holder_lock::lock_fd(fd, mode, wait, u64::from(kill_wait_ms), &predecessor_kinds)
-    } {
+    };
+    lock_answer(env, locked)
+}
+
+/// Lock the file at `path`, opened here. Windows only: a descriptor of Node's C runtime means nothing to the addon's,
+/// so the addon holds the handle, in the process a `LockFileEx` lock belongs to. The answer is that of `lockFd`.
+#[cfg(windows)]
+#[napi(namespace = "holderLock", js_name = "lockPath")]
+pub fn lock_path(
+    env: Env,
+    _capability: External<Registration>,
+    path: String,
+    mode: String,
+    wait: Value,
+    kill_wait_ms: u32,
+    predecessor_kinds: Vec<String>,
+) -> Result<JsObject> {
+    door()?;
+    let (mode, wait) = (mode_of(&mode)?, wait_of(&wait)?);
+    let locked = fgos_holder_lock::lock_file_at(
+        Path::new(&path),
+        mode,
+        wait,
+        u64::from(kill_wait_ms),
+        &predecessor_kinds,
+    );
+    lock_answer(env, locked)
+}
+
+fn lock_answer(env: Env, locked: LockFd) -> Result<JsObject> {
+    let (lock, answer) = match locked {
         LockFd::Acquired(lock) => (Some(lock), json!({ "result": "acquired" })),
         LockFd::Held { reason, domain } => (None, held_json(reason, domain)),
         LockFd::Timeout { waited_ms } => {
@@ -112,7 +134,6 @@ pub fn lock_fd(
     Ok(object)
 }
 
-#[cfg(unix)]
 fn held_json(reason: HeldReason, domain: Option<Value>) -> Value {
     let mut answer = json!({ "result": "held", "reason": reason.as_str() });
     if let Some(domain) = domain {
@@ -202,7 +223,6 @@ pub fn clear_domain(
 }
 
 /// Settle a lock whose own descriptor the caller already closed: end escaped copies and prove the lock gone.
-#[cfg(unix)]
 #[napi(namespace = "holderLock", js_name = "releaseFd")]
 pub fn release_fd(
     _capability: External<Registration>,
@@ -224,7 +244,6 @@ pub fn release_fd(
 }
 
 /// Drop the duplicate of a description that lives on in a process it was handed to.
-#[cfg(unix)]
 #[napi(namespace = "holderLock", js_name = "closeHandedOver")]
 pub fn close_handed_over(
     _capability: External<Registration>,

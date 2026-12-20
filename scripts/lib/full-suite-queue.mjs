@@ -14,7 +14,7 @@
 // The queue is the `full-suite` kernel lock at `<state root>/locks/full-suite.lock`
 // (packages/holder-lock/contracts/lock-registry.v1.json), one per machine and
 // user, taken through the holder-lock crate behind the combined addon: one
-// exclusive try on a description this process opens, every POLL_MS. A run
+// exclusive try on a description this process opens (`tryLockFile`), every POLL_MS. A run
 // that dies releases it at once: there is no record to read and nothing stale
 // to reclaim. The description is close-on-exec, so the suite's children never
 // hold the queue; they get QUEUE_HELD_ENV instead, so a test that itself
@@ -22,13 +22,15 @@
 //
 // Run from a checkout, the addon comes with a host binary: FGOS_HOST_BIN (the
 // run-tests door builds one first), or the activation above the checkout.
-// Without one, or on Windows (whose lock lives in a helper process, not a
-// shared description), the run stops with `lock-driver-unavailable` and the
-// way to run unqueued.
+// Without one the run stops with `lock-driver-unavailable` and the way to run
+// unqueued. On Windows the addon opens and locks the file in this
+// process, which is the process a `LockFileEx` lock belongs to, so the queue
+// needs no helper there; the holder of a lock is not listable there, and the wait
+// message says so.
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { nativeDoor } from './native-door.mjs';
+import { nativeDoor, tryLockFile } from './native-door.mjs';
 
 export const QUEUE_HELD_ENV = 'FGOS_FULL_SUITE_QUEUE_HELD';
 export const QUEUE_SWITCH_ENV = 'FGOS_FULL_SUITE_QUEUE';
@@ -63,7 +65,6 @@ const unavailable = (detail) => Object.assign(
 let lockDoor = null; // { ns, capability }: the holder-lock capability is taken once per process
 function door() {
   if (lockDoor) return lockDoor;
-  if (process.platform === 'win32') throw unavailable('Windows keeps a kernel lock in a helper process, which this queue does not run');
   let addon;
   try {
     addon = nativeDoor();
@@ -81,25 +82,14 @@ function lockRootOf(env) {
   return door().ns.stateRoot({ ...env }).lockRoot;
 }
 
-/** One exclusive try: a `release()` when this process now holds `lockPath`, else null (the description is closed). */
+/** One exclusive try: a `release()` when this process now holds `lockPath`, else null (nothing is left open). */
 function tryLock(lockPath) {
   const { ns, capability } = door();
-  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
-  const fd = fs.openSync(lockPath, fs.constants.O_RDWR | fs.constants.O_CREAT, 0o644);
-  let answer;
-  try {
-    answer = ns.lockFd(capability, fd, 'ex', { kind: 'try' }, ns.killWaitMs(), []);
-  } catch (err) {
-    fs.closeSync(fd);
-    throw err;
-  }
-  if (answer.result !== 'acquired') {
-    fs.closeSync(fd);
-    if (answer.result === 'unavailable') throw unavailable(answer.detail);
-    return null;
-  }
+  const { fd, answer } = tryLockFile(ns, capability, lockPath);
+  if (answer.result === 'unavailable') throw unavailable(answer.detail);
+  if (answer.result !== 'acquired') return null;
   return () => {
-    fs.closeSync(fd);
+    if (fd !== null) fs.closeSync(fd);
     ns.releaseFd(capability, answer.lock);
   };
 }

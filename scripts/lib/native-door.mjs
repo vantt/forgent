@@ -124,6 +124,33 @@ export function loadNativeAddon({ hostBin, descriptor } = {}) {
 /** The addon of this process, memoised: the one a descriptor already loaded (the release builder reads a checkout with the
  * addon it just built), else this payload's own release. A process holds one addon, so a second file is refused anyway. */
 export const nativeDoor = () => own ??= loaded?.addon ?? loadNativeAddon();
+
+/**
+ * One exclusive try on `lockFile` (created when absent) in this process, through the addon's `holderLock` namespace and its
+ * once-per-process `capability`. `{ fd, answer }`: on an `acquired` answer the lock is held, and `fd` is the descriptor
+ * to close before `holderLock.releaseFd(capability, answer.lock)`; any other answer leaves nothing open and `fd` null.
+ * Where a description can be shared (Linux, macOS) the descriptor is Node's own and the addon locks it. On Windows a
+ * descriptor of Node's C runtime means nothing to the addon's, so the addon opens the file itself and `fd` is null.
+ */
+export function tryLockFile(holderLock, capability, lockFile) {
+  fs.mkdirSync(path.dirname(lockFile), { recursive: true });
+  const killWaitMs = holderLock.killWaitMs();
+  const wait = { kind: 'try' };
+  if (process.platform === 'win32') return { fd: null, answer: holderLock.lockPath(capability, lockFile, 'ex', wait, killWaitMs, []) };
+  const fd = fs.openSync(lockFile, fs.constants.O_RDWR | fs.constants.O_CREAT, 0o644);
+  let answer;
+  try {
+    answer = holderLock.lockFd(capability, fd, 'ex', wait, killWaitMs, []);
+  } catch (err) {
+    fs.closeSync(fd);
+    throw err;
+  }
+  if (answer.result !== 'acquired') {
+    fs.closeSync(fd);
+    return { fd: null, answer };
+  }
+  return { fd, answer };
+}
 /** The value of a JSON text an addon entry returned. `JSON.parse` defines each key as an own property, so a `__proto__`
  * key stays data (and with `nullPrototype` every object has no prototype at all, so a config key can never name one); `special` lists `[path, 'nan' | 'inf' | '-inf']` for the floats JSON has no form for. */
 export function fromDoorJson(text, { special = [], nullPrototype = false } = {}) {
