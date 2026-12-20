@@ -244,10 +244,9 @@ test('fetch mapping setup uses the shared Rust config writer and the addon door 
   } finally { port?.close(); fs.rmSync(temp, { recursive: true, force: true }); }
 });
 
-test('Windows lock-taking addon doors refuse by name before resolving paths', { skip: process.platform !== 'win32' }, () => {
+test('Windows lock-taking addon doors that take a loan refuse by name before resolving paths', { skip: process.platform !== 'win32' }, () => {
   for (const Port of [addon.GitRefs,addon.GitRemote]) assert.throws(()=>new Port('missing-state','missing-repo','missing-main','test'),/git-lock-handover-unsupported/);
   assert.throws(() => new addon.GitPublication('missing-state', 'missing-repo', 'missing-main', 'refs/fgos/events/test', 'test'), /git-lock-handover-unsupported/);
-  assert.throws(() => addon.ensureGitFetchMapping('missing-state', 'missing-repo', 'missing-main', 'origin', ['+refs/fgos/events/*:refs/fgos/remotes/origin/events/*'], 'test'), /git-lock-handover-unsupported/);
 });
 
 test('umask 002 driver directories are created safely, repaired by the driver preparation', { skip: process.platform === 'win32' }, () => {

@@ -318,7 +318,8 @@ pub fn ensure_git_fetch_mapping(
     operation_id: String,
 ) -> Result<Value> {
     check()?;
-    refuse_handover_on_windows()?;
+    // Takes its own rank-80 lock in this call and loans nothing from the caller, so Windows needs no handover; its
+    // borrowed child keeps the job through the host executable the native door named for the process.
     let driver = GitDriver::new(Path::new(&state_root)).map_err(operation)?;
     match driver
         .resolve_repo(Path::new(&repo_path), Path::new(&trusted_main))
