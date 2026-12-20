@@ -362,14 +362,38 @@ export function checkDocuments({ source, paths = null, classify, isCommit, place
   };
 }
 
+// A Windows command line holds at most 32767 characters, and one call per verb names every repository document, so the
+// paths go to the host in calls that each stay well inside that budget; the answers are joined.
+const ARGV_BUDGET_CHARS = 24_000;
+
+function inArgvChunks(paths) {
+  const chunks = [];
+  let chunk = [];
+  let size = 0;
+  for (const entry of paths) {
+    if (chunk.length > 0 && size + entry.length + 3 > ARGV_BUDGET_CHARS) {
+      chunks.push(chunk);
+      chunk = [];
+      size = 0;
+    }
+    chunk.push(entry);
+    size += entry.length + 3;
+  }
+  if (chunk.length > 0) chunks.push(chunk);
+  return chunks;
+}
+
 /**
- * The classify port over the native Convention host of `repoRoot`: one `convention classify` call for every
- * file asked. A file no placement rule matches has no classification to judge by, so it fails the check.
+ * The classify port over the native Convention host of `repoRoot`: `convention classify` calls that carry every
+ * file asked, as many as the command line budget needs. A file no placement rule matches has no classification to judge by, so it fails the check.
  */
 export function hostClassify(repoRoot) {
   return (files) => {
-    const { classifications } = invokeHost(['convention', 'classify', '--json', '--', ...files], { dir: repoRoot });
-    if (!Array.isArray(classifications)) throw new Error('convention classify gave no classifications; the Convention host predates many-path classify');
+    const classifications = inArgvChunks(files).flatMap((chunk) => {
+      const answered = invokeHost(['convention', 'classify', '--json', '--', ...chunk], { dir: repoRoot }).classifications;
+      return Array.isArray(answered) ? answered : [null];
+    });
+    if (classifications.includes(null)) throw new Error('convention classify gave no classifications; the Convention host predates many-path classify');
     const answers = new Map();
     for (const entry of classifications) {
       if (entry.error) throw new Error(`convention classify ${entry.path}: ${entry.error} ${entry.message}`);
@@ -399,9 +423,13 @@ export function hostVerbs(repoRoot) {
   };
 }
 
-/** The placement port over the native Convention host of `repoRoot`: one call for every path. */
+/** The placement port over the native Convention host of `repoRoot`: calls that carry every path, joined into one answer. */
 export function hostPlacement(repoRoot) {
-  return (paths) => invokeHost(['convention', 'check', '--json', '--', ...paths], { dir: repoRoot });
+  return (paths) => {
+    const answers = inArgvChunks(paths).map((chunk) => invokeHost(['convention', 'check', '--json', '--', ...chunk], { dir: repoRoot }));
+    if (answers.length <= 1) return answers[0] ?? { violations: [] };
+    return { ...answers[0], checked: answers.reduce((sum, answer) => sum + (answer.checked ?? 0), 0), violations: answers.flatMap((answer) => answer.violations ?? []) };
+  };
 }
 
 export function runCli(argv, cwd = process.cwd(), { classify, placement, verbs } = {}) {
