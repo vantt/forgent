@@ -25,12 +25,15 @@ fn rust_paths_names_and_ranks_match_shared_registry() {
         assert_eq!(row["kind"], "mutex");
         assert_eq!(row["scope"], "repo");
         assert_eq!(row["owner"], "event-store");
+        // Compared as paths: the registry writes `/` and Windows spells the same path with `\`.
         assert_eq!(
-            row["v3Path"]
-                .as_str()
-                .unwrap()
-                .replace("<eventOpenRoot>", layout.root.to_str().unwrap()),
-            lock_path(&layout, seal).to_str().unwrap()
+            std::path::PathBuf::from(
+                row["v3Path"]
+                    .as_str()
+                    .unwrap()
+                    .replace("<eventOpenRoot>", layout.root.to_str().unwrap())
+            ),
+            lock_path(&layout, seal)
         );
         assert!(v["ranks"][rank.to_string()]["kinds"]
             .as_array()

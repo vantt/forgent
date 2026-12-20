@@ -257,10 +257,13 @@ fn layouts_and_linked_worktrees_share_common_root() {
     let layout = repo.layout();
     for value in ["project", "project:porting", "local", "branch:feature-one"] {
         let stream = layout.stream(&StreamId::parse(value).unwrap());
-        assert_eq!(
-            stream.active(),
-            layout.root.join(value).join("active.jsonl")
-        );
+        // The scope separator is written `+` where a file name cannot hold a colon.
+        let dir = if cfg!(windows) {
+            value.replace(':', "+")
+        } else {
+            value.to_owned()
+        };
+        assert_eq!(stream.active(), layout.root.join(dir).join("active.jsonl"));
         assert!(stream.segment(1, 2).unwrap().ends_with("closed/1-2.jsonl"));
         assert!(stream.segment(2, 1).is_err());
         assert!(stream.hwm().ends_with("hwm.json"));

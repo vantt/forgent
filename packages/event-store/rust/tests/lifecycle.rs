@@ -22,7 +22,10 @@ impl World {
         let repo = Repo::new();
         let state = std::env::temp_dir().join(format!(
             "es-lifecycle-state-{}",
-            repo.root.display().to_string().replace('/', "_")
+            repo.root
+                .display()
+                .to_string()
+                .replace(['/', '\\', ':'], "_")
         ));
         fs::create_dir_all(&state).unwrap();
         crate::common::private_dir(&state);
