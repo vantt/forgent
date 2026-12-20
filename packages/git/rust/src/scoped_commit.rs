@@ -323,11 +323,10 @@ pub(crate) fn scope<'a>(repo: &RepoHandle, held: Vec<BorrowedHandle<'a>>) -> Res
             return Err(failure("git-dual-borrow-unavailable"));
         }
         if let Some(h) = scope.handle("main-checkout") {
-            if h.path()
-                != repo
-                    .trusted_main_root()
-                    .join(".fgos/locks/main-checkout.lock")
-            {
+            // The handle names the lock in its plain spelling; the trusted root may hold the verbatim one.
+            let expected = fgos_process::path::plain_path(repo.trusted_main_root())
+                .join(".fgos/locks/main-checkout.lock");
+            if fgos_process::path::plain_path(h.path()) != expected {
                 return Err(failure("main-checkout-authority-mismatch"));
             }
         } else {
