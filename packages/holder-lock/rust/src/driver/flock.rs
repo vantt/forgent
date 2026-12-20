@@ -428,20 +428,23 @@ pub(crate) fn wait_unborrowed(
     let me = std::process::id();
     let deadline = Instant::now() + kill_wait;
     loop {
+        // libproc reads descriptor tables while other threads open and close files, so one pass can miss this
+        // process's own locked description or fail to list at all. Neither answer is proof of a foreign holder
+        // or of an empty set, so it is retried until the deadline rather than refused on the first pass.
         let foreign = match lock_holders(dev, ino) {
-            // Absence of our own locked description is not proof of an empty holder set.
-            Holders::List(list) if list.iter().any(|t| t.pid.0 == me) => list
-                .into_iter()
-                .map(|t| t.pid.0)
-                .filter(|pid| *pid != me && !members.contains(pid))
-                .collect::<Vec<_>>(),
-            Holders::List(_) | Holders::Unlistable => return Err(refused(Vec::new())),
+            Holders::List(list) if list.iter().any(|t| t.pid.0 == me) => Some(
+                list.into_iter()
+                    .map(|t| t.pid.0)
+                    .filter(|pid| *pid != me && !members.contains(pid))
+                    .collect::<Vec<_>>(),
+            ),
+            Holders::List(_) | Holders::Unlistable => None,
         };
-        if foreign.is_empty() {
+        if foreign.as_ref().is_some_and(|pids| pids.is_empty()) {
             return Ok(());
         }
         if Instant::now() >= deadline {
-            return Err(refused(foreign));
+            return Err(refused(foreign.unwrap_or_default()));
         }
         std::thread::sleep(Duration::from_millis(1));
     }
