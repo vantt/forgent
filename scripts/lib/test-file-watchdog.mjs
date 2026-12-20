@@ -231,9 +231,10 @@ function main(argv) {
     process.exit(2);
   }
   // A time limit that cannot kill is not a time limit: refuse to start where the door is unavailable.
-  // Windows has no door for an arbitrary pid: its tools are the process table read and the tree kill, and one table read proves the first.
-  try { if (WINDOWS) snapshot(); else judge(parentRecord); } catch (err) {
-    const failed = `${WINDOWS ? 'process table' : 'process door'} unavailable, no time limit would hold: ${err.message}`;
+  // Windows has no door for an arbitrary pid: its tools are PowerShell (the process table) and taskkill (the tree kill),
+  // found on PATH. A table read itself takes seconds on a loaded machine, longer than the launcher waits for `ready`.
+  try { if (WINDOWS) execFileSync('where.exe', ['powershell.exe', 'taskkill.exe'], { stdio: 'ignore' }); else judge(parentRecord); } catch (err) {
+    const failed = `${WINDOWS ? 'process tools' : 'process door'} unavailable, no time limit would hold: ${err.message}`;
     console.error(`test-file-watchdog: ${failed}`);
     fs.appendFileSync(opts.out, `${JSON.stringify({ failed })}\n`);
     process.exit(2);

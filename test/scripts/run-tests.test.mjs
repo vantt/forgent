@@ -964,7 +964,7 @@ test('the watchdog reports failed in its journal, and exits, when the process do
   const watchdogPath = fileURLToPath(new URL('../../scripts/lib/test-file-watchdog.mjs', import.meta.url));
   const record = { host: 'h', pid: process.pid, startTime: '1', pidNs: 'x' };
   const result = spawnSync(process.execPath, [watchdogPath, `--parent=${process.pid}`, `--parent-record=${JSON.stringify(record)}`, '--poll-ms=1000', `--limits=${limits}`, `--out=${out}`], {
-    // Windows reads its process table through PowerShell, found on PATH: an empty PATH is the unavailable tool there.
+    // Windows finds PowerShell and taskkill on PATH: an empty PATH is the unavailable tool there.
     cwd: base, encoding: 'utf8', env: { PATH: process.platform === 'win32' ? base : process.env.PATH, FGOS_HOST_BIN: path.join(base, 'no-such-host') },
   });
   assert.equal(result.status, 2);
