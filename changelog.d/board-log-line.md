@@ -1,1 +1,0 @@
-- Changed: a head request refused as too large now says how many bytes it was and the limit it hit, from the head and from the host.

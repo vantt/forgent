@@ -1,1 +1,0 @@
-- Fixed: a supervisor tick now closes a `running` head ticket whose runner is proven dead as `failed` with code `runner-gone`, so a dead runner no longer keeps its head looking busy; and `fgos session type` accepts an open tending event whose subject is the head's role plus a `:<step>` suffix (an idle nudge), so a nudged idle head can be woken.

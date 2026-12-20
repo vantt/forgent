@@ -1,1 +1,0 @@
-- Fixed: the supervisor's moot-question drain no longer cancels an owner question with `stage: close` (a request to accept a done plan's close); the supervisor and lead skills say to ask it with that stage.

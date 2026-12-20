@@ -1,1 +1,0 @@
-- Added: `fgos coding verify` in a Rust project with no `verify.checks` now runs the Rust default ladder (`cargo check`, `cargo clippy` as CI runs it, `cargo build`, then the affected tests), and a Rust project with no clippy config or `[lints]` table is shown a lint baseline proposal; `verify.checks` still wins and nothing is written into the project.

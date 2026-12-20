@@ -1,1 +1,0 @@
-- Fixed: the keeper now reads a phase park from the work-item record the moment it is written, so it no longer restarts the lead of a plan whose remaining phases are all parked before a checkpoint renders the park; `fgos supervisor plans` shows the `headName` of the plan's recorded lead.
