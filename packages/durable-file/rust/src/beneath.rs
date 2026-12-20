@@ -3,6 +3,9 @@
 //! Every directory component and the leaf are opened no-follow, relative to a descriptor of the
 //! directory before it. The caller-supplied root is opened once, no-follow, so a symlinked root is
 //! refused as well. The bytes and the revision come from the one descriptor returned here.
+use crate::beneath_types::{
+    names, plain_name, refused, BeneathError, BeneathRefusal, DirIdentity, Read,
+};
 use rustix::fs::{fchmod, fstat, mkdirat, openat, statat, AtFlags, FileType, Mode, OFlags, CWD};
 use rustix::io::Errno;
 use sha2::{Digest, Sha256};
@@ -10,35 +13,8 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read as _};
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-use std::path::{Component, Path};
+use std::path::Path;
 
-/// A named reason the path may not be opened. None of them carries file content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BeneathRefusal {
-    /// The root, a directory component or the leaf is a symlink.
-    Symlink,
-    /// The relative path is absolute, empty or has `..`, or resolution left the root.
-    Escape,
-    /// The leaf is not a regular file, or a directory component is not a directory.
-    NotRegular,
-    /// The file is longer than the bound given to [`OpenedFile::read`].
-    TooLarge,
-}
-
-#[derive(Debug)]
-pub enum BeneathError {
-    Refused(BeneathRefusal),
-    Io(io::Error),
-}
-impl std::fmt::Display for BeneathError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Refused(why) => write!(f, "refused: {why:?}"),
-            Self::Io(error) => write!(f, "{error}"),
-        }
-    }
-}
-impl std::error::Error for BeneathError {}
 impl From<Errno> for BeneathError {
     fn from(errno: Errno) -> Self {
         Self::Io(errno.into())
@@ -53,13 +29,6 @@ pub enum Strategy {
     Openat2,
     /// One `openat` per component with `O_NOFOLLOW | O_DIRECTORY`.
     Walk,
-}
-
-/// Device and inode of a directory, for a re-check that a path still names the same directory.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DirIdentity {
-    pub dev: u64,
-    pub ino: u64,
 }
 
 fn identity_of(fd: BorrowedFd<'_>) -> Result<DirIdentity, BeneathError> {
@@ -110,22 +79,6 @@ impl Dir {
     }
 }
 
-/// `name` is one plain filename: not empty, not `.` or `..`, no separator.
-pub(crate) fn plain_name(name: &OsStr) -> Result<(), BeneathError> {
-    let mut parts = Path::new(name).components();
-    match (parts.next(), parts.next()) {
-        (Some(Component::Normal(only)), None) if only == name => Ok(()),
-        _ => Err(refused(BeneathRefusal::Escape)),
-    }
-}
-
-/// The bytes read from an [`OpenedFile`] and their revision (sha256, lowercase hex).
-#[derive(Debug)]
-pub struct Read {
-    pub bytes: Vec<u8>,
-    pub revision: String,
-}
-
 /// A regular file opened beneath a root, with the identity of the directory that holds it.
 #[derive(Debug)]
 pub struct OpenedFile {
@@ -158,26 +111,6 @@ impl OpenedFile {
         let revision = format!("{:x}", Sha256::digest(&bytes));
         Ok(Read { bytes, revision })
     }
-}
-
-fn refused(why: BeneathRefusal) -> BeneathError {
-    BeneathError::Refused(why)
-}
-
-/// Split a relative path into plain names; anything that is not a plain downward path is an escape.
-fn names(relative: &Path) -> Result<Vec<&OsStr>, BeneathError> {
-    let mut out = Vec::new();
-    for component in relative.components() {
-        match component {
-            Component::Normal(name) => out.push(name),
-            Component::CurDir => {}
-            _ => return Err(refused(BeneathRefusal::Escape)),
-        }
-    }
-    if out.is_empty() {
-        return Err(refused(BeneathRefusal::Escape));
-    }
-    Ok(out)
 }
 
 /// What a failed no-follow open of `name` under `dirfd` means. `None` is "does not exist".

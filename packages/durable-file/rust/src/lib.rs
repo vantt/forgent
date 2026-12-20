@@ -513,12 +513,17 @@ pub fn open_no_reparse(options: &mut OpenOptions, path: &Path) -> io::Result<fs:
     Ok(file)
 }
 
+mod beneath_types;
+pub use beneath_types::{BeneathError, BeneathRefusal, DirIdentity, Read};
 #[cfg(unix)]
 mod beneath;
-#[cfg(unix)]
+/// The Windows counterpart of the no-follow door (`beneath.rs`): the same names and the same refusals.
+#[cfg(windows)]
+#[path = "beneath_windows.rs"]
+mod beneath;
 pub use beneath::{
-    ensure_dir_beneath, open_beneath, open_beneath_with, open_dir_beneath, BeneathError,
-    BeneathRefusal, Dir, DirIdentity, OpenedFile, Read, Strategy,
+    ensure_dir_beneath, open_beneath, open_beneath_with, open_dir_beneath, Dir, OpenedFile,
+    Strategy,
 };
 
 #[cfg(unix)]
@@ -544,7 +549,7 @@ impl Dir {
             installed,
             temporary: None,
         };
-        beneath::plain_name(name).map_err(|e| {
+        beneath_types::plain_name(name).map_err(|e| {
             fail(
                 io::Error::new(io::ErrorKind::InvalidInput, e.to_string()),
                 "name-check",
