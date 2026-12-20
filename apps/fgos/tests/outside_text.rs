@@ -504,6 +504,7 @@ fn the_route_needs_its_protocol_and_a_known_op() {
 
 /// The SessionStart hook as a process over the project: the `additionalContext` it prints, or `None` for no output.
 /// `head` sets the environment of a head with no rotation waiting.
+#[cfg(unix)]
 fn session_start_context(project: &Path, head: bool) -> Option<String> {
     fs::create_dir_all(project.join(".fgos")).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_fgos"));
@@ -540,6 +541,9 @@ fn session_start_context(project: &Path, head: bool) -> Option<String> {
     )
 }
 
+// The session start hook prints nothing on Windows, where the head request socket does not exist (named gap:
+// backlog row p-nltemxpxeu).
+#[cfg(unix)]
 #[test]
 fn a_session_start_lists_the_changed_and_unheld_outside_units_and_a_clean_project_prints_nothing() {
     for head in [false, true] {
