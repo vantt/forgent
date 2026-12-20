@@ -230,6 +230,13 @@ pub(crate) fn make_private(path: &Path) -> io::Result<()> {
     if status == ERROR_SUCCESS {
         Ok(())
     } else {
-        Err(io::Error::from_raw_os_error(status as i32))
+        let cause = io::Error::from_raw_os_error(status as i32);
+        Err(io::Error::new(
+            cause.kind(),
+            format!(
+                "setting a private access list on {}: {cause}",
+                path.display()
+            ),
+        ))
     }
 }

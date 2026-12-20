@@ -219,6 +219,13 @@ fn io_failure(error: std::io::Error) -> Error {
     Error::new(ErrorCode::EventStoreIo, error.to_string())
 }
 
+fn io_failure_at(path: &Path, error: std::io::Error) -> Error {
+    Error::new(
+        ErrorCode::EventStoreIo,
+        format!("{}: {error}", path.display()),
+    )
+}
+
 /// `path` and every parent are real directories (created 0700 when absent), never a link.
 fn real_directory(path: &Path) -> Result<(), Error> {
     if let Some(parent) = path.parent() {
@@ -235,11 +242,11 @@ fn real_directory(path: &Path) -> Result<(), Error> {
     }
     match builder.create(path) {
         Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
-            return Err(io_failure(error))
+            return Err(io_failure_at(path, error))
         }
         _ => {}
     }
-    let meta = fs::symlink_metadata(path).map_err(io_failure)?;
+    let meta = fs::symlink_metadata(path).map_err(|e| io_failure_at(path, e))?;
     if !meta.is_dir() || is_link(&meta) {
         return Err(unsafe_directory(path));
     }
