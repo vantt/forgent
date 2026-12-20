@@ -235,7 +235,7 @@ export function holdLock(lockFile, name) {
   };
 }
 
-/** Run `call(loans)` with one Git loan per held lock; every loan is closed when the call returns or throws. */
+/** Run `call(loans)` with one Git loan per held lock (a lock the addon holds itself, `fd` null, is lent by its handle); every loan is closed when the call returns or throws. */
 function lend(addon, held, call) {
   if (held.length === 0) return call([]);
   handover ??= addon.takeGitHandover();
@@ -243,7 +243,7 @@ function lend(addon, held, call) {
   try {
     for (const lock of held) {
       if (lock.released) throw Object.assign(new Error(`lock-handle-released: ${lock.name}`), { code: 'lock-handle-released' });
-      loans.push(addon.mintGitLoan(handover, lock.fd, lock.name, lock.path, lock.killWaitMs, lock.lock, []));
+      loans.push(addon.mintGitLoan(handover, lock.fd ?? -1, lock.name, lock.path, lock.killWaitMs, lock.lock, []));
     }
     return call(loans);
   } finally {
