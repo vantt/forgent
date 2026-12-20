@@ -433,7 +433,14 @@ fn tree_digest(dir: &Path) -> Option<String> {
             if name.ends_with("-shm") || fgos_durable_file::is_own_temporary(&name) {
                 continue;
             }
-            hash.update(full.strip_prefix(root).ok()?.to_string_lossy().as_bytes());
+            // The same tree gives the same digest on every platform: names are joined by `/`.
+            hash.update(
+                full.strip_prefix(root)
+                    .ok()?
+                    .to_string_lossy()
+                    .replace('\\', "/")
+                    .as_bytes(),
+            );
             hash.update([0]);
             hash.update(fs::read(&full).ok()?);
             hash.update([1]);

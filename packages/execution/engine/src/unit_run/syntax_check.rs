@@ -41,9 +41,16 @@ pub fn unparsable_write(
     paths: &[String],
     search_path: Option<&str>,
 ) -> Option<Value> {
-    let env: Vec<(String, String)> = search_path
+    let mut env: Vec<(String, String)> = search_path
         .map(|dirs| vec![("PATH".to_string(), dirs.to_string())])
         .unwrap_or_default();
+    // A Windows process cannot start without its system directory in the environment (node aborts while it
+    // initialises), so the one variable that names it is kept with the narrowed search path.
+    if cfg!(windows) && !env.is_empty() {
+        if let Ok(system_root) = std::env::var("SystemRoot") {
+            env.push(("SystemRoot".to_string(), system_root));
+        }
+    }
     for path in paths.iter().filter(|p| is_script(p)) {
         // Skip absent paths, directories and symlinks: git commits a symlink's target string, not its target file.
         let Ok(meta) = std::fs::symlink_metadata(worktree.join(path)) else {
@@ -102,16 +109,21 @@ mod tests {
 
     #[test]
     fn a_script_node_cannot_check_is_unchecked_while_a_parse_failure_stays_unparsable() {
-        // No `node` can be found: the gate is `writes-unchecked` and names the file. The search path is a real
-        // directory that holds none: an empty path string falls back to the parent's search on Windows.
         let ok = tree_with("ok.mjs", "export const a = 1;\n");
-        let none = ok.to_string_lossy().into_owned();
-        let gate = unparsable_write(&ok, &["ok.mjs".into()], Some(&none)).expect("unchecked gate");
-        assert_eq!(gate["reason"], UNCHECKED, "{gate:#}");
-        assert!(
-            gate["detail"].as_str().unwrap().starts_with("ok.mjs: "),
-            "{gate:#}"
-        );
+        // No `node` can be found: the gate is `writes-unchecked` and names the file. The search path is a real
+        // directory that holds none. Windows starts a program it cannot find on that path from the parent's own
+        // search, so a missing `node` cannot be staged there.
+        #[cfg(unix)]
+        {
+            let none = ok.to_string_lossy().into_owned();
+            let gate =
+                unparsable_write(&ok, &["ok.mjs".into()], Some(&none)).expect("unchecked gate");
+            assert_eq!(gate["reason"], UNCHECKED, "{gate:#}");
+            assert!(
+                gate["detail"].as_str().unwrap().starts_with("ok.mjs: "),
+                "{gate:#}"
+            );
+        }
 
         // With `node` on the real PATH a parse failure is `writes-unparsable`, a good script passes.
         let real = std::env::var("PATH").ok();

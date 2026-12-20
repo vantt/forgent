@@ -369,7 +369,11 @@ pub fn reconcile_run(
         next.insert("reconciledAt".into(), json!(now()));
         if let Some(path) = &result_path {
             let relative = path.strip_prefix(&dir).unwrap_or(path);
-            next.insert("workerResultPath".into(), json!(relative.to_string_lossy()));
+            // The record names the file relative to the run, with `/` on every platform.
+            next.insert(
+                "workerResultPath".into(),
+                json!(relative.to_string_lossy().replace('\\', "/")),
+            );
         }
         write_json_atomic(&dir.join(RUN_FILE), &Value::Object(next))?;
     }
