@@ -30,7 +30,7 @@ test('fgos doctor --fix (CLI e2e) creates the gateway token file through the rea
   const fixedEntry = data.fixed.find((f) => f.id === 'gateway-token-configured');
   assert.ok(fixedEntry, 'doctor --fix did not report the gateway-token-configured fix');
   assert.equal(fixedEntry.changed, true);
-  assert.equal(statGatewayToken(path.join(homeDir, '.fgos')).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(statGatewayToken(path.join(homeDir, '.fgos')).mode & 0o777, 0o600);
   assert.equal(data.checks.find((c) => c.id === 'gateway-token-configured').passed, true);
   fs.rmSync(cwd, { recursive: true, force: true });
   fs.rmSync(homeDir, { recursive: true, force: true });

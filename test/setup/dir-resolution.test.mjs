@@ -26,11 +26,14 @@ function initGitWithWorktree(prefix) {
 
 // Two runs never share the wall clock: each row carries the time its check took, and the observe write-health row
 // words its lookback window as "since <now minus a fixed lookback>". Both are timing, not findings, so they are
-// normalized; every other field and message must still match exactly.
+// normalized, and so is the writer row's own process id, which is each doctor process's own pid where no session
+// names the writer; every other field and message must still match exactly.
 function withoutElapsed(checks) {
   return checks.map(({ elapsedMs: _elapsedMs, message, ...row }) => ({
     ...row,
-    message: typeof message === 'string' ? message.replace(/ since \d{4}-\d\d-\d\dT[\d:.]+Z/, ' since <window-start>') : message,
+    message: typeof message === 'string'
+      ? message.replace(/ since \d{4}-\d\d-\d\dT[\d:.]+Z/, ' since <window-start>').replace(/\{"id":\d+,/, '{"id":<pid>,')
+      : message,
   }));
 }
 
