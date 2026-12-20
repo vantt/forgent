@@ -1341,9 +1341,10 @@ impl GitDriver {
             .config(repo)?
             .into_iter()
             .rev()
-            .find(|(_, k, v)| {
-                k == "core.hookspath" && v.as_slice() != self.hooks.to_string_lossy().as_bytes()
-            })
+            // The driver's own `-c core.hooksPath` shows in the list as a command-line entry, whatever way
+            // its path is spelled (Windows spells the same directory more than one way); the repository's
+            // own policy is the last entry of a file.
+            .find(|(origin, k, _)| k == "core.hookspath" && !origin.starts_with(b"command line:"))
             .map(|(_, _, v)| v);
         Ok(match configured {
             Some(bytes) => {

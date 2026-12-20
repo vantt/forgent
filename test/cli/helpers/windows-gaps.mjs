@@ -5,7 +5,6 @@
 export const KNOWN_WINDOWS_GAPS = Object.freeze([
   'confinement',
   'path-shim',
-  'borrowed-hooks',
   'stray-scan',
   'signal-delivery',
   'door-kill',
@@ -33,11 +32,6 @@ export const WINDOWS_GAPS = Object.freeze({
     refusal: 'spawn-finds-only-exe-on-path',
     row: 'p-emr6bbfm2i',
     message: 'a Windows spawn resolves a bare program name to a .exe only, so a PATH-shim script cannot stand in for git, node or cargo',
-  }),
-  'borrowed-hooks': Object.freeze({
-    refusal: 'hook-not-run',
-    row: 'p-ohogugiojk',
-    message: 'a commit made through a borrowed Git child on Windows never runs the repository hooks, so a test that needs a hook to run or to reject cannot hold',
   }),
   'stray-scan': Object.freeze({
     refusal: 'process-scan-unsupported',
