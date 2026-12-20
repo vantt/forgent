@@ -16,7 +16,6 @@ use crate::snapshot::{build, Context, SessionClass, Snapshot, SnapshotRequest};
 use crate::standard::Standard;
 use crate::ConfigRefusal;
 
-#[cfg(unix)]
 use {
     crate::files::{check_mode, ModeFinding, PRIVATE_DIR_MODE},
     crate::locks::{hold, GLOBAL_CONFIG},
@@ -35,7 +34,6 @@ pub(crate) fn refused(code: &'static str, file: &str, why: Option<&str>) -> Snap
     refusal.into()
 }
 
-#[cfg(unix)]
 pub(crate) fn beneath(error: BeneathError) -> SnapshotError {
     match error {
         BeneathError::Refused(_) => ConfigRefusal::new("config-path-symlink").into(),
@@ -45,7 +43,6 @@ pub(crate) fn beneath(error: BeneathError) -> SnapshotError {
 
 /// The private directory `~/.fgos/private` (0700 when created; one that exists keeps its mode,
 /// which `modes` reports). A symlinked `~/.fgos` or `private` is `config-path-symlink`.
-#[cfg(unix)]
 pub fn ensure_private_dir(global_dir: &Path) -> Result<DirIdentity, SnapshotError> {
     let (parent, dir) = split_global(global_dir)?;
     ensure_dir_beneath(parent, &dir.join("private"), PRIVATE_DIR_MODE)
@@ -190,7 +187,6 @@ pub mod token {
 
     /// Creates `private/gateway-token` (0600, `text` and a newline) only when it is missing, under
     /// the `global-config` lock; `AlreadyExists` means a token was there and is kept, never rotated.
-    #[cfg(unix)]
     pub fn ensure(
         global_dir: &Path,
         lock_root: &Path,
@@ -267,7 +263,6 @@ pub mod accounts {
 /// Each of the four machine paths (spec section 9) that exists, opened without following a
 /// symlink; one whose mode differs is a finding, and with `fix` its mode is set through the
 /// descriptor it was opened by, never through the path.
-#[cfg(unix)]
 fn sweep(global_dir: &Path, fix: bool) -> Result<Vec<ModeFinding>, SnapshotError> {
     let (parent, dir) = split_global(global_dir)?;
     let mut out = Vec::new();
@@ -312,20 +307,17 @@ fn sweep(global_dir: &Path, fix: bool) -> Result<Vec<ModeFinding>, SnapshotError
 }
 
 /// The machine paths whose mode is not the expected one (0600 files, 0700 `private`).
-#[cfg(unix)]
 pub fn modes(global_dir: &Path) -> Result<Vec<ModeFinding>, SnapshotError> {
     sweep(global_dir, false)
 }
 
 /// Sets the expected mode on exactly the paths [`modes`] reports and returns them.
-#[cfg(unix)]
 pub fn fix_modes(global_dir: &Path) -> Result<Vec<ModeFinding>, SnapshotError> {
     sweep(global_dir, true)
 }
 
 /// Why the private directory or the token file is not in order, as a keyword (never a value):
 /// `private-missing`, `token-missing`, `token-invalid <reason>` or `unreadable`; none when both are.
-#[cfg(unix)]
 pub fn unready(global_dir: &Path) -> Option<String> {
     let reason = |error: SnapshotError| match error {
         SnapshotError::Refused(all) => all.first().map_or("unreadable".into(), |r| {

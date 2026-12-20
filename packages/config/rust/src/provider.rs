@@ -3,10 +3,6 @@
 //! answer: every write goes through `write::commit`, `migrate` or `relocate`; no code here opens a
 //! config file for writing. The session class comes from the `FGOS_CONFINED` marker, which is
 //! information for a polite refusal and never a boundary (`session.rs`). No answer carries a value.
-//!
-//! The write verbs and `check` need the write door and the findings engine, which are Unix only
-//! (`unix_verbs`); elsewhere they answer `config-platform-unsupported`, and the read verbs run as far
-//! as the file read path does.
 
 use std::borrow::Cow;
 use std::future::Future;
@@ -30,22 +26,7 @@ use crate::machine;
 use crate::session::session_class;
 use crate::snapshot::{snapshot, Context, SnapshotError, SnapshotRequest};
 
-#[cfg(unix)]
-mod unix_verbs;
-/// Where the write verbs and `check` cannot run: they refuse, naming the platform.
-#[cfg(not(unix))]
-mod unix_verbs {
-    use super::{refused, ConfigOutcome, Context, Refusal, SnapshotRequest, Verb};
-    use crate::ConfigRefusal;
-
-    pub(super) fn run(
-        _: &Context,
-        _: &SnapshotRequest,
-        _: &Verb,
-    ) -> Result<ConfigOutcome, Refusal> {
-        Err(refused(ConfigRefusal::new("config-platform-unsupported")))
-    }
-}
+mod write_verbs;
 
 pub const CONFIG_READ_OPERATION_ID: &str = "config.read";
 pub const CONFIG_WRITE_OPERATION_ID: &str = "config.write";
@@ -326,7 +307,7 @@ pub fn answer(req: &ConfigRequest) -> Result<ConfigOutcome, Refusal> {
         Verb::Show { .. } | Verb::Explain { .. } | Verb::Standard { .. } => {
             read(&ctx, &roots, &req.verb)
         }
-        _ => unix_verbs::run(&ctx, &roots, &req.verb),
+        _ => write_verbs::run(&ctx, &roots, &req.verb),
     }
 }
 

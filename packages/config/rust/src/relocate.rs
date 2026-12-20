@@ -4,7 +4,6 @@
 //! after the machine check, from a backup, in one durable replace. A crash between the stages
 //! leaves a key in both files, and the destination wins (the snapshot reports a notice).
 //! No error or report carries a value.
-#![cfg(unix)]
 use std::io;
 use std::path::{Path, PathBuf};
 

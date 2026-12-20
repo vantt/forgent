@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-#[cfg(unix)]
 use {
     crate::{snapshot::SnapshotError, ConfigRefusal},
     fgos_holder_lock::{Acquire, LockScope, ScopeError, Wait},
@@ -24,7 +23,6 @@ pub fn scope_params(fgos_dir: &Path, lock_root: &Path) -> BTreeMap<String, Strin
 
 /// Takes `lock` for the caller's scope. A lock that stays held or times out is
 /// `config-write-conflict` (`lock-held`): the loser writes nothing.
-#[cfg(unix)]
 pub(crate) fn hold(
     lock: &str,
     fgos_dir: &Path,

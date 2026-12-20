@@ -81,12 +81,6 @@
       "meaning": "A write was aimed at a legacy config.json."
     },
     {
-      "id": "config-platform-unsupported",
-      "origin": "chosen",
-      "section": "9",
-      "meaning": "The platform has no write door or findings engine for this verb."
-    },
-    {
       "id": "config-token-invalid",
       "origin": "chosen",
       "section": "8, 9",
