@@ -368,7 +368,7 @@ pub fn judge(run: &Run, id: &str) -> Option<RowResult> {
     }))
 }
 
-/// Makes the store's directories under the Git common dir real 0700 directories for the project at `root`: the
+/// Makes the store's directories under the Git common dir real private (0700 on Unix) directories for the project at `root`: the
 /// setup context (the repository, then the strict `eventStore` config) names the open root, and the Event Store
 /// crate prepares it. The one piece of glue the lock-directory fix and `fgos init` share.
 pub(crate) fn prepare_store_directories(root: &Path, state_root: &Path) -> Result<bool, String> {
@@ -388,7 +388,11 @@ pub fn fix(run: &Run, id: &str) -> Option<FixResult> {
         Ok(changed) => FixResult::done(
             id,
             changed,
-            "Event Store locks directory and its parents up to the Git common dir are mode 0700",
+            if cfg!(windows) {
+                "Event Store locks directory and its parents up to the Git common dir are private (no write access for other accounts)"
+            } else {
+                "Event Store locks directory and its parents up to the Git common dir are mode 0700"
+            },
         ),
         Err(message) => FixResult::done(id, false, message),
     })
