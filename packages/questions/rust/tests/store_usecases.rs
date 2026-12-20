@@ -1123,7 +1123,7 @@ fn the_events_carry_the_ids_and_authors_the_contract_names() {
     assert_eq!(events[2].payload["by"], "m-1/a-handle");
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 #[test]
 fn every_verb_refuses_on_a_platform_the_event_store_does_not_run_on() {
     let (log, checkout) = (MemLog::default(), checkout());
