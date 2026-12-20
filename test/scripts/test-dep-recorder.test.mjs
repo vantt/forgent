@@ -33,13 +33,14 @@ test('the recorder writes the repository files a test process loads, reads, list
     fs.writeFileSync(stagedAddon, '');
     fs.writeFileSync(path.join(dir, 'x.test.mjs'), [
       "import fs from 'node:fs';",
+      "import { fileURLToPath } from 'node:url';",
       "import { spawnSync } from 'node:child_process';",
       "import './lib/helper.mjs';",
       "fs.readFileSync(new URL('./data/note.txt', import.meta.url));",
-      "fs.readdirSync(new URL('./data/', import.meta.url).pathname.replace(/\\/$/, ''));",
+      "fs.readdirSync(fileURLToPath(new URL('./data/', import.meta.url)).replace(/[\\\\/]$/, ''));",
       "fs.existsSync(new URL('./absent.json', import.meta.url));",
       "fs.readFileSync('/etc/hosts');",
-      "spawnSync(process.execPath, [new URL('./tool.mjs', import.meta.url).pathname]);",
+      "spawnSync(process.execPath, [fileURLToPath(new URL('./tool.mjs', import.meta.url))]);",
       '',
     ].join('\n'));
     fs.writeFileSync(path.join(dir, 'probe.test.mjs'), [

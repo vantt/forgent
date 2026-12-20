@@ -19,7 +19,8 @@ function stagedRun(base, name) {
   fs.mkdirSync(dir, { recursive: true });
   // Keep the name `sleep`: a coreutils multi-call binary dispatches on argv[0].
   const host = path.join(dir, 'sleep');
-  fs.copyFileSync(fs.realpathSync('/bin/sleep'), host);
+  // Windows has no sleep binary and no process scan: a run directory there only needs an executable file of that name.
+  fs.copyFileSync(process.platform === 'win32' ? process.execPath : fs.realpathSync('/bin/sleep'), host);
   fs.chmodSync(host, 0o755);
   return { dir, host };
 }
