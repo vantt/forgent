@@ -884,10 +884,6 @@ mod tests {
         .is_err());
     }
 
-    #[cfg_attr(
-        windows,
-        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
-    )]
     #[test]
     fn the_model_directory_is_the_configured_one_under_dot_fgos_by_default_and_in_the_tree_when_configured(
     ) {
@@ -1058,10 +1054,6 @@ mod tests {
     /// Owns the wiring of search space `authority` into `locate`. The merge rule is owned by the model crate's
     /// test and the unit hits by the search crate's; no test proves that the host's one synchronous call waits,
     /// falls back and picks the index up again.
-    #[cfg_attr(
-        windows,
-        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
-    )]
     #[test]
     fn a_cold_locate_that_cannot_wait_answers_by_text_and_says_why_and_the_next_call_ranks_components_by_meaning(
     ) {
@@ -1143,10 +1135,6 @@ mod tests {
         }
     }
 
-    #[cfg_attr(
-        windows,
-        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
-    )]
     #[test]
     fn render_check_fails_naming_the_view_whose_generated_block_was_hand_edited() {
         let root = seeded_repository("check-hand-edit");
