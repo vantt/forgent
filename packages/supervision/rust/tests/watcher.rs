@@ -55,6 +55,8 @@ struct World {
     review_starts: RefCell<Vec<i64>>,
     /// The review answer ended without a usable result: the next read says `Failed`.
     review_failed: RefCell<bool>,
+    /// The wake door refuses while set.
+    wake_refuses: RefCell<bool>,
     /// How many `done` calls fail before one succeeds.
     review_done_failures: RefCell<u32>,
     /// The live heads whose request socket the fake kernel table does not hold.
@@ -150,6 +152,9 @@ impl Definitions for World {
 impl Wake for World {
     fn wake(&self, kind: &str, subject: &str) -> WakeOutcome {
         self.wakes.borrow_mut().push(format!("{kind} {subject}"));
+        if *self.wake_refuses.borrow() {
+            return WakeOutcome::Refused;
+        }
         WakeOutcome::Woken
     }
     fn stop_stuck(&self, _subject: &str) -> StopOutcome {
@@ -456,6 +461,7 @@ fn a_status_commit_makes_the_next_idle_tick_a_full_one_and_the_idle_interval_hol
         last_tick: Some(1000),
         last_full_tick: Some(1000),
         review_started: None,
+        review_failed: None,
     });
     at(&w, 1100);
     let quiet = run(&w, None, &settings(Action::None));
@@ -500,6 +506,7 @@ fn a_late_commit_inside_the_lookback_is_asked_for() {
         last_tick: Some(1600),
         last_full_tick: Some(1000),
         review_started: None,
+        review_failed: None,
     });
     at(&w, 1700);
     w.rows.borrow_mut().push(row("plan-ready", "p1", "t-old"));
@@ -652,6 +659,7 @@ fn an_idle_tick_runs_no_definition_and_an_active_one_fetches_and_runs_them() {
         last_tick: Some(1000),
         last_full_tick: Some(1000),
         review_started: None,
+        review_failed: None,
     });
     at(&w, 1100);
     let idle = run(&w, None, &settings(Action::None));
@@ -674,6 +682,7 @@ fn every_tick_holding_the_lock_refreshes_questions_once_and_a_busy_one_does_not(
         last_tick: Some(1000),
         last_full_tick: Some(1000),
         review_started: None,
+        review_failed: None,
     });
     at(&w, 1100);
     run(&w, None, &settings(Action::None)); // idle
@@ -700,6 +709,7 @@ fn a_runner_failure_leaves_last_tick_unchanged_and_the_next_tick_raises_the_even
         last_tick: Some(1000),
         last_full_tick: Some(1000),
         review_started: None,
+        review_failed: None,
     };
     *w.state.borrow_mut() = Some(before);
     at(&w, 2000);
@@ -824,6 +834,7 @@ fn an_edge_between_an_idle_tick_and_the_next_full_tick_is_raised_with_no_lookbac
         last_tick: Some(1000),
         last_full_tick: Some(1000),
         review_started: None,
+        review_failed: None,
     });
     let mut s = settings(Action::None);
     s.lookback_sec = 0;
@@ -981,7 +992,7 @@ fn a_review_with_no_bindable_executor_starts_none_and_raises_one_event_per_cause
 }
 
 #[test]
-fn a_review_that_ended_without_a_usable_answer_clears_the_marker_and_starts_afresh() {
+fn a_review_that_ended_without_a_usable_answer_waits_one_bound_then_starts_afresh() {
     let (w, s) = review_due_world();
     at(&w, 1000);
     run(&w, None, &s);
@@ -991,12 +1002,21 @@ fn a_review_that_ended_without_a_usable_answer_clears_the_marker_and_starts_afre
         "the start names its instant"
     );
 
-    // The run crashed with no answer, inside the bound: the next tick starts a new one.
+    // The run crashed with no answer, inside the bound: the marker clears, and the level row waits
+    // one bound from the failure instead of restarting on every tick.
     *w.review_failed.borrow_mut() = true;
-    at(&w, 1060);
+    for t in [1060, 1120, 1659] {
+        at(&w, t);
+        let paced = run(&w, None, &s);
+        assert_eq!(paced.errors, 0);
+        assert_eq!(*w.review_starts.borrow(), [1000], "tick {t}");
+    }
+    assert_eq!(w.state.borrow().unwrap().review_started, None);
+    at(&w, 1660);
     let afresh = run(&w, None, &s);
     assert_eq!(afresh.errors, 0);
-    assert_eq!(*w.review_starts.borrow(), [1000, 1060]);
+    assert_eq!(*w.review_starts.borrow(), [1000, 1660]);
+    assert_eq!(w.state.borrow().unwrap().review_failed, None);
     assert!(w.reviews_done.borrow().is_empty());
 }
 
@@ -1417,4 +1437,69 @@ fn lead_turn_ended_id_is_stable_for_one_idle_period_and_routes_through_configure
     assert_eq!(action(&s, LEAD_TURN_ENDED_KIND), Action::WakeSupervisor);
     s.actions.insert(LEAD_TURN_ENDED_KIND.into(), Action::None);
     assert_eq!(action(&s, LEAD_TURN_ENDED_KIND), Action::None);
+}
+
+// No other test proves it: 290 error rows reached the metrics with an empty `fgos.watcher.problem`, because
+// most `errors += 1` sites named nothing.
+#[test]
+fn every_failing_port_counts_an_error_that_names_its_source() {
+    let problem = |w: &World, s: &Settings, source: &str| {
+        let report = run(w, None, s);
+        assert!(report.errors > 0, "{source}");
+        assert!(
+            report.problems.iter().any(|p| p.starts_with(source)),
+            "{source}: {:?}",
+            report.problems
+        );
+    };
+    let s = settings(Action::WakeSupervisor);
+    let busy_world = || {
+        let w = World::default();
+        w.pace_rows.borrow_mut().push(row("active", "x", "t"));
+        at(&w, 1000);
+        w
+    };
+
+    let w = busy_world();
+    *w.refresh_fails.borrow_mut() = true;
+    problem(&w, &s, "questions: down");
+
+    let w = busy_world();
+    *w.run_fails.borrow_mut() = true;
+    problem(&w, &s, "definitions: runner failed");
+
+    let w = busy_world();
+    *w.raise_refused.borrow_mut() = true;
+    w.rows
+        .borrow_mut()
+        .push(row("coordination-help", "x", "2026-12-02T10:00:00Z"));
+    problem(&w, &s, "raise: store-unavailable: refused");
+
+    let w = busy_world();
+    w.rows
+        .borrow_mut()
+        .push(row("session-no-result", "x", "2026-12-02T10:00:00Z"));
+    let mut notify = settings(Action::Notify);
+    notify.default_action = Action::Notify;
+    *w.notifier_refuses.borrow_mut() = true;
+    problem(&w, &notify, "notify: refused: no");
+}
+
+// No other test proves it: a wake the door refused used to count as `woke-supervisor`.
+#[test]
+fn a_refused_wake_is_an_error_with_its_problem_and_not_woke_supervisor() {
+    let w = World::default();
+    *w.wake_refuses.borrow_mut() = true;
+    w.pace_rows.borrow_mut().push(row("active", "x", "t"));
+    w.rows
+        .borrow_mut()
+        .push(row("plan-no-result", "x", "2026-12-02T10:00:00Z"));
+    at(&w, 1000);
+    let report = run(&w, None, &settings(Action::WakeSupervisor));
+    assert_eq!(report.wakes, 0);
+    assert_eq!(report.outcome, Outcome::Error);
+    assert!(report
+        .problems
+        .iter()
+        .any(|p| p.starts_with("wake: refused")));
 }

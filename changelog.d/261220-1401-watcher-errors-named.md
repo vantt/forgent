@@ -1,0 +1,1 @@
+- Fixed: every watcher error now names its problem (source and cause) in the tick record, a wake the door refused is an error tick instead of `woke-supervisor`, and a periodic review that settled failed waits one in-flight bound before the next start instead of restarting on every tick.

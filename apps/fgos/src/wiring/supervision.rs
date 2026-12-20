@@ -2952,6 +2952,7 @@ impl watcher::TickState for TickFiles {
             last_tick: v["lastTick"].as_i64(),
             last_full_tick: v["lastFullTick"].as_i64(),
             review_started: v["reviewStarted"].as_i64(),
+            review_failed: v["reviewFailed"].as_i64(),
         })
     }
 
@@ -2963,6 +2964,7 @@ impl watcher::TickState for TickFiles {
                 "lastTick": state.last_tick,
                 "lastFullTick": state.last_full_tick,
                 "reviewStarted": state.review_started,
+                "reviewFailed": state.review_failed,
             }),
         )
     }

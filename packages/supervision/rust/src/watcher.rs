@@ -136,6 +136,9 @@ pub struct State {
     pub last_tick: Option<i64>,
     pub last_full_tick: Option<i64>,
     pub review_started: Option<i64>,
+    /// When a started review last settled `Failed`: a `review-due` row starts no new one until the
+    /// in-flight bound has passed since.
+    pub review_failed: Option<i64>,
 }
 
 /// Fetch the trunk's remote-tracking ref.
@@ -544,6 +547,12 @@ fn raise_findings(
     Ok(())
 }
 
+/// Counts one error and names it, `<source>: <detail>`: every error row carries its problem.
+fn fail(r: &mut TickReport, source: &str, detail: impl std::fmt::Display) {
+    r.errors += 1;
+    r.problems.push(format!("{source}: {detail}"));
+}
+
 /// One tick. Never panics on a port failure; failures are counted in the report.
 pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
     let mut r = TickReport {
@@ -565,9 +574,9 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             emit(ports, &r, (0, 0));
             return r;
         }
-        Err(_) => {
+        Err(e) => {
             r.outcome = Outcome::Error;
-            r.errors += 1;
+            fail(&mut r, "lock", e);
             emit(ports, &r, (0, 0));
             return r;
         }
@@ -585,30 +594,30 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
                 if let Err(e) = raise_findings(ports, &unit_run_id, findings, &mut r) {
                     // An undeliverable finding settles the unit blocked without recording done so
                     // the watcher records the problem and the next periodic review can start.
-                    r.errors += 1;
-                    r.problems.push(format!("review-findings: {e}"));
+                    fail(&mut r, "review-findings", e);
                     state.review_started = None;
                 } else if let Err(e) = ports.review.done(started, &unit_run_id) {
-                    r.errors += 1;
-                    r.problems.push(format!("review-done: {e}"));
+                    fail(&mut r, "review-done", e);
                 } else {
                     settled_this_tick = true;
                     state.review_started = None;
                 }
             }
-            Ok(ReviewSettlement::Failed) => state.review_started = None,
-            Ok(ReviewSettlement::Running) => {}
-            Err(e) => {
-                r.errors += 1;
-                r.problems.push(format!("review-settle: {e}"));
+            Ok(ReviewSettlement::Failed) => {
+                state.review_started = None;
+                // A review that sat a whole bound with no answer has already waited; one that failed
+                // early has not.
+                state.review_failed = (!expired).then_some(now);
             }
+            Ok(ReviewSettlement::Running) => {}
+            Err(e) => fail(&mut r, "review-settle", e),
         }
     }
-    if ports.questions.refresh().is_err() {
-        r.errors += 1;
+    if let Err(e) = ports.questions.refresh() {
+        fail(&mut r, "questions", e);
     }
-    let counts = ports.portfolio.counts().unwrap_or_else(|_| {
-        r.errors += 1;
+    let counts = ports.portfolio.counts().unwrap_or_else(|e| {
+        fail(&mut r, "portfolio", e);
         (0, 0)
     });
 
@@ -618,8 +627,8 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         .run(std::slice::from_ref(&settings.pace_definition), None)
     {
         Ok(rows) => !rows.is_empty(),
-        Err(_) => {
-            r.errors += 1;
+        Err(e) => {
+            fail(&mut r, "pace", e);
             true
         }
     };
@@ -635,8 +644,8 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             .status_changed_since(state.last_tick.unwrap_or(now))
         {
             Ok(changed) => changed,
-            Err(_) => {
-                r.errors += 1;
+            Err(e) => {
+                fail(&mut r, "status-changed", e);
                 false
             }
         };
@@ -660,8 +669,8 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         return r;
     }
 
-    if ports.fetch.fetch().is_err() {
-        r.errors += 1;
+    if let Err(e) = ports.fetch.fetch() {
+        fail(&mut r, "fetch", e);
     }
     let mut defs = Vec::new();
     for path in &settings.definitions {
@@ -674,8 +683,8 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
     let since = state.last_full_tick.unwrap_or(now) - settings.lookback_sec;
     let mut rows = match ports.definitions.run(&defs, Some(since)) {
         Ok(rows) => rows,
-        Err(_) => {
-            r.errors += 1;
+        Err(e) => {
+            fail(&mut r, "definitions", e);
             r.outcome = Outcome::Error;
             emit(ports, &r, counts);
             return r;
@@ -693,10 +702,7 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             ts: Some(d.since),
             unmeasured: false,
         })),
-        Err(e) => {
-            r.errors += 1;
-            r.problems.push(format!("head-sockets: {e}"));
-        }
+        Err(e) => fail(&mut r, "head-sockets", e),
     }
     match ports.definitions.head_alive() {
         Ok(true) => match ports.definitions.user_manager_gone_since() {
@@ -712,16 +718,10 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
                 unmeasured: false,
             }),
             Ok(None) => {}
-            Err(e) => {
-                r.errors += 1;
-                r.problems.push(format!("user-manager: {e}"));
-            }
+            Err(e) => fail(&mut r, "user-manager", e),
         },
         Ok(false) => {}
-        Err(e) => {
-            r.errors += 1;
-            r.problems.push(format!("head-alive: {e}"));
-        }
+        Err(e) => fail(&mut r, "head-alive", e),
     }
 
     // A tick wakes at most once, with the oldest event that routed to a wake. Every row becomes an
@@ -773,7 +773,14 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
     let answers = ports.queue.raise(events.clone());
     match answers {
         // A batch answered with a different number of answers is as unusable as a refused one.
-        Ok(answers) if answers.len() != events.len() => r.errors += events.len() as u64,
+        Ok(answers) if answers.len() != events.len() => {
+            r.errors += events.len() as u64;
+            r.problems.push(format!(
+                "raise: {} answers for {} rows",
+                answers.len(),
+                events.len()
+            ));
+        }
         Ok(answers) => {
             for (event, answer) in events.iter().zip(answers) {
                 match answer {
@@ -813,7 +820,10 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         }
         // The whole batch was refused, so no row was recorded: one error per row, as the per-row
         // raise counted them, and no action runs.
-        Err(_) => r.errors += events.len() as u64,
+        Err(e) => {
+            r.errors += events.len() as u64;
+            r.problems.push(format!("raise: {e}"));
+        }
     }
 
     // The stuck row stays while the queue is not shrinking, so a busy head is asked again next tick.
@@ -822,7 +832,7 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             StopOutcome::Stopped => true,
             StopOutcome::Kept => false,
             StopOutcome::Refused => {
-                r.errors += 1;
+                fail(&mut r, "stuck", "stop refused");
                 false
             }
         },
@@ -844,7 +854,7 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
                         wake(ports, &oldest.kind, &oldest.subject, &mut r);
                     }
                 }
-                Err(_) => r.errors += 1,
+                Err(e) => fail(&mut r, "queue", e),
             }
         }
     }
@@ -865,6 +875,7 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             last_tick: Some(now),
             last_full_tick: Some(now),
             review_started: state.review_started,
+            review_failed: state.review_failed,
         },
     );
     emit(ports, &r, counts);
@@ -887,9 +898,13 @@ fn run_action(
             let in_flight = state
                 .review_started
                 .is_some_and(|start| now - start < ports.review.in_flight_bound_sec());
+            // A failed review waits one in-flight bound before the level row starts another.
+            let paced = state
+                .review_failed
+                .is_some_and(|failed| now - failed < ports.review.in_flight_bound_sec());
             if settled_this_tick {
                 let _ = ports.queue.review_handled(&event.id);
-            } else if !in_flight {
+            } else if !in_flight && !paced {
                 if let Some(cause) = ports.review.unbindable_cause() {
                     // One event per cause and review episode: the id is fixed by kind, cause and the
                     // review-due row's own ts, so every later tick finds it a duplicate.
@@ -906,24 +921,23 @@ fn run_action(
                             r.raised +=
                                 answers.iter().filter(|a| matches!(a, Raised::New)).count() as u64;
                         }
-                        Err(_) => r.errors += 1,
+                        Err(e) => fail(r, "review-unbindable", e),
                     }
                     return false;
                 }
                 match ports.review.start(now) {
                     Ok(()) => {
                         state.review_started = Some(now);
+                        state.review_failed = None;
                     }
-                    Err(error) => {
-                        r.errors += 1;
-                        r.problems.push(format!("start-review: {error}"));
-                    }
+                    Err(error) => fail(r, "start-review", error),
                 }
             }
         }
         Action::Notify => match ports.notifier.notify(event) {
             NotifyOutcome::Sent => r.notifies += 1,
-            NotifyOutcome::Refused(_) | NotifyOutcome::Unavailable => r.errors += 1,
+            NotifyOutcome::Refused(why) => fail(r, "notify", format!("refused: {why}")),
+            NotifyOutcome::Unavailable => fail(r, "notify", "unavailable"),
         },
         Action::None => {}
     }
@@ -939,15 +953,17 @@ pub fn action(settings: &Settings, kind: &str) -> Action {
 }
 
 fn wake(ports: &Ports, kind: &str, subject: &str, r: &mut TickReport) {
-    r.wakes += 1;
+    // A refused wake woke nobody: it is an error row, never `woke-supervisor`.
     if ports.wake.wake(kind, subject) == WakeOutcome::Refused {
-        r.errors += 1;
+        fail(r, "wake", format!("refused ({kind} {subject})"));
+    } else {
+        r.wakes += 1;
     }
 }
 
 fn save_state(ports: &Ports, r: &mut TickReport, state: State) {
-    if ports.state.save(state).is_err() {
-        r.errors += 1;
+    if let Err(e) = ports.state.save(state) {
+        fail(r, "state", e);
     }
 }
 
