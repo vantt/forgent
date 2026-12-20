@@ -5272,9 +5272,14 @@ impl RunWorld {
             .collect::<Vec<_>>()
             .join(":");
         world.path = format!("{}:{agent_free}", node_dir.display());
+        // macOS keeps `true` under /usr/bin only.
+        let true_bin = ["/bin/true", "/usr/bin/true"]
+            .into_iter()
+            .find(|path| Path::new(path).exists())
+            .unwrap();
         fs::write(
             world.home.join(".fgos/config.yaml"),
-            "runner:\n  executors:\n    stub:\n      kind: agent\n      providerModel: stub\n      allowCrossProvider: true\n      invocations:\n        - id: stub-cli\n          via: cli\n          adapter: cli-spawn\n          command: /bin/true\n          args: [\"{prompt}\"]\n",
+            format!("runner:\n  executors:\n    stub:\n      kind: agent\n      providerModel: stub\n      allowCrossProvider: true\n      invocations:\n        - id: stub-cli\n          via: cli\n          adapter: cli-spawn\n          command: {true_bin}\n          args: [\"{{prompt}}\"]\n"),
         )
         .unwrap();
         world.project_config("runner:\n  defaults:\n    tier: standard\n  modelPolicies:\n    stub:\n      standard: stub-model\n  capabilities:\n    docs:write:\n      prefer:\n        - executor: stub\n      tier: standard\n");
