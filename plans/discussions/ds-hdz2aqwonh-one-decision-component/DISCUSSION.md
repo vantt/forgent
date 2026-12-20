@@ -92,6 +92,9 @@ Out of scope (R7, held since round 1): deterministic choices in code (`bind`, ri
   for before marking acceptance criteria.
 - 2026-12-20 15:40: Owner: "dùng mô hình hexagon để dễ chuyển đổi clef/jev" (hexagonal, so Clef/Jev swap).
   Shaper proposed the core/port/adapter split (R14).
+- 2026-12-20 15:45: Owner asked ChoiceModel or SystemOneModel. Shaper recommended `ChoiceModel` (names what the
+  port does; rules, Haiku and fakes are not System One models). Owner: "ok ChoiceModel; đồng ý cho câu 2 và câu 3"
+  (live session outside the port; draft the acceptance list). Shaper minted ODC-D1..D7 and wrote §6, §7.
 
 ## 6. Thiết kế đã chốt {#design}
 
