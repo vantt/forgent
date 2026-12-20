@@ -7,7 +7,7 @@ use fgos_yaml_doc::{write_frontmatter, Value as YamlValue};
 use super::blob::blob_sha;
 use super::frontmatter::{emit_entry, entries, patch_front, split, Field, ParseError};
 use crate::model::checks::{check_classification, check_link};
-use crate::model::item::Item;
+use crate::model::item::{held_priority, Item};
 use crate::model::refusal::{code, Refusal};
 use crate::model::stage::{derive_stage, StageInput};
 use crate::model::view::View;
@@ -85,14 +85,17 @@ pub(crate) fn invalid(field: &str, reason: &str) -> Refusal {
 /// A file's value must be a value the item's field can hold.
 pub(crate) fn check_shape(field: &str, now: Option<&Field>) -> Result<(), Refusal> {
     match field {
-        "title" | "priority" | "area" => {
+        "title" | "area" => {
             let text = now.and_then(Field::text).map(str::trim);
-            match text {
-                None | Some("") => return Err(invalid(field, "required")),
-                Some(p) if field == "priority" && !priorities().iter().any(|x| x == p) => {
-                    return Err(invalid(field, "not-in-vocabulary"))
-                }
-                _ => {}
+            if matches!(text, None | Some("")) {
+                return Err(invalid(field, "required"));
+            }
+        }
+        // `P0` is the only priority a file may name; no line is none.
+        "priority" => {
+            let text = now.and_then(Field::text).map(str::trim);
+            if !matches!(text, None | Some("") | Some("P0")) {
+                return Err(invalid(field, "not-in-vocabulary"));
             }
         }
         "goalRank" if now.is_some_and(|f| !matches!(f, Field::Int(i) if *i >= 0)) => {
@@ -136,7 +139,10 @@ pub fn item_fields(item: &Item) -> Fields {
         item.status_b.as_deref().unwrap_or(&item.status),
     );
     opt(&mut f, "statusC", &item.status_c);
-    text(&mut f, "priority", &item.priority);
+    // Only `P0` is rendered: the retired P1-P3 and the empty priority have no line (VO-D10).
+    if item.priority == "P0" {
+        text(&mut f, "priority", &item.priority);
+    }
     text(&mut f, "area", &item.area);
     if item.domain != DEFAULT_DOMAIN {
         text(&mut f, "domain", &item.domain);
@@ -246,8 +252,18 @@ pub fn render_item_over(view: &View, id: &str, text: &str) -> Result<RenderedIte
         return render_new(item, text);
     };
     let (head, front, close, body) = (parts.head, parts.front, parts.close, parts.body);
-    let wanted = item_fields(item);
     let present = entries(front);
+    let mut wanted = item_fields(item);
+    // A file written before P1-P3 were retired keeps its line as written: it reads as no priority, so the render
+    // neither drops it (a rewrite of every old row) nor adds one to a row that has none (VO-D10).
+    if !wanted.contains_key("priority") {
+        if let Some(legacy) = present.iter().find(|e| {
+            e.key == "priority"
+                && matches!(&e.field, Field::Str(v) if matches!(v.trim(), "P1" | "P2" | "P3"))
+        }) {
+            wanted.insert("priority".to_owned(), legacy.field.clone());
+        }
+    }
     let edits: Vec<(&str, Option<&Field>)> = ITEM_KEYS
         .iter()
         .filter_map(|key| {
@@ -290,6 +306,8 @@ pub fn item_fields_of_text(text: &str) -> Result<Fields, ParseError> {
         let default = match (entry.key.as_str(), &entry.field) {
             ("domain", Field::Str(v)) => v == DEFAULT_DOMAIN,
             ("workType", Field::Str(v)) => v == DEFAULT_WORK_TYPE,
+            // A file written before P1-P3 were retired still names one; it reads as no priority.
+            ("priority", Field::Str(v)) => matches!(v.trim(), "" | "P1" | "P2" | "P3"),
             _ => false,
         };
         if known && !default {
@@ -380,7 +398,7 @@ pub fn item_of_text(
     )?;
     let mut item = Item::blank(id);
     item.title = required("title")?;
-    item.priority = required("priority")?;
+    item.priority = held_priority(&value("priority").unwrap_or_default());
     item.area = required("area")?;
     item.domain = domain;
     item.work_type = work_type;

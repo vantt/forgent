@@ -214,7 +214,7 @@ and keep the worktree. The row then goes the full path; nothing is lost.
 In the status-report shape of `../_shared/owner-communication.md`. Put the full report in the plan's `reports/` directory, named with `fgos convention path --kind report`.
 
 A repeatable fact you learned that must not be lost is a backlog row, and you open it yourself with `fgos backlog add --input -`
-(one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`, `priority`; the door mints the id, stamps
+(one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`; the door mints the id, stamps
 `createdBy` from your own Identity and leaves the row's file pending until the next `fgos backlog checkpoint` renders
 and lands it with the index). `fgos session write` on `plans/backlog/*` edits a row's prose, never a fact; a row's facts are `fgos backlog
 set|link`, and the link to the work it came out of is written in the same breath: `fgos backlog link <new id>

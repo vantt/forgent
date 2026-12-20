@@ -46,7 +46,10 @@ pub fn is_row_status(status: &str) -> bool {
             .contains_key(status)
 }
 
-pub const ITEM_PRIORITIES: &[&str] = &["P0", "P1", "P2", "P3"];
+/// The priorities a backlog row may hold: none or the owner's `P0`. P1-P3 are retired (VO-D10); a file written before
+/// that still names one and reads as none.
+pub const ITEM_PRIORITIES: &[&str] = &["", "P0"];
+const RETIRED_PRIORITIES: &[&str] = &["P1", "P2", "P3"];
 pub const ITEM_BODY_SECTIONS: &[&str] = &["Why", "Done when", "Notes"];
 
 pub const DISCUSSION_STATUSES: &[&str] = &["open", "paused", "settled"];
@@ -67,6 +70,8 @@ pub enum PortfolioRefusal {
     StatusUnknown(String),
     #[error("priority-unknown: {0}")]
     PriorityUnknown(String),
+    #[error("priority-retired: {0}")]
+    PriorityRetired(String),
     #[error("body-section-missing: {0}")]
     BodySectionMissing(String),
     #[error("item-not-found: {0}")]
@@ -313,14 +318,16 @@ pub fn read_backlog_item(rel_path: &Path, text: &str) -> Result<BacklogItem, Por
         )));
     }
 
-    let priority = scalar("priority").ok_or_else(|| {
-        PortfolioRefusal::KeyMissing(format!("{path_str}: missing required key 'priority'"))
-    })?;
-    if !ITEM_PRIORITIES.contains(&priority.as_str()) {
+    // No priority line is none; a file written before P1-P3 were retired still names one and reads as none.
+    let priority = scalar("priority").unwrap_or_default();
+    if !ITEM_PRIORITIES.contains(&priority.as_str())
+        && !RETIRED_PRIORITIES.contains(&priority.as_str())
+    {
         return Err(PortfolioRefusal::PriorityUnknown(format!(
             "{path_str}: unknown priority '{priority}'"
         )));
     }
+    let priority = fgos_work_item::model::item::held_priority(&priority);
 
     let area = scalar("area").ok_or_else(|| {
         PortfolioRefusal::KeyMissing(format!("{path_str}: missing required key 'area'"))
@@ -582,7 +589,7 @@ fn render_backlog_item(
             "unknown status '{status}'"
         )));
     }
-    if !ITEM_PRIORITIES.contains(&priority) {
+    if !ITEM_PRIORITIES.contains(&priority) && !RETIRED_PRIORITIES.contains(&priority) {
         return Err(PortfolioRefusal::PriorityUnknown(format!(
             "unknown priority '{priority}'"
         )));
@@ -605,7 +612,15 @@ fn render_backlog_item(
     let mut view = fgos_work_item::model::view::View::default();
     view.items.insert(
         id.to_owned(),
-        crate_item(id, title, status, priority, area, created, created_by),
+        crate_item(
+            id,
+            title,
+            status,
+            &fgos_work_item::model::item::held_priority(priority),
+            area,
+            created,
+            created_by,
+        ),
     );
     fgos_work_item::render::render_item(&view, id, &prose)
         .map(|rendered| rendered.text)
@@ -660,7 +675,7 @@ pub fn render_new_item(
     }
 
     let status = req.status.as_deref().unwrap_or("proposed");
-    let priority = req.priority.as_deref().unwrap_or("P2");
+    let priority = req.priority.as_deref().unwrap_or_default();
     let area = req.area.as_deref().unwrap_or(UNPLACED_AREA);
     let created = req.created.as_str();
     let why = req.why.as_deref().unwrap_or("...");
@@ -712,6 +727,7 @@ pub fn generate_backlog_index_for_commit(
     root: &Path,
     tracked: &std::collections::HashSet<String>,
     committing: &[String],
+    lens: &IndexLens<'_>,
 ) -> Result<String, CommitIndexError> {
     let report = check_portfolio(
         root,
@@ -766,7 +782,7 @@ pub fn generate_backlog_index_for_commit(
             items: refused,
         });
     }
-    generate_backlog_index(&items, &report.discussions, &report.plans).map_err(|e| {
+    generate_backlog_index(&items, &report.discussions, &report.plans, lens).map_err(|e| {
         CommitIndexError::Invalid {
             detail: e.to_string(),
             items: Vec::new(),
@@ -824,11 +840,12 @@ pub(super) fn backlog_index(
     repo: &fgos_git::RepoHandle,
     root: &Path,
     committing: &[String],
+    lens: &IndexLens<'_>,
 ) -> Result<String, fgos_supervision::portfolio::IndexError> {
     use fgos_supervision::portfolio::IndexError;
     let tracked = tracked_item_paths(driver, repo)
         .map_err(|cause| IndexError::from(format!("write-status-unreadable: {cause}")))?;
-    generate_backlog_index_for_commit(root, &tracked, committing).map_err(|why| match why {
+    generate_backlog_index_for_commit(root, &tracked, committing, lens).map_err(|why| match why {
         CommitIndexError::Unreadable(why) => IndexError::from(format!("{INDEX_UNREADABLE}{why}")),
         CommitIndexError::Invalid { detail, items } => IndexError {
             detail: format!("{INDEX_ITEM_INVALID}{detail}"),
@@ -838,11 +855,32 @@ pub(super) fn backlog_index(
     })
 }
 
+/// What the index reads besides the item files: the row order (the owner lens, from `backlog_host::value_order`) and
+/// the record whose value facts the Priority column shows. The files carry neither.
+#[derive(Clone, Copy)]
+pub struct IndexLens<'a> {
+    pub order: &'a [String],
+    pub store: &'a fgos_work_item::model::view::View,
+}
+
+impl IndexLens<'static> {
+    /// No order and no record: rows by created then id, and no tier shown.
+    pub fn none() -> Self {
+        static EMPTY: std::sync::OnceLock<fgos_work_item::model::view::View> =
+            std::sync::OnceLock::new();
+        IndexLens {
+            order: &[],
+            store: EMPTY.get_or_init(Default::default),
+        }
+    }
+}
+
 /// Generates the markdown index for `plans/backlog.md`.
 pub fn generate_backlog_index(
     items: &[BacklogItem],
     discussions: &[Discussion],
     plans: &[PlanRef],
+    lens: &IndexLens<'_>,
 ) -> Result<String, PortfolioRefusal> {
     use fgos_work_item::render::{render_index, CitingDiscussion, CitingPlan};
     let mut view = fgos_work_item::model::view::View::default();
@@ -895,8 +933,15 @@ pub fn generate_backlog_index(
             keep_open: Vec::new(),
         })
         .collect();
-    Ok(render_index(&view, &paths, &discussions, &plans)
-        .expect("every item of the view has a path in the map"))
+    for (id, item) in &mut view.items {
+        if let Some(held) = lens.store.items.get(id) {
+            item.value = held.value.clone();
+        }
+    }
+    Ok(
+        render_index(&view, &paths, &discussions, &plans, lens.order)
+            .expect("every item of the view has a path in the map"),
+    )
 }
 
 /// `ds-<id>` of a discussion directory name `ds-<id>-<slug>`.
@@ -1297,18 +1342,21 @@ pub fn check_portfolio(
     if options.check_index {
         let index_path = plans_root.join("backlog.md");
         if !items.is_empty() || index_path.exists() {
-            let expected = match generate_backlog_index(&items, &discussions, &plans) {
-                Ok(index) => index,
-                Err(e) => {
-                    errors.push(e.to_string());
-                    String::new()
-                }
-            };
+            let expected =
+                match generate_backlog_index(&items, &discussions, &plans, &IndexLens::none()) {
+                    Ok(index) => index,
+                    Err(e) => {
+                        errors.push(e.to_string());
+                        String::new()
+                    }
+                };
             if !index_path.exists() {
                 errors.push("index-missing: plans/backlog.md does not exist".to_string());
             } else {
                 let actual = fs::read_to_string(&index_path)?;
-                if actual.trim() != expected.trim() {
+                // The row order and the Priority column come from the record (the owner lens, the tier), which the
+                // files do not carry: the drift is a row that differs in any other column, or a missing or extra row.
+                if !fgos_work_item::render::same_index(&actual, &expected) {
                     errors.push(
                         "index-drift: plans/backlog.md does not match freshly generated index"
                             .to_string(),
@@ -1433,6 +1481,7 @@ impl AddRefusal {
                 | "input-invalid"
                 | "key-missing"
                 | "priority-unknown"
+                | "priority-retired"
                 | "status-unknown"
                 | "frontmatter-invalid"
         )
@@ -1690,6 +1739,14 @@ fn read_row_text(input: &[u8]) -> Result<RowText, AddRefusal> {
     };
     if row.area.is_empty() {
         return Err(PortfolioRefusal::KeyMissing("area".to_owned()).into());
+    }
+    // P1-P3 are retired (VO-D10): a new row names none, or the owner's P0.
+    if RETIRED_PRIORITIES.contains(&row.priority.as_str()) {
+        return Err(PortfolioRefusal::PriorityRetired(format!(
+            "'{}' is retired: a row holds no priority, or the owner's P0 (its tier is `backlog set --tier`)",
+            row.priority
+        ))
+        .into());
     }
     // The schema's own refusal for an unknown priority, before anything is written. The size of the file is checked
     // on the real row, once it is written with its caller and id.

@@ -10,12 +10,12 @@ const PROSE: &str = "\n# Why\n\nbecause\n\n# Done when\n\nit works\n\n# Notes\n\
 #[test]
 fn an_item_renders_in_todays_byte_layout_with_its_prose_untouched() {
     let mut c = created("p-7r4yxkqx3e", "Idle leads: cannot be woken", "proposed");
-    c.priority = "P1".into();
+    c.priority = "P0".into();
     c.area = "session-host".into();
     c.created_by = Some("supervisor:fgos-udwl@fg-server2".into());
     let rendered = render_item(&item_view(c), "p-7r4yxkqx3e", PROSE).unwrap();
     let expected = format!(
-        "---\nid: p-7r4yxkqx3e\ntitle: \"Idle leads: cannot be woken\"\nstatus: proposed\npriority: P1\narea: session-host\ncreated: 2026-12-10\ncreatedBy: supervisor:fgos-udwl@fg-server2\n---\n{PROSE}"
+        "---\nid: p-7r4yxkqx3e\ntitle: \"Idle leads: cannot be woken\"\nstatus: proposed\npriority: P0\narea: session-host\ncreated: 2026-12-10\ncreatedBy: supervisor:fgos-udwl@fg-server2\n---\n{PROSE}"
     );
     assert_eq!(rendered.text, expected);
     assert_eq!(prose_of(&rendered.text).unwrap(), PROSE);
@@ -48,7 +48,7 @@ fn store_facts_render_after_area_and_unset_ones_leave_no_line() {
     let text = render_item(&item_view(c), "p-a", "").unwrap().text;
     assert_eq!(
         text,
-        "---\nid: p-a\ntitle: t\nstatus: todo\nstatusC: in-review\npriority: P2\narea: work\nworkType: bug\nsource:\n  - ds-x\ndependsOn:\n  - p-b\nparent: p-c\ngoalRank: 2\nactive: true\nceiling: plan\ncreated: 2026-12-10\n---\n"
+        "---\nid: p-a\ntitle: t\nstatus: todo\nstatusC: in-review\narea: work\nworkType: bug\nsource:\n  - ds-x\ndependsOn:\n  - p-b\nparent: p-c\ngoalRank: 2\nactive: true\nceiling: plan\ncreated: 2026-12-10\n---\n"
     );
 }
 
@@ -106,11 +106,11 @@ fn a_render_over_a_file_keeps_frontmatter_entries_it_does_not_model_where_they_a
     // A file claim-planner wrote: planner and host lines between modeled ones, a comment after one.
     let file = "---\nid: p-a\ntitle: \"old title\"\nstatus: todo\nplanner: planner-7\nhost: fg-server2\n# claimed on 2026-12-09\npriority: P2\narea: work\ncreated: 2026-12-10\n---\nprose stays\n";
     let mut c = created("p-a", "a much longer new title", "todo");
-    c.priority = "P1".into();
+    c.priority = "P0".into();
     let out = render_item_over(&item_view(c), "p-a", file).unwrap().text;
     assert_eq!(
         out,
-        "---\nid: p-a\ntitle: a much longer new title\nstatus: todo\nplanner: planner-7\nhost: fg-server2\n# claimed on 2026-12-09\npriority: P1\narea: work\ncreated: 2026-12-10\n---\nprose stays\n"
+        "---\nid: p-a\ntitle: a much longer new title\nstatus: todo\nplanner: planner-7\nhost: fg-server2\n# claimed on 2026-12-09\npriority: P0\narea: work\ncreated: 2026-12-10\n---\nprose stays\n"
     );
 }
 

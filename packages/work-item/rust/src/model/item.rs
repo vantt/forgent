@@ -45,6 +45,16 @@ pub struct Item {
     pub value: ValueRecord,
 }
 
+/// The priority an item holds (VO-D10): `P0` or none. P1-P3 are retired; an old event or file that names one folds to
+/// none, and nothing in the store is rewritten.
+pub fn held_priority(priority: &str) -> String {
+    if priority == "P0" {
+        priority.to_owned()
+    } else {
+        String::new()
+    }
+}
+
 impl Item {
     /// An item with no fact yet, at the id it enters the record under: what an initial load fills in from the row
     /// file it reads.

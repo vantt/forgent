@@ -237,7 +237,6 @@ fn row(title: &str) -> Value {
         "doneWhen": "A head opens its own row with one verb and the row is on origin.",
         "notes": "Opened through the door.",
         "area": "supervision",
-        "priority": "P2",
     })
 }
 
@@ -342,6 +341,13 @@ fn each_broken_cap_or_rule_is_refused_by_its_own_code_and_writes_nothing() {
         refused(scene.add(&with("priority", json!("P9")), "lead")),
         "priority-unknown"
     );
+    // P1-P3 are retired (VO-D10): a new row names none or the owner's P0.
+    for retired in ["P1", "P2", "P3"] {
+        assert_eq!(
+            refused(scene.add(&with("priority", json!(retired)), "lead")),
+            "priority-retired"
+        );
+    }
     let unresolved = portfolio::add_backlog_row(
         &scene.project,
         row("A row").to_string().as_bytes(),
@@ -1168,7 +1174,7 @@ fn source(
 }
 
 /// A reported block becomes a row discovered from the run's item, in one `created` event that carries the link, the
-/// source's area and a P2 priority (a P0 ask is not the worker's to make); the same title from the same source again,
+/// source's area and no priority (P1-P3 are retired and a P0 ask is not the worker's to make); the same title from the same source again,
 /// case and spacing aside, is refused by the door; a run with no single source item records nothing.
 #[test]
 fn discovered_work_is_recorded_from_its_source_item_once_through_the_door() {
@@ -1200,7 +1206,7 @@ fn discovered_work_is_recorded_from_its_source_item_once_through_the_door() {
             item.area.as_str(),
             item.priority.as_str()
         ),
-        ("Fix the cache", "supervision", "P2")
+        ("Fix the cache", "supervision", "")
     );
     let created = scene
         .events()

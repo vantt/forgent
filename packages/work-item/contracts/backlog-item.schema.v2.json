@@ -41,7 +41,7 @@
     }
   },
   "type": "object",
-  "required": ["id", "title", "status", "priority", "area", "created"],
+  "required": ["id", "title", "status", "area", "created"],
   "properties": {
     "id": {
       "type": "string",
@@ -127,7 +127,7 @@
       "enum": ["P0", "P1", "P2", "P3"],
       "x-fgos-owner": "store",
       "x-fgos-reverse-load": true,
-      "description": "Store-owned priority key (P0-P3). Never hand-written except via reverse load."
+      "description": "Store-owned: only P0 (the owner's expedite) is held and rendered; no line is none. P1-P3 are retired (VO-D10): a file written before still names one and reads as none."
     },
     "area": {
       "type": "string",

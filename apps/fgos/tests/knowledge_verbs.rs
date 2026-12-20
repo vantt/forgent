@@ -321,7 +321,6 @@ fn a_handoff_request_naming_a_backlog_row_is_accepted_and_an_unknown_id_is_refus
             "doneWhen": "Admission decided the request.",
             "notes": "Handed off by a retrospective item.",
             "area": "documentation",
-            "priority": "P3",
         })
         .to_string(),
     )

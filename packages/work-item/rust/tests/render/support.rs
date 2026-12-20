@@ -32,7 +32,8 @@ pub fn created(id: &str, title: &str, status: &str) -> Created {
         title: title.into(),
         domain: "coding".into(),
         work_type: "feature".into(),
-        priority: "P2".into(),
+        // No priority: P1-P3 are retired (VO-D10), so an item renders no `priority` line unless it is P0.
+        priority: String::new(),
         area: "work".into(),
         status: status.into(),
         status_b: None,

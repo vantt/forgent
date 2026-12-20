@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// The event kinds that only mean "capacity changed": they matter only when a plan can start.
-pub const CAPACITY_KINDS: [&str; 2] = ["lane-freed", "plan-priority-changed"];
+pub const CAPACITY_KINDS: [&str; 1] = ["lane-freed"];
 
 /// The queue as the wake door and the supervisor verbs see it; `Queue` is the real one.
 pub trait Drain {

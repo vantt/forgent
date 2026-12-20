@@ -53,7 +53,8 @@ fn view_of_item_file(text: &str) -> View {
     let f = item_fields_of_text(text).unwrap();
     let need = |k: &str| str_of(&f, k).unwrap_or_else(|| panic!("no {k}"));
     let mut c = created(&need("id"), &need("title"), &need("status"));
-    c.priority = need("priority");
+    // A file written before P1-P3 were retired names one; it reads as none.
+    c.priority = str_of(&f, "priority").unwrap_or_default();
     c.area = need("area");
     c.created = need("created");
     c.status_c = str_of(&f, "statusC");

@@ -61,7 +61,7 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
    unsure (`domainUnsure`), ask the owner one line and wait; park nothing else behind it.
 2. **Backlog row.** For an actionable request, open one row with `fgos backlog add --input -` (supervision spec §4.3):
    put one JSON object on stdin carrying `title` (one line, at most 200 characters), `why`, `doneWhen`, `notes`,
-   `area` and `priority`. `area` is a free label; for a code row, pick the component with
+   `area` (and `priority: "P0"` only for an owner expedite; P1-P3 are retired and refused `priority-retired`). `area` is a free label; for a code row, pick the component with
    `fgos coding authority locate "<sentence>"`. The door mints the id (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json),
    stamps `created: <today>` and `createdBy: secretary:<your handle>` from your own Identity, records the row's facts as
    one `created` event and the row's prose file as a pending portfolio file: nothing is committed and

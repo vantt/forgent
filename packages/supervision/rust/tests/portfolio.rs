@@ -389,7 +389,7 @@ fn plan(
 fn only_refused_ready_plans_need_admission_judgement() {
     use fgos_supervision::portfolio::refused_ready_plan;
     for status in ["ready", "done", "withdrawn", "running", "draft", "old"] {
-        for broken in ["priority: invalid", "priority: P1\nfootprint: invalid"] {
+        for broken in ["footprint: invalid", "priority: P1\nfootprint: invalid"] {
             let text = format!("---\nstatus: {status}\n{broken}\n---\n# No phase table\n");
             assert!(read_plan("refused", &text).is_err());
             assert_eq!(refused_ready_plan(&text), status == "ready");

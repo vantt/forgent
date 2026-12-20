@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use super::item::priorities;
 use crate::model::refusal::{code, Refusal};
 use crate::model::view::View;
 
@@ -43,26 +42,31 @@ fn cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', " ")
 }
 
-/// The index. Columns are ID, Title, Status, Priority, Area and Citing; rows sort by priority, created, id.
+/// The index. Columns are ID, Title, Status, Priority, Area and Citing. The rows follow `order`, the item ids in the
+/// value order the caller computed (the owner lens, the order every reader of next work shares); an item `order` does
+/// not name follows, by created then id. The Priority column shows `P0`, else the item's tier, else nothing.
 /// `paths` maps an item id to its file path relative to `plans/` (`backlog/<file>` or `backlog-archive/<file>`);
 /// an item with no entry has no file to link and is an `unknown-item` error, never a guessed path. The status
-/// column is the item's rendered status; rows rank by the vocabulary's priority list.
+/// column is the item's rendered status.
 pub fn render_index(
     view: &View,
     paths: &BTreeMap<String, String>,
     discussions: &[CitingDiscussion],
     plans: &[CitingPlan],
+    order: &[String],
 ) -> Result<String, Refusal> {
-    let rank = |p: &str| {
-        priorities()
-            .iter()
-            .position(|x| x == p)
-            .unwrap_or(usize::MAX)
-    };
+    let rank: BTreeMap<&str, usize> = order
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(n, id)| (id.as_str(), n))
+        .collect();
     let mut items: Vec<_> = view.items.values().collect();
     items.sort_by(|a, b| {
-        rank(&a.priority)
-            .cmp(&rank(&b.priority))
+        let at =
+            |i: &crate::model::item::Item| rank.get(i.id.as_str()).copied().unwrap_or(usize::MAX);
+        at(a)
+            .cmp(&at(b))
             .then_with(|| a.created.cmp(&b.created))
             .then_with(|| a.id.cmp(&b.id))
     });
@@ -116,11 +120,38 @@ pub fn render_index(
             item.id,
             cell(&item.title).trim(),
             item.status_b.as_deref().unwrap_or(&item.status),
-            item.priority,
+            if item.priority.is_empty() {
+                item.value.tier.as_ref().map_or("", |t| t.value.as_str())
+            } else {
+                item.priority.as_str()
+            },
             cell(&item.area).trim(),
         ));
     }
     Ok(out)
+}
+
+/// Whether two index texts show the same rows: the header, and every row's cells but the Priority column, in any
+/// order. The order and the tier come from the record (the owner lens), so a reader that only has the files compares
+/// what the files hold.
+pub fn same_index(a: &str, b: &str) -> bool {
+    let rows = |text: &str| {
+        let (mut head, mut rows) = (Vec::new(), Vec::new());
+        for line in text.trim().lines() {
+            if line.starts_with("| [") {
+                let mut cells: Vec<&str> = line.split(" | ").collect();
+                if cells.len() > 3 {
+                    cells.remove(3);
+                }
+                rows.push(cells.join(" | "));
+            } else {
+                head.push(line.to_owned());
+            }
+        }
+        rows.sort();
+        (head, rows)
+    };
+    rows(a) == rows(b)
 }
 
 /// A closed item's file that still sits in the open directory, and where it belongs.

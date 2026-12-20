@@ -8,20 +8,25 @@ use fgos_work_item::render::{archive_moves, render_index, CitingDiscussion, Citi
 use crate::render::support::*;
 
 #[test]
-fn the_index_keeps_todays_columns_and_orders_rows_by_priority_created_id() {
+fn the_index_keeps_todays_columns_follows_the_given_order_and_shows_p0_or_the_tier() {
     let mut a = created("p-a", "Pipe | title", "proposed");
     a.priority = "P1".into();
     let mut b = created("p-b", "Urgent", "done");
     b.priority = "P0".into();
     let mut c = created("p-c", "Older", "proposed");
-    c.priority = "P1".into();
     c.created = "2026-12-01".into();
-    let view = view_of(vec![
+    let mut view = view_of(vec![
         fgos_work_item::Event::Created(Box::new(a)),
         fgos_work_item::Event::Created(Box::new(b)),
         fgos_work_item::Event::Created(Box::new(c)),
         artifact_status("plan:alpha", "running", "k1"),
     ]);
+    // The tier of p-c shows where the row holds no priority; p-a's retired P1 folded to none and shows nothing.
+    view.items.get_mut("p-c").unwrap().value.tier = Some(fgos_work_item::model::value::Fact {
+        value: "dod".into(),
+        evidence: "test".into(),
+        source: "set".into(),
+    });
     let mut paths = BTreeMap::new();
     paths.insert(
         "p-b".to_string(),
@@ -41,42 +46,36 @@ fn the_index_keeps_todays_columns_and_orders_rows_by_priority_created_id() {
         source: vec!["p-a".into()],
         keep_open: Vec::new(),
     }];
-    let text = render_index(&view, &paths, &discussions, &plans).unwrap();
+    // p-a is named last in the order and the rest follow by created then id.
+    let order = vec!["p-b".to_string(), "p-c".to_string()];
+    let text = render_index(&view, &paths, &discussions, &plans, &order).unwrap();
     assert_eq!(
         text,
         "# Product Backlog\n\n\
 | ID | Title | Status | Priority | Area | Citing |\n\
 |---|---|---|---|---|---|\n\
 | [p-b](backlog-archive/p-b-urgent.md) | Urgent | done | P0 | work | - |\n\
-| [p-c](backlog/p-c.md) | Older | proposed | P1 | work | - |\n\
-| [p-a](backlog/p-a.md) | Pipe \\| title | proposed | P1 | work | [ds-1](discussions/ds-1-x/DISCUSSION.md) (open), [alpha](alpha/plan.md) (running) |\n"
+| [p-c](backlog/p-c.md) | Older | proposed | dod | work | - |\n\
+| [p-a](backlog/p-a.md) | Pipe \\| title | proposed |  | work | [ds-1](discussions/ds-1-x/DISCUSSION.md) (open), [alpha](alpha/plan.md) (running) |\n"
     );
+    // The files carry neither the order nor the tier: a reader that has only them compares what they hold.
+    let mut files_only = view.clone();
+    files_only.items.get_mut("p-c").unwrap().value.tier = None;
+    let by_created = render_index(&files_only, &paths, &discussions, &plans, &[]).unwrap();
+    assert_ne!(text, by_created);
+    assert!(fgos_work_item::render::same_index(&text, &by_created));
+    assert!(!fgos_work_item::render::same_index(
+        &text,
+        &by_created.replace("| Older |", "| Newer |")
+    ));
 }
 
 #[test]
 fn an_item_with_no_file_path_is_an_error_not_a_guessed_link() {
     let view = item_view(created("p-a", "a", "todo"));
-    let err = render_index(&view, &BTreeMap::new(), &[], &[]).unwrap_err();
+    let err = render_index(&view, &BTreeMap::new(), &[], &[], &[]).unwrap_err();
     assert_eq!(err.code, fgos_work_item::model::refusal::code::UNKNOWN_ITEM);
     assert_eq!(err.carries["id"], "p-a");
-}
-
-#[test]
-fn rows_rank_by_the_vocabulary_priority_list() {
-    let mut late = created("p-a", "late", "todo");
-    late.priority = "P3".into();
-    let mut early = created("p-b", "early", "todo");
-    early.priority = "P0".into();
-    let view = view_of(vec![
-        fgos_work_item::Event::Created(Box::new(late)),
-        fgos_work_item::Event::Created(Box::new(early)),
-    ]);
-    let paths = [("p-a", "backlog/p-a.md"), ("p-b", "backlog/p-b.md")]
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
-    let text = render_index(&view, &paths, &[], &[]).unwrap();
-    assert!(text.find("p-b").unwrap() < text.find("p-a").unwrap());
 }
 
 #[test]

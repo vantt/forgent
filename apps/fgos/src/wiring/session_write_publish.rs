@@ -593,7 +593,12 @@ fn publish_with_edit(
                 .map_err(|why| refusal(&why.code, why.detail_with_note()));
         }
         let index = |at: &Path, committing: &[String]| {
-            portfolio::backlog_index(&checkout.driver, &checkout.repo, at, committing)
+            let (order, store) = super::backlog_host::index_inputs(&checkout.main);
+            let lens = portfolio::IndexLens {
+                order: &order,
+                store: &store,
+            };
+            portfolio::backlog_index(&checkout.driver, &checkout.repo, at, committing, &lens)
         };
         backlog_checkpoint::with_record_port(
             &checkout.main,

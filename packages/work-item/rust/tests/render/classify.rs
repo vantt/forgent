@@ -263,10 +263,10 @@ fn a_layer_b_status_in_the_file_is_mapped_to_layer_a_before_the_transition_check
 fn a_layer_c_that_does_not_map_to_the_status_is_refused() {
     let view = item_view_in("todo");
     let last = render_item(&view, "p-a", "").unwrap().text;
-    let ok = last.replace("priority:", "statusC: queued\npriority:");
+    let ok = last.replace("area:", "statusC: queued\narea:");
     assert_eq!(refusal_of(&view, &last, &ok, "statusC"), None);
     // in-review maps to awaiting-approval, not to the item's todo.
-    let bad = last.replace("priority:", "statusC: in-review\npriority:");
+    let bad = last.replace("area:", "statusC: in-review\narea:");
     assert_eq!(
         refusal_of(&view, &last, &bad, "statusC").as_deref(),
         Some(code::UNKNOWN_LAYER_C)
@@ -277,17 +277,17 @@ fn a_layer_c_that_does_not_map_to_the_status_is_refused() {
 fn an_unknown_domain_or_work_type_is_refused() {
     let view = item_view_in("todo");
     let last = render_item(&view, "p-a", "").unwrap().text;
-    let domain = last.replace("priority:", "domain: nowhere\npriority:");
+    let domain = last.replace("area:", "domain: nowhere\narea:");
     assert_eq!(
         refusal_of(&view, &last, &domain, "domain").as_deref(),
         Some(code::UNKNOWN_DOMAIN)
     );
-    let work_type = last.replace("priority:", "workType: poem\npriority:");
+    let work_type = last.replace("area:", "workType: poem\narea:");
     assert_eq!(
         refusal_of(&view, &last, &work_type, "workType").as_deref(),
         Some(code::UNKNOWN_WORK_TYPE)
     );
-    let fine = last.replace("priority:", "workType: bug\npriority:");
+    let fine = last.replace("area:", "workType: bug\narea:");
     assert_eq!(refusal_of(&view, &last, &fine, "workType"), None);
 }
 
@@ -330,9 +330,8 @@ fn a_required_fact_dropped_or_a_value_of_the_wrong_shape_is_refused() {
     let refused = |edited: String, field: &str| refusal_of(&view, &last, &edited, field);
     for (edited, field) in [
         (last.replace("title: t\n", ""), "title"),
-        (last.replace("priority: P2\n", ""), "priority"),
         (last.replace("area: work\n", ""), "area"),
-        (last.replace("priority: P2", "priority: P9"), "priority"),
+        (last.replace("area:", "priority: P9\narea:"), "priority"),
         (
             last.replace("created:", "goalRank: high\ncreated:"),
             "goalRank",
@@ -353,7 +352,7 @@ fn a_required_fact_dropped_or_a_value_of_the_wrong_shape_is_refused() {
         );
     }
     let fine = last
-        .replace("priority: P2", "priority: P0")
+        .replace("area:", "priority: P0\narea:")
         .replace("created:", "goalRank: 3\nactive: true\ncreated:");
     assert_eq!(refusal_of(&view, &last, &fine, "priority"), None);
     assert_eq!(refusal_of(&view, &last, &fine, "goalRank"), None);

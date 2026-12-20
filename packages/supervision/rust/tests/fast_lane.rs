@@ -21,7 +21,6 @@ fn row() -> Row {
         id: "p-abcdef2345".into(),
         title: "Fix one-hunk supervision edge case".into(),
         status: "open".into(),
-        priority: "P2".into(),
         area: Some("supervision".into()),
         why: "The supervision edge case described in `p-abcdef2345` behaves as specified without waiting on a full planning cycle.".into(),
         done_when: "The behaviour described in `p-abcdef2345`'s Done when holds and is covered by its owning test.".into(),

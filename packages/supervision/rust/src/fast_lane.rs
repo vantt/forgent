@@ -13,7 +13,6 @@ pub struct Row {
     pub id: String,
     pub title: String,
     pub status: String,
-    pub priority: String,
     /// The row's `area` label, printed into the plan; `None` when it names none.
     pub area: Option<String>,
     /// The row's Why: the plan's Outcome.
@@ -236,7 +235,6 @@ contract: plan-v1
 title: "{title}"
 lane: fast
 status: ready
-priority: {priority}
 blockedBy: []
 base: {base}
 host: {host}
@@ -300,7 +298,6 @@ None.
 - If the fix exceeds 6 code files, touches a guarded path, or needs an owner decision, withdraw the plan, keep the worktree, and raise `fast-lane-escalated` for the full path.
 - Rollback: revert the single land commit.
 "#,
-        priority = row.priority,
         base = facts.base,
         host = facts.host,
         created = facts.created,

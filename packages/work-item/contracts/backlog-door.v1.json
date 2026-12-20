@@ -14,7 +14,7 @@
       },
       "required": ["input"],
       "answer": { "id": "minted item id", "path": "pending row file path", "version": "accepted event key", "pending": true, "related": [{ "id": "open row id", "title": "its title", "reason": "one line: names <id>, a directed phrase, or meaning rank <n>" }], "relatedNote": "the add writes no edge: link the rows that matter", "searchUnavailable": "the reason, only when the meaning search could not run", "warnings": ["dup-check-skipped: <detail> when duplicate search could not run, or near-row: <id> (<path>) scores <score>: if it is the same work, extend that row and close this one (up to three, best first); otherwise empty"] },
-      "refusals": ["key-missing", "priority-unknown", "stage-not-derivable", "unknown-domain", "unknown-work-type", "caller-unresolved", "near-duplicate", "text-over-cap", "priority-owner-only", "input-invalid", "section-missing", "status-not-proposed", "item-exists", "pending-file-write-failed", "lock-busy"]
+      "refusals": ["key-missing", "priority-unknown", "priority-retired", "stage-not-derivable", "unknown-domain", "unknown-work-type", "caller-unresolved", "near-duplicate", "text-over-cap", "priority-owner-only", "input-invalid", "section-missing", "status-not-proposed", "item-exists", "pending-file-write-failed", "lock-busy"]
     },
     {
       "verb": "set",

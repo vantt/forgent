@@ -406,15 +406,6 @@ impl<'a> Checker<'a> {
         if !vocabulary.statuses.iter().any(|s| s == status) {
             errors.push(fm(status_error(get("status"))));
         }
-        if !get("priority")
-            .and_then(Value::as_str)
-            .is_some_and(|p| vocabulary.priorities.iter().any(|v| v == p))
-        {
-            errors.push(fm(format!(
-                "priority must be one of {}",
-                vocabulary.priorities.join(", ")
-            )));
-        }
         if strings(get("blockedBy")).is_none() {
             errors.push(fm(
                 "blockedBy must be a list of plan directory names".to_owned()

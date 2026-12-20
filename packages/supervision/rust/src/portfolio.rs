@@ -56,7 +56,6 @@ pub struct Vocabulary {
     pub statuses: Vec<String>,
     /// The statuses a phase row may carry: the plan statuses plus `parked`.
     pub phase_statuses: Vec<String>,
-    pub priorities: Vec<String>,
     /// The known phase-table columns.
     pub table_columns: Vec<String>,
     /// The known columns a table may omit (`wave`): every other known column is required.
@@ -94,7 +93,6 @@ pub fn vocabulary() -> &'static Vocabulary {
         Vocabulary {
             statuses: list("statuses"),
             phase_statuses: list("phaseStatuses"),
-            priorities: list("priorities"),
             table_columns: list("tableColumns"),
             optional_columns: list("optionalColumns"),
             head_name_max: number("max"),
@@ -112,8 +110,6 @@ pub enum PlanRefusal {
     FrontmatterMissing(String),
     #[error("plan-status-unknown: {0}")]
     StatusUnknown(String),
-    #[error("plan-priority-unknown: {0}")]
-    PriorityUnknown(String),
     #[error("plan-frontmatter-entry-invalid: {0}")]
     FrontmatterEntryInvalid(String),
     #[error("plan-host-invalid: {0}")]
@@ -138,7 +134,6 @@ impl PlanRefusal {
         match self {
             PlanRefusal::FrontmatterMissing(_) => "plan-frontmatter-missing",
             PlanRefusal::StatusUnknown(_) => "plan-status-unknown",
-            PlanRefusal::PriorityUnknown(_) => "plan-priority-unknown",
             PlanRefusal::FrontmatterEntryInvalid(_) => "plan-frontmatter-entry-invalid",
             PlanRefusal::HostInvalid(_) => "plan-host-invalid",
             PlanRefusal::TableMissing(_) => "phase-table-missing",
@@ -351,10 +346,8 @@ pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
     if !vocab.statuses.contains(&status) {
         return Err(PlanRefusal::StatusUnknown(format!("{dir}: {status:?}")));
     }
+    // `priority` is optional since P1-P3 were retired (VO-D10): a plan that still has the line passes, whatever it says.
     let priority = scalar("priority");
-    if !vocab.priorities.contains(&priority) {
-        return Err(PlanRefusal::PriorityUnknown(format!("{dir}: {priority:?}")));
-    }
     let lane = Some(scalar("lane")).filter(|l| !l.is_empty());
     if let Some(l) = &lane {
         if !vocab.lanes.contains(l) {

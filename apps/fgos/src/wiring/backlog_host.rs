@@ -225,6 +225,33 @@ fn claim_deviation(
     door.claim_deviation(address, &answered, why, &|view| lens_inputs(root, view))
 }
 
+/// The ids of every open non-goal row in the owner lens's order, with the flow facts and signals the supervisor's pull
+/// reads: the row order of `plans/backlog.md`, so the file shows the order `query ready` answers. Rows the lens does
+/// not name (closed ones, goals) are left to the caller's own tie-break.
+pub fn value_order(root: &Path, view: &View) -> Vec<String> {
+    use fgos_work_item::query::{owner_lens, Filter, LensFacts, ValueProjection};
+    let inputs = lens_inputs(root, view);
+    let now = fgos_work_item::Clock::now(&SystemClock);
+    let projection = ValueProjection::from_view(view.clone(), inputs.signals.iter().cloned());
+    let facts = LensFacts {
+        now: &now,
+        flow_targets: &inputs.flow_targets,
+        incidents: &inputs.incidents,
+    };
+    owner_lens(&projection, &facts, &Filter::default())
+        .ordered
+        .into_iter()
+        .map(|o| o.id)
+        .collect()
+}
+
+/// The record and the row order a land-time index reads besides the item files (`portfolio::IndexLens`). A record that
+/// cannot be read leaves both empty: the rows then follow created and id, and no tier shows.
+pub fn index_inputs(root: &Path) -> (Vec<String>, View) {
+    let store = view(root, "backlog-index").unwrap_or_default();
+    (value_order(root, &store), store)
+}
+
 /// The verdict of the pack that checks a plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlanCheck {

@@ -12,12 +12,11 @@ use fgos_observe::{ObserveRequest, RecordSource};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-const RAISED: [&str; 16] = [
+const RAISED: [&str; 15] = [
     "main-notes-outrun-code",
     "plan-became-ready",
     "plan-done",
     "plan-drafted",
-    "plan-priority-changed",
     "plan-ready-waiting",
     "lane-freed",
     "lead-ended",

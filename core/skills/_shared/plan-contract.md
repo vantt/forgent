@@ -36,7 +36,7 @@ any UI layer reads them through its own adapter.
 | `title` | string | one line |
 | `lane` | `fast` (optional) | omitted on normal plans; `fast` marks a one-phase fast-lane plan rendered by `fgos supervisor fast-lane`, never hand-written |
 | `status` | `draft` \| `ready` \| `running` \| `done` \| `withdrawn` | one vocabulary, below |
-| `priority` | `P0`..`P3` | |
+| `priority` | `P0` (optional) | omitted on normal plans; a plan that still has a `P1`..`P3` line passes and the line is ignored (P1-P3 are retired); order comes from the value order, never from this line |
 | `blockedBy` | list of plan dir names | each must exist under `plans/`; `[]` when none |
 | `footprint` | list of repo-relative paths or globs | everything the plan may write: code, tests, docs, changelog.d/<fragment>, the plan dir. Required at every status for a plan whose `created` is on or after 2026-12-01; for an older plan, required when `ready` or `running` |
 | `base` | 40-char commit sha | the commit the plan was written against; required when `ready` or `running` |

@@ -1016,7 +1016,6 @@ fn add_backlog_row(scene: &Scene, title: &str) -> String {
         "doneWhen": "The planner claim is taken through the record.",
         "notes": "none",
         "area": "supervision",
-        "priority": "P2",
     });
     let mut child = scene
         .command(&["backlog", "add", "--input", "-", "--json"])

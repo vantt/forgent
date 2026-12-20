@@ -2290,7 +2290,13 @@ mod verb {
         ) -> Result<Landed, CheckpointRefusal> {
             self.with_ports(dir, writer, |ports, driver, repo| {
                 let index = |root: &Path, committing: &[String]| {
-                    portfolio::backlog_index(driver, repo, root, committing)
+                    portfolio::backlog_index(
+                        driver,
+                        repo,
+                        root,
+                        committing,
+                        &portfolio::IndexLens::none(),
+                    )
                 };
                 let answer = with_record_port(dir, writer, caller, &index, None, |port, _| {
                     checkpoint(ports, port, None)
@@ -3688,7 +3694,13 @@ mod verb {
                 };
                 let out_a = scene.with_ports(&scene.project, "att-own", |ports, driver, repo| {
                     let index_a = |root: &Path, committing: &[String]| {
-                        portfolio::backlog_index(driver, repo, root, committing)
+                        portfolio::backlog_index(
+                            driver,
+                            repo,
+                            root,
+                            committing,
+                            &portfolio::IndexLens::none(),
+                        )
                     };
                     let port_a = super::backlog_checkpoint::CheckpointPort {
                         caller: &caller_a,

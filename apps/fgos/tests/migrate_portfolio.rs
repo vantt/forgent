@@ -110,7 +110,6 @@ fn every_legacy_row_becomes_an_item_file_and_none_is_lost() {
         .unwrap();
     let text = read(&root, &format!("plans/backlog/{unified}"));
     for needle in [
-        "priority: P1",
         "area: portfolio",
         "created: 2026-11-19",
         "# Why",
@@ -120,12 +119,14 @@ fn every_legacy_row_becomes_an_item_file_and_none_is_lost() {
     ] {
         assert!(text.contains(needle), "{needle} missing in {text}");
     }
+    // P1-P3 are retired: a migrated row's old priority is read and dropped, never written (VO-D10).
+    assert!(!text.contains("\npriority:"), "{text}");
     let done = read(
         &root,
         "plans/backlog/p-d2dc4f2e-old-hex-row-docs-priority-low.md",
     );
     assert!(
-        done.contains("status: done") && done.contains("priority: P3"),
+        done.contains("status: done") && !done.contains("\npriority:"),
         "{done}"
     );
     let parked = items.iter().find(|n| n.starts_with("STR27-")).unwrap();

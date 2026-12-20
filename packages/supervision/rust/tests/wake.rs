@@ -385,9 +385,7 @@ fn no_unhandled_event_starts_nothing() {
 
 #[test]
 fn capacity_events_with_nothing_admissible_are_handled_by_the_watcher() {
-    let f = Fake::new()
-        .with_event("lane-freed")
-        .with_event("plan-priority-changed");
+    let f = Fake::new().with_event("lane-freed");
     assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
     assert!(f.started.borrow().is_empty());
     assert!(f.events.borrow().is_empty());

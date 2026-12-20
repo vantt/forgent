@@ -68,7 +68,8 @@ Pre-plan detail.
     assert_eq!(item.id, "p-rw5iadsp2p");
     assert_eq!(item.title, "Item contract, check and generated index");
     assert_eq!(item.status, "proposed");
-    assert_eq!(item.priority, "P1");
+    // The file names P1, a retired priority: it reads as none (VO-D10).
+    assert_eq!(item.priority, "");
     assert_eq!(item.area, "portfolio");
     assert_eq!(item.created, "2026-11-21");
     assert_eq!(item.why, "Need unified portfolio schema.");
@@ -116,7 +117,12 @@ fn two_files_with_one_id_refuse_the_index() {
         done_when: String::new(),
         notes: String::new(),
     };
-    let res = generate_backlog_index(&[item("a.md"), item("b.md")], &[], &[]);
+    let res = generate_backlog_index(
+        &[item("a.md"), item("b.md")],
+        &[],
+        &[],
+        &portfolio::IndexLens::none(),
+    );
     assert!(
         matches!(res, Err(PortfolioRefusal::DuplicateId(_))),
         "{res:?}"
@@ -326,12 +332,19 @@ fn test_generate_backlog_index() {
         rel_path: PathBuf::from("plans/261120-1200-plan/plan.md"),
     }];
 
-    let index = generate_backlog_index(&items, &discussions, &plans).unwrap();
+    // The rows follow the order the caller gives (the owner lens): here the newer item first.
+    let order = vec!["p-rw5iadsp2p".to_string(), "p-nsngcpgoi2".to_string()];
+    let store = fgos_work_item::model::view::View::default();
+    let lens = portfolio::IndexLens {
+        order: &order,
+        store: &store,
+    };
+    let index = generate_backlog_index(&items, &discussions, &plans, &lens).unwrap();
     assert!(index.contains("| ID | Title | Status | Priority | Area | Citing |"));
 
-    let pos_p0 = index.find("p-nsngcpgoi2").unwrap();
-    let pos_p1 = index.find("p-rw5iadsp2p").unwrap();
-    assert!(pos_p0 < pos_p1, "P0 item must precede P1 item");
+    let pos_first = index.find("p-rw5iadsp2p").unwrap();
+    let pos_second = index.find("p-nsngcpgoi2").unwrap();
+    assert!(pos_first < pos_second, "rows follow the order given");
 
     assert!(
         index.contains("[ds-234567abcd](discussions/ds-234567abcd-shaping/DISCUSSION.md) (open)")
@@ -426,7 +439,8 @@ Plan outcome
         rel_path: PathBuf::from("plans/261120-0625-plan/plan.md"),
     }];
 
-    let index = generate_backlog_index(&items, &discussions, &plans).unwrap();
+    let index = generate_backlog_index(&items, &discussions, &plans, &portfolio::IndexLens::none())
+        .unwrap();
     fs::write(dir.join("plans").join("backlog.md"), index).unwrap();
 
     let report = check_portfolio(&dir, &CheckOptions::default()).unwrap();
@@ -778,6 +792,7 @@ fn a_land_that_closes_the_row_and_sets_its_plan_done_together_is_accepted_but_ro
         &dir,
         &std::collections::HashSet::new(),
         &committing,
+        &portfolio::IndexLens::none(),
     ) {
         Err(portfolio::CommitIndexError::Invalid { items, .. }) => assert_eq!(
             items,
@@ -795,6 +810,7 @@ fn a_land_that_closes_the_row_and_sets_its_plan_done_together_is_accepted_but_ro
         &dir,
         &std::collections::HashSet::new(),
         &committing,
+        &portfolio::IndexLens::none(),
     )
     .expect("a land that closes the row and its plan together builds the index");
     assert!(index.contains("p-rw5iadsp2p"), "{index}");
@@ -834,6 +850,7 @@ fn the_index_builder_names_the_refused_item_and_rule_as_structured_data() {
         &dir,
         &std::collections::HashSet::new(),
         &committing,
+        &portfolio::IndexLens::none(),
     );
     match drift {
         Err(portfolio::CommitIndexError::Invalid { items, .. }) => assert_eq!(
@@ -857,6 +874,7 @@ fn the_index_builder_names_the_refused_item_and_rule_as_structured_data() {
         &dir,
         &std::collections::HashSet::new(),
         &committing,
+        &portfolio::IndexLens::none(),
     );
     match duplicate {
         Err(portfolio::CommitIndexError::Invalid { items, .. }) => assert!(

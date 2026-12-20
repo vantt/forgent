@@ -1,6 +1,6 @@
 //! The reading of a plan's text, shared by every rule: the frontmatter (through `fgos-yaml-doc`), the named sections,
 //! the phase table, the Unattended run section, the Authority map, a parked phase's line and a phase file's steps.
-//! The statuses, priorities, columns, lanes and fast-lane limits are the plan vocabulary
+//! The statuses, columns, lanes and fast-lane limits are the plan vocabulary
 //! (`packages/supervision/contracts/plan-vocabulary.v1.json`), embedded; the supervisor's own reader
 //! (`packages/supervision/rust/src/portfolio.rs`) reads the same vocabulary and the same table shape.
 
@@ -16,7 +16,6 @@ const VOCABULARY_JSON: &str =
 pub struct Vocabulary {
     pub statuses: Vec<String>,
     pub phase_statuses: Vec<String>,
-    pub priorities: Vec<String>,
     pub table_columns: Vec<String>,
     /// The known columns a table may omit (`wave`).
     pub optional_columns: Vec<String>,

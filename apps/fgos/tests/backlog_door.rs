@@ -2043,7 +2043,8 @@ fn the_import_of_a_row_the_record_does_not_hold_creates_it_and_show_answers_with
         shown["status_b"], "proposed",
         "the name the file shows is the layer-b one: {shown}"
     );
-    assert_eq!(shown["priority"], "P1", "{shown}");
+    // The frozen file names P1, a retired priority: it folds to none (VO-D10).
+    assert_eq!(shown["priority"], "", "{shown}");
     assert_eq!(shown["area"], "platform", "{shown}");
     assert_eq!(shown["created"], "2026-11-20", "{shown}");
     assert_eq!(

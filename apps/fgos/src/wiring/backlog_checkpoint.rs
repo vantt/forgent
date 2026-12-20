@@ -1540,7 +1540,12 @@ pub fn run(root: &Path, caller: &portfolio::AddCaller) -> Result<Value, portfoli
         is_agent: caller.is_agent,
     };
     let index = |at: &Path, committing: &[String]| {
-        portfolio::backlog_index(&checkout.driver, &checkout.repo, at, committing)
+        let (order, store) = super::backlog_host::index_inputs(&checkout.main);
+        let lens = portfolio::IndexLens {
+            order: &order,
+            store: &store,
+        };
+        portfolio::backlog_index(&checkout.driver, &checkout.repo, at, committing, &lens)
     };
     let answer = super::session_write_publish::with_land_ports(
         &checkout,
@@ -3214,7 +3219,8 @@ fn checkpoint_index(
             plan.status = status.clone();
         }
     }
-    render_index(view, &relative, &discussions, &plans).ok()
+    let order = super::backlog_host::value_order(root, view);
+    render_index(view, &relative, &discussions, &plans, &order).ok()
 }
 
 /// The stream and its fold as one land attempt read them when it asked which plans the store calls done: the

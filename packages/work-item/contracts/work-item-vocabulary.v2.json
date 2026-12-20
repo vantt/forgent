@@ -3,7 +3,7 @@
   "note": "Platform vocabulary of the work item. clarify belongs to intake and is never stored, so it is not a root stage.",
   "rootStages": ["init", "discover", "exploring", "plan", "execute", "retrospective", "cleanup"],
   "itemLevels": ["initiative", "phase"],
-  "priorities": ["P0", "P1", "P2", "P3"],
+  "priorities": ["P0"],
   "bodySections": ["Why", "Done when", "Notes"],
   "linkRelations": ["source", "dependsOn", "discoveredFrom", "parent", "mergedInto", "waitsFor", "related", "supersedes"],
   "statusCategories": ["backlog", "todo", "in-progress", "review", "completed", "canceled"],

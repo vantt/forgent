@@ -5514,9 +5514,6 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         } else {
             status
         },
-        priority: Some(text_of("priority"))
-            .filter(|p| !p.is_empty())
-            .unwrap_or_else(|| "P2".to_owned()),
         area: item["area"].as_str().map(str::to_owned),
         why: section("Why").unwrap_or_else(|| text_of("title")),
         done_when: section("Done when").unwrap_or_else(|| {

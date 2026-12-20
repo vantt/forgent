@@ -84,7 +84,7 @@ goal-less slot, goal order, age; P1-P3 do not rank), enforces `supervisor.maxLea
 starts the lead of a `running` plan on its next pass (the workflow seam names `coding/deliver` for a ready plan and
 waits for that admission). Known live leads waiting on open
 owner questions keep the existing slot exemption; unknown Identity never means a free slot. Capacity-only events
-(`lane-freed`, `plan-priority-changed`), `plan-became-ready` and `pull-jump` are handled in code when no judgement is needed. Never repeat admission or bypass a hold here. A held-no-ceiling plan is the owner's commitment to make, never yours: do not set a ceiling.
+(`lane-freed`), `plan-became-ready` and `pull-jump` are handled in code when no judgement is needed. Never repeat admission or bypass a hold here. A held-no-ceiling plan is the owner's commitment to make, never yours: do not set a ceiling.
 
 The keeper also prepares committed items in the same pull order (ceiling `plan` or later, no plan yet): a settled
 discussion goes to its planner, an open one to its shaper, a bare item to discovery. A `pull-jump` event (work taken
@@ -197,7 +197,7 @@ the lead answers, makes progress or is restarted.
 
 Close a `done` plan with one board line (plan program board rules in AGENTS.md, landed with `fgos land --paths` because
 it is text) and its backlog facts through the door: a row is created with `fgos backlog add --input -` (spec §4.3), one
-JSON object on stdin carrying `title`, `why`, `doneWhen`, `notes`, `area` and `priority`; the door mints the id, stamps
+JSON object on stdin carrying `title`, `why`, `doneWhen`, `notes` and `area` (no `priority`: P1-P3 are retired); the door mints the id, stamps
 `created` and `createdBy` from your own Identity, records the `created` event and leaves the row's prose file pending for
 the next `fgos backlog checkpoint` — nothing is committed, and `plans/backlog.md` is a render written and landed by
 that checkpoint. A refusal

@@ -24,9 +24,6 @@ use super::portfolio::{
     add_discovered_row, AddCaller, AddRefusal, BacklogAddEnv, SECTION_MAX_BYTES, TITLE_MAX_CHARS,
 };
 
-/// The priorities a block may ask for; anything else (P0 included, which only the owner opens) takes the default.
-const PRIORITIES: [&str; 3] = ["P1", "P2", "P3"];
-const DEFAULT_PRIORITY: &str = "P2";
 /// The area of a row whose source item carries none.
 const DEFAULT_AREA: &str = "unplaced";
 /// Who reads the work-item record for this port.
@@ -126,11 +123,6 @@ fn row_input(block: &DiscoveredBlock, source: &DiscoverySource, from: &str, area
                 source.run_id
             )
         });
-    let priority = block
-        .priority
-        .as_deref()
-        .filter(|p| PRIORITIES.contains(p))
-        .unwrap_or(DEFAULT_PRIORITY);
     json!({
         "title": title,
         "why": why,
@@ -140,7 +132,6 @@ fn row_input(block: &DiscoveredBlock, source: &DiscoverySource, from: &str, area
             source.run_id
         ),
         "area": area,
-        "priority": priority,
     })
 }
 

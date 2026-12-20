@@ -126,7 +126,8 @@ fn an_import_of_a_row_the_record_does_not_hold_creates_the_item() {
     assert_eq!(item.status, "proposed");
     assert_eq!(item.status_b.as_deref(), Some("proposed"));
     assert_eq!(item.status_category, "todo");
-    assert_eq!(item.priority, "P2");
+    // The frozen row names P2, a retired priority: it folds to none (VO-D10).
+    assert_eq!(item.priority, "");
     assert_eq!(item.area, "platform");
     assert_eq!(item.domain, "coding");
     assert_eq!(item.work_type, "feature");

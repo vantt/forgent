@@ -54,7 +54,7 @@ Pass the file, or `"$(cat <file>)"` where a verb takes only a value.
    with the answer.
 8. **create or no-place.** No candidate carries the claim, or no area fits. Write the request, a backlog row, to
    `.fgos/runtime/tmp/<id>-request.json`: `title` is `Admission request: <claim>` (one line, at most 200
-   characters), `notes` links the item, and `why`, `doneWhen`, `area` and `priority` (`P1`-`P3`) are filled as for
+   characters), `notes` links the item, and `why`, `doneWhen` and `area` are filled as for
    any row. Write the claim sentence to `.fgos/runtime/tmp/<id>-claim.txt` and the drafted paragraph to
    `.fgos/runtime/tmp/<id>-material.md`, through files, never raw on a shell line. Keep the `id` `fgos backlog add`
    answers for `--request`, then:

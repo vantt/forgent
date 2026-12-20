@@ -157,7 +157,7 @@ impl View {
             title: e.title.clone(),
             domain: e.domain.clone(),
             work_type: e.work_type.clone(),
-            priority: e.priority.clone(),
+            priority: super::item::held_priority(&e.priority),
             area: e.area.clone(),
             status: e.status.clone(),
             status_b: e.status_b.clone(),
@@ -216,6 +216,7 @@ impl View {
         };
         patch(&mut item.title, "title");
         patch(&mut item.priority, "priority");
+        item.priority = super::item::held_priority(&item.priority);
         patch(&mut item.area, "area");
         patch(&mut item.domain, "domain");
         patch(&mut item.work_type, "workType");
@@ -396,6 +397,7 @@ impl View {
                 set(&mut item.domain, &e.domain);
                 set(&mut item.work_type, &e.work_type);
                 set(&mut item.priority, &e.priority);
+                item.priority = super::item::held_priority(&item.priority);
                 set(&mut item.area, &e.area);
                 if let Some(v) = &e.park_reason {
                     item.park_reason = v.clone();
