@@ -12,6 +12,10 @@ Bound row: `p-ma642qgxb6` (P2, area `work-item`). Nguồn: cuộc trao đổi ow
 
 ## 1. Trạng thái hiện tại
 
+- Vòng 3 (2026-12-20). Owner xác nhận ("đúng") bộ sáu tiêu chí giá trị ở mục 3 điểm 13, thứ tự 1→6 là thứ tự nặng nhẹ
+  (tạm, phase đo kiểm lại). Use case 12 thành tiêu chí lõi nên `q-7n2k4mwrfr` (Q4) đã huỷ. Mục 6 và 7 dựng lại quanh
+  **mô hình giá trị** (T8 mới). Còn chờ `q-pz74rkggf3`, `q-rkf62y32md`, `q-oi4vihujeg`. Đang mở: cách gộp sáu tiêu chí
+  (điểm 14).
 - Vòng 2 (2026-12-20). Owner nêu mục tiêu tối thượng: **chọn việc làm tiếp theo tạo ra outcome value và impact tốt nhất,
   theo các tiêu chí**. Đây đổi trọng tâm: đồ thị cạnh chỉ là một đầu vào (ràng buộc thứ tự và một thành phần impact), không
   phải đích. Đang mở: bộ tiêu chí đó là gì (mục 3, điểm 13). `q-7n2k4mwrfr` (Q4) có thể phải thay: khớp hàng với goal giờ
@@ -58,10 +62,11 @@ chỉ có `goalRank`. Đồ thị đúng là điều kiện cần (không chọn
 | 6 | Bước phán xét kiểu và hướng: LLM nào, qua cửa nào, tốn bao nhiêu | Hỏi `q-oi4vihujeg` (Q3) {#Q3}; đề xuất: LLM chỉ trên ứng viên đã lọc, có ngân sách | `fgos dispatch decide --for judge` hôm nay trả `unavailable` (không executor), nên chạy inline nếu plan không đăng ký capability; plan không được pin model |
 | 7 | pkm có tool `related` (lai) và cạnh `mentions`, `replaces`, `amends`: xếp hạng ứng viên của nó có tốt hơn vector thuần không | Chưa kiểm tra | Phạm vi của phase đo |
 | 8 | `semantic-search` hiện chỉ lộ `in_force` và `findings` của graph index; mọi tool đồ thị khác cần mở cửa mới | Rõ (đọc code) | Chỉ cần nếu #7 cho kết quả tốt |
-| 9 | Use case 12 (khớp hàng với goal, soi trôi sang mission #3) | Hỏi `q-7n2k4mwrfr` (Q4) {#Q4}; đề xuất: bỏ khỏi plan, mở hàng riêng bắt đầu bằng phép đo | Chưa có phép đo nào |
+| 9 | Use case 12 (khớp hàng với goal, soi trôi sang mission #3) | **Giữ, thành tiêu chí 1 và 2 của mô hình giá trị** (vòng 3); `q-7n2k4mwrfr` (Q4) {#Q4} đã huỷ | Vẫn cần phép đo độ chính xác khớp goal trước khi xếp hạng theo nó (ràng buộc hàng 11) |
 | 10 | Quan hệ đã có trong work-item | Rõ (đọc contract) | `backlog link` đã có `--depends-on`, `--parent`, `--discovered-from`, `--merged-into`, `--source` (`packages/work-item/contracts/backlog-door.v1.json`). `merged-into` gần nghĩa `duplicates`: T1 phải mở rộng các cờ này, không thêm kiểu trùng nghĩa (L10) |
 | 11 | Prior art điểm số tự tính | Rõ (git) | `priority-formula.mjs` (tsk-4y5, 2026-07-31) xoá trong `ff458fddbb` (2026-12-16) cùng `graphMetrics`, `computedSchedule`, không có kế nhiệm. Bài học (`docs/knowledge/work-item-priority-calculated-formula-and-intent-s-retiremen/`): trục `urgent` vắng ở 98.8% hàng, 69% hàng dồn về giá trị tệ nhất. Ràng buộc: T6/T7 đo độ phủ đầu vào trước khi xếp hạng theo nó |
-| 13 | Bộ tiêu chí "outcome value và impact" để chọn việc tiếp theo | **Chưa rõ, đang hỏi owner (vòng 2)** | Ràng buộc từ hàng 11: tiêu chí phải lấy từ tín hiệu hệ đã có hoặc tự suy ra, không từ trường người phải điền tay, nếu không sẽ suy biến như `priority` cũ |
+| 13 | Bộ tiêu chí "outcome value và impact" để chọn việc tiếp theo | **Owner đồng ý (vòng 3), chưa D-ID** | Thứ tự nặng → nhẹ: (1) phục vụ goal nào, `goalRank` của goal đó, hàng chưa gắn goal thì pkm đoán; (2) mission #1/#2 trên #3; (3) bậc ưu tiên sản phẩm (Ship Faster > giải phóng người > DoD > polish); (4) impact đồ thị: số hàng gỡ chặn, nằm trên đường tới hạn của goal; (5) chi phí chờ: người/agent đang đợi, lấy từ friction và câu hỏi treo; (6) công sức và rủi ro: giá trị chia chi phí. Ràng buộc (hàng 11): mỗi tiêu chí lấy từ tín hiệu hệ có hoặc tự suy, không từ trường người điền tay; đo độ phủ trước khi dùng |
+| 14 | Cách gộp sáu tiêu chí thành một thứ tự | Chưa rõ (vòng 3) | Thứ tự ưu tiên sản phẩm là từng bậc ("bậc dưới không ghi đè bậc trên"), gợi ý gộp theo bậc chứ không cộng điểm; công thức cộng điểm cũ đã suy biến |
 | 12 | Prior art đồ thị cạnh có kiểu | Rõ (git) | Plan `work-graph-intelligence` (2026-07-17/18, `033ec6acbb`..`84a71355a5`): cycle guard ở cửa ghi duy nhất, đồ thị cạnh có kiểu gộp deps+parent, `discoveredFrom` do runner báo qua kênh report-not-write. Planner đọc lại trước khi thiết kế T1/T5: kênh report-not-write là mẫu sẵn cho "máy đề xuất, không tự ghi" |
 
 Prior art cần đọc trước khi thiết kế (RUL: before-touching-code): `git log -S` trên `relatesTo`, `discoveredFrom`,
@@ -84,49 +89,58 @@ phần `priority` còn sống hay không.
 - 2026-12-20 01:01 Owner chọn tự mở shaper trên máy này (không qua thư ký hay supervisor), nhờ soạn sẵn DISCUSSION.md đầu tiên.
 - 2026-12-20 11:37 Shaper (vòng 1) soát prior art (mục 3, hàng 10–12) và gửi bốn câu hỏi gộp: `q-pz74rkggf3` (Q1), `q-rkf62y32md` (Q2), `q-oi4vihujeg` (Q3), `q-7n2k4mwrfr` (Q4). Chờ owner.
 - 2026-12-20 Owner hỏi shaper có hiểu mục tiêu tối thượng không. Shaper trả lời: thứ tự nhận việc đúng để máy tự vận hành, hỏi lại đích là thứ tự cho máy hay để owner hiểu backlog. Owner: "mục tiêu đúng: làm việc gì tiếp theo mà tạo ra outcome value và make impact tốt nhất (theo các tiêu chí)".
+- 2026-12-20 Shaper đề xuất sáu tiêu chí (goal/`goalRank`, mission, bậc ưu tiên sản phẩm, impact đồ thị, chi phí chờ, công sức và rủi ro), ràng buộc "suy ra, không điền tay", hỏi đúng chưa và cái nào nặng nhất. Owner: "đúng." Shaper huỷ `q-7n2k4mwrfr` (use case 12 giờ là tiêu chí lõi).
 
 ## 6. Thiết kế đề xuất `{#design}`
 
-Toàn bộ mục này là **đề xuất**, chưa phải thiết kế đã chốt.
+Toàn bộ mục này là **đề xuất**; chỉ mục tiêu (mục 2) và bộ tiêu chí (mục 3, điểm 13) đã được owner đồng ý, chưa thành D-ID.
 
-1. **Một graph engine, một nguồn sự thật.** Cạnh đã duyệt sống trong event store của work-item; `fgos-graph` (`packages/graph`)
-   tính tầng, chu trình, đường tới hạn, nhóm độc lập. Lý do: (a) graph pkm dựng từ các note Markdown (`index build` ra
-   `.kg/graph.db`) mà file hàng chỉ được render lúc `checkpoint`, nên graph đó trễ so với event store và không thấy cạnh vừa
-   đề xuất; L3 nói truth ở JSONL, db là view, nên một view thứ hai cho cùng dữ kiện là phình ra; (b) `graph.v1.json` đã có
-   kiểu cạnh `depends-on`, `parent-child`, `waits-for`, `related` (`related`: cùng nhóm, không xếp tầng) mà work-item chưa
-   dùng hết; (c) 484 hàng mở, giới hạn engine là 20000 nút, tính trong bộ nhớ trên view hiện tại; (d) `fgos-graph` có xếp tầng,
-   đường tới hạn, cặp loại trừ mà tôi chưa tìm thấy truy vấn tương ứng ở pkm (chưa xác minh là pkm thiếu hẳn). Graph pkm
-   xứng đáng cho đồ thị tri thức của tài liệu (decision, spec, luật có ngày hiệu lực), không cho thứ tự công việc.
-2. **Pkm là tầng recall.** Hàng xóm gần nghĩa qua `Ask::Note`, xếp theo **thứ hạng** chứ không theo ngưỡng điểm. Tín hiệu tất
-   định đi kèm: id nhắc trong văn bản (`p-…`, plan dir, `D-ADR…`), component sở hữu (không gian `authority`), footprint chồng nhau.
-3. **Cạnh có kiểu, có hướng, có bằng chứng, có trạng thái "đề xuất".** Máy chỉ tự ghi cạnh `related`. Cạnh chặn
-   (`depends-on`, `waits-for`) luôn là đề xuất chờ duyệt, nên kiểm tra chu trình hiện có vẫn chạy trước khi nhận. Lý do bất
-   đối xứng: thiếu một cạnh thì hàng chạy sớm và impact thấp (sửa được); thừa một cạnh chặn thì hàng biến khỏi `ready` âm thầm.
-4. **Corpus rộng là một không gian mới**, có ngưỡng và phép đo riêng (không nhét vào `rows`): spec semantic-search nói điểm số
-   chỉ so được trong không gian đã đo nó.
-5. **Phase đo đi trước**: recall@k của các cạnh `dependsOn` đã khai báo trong top-k hàng xóm pkm; nếu thấp thì phase phụ thuộc
-   chỉ dựa trên tín hiệu tất định.
+**Đích:** một câu trả lời "làm gì tiếp theo" có giải thích: danh sách hàng `ready` xếp theo giá trị, mỗi hàng kèm vì sao
+(goal nào, mission nào, gỡ chặn bao nhiêu, ai đang chờ, tốn bao nhiêu). Hệ gồm ba tầng, tầng dưới không biết tầng trên.
+
+1. **Tầng ràng buộc: đồ thị cạnh đúng.** Cạnh đã duyệt sống trong event store của work-item; `fgos-graph` (`packages/graph`)
+   tính tầng, chu trình, đường tới hạn, số hàng gỡ chặn. Lý do chọn `fgos-graph` thay vì graph pkm: graph pkm dựng từ
+   Markdown render lúc `checkpoint` nên trễ và không thấy cạnh đề xuất; hai kho cho cùng dữ kiện trái L3; `graph.v1.json` đã
+   có `depends-on`, `waits-for`, `related`; 484 hàng mở trong giới hạn 20000 nút (`q-pz74rkggf3`). Cạnh có kiểu, hướng, bằng
+   chứng, trạng thái "đề xuất"; máy chỉ tự ghi cạnh không chặn; cạnh chặn chờ duyệt (`q-rkf62y32md`). Mở rộng các cờ đã có
+   của `backlog link` (`--depends-on`, `--discovered-from`, `--merged-into`, `--parent`), không thêm kiểu trùng nghĩa.
+2. **Tầng tín hiệu: suy ra, không điền tay.** pkm sinh ứng viên theo thứ hạng (hàng xóm gần nghĩa, goal gần nhất cho hàng
+   chưa gắn goal); tín hiệu tất định (id nhắc trong văn bản, component sở hữu, footprint chồng nhau); friction và câu hỏi
+   treo cho chi phí chờ; một bước phán xét gán kiểu, hướng, bằng chứng trên ứng viên đã lọc (`q-oi4vihujeg`). Corpus rộng
+   (hàng `done`, plan) là không gian semantic-search mới, ngưỡng đo riêng. Mỗi tín hiệu đi kèm độ phủ đo được.
+3. **Tầng giá trị: xếp hạng và giải thích.** Gộp sáu tiêu chí theo thứ tự owner đồng ý: goal/`goalRank` → mission →
+   bậc ưu tiên sản phẩm → impact đồ thị → chi phí chờ → công sức và rủi ro. Cách gộp còn mở (mục 3, điểm 14). Chỉ đọc, không
+   ghi trường `priority` nào lên hàng: thứ tự là truy vấn trên view hiện tại, nên không có điểm cũ nằm lại như công thức
+   `priority` đã xoá.
+
+Phase đo đi trước: recall@k của cạnh `dependsOn` đã khai, độ chính xác khớp goal, độ phủ từng tín hiệu. Tín hiệu nào phủ
+thấp thì không được dùng để xếp hạng cho tới khi phủ đủ.
 
 ```mermaid
 flowchart LR
-  A[hàng mới hoặc hàng đổi] --> B[pkm: top-k hàng xóm]
-  A --> C[tín hiệu tất định: id, component, footprint]
-  B --> D[bước phán xét: kiểu, hướng, bằng chứng]
-  C --> D
-  D -->|không chặn| E[tự ghi cạnh related]
-  D -->|chặn| F[cạnh đề xuất]
-  F -->|người duyệt| G[event store work-item]
+  A[hàng mở] --> S1[pkm: hàng xóm, goal gần nhất]
+  A --> S2[tín hiệu tất định: id, component, footprint]
+  A --> S3[chi phí chờ: friction, câu hỏi treo]
+  S1 --> J[bước phán xét: kiểu, hướng, bằng chứng]
+  S2 --> J
+  J -->|không chặn| E[cạnh related tự ghi]
+  J -->|chặn| P[cạnh đề xuất] -->|duyệt| G[event store work-item]
   E --> G
-  G --> H[fgos-graph: tầng, chu trình, impact]
+  G --> F[fgos-graph: ready, tầng, gỡ chặn, đường tới hạn]
+  F --> V[mô hình giá trị: 6 tiêu chí theo bậc]
+  S1 --> V
+  S3 --> V
+  V --> O[việc tiếp theo + vì sao]
 ```
 
 ## 7. Danh mục hạng mục `{#tasks}`
 
-Tám hạng mục ứng viên cho một plan lớn; số trong ngoặc là use case của hàng `p-ma642qgxb6`.
+Chín hạng mục ứng viên cho một plan lớn; số trong ngoặc là use case của hàng `p-ma642qgxb6`.
 
 ### T0. Phép đo nền `{#task-measure}`
-Recall@k của cạnh `dependsOn` đã khai báo; kiểm tra tool `related` của pkm; đo nhiễu trên corpus hiện tại. Chặn T4, T5.
-Verify: một báo cáo đo trong `reports/` của plan, có bảng recall@1/3/5/10.
+Recall@k của cạnh `dependsOn` đã khai báo; kiểm tra tool `related` của pkm; đo nhiễu trên corpus hiện tại; độ chính xác
+khớp hàng với goal; độ phủ của từng tín hiệu trong sáu tiêu chí. Chặn T4, T5, T8.
+Verify: một báo cáo đo trong `reports/` của plan, có bảng recall@1/3/5/10 và bảng độ phủ theo tiêu chí.
 
 ### T1. Kiểu cạnh, trạng thái đề xuất, cửa duyệt `{#task-edge-kinds}` (5, 16)
 Mở rộng work-item door: kiểu `waits-for`, `related`, `duplicates`, `supersedes`; trạng thái "đề xuất"; verb duyệt; đánh dấu
@@ -155,15 +169,22 @@ Verify: precision của đề xuất trên bộ nhãn; không cạnh chặn nào
 và bằng chứng. Đọc từ `fgos-graph` như hôm nay.
 Verify: `fgos backlog query top-unblock` đổi thứ hạng khi thêm một cạnh đã duyệt (test cố định).
 
-### T7. Sức khoẻ backlog và chỉ số `{#task-health}` (12, 15, 17)
-Tách hoặc gộp hàng, chỉ số chất lượng đồ thị (tỉ lệ hàng không có cạnh, hàng `ready` có hàng xóm chưa xong), khớp goal nếu
-owner giữ use case 12. Cuối plan, để đo xem hướng có hiệu quả không.
-Verify: chỉ số in ra một lệnh đọc, đối chiếu trước và sau T1–T6.
+### T7. Sức khoẻ backlog và chỉ số `{#task-health}` (15, 17)
+Tách hoặc gộp hàng, chỉ số chất lượng đồ thị (tỉ lệ hàng không có cạnh, hàng `ready` có hàng xóm chưa xong). Cuối plan, để
+đo xem hướng có hiệu quả không.
+Verify: chỉ số in ra một lệnh đọc, đối chiếu trước và sau T1–T6, T8.
 
-Thứ tự gợi ý (không ràng buộc): T0 song song T1 và T2; T3 và T6 là giá trị nhanh; T4 và T5 sau T0; T7 cuối.
+### T8. Mô hình giá trị: chọn việc tiếp theo `{#task-value-model}` (12, 13)
+Gộp sáu tiêu chí (mục 3, điểm 13) thành một truy vấn đọc trên view hiện tại: hàng `ready` xếp theo giá trị, mỗi hàng kèm
+vì sao. Khớp goal cho hàng chưa gắn goal (use case 12) và soi trôi sang mission #3 là tín hiệu của tiêu chí 1 và 2. Không
+ghi trường điểm lên hàng. Mở rộng `backlog query` hiện có (L10). Chờ T0 (độ phủ), dùng T6 (impact).
+Verify: test cố định: đổi `goalRank` hoặc thêm một cạnh đã duyệt làm đổi thứ tự đúng như bậc tiêu chí nói; báo cáo so thứ
+tự mới với thứ tự `order`/`top-unblock` hôm nay trên backlog thật.
+
+Thứ tự gợi ý (không ràng buộc): T0 song song T1 và T2; T3 và T6 là giá trị nhanh; T4, T5 sau T0; T8 sau T0 và T6; T7 cuối.
 Mọi hạng mục đều là mở rộng QUA cửa hiện có (L10); plan phải ghi mục "Unattended run" khi lên `ready`.
 
 ## Hand-off
 
-Chưa đủ điều kiện chuyển planner: chờ trả lời `q-pz74rkggf3`, `q-rkf62y32md`, `q-oi4vihujeg`, `q-7n2k4mwrfr`
-(mục 3, điểm 1, 2, 5, 6, 9). Điểm 3, 4, 7 không chặn hand-off: chúng là phép đo của T0.
+Chưa đủ điều kiện chuyển planner: chờ trả lời `q-pz74rkggf3`, `q-rkf62y32md`, `q-oi4vihujeg` (mục 3, điểm 1, 2, 5, 6)
+và cách gộp tiêu chí (điểm 14). Điểm 3, 4, 7 không chặn hand-off: chúng là phép đo của T0.
