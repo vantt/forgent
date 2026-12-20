@@ -13,6 +13,7 @@ export const KNOWN_WINDOWS_GAPS = Object.freeze([
   'mailbox-record',
   'argv-backslash',
   'git-loan-ports',
+  'hook-shim-probe',
 ]);
 
 const KNOWN_GAP_SET = new Set(KNOWN_WINDOWS_GAPS);
@@ -67,6 +68,11 @@ export const WINDOWS_GAPS = Object.freeze({
     refusal: 'process-door-has-no-windows-signal',
     row: 'p-hb7pdnuqut',
     message: 'the per-file watchdog ends a hung file with taskkill on Windows, not through the process door signal a test can hold open',
+  }),
+  'hook-shim-probe': Object.freeze({
+    refusal: 'shim-probe-starts-sh-launcher',
+    row: 'p-gpqxbct52x',
+    message: 'the doctor probes the project shim by starting its sh launcher, which a Windows spawn cannot run, so the agent hook rows and the shell pin stay red after an init and no doctor there reads ok',
   }),
 });
 

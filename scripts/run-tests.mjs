@@ -478,9 +478,20 @@ export const KEEP_TMP_ENV = 'FGOS_TEST_KEEP_TMP';
 export const FILE_TIMEOUT_ENV = 'FGOS_TEST_FILE_TIMEOUT_MS';
 export const DEFAULT_FILE_TIMEOUT_MS = 10 * 60 * 1000;
 // Explicit per-file limits (repo-relative posix path -> ms) for a test that is
-// legitimately slower than the default. Empty on purpose: add an entry only
-// with the measured duration that justifies it, never to hide a hang.
-export const FILE_TIMEOUT_OVERRIDES_MS = {};
+// legitimately slower than the default. Add an entry only with the measured
+// duration that justifies it, never to hide a hang.
+//
+// Each `fgctl init`, `upgrade` or `repair` runs the real runtime tail: one to three `fgos doctor` runs, and on
+// Windows every doctor carries about 25 s of `lock-borrow-vectors` (real git commands under a borrowed lock) on top
+// of the cost of starting each process, so one tail takes 100 to 145 s there. These files run one tail per case and
+// share a workspace wherever a case can restore it, so the tail count is already the least their proofs need.
+// Measured on windows-latest (the whole file alone, 4 cores): fgctl-upgrade 1330 s, fgctl-init 1021 s,
+// fgctl-init-download-sources about 1050 s, closing-block 878 s (the last runs only 3 tails there).
+export const FILE_TIMEOUT_OVERRIDES_MS = {
+  'test/rust-host/fgctl-upgrade.test.mjs': 2_400_000,
+  'test/rust-host/fgctl-init.test.mjs': 1_800_000,
+  'test/rust-host/fgctl-init-download-sources.test.mjs': 1_800_000,
+};
 const WATCHDOG_PATH = fileURLToPath(new URL('./lib/test-file-watchdog.mjs', import.meta.url));
 const DEFAULT_WATCHDOG_POLL_MS = 5000;
 // How long the launcher waits for the watchdog to prove it can kill before it gives up on starting the run.

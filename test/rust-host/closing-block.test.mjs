@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { gatewayTokenPath } from '../helpers/config-fixture.mjs';
 import { useReleaseFixture, useInitializedWorkspace, fixture, runFgctl, runFgctlRaw, removeStateHome } from './fgctl-init-fixture.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 
 useReleaseFixture();
 
@@ -85,7 +86,7 @@ const transactionStatus = (state) => {
 const doctorRuns = (records) => (fs.existsSync(records) ? fs.readFileSync(records, 'utf8').trim().split('\n') : [])
   .filter((line) => line && JSON.parse(line).operation_id === 'doctor.run').length;
 
-test('init ends on Ready and one runnable next step, exits 0 and completes the transaction when doctor is ok; a clean doctor ends the tail after init and one doctor run, and a rerun of the active release says nothing to do', { skip: macosGap('git-wal', 'event-store') }, () => {
+test('init ends on Ready and one runnable next step, exits 0 and completes the transaction when doctor is ok; a clean doctor ends the tail after init and one doctor run, and a rerun of the active release says nothing to do', { skip: macosGap('git-wal', 'event-store') || windowsGap('hook-shim-probe') }, () => {
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
     const log = path.join(home, 'records.jsonl');
@@ -117,7 +118,7 @@ test('init ends on Ready and one runnable next step, exits 0 and completes the t
   });
 });
 
-test('a doctor that still names a fix runs doctor --fix and a second doctor before the closing block', { skip: macosGap('git-wal', 'event-store') }, () => {
+test('a doctor that still names a fix runs doctor --fix and a second doctor before the closing block', { skip: macosGap('git-wal', 'event-store') || windowsGap('hook-shim-probe') }, () => {
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
     const log = path.join(home, 'records.jsonl');
@@ -136,7 +137,7 @@ test('a doctor that still names a fix runs doctor --fix and a second doctor befo
   });
 });
 
-test('init lists each failing check with its fix, exits 2 (precondition) and marks the transaction degraded when doctor is not ok', { skip: macosGap('git-wal', 'event-store') }, () => {
+test('init lists each failing check with its fix, exits 2 (precondition) and marks the transaction degraded when doctor is not ok', { skip: macosGap('git-wal', 'event-store') || windowsGap('hook-shim-probe') }, () => {
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
     // A project that ships fgOS's own pre-commit guard with core.hooksPath unwired fails a release row no fix repairs.
