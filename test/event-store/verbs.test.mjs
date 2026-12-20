@@ -28,7 +28,8 @@ test('status reports every incident the doctor pointer counts: unsealed age, orp
   installFetchMapping(f);
   append(f.store, [{ ts: new Date(Date.now() - 3601 * 1000).toISOString() }]);
   assert.ok(hostEvents(f, ['status']).streams.find(s => s.stream === 'project').oldestUnsealedAgeSec >= 3601);
-  fs.mkdirSync(path.join(f.repo, '.git/fgos/events/branch:gone'));
+  // A directory name cannot hold a colon on Windows, where the store writes the scope separator as `+`.
+  fs.mkdirSync(path.join(f.repo, '.git/fgos/events', process.platform === 'win32' ? 'branch+gone' : 'branch:gone'));
   assert.deepEqual(hostEvents(f, ['status']).orphanBranches, ['branch:gone']);
   // A seal or sync child of an earlier call retires a diagnostic record whose closed segments are gone and whose ref the
   // receipt already covers (the seal path's revalidation). The record this test plants must therefore not race a child

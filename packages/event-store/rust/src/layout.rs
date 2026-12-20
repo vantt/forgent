@@ -85,7 +85,7 @@ impl Layout {
     }
     pub fn stream(&self, stream: &StreamId) -> StreamLayout {
         StreamLayout {
-            root: self.root.join(stream.as_str()),
+            root: self.root.join(stream_dir_name(stream)),
         }
     }
     /// The streams with a directory under the open root, sorted. A clone that
@@ -99,11 +99,7 @@ impl Layout {
         let mut streams = Vec::new();
         for entry in entries {
             let entry = entry.map_err(io("read_dir_entry", &self.root))?;
-            if let Some(stream) = entry
-                .file_name()
-                .to_str()
-                .and_then(|n| StreamId::parse(n).ok())
-            {
+            if let Some(stream) = entry.file_name().to_str().and_then(stream_of_dir_name) {
                 if entry
                     .file_type()
                     .map_err(io("file_type", &entry.path()))?
@@ -115,6 +111,24 @@ impl Layout {
         }
         streams.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         Ok(streams)
+    }
+}
+/// The directory a stream lives in under the open root: the stream id itself, except where a file name cannot hold
+/// a colon (Windows), where the scope separator is written `+`. The directory is local to the machine, so the
+/// spelling is not part of any shared format.
+fn stream_dir_name(stream: &StreamId) -> String {
+    if cfg!(windows) {
+        stream.as_str().replacen(':', "+", 1)
+    } else {
+        stream.as_str().to_owned()
+    }
+}
+/// The stream a directory name under the open root stands for, when it stands for one.
+fn stream_of_dir_name(name: &str) -> Option<StreamId> {
+    if cfg!(windows) {
+        StreamId::parse(&name.replacen('+', ":", 1)).ok()
+    } else {
+        StreamId::parse(name).ok()
     }
 }
 #[derive(Debug, Clone)]
