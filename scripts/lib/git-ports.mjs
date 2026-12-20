@@ -151,9 +151,9 @@ export function statusEntries(port, untracked = 'all') {
 const TAIL = {
   Inspect: (o) => [o.detached ?? false],
   Publication: (o, addon) => [o.reference, o.writer, nativeHelperExe(addon)],
-  RepositoryConfig: () => [],
   // A port that runs a borrowed Git child names the host executable that serves the holder-lock helper roles: on
   // Windows the job a borrow keeps alive needs it, and this process's own executable is `node.exe`.
+  RepositoryConfig: (_o, addon) => [nativeHelperExe(addon)],
   Worktree: (o, addon) => [o.writer, nativeHelperExe(addon)],
   ScopedCommit: (o, addon) => [o.writer, nativeHelperExe(addon)],
   Sync: (o, addon) => [o.writer, nativeHelperExe(addon)],
