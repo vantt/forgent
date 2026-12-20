@@ -675,10 +675,15 @@ mod tests {
         let holder = hold_main_checkout(&f.main).expect("free");
         let refusal = run(&call(&f.main, &f.first, true), &f.context).unwrap_err();
         assert_eq!(refusal.category, "lock-timeout");
+        // The holders of a lock are listable on Unix only; elsewhere the refusal names the lock without a pid.
+        let named = if cfg!(unix) {
+            format!(" (pid {})", std::process::id())
+        } else {
+            String::new()
+        };
         assert!(
             refusal.message.contains(&format!(
-                "main checkout (reset) is held by another process (pid {})",
-                std::process::id()
+                "main checkout (reset) is held by another process{named}"
             )),
             "{}",
             refusal.message
