@@ -21,12 +21,16 @@ Bound row: `p-77sfl6uiyu` (P1, `supervision`).
 
 ## 1. Trạng thái hiện tại
 
-- Vòng 0 (2026-12-20). Nội dung chuyển từ `ds-h3mryszto4` §2 (mục tiêu tối thượng), §3 điểm 11, 13, 14, 15 (c, d) và tầng
-  giá trị của §6. Owner đã đồng ý (chưa D-ID): mục tiêu tối thượng; sáu tiêu chí và thứ tự nặng nhẹ của chúng (tạm, phase
-  đo kiểm lại).
-- Đang mở: cách gộp sáu tiêu chí (điểm 3, prior art có sẵn); dạng của lời giải thích (điểm 5); cách đo tiêu chí 5 và 6
-  (điểm 6). Chờ phần 1 chốt cách gắn hàng vào goal.
-- Chưa có shaper nào nhận phần này; owner hoặc thư ký mở bằng `fgos session start shaper --name <tên>`.
+- Vòng 1 (2026-12-20, shaper `ds-sknrxghtdg` nhận). Đo trên backlog thật (210 hàng mở) và đọc code. Ba phát hiện đổi hình
+  dạng: (a) **cả hai thứ tự hôm nay gần như không phục vụ ai**: `ready` cần status `todo` → 1 hàng; `pull_order` cần
+  `ceiling` → 5 hàng; cả 210 hàng mở đều ở `backlog` (điểm 8); (b) hàm thứ tự duy nhất **phải nằm ở `work-item`**, không ở
+  `supervision`, vì `supervision` đã phụ thuộc `work-item` (điểm 9); (c) **tiêu chí 2, 3, 6 không có tín hiệu trên hàng
+  nào** (điểm 6, 10).
+- Agent quyết, giữ tạm qua vòng sau rồi mới mint D-ID: điểm 3 (nối chuỗi khoá theo bậc), 4/8/9 (một hàm ở `work-item`, xếp
+  mọi hàng mở, mỗi lối đọc tự lọc), 5 (lý do theo tên tiêu chí), nguồn tiêu chí 5.
+- Câu hỏi owner đang treo: **`q-55qektrffz`** (nguồn tín hiệu cho tiêu chí 2, 3, 6: judge phân loại một lần / suy từ cấu
+  trúc / bỏ tạm). Chỉ chặn C2 cho ba tiêu chí đó.
+- Vẫn chờ phần 1 (`ds-paus4buons`, đang `open`): cách gắn hàng vào goal (tiêu chí 1, 4) và vai trò P1–P3 (điểm 10 của nó).
 
 ## 2. Mục tiêu và đề bài
 
@@ -43,11 +47,14 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
 |---|---|---|---|
 | 1 | Sáu tiêu chí, thứ tự nặng → nhẹ | **Owner đồng ý (vòng 3 của `ds-h3mryszto4`), chưa D-ID** | (1) hàng thuộc goal active nào, hạng mấy; (2) mission: phục vụ project khác dùng fgOS (#1/#2) hay chỉ fgOS tự-host (#3); (3) bậc ưu tiên sản phẩm (Ship Faster > giải phóng người > DoD > polish); (4) đóng góp vào Done-when của goal đó và số hàng gỡ chặn trong goal; (5) chi phí chờ: người/agent đang đợi, từ friction và câu hỏi treo; (6) công sức và rủi ro. Tiêu chí 1 và 4 đọc lại theo vai của goal (`ds-h3mryszto4` §3 điểm 24–25) |
 | 2 | Ràng buộc từ prior art | Rõ (git) | Công thức `priority-formula.mjs` xoá ở `ff458fddbb` (2026-12-16): đầu vào thưa, `urgent` vắng ở 98.8% hàng, 69% hàng dồn về giá trị tệ nhất (`docs/knowledge/work-item-priority-calculated-formula-and-intent-s-retiremen/`). Mỗi tiêu chí lấy từ tín hiệu hệ có hoặc tự suy, không từ trường người điền tay; đo độ phủ trước khi dùng |
-| 3 | Cách gộp sáu tiêu chí | Chưa rõ; prior art mạnh | Chuỗi khoá theo bậc, không điểm số, không lưu thứ hạng (`ds-3in4yb5thk` D4) đã code ở `pull_order.rs` (`cd0f939f90`, proof `packages/supervision/rust/tests/pull_order.rs`). Gợi ý: nối dài chuỗi đó, không viết công thức mới; `product-priority-order` cũng là từng bậc ("bậc dưới không ghi đè bậc trên") |
-| 4 | Một thứ tự duy nhất | Rõ (đọc code) | `ready.rs:11,34` xếp theo `created`; `pull_order.rs` theo chuỗi khoá. Đích: `backlog query ready` và pull của supervisor ra cùng thứ tự từ một hàm (nguyên tắc một authority) |
-| 5 | Dạng lời giải thích | Chưa rõ | Mỗi việc được chọn kèm một dòng: goal nào, đóng góp gì vào Done-when, gỡ chặn bao nhiêu, ai đang chờ, tốn bao nhiêu. `pull_order` đã có `Why` (P0, flow-blocker, goal-less slot, goal) có thể mở rộng |
-| 6 | Đo tiêu chí 5 và 6 | Chưa rõ | Chi phí chờ: friction (`fgos friction rank`), câu hỏi treo (`fgos questions`). Công sức và rủi ro: chưa có nguồn tự suy; không được quay lại trường người điền tay |
-| 7 | Phụ thuộc vào đồ thị cạnh | Rõ | `backlog query order` hôm nay: 480 hàng tầng 0, 3 hàng tầng 1. Tiêu chí 4 phần "gỡ chặn" gần như rỗng cho tới khi `ds-h3mryszto4` xong; phần "đóng góp Done-when" không cần đồ thị |
+| 3 | Cách gộp sáu tiêu chí | **Agent quyết (vòng 1), tạm**: nối dài chuỗi khoá theo bậc, không điểm số, không lưu thứ hạng | Chuỗi khoá theo bậc, không điểm số, không lưu thứ hạng (`ds-3in4yb5thk` D4) đã code ở `pull_order.rs` (`cd0f939f90`, proof `packages/supervision/rust/tests/pull_order.rs`). Gợi ý: nối dài chuỗi đó, không viết công thức mới; `product-priority-order` cũng là từng bậc ("bậc dưới không ghi đè bậc trên") |
+| 4 | Một thứ tự duy nhất | **Agent quyết (vòng 1), tạm** | `ready.rs:11,34` xếp theo `created`; `pull_order.rs` theo chuỗi khoá. Đích: `backlog query ready`, `backlog query order` và pull của supervisor ra cùng thứ tự từ một hàm (nguyên tắc một authority). Vị trí: điểm 9; tập hàng: điểm 8 |
+| 5 | Dạng lời giải thích | **Agent quyết (vòng 1), tạm**: mở rộng `Why` thành danh sách lý do, mỗi lý do mang mã tiêu chí (`goal`, `mission`, `tier`, `done-when`, `unblocks`, `waiting`, `effort-risk`, `age`) và giá trị của nó; in một dòng | Mỗi việc được chọn kèm một dòng: goal nào, đóng góp gì vào Done-when, gỡ chặn bao nhiêu, ai đang chờ, tốn bao nhiêu. `pull_order` đã có `Why` (P0, flow-blocker, goal-less slot, goal) có thể mở rộng |
+| 6 | Đo tiêu chí 5 và 6 | Tiêu chí 5: **agent quyết (vòng 1), tạm**. Tiêu chí 6: **chờ `q-55qektrffz`** | Đo 2026-12-20 trên store chung: friction 1007 bản ghi, 98 có `--ref`, trong đó 28 `backlog:` (22 hàng khác nhau) và 64 `plan:` (về hàng qua `source` của plan); 14 câu hỏi owner mở, đều ref `plan:` hoặc `discussion:`, về hàng qua `source`. Nên tiêu chí 5 = số friction chưa settle + câu hỏi mở chạm hàng, trực tiếp hoặc qua plan/discussion có `source` là hàng. Tiêu chí 6: không có nguồn tự suy nào trên hàng chưa có plan |
+| 7 | Phụ thuộc vào đồ thị cạnh | Rõ; đo lại vòng 1: 3/210 hàng mở có `dependsOn` | `backlog query order` hôm nay: 480 hàng tầng 0, 3 hàng tầng 1. Tiêu chí 4 phần "gỡ chặn" gần như rỗng cho tới khi `ds-h3mryszto4` xong; phần "đóng góp Done-when" không cần đồ thị |
+| 8 | Tập hàng được xếp | **Agent quyết (vòng 1), tạm** | Đo 2026-12-20: 210 hàng mở, cả 210 ở status `backlog`; `ready` lọc `todo` + phụ thuộc xong → 1 hàng (`p-szbeke5db4`); `pull_order` lọc `ceiling` chạm stage → 5 hàng (4 `execute`, 1 `plan`). Câu owner hỏi ("làm gì tiếp theo") là về 210 hàng đó, thứ tự nào hôm nay cũng không trả lời. Quyết: hàm xếp **mọi hàng mở không phải goal**; độ sẵn sàng (`todo`, phụ thuộc xong, `notBefore`) và `ceiling` là bộ lọc của từng lối đọc, không phải khoá thứ tự |
+| 9 | Hàm nằm ở đâu | **Agent quyết (vòng 1), tạm** | `fgos-supervision` import `fgos_work_item::query` (`pull_order.rs:17-19`); `backlog query ready` chạy trong `work-item` (`apps/fgos/src/wiring/backlog_door.rs:887`). `backlog query` gọi `supervision` sẽ đảo tầng (design principle 2). `fgos coding authority locate` trả `work-item`. Quyết: hàm thứ tự chuyển xuống `packages/work-item/rust/src/query/`; dữ kiện của supervisor (flow targets, incidents) và của friction/câu hỏi đi vào như tham số dữ liệu; `pull_order.rs` thành lối gọi mỏng, xoá thân cũ cùng đợt (L10) |
+| 10 | Độ phủ từng tiêu chí, đo 2026-12-20 | Rõ (đo); nguồn cho 2, 3, 6: **`q-55qektrffz`** | (1) goal: 0/210; (2) mission: không trường nào; (3) bậc ưu tiên sản phẩm: không trường nào; (4) Done-when goal: 0 (không goal), gỡ chặn: 3/210; (5) chờ: điểm 6; (6) công sức, rủi ro: không trường nào. `priority` P1 31, P2 103, P3 76 (phủ 100% nhưng người đặt lúc add; vai trò của nó là điểm 10 của `ds-paus4buons`). Quy tắc giữ: tiêu chí chỉ vào chuỗi khi đo độ phủ đạt ngưỡng; ngưỡng do planner đặt, có báo cáo đo |
 
 ## 4. Quyết định đã chốt
 
@@ -61,42 +68,75 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
   backlog items của từng phần qua thảo luận riêng của nó"). Chuyển: §2 mục tiêu tối thượng, §3 điểm 11, 13, 14, 15 (c, d)
   và tầng giá trị của §6, hạng mục T8 của §7. Lời owner nguyên văn ở §5 của `ds-h3mryszto4` (mục 2026-12-20 "mục tiêu đúng:
   làm việc gì tiếp theo…" và "đúng."). Mở hàng `p-77sfl6uiyu`, nối `--depends-on p-e6l64hhbvn`.
+- 2026-12-20 07:10 Vòng 1 (shaper `ds-sknrxghtdg`). Scout: `ready.rs`, `pull_order.rs`, callers (`backlog_door.rs:887`,
+  `wake.rs:640,843`), authority locate (→ `work-item`), độ phủ trên 210 hàng mở, friction và câu hỏi trên store chung. Agent
+  quyết tạm điểm 3, 4, 5, 8, 9 và nguồn tiêu chí 5 (lý do ở §3). Hỏi owner `q-55qektrffz` (nguồn tín hiệu tiêu chí 2, 3, 6;
+  khuyến nghị A: judge phân loại mỗi hàng một lần lúc add và backfill một lần; mặc định nếu không trả lời trước khi phần 1
+  chốt: ghi A tạm, B làm dự phòng). Chưa mint D-ID: mọi điểm mới giữ một vòng.
 
 ## 6. Thiết kế đề xuất `{#design}`
 
-Đề xuất; owner đã đồng ý mục tiêu và sáu tiêu chí (chưa D-ID).
+Đề xuất; owner đã đồng ý mục tiêu và sáu tiêu chí (chưa D-ID); phần còn lại agent quyết tạm ở vòng 1.
 
-Một hàm thứ tự duy nhất, nối dài `pull_order`: P0 → việc chặn dòng chảy → một chỗ cho hàng không goal → goal active theo
-hạng; bên trong goal, theo các tiêu chí còn lại theo bậc (mission, bậc ưu tiên sản phẩm, đóng góp Done-when và gỡ chặn,
-chi phí chờ, công sức và rủi ro) → tuổi. `backlog query ready` gọi cùng hàm đó. Không điểm số, không lưu thứ hạng: thứ tự
-tính lúc hỏi trên view hiện tại. Mỗi việc được chọn kèm một dòng vì sao. Tiêu chí nào đo độ phủ thấp thì bị bỏ qua cho tới
-khi phủ đủ.
+**Một hàm, một tầng.** Một hàm thứ tự duy nhất trong `work-item` (`query/`), thuần trên view, tính lúc hỏi, không lưu điểm
+hay thứ hạng. Nó xếp **mọi hàng mở không phải goal**. Mỗi lối đọc lọc trên kết quả, không xếp lại: `backlog query ready`
+giữ hàng `todo` có phụ thuộc xong và `notBefore` đã qua; pull của supervisor giữ hàng có `ceiling` chạm stage đang kéo;
+`backlog query order` (hoặc một lối mới tên tương đương, planner chọn) trả toàn bộ, để trả lời "làm gì tiếp theo" trên 210
+hàng `backlog`. Dữ kiện ngoài view (plan ready/running mà hàng chặn, incident đang mở, friction chưa settle, câu hỏi owner
+mở) đi vào như tham số dữ liệu do host đọc, nên `work-item` không biết `supervision` hay `friction`.
+
+**Chuỗi khoá theo bậc** (bậc trước thắng, bậc sau chỉ phá hoà):
+P0 và phụ thuộc của nó → việc chặn dòng chảy → một chỗ cho hàng không goal → goal active theo hạng → trong goal:
+mission (#1/#2 trước #3) → bậc ưu tiên sản phẩm → đóng góp Done-when và số hàng gỡ chặn → chi phí chờ → công sức và rủi ro
+(nhẹ trước; rủi ro chỉ hãm, không đẩy) → tuổi, rồi id. Tiêu chí nào chưa đạt ngưỡng độ phủ thì bỏ qua (coi như hoà) và lời
+giải thích nói nó đang tắt.
+
+**Lời giải thích.** Mỗi hàng mang danh sách lý do có mã tiêu chí và giá trị, in thành một dòng, ví dụ
+`goal g-x (hạng 1) · mission #1 · tier ship-faster · gỡ chặn 3 · 2 câu hỏi chờ · effort S`.
+
+**Nguồn tín hiệu.** Tiêu chí 1, 4: từ chuỗi goal (phần 1) và đồ thị cạnh (phần 2, mềm). Tiêu chí 5: friction và câu hỏi,
+nối về hàng trực tiếp hoặc qua `source` của plan/discussion. Tiêu chí 2, 3, 6: chờ `q-55qektrffz` (khuyến nghị: một judge
+phân loại mỗi hàng một lần lúc `backlog add`, ghi thành fact kèm một dòng bằng chứng, backfill một lần cho hàng đang mở;
+không bao giờ là trường người điền tay).
 
 ```mermaid
 flowchart LR
-  G[goal active: phần 1] --> O[một hàm thứ tự]
+  G[goal active: phần 1] --> O
   E[đồ thị cạnh: phần 2] -. mềm .-> O
-  F[friction, câu hỏi treo] --> O
-  O --> R[backlog query ready]
-  O --> S[supervisor pull]
-  O --> W[việc tiếp theo + vì sao]
+  F[friction, câu hỏi mở] --> O
+  J[fact phân loại: q-55qektrffz] -. chờ .-> O
+  SV[plan ready/running, incident: supervision] --> O
+  O["một hàm thứ tự (work-item/query)"] --> R[ready: lọc todo + phụ thuộc xong]
+  O --> P[supervisor pull: lọc ceiling]
+  O --> A[order: mọi hàng mở + vì sao]
 ```
 
 ## 7. Danh mục hạng mục `{#tasks}`
 
-### C1. Một hàm thứ tự `{#task-one-order}`
-`backlog query ready` và pull của supervisor dùng chung `pull_order`. Đổi contract thì chuyển mọi caller cùng lúc (L10).
-Verify: test cố định: hai lối đọc cho cùng thứ tự trên cùng view.
+### C1. Một hàm thứ tự ở `work-item` `{#task-one-order}`
+Chuyển thân `pull_order` xuống `packages/work-item/rust/src/query/`, xếp mọi hàng mở không phải goal; `ready`, pull của
+supervisor và lối đọc toàn bộ đều lọc trên cùng kết quả; xoá thứ tự `created` của `ready.rs` và thân cũ ở `supervision` cùng
+đợt (L10). §6 "Một hàm, một tầng"; §3 điểm 4, 8, 9.
+Verify: test cố định ở `work-item`: ba lối đọc cho cùng thứ tự tương đối trên cùng view; `packages/supervision/rust/tests/pull_order.rs`
+chuyển theo, không yếu đi; `fgos coding authority check` xanh.
 
 ### C2. Nối dài chuỗi khoá bằng sáu tiêu chí `{#task-criteria}`
-Theo bậc, đo độ phủ từng tiêu chí trước khi bật.
-Verify: đổi `goalRank` hoặc thêm một cạnh đã duyệt làm đổi thứ tự đúng như bậc nói; báo cáo so thứ tự mới với thứ tự hôm nay
-trên backlog thật.
+Theo bậc §6; mỗi tiêu chí có một nguồn, đo độ phủ trước khi bật. Tiêu chí 2, 3, 6 chờ `q-55qektrffz`; tiêu chí 1, 4 chờ phần 1.
+Phụ thuộc: C1.
+Verify: đổi `goalRank`, thêm một cạnh đã duyệt hoặc một câu hỏi mở làm đổi thứ tự đúng như bậc nói; báo cáo so thứ tự mới
+với thứ tự hôm nay trên backlog thật, kèm độ phủ từng tiêu chí.
 
 ### C3. Lời giải thích `{#task-explain}`
-Mỗi việc được chọn kèm một dòng vì sao.
-Verify: mỗi mục của `ready` mang một lý do có tên tiêu chí.
+`Why` thành danh sách lý do có mã tiêu chí; tiêu chí tắt được nói là tắt. Phụ thuộc: C1; lớn dần cùng C2.
+Verify: mỗi mục của `ready`, `order` và pull mang ít nhất một lý do có tên tiêu chí.
+
+### C4. Nguồn tín hiệu cho tiêu chí 2, 3, 6 `{#task-signal}`
+Hình dạng theo câu trả lời `q-55qektrffz`. Nếu A: một bước judge ở `backlog add` ghi fact phân loại kèm bằng chứng, một lần
+backfill cho hàng mở, sửa được qua `backlog set`. Anh em với T5 (judge cạnh) của `ds-h3mryszto4`: dùng chung một door judge
+nếu owner chọn A ở cả hai.
+Verify: sau backfill, độ phủ mỗi tiêu chí ≥ ngưỡng; một hàng thêm mới có đủ ba fact.
 
 ## Hand-off
 
-Chưa đủ điều kiện chuyển planner: chờ phần 1 chốt cách gắn hàng vào goal; điểm 3, 5, 6 còn mở.
+Chưa đủ điều kiện chuyển planner: chờ phần 1 (`ds-paus4buons`) chốt cách gắn hàng vào goal và vai trò P1–P3; chờ
+`q-55qektrffz`; điểm 3, 4, 5, 8, 9 cần giữ ổn qua một vòng nữa trước khi mint D-ID.
