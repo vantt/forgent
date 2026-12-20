@@ -1,7 +1,8 @@
 ---
 id: p-zbv4rdykvd
 title: Retire three Node tests whose behaviour a Rust test already owns
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: packaging-distribution
 workType: task
