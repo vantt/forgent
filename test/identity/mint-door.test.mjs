@@ -14,7 +14,7 @@ const needsHost = { skip: HOST_BIN ? false : 'FGOS_HOST_BIN is not set' };
 test('the verb claims consecutive D-ADR numbers on a repository without a remote', needsHost, () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-mint-adr-'));
   // boundary: a real repository is the only place the counter ref can be written.
-  execFileSync('/usr/bin/git', ['init', '-q', '--initial-branch=main', repo], { stdio: 'ignore' });
+  execFileSync('git', ['init', '-q', '--initial-branch=main', repo], { stdio: 'ignore' });
   fs.mkdirSync(path.join(repo, 'docs/platform/area'), { recursive: true });
   fs.writeFileSync(path.join(repo, 'docs/platform/area/spec.md'), '### D-ADR0072 (an existing decision)\n');
   // boundary: the verb is the unit under test and runs in the repository whose counter it writes.
