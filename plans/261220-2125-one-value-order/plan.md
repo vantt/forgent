@@ -217,6 +217,37 @@ same land as their replacement (L10), and the land commit is the reverse path.
 None. Every choice is settled by VO-D1 to VO-D15 or delegated by point 26; nothing here widens a trust boundary, adds a
 component or touches a locked law.
 
+## Validation
+
+Verdict: **READY WITH CONSTRAINTS** (validating pass 2026-12-20, same session as planning, on main `3ca6782a03`).
+
+Reality gate:
+
+| Dimension | Result | Evidence |
+|---|---|---|
+| Mode fit | PASS | high-risk: replaces the admission order (`wake.rs` calls `pull_order` at `EXECUTE` and `PLAN`) and a required add field |
+| Repo fit | PASS after fixes | verify commands corrected to the real targets: `fgos-work-item` and `fgos-supervision` have one aggregate target `tests/all.rs`; `backlog_door_schema` and `portfolio_check` are modules of `apps/fgos/tests/all.rs`; the coding crate is `fgos-coding` |
+| Assumptions | PASS after fixes | `what_if` stays (read by `fgos backlog query what-if`, `backlog_door.rs`); `Created.priority` is a `String`, kept as one so a rollback parses new events |
+| Smaller path | PASS | one function moved down, not a new one; facts on the existing item; no new verb or component |
+| Proof surface | PASS | owning proofs named per criterion; no `proptest` in the workspace, so the property test is a seeded loop with no new dependency |
+| Impact analysis | DEGRADED | `fgos dispatch decide --for impact-analysis`: in-process, present; but the GitNexus index is at `e9340ee` (2026-12-10), behind HEAD, and `impact pull_order` answers "not found". Blast radius is from `rg` (callers listed in Facts and phase 05 Inputs); this proof is weak, and implementing units re-run impact after a reindex |
+| Authority map | PASS | `locate` puts the projection on `work-item` first; the deviation row maps to `work-item` because both takes go through the one claim door (`apps/fgos/src/wiring/supervision.rs` `fn claim` calls the door's `claim`) |
+| Unattended run | PASS with constraint | `land`, `backlog set` allowed for lead and secretary by `fgos can-i`; `release check` is granted to `lead` in `packages/session-host/contracts/head-permissions.v1.json` (row added by `316509a052`), but a local `FGOS_HEAD_PERSONA=lead fgos can-i release check` answers `deny` (friction recorded). Constraint: the lead asks `fgos can-i` from inside its own head before the closing gate; on `deny` it raises `coordination-help` with the argv, it does not substitute another gate |
+
+Feasibility matrix (risks marked medium or higher):
+
+| Assumption | Risk | Proof required | Evidence found | Result |
+|---|---|---|---|---|
+| Admission and `backlog claim` share one claim door (phase 04 records once) | high | the admission port's claim implementation | `apps/fgos/src/wiring/supervision.rs` `fn claim` builds a `DoorCall { sub: "claim" }` to the backlog door | PASS |
+| Host can read questions and friction to feed signals without work-item depending on them | medium | crate deps of `apps/fgos` | `apps/fgos/Cargo.toml` depends on `fgos-questions`, `fgos-observe`, `fgos-work-item`, `fgos-supervision` | PASS |
+| `backlog.md` can follow the same order as the pull | medium | callers of `render_index` | callers are `backlog_checkpoint.rs` and `portfolio.rs`, both in `apps/fgos/src/wiring` (phase 05 footprint); phase 05 now passes the lens order in | PASS after fix |
+| Retiring P1-P3 stays reversible | medium | event field type | `Created.priority: String` (`model/event.rs`), `FactsSet.priority: Option<String>`; phase 05 keeps the type | PASS after fix |
+| The old quadratic step can go | medium | callers of `what_if` | only `pull_order` and `backlog query what-if`; the query keeps it | PASS |
+
+Defects found and fixed in this pass: four phases named test targets that do not exist; phase 03 told the implementer to
+delete `what_if` while a verb reads it; phase 05's rollback relied on a parse it did not prove; phase 05 left the render
+without the facts criterion 1 needs. Each is recorded as a plan defect.
+
 ## Outstanding questions
 
 None

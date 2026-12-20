@@ -44,7 +44,8 @@ gives the facts a home and the correction door), VO-D13 (Done-when facet, writte
 
 ## Verify
 
-`cargo test -p fgos-work-item` and `cargo test -p fgos --test backlog_door --test backlog_door_schema`, then
+`cargo test -p fgos-work-item model::`, `cargo test -p fgos --test backlog_door` and
+`cargo test -p fgos --test all backlog_door_schema` (the schema test is a module of the aggregate target), then
 `fgos coding test run --base <branch point>`. Pass: all green, the schema drift test lists the new flags.
 
 ## Rollback

@@ -47,13 +47,15 @@ tail), VO-D13 (facet), VO-D14 (waiting by bucket); planner decisions (a), (b), (
 7. Tests: move every case of `packages/supervision/rust/tests/pull_order.rs` into
    `packages/work-item/rust/tests/query/value_order.rs`, each assertion kept (the cases on plan admission and
    preparation stay in supervision for phase 03); add one case per new bucket and the threshold case; add
-   `value_projection.rs` with the property test (generated sequences of creates, link adds and retractions, fact sets,
+   `value_projection.rs` with the property test, written as a seeded loop over a small hand-rolled generator (the
+   workspace has no `proptest`; add no dependency), over generated sequences of creates, link adds and retractions, fact sets,
    questions opened and closed, friction recorded and settled: after each input, the incremental projection equals
    `fold` from zero). Extend `benches/query.rs` with the owner lens at 1000 rows and record the number in the commit.
 
 ## Verify
 
-`cargo test -p fgos-work-item --test query` and `cargo bench -p fgos-work-item --bench query -- --test`, then
+`cargo test -p fgos-work-item query::` (the crate has one aggregate target, `tests/all.rs`; register the two new files
+in `tests/query/main.rs`) and `cargo bench -p fgos-work-item --bench query` (a plain `fn main` bench), then
 `fgos coding test run --base <branch point>`. Pass: green; the bench runs; no `what_if` call inside `value.rs`.
 
 ## Rollback

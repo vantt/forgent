@@ -35,8 +35,8 @@ Capability: `code:implement`. Criterion 9. Decisions: VO-D4 (the order only advi
 
 ## Verify
 
-`cargo test -p fgos-work-item`, `cargo test -p fgos-supervision --test wake`, `cargo test -p fgos --test backlog_door
---test backlog_door_schema`, then `fgos coding test run --base <branch point>`. Pass: green.
+`cargo test -p fgos-work-item`, `cargo test -p fgos-supervision wake::`, `cargo test -p fgos --test backlog_door` and
+`cargo test -p fgos --test all backlog_door_schema`, then `fgos coding test run --base <branch point>`. Pass: green.
 
 ## Rollback
 

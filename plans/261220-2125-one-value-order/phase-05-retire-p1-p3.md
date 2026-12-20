@@ -28,14 +28,18 @@ table sorts by the value order).
 
 ## Steps
 
-1. Item: `priority` becomes optional and holds only `P0`; `backlog add` refuses P1-P3 with `priority-retired` and
-   accepts none or `P0` (still only the secretary, `priority-owner-only` unchanged). Old events with P1-P3 fold to no
-   priority; nothing in the store is rewritten.
+1. Item: `priority` holds only `P0` or the empty string; `backlog add` refuses P1-P3 with `priority-retired` and
+   accepts none or `P0` (still only the secretary, `priority-owner-only` unchanged). The event field
+   `Created.priority` stays a `String` (empty when none), so events written after this phase still parse under the
+   code before it. Old events with P1-P3 fold to no priority; nothing in the store is rewritten.
 2. Plans: `priority` is no longer required (`plan-priority-unknown` deleted in `portfolio.rs` and the coding plan
    rules); a plan that still has the line passes. The fast lane stops copying it. Delete `plan-priority-changed` from
    `CAPACITY_KINDS`, its watcher definition, the definitions test list and the supervisor skill line.
-3. Render: `plans/backlog.md` rows sort by the owner lens (no filter); the P column shows `P0` or the item's tier, else
-   blank. Item files render no P1-P3.
+3. Render: `render_index` takes the row order from its caller instead of sorting; both callers
+   (`apps/fgos/src/wiring/backlog_checkpoint.rs`, `apps/fgos/src/wiring/portfolio.rs`) compute the owner lens with the
+   same facts the supervisor uses (flow targets from `fgos_supervision::pull_order::flow_targets`, incidents, and the
+   signals of `value_signals.rs`), so criterion 1 holds for the render too. The P column shows `P0` or the item's
+   tier, else blank. Item files render no P1-P3.
 4. Contracts and plan contract: drop P1-P3 from the vocabularies and the door contract; in
    `core/skills/_shared/plan-contract.md` mark `priority` optional (`P0` only). Rebuild skills with
    `npm run build:skills` (hot generated files).
@@ -45,12 +49,12 @@ table sorts by the value order).
 
 ## Verify
 
-`cargo test -p fgos-work-item -p fgos-supervision -p fgos-coding-domain` (use the crate name in
-`domains/coding/rust/Cargo.toml`), `cargo test -p fgos --test backlog_add --test backlog_door --test backlog_checkpoint
---test portfolio_check --test supervision_verbs`, `fgos coding plan check --all`, `npm run build:skills`, then
+`cargo test -p fgos-work-item -p fgos-supervision -p fgos-coding`, `cargo test -p fgos --test backlog_add --test
+backlog_door --test backlog_checkpoint --test portfolio --test supervision_verbs`, `cargo test -p fgos --test all --
+portfolio_check backlog_door_schema`, `fgos coding plan check --all`, `npm run build:skills`, then
 `fgos coding test run --base <branch point>`. Pass: green; `plan check --all` reports no new error.
 
 ## Rollback
 
-Revert the phase commit. Rows added meanwhile without a priority read as no priority under the old code's optional
-parse; if the old code requires it, the revert also needs `fgos backlog import` of those rows, listed in the commit.
+Revert the phase commit. Rows added meanwhile carry an empty `priority` string, which the code before this phase
+parses (the event field never changed type); they render with an empty P column until a priority is set.

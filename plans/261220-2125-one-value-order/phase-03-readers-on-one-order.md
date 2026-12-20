@@ -34,8 +34,8 @@ the same change, L10), VO-D3 (query lens), VO-D15 (the host feeds question and f
    `admissible`, `commitment_hold`, `admission_order`, `preparation`. `wake.rs` passes the same flow facts and the
    signals from the host port.
 3. `backlog query ready`: the owner lens with the `todo` / dependencies met / `notBefore` / ceiling filter; delete the
-   `created` sort in `query/ready.rs` (`what_if` stays only if a caller outside the old `pull_order` still needs it;
-   otherwise delete it with its tests, naming the test that now owns the behaviour).
+   `created` sort in `query/ready.rs`. `what_if` stays: `fgos backlog query what-if` reads it
+   (`apps/fgos/src/wiring/backlog_door.rs`); only the old `pull_order` call of it goes.
 4. `backlog query order`: the lens over every open non-goal item, each row with its dependency layer (from today's
    `order`), vector and reasons; flags `--lens <code,code,...>`, `--area`, `--component`, `--domain`, `--stage`; no
    write. Update route, manifest and the door contract; the schema drift test must list them.
@@ -48,7 +48,8 @@ the same change, L10), VO-D3 (query lens), VO-D15 (the host feeds question and f
 
 ## Verify
 
-`cargo test -p fgos-supervision` and `cargo test -p fgos --test backlog_door --test backlog_door_schema --test supervision_verbs`,
+`cargo test -p fgos-supervision` (aggregate target; `pull_order::` and `wake::` select the suites),
+`cargo test -p fgos --test backlog_door --test supervision_verbs` and `cargo test -p fgos --test all backlog_door_schema`,
 `fgos coding authority check`, then `fgos coding test run --base <branch point>`. Pass: green; `rg -n "sort_by" packages/work-item/rust/src/query/ready.rs` finds no `created` sort.
 
 ## Rollback
