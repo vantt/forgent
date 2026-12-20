@@ -250,11 +250,16 @@ pub fn check_body_sections(body: &str) -> Vec<&'static str> {
     missing
 }
 
+/// A repository-relative path as git and the portfolio files spell it: names joined by `/` on every platform.
+fn slashed(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
 /// Reads a backlog item file through the work-item crate's frontmatter reader and holds it to the door's
 /// contract: id shape, status and priority vocabulary, required keys and body sections.
 pub fn read_backlog_item(rel_path: &Path, text: &str) -> Result<BacklogItem, PortfolioRefusal> {
     use fgos_work_item::render::{item_fields_of_text, prose_of, Field};
-    let path_str = rel_path.to_string_lossy().to_string();
+    let path_str = slashed(rel_path);
     let body = prose_of(text)
         .map_err(|_| PortfolioRefusal::FrontmatterMissing(format!("{path_str}: no frontmatter")))?;
     // The strict parse is the validity check: a duplicate key, a junk line or a broken value is refused here, then
@@ -378,7 +383,7 @@ pub fn read_backlog_item(rel_path: &Path, text: &str) -> Result<BacklogItem, Por
 
 /// Parses a discussion markdown file.
 pub fn parse_discussion(rel_path: &Path, text: &str) -> Result<Discussion, PortfolioRefusal> {
-    let path_str = rel_path.to_string_lossy().to_string();
+    let path_str = slashed(rel_path);
     let (front, _) = split_frontmatter(text).ok_or_else(|| {
         PortfolioRefusal::FrontmatterMissing(format!("{path_str}: no frontmatter"))
     })?;
@@ -715,8 +720,8 @@ pub fn generate_backlog_index_for_commit(
     )
     .map_err(|e| CommitIndexError::Unreadable(e.to_string()))?;
     let counts = |rel: &Path| {
-        let rel = rel.to_string_lossy();
-        tracked.contains(rel.as_ref()) || committing.iter().any(|c| c.as_str() == rel)
+        let rel = slashed(rel);
+        tracked.contains(rel.as_str()) || committing.iter().any(|c| c.as_str() == rel)
     };
     let items: Vec<_> = report
         .items
@@ -845,7 +850,7 @@ pub fn generate_backlog_index(
             .rel_path
             .strip_prefix("plans/")
             .ok()
-            .map(|p| p.to_string_lossy().into_owned())
+            .map(slashed)
             .unwrap_or_else(|| format!("backlog/{}", item.filename));
         // Two files with one id would leave the index to whichever the directory listed last.
         if view.items.contains_key(&item.id) {
@@ -1746,7 +1751,7 @@ pub fn open_rows(root: &Path, except: &str) -> Result<Vec<RowFile>, String> {
     let mut by_path: std::collections::BTreeMap<String, RowFile> =
         std::collections::BTreeMap::new();
     for item in tracked_rows(root)?.into_iter().filter(is_open) {
-        let path = item.rel_path.to_string_lossy().into_owned();
+        let path = slashed(&item.rel_path);
         let text =
             fs::read(root.join(&item.rel_path)).map_err(|e| format!("cannot read {path}: {e}"))?;
         by_path.insert(
@@ -1898,7 +1903,7 @@ fn add_row(
             notes: Some(row.notes),
         },
     )?;
-    let path = created.rel_path.to_string_lossy().into_owned();
+    let path = slashed(&created.rel_path);
     if created.content.len() > FILE_MAX_BYTES {
         return Err(AddRefusal::new(
             "text-over-cap",
