@@ -33,6 +33,17 @@ fn refuse_handover_on_windows() -> Result<()> {
     Ok(())
 }
 
+/// A driver whose borrowed Git children keep their job through `helper_exe`, the host executable that serves the
+/// holder-lock helper roles. Windows needs it from a caller whose own executable is `node.exe`; elsewhere a child
+/// borrows by descriptor and the helper is not used.
+fn driver_with_helper(state_root: &str, helper_exe: Option<String>) -> Result<GitDriver> {
+    let driver = GitDriver::new(Path::new(state_root)).map_err(operation)?;
+    Ok(match helper_exe {
+        Some(path) => driver.with_helper(fgos_holder_lock::HelperExe(path.into())),
+        None => driver,
+    })
+}
+
 fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     v.get(key)
         .and_then(Value::as_str)

@@ -1,5 +1,6 @@
 //! Mechanical recovery transport; dispatch and authority live in Rust.
 use super::{
+    driver_with_helper,
     handover::{consume, Loan},
     operation, text,
 };
@@ -26,9 +27,10 @@ impl GitRecovery {
         repo_path: String,
         trusted_main: String,
         writer: String,
+        helper_exe: Option<String>,
     ) -> Result<Self> {
         check()?;
-        let driver = GitDriver::new(Path::new(&state_root)).map_err(operation)?;
+        let driver = driver_with_helper(&state_root, helper_exe)?;
         let repo = match driver
             .resolve_repo(Path::new(&repo_path), Path::new(&trusted_main))
             .map_err(operation)?
