@@ -61,7 +61,7 @@ function setup() {
 // boundary: the generated lines are only proven usable by the host's own argument parser, start and admission, which no use-case test reaches.
 const fgos = (tmp, args) => spawnFgos([...args, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
 
-test('the proposal writes nothing, and the lines it generates are accepted by the real parser, the real start and the case', { skip: macosGap('git-wal') }, (t) => {
+test('the proposal writes nothing, and the lines it generates are accepted by the real parser, the real start and the case', (t) => {
   const tmp = setup();
   const worktree = path.join(makeFixtureDir('fgos-propose-wt-'), 'case');
   const slices = path.join(tmp, 'slices.json');
@@ -96,6 +96,7 @@ test('the proposal writes nothing, and the lines it generates are accepted by th
     assert.equal(result.status, 0, `${id}: ${result.stderr || result.stdout}`);
     return JSON.parse(result.stdout).data;
   };
+  t.after(() => { try { git(tmp, 'worktree', 'remove', '--force', worktree); } catch { /* the fixture directory is removed with the process root */ } });
   run('worktree');
   assert.ok(fs.existsSync(path.join(worktree, 'src', 'a.mjs')), 'the worktree line made the worktree');
   const started = run('start');
@@ -108,13 +109,20 @@ test('the proposal writes nothing, and the lines it generates are accepted by th
   // so a line the case would refuse (a flag, a rigor under the floor, a launch ceiling, a route) shows up as a missing one. The fake worker
   // writes no file, so a writing slice may end in an execution failure; admission is what this test is about, not the outcome.
   const reservations = () => eventsOf({ repoRoot: tmp, caseId }).filter((e) => e.type === 'reservation');
+  // A dispatch settles its milestone only when its confined worker runs, and macOS has no confinement backend yet, so
+  // the later lines (which enter on a milestone an earlier one produced) are refused there; the parser, the worktree and
+  // the start above are proven on every platform.
+  const unconfined = macosGap('confinement');
+  if (unconfined) {
+    t.diagnostic(`dispatch lines not run: ${unconfined}`);
+    return;
+  }
   const lines = proposal.commands.filter((c) => c.id !== 'worktree' && c.id !== 'start');
   for (const c of lines) {
     const before = reservations().length;
     const result = fgos(tmp, c.argv.map((a, i) => ((c.caseSlots ?? []).includes(i) ? caseId : a)));
     assert.equal(reservations().length - before, 1, `${c.id} was not admitted: ${result.stderr || result.stdout}`.slice(0, 1500));
   }
-  t.after(() => { try { git(tmp, 'worktree', 'remove', '--force', worktree); } catch { /* the fixture directory is removed with the process root */ } });
 });
 
 test('propose refuses by name and exits non-zero, with the reason in the answer', () => {
