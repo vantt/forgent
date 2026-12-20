@@ -25,7 +25,7 @@ impl World {
             repo.root
                 .display()
                 .to_string()
-                .replace(['/', '\\', ':'], "_")
+                .replace(|c: char| !c.is_ascii_alphanumeric(), "_")
         ));
         fs::create_dir_all(&state).unwrap();
         crate::common::private_dir(&state);

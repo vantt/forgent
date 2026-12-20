@@ -69,7 +69,11 @@ fn garbage_hint_is_rewritten_and_stray_closed_path_is_named() {
     let stray = p.closed().join("stray.tmp");
     fs::write(&stray, b"x").unwrap();
     let err = r.append_cursor(1, &Positions::new()).unwrap_err();
-    assert!(format!("{err:?}").contains(stray.to_str().unwrap()));
+    assert!(
+        err.detail.contains(stray.to_str().unwrap()),
+        "{}",
+        err.detail
+    );
 }
 #[test]
 fn steady_append_performs_three_real_fsyncs_and_no_hint_replacement() {
