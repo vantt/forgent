@@ -31,8 +31,12 @@ the same change, L10), VO-D3 (query lens), VO-D15 (the host feeds question and f
    order. One adapter, used by both the backlog door and the supervision host.
 2. Supervision: `pull_order` becomes a thin call of the owner lens with the ceiling filter; delete its old body, keep
    `Pull`, `Why` (now the work-item reason type, re-exported or replaced at every caller), `plan_items`,
-   `admissible`, `commitment_hold`, `admission_order`, `preparation`. `wake.rs` passes the same flow facts and the
-   signals from the host port.
+   `admissible`, `commitment_hold`, `admission_order`, `preparation`. `wake.rs` (`admit_ready`, `report_pull`) and the
+   workflow seam `preparation_pull` in `apps/fgos/src/wiring/supervision.rs` (read by `keeper_workflow_cases` and,
+   through `collect`, by `records` in `apps/fgos/src/wiring/workflow.rs`) pass the same flow facts and the signals of
+   `value_signals.rs`; keep the seam's in-file test
+   `the_seam_is_fed_each_ready_plan_then_the_preparation_pull_with_each_items_work_type_and_ceiling` green with every
+   assertion. Run GitNexus `impact` on `pull_order` before editing (last measured HIGH, 9 dependents).
 3. `backlog query ready`: the owner lens with the `todo` / dependencies met / `notBefore` / ceiling filter; delete the
    `created` sort in `query/ready.rs`. `what_if` stays: `fgos backlog query what-if` reads it
    (`apps/fgos/src/wiring/backlog_door.rs`); only the old `pull_order` call of it goes.

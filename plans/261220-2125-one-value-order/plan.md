@@ -47,7 +47,11 @@ Facts checked on main at `18810b0832`:
   the `plans/backlog.md` render in `packages/work-item/rust/src/render/index.rs` (P0..P3, then `created`).
 - `pull_order` calls `what_if` once per goal member, and `what_if` runs `ready` twice over the whole view, so the goal
   step is quadratic; the bench `packages/work-item/rust/benches/query.rs` does not measure it.
-- Callers of `pull_order`: `packages/supervision/rust/src/wake.rs` (admission at `EXECUTE`, preparation at `PLAN`).
+- Callers of `pull_order` (GitNexus impact on a fresh index of `67f3f757af`: HIGH, 9 dependents over 3 levels):
+  `packages/supervision/rust/src/wake.rs` (`admit_ready` at `EXECUTE`, `report_pull` at `PLAN`) and the workflow seam
+  `preparation_pull` in `apps/fgos/src/wiring/supervision.rs` (read by `keeper_workflow_cases`, `project_workflow_records`,
+  and through `collect` by `records` in `apps/fgos/src/wiring/workflow.rs`), with its in-file test
+  `the_seam_is_fed_each_ready_plan_then_the_preparation_pull_with_each_items_work_type_and_ceiling`.
   Admission takes the plan claim through the work-item claim door (`record.claim(...)` in `wake.rs`, door in
   `apps/fgos/src/wiring/backlog_door.rs`), the same door `fgos backlog claim` uses: one place to record a take.
 - `View::fold` (`packages/work-item/rust/src/model/view.rs`) replays the work-item stream on every read; `apply` is the
@@ -230,7 +234,7 @@ Reality gate:
 | Assumptions | PASS after fixes | `what_if` stays (read by `fgos backlog query what-if`, `backlog_door.rs`); `Created.priority` is a `String`, kept as one so a rollback parses new events |
 | Smaller path | PASS | one function moved down, not a new one; facts on the existing item; no new verb or component |
 | Proof surface | PASS | owning proofs named per criterion; no `proptest` in the workspace, so the property test is a seeded loop with no new dependency |
-| Impact analysis | DEGRADED | `fgos dispatch decide --for impact-analysis`: in-process, present; but the GitNexus index is at `e9340ee` (2026-12-10), behind HEAD, and `impact pull_order` answers "not found". Blast radius is from `rg` (callers listed in Facts and phase 05 Inputs); this proof is weak, and implementing units re-run impact after a reindex |
+| Impact analysis | PASS (HIGH risk named) | The repo index (`e9340ee`, 2026-12-10) could not be rebuilt in place (`.gitnexus` and `~/.gitnexus` are read-only in the planner cage); a fresh index of `67f3f757af`'s `packages`, `apps`, `domains` was built in a scratch copy. `impact pull_order` (file `pull_order.rs`): **HIGH**, 9 dependents, including the workflow seam `preparation_pull` the first draft missed (now in Facts and phase 03 step 2). `ready`: LOW (`what_if`, bench). `what_if`: LOW (bench; the `what-if` query is found by `rg`, not the index). `top_unblock`: LOW. `render_index`, `Created`: no edges resolved; `rg` finds the callers (phase 05 Inputs). The implementing units of phases 03 and 05 run `impact` again on their own diff |
 | Authority map | PASS | `locate` puts the projection on `work-item` first; the deviation row maps to `work-item` because both takes go through the one claim door (`apps/fgos/src/wiring/supervision.rs` `fn claim` calls the door's `claim`) |
 | Unattended run | PASS with constraint | `land`, `backlog set` allowed for lead and secretary by `fgos can-i`; `release check` is granted to `lead` in `packages/session-host/contracts/head-permissions.v1.json` (row added by `316509a052`), but a local `FGOS_HEAD_PERSONA=lead fgos can-i release check` answers `deny` (friction recorded). Constraint: the lead asks `fgos can-i` from inside its own head before the closing gate; on `deny` it raises `coordination-help` with the argv, it does not substitute another gate |
 
