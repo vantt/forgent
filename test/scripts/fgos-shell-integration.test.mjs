@@ -252,7 +252,9 @@ test('fgos prints a clear error when no activation answers and no PATH install e
   const tempHome = mkTempDir('fgos-shell-integration-no-bin-home-');
   const bashDir = path.dirname(execFileSync('which', ['bash']).toString().trim());
   const gitDir = path.dirname(execFileSync('which', ['git']).toString().trim());
-  const minimalPath = [...new Set([bashDir, gitDir])].join(':');
+  // `/usr/bin` and `/bin` stay in: the script needs dirname, sed, head and readlink, and a bash or git
+  // installed elsewhere (Homebrew on macOS) lives in a directory that holds none of them.
+  const minimalPath = [...new Set([bashDir, gitDir, '/usr/bin', '/bin'])].join(':');
 
   try {
     const result = spawnSync('bash', ['-c', `source "${scriptPath}"; fgos --x`], {
