@@ -495,7 +495,13 @@ fn facts_of(cli: &str, raw: RawFacts) -> Result<AdapterFacts, ContractError> {
         Topology::Direct if raw.head_executables.is_empty() => {
             return refuse("a direct topology names its headExecutables")
         }
-        Topology::OneShellHop if !hook_shell.as_deref().is_some_and(Path::is_absolute) => {
+        // The contract is data measured on one platform and read on all of them: a POSIX path is absolute
+        // wherever the contract is parsed, though `Path::is_absolute` says no to it on Windows.
+        Topology::OneShellHop
+            if !hook_shell
+                .as_deref()
+                .is_some_and(|p| p.is_absolute() || p.starts_with("/")) =>
+        {
             return refuse("a one-shell-hop topology names an absolute hookShell")
         }
         _ => {}
