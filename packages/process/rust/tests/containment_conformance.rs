@@ -232,6 +232,13 @@ fn fast_exits(driver: &dyn ContainmentDriver, props: &Props) {
             .spawn_in(&mut domain, workload(Workload::Exit(code)))
             .unwrap();
         assert_eq!(spawned.child.wait().unwrap().code(), Some(code));
+        // The kernel's job accounting can trail the leader's exit by a moment: the domain must settle empty.
+        let start = std::time::Instant::now();
+        while driver.is_empty(&mut domain) != DomainState::Empty
+            && start.elapsed() < std::time::Duration::from_secs(5)
+        {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         assert_eq!(driver.is_empty(&mut domain), DomainState::Empty);
         assert_eq!(driver.kill_all(&mut domain, 0), KillOutcome::Ok);
     }
