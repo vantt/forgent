@@ -108,7 +108,10 @@ pub fn crates_from_metadata(root: &Path, json: &str) -> Result<Vec<Crate>, Strin
         .map(|package| {
             let manifest = Path::new(package["manifest_path"].as_str().unwrap_or_default());
             let dir = manifest.parent().unwrap_or(Path::new(""));
-            let dir = dir.strip_prefix(&root).unwrap_or(dir);
+            // The same spelling on both sides: `cargo metadata` reports the directory as it was reached
+            // (a short 8.3 name on Windows) while `root` was resolved to its long form.
+            let resolved = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+            let dir = resolved.strip_prefix(&root).unwrap_or(dir);
             Ok(Crate {
                 name: package["name"]
                     .as_str()
