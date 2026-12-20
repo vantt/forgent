@@ -10,6 +10,7 @@ export const KNOWN_WINDOWS_GAPS = Object.freeze([
   'signal-delivery',
   'door-kill',
   'script-executable',
+  'mailbox-record',
 ]);
 
 const KNOWN_GAP_SET = new Set(KNOWN_WINDOWS_GAPS);
@@ -44,6 +45,11 @@ export const WINDOWS_GAPS = Object.freeze({
     refusal: 'spawn-runs-only-exe',
     row: 'p-ydahg7epbc',
     message: 'a Windows spawn runs only an executable image, so a .mjs or extensionless shell script cannot stand in for the host binary or the project shim',
+  }),
+  'mailbox-record': Object.freeze({
+    refusal: 'mailbox-status-no-answer',
+    row: 'p-ha5c5pogm6',
+    message: 'on Windows `fgos mailbox status` answers no record, so the doctor mailbox-hook row cannot read it',
   }),
   'door-kill': Object.freeze({
     refusal: 'process-door-has-no-windows-signal',

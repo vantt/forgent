@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 import { relabelPending, parseLabelJson } from '../../scripts/lib/outside-labels.mjs';
 
 const FRAME = '\u001eFGOS-CONTEXT-ENGINE ';
@@ -62,7 +63,7 @@ const captured = {
 
 const LABEL = '{"forDigest":"x","job":"Acme rule","kind":"reference","when":{},"load":"skill"}';
 
-test('when no out-of-process executor serves review, nothing runs and one line per pending unit says how to label it', (t) => {
+test('when no out-of-process executor serves review, nothing runs and one line per pending unit says how to label it', { skip: windowsGap('script-executable') }, (t) => {
   const { root, calls } = fixture(t, { decide: { mechanism: 'unavailable' } });
   const lines = [];
   const result = relabelPending(root, captured, { write: (line) => lines.push(line) });
@@ -75,7 +76,7 @@ test('when no out-of-process executor serves review, nothing runs and one line p
   assert.deepEqual(names, ['dispatch'], 'decide is asked once and nothing is run or written');
 });
 
-test('an out-of-process review executor labels each held or changed unit once as the agent channel, and an unchanged unit never runs', (t) => {
+test('an out-of-process review executor labels each held or changed unit once as the agent channel, and an unchanged unit never runs', { skip: windowsGap('script-executable') }, (t) => {
   const { root, calls } = fixture(t, {
     decide: { mechanism: 'out-of-process', executorId: 'reviewer-x' },
     summary: `Here is the label:\n\`\`\`json\n${LABEL.replace('{', '{"writer":"owner",')}\n\`\`\``,
@@ -110,7 +111,7 @@ test('a unit whose label already matches its digest is not run again', (t) => {
   assert.deepEqual(calls(), [], 'not even decide is asked');
 });
 
-test('an answer that is not a label and a label the door refuses both leave the unit pending and are reported', (t) => {
+test('an answer that is not a label and a label the door refuses both leave the unit pending and are reported', { skip: windowsGap('script-executable') }, (t) => {
   const bad = fixture(t, { decide: { mechanism: 'out-of-process', executorId: 'r' }, summary: 'I cannot label this.' });
   let result = relabelPending(bad.root, { held: captured.held }, { write: () => {} });
   assert.deepEqual(result.pending, ['unknown-acme/acme']);

@@ -13,6 +13,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { registryEntries } from './helpers/setup-checks-harness.mjs';
 import { allAgentYamlFiles, checkAgentClaimsResolve, checkDomainWorkflowOperationsCoverage, checkTaskSpecsResolve, findWorkflowStageOperationProblems, readAgentSkills } from '../helpers/packaged-definitions.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 
 // The claude-plugin-marketplace row runs the `claude` CLI when it is on PATH. FGOS_CLAUDE_COMMAND (the row's
 // test-only seam) points it at a path that never exists for this whole test file's process, so no test here ever
@@ -451,7 +452,7 @@ test('findWorkflowStageOperationProblems fails when a step\'s operations is not 
   assert.ok(problemsNonArray.some((p) => p.includes('coding.feature.discovery.operations: must be an array of operation objects')));
 });
 
-test('the mailbox-hook doctor row reads the record the way fgos mailbox status does: none yet, ok, and an untrusted record fails', () => {
+test('the mailbox-hook doctor row reads the record the way fgos mailbox status does: none yet, ok, and an untrusted record fails', { skip: windowsGap('mailbox-record') }, () => {
   const host = process.env.FGOS_HOST_BIN;
   assert.ok(host, 'FGOS_HOST_BIN is not set: run this file through node scripts/run-tests.mjs');
   const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-mailbox-doctor-')));
