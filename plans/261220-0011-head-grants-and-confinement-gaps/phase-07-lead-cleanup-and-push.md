@@ -1,7 +1,5 @@
 # Phase 07: Lead cleanup and plan-branch push doors
 
-Parked: two grant questions open; lifts: q-u4vrdmzgfv, q-ywuqxeqprt
-
 Rows: p-t6poctxken, p-o5q6hc72m7. Capability: `code:implement`.
 
 ## Inputs

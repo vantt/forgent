@@ -1018,6 +1018,20 @@
     ],
     "store": "none"
   },
+  "plan-branch-push": {
+    "selector": "plan-branch-push",
+    "operation_id": "git.plan-branch-push",
+    "owner_path": "packages/git/rust",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "accepted_flags": [
+      "dir",
+      "json",
+      "help"
+    ],
+    "store": "none"
+  },
   "metrics": {
     "selector": "metrics",
     "operation_id": "observe.metrics",

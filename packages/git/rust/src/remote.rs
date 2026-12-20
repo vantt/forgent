@@ -18,6 +18,14 @@ pub(crate) fn claim_ref(name: &str) -> bool {
                 .is_some_and(|id| !id.is_empty() && !id.contains('/'))
         })
 }
+/// An exact expected-tip lease on the one destination of a push.
+#[derive(Clone, Copy)]
+enum Lease<'a> {
+    /// Compare-and-delete of a claim ref.
+    Delete(&'a Oid),
+    /// Force-with-lease of a branch update.
+    Update(&'a Oid),
+}
 #[derive(Debug, Clone, Serialize)]
 pub struct RefMapping {
     pub source: RefName,
@@ -243,7 +251,34 @@ impl GitDriver {
             true,
             &wal::OsFileSystem,
             None,
-            Some(expected),
+            Some(Lease::Delete(expected)),
+        )
+    }
+    /// Push one ordinary branch with an exact expected-tip lease (force-with-lease): the update lands even when it is
+    /// not a fast-forward, but only while the remote branch still sits on `expected`, the tip the caller last saw.
+    /// One transfer chain, journalled as every push is.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_branch_with_lease(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+        mapping: &RefMapping,
+        expected: &Oid,
+        writer: &str,
+        id: &str,
+    ) -> Result<Receipt> {
+        self.transfer_refs_inner(
+            repo,
+            held,
+            grant,
+            std::slice::from_ref(mapping),
+            writer,
+            id,
+            true,
+            &wal::OsFileSystem,
+            None,
+            Some(Lease::Update(expected)),
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -291,9 +326,9 @@ impl GitDriver {
         push: bool,
         filesystem: &F,
         land: Option<&LandPush>,
-        delete_expected: Option<&Oid>,
+        lease: Option<Lease<'_>>,
     ) -> Result<Receipt> {
-        let deleting = delete_expected.is_some();
+        let deleting = matches!(lease, Some(Lease::Delete(_)));
         let scope = self.remote_scope(held)?;
         if writer.is_empty() || mappings.is_empty() || mappings.len() > 256 {
             return Err(failure("invalid-remote-mappings"));
@@ -362,15 +397,12 @@ impl GitDriver {
             }
             None => settled.admit(&wal, id, &resources)?,
         }
-        let digest = if deleting {
-            wal::canonical_digest(&(
-                push,
-                &url,
-                mappings,
-                writer,
-                "delete-claim",
-                delete_expected,
-            ))?
+        let digest = if let Some(lease) = lease {
+            let (kind, oid) = match lease {
+                Lease::Delete(oid) => ("delete-claim", oid),
+                Lease::Update(oid) => ("update-lease", oid),
+            };
+            wal::canonical_digest(&(push, &url, mappings, writer, kind, oid))?
         } else {
             wal::canonical_digest(&(push, &url, mappings, writer))?
         };
@@ -486,9 +518,10 @@ impl GitDriver {
             };
             let (old, next) = if push {
                 (
-                    delete_expected
-                        .map(|oid| ExpectedTip::Oid(oid.clone()))
-                        .unwrap_or(remote),
+                    match lease {
+                        Some(Lease::Delete(oid)) => ExpectedTip::Oid(oid.clone()),
+                        _ => remote,
+                    },
                     local,
                 )
             } else {
@@ -585,8 +618,8 @@ impl GitDriver {
             .into_iter()
             .map(str::to_owned)
             .collect();
-            if let Some(expected) = delete_expected {
-                // An exact lease is compare-and-delete, not permission to overwrite a moved ref.
+            if let Some(Lease::Delete(expected) | Lease::Update(expected)) = lease {
+                // An exact lease is compare-and-swap, not permission to overwrite a moved ref.
                 args.push(format!(
                     "--force-with-lease={}:{}",
                     mappings[0].destination.as_str(),

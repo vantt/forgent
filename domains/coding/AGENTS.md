@@ -22,7 +22,8 @@ Around it, on a plan branch:
   on the plan branch.
 - Refresh against the target: rebase the plan branch between waves and once before a land point, when no parallel
   phase worktree of the plan is live. When a refresh is forced while one is live, merge the target into the plan
-  branch instead, so the plan branch's pushed history is not rewritten under the phase branches forked from it.
+  branch instead, so the plan branch's pushed history is not rewritten under the phase branches forked from it. A
+  rebased plan branch is published with `fgos plan-branch-push` (a lease on the tip you last saw, own branch only).
 
 1. Rebase the branch onto the target (`git rebase origin/<target>`), within the timing above. Prefer rebase over
    merging the target: a merge moves the merge base, so the land's overlap check then sees only what the target did

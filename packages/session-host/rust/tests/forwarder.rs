@@ -553,6 +553,44 @@ fn a_worktree_is_removed_only_once_delivered_to_main_or_a_plan_branch() {
 }
 
 #[test]
+fn a_lead_removes_a_worktree_only_once_delivered_to_a_plan_branch() {
+    let remove = |target: &str| {
+        run(
+            "lead",
+            json!(["worktree", "remove", "w1", "--delivered-to", target]),
+            Path::new("/p"),
+        )
+    };
+    assert!(remove("sd7/plan").is_ok());
+    for other in ["main", "feature"] {
+        let refused = remove(other).unwrap_err();
+        assert!(refused.contains("--delivered-to takes one of"), "{refused}");
+    }
+    // Without the guard flag no lead row matches: the call is asked, never run.
+    assert!(matches!(
+        run("lead", json!(["worktree", "remove", "w1"]), Path::new("/p")),
+        Ok(Planned::Ask(_))
+    ));
+}
+
+#[test]
+fn only_a_lead_pushes_its_plan_branch_and_the_verb_names_no_ref() {
+    assert!(matches!(
+        run("lead", json!(["plan-branch-push"]), Path::new("/p")),
+        Ok(Planned::Run(_))
+    ));
+    for persona in ["head", "planner", "shaper", "supervisor"] {
+        assert!(
+            matches!(
+                run(persona, json!(["plan-branch-push"]), Path::new("/p")),
+                Ok(Planned::Ask(_))
+            ),
+            "{persona}"
+        );
+    }
+}
+
+#[test]
 fn a_session_read_or_type_names_a_plain_target_and_a_bounded_line_count() {
     for lines in ["1", "1000"] {
         assert!(run(

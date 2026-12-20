@@ -140,10 +140,7 @@ fn an_argv_no_row_matches_is_ask() {
         decision("supervisor", "worktree remove ../w"),
         Decision::Ask
     );
-    assert_eq!(
-        decision("lead", "worktree remove ../w --delivered-to main"),
-        Decision::Ask
-    );
+    assert_eq!(decision("lead", "worktree remove ../w"), Decision::Ask);
 }
 
 #[test]

@@ -155,6 +155,10 @@ pub fn project_cli_invocation(
             ContractRef::from_static("git.compact.request", "1.0.0"),
             Box::new(crate::wiring::git_incidents::project_git_request(args)),
         ),
+        crate::wiring::plan_branch_push::OPERATION_ID => (
+            ContractRef::from_static("git.plan-branch-push.request", "1.0.0"),
+            Box::new(crate::wiring::plan_branch_push::project_push_request(args)?),
+        ),
         crate::wiring::main_checkout_reset::OPERATION_ID => (
             ContractRef::from_static("git.main-checkout-reset.request", "1.0.0"),
             Box::new(crate::wiring::main_checkout_reset::project_reset_request(

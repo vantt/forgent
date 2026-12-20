@@ -5170,6 +5170,23 @@
       "deprecated": null
     },
     {
+      "name": "plan-branch-push",
+      "invoke": "fgos plan-branch-push",
+      "description": "The lead's push of its own rebased plan branch. Takes no ref: it sends the branch checked out where the head runs, and only `<plan slug>/plan` qualifies. A force-with-lease: the remote branch is rewritten only while it still sits on the tip this clone last saw (refs/remotes/origin/<branch>); a moved remote is refused and nothing is sent. A branch the remote lacks is created by a plain push. Refreshes the remote-tracking ref after an acknowledged push.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "examples": [
+        "fgos plan-branch-push"
+      ],
+      "touchesState": false,
+      "externalEffect": true,
+      "paginated": false,
+      "deprecated": null
+    },
+    {
       "name": "workflow",
       "invoke": "fgos workflow <start|status|records|answer|resume|close|prune|gate|propose> [id]",
       "description": "Door for planned work: a registered Workflow preset or a file of several Units run as steps (DAG ordering, human review gates; merging stays at the approve door). One task with no planning takes the other door, `fgos run \"<prompt>\"`. start/answer/resume advance in a detached process by default; read progress with \"status\", which also shows the case: milestones, routes, frame left, open gates. A guide with its own activities opens a conductor case with no process: the agent reads \"status\" and proposes through the doors.",

@@ -106,7 +106,8 @@ plan included) needs no separate plan branch: that phase's branch is the plan br
    spec. Fix blocking findings through another unit (reusing the phase worktree). When a parallel phase passes the
    phase verification its domain doctrine names and its review, merge its branch into the plan branch (a unit in the
    plan-branch worktree), remove its worktree at once (`fgos worktree remove <path> --delivered-to <plan slug>/plan`),
-   and push the plan branch. After a wave, the plan branch carries the integration verification of
+   and push the plan branch (`fgos plan-branch-push`, which sends only your own `<plan slug>/plan`, with a lease on
+   the tip you last saw; a refusal means the remote moved: fetch, rebase, push again). After a wave, the plan branch carries the integration verification of
    `../_shared/plan-contract.md` section 4 on the combined tree.
 5. **Land point.** The plan branch lands on the target with `fgos land <plan slug>/plan`, after the pre-land
    verification of the plan's domain doctrine (read at Start step 3) on the plan branch: the land door runs no check

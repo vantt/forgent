@@ -693,6 +693,72 @@ fn atomic_push_rejection_leaves_every_target_unchanged() {
 }
 
 #[test]
+fn a_leased_branch_push_rewrites_only_the_tip_the_caller_saw() {
+    let f = Fixture::new("files");
+    let remote = f.remote();
+    let bare = Path::new(&remote.pinned_url);
+    git(
+        &f.path,
+        &["push", &remote.pinned_url, "trunk:refs/heads/plan"],
+    );
+    git(&f.path, &["branch", "rebased", f.first.as_str()]);
+    let mapping = RefMapping {
+        source: RefName::parse("refs/heads/rebased").unwrap(),
+        destination: RefName::parse("refs/heads/plan").unwrap(),
+    };
+    // A rewrite is no fast-forward: a plain push refuses it, a lease on a stale tip refuses it, and neither moves the ref.
+    assert!(matches!(
+        f.driver
+            .push_refs(
+                &f.repo,
+                vec![],
+                &remote,
+                &[mapping.clone()],
+                "fixture",
+                "plain"
+            )
+            .unwrap()
+            .remote,
+        Remote::Rejected
+    ));
+    let receipt = f
+        .driver
+        .push_branch_with_lease(
+            &f.repo,
+            vec![],
+            &remote,
+            &mapping,
+            &f.first,
+            "fixture",
+            "stale",
+        )
+        .unwrap();
+    assert!(matches!(receipt.remote, Remote::Rejected));
+    assert_eq!(
+        git(bare, &["rev-parse", "refs/heads/plan"]),
+        f.second.as_str()
+    );
+    // The lease on the tip the caller saw sends the rewrite.
+    let receipt = f
+        .driver
+        .push_branch_with_lease(
+            &f.repo,
+            vec![],
+            &remote,
+            &mapping,
+            &f.second,
+            "fixture",
+            "leased",
+        )
+        .unwrap();
+    assert!(matches!(receipt.remote, Remote::Acknowledged));
+    assert_eq!(
+        git(bare, &["rev-parse", "refs/heads/plan"]),
+        f.first.as_str()
+    );
+}
+
+#[test]
 fn fetch_rewind_and_stale_destinations_settle_with_observations() {
     struct Move(PathBuf, String);
     impl FileSystem for Move {
