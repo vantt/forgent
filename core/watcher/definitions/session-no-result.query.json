@@ -12,6 +12,18 @@
     "kind": [
       "fgos.run.settled"
     ],
+    "where": [
+      {
+        "field": "fgos.run.verdict",
+        "op": "ne",
+        "value": "pass"
+      },
+      {
+        "field": "fgos.run.verdict",
+        "op": "ne",
+        "value": "findings"
+      }
+    ],
     "by": [
       "subject.id"
     ],

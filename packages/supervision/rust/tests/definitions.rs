@@ -833,3 +833,88 @@ fn coach_due_answers_no_row_while_a_coach_head_was_seen_inside_the_gap() {
         assert_eq!(rows(&got).len(), raised, "{role}: {got}");
     }
 }
+
+fn run_settled_line(id: &str, run: &str, verdict: Option<&str>) -> String {
+    let verdict = verdict
+        .map(|v| format!(r#","fgos.run.verdict":"{v}""#))
+        .unwrap_or_default();
+    format!(
+        r#"{{"v":2,"id":"{id}","kind":"fgos.run.settled","ts":"2026-11-18T11:00:00Z","subject":{{"kind":"run","id":"{run}"}},"attrs":{{"fgos.run.category":"corrupt","fgos.run.reason":"no-result"{verdict}}},"basis":"observed","origin":{{"source":"fixture"}}}}"#
+    )
+}
+
+#[test]
+fn session_no_result_ignores_runs_that_settled_with_a_pass_or_findings_verdict() {
+    let want = expected("session-no-result");
+    let env = TestEnvironment {
+        config: config_of(&want),
+    };
+    let now = want["now"].as_str().unwrap();
+    let since = want["since"].as_str();
+    for (verdict, raised) in [
+        (Some("pass"), 0),
+        (Some("findings"), 0),
+        (Some("inconclusive"), 1),
+        (None, 1),
+    ] {
+        let lines = [run_settled_line("s1", "r1", verdict)];
+        let root = project(
+            &format!("session-no-result-{}", verdict.unwrap_or("none")),
+            &lines,
+            true,
+        );
+        let got = answer(&root, "session-no-result", now, since, &env);
+        assert_eq!(rows(&got).len(), raised, "{verdict:?}: {got}");
+    }
+}
+
+#[test]
+fn a_plan_whose_newest_status_is_done_keeps_the_watcher_pace_idle() {
+    let status = |id: &str, ts: &str, to: &str| {
+        format!(
+            r#"{{"v":2,"id":"{id}","kind":"fgos.plan.status","ts":"{ts}","subject":{{"kind":"plan","id":"plans/p1"}},"attrs":{{"fgos.plan.change":"status","fgos.plan.to":"{to}"}},"basis":"observed","origin":{{"source":"fixture"}}}}"#
+        )
+    };
+    let env = environment(&[]);
+    let now = "2026-11-18T12:00:00Z";
+    for (last, active) in [("running", 1), ("done", 0)] {
+        let lines = [
+            status("p1", "2026-11-18T10:00:00Z", "ready"),
+            status("p2", "2026-11-18T10:30:00Z", "running"),
+            status("p3", "2026-11-18T11:00:00Z", last),
+            head_line(
+                "h1",
+                "2026-11-18T10:00:00Z",
+                "h1",
+                "live",
+                "head:secretary-miu",
+            ),
+        ];
+        let root = project(&format!("watcher-active-{last}"), &lines, true);
+        let got = answer(&root, "watcher-active", now, None, &env);
+        assert_eq!(rows(&got).len(), active, "{last}: {got}");
+    }
+}
+
+#[test]
+fn the_wake_failed_row_points_at_the_recorded_error_not_only_at_doctor() {
+    let want = expected("supervisor-wake-failed");
+    let env = TestEnvironment {
+        config: config_of(&want),
+    };
+    let root = project(
+        "wake-failed-cause",
+        &fixture_lines("supervisor-wake-failed", "records.jsonl"),
+        true,
+    );
+    let got = answer(
+        &root,
+        "supervisor-wake-failed",
+        want["now"].as_str().unwrap(),
+        want["since"].as_str(),
+        &env,
+    );
+    assert_eq!(rows(&got).len(), 1, "{got}");
+    let row = got["row"].to_string();
+    assert!(row.contains("fgos.supervisor.error"), "{row}");
+}

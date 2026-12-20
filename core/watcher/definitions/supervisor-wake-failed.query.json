@@ -63,7 +63,7 @@
   },
   "row": {
     "kind": "supervisor-wake-failed",
-    "reason": "the supervisor could not be started",
-    "nextCommand": "fgos doctor"
+    "reason": "the supervisor could not be started; the cause is each wake record's fgos.supervisor.error",
+    "nextCommand": "fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.outcome --by fgos.supervisor.error --agg count"
   }
 }
