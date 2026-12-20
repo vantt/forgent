@@ -174,14 +174,8 @@ pub fn identity_holder(role: &str) -> Result<Option<Value>, HeadRefusal> {
     }
 }
 
-#[cfg(unix)]
 fn effective_config(root: &Path) -> Result<Value, String> {
     super::mailbox_config::effective_config(&root.join(".fgos")).map_err(|e| e.detail())
-}
-
-#[cfg(not(unix))]
-fn effective_config(_root: &Path) -> Result<Value, String> {
-    Err("config-platform-unsupported (read)".to_owned())
 }
 
 /// The `sessionRotation` section of the project's effective config.

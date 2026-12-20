@@ -626,23 +626,10 @@ mod row_tests {
 
 // ---- runner-patterns-config --------------------------------------------------------------------------------------
 
-/// `runner-patterns-config` where the config door is not served (not unix): the row says so and judges nothing.
-#[cfg(not(unix))]
-pub(crate) mod patterns {
-    use super::super::judged;
-    use fgos_distribution::doctor::RowOutcome;
-    use std::path::Path;
-
-    pub fn row(_root: &Path) -> RowOutcome {
-        judged(false, "config-platform-unsupported (write)")
-    }
-}
-
 /// `runner-patterns-config`: the pattern catalog (`runner.patterns`) and the loop tuning (`runner.loops`) are well
 /// formed and cumulative, no retired key remains, and what a project tunes is said back as warnings, information and
 /// hints. It reads the config through the config door with the origins of its values, so a refusal names the file
 /// and line it came from.
-#[cfg(unix)]
 pub(crate) mod patterns {
     use super::super::judged;
     use fgos_config::files::{select_source, Source, JSON_NAME};
@@ -1097,7 +1084,7 @@ pub(crate) mod patterns {
         }
     }
 
-    #[cfg(all(test, unix))]
+    #[cfg(test)]
     mod tests {
         use super::super::super::workflow::tests::Scratch;
         use super::*;
@@ -1139,7 +1126,6 @@ pub(crate) mod patterns {
             }
 
             fn global(&self, value: Value) -> &Self {
-                use std::os::unix::fs::PermissionsExt;
                 let dir = self.home.0.join(".fgos");
                 self.home.write(
                     ".fgos/config.yaml",
@@ -1148,12 +1134,16 @@ pub(crate) mod patterns {
                         serde_json::to_string_pretty(&value).unwrap()
                     ),
                 );
-                std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
-                std::fs::set_permissions(
-                    dir.join("config.yaml"),
-                    std::fs::Permissions::from_mode(0o600),
-                )
-                .unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+                    std::fs::set_permissions(
+                        dir.join("config.yaml"),
+                        std::fs::Permissions::from_mode(0o600),
+                    )
+                    .unwrap();
+                }
                 self
             }
 

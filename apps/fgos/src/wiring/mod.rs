@@ -35,7 +35,6 @@ pub mod lock_fence;
 pub mod lock_status;
 #[cfg(unix)]
 pub mod mailbox_body;
-#[cfg(unix)]
 pub mod mailbox_config;
 #[cfg(unix)]
 pub mod mailbox_hook;

@@ -1280,10 +1280,6 @@ mod tests {
 
     // ---- run-supervisor-config ----
 
-    #[cfg_attr(
-        windows,
-        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
-    )]
     #[test]
     fn project_overrides_global_overrides_standard_and_a_refused_value_or_a_wait_shorter_than_the_grace_fails(
     ) {
@@ -1325,10 +1321,6 @@ mod tests {
         assert!(short.message.starts_with("dispatch.cancelWaitMs = 2000 (project) is shorter than dispatch.gateKillGraceMs = 5000 (project)"), "{}", short.message);
     }
 
-    #[cfg_attr(
-        windows,
-        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
-    )]
     #[test]
     fn the_standard_dispatch_values_pass_and_name_their_source() {
         let root = temp("config");

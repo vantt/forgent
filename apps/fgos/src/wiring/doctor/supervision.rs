@@ -85,18 +85,11 @@ fn pace(root: &Path) -> RowOutcome {
 /// schema does not admit (an integer of at least 1) and the row names that refusal; a value the door hands over
 /// that is still no positive integer fails by name.
 fn worker_slots_ceiling(root: &Path) -> RowOutcome {
-    #[cfg(unix)]
     let verdict =
         super::config::door::with_roots(root, ceiling_verdict).unwrap_or_else(|why| (false, why));
-    #[cfg(not(unix))]
-    let verdict = {
-        let _ = root;
-        (false, "config-platform-unsupported (write)".to_owned())
-    };
     judged(verdict.0, verdict.1)
 }
 
-#[cfg(unix)]
 fn ceiling_verdict(
     ctx: &fgos_config::snapshot::Context,
     roots: &fgos_config::snapshot::SnapshotRequest,
@@ -121,12 +114,22 @@ fn ceiling_verdict(
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::ceiling_verdict;
     use fgos_config::snapshot::{SessionClass, SnapshotRequest};
-    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
+
+    /// The mode bits Config demands of a machine file; a platform without them has nothing to set.
+    fn private(path: &std::path::Path, mode: u32) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        #[cfg(not(unix))]
+        let _ = (path, mode);
+    }
 
     /// A project and a machine (global) directory of their own; the machine file holds `ceiling` when given.
     fn verdict(tag: &str, ceiling: Option<&str>) -> (bool, String) {
@@ -137,7 +140,7 @@ mod tests {
         let global = base.join("home").join(".fgos");
         std::fs::create_dir_all(project.join(".fgos")).unwrap();
         std::fs::create_dir_all(&global).unwrap();
-        std::fs::set_permissions(&global, std::fs::Permissions::from_mode(0o700)).unwrap();
+        private(&global, 0o700);
         if let Some(ceiling) = ceiling {
             // The layout the Node fixture wrote (header, blank line, pretty JSON), so the refusal names line 5.
             let file = global.join("config.yaml");
@@ -146,7 +149,7 @@ mod tests {
                 format!("# @fgos:v1\n\n{{\n  \"workerSlots\": {{\n    \"ceiling\": {ceiling}\n  }}\n}}\n"),
             )
             .unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+            private(&file, 0o600);
         }
         let roots = SnapshotRequest {
             project_root: project.clone(),

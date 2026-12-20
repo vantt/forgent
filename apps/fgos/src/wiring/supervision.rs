@@ -8507,10 +8507,6 @@ mod tests {
     }
 
     // The host reader owns reading each parked phase file at the trunk tip; the verb's JSON depends on it.
-    #[cfg_attr(
-        windows,
-        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
-    )]
     #[test]
     fn the_host_plan_reader_attaches_the_park_reason_and_lifter_of_a_parked_phase_from_the_trunk_tip(
     ) {
@@ -8633,10 +8629,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(
-        windows,
-        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
-    )]
     fn keeper_players_answered_treats_defaulted_as_answered_and_open_as_not_answered() {
         use fgos_questions::record::{
             Asked, Asker, Defaulted, Parts, QuestionOption, Ref, Scope, ASKED, DEFAULTED,

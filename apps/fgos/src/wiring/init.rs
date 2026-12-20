@@ -52,12 +52,10 @@ pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
 const EVENT_STORE_NOTE: &str = "The Event Store is not available on this platform yet: it runs on Linux only, so fgOS installs and activates here but the verbs that record events refuse.";
 
 /// What a person needs to know after the global file moved: older releases on this machine read that file.
-#[cfg(any(unix, test))]
 pub const GLOBAL_MOVED_NOTE: &str =
     "~/.fgos/config.json moved; projects on an older release refuse until `fgctl upgrade`";
 
 /// The refusal for a key whose private destination holds a different value: nothing is overwritten or dropped.
-#[cfg(unix)]
 const DESTINATION_DIFFERS: &str = "config-migrate-destination-differs: ~/.fgos/private already holds a different account pool or gateway token than ~/.fgos/config.json; keep the one you want and remove the other, then run fgos init again";
 
 /// One `fgos init` call: the project root the invocation doors resolved (the directory it runs in, or `--dir`).
@@ -327,7 +325,6 @@ mod config_files {
         }
     }
 
-    #[cfg(unix)]
     fn both(root: &Path) -> Result<Value, String> {
         use fgos_config::scope::SourceKind;
         use fgos_config::snapshot::SnapshotError;
@@ -371,11 +368,6 @@ mod config_files {
         let global = made(SourceKind::Global)?;
         Ok(json!({ "project": project, "global": global }))
     }
-
-    #[cfg(not(unix))]
-    fn both(_: &Path) -> Result<Value, String> {
-        Err("config-platform-unsupported (write)".to_owned())
-    }
 }
 
 /// The legacy JSON config of an older release: moved to the files the Config component reads, in the order its
@@ -384,32 +376,21 @@ mod config_files {
 mod legacy {
     use super::*;
 
-    /// Where the write verbs cannot run (no Unix file door) nothing is moved and the readers say so by name.
-    #[cfg(not(unix))]
-    pub fn settle(_: &Path) -> Result<Legacy, String> {
-        Ok(Legacy::default())
-    }
-
-    #[cfg(unix)]
     pub fn settle(root: &Path) -> Result<Legacy, String> {
         use crate::wiring::doctor::config::door;
         door::with_roots(root, |ctx, roots| steps(root, ctx, roots))?
     }
 
-    #[cfg(unix)]
     const LEGACY_ROW: &str = "config-format-legacy-json";
-    #[cfg(unix)]
     const MISPLACED_ROW: &str = "config-key-in-wrong-file";
 
     /// A refusal to write (a confined session, a read-only home): init reports it and goes on, and its own config
     /// read then says what is still wrong.
-    #[cfg(unix)]
     fn is_write_refusal(text: &str) -> bool {
         text.contains("config-write-confined") || text.contains("config-io")
     }
 
     /// One `fgos config migrate` call in process, with the text the host's own refusal prints.
-    #[cfg(unix)]
     fn migrate(root: &Path, global: bool, finish: bool, convert: bool) -> Result<(), String> {
         use fgos_config::provider::{answer, ConfigRequest, Verb};
         let request = ConfigRequest {
@@ -428,7 +409,6 @@ mod legacy {
             .map_err(|refusal| format!("fgos: error: {} [{}]", refusal.detail, refusal.reason))
     }
 
-    #[cfg(unix)]
     fn steps(
         root: &Path,
         ctx: &fgos_config::snapshot::Context,

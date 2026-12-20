@@ -225,7 +225,6 @@ fn config_problems(entries: &[Entry]) -> Vec<String> {
 }
 
 /// The project's `terminal.*` settings with their sources, read through the config door, or why they cannot be.
-#[cfg(unix)]
 fn read_entries(root: &Path) -> Result<Vec<Entry>, String> {
     use fgos_config::snapshot::snapshot;
     super::config::door::with_roots(root, |ctx, roots| {
@@ -252,11 +251,6 @@ fn read_entries(root: &Path) -> Result<Vec<Entry>, String> {
             }
         })
     })
-}
-
-#[cfg(not(unix))]
-fn read_entries(_root: &Path) -> Result<Vec<Entry>, String> {
-    Err("config-platform-unsupported (read)".to_owned())
 }
 
 // ---- the judgements ------------------------------------------------------------------------------------------

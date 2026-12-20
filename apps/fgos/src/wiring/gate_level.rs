@@ -189,10 +189,6 @@ mod tests {
         got
     }
 
-    #[cfg_attr(
-        windows,
-        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
-    )]
     #[test]
     fn test_level_fails_closed() {
         assert_eq!(level("none", &[], true), "off");
@@ -240,10 +236,6 @@ mod tests {
         assert_eq!(level("legacy", &[legacy], true), "off");
     }
 
-    #[cfg_attr(
-        windows,
-        ignore = "Config is not supported on Windows yet (config-platform-unsupported), so the project config cannot be read"
-    )]
     #[test]
     fn test_level_is_read_from_the_project_a_subdirectory_belongs_to() {
         let dir =

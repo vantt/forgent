@@ -3,19 +3,14 @@
 //! the report's `{ passed, message }` and a repair to `{ changed, message }`, and never copies a value of a file
 //! (a finding carries none).
 
-#[cfg(unix)]
 use super::CONFIG_ROWS_JSON;
-#[cfg(unix)]
 use fgos_config::doctor::{Consumer, Finding, Severity};
-#[cfg(unix)]
 use fgos_distribution::doctor::timed;
 use fgos_distribution::doctor::{FixResult, RowOutcome, RowResult};
-#[cfg(unix)]
 use serde_json::Value;
 use std::path::Path;
 
 /// The row the contract calls `config-machine-files` keeps the id the gateway token row has always had.
-#[cfg(unix)]
 const MACHINE_FILES_ROW: &str = "config-machine-files";
 const MACHINE_FILES_FIX: &str = "create-machine-files";
 const TOKEN_ID: &str = "gateway-token-configured";
@@ -60,7 +55,6 @@ pub const GROUP: super::Rows = super::Rows {
 };
 
 /// The contract's own row id and description for a doctor row id.
-#[cfg(unix)]
 fn contract_row(id: &str) -> Option<(String, String)> {
     let contract: Value = serde_json::from_str(CONFIG_ROWS_JSON).ok()?;
     let wanted = if id == TOKEN_ID {
@@ -81,7 +75,6 @@ fn contract_row(id: &str) -> Option<(String, String)> {
 }
 
 /// `file:line:column row path (detail)`, each part only when it exists; never a value.
-#[cfg(unix)]
 fn describe(finding: &Finding) -> String {
     let file = finding
         .file
@@ -106,7 +99,6 @@ fn describe(finding: &Finding) -> String {
 
 /// What the findings of one row say: a failing one fails the row with the contract's description in front, a
 /// warning only warns, no finding passes.
-#[cfg(unix)]
 fn map_findings(findings: &[&Finding], description: &str) -> RowResult {
     let verdict = |passed: bool, message: String| RowResult {
         elapsed_ms: None,
@@ -143,7 +135,6 @@ fn map_findings(findings: &[&Finding], description: &str) -> RowResult {
 
 /// The rows `ids` over one read of the findings, or over the reason there are none (every row then fails with it,
 /// as each asked the same refused read).
-#[cfg(unix)]
 fn rows_from(findings: &Result<Vec<Finding>, String>, ids: &[&str]) -> Vec<RowOutcome> {
     ids.iter()
         .map(|id| {
@@ -174,7 +165,6 @@ fn rows_from(findings: &Result<Vec<Finding>, String>, ids: &[&str]) -> Vec<RowOu
         .collect()
 }
 
-#[cfg(unix)]
 pub(crate) mod door {
     use fgos_config::detect::PathDetectors;
     use fgos_config::doctor::{check, Finding};
@@ -224,32 +214,10 @@ pub(crate) mod door {
     }
 }
 
-/// The findings and the repairs need the write door, which is Unix only.
-#[cfg(not(unix))]
-const UNSUPPORTED: &str = "config-platform-unsupported (write)";
-
 /// Judges the config rows `ids` of the project at `root`: one read of the config files serves them all.
 pub fn judge_rows(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
-    #[cfg(unix)]
     let findings = door::with_roots(root, door::findings);
-    #[cfg(unix)]
-    return rows_from(&findings, ids);
-    #[cfg(not(unix))]
-    {
-        let _ = root;
-        ids.iter()
-            .map(|_| {
-                RowOutcome::Judged(RowResult {
-                    elapsed_ms: None,
-                    passed: false,
-                    status: None,
-                    message: Some(UNSUPPORTED.to_owned()),
-                    fix_command: None,
-                    detail: None,
-                })
-            })
-            .collect()
-    }
+    rows_from(&findings, ids)
 }
 
 /// Runs the config fixes `ids` in the order given; a fix that cannot run (a confined session, a refused file)
@@ -262,14 +230,8 @@ pub fn run_fixes(root: &Path, ids: &[&str]) -> Vec<FixResult> {
             } else {
                 id.strip_prefix("config-").unwrap_or(id)
             };
-            #[cfg(unix)]
             let outcome = door::with_roots(root, |ctx, roots| door::repair(ctx, roots, fix))
                 .and_then(|done| done);
-            #[cfg(not(unix))]
-            let outcome: Result<(usize, Vec<String>), String> = {
-                let _ = (root, fix);
-                Err(UNSUPPORTED.to_owned())
-            };
             match outcome {
                 Ok((changed, backups)) => {
                     let mut message = format!("{changed} repaired");
@@ -284,7 +246,7 @@ pub fn run_fixes(root: &Path, ids: &[&str]) -> Vec<FixResult> {
         .collect()
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use fgos_config::snapshot::{SessionClass, SnapshotRequest};
@@ -480,6 +442,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_permission_fix_repairs_a_loose_global_directory_once_and_a_second_run_changes_nothing() {
         use std::os::unix::fs::PermissionsExt;
