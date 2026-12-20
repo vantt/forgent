@@ -1,3 +1,9 @@
+# A Windows checkout with core.autocrlf would turn every text file into CRLF, and the host compares committed text byte
+# for byte: vendored sources, held instruction text, generated view blocks, golden plans, and the tombstone of the
+# retired project config. One rule keeps every text file LF in the working tree on every host (the repository index
+# already holds LF); a file in the index that still holds CRLF (captured terminal output) is left as it is.
+* text=auto eol=lf
+
 # tsk-2xg originally added per-file `merge=union` rules here for 5
 # diagnostic logs (approve-post-success-faults.jsonl, invocation-faults.jsonl,
 # main-checkout-guard-warnings.jsonl, changelog-nag-history.jsonl,
