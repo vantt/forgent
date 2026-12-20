@@ -369,7 +369,7 @@ impl Asker for RealAsker<'_> {
     }
 
     fn answer_as_owner(&self, id: &str, option: &str) -> Result<(), Refusal> {
-        self.with(|q| q.answer(id, Some(option), None, None).map(|_| ()))
+        self.with(|q| q.answer(id, Some(option), None, None, None).map(|_| ()))
     }
 
     fn answers(&self, ids: &[String]) -> Result<Vec<AskAnswer>, Refusal> {
