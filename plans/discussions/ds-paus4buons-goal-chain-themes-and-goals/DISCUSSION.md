@@ -238,4 +238,4 @@ discussion này xong.
 ## Hand-off
 
 Chưa đủ điều kiện chuyển planner: chờ q-dpax7yvggt, q-ahlxx4jjtq, điểm 14 (goal GA), và owner ghi vào store q-kysu2mefsr, q-yjcuoi2crm, q-ejr74cyezo. Điểm 1–5
-rồi mới mint D-ID.
+cần giữ ổn thêm một vòng rồi mới mint D-ID.
