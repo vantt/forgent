@@ -58,7 +58,7 @@ export function spawnTarget(file, args = [], options = {}, { shell = false } = {
 // past Node internals and past a module that wrapped child_process after the spy (its wrapper frame is
 // the patch, not the caller). A product function a test drives counts;
 // a test's own spawn function that product code was handed does not.
-/** The product frame of a spawn and the function that holds it, or null when the caller is not product code. */
+/** The product frame of a spawn (`path:line`, the path in `/` spelling whichever platform ran it, as owner declarations spell it) and the function that holds it, or null when the caller is not product code. */
 export function productSite(stack, wrappers = new Set()) {
   for (const line of String(stack).split('\n').slice(1)) {
     const fn = /^\s*at (?:async )?([\w$.<>]+)(?: \[as [\w$]+\])? \(/.exec(line)?.[1];
@@ -67,7 +67,7 @@ export function productSite(stack, wrappers = new Set()) {
     if (!m || m[1].startsWith('node:')) continue;
     const file = m[1].startsWith('file://') ? fileURLToPath(m[1]) : m[1];
     if (file === SELF) continue;
-    return PRODUCT.some((dir) => file.startsWith(dir)) ? { frame: `${path.relative(ROOT, file)}:${/:(\d+):\d+\)?$/.exec(line.trim())[1]}`, fn: fn?.split('.').pop() ?? null } : null;
+    return PRODUCT.some((dir) => file.startsWith(dir)) ? { frame: `${path.relative(ROOT, file).split(path.sep).join('/')}:${/:(\d+):\d+\)?$/.exec(line.trim())[1]}`, fn: fn?.split('.').pop() ?? null } : null;
   }
   return null;
 }

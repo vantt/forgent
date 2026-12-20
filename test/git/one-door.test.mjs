@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { declaredToolingSite, isReadGitCommand, sandboxNamedPaths } from '../../scripts/lib/git-spawn-match.mjs';
 import { scan, census, verifyCensus, listFiles, MUTATION_CENSUS_PATH } from '../../scripts/git-one-door-scan.mjs';
 import { productSite } from '../helpers/git-spawn-spy.mjs';
@@ -223,7 +223,8 @@ test('the spawn spy classes a spawn from an owner-declared tooling function and 
   fs.mkdirSync(path.join(declRoot, 'scripts', 'lib'), { recursive: true });
   fs.writeFileSync(path.join(declRoot, 'scripts', 'lib', 'git-one-door-declarations.v1.json'), JSON.stringify({ declarations: [declared] }));
   const [fn] = declared.siteId.split(':');
-  const stack = (name) => ['Error', `    at spiedSpawn (file://${root}/test/helpers/git-spawn-spy.mjs:110:20)`, `    at ${name} (file://${root}/${declared.path}:7:3)`].join('\n');
+  const at = (file) => pathToFileURL(path.join(root, file)).href;
+  const stack = (name) => ['Error', `    at spiedSpawn (${at('test/helpers/git-spawn-spy.mjs')}:110:20)`, `    at ${name} (${at(declared.path)}:7:3)`].join('\n');
   assert.deepEqual(productSite(stack(fn)), { frame: `${declared.path}:7`, fn });
   assert.equal(declaredToolingSite(declRoot, declared.path, fn), true);
   assert.equal(declaredToolingSite(declRoot, declared.path, 'aFunctionNoOwnerDeclared'), false);
@@ -234,12 +235,12 @@ test('the spawn spy classes a spawn from an owner-declared tooling function and 
 });
 
 test('a sandbox Git call is judged by every repository path it names, in separate and = forms', () => {
-  const cwd = '/sandbox/repo';
+  const cwd = path.resolve('/sandbox/repo');
   assert.deepEqual(sandboxNamedPaths(['status'], cwd), [cwd]);
-  assert.deepEqual(sandboxNamedPaths(['-C', 'sub', 'status'], cwd), [cwd, '/sandbox/repo/sub']);
-  assert.deepEqual(sandboxNamedPaths(['--git-dir=/elsewhere/.git', 'status'], cwd), [cwd, '/elsewhere/.git']);
-  assert.deepEqual(sandboxNamedPaths(['--work-tree', '../out', 'status'], cwd), [cwd, '/sandbox/out']);
-  assert.deepEqual(sandboxNamedPaths(['--work-tree=../out', 'status'], cwd), [cwd, '/sandbox/out']);
+  assert.deepEqual(sandboxNamedPaths(['-C', 'sub', 'status'], cwd), [cwd, path.resolve('/sandbox/repo/sub')]);
+  assert.deepEqual(sandboxNamedPaths(['--git-dir=/elsewhere/.git', 'status'], cwd), [cwd, path.resolve('/elsewhere/.git')]);
+  assert.deepEqual(sandboxNamedPaths(['--work-tree', '../out', 'status'], cwd), [cwd, path.resolve('/sandbox/out')]);
+  assert.deepEqual(sandboxNamedPaths(['--work-tree=../out', 'status'], cwd), [cwd, path.resolve('/sandbox/out')]);
   assert.deepEqual(sandboxNamedPaths(['status'], undefined).length, 0, 'no cwd and no path names nothing');
 });
 
