@@ -197,11 +197,13 @@ test('runTests takes the queue only when there are files to run, marks the child
 
   fs.writeFileSync(path.join(dir, 'a.test.mjs'), '');
   let childEnvSeen;
+  // The parent's own environment less the queue mark: staging the door needs what the platform keeps there (a Windows process cannot start cargo or a host without SystemRoot and the profile directories).
+  const { [QUEUE_HELD_ENV]: _held, ...parentEnv } = process.env;
   const result = runTests({
     root: dir,
     cwd: dir,
     queue,
-    env: { PATH: process.env.PATH },
+    env: parentEnv,
     spawn: asWitnessedSpawn((_exec, _argv, opts) => { childEnvSeen = opts.env; return { status: 0 }; }),
   });
   assert.equal(result.status, 0);
