@@ -95,7 +95,8 @@ test('the raw readers, the existence check and the gateway token helpers name th
   fs.mkdirSync(path.dirname(gatewayTokenPath(path.join(dir, '.fgos'))), { recursive: true });
   fs.writeFileSync(gatewayTokenPath(path.join(dir, '.fgos')), 'tok\n', { mode: 0o600 });
   assert.equal(readGatewayToken(path.join(dir, '.fgos')), 'tok\n');
-  assert.equal(statGatewayToken(path.join(dir, '.fgos')).mode & 0o777, 0o600);
+  // Windows files carry no permission bits (the stat reports 0o666), so the mode is read only where files have them.
+  if (process.platform !== 'win32') assert.equal(statGatewayToken(path.join(dir, '.fgos')).mode & 0o777, 0o600);
 });
 
 test('a fixture\'s executors and aliases go to the machine home, never the project file, and read back whole', () => {
