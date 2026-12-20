@@ -25,12 +25,16 @@ Bound row: `p-e6l64hhbvn` (P1, `work-item`). Hàng thuộc phần này: `p-o3dux
 
 ## 1. Trạng thái hiện tại
 
-- Vòng 0 (2026-12-20). Nội dung chuyển nguyên từ `ds-h3mryszto4` §3 điểm 13, 15–31 và §6. Owner đã đồng ý (chưa D-ID):
-  chuỗi **vision → mission → strategic theme → goal → work item**; tên *strategic theme*; sáu theme GA > GB > GC > GD > GF > GE;
-  goal là kết quả cụ thể **phẳng** dưới một theme; goal đầu tiên "vòng đời seat và account ổn định" thuộc GB.
-- Đang mở: theme có cần máy đọc không (điểm 7); ai ghi goal vào store và gắn hàng (điểm 8); Done-when cụ thể của goal đầu
-  tiên (điểm 9); vai trò P1–P3 (điểm 10); ai đặt `ceiling` (điểm 11).
-- Chưa có shaper nào nhận phần này; owner hoặc thư ký mở bằng `fgos session start shaper --name <tên>`.
+- Vòng 1 (2026-12-20, shaper `goal-chain`). Scout điểm 7–11. Ba phát hiện đổi hình thiết kế:
+  (a) gắn hàng theo component vượt quá xa: 13 hàng của goal 1 nằm ở 7 area, các area đó giữ ~120 file hàng;
+  (b) `pull_order` không kéo hàng không có `ceiling`, nên một goal active có hàng không `ceiling` không làm gì chạy;
+  (c) cửa `fgos backlog` không có cờ ghi trường `goal` của hàng (chỉ sửa tay rồi `import`).
+- Đã rõ từ doctrine có sẵn (không hỏi): thư ký ghi danh sách goal và `ceiling` theo lệnh owner (`core/skills/fgos-secretary/SKILL.md` dòng 111–112);
+  P1–P3 không còn là khoá xếp hạng (D-ADR0095, `docs/platform/supervision/spec.md` dòng 246).
+- Đang chờ owner (bốn câu, gom một lần): **q-kysu2mefsr** chỗ ở theme (điểm 7), **q-dpax7yvggt** cách hàng gắn goal (điểm 8),
+  **q-ejr74cyezo** goal mang `ceiling` (điểm 11), **q-ahlxx4jjtq** Done-when goal 1 (điểm 9). Mặc định nếu không trả lời trước
+  2026-12-22 01:00 UTC: theo phương án A của mỗi câu.
+- Điểm 10 (P1–P3): shaper quyết, tạm: giữ để hiển thị, spec ghi rõ máy không đọc (trừ P0). Báo lại, không hỏi.
 
 ## 2. Mục tiêu và đề bài
 
@@ -53,11 +57,11 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 | 4 | Goal để làm gì | **Owner nói rõ** | Thước đo value/impact; làm việc tiếp theo cụ thể. Theme không có Done-when nên không làm thước được; goal phải cụ thể: phạm vi nhận ra được (component, hàng), Done-when quan sát được (`ds-h3mryszto4` §3 điểm 23–25) |
 | 5 | Goal phẳng hay lồng | **Owner đồng ý: phẳng dưới theme** | `goalTier` cũ có hai vai: mốc có `targets` (MVP → milestone) và khoá sắp xếp của `triage`; D5 của `ds-3in4yb5thk` chỉ cân vai sau khi bỏ nó. Phẳng vì thứ tự trong goal là việc của cạnh phụ thuộc; lần lồng trước công cụ không theo kịp (`fgos rollup` không đọc `targets`). Giữ lại bước đóng goal. Xem lại khi một goal thường giữ quá ~20 hàng mở hoặc có chặng cần Done-when khác nhau (`ds-h3mryszto4` §3 điểm 30–31) |
 | 6 | Hệ goal hiện có | Rõ (đọc spec, code, store) | Goal là item `workType: goal`, `--goal-rank`, `reviewed`, `active`, `ceiling` (`docs/platform/work-state/spec.md` dòng 50, 111). `fgos backlog query goals` trả rỗng. `packages/supervision/rust/src/pull_order.rs` đã xếp theo goal (hàng trỏ `goal` thẳng tới goal, dòng 268). Nhắc goal-list theo `supervisor.goalListMinActive`=1 nhưng kho câu hỏi không có câu goal-list nào |
-| 7 | Theme có cần máy đọc không | **Chưa rõ, hỏi owner** | Đề xuất: theme là một mục có ngày, lời owner, có thứ hạng, trạng thái và ngày xem lại, ở một chỗ thư ký giữ; mỗi goal ghi theme của nó trong `why`; máy chỉ đọc goal; thứ hạng goal đặt theo thứ tự theme. Mất: máy không tự kiểm thứ hạng goal khớp thứ tự theme. Hàng `p-o3dux35b5f` |
-| 8 | Ai ghi goal vào store, ai gắn hàng | **Chưa rõ** | Theo vai, danh sách goal là của thư ký ("from the owner's order"); lúc hỏi (vòng 3 của `ds-h3mryszto4`) không có thư ký sống. Hàng gắn vào goal **theo component sở hữu**: goal cụ thể nêu danh sách component (tên hàng authority), hàng thuộc component đó gắn tất định, không gắn tay; hàng sinh từ việc của goal (`discovered-from`) nằm dưới goal đó. pkm đề xuất goal ứng viên từ cụm hàng (owner chọn hướng này, vòng 3); owner duyệt |
-| 9 | Goal đầu tiên: "vòng đời seat và account ổn định" (GB) | Owner đồng ý goal; **Done-when chưa chốt** | Bật/đóng pane, bật seat, chọn account, rotate account, sức khoẻ account. Component (`fgos coding authority locate`): `terminal-control`, `session-host` (gồm session-rotation), `seat-binding`, `derive-executor-facts`, `execution-doctor-judgments`, phần runner chuyển account khi credential lỗi. Hàng mở khớp tiêu đề: `p-7km3tedgez` (P1), `p-7r4yxkqx3e` (P1), `p-73gjgsa63q`, `p-kijsxfuiy5`, `p-sozeraj6zq`, `p-v2x355vbgr`, `p-ufgicxjfij`, `p-455xuspko7`, `p-uykdzhkrp5`, `p-2otwq4fuc5`, `p-zyxiffe2kh`, `p-u7t6ws4ezy`, `p-kkkgpg6dzc` |
-| 10 | Vai trò P1–P3 | Chưa rõ | Bắt buộc trên 488 file hàng (74/233/181) nhưng `ds-3in4yb5thk` D5(d) đưa nó ra khỏi xếp hạng: tín hiệu kép (chính shaper đã dùng P1 để chọn). Bỏ, giữ để hiển thị, hay thay bằng goal |
-| 11 | Ai đặt `ceiling` | Chưa rõ | Chỉ 7 hàng có `ceiling` (6 `execute`, 1 `plan`); admission giữ mọi plan không có hàng nào `ceiling` ≥ `execute` (`docs/platform/supervision/spec.md` §1.2) |
+| 7 | Theme có cần máy đọc không | **Hỏi owner: q-kysu2mefsr** | Không gì trong code đọc theme; `pull_order` chỉ đọc goal theo `goalRank`. Theme hôm nay nằm trong các lệnh 12-04 → 12-07 của `plans/standing-orders.md`, lẫn với lệnh vận hành. Đề xuất A: một file văn xuôi dưới `plans/` thư ký giữ (hạng, trạng thái, ngày xem lại, lời owner); goal ghi theme trong `why`. B: theme thành item trong store, goal trỏ `parent`, có kiểm thứ hạng. Hàng `p-o3dux35b5f` |
+| 8 | Ai ghi goal, hàng gắn goal thế nào | Ai ghi: **rõ** (thư ký, theo lệnh owner, `fgos-secretary` dòng 112). Cách gắn: **hỏi owner: q-dpax7yvggt** | Scout vòng 1: gắn tất định theo component vượt quá xa: 13 hàng của goal 1 nằm ở `supervision`, `session-host`, `runner`, `seat-binding`, `execution-core`, `packaging-distribution`, `session-rotation`; các area đó giữ ~120 file hàng; 120 file khác `area: unplaced`. `pull_order` đã đọc trường `goal` lưu trên hàng (`pull_order.rs` dòng 268), nhưng cửa không có cờ ghi nó (`backlog-door.v1.json`: không có `--goal`; chỉ `import` từ frontmatter). Đề xuất A: trường `goal` tường minh, ghi qua `fgos backlog set <row> --goal <id>`; component và pkm chỉ đề xuất ứng viên; thư ký ghi sau khi owner duyệt danh sách hàng của goal |
+| 9 | Goal đầu tiên: "vòng đời seat và account ổn định" (GB) | Owner đồng ý goal; **Done-when hỏi owner: q-ahlxx4jjtq** | Đề xuất: (1) 7 ngày, lần bật session supervisor/keeper kết thúc `start-failed`/`start-refused` ≤ 2% số wake (`fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.outcome`; ngày 12-17 là 71 lỗi / 12 thành công, theo `p-7km3tedgez`); (2) mọi lần bật lỗi nêu nguyên nhân, không còn mã exit trần; (3) 13 hàng dưới đây `done` hoặc `wontfix` có lý do. Kho friction rỗng cho lỗi này, nên chỉ có metric wake. Component: `terminal-control`, `session-host` (gồm session-rotation), `seat-binding`, `derive-executor-facts`, `execution-doctor-judgments`, phần runner chuyển account. Hàng: `p-7km3tedgez`, `p-7r4yxkqx3e`, `p-73gjgsa63q`, `p-kijsxfuiy5`, `p-sozeraj6zq`, `p-v2x355vbgr`, `p-ufgicxjfij`, `p-455xuspko7`, `p-uykdzhkrp5`, `p-2otwq4fuc5`, `p-zyxiffe2kh`, `p-u7t6ws4ezy`, `p-kkkgpg6dzc` |
+| 10 | Vai trò P1–P3 | **Tạm, shaper quyết** | Đã ra khỏi thứ tự kéo: D-ADR0095 ("Priority P1-P3 is no key", `docs/platform/supervision/spec.md` dòng 246); P0 vẫn là khoá expedite, chỉ owner đặt (`priority-owner-only`). Quyết: giữ trường để hiển thị, không bỏ (bỏ là đổi contract 488 file, không lợi gì cho chọn việc); work-item spec ghi một câu: P1–P3 chỉ để xem, máy không đọc. Đảo lại nếu agent còn dùng P1–P3 để chọn việc sau khi goal có |
+| 11 | Ai đặt `ceiling` | Ai: **rõ** (thư ký, khi lệnh owner nói tới đâu, `fgos-secretary` dòng 111). Goal mang ceiling: **hỏi owner: q-ejr74cyezo** | Chỉ 7 hàng có `ceiling`; `pull_order` không kéo hàng không có `ceiling` (`supervision/spec.md` dòng 246), nên goal active mà hàng không `ceiling` thì không chạy gì. Đề xuất A: goal có `ceiling` riêng; hàng thuộc goal active dùng `ceiling` của goal nếu không có của chính nó. B: thư ký ghi `ceiling` từng hàng lúc gắn |
 | 12 | Mission trong repo này | Owner làm rõ (`ds-h3mryszto4` vòng 4) | Mọi lane trong repo này là việc fgOS; project khác chạy ở folder riêng trên fgOS đã compile. Ranh giới mission đọc thành: thay đổi phục vụ project khác dùng fgOS (#1/#2) hay chỉ phục vụ fgOS tự-host (#3). Bước 3 của lệnh 12-04 12:20 dựa trên tiền đề sai, cần thư ký sửa (`p-rmyasec76q`) |
 | 13 | Quét thô backlog theo theme | Đề xuất (`ds-h3mryszto4` vòng 3) | Theo từ khoá tiêu đề, 483 hàng `proposed`: GA ~127, GB ~38, GC ~85, GD ~109, GE ~25, GF ~8, không gắn được ~91. Thô; phần gắn đúng làm theo điểm 8. Phát hiện: backlog gần như toàn việc cho chính fgOS |
 
@@ -74,54 +78,86 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
   của §6; lời owner nguyên văn nằm ở §5 của `ds-h3mryszto4` (các mục 2026-12-20 từ "hệ goal có rồi đúng không" tới
   "đồng ý: goal phẳng dưới theme"). Mở hàng `p-e6l64hhbvn`, `p-o3dux35b5f`, `p-6ghv7ioeae`, `p-rmyasec76q`; nối `p-28dd950c`.
 
+- 2026-12-20 Vòng 1 (shaper `goal-chain`). Scout điểm 7–11 (dẫn chứng trong §3). Hỏi owner bốn câu gom một lần:
+  q-kysu2mefsr (điểm 7), q-dpax7yvggt (điểm 8), q-ejr74cyezo (điểm 11), q-ahlxx4jjtq (điểm 9); mặc định A nếu không trả lời
+  trước 2026-12-22 01:00 UTC. Điểm 10 shaper tự quyết tạm (giữ P1–P3 để hiển thị). Đề xuất trước "gắn hàng tất định theo
+  component" bị thay bằng "component chỉ đề xuất, `goal` ghi tường minh" vì vượt ~10 lần trên goal 1.
+
 ## 6. Thiết kế đề xuất `{#design}`
 
-Đề xuất; owner đã đồng ý các điểm 1–5 ở mục 3 (chưa D-ID).
+Đề xuất. Owner đã đồng ý điểm 1–5 ở §3 (chưa D-ID). Các phần đánh dấu (A) theo phương án khuyến nghị của câu hỏi đang chờ;
+đổi nếu owner chọn khác.
 
 **Chuỗi:** vision → mission → **strategic theme** (ưu tiên của giai đoạn, lời owner, vài tuần tới một quý) → **goal** (kết
-quả cụ thể, phẳng, thuộc một theme, Done-when đo được, thứ hạng, danh sách component) → work item (trỏ một goal qua `goal`).
+quả cụ thể, phẳng, thuộc một theme, Done-when đo được, thứ hạng, `ceiling`) → work item (trỏ một goal qua trường `goal`).
 
-**Theme:** một chỗ ở duy nhất, mỗi theme có thứ hạng, trạng thái và ngày xem lại; `standing-orders.md` chỉ giữ lệnh vận hành
-và trỏ tới đó (điểm 7).
+**Theme (A, q-kysu2mefsr):** một file văn xuôi dưới `plans/`, thư ký giữ: mỗi theme có hạng, trạng thái, ngày xem lại, lời
+owner. `standing-orders.md` chỉ giữ lệnh vận hành và trỏ tới file đó. Máy không đọc theme; goal ghi theme trong `why`; thư
+ký đặt `--goal-rank` theo thứ tự theme.
 
-**Goal:** item `workType: goal` đã có. Mỗi goal mang: Done-when đo được, `--goal-rank` theo thứ tự theme, `reviewed`,
-`active`, theme nó thuộc, **danh sách component**. Hàng gắn vào goal tất định theo component sở hữu; pkm đề xuất goal ứng
-viên và hàng cho goal; owner duyệt. Goal đóng khi Done-when đạt; `backlog query goal <id>` cho thấy hàng còn mở.
+**Goal:** item `workType: goal` đã có (`--goal-rank`, `--reviewed`, `--active`). Thư ký ghi theo lệnh owner (doctrine có
+sẵn). Mỗi goal mang Done-when đo được, theme trong `why`, và (A, q-ejr74cyezo) một `ceiling` mà hàng của nó thừa hưởng nếu
+hàng không có `ceiling` riêng. Goal đóng khi Done-when đạt; `fgos backlog query goal <id>` cho thấy hàng còn mở.
 
-**Bỏ hoặc làm rõ:** vai P1–P3 (điểm 10), người đặt `ceiling` (điểm 11), chữ "vision" trùng tên (`p-6ghv7ioeae`), hàng lỗi
-thời `p-7fdjwopmmw` và câu chữ lệnh 12-04 (`p-rmyasec76q`).
+**Gắn hàng (A, q-dpax7yvggt):** trường `goal` tường minh trên hàng, ghi qua `fgos backlog set <row> --goal <id>` (một cờ mới
+trên verb có sẵn, L10). Component sở hữu (`area`, `fgos coding authority locate`) và cụm pkm chỉ **đề xuất** hàng ứng viên
+và goal ứng viên trong một báo cáo không ghi store; owner duyệt; thư ký ghi. Hàng sinh từ việc của goal (`discovered-from`)
+được đề xuất vào goal đó.
+
+**Chọn việc:** `pull_order` không đổi thứ tự khoá (P0, flow-blocker, một slot không goal, goal theo hạng, tuổi); chỉ đổi phép
+kiểm `ceiling` để đọc `ceiling` của goal (A, q-ejr74cyezo).
+
+**P1–P3:** giữ để hiển thị; work-item spec ghi rõ máy không đọc (P0 vẫn là khoá expedite, chỉ owner đặt).
+
+**Goal đầu tiên:** "vòng đời seat và account ổn định", theme GB, Done-when theo q-ahlxx4jjtq, 13 hàng ở §3 điểm 9 là danh
+sách đầu.
 
 ```mermaid
 flowchart TD
   V[vision: README] --> M[mission: D-ADR0035]
-  M --> T[strategic theme: GA..GE, owner xếp hạng]
-  T --> G[goal cụ thể: Done-when, hạng, component]
-  G --> W[work item: trỏ goal, gắn theo component]
-  W --> P[pull_order: chọn việc]
+  M --> T[strategic theme: file văn xuôi, thư ký giữ]
+  T -. thứ tự .-> G[goal: Done-when, goal-rank, ceiling]
+  C[component + cụm pkm] -. đề xuất .-> R[báo cáo ứng viên]
+  R -->|owner duyệt, thư ký ghi --goal| W[work item: goal]
+  G --> W
+  W --> P[pull_order: ceiling hàng hoặc của goal]
 ```
 
 ## 7. Danh mục hạng mục `{#tasks}`
 
 ### A1. Chỗ ở của theme `{#task-theme-home}`
-Theme có một chỗ ở, thứ hạng, trạng thái, ngày xem lại; `standing-orders.md` trỏ tới đó. Hàng `p-o3dux35b5f`.
-Verify: mỗi theme active đọc được ở một chỗ; không lệnh vận hành nào trong file theme.
+Một file theme dưới `plans/` (hạng, trạng thái, ngày xem lại, lời owner); `standing-orders.md` trỏ tới đó. Hàng
+`p-o3dux35b5f`. Chờ q-kysu2mefsr. Không code (A). Việc của thư ký (portfolio file).
+Verify: sáu theme đọc được ở một chỗ; không lệnh vận hành nào trong file theme; `standing-orders.md` không còn thứ tự theme.
 
-### A2. Goal mang component và bước đóng `{#task-goal-components}`
-Goal mang danh sách component; hàng gắn tất định theo component sở hữu; goal đóng khi Done-when đạt. Mở rộng cửa
-`fgos backlog` hiện có (L10). Hàng `p-e6l64hhbvn`.
-Verify: test cố định: một hàng thuộc component của goal active được `pull_order` xếp vào goal đó.
+### A2. Ghi `goal` của hàng qua cửa, goal mang `ceiling` `{#task-goal-attach}`
+Thêm `--goal <id>` (và `--goal` rỗng để gỡ) vào `fgos backlog set`; từ chối khi id không phải item `workType: goal`. Phép kiểm
+`ceiling` của `pull_order` đọc `ceiling` của goal active khi hàng không có của riêng nó. Hàng `p-e6l64hhbvn`. Chờ
+q-dpax7yvggt, q-ejr74cyezo. Component: `work-item` (cửa), `supervision` (`pull_order`).
+Verify: test trong `packages/supervision/rust/tests/pull_order.rs`: hàng không `ceiling`, gắn goal active có `ceiling:
+execute`, được kéo ở stage `execute`; test cửa: `set --goal` tới item không phải goal bị từ chối.
 
-### A3. Goal ứng viên `{#task-goal-candidates}`
-pkm gom hàng mở thành cụm, cộng theme đã có, đề xuất goal và hàng của nó; owner duyệt. Cần phép đo độ chính xác khớp goal.
-Verify: báo cáo đề xuất sinh ra mà không ghi gì vào store; sau khi duyệt, `fgos backlog query goals` không rỗng.
+### A3. Báo cáo goal và hàng ứng viên `{#task-goal-candidates}`
+Từ `area`/component và cụm pkm, sinh báo cáo đề xuất (goal ứng viên, hàng cho mỗi goal active), không ghi store. Owner duyệt,
+thư ký ghi. Có thể dùng chung đầu vào với `ds-h3mryszto4` (đồ thị cạnh). Cần phép đo độ khớp: trên goal 1, tỉ lệ ứng viên
+đúng so với 13 hàng đã biết.
+Verify: báo cáo sinh ra mà store không đổi; trên goal 1, báo cáo chứa đủ 13 hàng đã biết.
 
-### A4. Làm rõ P1–P3 và `ceiling` `{#task-priority-ceiling}`
-Một câu trong work-item spec cho mỗi thứ: ai đặt, máy đọc làm gì.
-Verify: spec work-item nêu rõ; `plans/backlog.md` không còn hiển thị một tín hiệu xếp hạng mà máy không dùng, hoặc ghi rõ nó chỉ để xem.
+### A4. Làm rõ P1–P3 `{#task-priority}`
+Một câu trong work-item spec: P1–P3 chỉ để xem; P0 là khoá expedite, chỉ owner đặt.
+Verify: `docs/platform/work-state/spec.md` nêu rõ; không thay đổi code.
 
-### A5. Sửa portfolio và tên `{#task-portfolio-fixes}`
-`p-6ghv7ioeae`, `p-rmyasec76q`. Việc của thư ký và chủ doc.
+### A5. Ghi goal đầu tiên `{#task-first-goal}`
+Thư ký ghi goal 1 (Done-when theo q-ahlxx4jjtq, theme GB, hạng 1, `ceiling` theo q-ejr74cyezo), rồi gắn 13 hàng qua cửa A2.
+Cần A2 xong. Việc của thư ký, không code.
+Verify: `fgos backlog query goals` có goal 1 active; `fgos backlog query goal <id>` trả 13 hàng.
+
+### A6. Sửa portfolio và tên `{#task-portfolio-fixes}`
+`p-6ghv7ioeae` (chữ "vision" trùng tên), `p-rmyasec76q` (`p-7fdjwopmmw` lỗi thời, câu chữ lệnh 12-04). Việc của thư ký và
+chủ doc. `p-28dd950c` (multi-focus): đã thoả bởi "nhiều goal active theo hạng" của `pull_order`; đề xuất đóng khi plan của
+discussion này xong.
 
 ## Hand-off
 
-Chưa đủ điều kiện chuyển planner: điểm 7–11 còn mở.
+Chưa đủ điều kiện chuyển planner: chờ q-kysu2mefsr, q-dpax7yvggt, q-ejr74cyezo, q-ahlxx4jjtq. Điểm 1–5 cần giữ ổn thêm một vòng
+rồi mới mint D-ID.
