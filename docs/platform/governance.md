@@ -584,6 +584,7 @@ strings do not get renamed in historical decisions. The generated
 | packaging-distribution<br>decision-kind:packaging-distribution<br>distribution<br>setup-doctor-distribution<br>release-distribution<br>Setup, Doctor, And Distribution Health | `docs/platform/packaging-distribution/spec.md` | `docs/platform/packaging-distribution/decisions/` |
 | platform-foundations<br>platform-foundations-laws<br>core-platform-laws | `docs/platform/platform-foundations.md` | `docs/platform/platform-foundations.md` |
 | process<br>Process Facts & Control | `docs/platform/process/spec.md` | `docs/platform/process/spec.md` |
+| project-direction<br>strategic themes<br>vision and mission<br>strategic-theme | `docs/platform/project-direction/spec.md` | `docs/platform/project-direction/spec.md` |
 | questions<br>decision-kind:questions<br>owner-question-lifecycle<br>decision-question-store | `docs/platform/questions/spec.md` | `docs/platform/questions/spec.md` |
 | resource-referee<br>unit-resource-referee<br>resource-claim-referee | `docs/platform/resource-referee/spec.md` | `docs/platform/resource-referee/spec.md` |
 | run-result<br>Run Result Evaluator | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |

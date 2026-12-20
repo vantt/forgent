@@ -1500,3 +1500,30 @@
     - a query over several spaces or a merged score across spaces
   spec: docs/platform/semantic-search/spec.md
   status: live
+- id: project-direction
+  canonical: project-direction
+  aliases:
+    - hướng dự án
+    - strategic themes
+    - vision and mission
+    - strategic-theme
+  meaning: "The direction of a project above its goals: its vision, its mission and the ordered strategic themes, in a common shape every project that uses fgOS follows; the content of each project lives at a path taken from `fgos convention`."
+  summary: Owns the vision, mission and ordered strategic themes of a project and the file that holds the themes; goals belong to work-item.
+  hexagon: kernel
+  stack: T0-native
+  orchestration-ring: none
+  paths:
+    - docs/platform/project-direction/
+    - plans/strategic-themes.md
+  exceptions: []
+  owns:
+    - vision and mission statement by pointer
+    - strategic themes, their ids, rank, status and review date
+    - the strategic theme file shape
+  mustNotOwn:
+    - goal records, their facts and the backlog door
+    - pull order
+    - operating orders
+  spec: docs/platform/project-direction/spec.md
+  status: live
+  reason: "Docs and data component: its paths are outside the code coverage roots, so it is live through the strategic theme contract it provides. Declared by plans/261220-1727-goal-chain-themes-and-goals (p-e6l64hhbvn)."

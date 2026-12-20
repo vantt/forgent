@@ -2,6 +2,8 @@
 
 Read by the secretary and the supervisor before ordering plans, discussions and backlog. Newest order first. Recorded by the secretary at the owner's order, relayed by lead:SUPERVISOR.
 
+The strategic themes that rank every goal (the six themes and their order) are not orders: they live in `plans/strategic-themes.md` (`docs/platform/project-direction/spec.md`). This file keeps only operating orders.
+
 ## 2026-12-07 10:40: clear the merge-slot, landing and release blockages first, then one rc, then split the plans across the two machines
 
 Owner order, relayed by lead:SUPERVISOR (mail 8ef4d0b5, fccd5ca7, c30ad644) and confirmed to the secretary by the owner in chat (option A). Owner's words, 09:47: "cứ một cái làm xong là thêm một thứ về tắt nghẽn được giải tỏa, sự ổn định và tốc độ được tăng thêm, tính năng có thể đợi sau." Reason: the host lost every head at 2026-12-06 about 10:27 and both running plans made no commit for about 23 hours.

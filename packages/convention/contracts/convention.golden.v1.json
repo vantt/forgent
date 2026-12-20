@@ -84,6 +84,18 @@
       "expected": {"kind":"backlog-index","name":"backlog.md","at":"2026-10-06T14:15:00.000+07:00","offset":"+07:00"}
     },
     {
+      "name": "strategic themes path",
+      "operation": "path",
+      "input": {"kind":"strategic-themes","slug":"x"},
+      "expected": {"kind":"strategic-themes","path":"plans/strategic-themes.md"}
+    },
+    {
+      "name": "strategic themes name",
+      "operation": "name",
+      "input": {"kind":"strategic-themes","slug":"x","at":"2026-10-06T14:15:00+07:00"},
+      "expected": {"kind":"strategic-themes","name":"strategic-themes.md","at":"2026-10-06T14:15:00.000+07:00","offset":"+07:00"}
+    },
+    {
       "name": "plan path",
       "operation": "path",
       "input": {"kind":"plan","slug":"convention-component","at":"2026-10-06T14:15:00+07:00"},

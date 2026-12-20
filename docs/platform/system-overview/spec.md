@@ -65,6 +65,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `observe` | `observe` | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. In agent-harness terms it is the feedback and observation loop: it observes agent runs, scores results and feeds signals back. | `docs/platform/observe/spec.md` |
 | `packaging-distribution` | `packaging-distribution` | Packaging, distribution, installation, upgrade, and doctor readiness. | `docs/platform/packaging-distribution/spec.md` |
 | `process` | `process` | Process liveness, signalling by identity, and native process facts door. | `docs/platform/process/spec.md` |
+| `project-direction` | `project-direction` | The direction of a project above its goals: its vision, its mission and the ordered strategic themes, in a common shape every project that uses fgOS follows; the content of each project lives at a path taken from `fgos convention`. | `docs/platform/project-direction/spec.md` |
 | `questions` | `questions` | One authority for questions a session sends to owner: asked, stored, answered, received. | `docs/platform/questions/spec.md` |
 | `resource-referee` | `resource-referee` | Applying ruleset data to facts about units and resource claims. | `docs/platform/resource-referee/spec.md` |
 | `run-supervisor` | `run-supervisor` | Rust supervisor process owning attempt lifecycle, deadlines, containment domain, and adopt door. | `docs/platform/run-supervisor/spec.md` |
@@ -226,6 +227,9 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | common path and text helpers | `platform-foundations` | `docs/platform/platform-foundations.md` |
 | process liveness judgement | `process` | `docs/platform/process/spec.md` |
 | process signalling and process domain facts | `process` | `docs/platform/process/spec.md` |
+| vision and mission statement by pointer | `project-direction` | `docs/platform/project-direction/spec.md` |
+| strategic themes, their ids, rank, status and review date | `project-direction` | `docs/platform/project-direction/spec.md` |
+| the strategic theme file shape | `project-direction` | `docs/platform/project-direction/spec.md` |
 | owner question shape and states | `questions` | `docs/platform/questions/spec.md` |
 | questions verbs and receipt hook | `questions` | `docs/platform/questions/spec.md` |
 | every answer to a question, a gate's ask included | `questions` | `docs/platform/questions/spec.md` |

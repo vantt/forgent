@@ -236,6 +236,21 @@
       "metadataExempt": true,
       "generated": true,
       "requiredMetadataFields": []
+    },
+    {
+      "id": "strategic-themes",
+      "kind": "strategic-themes",
+      "shape": "name-template",
+      "template": "strategic-themes.md",
+      "roots": ["plans/"],
+      "scope": ["plans/strategic-themes.md"],
+      "posture": "warn",
+      "cutoff": "a1022572a878e18ac9ee0f4004f0c10d6ad3c9f3",
+      "compatibility": [],
+      "canonical": false,
+      "metadataExempt": true,
+      "generated": false,
+      "requiredMetadataFields": []
     }
   ],
   "identifiers": [

@@ -1,0 +1,1 @@
+- Added: the `project-direction` component owns a project's vision, mission and ordered strategic themes; the six fgOS themes (GA, GB, GC, GD, GF, GE) now live at the head of `plans/strategic-themes.md`, a path `fgos convention path --kind strategic-themes` answers, and `plans/standing-orders.md` keeps only operating orders.

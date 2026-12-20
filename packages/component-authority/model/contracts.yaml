@@ -1967,3 +1967,14 @@
   path: packages/observe/contracts/owner-signals.v1.json
   evidence: []
   status: live
+- id: project-direction/strategic-themes.v1
+  canonical: project-direction/strategic-themes.v1
+  aliases: []
+  meaning: "The strategic theme list that heads a project's strategic theme file: id, rank, status, review date and title of each theme, read by the work-item door."
+  provider: project-direction
+  consumers:
+    - work-item
+  path: docs/platform/project-direction/contracts/strategic-themes.v1.json
+  evidence:
+    - docs/platform/project-direction/spec.md
+  status: live
