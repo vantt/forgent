@@ -1,0 +1,1 @@
+- Fixed: a running plan whose remaining phases are all parked, and a hop whose workflow runs as a case, are now recorded keeper holds (`all-parked`, `case-runner:<workflow>`) instead of false `needs-judgement` events with `needs-missing`; a record with no need and no reason still asks for judgement.

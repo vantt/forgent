@@ -288,6 +288,7 @@ impl Source for StandingOrders<'_> {
                 item,
                 step: STEP.into(),
                 waiting_on: None,
+                hold: None,
                 outcome: None,
             }],
             Standing::Hold { stamp, number } => vec![Record {
@@ -298,6 +299,7 @@ impl Source for StandingOrders<'_> {
                 step: STEP.into(),
                 waiting_on: None,
                 needs: None,
+                hold: None,
                 outcome: None,
             }],
             Standing::Idle(_) => vec![],

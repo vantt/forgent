@@ -494,6 +494,23 @@ fn an_actionable_record_without_needs_requires_judgement() {
     );
 }
 
+// No other test proves it: a record that has no need on purpose (an all-parked plan, a case-run hop) used to raise
+// the same `needs-missing` judgement as a record whose source forgot its need.
+#[test]
+fn a_record_with_no_need_and_a_hold_reason_is_held_without_raising() {
+    let mut parked = input("parked");
+    parked.record.needs = None;
+    parked.record.hold = Some("all-parked".into());
+    let decisions = decide(&[parked.clone()], &[]);
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(
+        (&decisions[0].action, decisions[0].reason.as_str()),
+        (&Action::Hold, "all-parked")
+    );
+    // The unchanged hold is recorded once.
+    assert!(decide(&[parked], &decisions).is_empty());
+}
+
 #[test]
 fn round_caps_count_only_starts_of_the_same_item_and_step_including_failed_attempts() {
     // The domain sets the cap; the keeper owns the comparison with its durable start history.

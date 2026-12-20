@@ -8066,6 +8066,7 @@ mod tests {
                 max_rounds: None,
             }),
             waiting_on: None,
+            hold: None,
             outcome: None,
         };
         assert_eq!(

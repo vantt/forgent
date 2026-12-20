@@ -63,6 +63,14 @@ pub struct Record {
         skip_serializing_if = "Option::is_none"
     )]
     pub needs: Option<Need>,
+    /// Why the record has no `needs` on purpose (`all-parked`, `case-runner:<ref>`): the keeper holds it with
+    /// this reason instead of raising `needs-missing`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub hold: Option<String>,
     #[serde(
         default,
         deserialize_with = "present",
@@ -239,6 +247,8 @@ pub fn decide(records: &[Input], now: i64, past: &[Decision], caps: &Caps) -> Ve
                 remaining -= 1;
                 (Action::Start, "actionable".into())
             }
+        } else if let Some(why) = &r.hold {
+            (Action::Hold, why.clone())
         } else {
             (judgement("needs-missing"), "needs-missing".into())
         };

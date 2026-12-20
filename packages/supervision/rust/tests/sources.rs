@@ -427,6 +427,12 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_yields_no_lead_need() {
         let records = source.records().unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].needs.is_some(), needs, "{second}");
+        // A parked plan says why it has no need; a plan with work left says nothing.
+        assert_eq!(
+            records[0].hold.as_deref(),
+            (!needs).then_some("all-parked"),
+            "{second}"
+        );
     }
 }
 
@@ -614,10 +620,8 @@ fn a_park_recorded_on_a_phase_keeps_the_keeper_from_a_lead_need_before_the_trunk
             plans: &plans,
             heads: &facts,
         };
-        assert_eq!(
-            source.records().unwrap()[0].needs.is_some(),
-            needs,
-            "{fact:?}"
-        );
+        let records = source.records().unwrap();
+        assert_eq!(records[0].needs.is_some(), needs, "{fact:?}");
+        assert_eq!(records[0].hold.is_some(), !needs, "{fact:?}");
     }
 }

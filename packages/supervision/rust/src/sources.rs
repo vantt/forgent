@@ -57,6 +57,7 @@ impl Source for Plans<'_> {
                         reference: role.into(),
                         max_rounds: None,
                     }),
+                    hold: all_parked(p).then(|| "all-parked".to_owned()),
                     outcome: None,
                 }
             })
@@ -112,6 +113,7 @@ impl Source for Questions<'_> {
                     reference: self.role.into(),
                     max_rounds: None,
                 }),
+                hold: None,
                 outcome: None,
             }]
         } else {

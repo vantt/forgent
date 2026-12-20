@@ -437,15 +437,18 @@ mod seam {
     }
 
     #[test]
-    fn a_case_run_workflow_several_routes_or_a_finished_hop_without_a_row_ask_for_judgement() {
+    fn a_case_run_workflow_holds_and_several_routes_or_a_finished_hop_without_a_row_ask_for_judgement(
+    ) {
         let (catalog, routes) = shipped();
         let at = |artifact: &str, status: &str| {
             records_of_item(&facts("feature", artifact, status, None), &routes, &catalog)
         };
         assert_eq!(
             at("item", "init"),
-            Some(json!({ "item": "x", "step": "coding/discover" })),
-            "no door opens a case for an item"
+            Some(
+                json!({ "item": "x", "step": "coding/discover", "hold": "case-runner:coding/discover" })
+            ),
+            "no door opens a case for an item, so the record holds with the case runner named"
         );
         assert_eq!(
             at("plan", "done"),

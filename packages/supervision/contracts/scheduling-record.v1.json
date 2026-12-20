@@ -34,6 +34,7 @@
         "maxRounds": {"type": "integer", "minimum": 0, "maximum": 4294967295}
       }
     },
+    "hold": {"type": "string", "minLength": 1, "description": "Why a record with no needs has none on purpose; the keeper holds it with this reason instead of raising needs-missing."},
     "outcome": {"enum": ["done", "withdrawn", "wontfix", "cancelled"]}
   },
   "examples": [
@@ -45,6 +46,7 @@
     {"item": "order:a", "step": "delay", "waitingOn": {"kind": "time", "ref": "timer"}},
     {"item": "order:a", "step": "worker", "waitingOn": {"kind": "actor", "ref": "editor"}},
     {"item": "order:a", "step": "judge"},
+    {"item": "plan:a", "step": "lead", "hold": "all-parked"},
     {"item": "order:a", "step": "finish", "outcome": "done"},
     {"item": "order:a", "step": "finish", "outcome": "withdrawn"},
     {"item": "order:a", "step": "finish", "outcome": "wontfix"},

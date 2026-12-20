@@ -274,6 +274,12 @@ pub fn records_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntr
         return judgement(NEXT_WORKFLOW);
     };
     let runner = &workflow["runner"];
+    if runner["kind"] == "case" {
+        // No door opens a case for an item: the record says why nothing starts, so the keeper holds it.
+        return Next::Record(json!({
+            "item": facts.item, "step": id, "hold": format!("case-runner:{id}")
+        }));
+    }
     if runner["kind"] != "role" {
         return judgement(id);
     }
