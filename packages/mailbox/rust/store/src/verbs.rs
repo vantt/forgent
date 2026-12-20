@@ -42,12 +42,39 @@ pub fn send(
     versions: &VersionSources,
     nudge: &dyn Nudge,
 ) -> SendAnswer {
+    send_with(
+        record,
+        req,
+        wait,
+        now,
+        limits,
+        versions,
+        nudge,
+        TestedClis::embedded(),
+    )
+}
+
+/// [`send`] judging the recipient's version and nudge channels by `tested` rather than the embedded contract.
+#[allow(clippy::too_many_arguments)]
+pub fn send_with(
+    record: &Record,
+    req: SendRequest<'_>,
+    wait: Wait,
+    now: Timestamp,
+    limits: &Limits,
+    versions: &VersionSources,
+    nudge: &dyn Nudge,
+    tested: &TestedClis,
+) -> SendAnswer {
     match record.send(req, wait, now, limits) {
         Ok(held) => match held.value {
             Ok(outcome) => {
-                let mut text =
-                    delivery_report(&outcome, &version_clause(&outcome, versions), limits);
-                let report = nudge_report(&outcome, versions, nudge);
+                let mut text = delivery_report(
+                    &outcome,
+                    &version_clause(&outcome, versions, tested),
+                    limits,
+                );
+                let report = nudge_report(&outcome, versions, nudge, tested);
                 let path = report
                     .as_ref()
                     .map_or("local-next-tool-call", NudgeReport::path);
@@ -147,6 +174,30 @@ pub fn renudge(
     versions: &VersionSources,
     nudge: &dyn Nudge,
 ) -> Result<Option<NudgeReport>, String> {
+    renudge_with(
+        record,
+        key,
+        wait,
+        now,
+        limits,
+        versions,
+        nudge,
+        TestedClis::embedded(),
+    )
+}
+
+/// [`renudge`] judging the head's CLI by `tested` rather than the embedded contract.
+#[allow(clippy::too_many_arguments)]
+pub fn renudge_with(
+    record: &Record,
+    key: &WriterKey,
+    wait: Wait,
+    now: Timestamp,
+    limits: &Limits,
+    versions: &VersionSources,
+    nudge: &dyn Nudge,
+    tested: &TestedClis,
+) -> Result<Option<NudgeReport>, String> {
     let held = record
         .hold(wait, now, limits, |state, _| {
             let target = state
@@ -162,7 +213,7 @@ pub fn renudge(
     Ok(nudge_target(
         &NudgeTarget {
             effective_wake: true,
-            to_nudge: TestedClis::embedded().nudge_clis().contains(&cli),
+            to_nudge: tested.nudge_clis().contains(&cli),
             outstanding: false,
             cli: &cli,
             key,
@@ -170,6 +221,7 @@ pub fn renudge(
         },
         versions,
         nudge,
+        tested,
     ))
 }
 
@@ -225,6 +277,7 @@ fn nudge_report(
     outcome: &SendOutcome,
     versions: &VersionSources,
     nudge: &dyn Nudge,
+    tested: &TestedClis,
 ) -> Option<NudgeReport> {
     nudge_target(
         &NudgeTarget {
@@ -237,6 +290,7 @@ fn nudge_report(
         },
         versions,
         nudge,
+        tested,
     )
 }
 
@@ -247,6 +301,16 @@ pub fn nudge_remote(
     wake: &RemoteWake,
     versions: &VersionSources,
     nudge: &dyn Nudge,
+) -> Option<NudgeReport> {
+    nudge_remote_with(wake, versions, nudge, TestedClis::embedded())
+}
+
+/// [`nudge_remote`] judging the recipient's CLI by `tested` rather than the embedded contract.
+pub fn nudge_remote_with(
+    wake: &RemoteWake,
+    versions: &VersionSources,
+    nudge: &dyn Nudge,
+    tested: &TestedClis,
 ) -> Option<NudgeReport> {
     nudge_target(
         &NudgeTarget {
@@ -259,6 +323,7 @@ pub fn nudge_remote(
         },
         versions,
         nudge,
+        tested,
     )
 }
 
@@ -276,6 +341,7 @@ fn nudge_target(
     target: &NudgeTarget<'_>,
     versions: &VersionSources,
     nudge: &dyn Nudge,
+    tested: &TestedClis,
 ) -> Option<NudgeReport> {
     if !(target.effective_wake && target.to_nudge) {
         return None;
@@ -286,7 +352,7 @@ fn nudge_target(
     let Some(version) = recipient_version(target.cli, target.head, versions) else {
         return Some(NudgeReport::Refused("version-unreadable".into()));
     };
-    let channels = TestedClis::embedded().nudge_channels_for(target.cli.as_str(), &version);
+    let channels = tested.nudge_channels_for(target.cli.as_str(), &version);
     let head = crate::head::record_of_head_text(target.head);
     let mut refused = "version-not-tested".to_string();
     for channel in channels {
@@ -305,11 +371,13 @@ fn nudge_target(
 }
 
 /// What the delivery report says of the recipient's CLI version.
-fn version_clause(outcome: &SendOutcome, versions: &VersionSources) -> VersionClause {
+fn version_clause(
+    outcome: &SendOutcome,
+    versions: &VersionSources,
+    tested: &TestedClis,
+) -> VersionClause {
     match recipient_version(&outcome.to_cli, &outcome.to_head, versions) {
-        Some(v) if TestedClis::embedded().lists_version(outcome.to_cli.as_str(), &v) => {
-            VersionClause::Tested
-        }
+        Some(v) if tested.lists_version(outcome.to_cli.as_str(), &v) => VersionClause::Tested,
         Some(v) => VersionClause::Untested(v),
         None => VersionClause::Unknown,
     }
