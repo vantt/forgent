@@ -213,5 +213,5 @@ Verify: nhận đúng mục đầu không ghi gì; nhận mục khác ghi đúng
 
 ## Hand-off
 
-Chưa đủ điều kiện chuyển planner: chờ phần 1 (`ds-paus4buons`) chốt cách gắn hàng vào goal và vai trò P1–P3; chờ
-điểm 17 và 18 cần giữ ổn qua một vòng nữa trước khi mint D-ID.
+Chưa đủ điều kiện chuyển planner: chờ phần 1 (`ds-paus4buons`) chốt cách gắn hàng vào goal và vai trò P1–P3; điểm
+17 và 18 cần giữ ổn qua một vòng nữa trước khi mint D-ID.
