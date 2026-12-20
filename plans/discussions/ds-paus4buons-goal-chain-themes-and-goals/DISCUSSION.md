@@ -34,7 +34,7 @@ Bound row: `p-e6l64hhbvn` (P1, `work-item`). Hàng thuộc phần này: `p-o3dux
 - Đang chờ owner (bốn câu, gom một lần): **q-kysu2mefsr** chỗ ở theme (điểm 7), **q-dpax7yvggt** cách hàng gắn goal (điểm 8),
   **q-ejr74cyezo** goal mang `ceiling` (điểm 11), **q-ahlxx4jjtq** Done-when goal 1 (điểm 9). Mặc định nếu không trả lời trước
   2026-12-22 01:00 UTC: theo phương án A của mỗi câu.
-- Điểm 10 (P1–P3): owner mở lại ở vòng 2 ("P1-P3 phải có tác động"); quyết định tạm "chỉ hiển thị" của vòng 1 bị bỏ. Đang hỏi owner trong chat P1–P3 vào chuỗi khoá ở đâu.
+- Điểm 10 (P1–P3): owner nói phải có tác động (vòng 2); chuyển sang `ds-sknrxghtdg` (vòng 3). Điểm 14 mới: GA chưa có goal.
 
 ## 2. Mục tiêu và đề bài
 
@@ -60,10 +60,11 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 | 7 | Theme có cần máy đọc không | **Hỏi owner: q-kysu2mefsr** | Không gì trong code đọc theme; `pull_order` chỉ đọc goal theo `goalRank`. Theme hôm nay nằm trong các lệnh 12-04 → 12-07 của `plans/standing-orders.md`, lẫn với lệnh vận hành. Đề xuất A: một file văn xuôi dưới `plans/` thư ký giữ (hạng, trạng thái, ngày xem lại, lời owner); goal ghi theme trong `why`. B: theme thành item trong store, goal trỏ `parent`, có kiểm thứ hạng. Hàng `p-o3dux35b5f` |
 | 8 | Ai ghi goal, hàng gắn goal thế nào | Ai ghi: **rõ** (thư ký, theo lệnh owner, `fgos-secretary` dòng 112). Cách gắn: **hỏi owner: q-dpax7yvggt** | Scout vòng 1: gắn tất định theo component vượt quá xa: 13 hàng của goal 1 nằm ở `supervision`, `session-host`, `runner`, `seat-binding`, `execution-core`, `packaging-distribution`, `session-rotation`; các area đó giữ ~120 file hàng; 120 file khác `area: unplaced`. `pull_order` đã đọc trường `goal` lưu trên hàng (`pull_order.rs` dòng 268), nhưng cửa không có cờ ghi nó (`backlog-door.v1.json`: không có `--goal`; chỉ `import` từ frontmatter). Đề xuất A: trường `goal` tường minh, ghi qua `fgos backlog set <row> --goal <id>`; component và pkm chỉ đề xuất ứng viên; thư ký ghi sau khi owner duyệt danh sách hàng của goal |
 | 9 | Goal đầu tiên: "vòng đời seat và account ổn định" (GB) | Owner đồng ý goal; **Done-when hỏi owner: q-ahlxx4jjtq** | Đề xuất: (1) 7 ngày, lần bật session supervisor/keeper kết thúc `start-failed`/`start-refused` ≤ 2% số wake (`fgos metrics query --kind fgos.supervisor.wake --by fgos.supervisor.outcome`; ngày 12-17 là 71 lỗi / 12 thành công, theo `p-7km3tedgez`); (2) mọi lần bật lỗi nêu nguyên nhân, không còn mã exit trần; (3) 13 hàng dưới đây `done` hoặc `wontfix` có lý do. Kho friction rỗng cho lỗi này, nên chỉ có metric wake. Component: `terminal-control`, `session-host` (gồm session-rotation), `seat-binding`, `derive-executor-facts`, `execution-doctor-judgments`, phần runner chuyển account. Hàng: `p-7km3tedgez`, `p-7r4yxkqx3e`, `p-73gjgsa63q`, `p-kijsxfuiy5`, `p-sozeraj6zq`, `p-v2x355vbgr`, `p-ufgicxjfij`, `p-455xuspko7`, `p-uykdzhkrp5`, `p-2otwq4fuc5`, `p-zyxiffe2kh`, `p-u7t6ws4ezy`, `p-kkkgpg6dzc` |
-| 10 | Vai trò P1–P3 | **Mở lại theo owner (vòng 2): P1–P3 phải có tác động; đang hỏi vị trí** | Hôm nay: ra khỏi thứ tự kéo theo `ds-3in4yb5thk` D4/D5 (council 2026-11-26, owner chọn "B with C" 15:41) và D-ADR0095 (`docs/platform/supervision/spec.md` dòng 246); lý do lúc đó: công thức cũ ghi đè P của người bằng điểm agent tự chấm, và P bị dùng như tín hiệu kép; goal được coi là thay thế. Nhưng store có 0 goal, nên hôm nay ngoài P0 và việc gỡ tắc, thứ tự kéo thực chất là **theo tuổi**: P1 và P3 như nhau. Owner (vòng 2): "rõ ràng P1-P3 phải có tác động". Đổi D-ADR0095 là đổi quyết định đã duyệt; vị trí chính xác trong chuỗi khoá thuộc `ds-sknrxghtdg`. Bỏ quyết định tạm "chỉ để hiển thị" của vòng 1 |
+| 10 | Vai trò P1–P3 | **Chuyển sang `ds-sknrxghtdg` (vòng 3)** | Owner: P1–P3 phải có tác động (vòng 2). Vị trí của P trong chuỗi khoá là việc gộp tiêu chí, tức đề bài của `ds-sknrxghtdg`; ở đó sáu tiêu chí chưa có P1–P3 và điểm 2 của nó ("không từ trường người điền tay") mâu thuẫn trực tiếp với P1–P3, nên phải giải ở đó. Dữ kiện mang sang: D-ADR0095 / `ds-3in4yb5thk` D4/D5 bỏ P1–P3 khỏi thứ tự kéo; 0 goal nên hôm nay kéo theo tuổi; ba phương án A (khoá phụ sau goal), B (khoá trên goal), C (giữ nguyên). Discussion này không giữ phần nào của P1–P3 |
 | 11 | Ai đặt `ceiling` | Ai: **rõ** (thư ký, khi lệnh owner nói tới đâu, `fgos-secretary` dòng 111). Goal mang ceiling: **hỏi owner: q-ejr74cyezo** | Chỉ 7 hàng có `ceiling`; `pull_order` không kéo hàng không có `ceiling` (`supervision/spec.md` dòng 246), nên goal active mà hàng không `ceiling` thì không chạy gì. Đề xuất A: goal có `ceiling` riêng; hàng thuộc goal active dùng `ceiling` của goal nếu không có của chính nó. B: thư ký ghi `ceiling` từng hàng lúc gắn |
 | 12 | Mission trong repo này | Owner làm rõ (`ds-h3mryszto4` vòng 4) | Mọi lane trong repo này là việc fgOS; project khác chạy ở folder riêng trên fgOS đã compile. Ranh giới mission đọc thành: thay đổi phục vụ project khác dùng fgOS (#1/#2) hay chỉ phục vụ fgOS tự-host (#3). Bước 3 của lệnh 12-04 12:20 dựa trên tiền đề sai, cần thư ký sửa (`p-rmyasec76q`) |
 | 13 | Quét thô backlog theo theme | Đề xuất (`ds-h3mryszto4` vòng 3) | Theo từ khoá tiêu đề, 483 hàng `proposed`: GA ~127, GB ~38, GC ~85, GD ~109, GE ~25, GF ~8, không gắn được ~91. Thô; phần gắn đúng làm theo điểm 8. Phát hiện: backlog gần như toàn việc cho chính fgOS |
+| 14 | Goal đầu tiên thuộc GB, nhưng GA xếp trên | Mở (owner hỏi vòng 2: "goal 1 nên hiểu là gì") | "Goal 1" chỉ là goal đầu tiên được ghi vào store, không phải goal quan trọng nhất. GA (thông + nhanh) chưa có goal nào; nếu chỉ ghi goal GB, nó đứng hạng 1 chỉ vì là goal active duy nhất. Đề xuất: đặt một goal cho GA cùng lúc, hạng trên goal GB |
 
 ## 4. Quyết định đã chốt
 
@@ -88,6 +89,10 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
   D4/D5), nhưng với 0 goal thì thứ tự kéo hôm nay thực chất theo tuổi. Bỏ quyết định tạm của vòng 1; hỏi owner vị trí của
   P1–P3 trong chuỗi khoá.
 
+- 2026-12-20 Vòng 3. Owner: "P1-P3 này có nên move qua cho ds-sknrxghtdg-next-work-value-order không". Shaper: nên; vị
+  trí của P trong chuỗi khoá là việc gộp tiêu chí, và điểm 2 của `ds-sknrxghtdg` mâu thuẫn với P1–P3. Chuyển điểm 10 và
+  bỏ hạng mục A4; báo shaper/thư ký của `ds-sknrxghtdg`. Owner hỏi "goal 1 nên hiểu là gì": ghi điểm 14.
+
 ## 6. Thiết kế đề xuất `{#design}`
 
 Đề xuất. Owner đã đồng ý điểm 1–5 ở §3 (chưa D-ID). Các phần đánh dấu (A) theo phương án khuyến nghị của câu hỏi đang chờ;
@@ -111,8 +116,6 @@ và goal ứng viên trong một báo cáo không ghi store; owner duyệt; thư
 
 **Chọn việc:** `pull_order` không đổi thứ tự khoá (P0, flow-blocker, một slot không goal, goal theo hạng, tuổi); chỉ đổi phép
 kiểm `ceiling` để đọc `ceiling` của goal (A, q-ejr74cyezo).
-
-**P1–P3:** có tác động lên thứ tự kéo (owner, vòng 2); vị trí đang hỏi (điểm 10). P0 vẫn là khoá expedite, chỉ owner đặt.
 
 **Goal đầu tiên:** "vòng đời seat và account ổn định", theme GB, Done-when theo q-ahlxx4jjtq, 13 hàng ở §3 điểm 9 là danh
 sách đầu.
@@ -147,11 +150,6 @@ Từ `area`/component và cụm pkm, sinh báo cáo đề xuất (goal ứng vi�
 thư ký ghi. Có thể dùng chung đầu vào với `ds-h3mryszto4` (đồ thị cạnh). Cần phép đo độ khớp: trên goal 1, tỉ lệ ứng viên
 đúng so với 13 hàng đã biết.
 Verify: báo cáo sinh ra mà store không đổi; trên goal 1, báo cáo chứa đủ 13 hàng đã biết.
-
-### A4. P1–P3 có tác động `{#task-priority}`
-Đưa P1–P3 vào chuỗi khoá của `pull_order` ở vị trí owner chọn (điểm 10); thay D-ADR0095 bằng một D-ADR mới, không sửa tại chỗ.
-Chờ câu trả lời điểm 10; có thể chuyển cho `ds-sknrxghtdg` nếu owner muốn gộp vào thứ tự giá trị.
-Verify: test trong `packages/supervision/rust/tests/pull_order.rs`: hai hàng cùng goal, cùng số việc gỡ được, P1 được kéo trước P3.
 
 ### A5. Ghi goal đầu tiên `{#task-first-goal}`
 Thư ký ghi goal 1 (Done-when theo q-ahlxx4jjtq, theme GB, hạng 1, `ceiling` theo q-ejr74cyezo), rồi gắn 13 hàng qua cửa A2.
