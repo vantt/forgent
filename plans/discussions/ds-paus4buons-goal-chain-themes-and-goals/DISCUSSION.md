@@ -32,8 +32,8 @@ Bound row: `p-e6l64hhbvn` (P1, `work-item`). Hàng thuộc phần này: `p-o3dux
   qua mọi phase tách thành hàng `p-6l2wynngvu` (điểm 11).
 - Owner trả lời q-dpax7yvggt = A (vòng 21): trường `goal` tường minh trên hàng.
 - Owner đồng ý Done-when goal 1 (6 mặt, 26 hàng) trong chat; hỏi lại q-g2dy462ael để ghi. Owner thêm phase rà backlog (điểm 18).
-- Còn chờ owner: **q-ahlxx4jjtq** Done-when goal 1: shaper đề xuất
-  lại 4 mặt, 19 hàng (điểm 9), chờ owner đồng ý rồi hỏi lại; **điểm 14** có đặt goal GA xếp trên goal GB không.
+- Còn chờ owner: **q-g2dy462ael** (ghi Done-when goal 1 vào store); **điểm 18**: strategic theme của hàng không goal chỉ
+  nằm trong báo cáo rà (khuyến nghị) hay thành fact trên hàng. Điểm 14 đã gộp vào phase rà backlog.
 - Chưa mint D-ID: các điểm owner đồng ý giữ ổn thêm một vòng rồi mint.
 
 ## 2. Mục tiêu và đề bài
