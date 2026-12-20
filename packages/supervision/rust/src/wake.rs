@@ -326,7 +326,18 @@ pub fn run_keeper(ports: &keeper::Ports, now: i64) -> Result<Vec<Decision>, Stri
                     .ok_or("keeper-needs-missing")?;
                 match d.action {
                     Action::Start => ports.players.start(d, need)?,
-                    Action::Wake => ports.players.wake(d, need)?,
+                    Action::Wake => match ports.players.wake(d, need) {
+                        Ok(()) => {}
+                        // A full share is the recipient's backlog, not a broken pass: record the hold, go on.
+                        Err(e) if e.contains("sender-share-full") => {
+                            ports.history.record(&Decision {
+                                action: Action::Hold,
+                                reason: format!("mail-full:{}", need.reference),
+                                ..d.clone()
+                            })?;
+                        }
+                        Err(e) => return Err(e),
+                    },
                     _ => unreachable!(),
                 }
             }

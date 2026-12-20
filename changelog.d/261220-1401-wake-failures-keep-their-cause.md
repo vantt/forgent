@@ -1,0 +1,1 @@
+- Fixed: a supervisor start that the host refuses now records the host's message beside its code in the wake record and `supervisor wake --json`, and one keeper mail refused for a full share is a recorded `mail-full` hold instead of a failed keeper pass with a `keeper-failed` event.

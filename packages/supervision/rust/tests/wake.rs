@@ -2132,3 +2132,95 @@ fn running_fast_plans_inside_the_reserve_do_not_count_against_max_leads() {
     assert!(supervisor::lead_slot_free(false, 2, fast_load, 2, 1));
     assert!(!supervisor::lead_slot_free(false, 3, fast_load, 2, 1));
 }
+
+// No other test proves it: `run_keeper` used to fail the whole pass on any wake error, so one mail refused for
+// a full share raised `keeper-failed` and starved the other records.
+#[test]
+fn a_keeper_mail_refused_for_a_full_share_is_a_recorded_hold_and_the_pass_goes_on() {
+    use fgos_supervision::wake::run_keeper;
+    struct Mail {
+        refuse: &'static str,
+        history: RefCell<Vec<Decision>>,
+        woken: RefCell<Vec<String>>,
+    }
+    impl Snapshot for Mail {
+        fn read(&self) -> Result<(Vec<Input>, Caps), String> {
+            let record = |item: &str| {
+                Input {
+                record: serde_json::from_value(serde_json::json!({
+                    "item": item, "step": "s", "needs": {"kind": "actor", "ref": format!("{item}-session")}
+                }))
+                .unwrap(),
+                item_closed: false,
+                actor: keeper::ActorState::Live,
+            }
+            };
+            Ok((
+                vec![record("a"), record("b")],
+                Caps {
+                    starts: 0,
+                    held: Default::default(),
+                },
+            ))
+        }
+    }
+    impl History for Mail {
+        fn read(&self) -> Result<Vec<Decision>, String> {
+            Ok(vec![])
+        }
+        fn record(&self, d: &Decision) -> Result<(), String> {
+            self.history.borrow_mut().push(d.clone());
+            Ok(())
+        }
+    }
+    impl Players for Mail {
+        fn start(&self, _: &Decision, _: &Need) -> Result<(), String> {
+            panic!("no start")
+        }
+        fn wake(&self, d: &Decision, _: &Need) -> Result<(), String> {
+            self.woken.borrow_mut().push(d.item.clone());
+            if d.item == "a" {
+                Err(format!(
+                    "keeper-door-exit-1: {}: share is full",
+                    self.refuse
+                ))
+            } else {
+                Ok(())
+            }
+        }
+    }
+    impl Raise for Mail {
+        fn raise(&self, _: &Decision, _: i64) -> Result<(), String> {
+            panic!("no raise")
+        }
+    }
+    let run = |refuse| {
+        let mail = Mail {
+            refuse,
+            history: RefCell::new(vec![]),
+            woken: RefCell::new(vec![]),
+        };
+        let ports = keeper::Ports {
+            snapshot: &mail,
+            history: &mail,
+            players: &mail,
+            raise: &mail,
+        };
+        let result = run_keeper(&ports, 0);
+        (result, mail)
+    };
+    let (result, mail) = run("sender-share-full");
+    assert!(result.is_ok());
+    assert_eq!(
+        *mail.woken.borrow(),
+        ["a", "b"],
+        "the next record is still decided"
+    );
+    assert!(mail
+        .history
+        .borrow()
+        .iter()
+        .any(|d| d.item == "a" && d.action == Action::Hold && d.reason == "mail-full:a-session"));
+    let (result, _) = run("mailbox-unreadable");
+    assert!(result.is_err(), "any other refusal still fails the pass");
+}

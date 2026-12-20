@@ -1765,15 +1765,15 @@ impl HostStop {
     }
 }
 
-/// The refusal code of a failed host verb run as a child: the `code` of a JSON answer on stdout, else the code the
-/// native host prints first on stderr (`fgos: <code>: <detail>`), else `<verb>-exit-<status>`.
+/// The refusal of a failed host verb run as a child: the code (the `code` of a JSON answer on stdout, else the code
+/// the native host prints first on stderr as `fgos: <code>: <detail>`, else `<verb>-exit-<status>`), followed by
+/// `: <message>` when the host gave one (the JSON `message` or `why`, else the stderr detail), on one bounded line.
 fn refusal_code_of(out: &std::process::Output, verb: &str) -> String {
-    let answered = serde_json::from_str::<Value>(String::from_utf8_lossy(&out.stdout).trim())
-        .ok()
-        .and_then(|v| v["code"].as_str().map(str::to_owned));
+    const MESSAGE_LIMIT: usize = 200;
+    let answer = serde_json::from_str::<Value>(String::from_utf8_lossy(&out.stdout).trim()).ok();
     let printed = || {
         let stderr = String::from_utf8_lossy(&out.stderr);
-        let (code, _) = stderr
+        let (code, detail) = stderr
             .lines()
             .find_map(|l| l.strip_prefix("fgos: "))?
             .split_once(": ")?;
@@ -1781,11 +1781,40 @@ fn refusal_code_of(out: &std::process::Output, verb: &str) -> String {
             && code
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':'));
-        well_formed.then(|| code.to_owned())
+        well_formed.then(|| (code.to_owned(), detail.to_owned()))
     };
-    answered
-        .or_else(printed)
-        .unwrap_or_else(|| format!("{verb}-exit-{}", out.status.code().unwrap_or(-1)))
+    let (code, message) = match answer
+        .as_ref()
+        .and_then(|v| v["code"].as_str().map(str::to_owned))
+    {
+        Some(code) => {
+            let said = answer.as_ref().and_then(|v| {
+                v["message"]
+                    .as_str()
+                    .or_else(|| v["why"].as_str())
+                    .map(str::to_owned)
+            });
+            (code, said.or_else(|| printed().map(|(_, d)| d)))
+        }
+        None => match printed() {
+            Some((code, detail)) => (code, Some(detail)),
+            None => (
+                format!("{verb}-exit-{}", out.status.code().unwrap_or(-1)),
+                None,
+            ),
+        },
+    };
+    let one_line = message
+        .as_deref()
+        .map(|m| m.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|m| !m.is_empty());
+    match one_line {
+        Some(m) => {
+            let bounded: String = m.chars().take(MESSAGE_LIMIT).collect();
+            format!("{code}: {bounded}")
+        }
+        None => code,
+    }
 }
 
 struct WakeLogFile {
@@ -7063,8 +7092,7 @@ mod tests {
     // on stderr only, so a child start or stop read only from stdout reported `<verb>-exit-<n>`.
     #[cfg(unix)]
     #[test]
-    fn a_child_host_verb_refusal_is_named_by_its_json_code_else_its_printed_code_else_its_exit_status(
-    ) {
+    fn a_child_host_verb_refusal_is_named_by_its_code_and_message_else_its_exit_status() {
         use std::os::unix::process::ExitStatusExt;
         let out = |stdout: &str, stderr: &str| std::process::Output {
             status: std::process::ExitStatus::from_raw(2 << 8),
@@ -7075,10 +7103,29 @@ mod tests {
         let cases = [
             (
                 r#"{"ok":false,"code":"grant-invalid"}"#,
-                printed,
+                "",
                 "grant-invalid",
             ),
-            ("", printed, "persona-not-found"),
+            (
+                r#"{"ok":false,"code":"grant-invalid"}"#,
+                printed,
+                r#"grant-invalid: no agent definition for "lead""#,
+            ),
+            (
+                r#"{"ok":false,"code":"start-refused","message":"no\nplace  left"}"#,
+                "",
+                "start-refused: no place left",
+            ),
+            (
+                r#"{"ok":false,"code":"start-refused","why":"busy"}"#,
+                "",
+                "start-refused: busy",
+            ),
+            (
+                "",
+                printed,
+                r#"persona-not-found: no agent definition for "lead""#,
+            ),
             (
                 "",
                 "fgos: the host cannot be named\n",
