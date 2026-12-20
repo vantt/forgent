@@ -602,6 +602,9 @@ mod tests {
         assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), head);
     }
 
+    // A real reset runs a borrowed git child whose job keeper is served by the fgos binary, which this unit-test
+    // harness is not on Windows (named gap: backlog row p-qsirjkysny).
+    #[cfg(unix)]
     #[test]
     fn discarded_commits_are_listed_and_head_stays_until_confirmed_then_the_reset_runs() {
         let f = main_with_two_commits("listed");
@@ -630,6 +633,9 @@ mod tests {
         assert_eq!(done["confirmed"], true);
     }
 
+    // A real reset runs a borrowed git child whose job keeper is served by the fgos binary, which this unit-test
+    // harness is not on Windows (named gap: backlog row p-qsirjkysny).
+    #[cfg(unix)]
     #[test]
     fn a_dirty_tree_is_refused_with_the_whole_status_and_store_files_do_not_count() {
         let f = main_with_two_commits("dirty");
@@ -690,7 +696,11 @@ mod tests {
         );
         assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), head);
         drop(holder);
-        run(&call(&f.main, &f.first, true), &f.context).expect("free again");
-        assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), f.first);
+        // The reset behind the freed lock needs the borrow helper (named gap: backlog row p-qsirjkysny).
+        #[cfg(unix)]
+        {
+            run(&call(&f.main, &f.first, true), &f.context).expect("free again");
+            assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), f.first);
+        }
     }
 }
