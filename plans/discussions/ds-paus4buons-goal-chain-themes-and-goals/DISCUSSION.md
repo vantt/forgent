@@ -25,18 +25,14 @@ Bound row: `p-e6l64hhbvn` (P1, `work-item`). Hàng thuộc phần này: `p-o3dux
 
 ## 1. Trạng thái hiện tại
 
-- Vòng 1 (2026-12-20, shaper `goal-chain`). Scout điểm 7–11. Ba phát hiện đổi hình thiết kế:
-  (a) gắn hàng theo component vượt quá xa: 13 hàng của goal 1 nằm ở 7 area, các area đó giữ ~120 file hàng;
-  (b) `pull_order` không kéo hàng không có `ceiling`, nên một goal active có hàng không `ceiling` không làm gì chạy;
-  (c) cửa `fgos backlog` không có cờ ghi trường `goal` của hàng (chỉ sửa tay rồi `import`).
-- Đã rõ từ doctrine có sẵn (không hỏi): thư ký ghi danh sách goal và `ceiling` theo lệnh owner (`core/skills/fgos-secretary/SKILL.md` dòng 111–112);
-  P1–P3 không còn là khoá xếp hạng (D-ADR0095, `docs/platform/supervision/spec.md` dòng 246).
-- q-kysu2mefsr: owner trả lời A trong chat (vòng 4), kèm câu hỏi ai ghi; còn mở phần người ghi.
-- q-yjcuoi2crm (vòng 10, thay q-ne7gn7t6pm, q-wtvlprct4y): component `project-direction` (core) sở hữu vision/mission/theme; goal ở lại `work-item`.
-- Đang chờ owner (ba câu, gom một lần): **q-dpax7yvggt** cách hàng gắn goal (điểm 8),
-  **q-ahlxx4jjtq** Done-when goal 1 (điểm 9). Mặc định nếu không trả lời trước
-  2026-12-22 01:00 UTC: theo phương án A của mỗi câu.
-- Điểm 10 (P1–P3): owner nói phải có tác động (vòng 2); chuyển sang `ds-sknrxghtdg` (vòng 3). Điểm 14 mới: GA chưa có goal.
+- Vòng 16 (2026-12-20, shaper `goal-chain`). Owner đã trả lời (store): q-kysu2mefsr = A (strategic theme là một file prose,
+  người ghi không gắn cứng), q-ejr74cyezo = B (thư ký đặt `ceiling` từng hàng; `pull_order` không đổi), q-yjcuoi2crm = A
+  (component mới core `project-direction` giữ vision, mission, strategic theme; goal trọn vẹn ở `work-item`). Trong chat:
+  fact `strategic-theme` tuỳ chọn trên goal, có thì hợp lệ (điểm 16); P1–P3 chuyển sang `ds-sknrxghtdg` (điểm 10); chọn máy
+  qua mọi phase tách thành hàng `p-6l2wynngvu` (điểm 11).
+- Còn chờ owner: **q-dpax7yvggt** cách hàng gắn goal (điểm 8, khuyên A); **q-ahlxx4jjtq** Done-when goal 1: shaper đề xuất
+  lại 4 mặt, 19 hàng (điểm 9), chờ owner đồng ý rồi hỏi lại; **điểm 14** có đặt goal GA xếp trên goal GB không.
+- Chưa mint D-ID: các điểm owner đồng ý giữ ổn thêm một vòng rồi mint.
 
 ## 2. Mục tiêu và đề bài
 
