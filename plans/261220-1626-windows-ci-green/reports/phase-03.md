@@ -16,14 +16,10 @@
 
 | gap | row | tests |
 |---|---|---|
-| `borrowed-hooks` (new in `test/cli/helpers/windows-gaps.mjs`): a commit made through the borrowed Git child on Windows never runs the repository hooks | `p-ohogugiojk` (P1) | 11 hook-dependent ScopedCommit and Sync cases |
+| `restore-links-modes` (`test/cli/helpers/windows-gaps.mjs`): after a rejected hook the restore of a replaced symlink and of permission bits does not complete on Windows | `p-jihuyhzlpn` (P2) | 1 ScopedCommit case; two more cases (permission bits, `chmod 000` directory) are skipped by name because Windows has no such mode |
 | `confinement` (existing, row `p-5pyfijglea`) | existing | the 2 confined fake-worker cases in `e2e-consumer-noncoding` (their guessed cause: bwrap; the exit code 4 was not traced) |
 
-`borrowed-hooks` is a real product defect, not a test problem. Measured on `windows-latest` with five probe runs: plain `git` (the same
-`git.exe`, with the full and with a minimal environment, relative, absolute and default hooks path) runs the hook and honours its
-rejection; the same repository committed through the port leaves no trace of the hook in any of the path forms. The borrow layer itself
-runs hooks (`apps/fgos/tests/windows_borrow.rs` passes), so the difference is in what the Git driver passes. Not separated yet: the
-driver's argv (`--git-dir` of a linked worktree, `-c` set), the scrubbed environment, or the child's creation flags. Next step in the row.
+The former `borrowed-hooks` gap (row `p-ohogugiojk`) is closed, see the reopened part below.
 
 ## Proof
 
@@ -38,3 +34,27 @@ groups after the final test fixes), 50640300645 (`cargo test -p fgos-git` green;
 - `packages/identity/rust/tests/project.rs:266` (`the_main_root_answers_the_shared_root_table`, identity owner): the root comes back as `\\?\C:\...` where the test expects `C:\...\home/proj`; a verbatim-path spelling difference, not touched here.
 - Footprint overlaps, all test files: `test/cli/helpers/windows-gaps.mjs` (+ `borrowed-hooks`), `test/helpers/git-spawn-spy.mjs`, `test/scripts/test-git-config-guard.test.mjs`.
 - Spec: `docs/platform/holder-lock/spec.md` and `docs/platform/git/spec.md` state the Windows door; the Git spec still lists hook execution on Windows under E4 "only after driver".
+
+## Reopened: the intermittent borrow failure and the hooks that never ran
+
+**Hooks never ran through the port on Windows: cause found and fixed.** A trace of the real port (`GIT_TRACE` plus the child's argv)
+showed `-c core.hooksPath=<state root>\git-empty-hooks`, the driver's own empty directory, on the commit. `repository_hooks` read the
+repository's hook directory from the config list and skipped the driver's own `-c` entry by comparing the value with
+`self.hooks.to_string_lossy()`; Windows spells that directory another way in the list, so the skip failed, the last entry (the driver's)
+won, and the repository's hooks were never run. The command-line origin is excluded instead of comparing spellings. The probes that ruled
+out the rest (plain git with hidden window, scrubbed environment, the same flags, the borrow layer with piped stdio and cleared environment,
+all running hooks) are what pointed at the driver. Result on Windows: the 8 hook-dependent ScopedCommit and Sync cases that were skipped
+pass; 3 cases keep a skip (above).
+
+**`borrow-io-failed: a borrowed stream stayed open after the job ended` (row `p-n42gaj6lc2`).** Not reproduced: 8 full runs of
+`fgos-event-store` (184 tests each) on `windows-latest` in 2 parallel jobs before the change, none red (run 50667134773); a third job
+and a diagnostic that would print the holder of the pipe never fired. The cause by reading the code: the readers waited for the last
+write end of the child's pipe to close. `fgos_process::spawn` hands the child only its three standard handles through a handle list, but
+the child's end is made inheritable for the instant before `CreateProcess`, and any other thread in the process that starts a child with
+`std::process::Command` (`bInheritHandles = TRUE`, no list) in that instant inherits it and keeps the pipe open after the job ended.
+Event-store tests start such children in parallel with seals. Starvation of a reader thread is the other candidate; the fix covers both.
+Fix: every process that wrote for the borrow is in the job, so when the job is empty the readers (now `PeekNamedPipe` based) drain what is
+in the pipe and end, whoever else holds a write end; a leftover that could not be killed still keeps the wait and its error. Proof: unit
+test `a_write_end_held_outside_the_job_does_not_hold_a_finished_borrow_open`; `cargo test -p fgos-holder-lock` and `windows_borrow` green;
+12 consecutive green full runs of `fgos-event-store` (3 parallel jobs x 4 runs, run 50672240507). Honest limit: the failure was not seen
+before the change in my runs, so the 12 green runs show no regression, and the reason to believe the race is fixed is the code and the unit test.
