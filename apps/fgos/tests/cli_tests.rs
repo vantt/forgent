@@ -2905,11 +2905,39 @@ fn fresh_dir_outside_projects(prefix: &str) -> PathBuf {
 /// `PATH` without any directory that holds a `node`, so the host finds no Node at all.
 #[cfg(unix)]
 fn path_without_node() -> String {
-    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .filter(|dir| !dir.join("node").exists())
-        .map(|dir| dir.display().to_string())
-        .collect::<Vec<_>>()
-        .join(":")
+    // A directory that holds `node` may hold other tools the run needs (Homebrew keeps `git` beside `node`), so
+    // those stay reachable through links in one directory of their own, minus `node`.
+    fn others_of(dirs: &[PathBuf]) -> PathBuf {
+        let farm = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join(format!("path-without-node-{}", std::process::id()));
+        fs::create_dir_all(&farm).unwrap();
+        for dir in dirs {
+            for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+                if entry.file_name() != "node" {
+                    let _ = std::os::unix::fs::symlink(entry.path(), farm.join(entry.file_name()));
+                }
+            }
+        }
+        farm
+    }
+    let all: Vec<PathBuf> =
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
+    let with_node: Vec<PathBuf> = all
+        .iter()
+        .filter(|dir| dir.join("node").exists())
+        .cloned()
+        .collect();
+    // The links stand where the first such directory stood, so a tool found there still shadows the same tool in a
+    // later directory (Homebrew's `git` before Apple's).
+    let mut kept: Vec<String> = Vec::new();
+    for dir in &all {
+        if !with_node.contains(dir) {
+            kept.push(dir.display().to_string());
+        } else if Some(dir) == with_node.first() {
+            kept.push(others_of(&with_node).display().to_string());
+        }
+    }
+    kept.join(":")
 }
 
 /// A directory whose `node` is a shell script with `body`; returns it and a `PATH` that finds it first.
