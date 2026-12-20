@@ -11,7 +11,7 @@ use fgos_coding::plan::port::{
 use fgos_coding::plan::rules::{
     resolve_legacy_status, Checker, PlanResult, AUTHORITY_MAP_REQUIRED_FROM,
     BACKLOG_SOURCE_REQUIRED_FROM, FOOTPRINT_REQUIRED_FROM, KEEP_OPEN_REQUIRED_FROM,
-    UNATTENDED_RUN_REQUIRED_FROM,
+    ROW_BY_SOURCE_REQUIRED_FROM, UNATTENDED_RUN_REQUIRED_FROM,
 };
 use fgos_coding::plan::{run, Answer, Request, Selection};
 use std::cell::RefCell;
@@ -399,6 +399,47 @@ fn a_plan_created_on_or_after_the_cutoff_cites_a_backlog_id_and_an_older_one_is_
         "[DISCUSSION.md, p-abcdef2345]"
     )
     .is_empty());
+}
+
+#[test]
+fn a_footprint_row_file_must_be_in_source_and_an_older_plan_only_warns() {
+    let stub = Stub::default();
+    let run = |created: &str, status: &str, source: &str| {
+        let dir = project();
+        let path = add(
+            &dir,
+            "p",
+            &plan(&[
+                ("created", Some(created)),
+                ("status", Some(status)),
+                ("source", Some(source)),
+                (
+                    "footprint",
+                    Some("[plans/backlog/p-abcdef2345-x.md, src/a/]"),
+                ),
+            ]),
+        );
+        let result = check(&stub, &path);
+        (messages(&result.errors), messages(&result.warnings))
+    };
+    let held = "a plan holds a row only through source";
+    let (errors, _) = run(
+        ROW_BY_SOURCE_REQUIRED_FROM,
+        "draft",
+        "[DISCUSSION.md, p-bcdefg2345]",
+    );
+    assert!(has(&errors, held));
+    let (errors, _) = run(
+        ROW_BY_SOURCE_REQUIRED_FROM,
+        "draft",
+        "[DISCUSSION.md, p-abcdef2345]",
+    );
+    assert!(!has(&errors, held));
+    let (errors, warnings) = run("2026-12-19", "running", "[DISCUSSION.md]");
+    assert!(!has(&errors, held));
+    assert!(has(&warnings, held));
+    let (errors, warnings) = run(ROW_BY_SOURCE_REQUIRED_FROM, "done", "[DISCUSSION.md]");
+    assert!(!has(&errors, held) && !has(&warnings, held));
 }
 
 #[test]

@@ -31,6 +31,8 @@ pub const UNATTENDED_RUN_REQUIRED_FROM: &str = "2026-11-28";
 pub const FOOTPRINT_REQUIRED_FROM: &str = "2026-12-01";
 /// A done plan created from this day lists in `keepOpen` every source row its closing report names as debt.
 pub const KEEP_OPEN_REQUIRED_FROM: &str = "2026-12-09";
+/// A plan created from this day holds a backlog row only through `source`; an older plan warns.
+pub const ROW_BY_SOURCE_REQUIRED_FROM: &str = "2026-12-20";
 /// A phase file with more numbered steps than this draws a warning.
 pub const PHASE_STEP_LIMIT: usize = 8;
 
@@ -543,6 +545,22 @@ impl<'a> Checker<'a> {
             }
         }
         let mut warnings = phase_size_warnings(body, status, &result.dir);
+        if matches!(status, "draft" | "ready" | "running") {
+            let held = footprint_rows_outside_source(
+                &strings(get("footprint")).unwrap_or_default(),
+                &source.clone().unwrap_or_default(),
+            );
+            for id in held {
+                let message = format!(
+                    "footprint names backlog row {id} that source does not list: a plan holds a row only through source"
+                );
+                if created_from(ROW_BY_SOURCE_REQUIRED_FROM) {
+                    result.errors.push(fm(message));
+                } else {
+                    warnings.push(fm(message));
+                }
+            }
+        }
         if let (Some(host), true) = (host, ready_or_running) {
             warnings.extend(self.host_warning(host));
         }
@@ -1123,6 +1141,23 @@ fn phase_size_warnings(body: &str, status: &str, dir: &Path) -> Vec<Note> {
 }
 
 /// The backlog ids among `source` whose row file under `backlog` says `status: done`.
+/// Backlog row ids a footprint entry names under `plans/backlog/` that `source` does not list.
+fn footprint_rows_outside_source(footprint: &[String], source: &[String]) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for entry in footprint {
+        let id = entry
+            .strip_prefix("plans/backlog/")
+            .and_then(|rest| rest.get(..12))
+            .filter(|id| is_backlog_id(id));
+        if let Some(id) = id {
+            if !source.iter().any(|s| s == id) && !ids.iter().any(|i| i == id) {
+                ids.push(id.to_owned());
+            }
+        }
+    }
+    ids
+}
+
 fn done_backlog_rows(source: &[String], backlog: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(backlog) else {
         return Vec::new();
