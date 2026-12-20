@@ -1,11 +1,25 @@
 ---
-discussion: open
+discussion: settled
 id: ds-hdz2aqwonh
 source: [p-ufct7fpugf, ds-2d55ty37zz#P12]
 domain: coding (row field); topic area core/platform
 ---
 
 # One decision component for fixed-option judgments
+
+> **Hand-off to the planner (discussion: settled, 2026-12-20).**
+> **Outcome:** one `choose` verb for fixed-option judgments, a hexagonal core with a `ChoiceModel` port and a
+> Clef adapter, first used by `fgos-clarifying` (`domain` + `intent` in one call) and by head start for an item
+> with no domain; every call logged so a model can earn trust by measurement (§6, ODC-D1..D7).
+> **Constraints:** Rust; one new component (declared at plan time, allowed by q-3dnydxhnaf's scope); credentials
+> only through `packages/secrets`, multica's token reused (ODC-D7); adapter choice by config through `bind()`,
+> never pinned; fail open to today's behaviour; the log never holds text, options or key.
+> **Non-goals (later, not this plan):** `judge-ambiguity` pre-screen; a workflow-choice kind; the Jev adapter;
+> deterministic choices already in code; judgments needing investigation or design (R7).
+> **Acceptance criteria:** §7, marks approved by the owner 2026-12-20 (criteria 1-5 `[core]`, 6 `[debt-ok]`,
+> 7 `[core][live-proof: owner]`).
+> **Open, for the planner only:** log stream, secret install level, shared-kind location, config keys, doctor row
+> (§7). **Sources:** p-ufct7fpugf, ds-2d55ty37zz#P12, q-3dnydxhnaf, multica patch 0007.
 
 ## 1. Trạng thái hiện tại
 
@@ -14,8 +28,8 @@ core with a `ChoiceModel` port and a Clef adapter, first kinds `domain` and `int
 `fgos-clarifying`, kinds declared in each domain's `registry.yaml`, options passed by the caller, the live session
 outside the port, Clef credentials reused from multica through the secrets component. §6 and §7 are written.
 
-Open, waiting on the owner in chat: the `[core]` / `[debt-ok]` marks on the acceptance criteria drafted in §7
-(owner agreed to mark them; marks below are proposals). Then: land, set settled, hand to a planner.
+Owner approved the acceptance marks; nothing else open for the owner. Settled and handed to a planner (hand-off
+block above). Later topics, outside this plan: `judge-ambiguity` pre-screen, a workflow-choice kind, a Jev adapter.
 
 ## 2. Mục tiêu & đề bài
 
@@ -95,6 +109,8 @@ Out of scope (R7, held since round 1): deterministic choices in code (`bind`, ri
 - 2026-12-20 15:45: Owner asked ChoiceModel or SystemOneModel. Shaper recommended `ChoiceModel` (names what the
   port does; rules, Haiku and fakes are not System One models). Owner: "ok ChoiceModel; đồng ý cho câu 2 và câu 3"
   (live session outside the port; draft the acceptance list). Shaper minted ODC-D1..D7 and wrote §6, §7.
+- 2026-12-20 15:55: Owner approved the acceptance marks as proposed and asked whether anything else needs
+  discussing. Shaper: nothing blocks; later topics listed as non-goals. Settled.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -147,7 +163,7 @@ or per project (the secrets source is per project today; never assume an install
 in core; the exact config key for the per-kind adapter and switch (`core/config-standard` + `core/config-schema`);
 a doctor row for the Clef dependency (warn when unconfigured, never fail).
 
-Acceptance criteria (marks proposed, waiting on the owner):
+Acceptance criteria (marks approved by the owner, 2026-12-20):
 
 1. `[core]` `choose` and the `ChoiceModel` port exist as specified in ODC-D1/D2, with unit tests over a fake
    adapter: validation rejects each malformed answer class, threshold gives `Chose`/`Unsure`, every failure gives
