@@ -52,7 +52,8 @@ pub trait StartPorts {
     fn ensure_worktree(&self, path: &Path, branch: &str) -> Result<(), HeadRefusal>;
     /// Refuses a persona no agent definition names.
     fn pin(&self, persona: &str) -> Result<(), HeadRefusal>;
-    /// The path of the lineage's latest handoff.
+    /// The path of the lineage's latest handoff, while a successor still awaits its answer; a consumed one is not
+    /// handed out again.
     fn handoff(&self, persona: &str, name: &str) -> Option<String>;
     fn runner_config(&self) -> Result<Value, HeadRefusal>;
     fn bind(&self, persona: &str, key: &str, runner: &Value) -> Result<Value, HeadRefusal>;
@@ -929,6 +930,15 @@ impl StartPorts for HostStart<'_> {
     }
     fn handoff(&self, persona: &str, name: &str) -> Option<String> {
         let lineage = handoff::lineage_dir(&self.fgos_dir(), persona, name).ok()?;
+        // The pending rotation's successor is the generation about to start, or one that started and has not
+        // answered yet.
+        let next = StartPorts::next_gen(self, persona, name);
+        let awaited = [next, next.saturating_sub(1)]
+            .into_iter()
+            .any(|gen| handoff::awaits_answer(&lineage, gen).unwrap_or(false));
+        if !awaited {
+            return None;
+        }
         handoff::read_latest(&lineage)
             .ok()
             .flatten()
@@ -1270,5 +1280,37 @@ mod tests {
                 "delivery": "opening",
             })
         );
+    }
+
+    #[test]
+    fn a_head_start_carries_the_lineages_handoff_only_while_a_successor_awaits_its_answer() {
+        let root =
+            std::env::temp_dir().join(format!("fgos-handoff-awaited-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let lineage = root.join(".fgos/runtime/session-rotation/planner-a");
+        std::fs::create_dir_all(&lineage).unwrap();
+        std::fs::write(lineage.join("261220-1500-abcd1234.md"), "handoff").unwrap();
+        std::fs::write(
+            lineage.join("latest.json"),
+            r#"{"file":"261220-1500-abcd1234.md","rotate":"soft"}"#,
+        )
+        .unwrap();
+        std::fs::write(lineage.join("rotation.json"), r#"{"gen":1}"#).unwrap();
+        let ports = HostStart { root: &root };
+        let lifecycle = |handoff: Option<&str>| {
+            head_start_request("planner", "a", &root, "claude", handoff, None, None)["facts"]
+                ["agentLifecycle"]
+                .clone()
+        };
+
+        let pending = ports.handoff("planner", "a");
+        assert!(pending.is_some(), "a successor still awaits it");
+        assert_eq!(lifecycle(pending.as_deref()), "rotate");
+
+        std::fs::write(lineage.join("answered.json"), r#"{"gen":1}"#).unwrap();
+        let consumed = ports.handoff("planner", "a");
+        assert_eq!(consumed, None, "the successor answered: it is consumed");
+        assert_eq!(lifecycle(consumed.as_deref()), "start");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
