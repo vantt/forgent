@@ -9,7 +9,10 @@ domain: coding (row field); topic area core/platform
 
 ## 1. Trạng thái hiện tại
 
-Round 2 (2026-12-20). Owner asked for the signature, the breadth and whether kinds are declared; answered in §3
+Round 3 (2026-12-20). Owner chose in chat: first version carries a model judge, **Cloudflare Clef** (R4, option B
+with Clef), and kinds are declared in each domain's `registry.yaml` (R8). Both wait one more round before a D-ID.
+The store refuses an agent recording the owner's answer (`answer-not-owner`), so q-3dnydxhnaf still needs the
+owner's own `fgos questions answer`. Open now: Cloudflare credentials (R10). Round 2: owner asked for the signature, the breadth and whether kinds are declared; answered in §3
 R3, R5, R8 (proposed). Round 1: the seed (P12 of `ds-2d55ty37zz`, 2026-11-22) is a month old, and the tree changed under it:
 two of its four "ways" no longer exist (§3 R1). Today's live fixed-option judgments from unstructured text are
 three, plus one that has no home (§3 R2). Proposed framing: keep the seed's contract, ship it small, with the
@@ -37,10 +40,12 @@ this repo.
 | R1 | Inventory of the seed's four ways, re-checked | clear (scouted 2026-12-20) | **Keyword tables: gone.** `src/intake/classify.mjs` and `risk-keywords.mjs` were deleted with the Node intake (`471aa547aa`, 2026-12-16, "delete add, submit, discover and plan"). **Risk: now deterministic.** `29b49ae11f` (2026-12-15) decides risk from facts and `riskPaths`, and the Iron Law reads the same classes (`packages/human-gate/rust`); slice kind and rigor come from path rules in `domains/coding/slice-kinds.yaml`. Both are code-decided choices and fall outside the component by the seed's own rule. **Live-session judgment: alive.** `core/skills/fgos-clarifying/SKILL.md:75-84`: intent clear/unclear and `domain` (`null` + `domainUnsure` + one-line question when unsure). **Full agent run for a yes/no: alive.** `judge-ambiguity` in `domains/coding/workflows/discover.yaml:21,38` and `deliver.yaml:22,74`, spec `domains/coding/task-specs/judge-ambiguity.md` (verdict `clear`/`unclear`, plus a verify command or the blocking question). |
 | R2 | Kinds with no home | clear | **A head's domain** when its bound item has none: `apps/fgos/src/wiring/head_session/start.rs:126-128` gives no domain fact, never a default. Live evidence: this very session started with the literal `domains/<domain>/AGENTS.md` in its brief, because the discussion item carries no domain while its source row says `coding`. **Workflow choice for a request:** still nowhere (seed P12). |
 | R3 | Contract shape | proposed, one round | Seed contract kept: `decide(kind, options, state) -> {choice, confidence, source}`. Additions carried from the owner's multica patch 0007 (seed P12, 18:35): options are read fresh from live data per call (each with its meaning), never hard-coded; below the kind's threshold the answer is `unsure` and the caller uses its existing question path; fail open (no adapter, timeout, invalid answer = no decision, never a guess); every answer validated (choice is one offered); one log line per call (kind, adapter, choice, confidence, latency, state hash; never the text); several questions in one call allowed. Typed draft shown to the owner 2026-12-20: `choose(ChooseRequest{kind, state, options: [{id, meaning, examples}]}) -> Chose{choice, confidence, source} \| Unsure{best?, confidence, source} \| NoDecision{reason}`; `Unsure` (tried, below threshold: caller asks a person) and `NoDecision` (could not run) are separate. Open: several questions per call (lean: not yet); the live-session adapter gives a stepped confidence, not a calibrated one. |
-| R4 | First increment scope | **open: Q1 (q-3dnydxhnaf)** | Proposal: contract + append-only decision log (L1) + two adapters, rules and live session; first two kinds: domain (R2 gap + `fgos-clarifying`) and clear/unclear (`judge-ambiguity`). A model adapter (Haiku 5.5 with a strict enum schema, or Clef/Jev, both external) comes after the log can measure agreement against the live session. |
+| R4 | First increment scope | owner chose in chat, round 3; needs owner's store answer on q-3dnydxhnaf | **B with Clef:** contract + decision log + rules and live-session adapters + a Clef adapter (Cloudflare Workers AI, `clef-flash` fast / `clef` careful) for the first kinds `domain` and `ambiguity`. Lifts, for Clef only, the earlier "external systems out" stance (seed §5 17:55). Carried from multica 0007: off when unconfigured, fail open to the next adapter (no key, ~1.5 s timeout, HTTP error, invalid answer), threshold on `pTop` (multica 0.6), log never holds the text or the key. The live session stays the fallback and the comparison baseline in the log. |
 | R5 | Name of the verb | proposed, round 2 | `choose`. `decide` collides with `fgos dispatch decide` (`packages/execution/rust/src/bind.rs`); `judge` collides with the runner role `judge` (`core/config-standard/runner.yaml:512`) and the executor `judge-discovery`. `choose` also matches multica's `Choose`. |
 | R6 | Owning component | proposed | `fgos coding authority locate` finds no owner (best matches `agent-context-engine`, `execution-core`, score ≤ 3, meaning-only). A new component needs `fgos coding authority declare` and an owner answer (beyond-the-rule, `ready-plan-runs-unattended`); Q1 option A/B carries that answer. |
-| R8 | Breadth: domains and extensibility | proposed, round 2 | Domain-free, core-level component serving every registered domain (`coding`, `council`, `marketing`). **Declared, not hard-coded:** a kind is data (name, option source, threshold): shared kinds in core, domain kinds under `domains/<domain>/`; a new kind or option needs no code; options are read fresh per call (kind `domain` reads `domains/`). Which adapter serves a kind is config, resolved through the existing `bind()` / `fgos dispatch decide` door, not a second binder (L10). **Code once per type:** a new option-source type (start: static list, directory, item field) and a new model adapter (Haiku, Clef, Jev). Hard-coded: only the contract, the answer validation and the log. Open: kinds in a separate registry vs in each domain's `registry.yaml` (lean: the latter, no new door). |
+| R8 | Breadth: domains and extensibility | proposed round 2; placement owner-chosen round 3 | Domain-free, core-level component serving every registered domain (`coding`, `council`, `marketing`). **Declared, not hard-coded:** a kind is data (name, option source, threshold): shared kinds in core, domain kinds under `domains/<domain>/`; a new kind or option needs no code; options are read fresh per call (kind `domain` reads `domains/`). Which adapter serves a kind is config, resolved through the existing `bind()` / `fgos dispatch decide` door, not a second binder (L10). **Code once per type:** a new option-source type (start: static list, directory, item field) and a new model adapter (Haiku, Clef, Jev). Hard-coded: only the contract, the answer validation and the log. Placement: owner chose each domain's `registry.yaml` (chat, round 3); shared kinds stay in core. |
+| R9 | Haiku 5.5 vs System One models | clear (checked 2026-12-20) | Haiku 5.5 gives a schema-valid choice (structured outputs) at $0.10 / $0.50 per million tokens, but the Messages API has no `logprobs` (request parameters checked on platform.claude.com), so its confidence is self-reported, not calibrated, and it generates rather than scores. Clef returns `{choice, pTop, margin, probabilities}` in ~200 ms (multica eval). This is why the owner chose Clef. |
+| R10 | Clef credentials and where they live | **open** | Needs a Cloudflare account id and API token. Unknown: whether the multica setup's token is reused; where fgOS keeps it (a secret, never in config or the log); this is a new outside service and a new secret path, a trust-boundary item that the owner's store answer to q-3dnydxhnaf must cover. |
 | R7 | Out of scope | proposed, carried from seed | Deterministic choices in code (`bind`, rotation thresholds, risk and slice-kind path rules); judgments that need investigation or design (reviewers, council, panel stances; the panel's `stance {choice, confidence}` in `packages/execution` is a deliberation, not a System One call). |
 
 ## 4. Quyết định đã chốt
@@ -61,6 +66,11 @@ this repo.
   extensible (R8); found `judge` also taken, renamed to `choose` (R5).
 - 2026-12-20 14:25: Owner checked that new kinds are declared, not hard-coded. Shaper: yes; code only once per new
   option-source type or model adapter (R8).
+- 2026-12-20 14:35: Owner asked whether Haiku has Jev/Clef's qualities. Shaper: schema-valid yes, calibrated
+  probabilities no (no logprobs), slower; cheap (R9).
+- 2026-12-20 14:40: Owner: "vậy dùng clef đi" (then use Clef). Read as q-3dnydxhnaf option B with Clef (R4).
+  Recording it in the store was refused (`answer-not-owner`); the owner answers there himself.
+- 2026-12-20 14:41: Owner: kind declarations lean to each domain's `registry.yaml` (R8).
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -71,7 +81,8 @@ flowchart LR
   caller["caller: head start, fgos-clarifying, discover/deliver step"] -->|"kind, options, state"| port["choose port"]
   port --> rules["rules adapter"]
   port --> live["live-session adapter"]
-  port -.later.-> model["model adapter: Haiku strict schema / Clef / Jev"]
+  port --> clef["Clef adapter: Cloudflare Workers AI"]
+  port -.later.-> model["other model adapters: Jev, Haiku"]
   port -->|"one line per call"| log[("decision log, JSONL")]
   port -->|"choice + confidence, or unsure"| caller
 ```
