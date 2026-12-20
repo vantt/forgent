@@ -85,7 +85,7 @@ else _fgos_store=.local/state/fgos
 fi
 while :; do case $_fgos_store in *\\*) _fgos_store=${{_fgos_store%%\\*}}/${{_fgos_store#*\\}} ;; *) break ;; esac; done
 case $_fgos_store in
-  /*) ;;
+  /*|[A-Za-z]:/*) ;;
   *) echo "fgos: the state root $_fgos_store is not an absolute path -- run fgctl repair" >&2; exit 3 ;;
 esac
 _fgos_release=$_fgos_store/releases/$_fgos_digest
