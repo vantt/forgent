@@ -9,8 +9,9 @@ use serde_json::Value;
 struct FastLine<'a> {
     #[serde(borrow)]
     timestamp: Option<&'a str>,
+    // A Windows path is written with escaped backslashes, which cannot be borrowed from the line.
     #[serde(borrow)]
-    cwd: Option<&'a str>,
+    cwd: Option<std::borrow::Cow<'a, str>>,
     #[serde(borrow)]
     session_id: Option<&'a str>,
     #[serde(borrow, rename = "sessionId")]
@@ -26,8 +27,9 @@ struct FastMessage<'a> {
     model: Option<&'a str>,
     #[serde(borrow)]
     timestamp: Option<&'a str>,
+    // A Windows path is written with escaped backslashes, which cannot be borrowed from the line.
     #[serde(borrow)]
-    cwd: Option<&'a str>,
+    cwd: Option<std::borrow::Cow<'a, str>>,
     usage: Option<FastUsage>,
 }
 
@@ -260,9 +262,11 @@ impl ClaudeTranscriptsSource {
                     };
 
                     // Check cwd of record
-                    let record_cwd = parsed.cwd.or(parsed.message.as_ref().and_then(|m| m.cwd));
+                    let record_cwd = parsed
+                        .cwd
+                        .or(parsed.message.as_ref().and_then(|m| m.cwd.clone()));
                     if let Some(rcwd) = record_cwd {
-                        let path_rcwd = Path::new(rcwd);
+                        let path_rcwd = Path::new(&*rcwd);
                         if !valid_cwds.iter().any(|v| path_rcwd.starts_with(v)) {
                             continue;
                         }
