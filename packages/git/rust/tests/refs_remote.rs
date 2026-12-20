@@ -713,7 +713,7 @@ fn a_leased_branch_push_rewrites_only_the_tip_the_caller_saw() {
                 &f.repo,
                 vec![],
                 &remote,
-                &[mapping.clone()],
+                std::slice::from_ref(&mapping),
                 "fixture",
                 "plain"
             )

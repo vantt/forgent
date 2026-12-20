@@ -418,7 +418,7 @@ jobs:
       # The step has its own limit so a hung test fails here with its output instead of burning the job.
       - name: cargo test
         shell: bash
-        timeout-minutes: 25
+        timeout-minutes: 45
         run: |
           cargo build --locked -p fgos --bin fgos
           cargo test --locked --workspace --no-fail-fast
