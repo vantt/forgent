@@ -109,9 +109,12 @@ fgctl status && fgctl verify
 Use the local build below only for code that has no tag yet.
 
 Before measuring a real case, ensure the workspace is running the current release binary:
-1. Build release binaries:
+1. Build release binaries for the whole workspace (the distribution step also needs the domain packs, for example
+   the coding pack, and stops with "Compiled domain pack coding not found" when only `fgos` and `fgctl` are built).
+   When `CARGO_TARGET_DIR` is set, the binaries are under it, so use `"${CARGO_TARGET_DIR:-target}/release"` for the
+   `fgctl` path in steps 3 and 4:
    ```bash
-   cargo build --release -p fgos -p fgctl
+   cargo build --release --workspace
    ```
 2. Build the distribution tree to a temporary directory:
    ```bash
@@ -119,12 +122,12 @@ Before measuring a real case, ensure the workspace is running the current releas
    ```
 3. Stage and upgrade via `fgctl`:
    ```bash
-   ./target/release/fgctl stage --from /tmp/fgos-release-candidate
-   ./target/release/fgctl upgrade --from /tmp/fgos-release-candidate
+   "${CARGO_TARGET_DIR:-target}/release/fgctl" stage --from /tmp/fgos-release-candidate
+   "${CARGO_TARGET_DIR:-target}/release/fgctl" upgrade --from /tmp/fgos-release-candidate
    ```
 4. Verify the active release:
    ```bash
-   ./target/release/fgctl status
-   ./target/release/fgctl verify
+   "${CARGO_TARGET_DIR:-target}/release/fgctl" status
+   "${CARGO_TARGET_DIR:-target}/release/fgctl" verify
    .fgos/installation/bin/fgos metrics ping
    ```
