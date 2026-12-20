@@ -989,10 +989,10 @@ mod tests {
         assert_eq!(data["source"]["plans"], 2);
         assert!(render(&data).contains("source: portfolio of 2 plans"));
 
-        // A plan without a priority line is reported and the run goes on over the others.
+        // A plan without a status line is reported and the run goes on over the others.
         s.put(
             "plans/unreadable/plan.md",
-            &plan_text("draft", &[]).replace("priority: P2\n", ""),
+            &plan_text("draft", &[]).replace("status: draft\n", ""),
         );
         let (data, exit) = run(&request).unwrap();
         assert_eq!((exit, data["verdict"].as_str()), (0, Some("accept")));
