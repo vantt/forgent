@@ -78,5 +78,16 @@ pub fn file_url_to_path(url: &str) -> Option<String> {
             i += 1;
         }
     }
-    String::from_utf8(out).ok()
+    let path = String::from_utf8(out).ok()?;
+    // `file:///C:/x` names `C:/x`: the slash before a drive letter is URL syntax, not a root.
+    Some(match path.strip_prefix('/') {
+        Some(drive) if is_drive_path(drive) => drive.to_owned(),
+        _ => path,
+    })
+}
+
+/// A Windows absolute path with a drive letter, spelled with either separator: `C:/x`, `C:\x`.
+pub fn is_drive_path(path: &str) -> bool {
+    let b = path.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'/' || b[2] == b'\\')
 }

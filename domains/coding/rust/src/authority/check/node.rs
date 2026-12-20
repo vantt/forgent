@@ -2,7 +2,7 @@
 
 use super::edges::{Edge, EdgeKind, EdgeReader};
 use super::js_lex::{extract_imports, extract_reexport_specifiers};
-use super::paths::{dirname, file_url_to_path, join_normalize};
+use super::paths::{dirname, file_url_to_path, is_drive_path, join_normalize};
 use super::tree::Tree;
 use std::collections::{HashMap, HashSet};
 
@@ -26,7 +26,7 @@ pub(super) fn resolve_relative_imports(
                 Some(join_normalize(dirname(file), spec))
             } else if spec.starts_with("file:") {
                 file_url_to_path(spec).and_then(|abs| tree.repo_path(&abs))
-            } else if spec.starts_with('/') {
+            } else if spec.starts_with('/') || is_drive_path(spec) {
                 tree.repo_path(spec)
             } else {
                 None

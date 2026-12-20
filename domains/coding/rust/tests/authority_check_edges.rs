@@ -146,17 +146,24 @@ fn an_absolute_path_and_a_file_url_are_edges_in_a_tree_that_knows_where_it_lives
         "export const x = 1;",
     )
     .unwrap();
-    let abs = root.join("src/runner/work-dispatch.mjs");
+    // A specifier spells a path with `/` on every platform; a Windows drive path is `C:/x` and its file URL
+    // is `file:///C:/x`.
+    let abs = root
+        .join("src/runner/work-dispatch.mjs")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let url = if abs.starts_with('/') {
+        format!("file://{abs}")
+    } else {
+        format!("file:///{abs}")
+    };
     fs::write(
         root.join("src/abs.mjs"),
-        format!("import {{ x }} from '{}';", abs.display()),
+        format!("import {{ x }} from '{abs}';"),
     )
     .unwrap();
-    fs::write(
-        root.join("src/url.mjs"),
-        format!("await import('file://{}');", abs.display()),
-    )
-    .unwrap();
+    fs::write(root.join("src/url.mjs"), format!("await import('{url}');")).unwrap();
     let files: Vec<String> = ["src/abs.mjs", "src/url.mjs", "src/runner/work-dispatch.mjs"]
         .iter()
         .map(|s| s.to_string())
