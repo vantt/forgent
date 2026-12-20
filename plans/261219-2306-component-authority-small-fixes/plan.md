@@ -11,6 +11,9 @@ source:
   - p-xpd3c42wr7
   - p-xtgvunuvxy
   - p-iumxmviudu
+  - p-f7u5gghxz5
+keepOpen:
+  - p-iumxmviudu
 footprint:
   - plans/261219-2306-component-authority-small-fixes/**
   - domains/coding/rust/src/authority/declare.rs
@@ -118,8 +121,9 @@ Two rows were linked as children of p-imqzfvepfo on 2026-12-19, after the first 
    `authority: inactive`, and `authority model` answers the model, both read from that checkout. Proof: the
    extended owning test in `domains/coding/rust/tests/authority_verb.rs`
    (`cargo test -p fgos-coding --test authority_verb a_linked_worktree_without_its_own_project_config`).
-4. [core] `fgos coding authority check --all --json` on the plan branch answers 0 violations, 0 problems,
-   0 unchecked, and no exception with `changesNothing: true`. No path under `packages/run-supervisor/` appears in
+4. [core] (narrowed by the owner's answer A to q-wlxtbhslmg, 2026-12-20: the one violation questions-to-event-store is
+   outside this plan, row p-cp5ucx45gk) `fgos coding authority check --all --json` on the plan branch answers no violation
+   under `packages/run-supervisor/`, no problem, 0 unchecked, no new violation, and no exception with `changesNothing: true`. No path under `packages/run-supervisor/` appears in
    the violations, and `src/state/decision-question.mjs` and `src/runner/work-dispatch.mjs` are absent from
    `packages/component-authority/model/components.yaml`. The output is kept in
    `reports/authority-check-all.json` and cited in the closing report as the evidence that closes p-xpd3c42wr7.
@@ -138,7 +142,7 @@ Two rows were linked as children of p-imqzfvepfo on 2026-12-19, after the first 
 9. [debt-ok] Each carried passage that states a live fact its owning spec lacks is listed in
    `reports/phase-04-live-facts.md`. That list goes into the closing report as named debt.
 
-10. [core] The model row `platform-foundations` is `retired`, with a reason that names q-ah2p6wkbyp and the five T0
+10. [debt-ok] (dropped by the owner's answer A to q-wlxtbhslmg, 2026-12-20: the declare door refuses `retired`; phase 5 withdrawn, row p-iumxmviudu kept open) The model row `platform-foundations` is `retired`, with a reason that names q-ah2p6wkbyp and the five T0
     components. The retirement is written through `fgos coding authority declare --update`. `render --check` is
     clean. The governance decision-scope table still routes `platform-foundations` and its two aliases to
     `docs/platform/platform-foundations.md`. `authority check --all` answers 0 violations and 0 problems. Proof:

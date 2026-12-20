@@ -1,0 +1,240 @@
+{
+  "contract": "fgos.v1",
+  "generated_at": "2026-12-20T08:01:36.669Z",
+  "data_hash": "8f960184d6879880e98df497620c748a7db252def437dcda574ce6a9af12b989",
+  "data": {
+    "mode": "all",
+    "ok": true,
+    "violations": [
+      {
+        "layering": "hexagon",
+        "rule": "order-downward",
+        "from": "packages/questions/rust/src/lib.rs",
+        "fromValue": "domain",
+        "to": "packages/event-store/rust/src/lib.rs",
+        "toValue": "infra",
+        "status": "found"
+      }
+    ],
+    "unchecked": [],
+    "exceptions": [
+      {
+        "path": "packages/config/rust/src/lib.rs",
+        "layering": "stack",
+        "value": "T2-workspace",
+        "component": "config",
+        "reason": "the config crate still lists the git crate as an optional path dependency (feature host-provider, used by src/provider.rs), and the stack rule reads that Cargo edge, and the module edge to provider.rs, on the crate root file; the root holds no fgos_git use, so this goes when the provider module leaves the crate",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/identity/rust/src/lib.rs",
+        "layering": "stack",
+        "value": "T2-workspace",
+        "component": "identity",
+        "reason": "the identity crate still lists the git crate as an optional path dependency (feature directory, used by src/project.rs and src/mint.rs), and the stack rule reads that Cargo edge, and the module edges to those modules, on the crate root file; the root holds no fgos_git use, so this goes when the git-calling modules leave the crate",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "scripts/check-decision-citation-drift.mjs",
+        "layering": "hexagon",
+        "value": "infra",
+        "component": "work-item",
+        "reason": "repository check script that reads backlog, specs and skills from disk and exits non-zero on a citation defect",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/work-state/rust/src/lib.rs",
+        "layering": "hexagon",
+        "value": "infra",
+        "component": "work-item",
+        "reason": "resolves the project root and legacy files on disk with std::fs, so it reaches the file system as an adapter",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/work-state/rust/src/work_source.rs",
+        "layering": "hexagon",
+        "value": "infra",
+        "component": "work-item",
+        "reason": "reads the work stream from the file system with std::fs, a source adapter for the Rust consumers",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/work-state/rust/src/event_reader.rs",
+        "layering": "hexagon",
+        "value": "infra",
+        "component": "work-item",
+        "reason": "reads the event store layout with std::fs, a reader adapter over the event store",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/supervision/rust/src/pending.rs",
+        "layering": "hexagon",
+        "value": "infra",
+        "component": "supervision",
+        "reason": "keeps the pending footprint widen records as files under the state root with std::fs, so it reaches the file system as an adapter",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/supervision/rust/src/watcher.rs",
+        "layering": "hexagon",
+        "value": "infra",
+        "component": "supervision",
+        "reason": "polls filesystem and store state on a timer for supervision wake events",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/supervision/rust/src/notify.rs",
+        "layering": "hexagon",
+        "value": "infra",
+        "component": "supervision",
+        "reason": "delivers notifications and wake messages across external session channels",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/supervision/rust/src/queue.rs",
+        "layering": "hexagon",
+        "value": "domain",
+        "component": "supervision",
+        "reason": "supervision event queue rules and deduplication invariants",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/supervision/rust/src/portfolio.rs",
+        "layering": "hexagon",
+        "value": "domain",
+        "component": "supervision",
+        "reason": "portfolio scheduling, plan eligibility, and footprint overlap rules",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/supervision/rust/src/lib.rs",
+        "layering": "hexagon",
+        "value": "entry",
+        "component": "supervision",
+        "reason": "crate root: it only declares the modules of the crate, holds no logic, and its modules share no one value; only the composition root apps/fgos depends on the crate; removed by p-bvyl3pda2x",
+        "row": "p-bvyl3pda2x",
+        "changesNothing": false
+      },
+      {
+        "path": "packages/supervision/rust/src/portfolio_verdict.rs",
+        "layering": "hexagon",
+        "value": "domain",
+        "component": "supervision",
+        "reason": "pure portfolio verdict: builds plan facts and asks write-scope, graph and resource-referee, with no I/O; removed by p-qe4u6pwu7r",
+        "row": "p-qe4u6pwu7r",
+        "changesNothing": false
+      },
+      {
+        "path": "packages/land/rust/src/land.rs",
+        "layering": "hexagon",
+        "value": "infra",
+        "component": "land",
+        "reason": "the land door: it reaches the git and lock ports (merge, scoped commit, push, the merge slot) and spawns nothing",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/land/rust/src/lib.rs",
+        "layering": "hexagon",
+        "value": "infra",
+        "component": "land",
+        "reason": "crate root: it only declares the land module and one include_str! constant, holds no logic, and its one module is infra; removed by p-bvyl3pda2x",
+        "row": "p-bvyl3pda2x",
+        "changesNothing": false
+      },
+      {
+        "path": "packages/execution/node-addon/src/lib.rs",
+        "layering": "hexagon",
+        "value": "entry",
+        "component": "execution-core",
+        "reason": "napi-rs module root that exposes the native crates to Node callers; it is the boundary file where Node calls enter native code, so it is an entry point",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/execution/engine/src/confinement/request/",
+        "layering": "orchestration-ring",
+        "value": "dispatcher",
+        "component": "agent-confinement",
+        "reason": "builds and prepares the confinement request of one run from its accounts and transport, which is dispatch work; removed by p-kwo2umui67",
+        "row": "p-kwo2umui67",
+        "changesNothing": false
+      },
+      {
+        "path": "packages/mailbox/rust/store/",
+        "layering": "hexagon",
+        "value": "infra",
+        "component": "agent-mailbox",
+        "reason": "persistence, adapters, hooks, and delivery recording for mailbox messages",
+        "row": null,
+        "changesNothing": false
+      },
+      {
+        "path": "packages/herdr-fgos-common/rust/src/lib.rs",
+        "layering": "stack",
+        "value": "T2-workspace",
+        "component": "herdr-transport",
+        "reason": "the crate depends on the config crate, whose root stands at the workspace tier while it lists the git crate as an optional dependency; the crate itself calls no git, so this goes when the config root loses its exception",
+        "row": null,
+        "changesNothing": false
+      }
+    ],
+    "problems": [],
+    "counts": {
+      "files": 2231,
+      "edges": 2489,
+      "violations": 1,
+      "new": 0,
+      "old": 0,
+      "unchecked": 0,
+      "exceptions": 19,
+      "unowned": 0,
+      "ambiguous": 0,
+      "byRule": [
+        {
+          "layering": "hexagon",
+          "rule": "order-downward",
+          "violations": 1,
+          "files": 1
+        },
+        {
+          "layering": "hexagon",
+          "rule": "port-wiring",
+          "violations": 0,
+          "files": 0
+        },
+        {
+          "layering": "stack",
+          "rule": "order-downward",
+          "violations": 0,
+          "files": 0
+        },
+        {
+          "layering": "orchestration-ring",
+          "rule": "order-downward",
+          "violations": 0,
+          "files": 0
+        },
+        {
+          "layering": "domain-scope",
+          "rule": "isolation",
+          "violations": 0,
+          "files": 0
+        }
+      ]
+    },
+    "authority": "active",
+    "root": "/home/vantt/.cache/wt/ca3"
+  }
+}
