@@ -367,17 +367,15 @@ jobs:
       artifact-prefix: suite
     secrets: inherit
 
-  # Advisory stage after the Linux suite: macOS and Windows run the Rust workspace tests and the
-  # Node suite as far as each OS gets. `continue-on-error` keeps a failing leg from failing the
-  # workflow, and no branch protection requires these checks. `!cancelled()` starts a leg even when
-  # a Linux job failed, so its result is still recorded; a cancelled run skips it.
+  # Stage after the Linux suite: macOS and Windows run the Rust workspace tests and the Node suite.
+  # macOS is a required leg: it fails the workflow and the release gate like a Linux job. Windows is
+  # advisory: `continue-on-error` keeps a failing Windows leg from failing the workflow. `!cancelled()`
+  # starts a leg even when a Linux job failed, so its result is still recorded; a cancelled run skips it.
   cross-os-macos:
     name: cross-os (macos-latest)
     needs: [test, rust-workspace]
     if: ${{ !cancelled() }}
     runs-on: macos-latest
-    # tạm không chặn, hoãn theo quyết định owner 2026-12-08, bật lại khi Windows/macOS xanh
-    continue-on-error: true
     timeout-minutes: 60
     env:
       # macOS's default temp directory is about 50 bytes long, and a unix socket path under it passes the
@@ -411,41 +409,19 @@ jobs:
       - uses: ./.github/actions/pkm-build-env
         with:
           pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
-      # Runs the crates this OS supports today. The crates named below are left out whole (never one
-      # test at a time): their tests need a runtime that macOS does not have yet, and a skipped crate
-      # comes back by deleting its name here once the row that fixes it lands. Every other workspace
-      # crate, and any crate added later, runs. --no-fail-fast lets one red target leave the rest visible.
-      #   fgos-event-store is not listed: its own tests run on macOS (event-store-macos.yml), and the Event Store
-      #   writes there: the platform switch is on for Linux and macOS. fgos-questions, fgos-work-state,
-      #   fgos-checkout, fgos-observe and fgos-coding run here too (each had a green whole-crate macOS run in
-      #   event-store-macos.yml, which keeps reading every crate below).
-      #   Still left out, each for a cause that is not the Event Store (row p-kvujumakn7 carries all of them,
-      #   p-6vo5qjaaks the spawn red of the fgos app):
-      #   fgos-mailbox and fgos (mailbox_routes): the hook facts of the tested CLIs are measured on Linux only, so on
-      #   macOS every CLI is quiet as untested and the head finder and hook tests find no head; the app tests also
-      #   run `/bin/true`, which macOS does not have (agent-cli-missing, NotFound), and two pack_release tests.
-      #   fgos-execution-engine (5 tests: machine private roots, launch pipeline, template discovery, the attempt lock
-      #   lent to the supervisor, a stub agent round) and fgos-run-supervisor (46 tests: the gate process tree and the
-      #   bound head are not found, `caller-not-under-head`, so the request replies close).
-      #   fgos-distribution: one test of the target listing (a_head_target_is_listed_and_trimmed_to_its_own_budget_
-      #   unless_a_process_uses_it) was green in one macOS run and red in the next, so it stays out until it is steady.
-      #   The git journal runs on macOS (proved by git-wal-macos.yml). fgos-git and fgos-holder-lock run
-      #   there too: macOS lists lock holders and admits a borrowed lock (proved by the lock-driver job
-      #   of holder-lock-cross-platform.yml).
-      #   fgos-workflow takes the case's advance lock through the same native lock, so its lock tests fail
-      #   and one of them (a status-reader loop that never stops once its sibling loop panics) hangs the
-      #   run until the job timeout, which ended a release run as `cancelled` with no result.
+      # Runs every workspace crate: none is left out on macOS, and any crate added later runs too.
+      # --no-fail-fast lets one red target leave the rest visible. A crate whose tests cannot pass here for a
+      # cause outside the crate must be named in an --exclude, with that cause and a backlog row in this comment.
+      # The host binary is compiled first: tests of fgos-run-supervisor and fgos start the debug build of `fgos`.
+      # Hook facts of the tested CLIs are measured on Linux only, so mailbox hooks stay quiet as untested on
+      # macOS in the product; the tests state the facts for the running platform instead.
       # The step has its own limit so a hung test fails here with its output instead of burning the job.
       - name: cargo test
         shell: bash
         timeout-minutes: 25
         run: |
-          exclude=()
-          for crate in \
-            fgos fgos-mailbox fgos-execution-engine fgos-run-supervisor fgos-distribution fgos-workflow; do
-            exclude+=(--exclude "$crate")
-          done
-          cargo test --locked --workspace --no-fail-fast "${exclude[@]}"
+          cargo build --locked -p fgos --bin fgos
+          cargo test --locked --workspace --no-fail-fast
 
       - name: Build Rust release binaries for npm tests
         run: cargo build --locked --release --workspace

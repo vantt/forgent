@@ -320,17 +320,19 @@ test('publish gate: a red Windows suite leg alone still ships the Windows build 
   assert.equal(runGate(redJobs([suiteLeg])).status, 0);
 });
 
-test('publish gate: a red Windows or macOS leg still publishes a release candidate from Linux, naming each missing platform', { skip: process.platform === 'win32' }, () => {
-  const result = runGate({ ...redJobs(WINDOWS_JOBS.slice(0, 1)), ...redJobs(MACOS_JOBS), ...redJobs(WINDOWS_JOBS.slice(1, 2), 'skipped') });
+test('publish gate: a red Windows build still publishes a release candidate from Linux, naming Windows as missing', { skip: process.platform === 'win32' }, () => {
+  const result = runGate({ ...redJobs(WINDOWS_JOBS.slice(0, 1)), ...redJobs(WINDOWS_JOBS.slice(1, 2), 'skipped') });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.output, /windows=drop/);
   assert.match(result.notes, /Windows \(x86_64-pc-windows-msvc\) is not published/);
-  assert.match(result.notes, /macOS is not published/);
-  // Windows is dropped, not demoted, when only the macOS leg fails: its assets stay.
-  const macOnly = runGate(redJobs(MACOS_JOBS));
-  assert.equal(macOnly.status, 0, macOnly.stderr);
-  assert.match(macOnly.output, /windows=ship/);
-  assert.doesNotMatch(macOnly.notes, /Windows/);
+});
+
+test('publish gate: a red, cancelled or skipped macOS leg refuses a release candidate like a Linux job', { skip: process.platform === 'win32' }, () => {
+  for (const conclusion of ['failure', 'cancelled', 'skipped', 'unknown']) {
+    const result = runGate(redJobs(MACOS_JOBS, conclusion));
+    assert.notEqual(result.status, 0, `a ${conclusion} macOS leg must refuse`);
+    assert.match(result.stderr, /suite \/ cross-os \(macos-latest\): /);
+  }
 });
 
 test('publish gate: a red or skipped Linux deciding job refuses the release', { skip: process.platform === 'win32' }, () => {
