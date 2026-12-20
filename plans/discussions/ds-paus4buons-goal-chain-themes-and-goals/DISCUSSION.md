@@ -34,7 +34,7 @@ Bound row: `p-e6l64hhbvn` (P1, `work-item`). Hàng thuộc phần này: `p-o3dux
 - q-kysu2mefsr: owner trả lời A trong chat (vòng 4), kèm câu hỏi ai ghi; còn mở phần người ghi.
 - q-yjcuoi2crm (vòng 10, thay q-ne7gn7t6pm, q-wtvlprct4y): component `project-direction` (core) sở hữu vision/mission/theme; goal ở lại `work-item`.
 - Đang chờ owner (ba câu, gom một lần): **q-dpax7yvggt** cách hàng gắn goal (điểm 8),
-  **q-ejr74cyezo** goal mang `ceiling` (điểm 11), **q-ahlxx4jjtq** Done-when goal 1 (điểm 9). Mặc định nếu không trả lời trước
+  **q-ahlxx4jjtq** Done-when goal 1 (điểm 9). Mặc định nếu không trả lời trước
   2026-12-22 01:00 UTC: theo phương án A của mỗi câu.
 - Điểm 10 (P1–P3): owner nói phải có tác động (vòng 2); chuyển sang `ds-sknrxghtdg` (vòng 3). Điểm 14 mới: GA chưa có goal.
 
@@ -63,7 +63,7 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 | 8 | Ai ghi goal, hàng gắn goal thế nào | Ai ghi: **rõ** (thư ký, theo lệnh owner, `fgos-secretary` dòng 112). Cách gắn: **hỏi owner: q-dpax7yvggt** | Scout vòng 1: gắn tất định theo component vượt quá xa: 13 hàng của goal 1 nằm ở `supervision`, `session-host`, `runner`, `seat-binding`, `execution-core`, `packaging-distribution`, `session-rotation`; các area đó giữ ~120 file hàng; 120 file khác `area: unplaced`. `pull_order` đã đọc trường `goal` lưu trên hàng (`pull_order.rs` dòng 268), nhưng cửa không có cờ ghi nó (`backlog-door.v1.json`: không có `--goal`; chỉ `import` từ frontmatter). Đề xuất A: trường `goal` tường minh, ghi qua `fgos backlog set <row> --goal <id>`; component và pkm chỉ đề xuất ứng viên; thư ký ghi sau khi owner duyệt danh sách hàng của goal |
 | 9 | Goal đầu tiên: "vòng đời seat và account ổn định" (GB) | Owner đồng ý goal; **Done-when: shaper đề xuất lại (vòng 14), chờ owner** | Sửa vòng 1: kho friction **không** rỗng; vòng 1 đọc snapshot rời của worktree (thiếu `--dir`). Friction thật (`fgos friction rank --dir <main>`) gần như toàn land/merge/disk (GA); về seat/account chỉ `head-session-cancelled-at-start` (3), nên friction không làm thước được cho goal này. Metric `fgos.supervisor.wake` shaper không được chạy (không có row quyền; cửa sổ quyền tự hỏi owner q-cjvp47arlr, q-pnzhcfezlz, shaper đã huỷ); thư ký/supervisor chạy được. Quét backlog (tiêu đề seat/account/credential/quota/session/keeper/login, trạng thái mở) thêm 7 hàng: `p-yb3bs5bfdc` (P1, hook agy hỏng khi wrapper account đặt HOME), `p-cl3rqf4sdb` (P1, seat claude dự phòng bị từ chối mọi verb đọc), `p-pyzphtk4ru` (P1, review kẹt trên seat claude), `p-ucnc6j52qk` (bật shaper từ chối topic mới), `p-yvrredtequ` (wake mở handoff cũ), `p-gfpohkjss2` (mask login-store không tới confinement), `p-7r4yxkqx3e` đã có. Đề xuất bỏ `p-kkkgpg6dzc` (chuyển Node→Rust là GD, không phải ổn định). Done-when đề xuất, 4 mặt, mỗi mặt nhóm hàng của nó: (1) **bật session**: mọi lần bật head/keeper thành công hoặc từ chối nêu nguyên nhân, không mã trần; 7 ngày `start-failed`+`start-refused` ≤ 2% số wake (`p-7km3tedgez`, `p-u7t6ws4ezy`, `p-ucnc6j52qk`, `p-yvrredtequ`); (2) **chọn seat**: seat binding và `decide` cho cùng một đáp án; head nhận đúng seat owner cấu hình; seat dự phòng claude không bị từ chối verb đọc (`p-sozeraj6zq`, `p-v2x355vbgr`, `p-cl3rqf4sdb`, `p-pyzphtk4ru`); (3) **account**: credential lỗi thì chuyển account kế trong cùng run, không gắn lại account vừa lỗi; quarantine quota hết hạn không chặn cài; agy có probe để gỡ quarantine (`p-73gjgsa63q`, `p-kijsxfuiy5`, `p-zyxiffe2kh`, `p-455xuspko7`, `p-uykdzhkrp5`, `p-ufgicxjfij`, `p-gfpohkjss2`); (4) **pane sống**: lead idle đánh thức được; dòng not-logged-in tạm của agy không bị đọc thành login chết; hook chạy dưới wrapper account (`p-7r4yxkqx3e`, `p-2otwq4fuc5`, `p-yb3bs5bfdc`). Goal đạt khi cả 4 mặt có bằng chứng (test + một live proof mỗi mặt) và mọi hàng trong danh sách `done`/`wontfix` có lý do |
 | 10 | Vai trò P1–P3 | **Chuyển sang `ds-sknrxghtdg` (vòng 3)** | Owner: P1–P3 phải có tác động (vòng 2). Vị trí của P trong chuỗi khoá là việc gộp tiêu chí, tức đề bài của `ds-sknrxghtdg`; ở đó sáu tiêu chí chưa có P1–P3 và điểm 2 của nó ("không từ trường người điền tay") mâu thuẫn trực tiếp với P1–P3, nên phải giải ở đó. Dữ kiện mang sang: D-ADR0095 / `ds-3in4yb5thk` D4/D5 bỏ P1–P3 khỏi thứ tự kéo; 0 goal nên hôm nay kéo theo tuổi; ba phương án A (khoá phụ sau goal), B (khoá trên goal), C (giữ nguyên). Discussion này không giữ phần nào của P1–P3 |
-| 11 | Ai đặt `ceiling` | Ai: **rõ** (thư ký, khi lệnh owner nói tới đâu, `fgos-secretary` dòng 111). Goal mang ceiling: **hỏi owner: q-ejr74cyezo** | Chỉ 7 hàng có `ceiling`; `pull_order` không kéo hàng không có `ceiling` (`supervision/spec.md` dòng 246), nên goal active mà hàng không `ceiling` thì không chạy gì. Đề xuất A: goal có `ceiling` riêng; hàng thuộc goal active dùng `ceiling` của goal nếu không có của chính nó. B: thư ký ghi `ceiling` từng hàng lúc gắn |
+| 11 | Ai đặt `ceiling`; goal có mang ceiling không | **Owner chọn B (vòng 15, chat; q-ejr74cyezo chưa ghi vào store)**: thư ký đặt `ceiling` từng hàng, goal không mang ceiling; `pull_order` không đổi | Owner: "B, thật ra cần thảo luận một quy trình tự động tốt hơn, vì việc chọn hiện tại có liên quan đến máy nào và ưu tiên cho máy nào sẽ làm item đó (trong tất cả phase của nó từ planner tới execution và các bước sau)". Hôm nay đặt máy chỉ ở mức plan: trường `host` trong `plan.md`, ai admit trước thì giữ (`supervision/spec.md` mục Placement, `ds-izibwo45vm`); shaper và planner chạy ở máy nào bật nó; không key nào chọn máy. Phần "tự động tốt hơn" và chọn máy qua mọi phase nằm ngoài discussion này: mở hàng `p-6l2wynngvu` (P1, supervision); cần một discussion riêng (thư ký mở) |
 | 12 | Mission trong repo này | Owner làm rõ (`ds-h3mryszto4` vòng 4) | Mọi lane trong repo này là việc fgOS; project khác chạy ở folder riêng trên fgOS đã compile. Ranh giới mission đọc thành: thay đổi phục vụ project khác dùng fgOS (#1/#2) hay chỉ phục vụ fgOS tự-host (#3). Bước 3 của lệnh 12-04 12:20 dựa trên tiền đề sai, cần thư ký sửa (`p-rmyasec76q`) |
 | 13 | Quét thô backlog theo theme | Đề xuất (`ds-h3mryszto4` vòng 3) | Theo từ khoá tiêu đề, 483 hàng `proposed`: GA ~127, GB ~38, GC ~85, GD ~109, GE ~25, GF ~8, không gắn được ~91. Thô; phần gắn đúng làm theo điểm 8. Phát hiện: backlog gần như toàn việc cho chính fgOS |
 | 14 | Goal đầu tiên thuộc GB, nhưng GA xếp trên | Mở (owner hỏi vòng 2: "goal 1 nên hiểu là gì") | "Goal 1" chỉ là goal đầu tiên được ghi vào store, không phải goal quan trọng nhất. GA (thông + nhanh) chưa có goal nào; nếu chỉ ghi goal GB, nó đứng hạng 1 chỉ vì là goal active duy nhất. Đề xuất: đặt một goal cho GA cùng lúc, hạng trên goal GB Vòng 14, owner chưa hiểu câu hỏi. Giải thích: `pull_order` xếp goal theo `goal-rank`; nếu chỉ goal GB tồn tại, nó đứng đầu, nên việc ổn định seat/account được kéo trước mọi việc GA (thông + nhanh: land, merge slot, release, disk) dù owner xếp GA trên GB; việc GA chỉ còn đi qua slot "không goal" (một slot) hoặc tuổi. Friction thật cho thấy GA đang đau nhất (land-gate-failed 25, git-timeout 13, merge 16, disk 3). Câu hỏi thật: có đặt goal GA ngay cùng lúc, xếp trên goal GB không |
@@ -139,6 +139,10 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
   xuất Done-when 4 mặt (điểm 9); giải thích q-ejr74cyezo và điểm 14 (điểm 14). Lệnh `fgos metrics query` của shaper bị cửa
   sổ quyền biến thành hai câu hỏi owner; shaper huỷ cả hai.
 
+- 2026-12-20 Vòng 15. Owner: "q-ejr74cyezo: B, thật ra cần thảo luận một quy trình tự động tốt hơn, vì việc chọn hiện tại có
+  liên quan đến máy nào và ưu tiên cho máy nào sẽ làm item đó (trong tất cả phase của nó từ planner tới execution và các bước
+  sau)." Ghi điểm 11; §6, A2, A5 sửa theo B. Mở hàng `p-6l2wynngvu` (chọn máy qua mọi phase) vì nằm ngoài discussion này.
+
 ## 6. Thiết kế đề xuất `{#design}`
 
 Đề xuất. Owner đã đồng ý: điểm 1–5, 15–17 và chỗ ở strategic theme (q-kysu2mefsr A, trong chat) ở §3, chưa D-ID. Phần ghi
@@ -155,17 +159,18 @@ quả cụ thể, phẳng, Done-when đo được, hạng, có thể nêu một 
   (contract của `project-direction`). `standing-orders.md` chỉ giữ lệnh vận hành và trỏ tới đó. Người ghi không gắn cứng:
   chỉ lời owner, có ngày và nguồn; không verb mới.
 - `work-item`: goal trọn vẹn (nghĩa, field, cửa `fgos backlog`, ai ghi, khi đóng). Goal là item `workType: goal` với
-  `--goal-rank`, `--reviewed`, `--active`, Done-when đo được, (A, q-ejr74cyezo) `ceiling` hàng của nó thừa hưởng, và fact
+  `--goal-rank`, `--reviewed`, `--active`, Done-when đo được, và fact
   `strategic-theme` **tuỳ chọn** (điểm 16): có thì phải là id trong danh sách (`strategic-theme-unknown`). `query goals` nhóm
   theo strategic theme và hiện goal không strategic theme cùng strategic theme active không có goal. Thư ký ghi goal theo
   lệnh owner (doctrine có sẵn). Goal đóng khi Done-when đạt.
 
 **Gắn hàng (A, q-dpax7yvggt):** trường `goal` tường minh trên hàng, ghi qua `fgos backlog set <row> --goal <id>` (cờ mới trên
-verb có sẵn, L10). Component sở hữu và cụm pkm chỉ **đề xuất** ứng viên trong báo cáo không ghi store; owner duyệt; thư ký ghi.
+verb có sẵn, L10). Component sở hữu và cụm pkm chỉ **đề xuất** ứng viên trong báo cáo không ghi store; owner duyệt; thư ký ghi,
+và đặt `ceiling` cho từng hàng cùng lúc (owner chọn B, điểm 11).
 
-**Chọn việc:** `pull_order` giữ chuỗi khoá (P0, flow-blocker, một slot không goal, goal theo hạng, tuổi); strategic theme
-không là khoá, chỉ vào thứ tự qua `goal-rank` người đặt. Chỉ đổi phép kiểm `ceiling` để đọc `ceiling` của goal (A,
-q-ejr74cyezo). Vai P1–P3 chuyển sang `ds-sknrxghtdg` (điểm 10).
+**Chọn việc:** `pull_order` không đổi: chuỗi khoá (P0, flow-blocker, một slot không goal, goal theo hạng, tuổi) và phép kiểm
+`ceiling` của từng hàng. Strategic theme không là khoá, chỉ vào thứ tự qua `goal-rank` người đặt. Chọn máy cho item qua mọi
+phase là việc riêng (`p-6l2wynngvu`). Vai P1–P3 chuyển sang `ds-sknrxghtdg` (điểm 10).
 
 **Goal đầu tiên:** "vòng đời seat và account ổn định", strategic theme GB, Done-when theo q-ahlxx4jjtq, 13 hàng ở §3 điểm 9.
 Strategic theme GA (xếp trên) chưa có goal (điểm 14).
@@ -184,7 +189,7 @@ flowchart TD
   C[component + cụm pkm] -. đề xuất .-> R[báo cáo ứng viên]
   R -->|owner duyệt, ghi --goal| W
   G --> W
-  W --> P[supervision pull_order: ceiling hàng hoặc của goal]
+  W --> P[supervision pull_order: ceiling của hàng]
 ```
 
 ## 7. Danh mục hạng mục `{#tasks}`
@@ -207,12 +212,12 @@ active không có goal. File strategic theme có danh sách id máy đọc đư�
 Verify: test cửa trong crate `packages/work-item/rust`: strategic theme lạ bị từ chối, goal không strategic theme được nhận; `query goals` trả
 goal không strategic theme và strategic theme active không goal.
 
-### A2. Ghi `goal` của hàng qua cửa, goal mang `ceiling` `{#task-goal-attach}`
-Thêm `--goal <id>` (và `--goal` rỗng để gỡ) vào `fgos backlog set`; từ chối khi id không phải item `workType: goal`. Phép kiểm
-`ceiling` của `pull_order` đọc `ceiling` của goal active khi hàng không có của riêng nó. Hàng `p-e6l64hhbvn`. Chờ
-q-dpax7yvggt, q-ejr74cyezo. Component: `work-item` (cửa), `supervision` (`pull_order`).
-Verify: test trong `packages/supervision/rust/tests/pull_order.rs`: hàng không `ceiling`, gắn goal active có `ceiling:
-execute`, được kéo ở stage `execute`; test cửa: `set --goal` tới item không phải goal bị từ chối.
+### A2. Ghi `goal` của hàng qua cửa `{#task-goal-attach}`
+Thêm `--goal <id>` (và `--goal` rỗng để gỡ) vào `fgos backlog set`; từ chối khi id không phải item `workType: goal`. Thư ký
+đặt `ceiling` từng hàng lúc gắn (điểm 11, B); `pull_order` không đổi. Hàng `p-e6l64hhbvn`. Chờ q-dpax7yvggt. Component:
+`work-item`.
+Verify: test cửa trong `packages/work-item/rust`: `set --goal` tới item không phải goal bị từ chối; hàng có `goal` và
+`ceiling: execute` được `pull_order` xếp vào goal đó (test sẵn có trong `packages/supervision/rust/tests/pull_order.rs`).
 
 ### A3. Báo cáo goal và hàng ứng viên `{#task-goal-candidates}`
 Từ `area`/component và cụm pkm, sinh báo cáo đề xuất (goal ứng viên, hàng cho mỗi goal active), không ghi store. Owner duyệt,
