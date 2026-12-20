@@ -24,7 +24,8 @@ pub fn lock_path(fgos_dir: &Path, cwd: &Path) -> Result<PathBuf, DispatchError> 
             format!("lock {LOCK_NAME} needs cwdDevIno to resolve <fgosDir>/locks/dispatch-cwd--<cwdDevIno>.lock"),
         )
     })?;
-    Ok(fgos_dir
+    // The registry spells a directory without the Windows verbatim prefix; one directory is one lock file.
+    Ok(fgos_process::path::plain_path(fgos_dir)
         .join("locks")
         .join(format!("{LOCK_NAME}--{key}.lock")))
 }
