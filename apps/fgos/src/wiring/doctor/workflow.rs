@@ -1165,10 +1165,12 @@ pub(crate) mod tests {
     ];
 
     /// The machine registry naming bwrap, as a machine that ran setup has it.
-    pub(crate) fn bwrap_registry() -> Value {
+    /// `executable` is a file that exists on every platform (see [`stub_clis`]): the backend counts only where its
+    /// executable can be started.
+    pub(crate) fn bwrap_registry(executable: &std::path::Path) -> Value {
         json!({
             "contract": "confinement-backend-registry.v1",
-            "confinementBackends": { "bwrap": { "type": "bwrap", "enabled": true, "executable": "/usr/bin/bwrap" } }
+            "confinementBackends": { "bwrap": { "type": "bwrap", "enabled": true, "executable": executable } }
         })
     }
 
@@ -1176,6 +1178,7 @@ pub(crate) mod tests {
         project: Scratch,
         payload: Scratch,
         clis: Scratch,
+        bwrap: Scratch,
     }
 
     impl World {
@@ -1184,6 +1187,7 @@ pub(crate) mod tests {
                 project: Scratch::new("project"),
                 payload: Scratch::new("payload"),
                 clis: stub_clis(ALL_CLIS),
+                bwrap: stub_clis(&["bwrap"]),
             }
         }
 
@@ -1199,7 +1203,7 @@ pub(crate) mod tests {
                 root: &self.project.0,
                 payload_root: self.payload.0.clone(),
                 path_env: Some(self.clis.0.display().to_string()),
-                registry: Some(Some(bwrap_registry())),
+                registry: Some(Some(bwrap_registry(&self.bwrap.0.join("bwrap")))),
             }
         }
 
@@ -1760,11 +1764,12 @@ pub(crate) mod tests {
         let repo = repo_root();
         let runner = committed_runner(&repo);
         let clis = stub_clis(ALL_CLIS);
+        let bwrap = stub_clis(&["bwrap"]);
         let inputs = Inputs {
             root: &repo,
             payload_root: repo.clone(),
             path_env: Some(clis.0.display().to_string()),
-            registry: Some(Some(bwrap_registry())),
+            registry: Some(Some(bwrap_registry(&bwrap.0.join("bwrap")))),
         };
         let (passed, message) = inputs.seat_binding_dry_bind(Ok(runner.clone()));
         assert!(passed, "{message}");
