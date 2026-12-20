@@ -377,7 +377,11 @@ pub fn file_users(dev: u64, ino: u64) -> Option<Vec<FileUser>> {
     {
         crate::platform::linux::file_users(dev, ino)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::file_users(dev, ino)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = (dev, ino);
         None
@@ -395,11 +399,22 @@ pub struct DiskSpace {
 /// Disk total and free bytes of the filesystem holding `path` (`statvfs`), as one fact. `None` where this
 /// platform has no reader or the path cannot be read: "unknown".
 pub fn disk_space(path: &std::path::Path) -> Option<DiskSpace> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
-        crate::platform::linux::disk_space(path)
+        use std::os::unix::ffi::OsStrExt;
+        let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+        let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+        // SAFETY: `c_path` is a valid NUL-terminated string and `stat` is a writable statvfs.
+        if unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) } != 0 {
+            return None;
+        }
+        let unit = stat.f_frsize as u64;
+        Some(DiskSpace {
+            total_bytes: (stat.f_blocks as u64).saturating_mul(unit),
+            free_bytes: (stat.f_bavail as u64).saturating_mul(unit),
+        })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         let _ = path;
         None
@@ -445,7 +460,11 @@ pub fn memory_available_bytes() -> Option<u64> {
     {
         crate::platform::linux::memory_available_bytes()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::memory_available_bytes()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         None
     }
@@ -683,6 +702,18 @@ impl std::fmt::Display for StartTime {
             StartTime::FileTime(filetime) => write!(f, "{filetime}"),
             StartTime::Timeval { sec, usec } => write!(f, "{sec}.{usec:06}"),
         }
+    }
+}
+
+/// The start time text of a [`ProcTuple`] as the ticks a [`Relation`] reports (`Relation::start_ticks`): Linux clock
+/// ticks as they are, macOS `"{sec}.{usec}"` as microseconds. `None` for text that is neither (Windows FILETIME is
+/// a plain number too, but no relation reports it).
+pub fn start_ticks_of(start_time: &str) -> Option<u64> {
+    match start_time.split_once('.') {
+        Some((sec, usec)) => {
+            Some(sec.parse::<u64>().ok()?.checked_mul(1_000_000)? + usec.parse::<u64>().ok()?)
+        }
+        None => start_time.parse().ok(),
     }
 }
 

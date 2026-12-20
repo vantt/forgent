@@ -106,6 +106,26 @@ impl ProcessPlatform for Macos {
         })
     }
 
+    fn command_name_of(&self, pid: ProcId) -> Option<String> {
+        let info = bsd_info(pid).ok()?;
+        let name: Vec<u8> = info
+            .pbi_comm
+            .iter()
+            .take_while(|c| **c != 0)
+            .map(|c| *c as u8)
+            .collect();
+        Some(String::from_utf8_lossy(&name).into_owned())
+    }
+
+    fn relations(&self) -> Option<Vec<Relation>> {
+        Some(
+            list_all_pids()?
+                .into_iter()
+                .filter_map(|pid| self.relation_of(pid))
+                .collect(),
+        )
+    }
+
     fn lock_holders(&self, dev: u64, ino: u64) -> Holders {
         let Some(pids) = all_pids() else {
             return Holders::Unlistable;
@@ -290,6 +310,33 @@ struct VnodeFdInfoWithPath {
 }
 
 /// Every pid the kernel lists, or `None` when the list cannot be read.
+/// Memory the machine can hand out without swapping, in bytes: free, inactive, speculative and purgeable pages
+/// of the host's VM statistics. `None` when the kernel does not answer.
+pub fn memory_available_bytes() -> Option<u64> {
+    // SAFETY: host_statistics64 fills one vm_statistics64 of `count` words and nothing else.
+    let stats = unsafe {
+        let mut stats: libc::vm_statistics64 = std::mem::zeroed();
+        let mut count = libc::HOST_VM_INFO64_COUNT;
+        let rc = libc::host_statistics64(
+            libc::mach_host_self(),
+            libc::HOST_VM_INFO64,
+            (&mut stats as *mut libc::vm_statistics64).cast(),
+            &mut count,
+        );
+        if rc != libc::KERN_SUCCESS {
+            return None;
+        }
+        stats
+    };
+    // SAFETY: sysconf only reads a system constant.
+    let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
+    let pages = u64::from(stats.free_count)
+        + u64::from(stats.inactive_count)
+        + u64::from(stats.speculative_count)
+        + u64::from(stats.purgeable_count);
+    Some(pages.saturating_mul(page))
+}
+
 fn all_pids() -> Option<Vec<libc::pid_t>> {
     // SAFETY: a null buffer asks only for the size in bytes.
     let bytes = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
@@ -367,6 +414,30 @@ fn vnode_fds(pid: libc::pid_t) -> Vec<(u32, u64, u32)> {
         }
     }
     out
+}
+
+/// Visible open-file users of `(dev, ino)`, with or without a lock, as on Linux. A process that cannot be read is
+/// left out.
+pub fn file_users(dev: u64, ino: u64) -> Option<Vec<crate::facts::FileUser>> {
+    let platform = Macos;
+    let mut users = Vec::new();
+    for pid in list_all_pids()? {
+        let Some(raw) = as_pid_t(pid) else { continue };
+        if !vnode_fds(raw)
+            .into_iter()
+            .any(|(d, i, _)| d == dev as u32 && i == ino)
+        {
+            continue;
+        }
+        let Some(identity) = platform.identity_of(pid) else {
+            continue;
+        };
+        users.push(crate::facts::FileUser {
+            identity,
+            exe: exe_path(raw).ok(),
+        });
+    }
+    Some(users)
 }
 
 /// Whether `pid` has an open description of the file (`dev`, `ino`) that holds a `flock`.

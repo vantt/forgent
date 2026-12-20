@@ -606,22 +606,6 @@ pub fn bound_unix_socket_paths() -> Option<std::collections::BTreeSet<String>> {
     Some(bound)
 }
 
-/// Disk total and free bytes of the filesystem holding `path`, from `statvfs`.
-pub fn disk_space(path: &Path) -> Option<facts::DiskSpace> {
-    use std::os::unix::ffi::OsStrExt;
-    let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `c_path` is a valid NUL-terminated string and `stat` is a writable statvfs.
-    if unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) } != 0 {
-        return None;
-    }
-    let unit = stat.f_frsize as u64;
-    Some(facts::DiskSpace {
-        total_bytes: (stat.f_blocks as u64).saturating_mul(unit),
-        free_bytes: (stat.f_bavail as u64).saturating_mul(unit),
-    })
-}
-
 /// `MemAvailable` of `/proc/meminfo` in bytes; `None` when the file or the line cannot be read.
 pub fn memory_available_bytes() -> Option<u64> {
     meminfo_available_bytes(&fs::read_to_string("/proc/meminfo").ok()?)
@@ -880,7 +864,7 @@ mod tests {
 
     #[test]
     fn disk_space_of_the_root_reports_a_total_at_least_its_free_bytes_and_some_free() {
-        let space = disk_space(Path::new("/")).expect("statvfs on / answers");
+        let space = crate::facts::disk_space(Path::new("/")).expect("statvfs on / answers");
         assert!(space.free_bytes > 0);
         assert!(space.total_bytes >= space.free_bytes);
     }
