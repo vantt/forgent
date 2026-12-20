@@ -20,7 +20,7 @@ const CLI_LOGIN_HOMES: [(&str, Option<&str>, &str); 5] = [
 
 /// The real path of a directory (a link to it is the same directory), else its absolute lexical form.
 fn real(value: &str) -> String {
-    std::fs::canonicalize(value)
+    crate::real_path(Path::new(value))
         .unwrap_or_else(|_| lexical_absolute(Path::new(value)))
         .to_string_lossy()
         .into_owned()

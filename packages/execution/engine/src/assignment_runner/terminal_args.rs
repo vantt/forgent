@@ -98,7 +98,7 @@ pub fn with_run_dir_access(args: &[String], access: &RunDirAccess<'_>) -> Vec<St
                         if !file.is_file() {
                             continue;
                         }
-                        if let Some(parent) = fs::canonicalize(file)
+                        if let Some(parent) = crate::real_path(file)
                             .ok()
                             .and_then(|r| r.parent().map(Path::to_path_buf))
                         {

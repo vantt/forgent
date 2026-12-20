@@ -437,11 +437,10 @@ fn custody_of(base: &StartBase<'_>, worktree: &Path) -> Result<Handle, RunUnitEr
 /// `fs.realpathSync`: the real path, written plainly (no Windows verbatim prefix) where the record is read by
 /// programs and people that do not spell paths that way.
 fn realpath(path: &Path) -> String {
-    fgos_process::path::plain_path(
-        &std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
-    )
-    .display()
-    .to_string()
+    crate::real_path(path)
+        .unwrap_or_else(|_| path.to_path_buf())
+        .display()
+        .to_string()
 }
 
 fn opt<'a>(options: &'a Value, key: &str) -> Option<&'a Value> {

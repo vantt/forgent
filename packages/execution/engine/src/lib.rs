@@ -28,3 +28,9 @@ pub mod steps;
 pub mod transport;
 pub mod transport_round;
 pub mod unit_run;
+
+/// The real path of `path` (links resolved, short names expanded) in the plain spelling: no Windows `\\?\` prefix, so
+/// the result compares with, and joins onto, the ordinary paths the rest of the crate holds.
+pub(crate) fn real_path(path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    std::fs::canonicalize(path).map(|real| fgos_process::path::plain_path(&real))
+}

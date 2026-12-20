@@ -29,7 +29,7 @@ impl CheckoutRoots for GitCheckoutRoots {
     fn allowed_roots(&self, main_root: &Path) -> Vec<PathBuf> {
         let mut roots: Vec<PathBuf> = Vec::new();
         let mut add = |path: &Path| {
-            if let Ok(real) = fs::canonicalize(path) {
+            if let Ok(real) = crate::real_path(path) {
                 if !roots.contains(&real) {
                     roots.push(real);
                 }
@@ -81,7 +81,7 @@ pub fn digest_pinned_inputs(
     pin_inputs
         .iter()
         .map(|given| {
-            let Ok(real) = fs::canonicalize(given) else {
+            let Ok(real) = crate::real_path(Path::new(given)) else {
                 return json!({ "path": given, "sha256": null, "warning": "pin-missing" });
             };
             // The innermost root that holds it: a worktree may sit inside the main checkout.

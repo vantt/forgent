@@ -286,7 +286,7 @@ pub fn assert_inline_mutating_assignment_authorized(
         .get("worktree")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let (real_cwd, real_expected) = match (fs::canonicalize(&cwd), fs::canonicalize(expected_worktree)) {
+    let (real_cwd, real_expected) = match (crate::real_path(Path::new(&cwd)), crate::real_path(Path::new(expected_worktree))) {
         (Ok(a), Ok(b)) => (a, b),
         (Err(e), _) | (_, Err(e)) => {
             return Err(refuse(format!(

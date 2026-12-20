@@ -87,7 +87,7 @@ pub fn resolve_inputs(
         let changed = resolved != Path::new(input);
         if blind {
             let absolute = main_root.join(&resolved);
-            let real = std::fs::canonicalize(&absolute).unwrap_or_else(|_| absolute.clone());
+            let real = crate::real_path(&absolute).unwrap_or_else(|_| absolute.clone());
             let inside = !has_scheme(&resolved.to_string_lossy())
                 && hidden
                     .iter()
@@ -207,7 +207,7 @@ pub fn hidden_from_blind(reference: &str, main_root: &Path) -> bool {
         return false;
     }
     let absolute = main_root.join(reference);
-    let real = std::fs::canonicalize(&absolute).unwrap_or(absolute);
+    let real = crate::real_path(&absolute).unwrap_or(absolute);
     let temp = resolve_confinement_temp_root(&std::env::temp_dir());
     resolve_blind_hidden_roots(
         &fgos_dir(main_root).to_string_lossy(),
