@@ -13,7 +13,10 @@ import { pathToFileURL } from 'node:url';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { invokeHost } from '../../scripts/lib/host-bin.mjs';
 import { nativeDoor } from '../../scripts/lib/native-door.mjs';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 
+// Git for Windows puts its sh on PATH; there is no /bin/sh to name.
+const SH = process.platform === 'win32' ? 'sh' : '/bin/sh';
 const projectShimPath = (root) => path.join(root, '.fgos', 'installation', 'bin', 'fgos');
 
 const FIX_ID = {
@@ -94,14 +97,14 @@ test('Claude Code dispatch and decision-question guards let the call through whe
   const commands = settings.hooks.PreToolUse.slice(0, 2).map((entry) => entry.hooks[0].command);
   const env = { ...process.env, CLAUDE_PROJECT_DIR: repoRoot };
   for (const command of commands) {
-    const absent = spawnSync('/bin/sh', ['-c', command], { env, input: '{}' });
+    const absent = spawnSync(SH, ['-c', command], { env, input: '{}' });
     assert.equal(absent.status, 0, `no shim: ${command}`);
     assert.equal(absent.stdout.length, 0);
   }
   const shim = projectShimPath(repoRoot);
   fs.mkdirSync(path.dirname(shim), { recursive: true });
   fs.writeFileSync(shim, '#!/bin/sh\nprintf "%s" "$*"; cat >/dev/null; exit 2\n', { mode: 0o755 });
-  const present = spawnSync('/bin/sh', ['-c', commands[0]], { env, input: '{}' });
+  const present = spawnSync(SH, ['-c', commands[0]], { env, input: '{}' });
   assert.equal(present.status, 2, 'the shim\'s exit code passes through');
   assert.equal(present.stdout.toString(), 'hook dispatch-decide');
   fs.rmSync(repoRoot, { recursive: true, force: true });
@@ -114,7 +117,7 @@ test('the claude delete guard command passes a shell call without a mass-delete 
   fs.mkdirSync(path.dirname(projectShimPath(repoRoot)), { recursive: true });
   fs.writeFileSync(projectShimPath(repoRoot), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}.argv'\ncat >> '${log}.stdin'\nexit 2\n`, { mode: 0o755 });
   const command = deleteGuardCommand(repoRoot, 'claude');
-  const run = (shellCommand) => spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify({ tool_name: 'Bash', permission_mode: 'bypassPermissions', tool_input: { command: shellCommand } }), env: { ...process.env, CLAUDE_PROJECT_DIR: repoRoot }, encoding: 'utf8' });
+  const run = (shellCommand) => spawnSync(SH, ['-c', command], { input: JSON.stringify({ tool_name: 'Bash', permission_mode: 'bypassPermissions', tool_input: { command: shellCommand } }), env: { ...process.env, CLAUDE_PROJECT_DIR: repoRoot }, encoding: 'utf8' });
   assert.equal(run('ls -la && npm test').status, 0);
   assert.equal(fs.existsSync(`${log}.argv`), false, 'no mass-delete word: the shim never ran');
   for (const shellCommand of ['ls | xargs rm', 'git clean -fdx', 'rm -rf .fgos', 'rm\t-rf .fgos', 'find . -delete']) {
@@ -134,7 +137,7 @@ test('with no shim present, the claude mailbox Stop command exits 0 and prints n
   const settings = JSON.parse(fs.readFileSync(path.join(repoRoot, '.claude', 'settings.json'), 'utf8'));
   const command = settings.hooks.Stop.flatMap((entry) => entry.hooks.map((hook) => hook.command)).find((c) => c.includes('mailbox'));
   assert.ok(command, 'the opted-in project has a claude mailbox Stop command');
-  const res = spawnSync('/bin/sh', ['-c', command], { env: { ...process.env, CLAUDE_PROJECT_DIR: repoRoot }, input: '{}', encoding: 'utf8' });
+  const res = spawnSync(SH, ['-c', command], { env: { ...process.env, CLAUDE_PROJECT_DIR: repoRoot }, input: '{}', encoding: 'utf8' });
   assert.equal(res.status, 0);
   assert.equal(res.stdout + res.stderr, '');
   fs.rmSync(repoRoot, { recursive: true, force: true });
@@ -195,7 +198,7 @@ function runDeleteGuard(repoRoot, cli, command, shellCommand, { shim = true } = 
   const payload = cli === 'agy'
     ? { toolCall: { name: 'run_command', args: { CommandLine: shellCommand } }, workspacePaths: [repoRoot] }
     : { tool_name: 'Bash', permission_mode: 'bypassPermissions', tool_input: { command: shellCommand }, cwd: repoRoot };
-  const res = spawnSync('/bin/sh', ['-c', command], { input: JSON.stringify(payload), env: { ...process.env, CLAUDE_PROJECT_DIR: repoRoot }, encoding: 'utf8' });
+  const res = spawnSync(SH, ['-c', command], { input: JSON.stringify(payload), env: { ...process.env, CLAUDE_PROJECT_DIR: repoRoot }, encoding: 'utf8' });
   return { status: res.status, stdout: res.stdout, stderr: res.stderr, ran: fs.existsSync(`${log}.argv`) };
 }
 
@@ -228,7 +231,7 @@ for (const cli of ['claude', 'codex', 'agy']) {
 // ---------------------------------------------------------------------------
 
 for (const cli of ['omp', 'pi']) {
-  test(`the ${cli} extension the installer writes loads and registers its guard, which blocks on the shim's exit 2 only for a prefilter keyword`, async () => {
+  test(`the ${cli} extension the installer writes loads and registers its guard, which blocks on the shim's exit 2 only for a prefilter keyword`, { skip: windowsGap('script-executable') }, async () => {
     const repoRoot = mkTempDir(`agent-hooks-${cli}-`);
     installThroughHost(repoRoot, cli);
     const extFile = extensionFile(repoRoot, cli);
@@ -259,7 +262,7 @@ for (const cli of ['omp', 'pi']) {
     fs.rmSync(repoRoot, { recursive: true, force: true });
   });
 
-  test(`the generated ${cli} extension carries the mailbox handlers only for an opted-in project`, async () => {
+  test(`the generated ${cli} extension carries the mailbox handlers only for an opted-in project`, { skip: windowsGap('script-executable') }, async () => {
     const repoRoot = mkTempDir(`agent-hooks-${cli}-mailbox-`);
     writeMailboxOptIn(repoRoot, false);
     installThroughHost(repoRoot, cli);
@@ -286,7 +289,7 @@ for (const cli of ['omp', 'pi']) {
   });
 }
 
-test('the extension stays inert for a runner worker and never writes the process environment, and otherwise appends the host\'s frame after the tool\'s real output', async () => {
+test('the extension stays inert for a runner worker and never writes the process environment, and otherwise appends the host\'s frame after the tool\'s real output', { skip: windowsGap('script-executable') }, async () => {
   const repoRoot = mkTempDir('agent-hooks-pi-runner-');
   writeMailboxOptIn(repoRoot, true);
   installThroughHost(repoRoot, 'pi');
@@ -338,7 +341,7 @@ test('the generated extension treats exactly the minted attempt prefix as a runn
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
-test('the extension refuses a shim another user owns', async () => {
+test('the extension refuses a shim another user owns', { skip: windowsGap('script-executable') }, async () => {
   const repoRoot = mkTempDir('agent-hooks-omp-owner-');
   writeMailboxOptIn(repoRoot, true);
   installThroughHost(repoRoot, 'omp');
@@ -359,7 +362,7 @@ test('the extension refuses a shim another user owns', async () => {
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
-test('a hook that hangs holds the CLI no longer than the hook timeout, and the tool result keeps its real output', async () => {
+test('a hook that hangs holds the CLI no longer than the hook timeout, and the tool result keeps its real output', { skip: windowsGap('script-executable') }, async () => {
   const repoRoot = mkTempDir('agent-hooks-pi-hang-');
   writeMailboxOptIn(repoRoot, true);
   installThroughHost(repoRoot, 'pi');
@@ -376,7 +379,7 @@ test('a hook that hangs holds the CLI no longer than the hook timeout, and the t
   fs.rmSync(repoRoot, { recursive: true, force: true });
 });
 
-test('the extension finds the shim from a subdirectory and refuses a group-writable shim or one that is not a regular file', async () => {
+test('the extension finds the shim from a subdirectory and refuses a group-writable shim or one that is not a regular file', { skip: windowsGap('script-executable') }, async () => {
   const repoRoot = mkTempDir('agent-hooks-omp-walk-');
   writeMailboxOptIn(repoRoot, true);
   installThroughHost(repoRoot, 'omp');

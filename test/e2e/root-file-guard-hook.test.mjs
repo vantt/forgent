@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 
 const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const hookSource = fs.readFileSync(path.join(sourceRoot, '.githooks/pre-commit'), 'utf8');
@@ -139,7 +140,7 @@ test('linked fgw branch is guarded before the hook-home early exit', (t) => {
   assert.equal(f.git(['log', '-1', '--format=%s'], worktree), 'fixture baseline');
 });
 
-test('root rule changes cannot authorize root additions in the same commit and work once a host carries the landed rule', (t) => {
+test('root rule changes cannot authorize root additions in the same commit and work once a host carries the landed rule', { skip: windowsGap('script-executable') }, (t) => {
   const f = fixture(t);
   const rules = fs.readFileSync(path.join(sourceRoot, rulesPath), 'utf8');
   f.git(['config', '--unset', 'core.hooksPath']);
@@ -182,7 +183,7 @@ test('an edit of nested rules may accompany an admitted root addition', (t) => {
   assert.equal(f.git(['show', 'HEAD:README.md']), '# Legitimate addition');
 });
 
-test('the root guard fails closed: no host, or a host that predates the root rules, refuses a new root file', (t) => {
+test('the root guard fails closed: no host, or a host that predates the root rules, refuses a new root file', { skip: windowsGap('script-executable') }, (t) => {
   const f = fixture(t);
   f.put('README.md', '# Would be admitted\n');
   f.put('notes.txt', 'notes\n');
@@ -221,7 +222,7 @@ test('merge commits skip only root guarding and continue to reject staged fgOS d
   assert.equal(f.git(['rev-list', '--parents', '-1', 'HEAD']).split(' ').length, 3);
 });
 
-test('Documentation hook warns on a non-blocking placement verdict and asks placement once for the scoped staged paths that exist', (t) => {
+test('Documentation hook warns on a non-blocking placement verdict and asks placement once for the scoped staged paths that exist', { skip: windowsGap('script-executable') }, (t) => {
   const f = fixture(t);
   f.git(['config', '--unset', 'core.hooksPath']);
   f.put('plans/reports/old.md', '# old report\n');
@@ -260,7 +261,7 @@ process.stdout.write(JSON.stringify({ contract: 'fgos.v1', data: { checked: path
 
 // Wiring only: the rules are owned by test/scripts/doc-health.test.mjs; this proves the hook hands
 // doc-health the index, so the commit is judged on what it records and not on the working tree.
-test('Documentation hook judges staged content: a modified document is checked, a staged deletion breaks its links and an unstaged fix does not count', (t) => {
+test('Documentation hook judges staged content: a modified document is checked, a staged deletion breaks its links and an unstaged fix does not count', { skip: windowsGap('script-executable') }, (t) => {
   const f = fixture(t);
   f.git(['config', '--unset', 'core.hooksPath']);
   f.put('docs/platform/governance.md', 'Required baseline:\n```txt\nDocument type:\n```\n');
@@ -304,7 +305,7 @@ test('Documentation hook pass-skips a missing checker in a copied hook fixture',
   assert.match(result.stderr, /warning: documentation check skipped \(client-load-error\)/);
 });
 
-test('Documentation hook refuses the commit when the host of an activated workspace cannot answer', (t) => {
+test('Documentation hook refuses the commit when the host of an activated workspace cannot answer', { skip: windowsGap('script-executable') }, (t) => {
   const f = fixture(t);
   f.git(['config', 'core.hooksPath', path.join(sourceRoot, '.githooks')]);
   f.put('plans/reports/bad.md', '# bad report\n');
@@ -323,7 +324,7 @@ test('Documentation hook refuses the commit when the host of an activated worksp
 });
 
 // Wiring only: the native rule cases are owned by Convention's Rust golden suite.
-test('Documentation hook refuses a native block-posture placement finding', (t) => {
+test('Documentation hook refuses a native block-posture placement finding', { skip: windowsGap('script-executable') }, (t) => {
   const f = fixture(t);
   f.git(['config', 'core.hooksPath', path.join(sourceRoot, '.githooks')]);
   f.put('docs/misplaced.md', '# Misplaced\n');

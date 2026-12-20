@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 
 import {
   computeInstructionProjection,
@@ -194,7 +195,7 @@ test('an outside rule is never rendered by the kind loop, only through the compo
   assert.equal(withBlocks.split('text of outside:t/u').length - 1, 0);
 });
 
-test('capture is refused by name when the host has no outside-text route, and nothing is compiled', (t) => {
+test('capture is refused by name when the host has no outside-text route, and nothing is compiled', { skip: windowsGap('script-executable') }, (t) => {
   const root = outsideProject(t, 'fgos-instruction-projection-no-route-');
   const stub = path.join(root, 'old-host.sh');
   fs.writeFileSync(stub, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -241,7 +242,7 @@ function activateStubRelease(t, root, script) {
   });
 }
 
-test('a rules file the activated release refuses to read fails the build by name, and one it reads passes', (t) => {
+test('a rules file the activated release refuses to read fails the build by name, and one it reads passes', { skip: windowsGap('script-executable') }, (t) => {
   const root = mkTempDir('fgos-instruction-projection-readback-');
   projectionLaw(root);
   const calls = path.join(root, 'calls.log');
@@ -321,7 +322,7 @@ test('materializeInstructionProjection keeps the mode of an existing AGENTS.md a
 
   materializeInstructionProjection(root);
 
-  assert.equal(fs.statSync(agentsPath).mode & 0o7777, 0o640);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(agentsPath).mode & 0o7777, 0o640);
   assert.match(fs.readFileSync(agentsPath, 'utf8'), /# Notes/);
   assert.deepEqual(fs.readdirSync(root).filter((name) => name.startsWith('AGENTS.md') && name !== 'AGENTS.md'), []);
 });

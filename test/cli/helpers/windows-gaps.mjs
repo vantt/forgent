@@ -9,6 +9,7 @@ export const KNOWN_WINDOWS_GAPS = Object.freeze([
   'stray-scan',
   'signal-delivery',
   'door-kill',
+  'script-executable',
 ]);
 
 const KNOWN_GAP_SET = new Set(KNOWN_WINDOWS_GAPS);
@@ -38,6 +39,11 @@ export const WINDOWS_GAPS = Object.freeze({
     refusal: 'no-signals-on-windows',
     row: 'p-oeoakl474h',
     message: 'Windows has no signals: a terminated process runs no handler, so a test process cannot remove its private temp dir when it is killed',
+  }),
+  'script-executable': Object.freeze({
+    refusal: 'spawn-runs-only-exe',
+    row: 'p-ydahg7epbc',
+    message: 'a Windows spawn runs only an executable image, so a .mjs or extensionless shell script cannot stand in for the host binary or the project shim',
   }),
   'door-kill': Object.freeze({
     refusal: 'process-door-has-no-windows-signal',
