@@ -3,10 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // The attention definitions the host's `dispatch inspect --attention` measures ship as data under
 // core/attention/definitions; the view itself is the host's (apps/fgos/src/wiring/dispatch_subs/inspect.rs).
-const ATTENTION_DEFINITIONS = new URL('../../core/attention/definitions', import.meta.url).pathname;
+const ATTENTION_DEFINITIONS = fileURLToPath(new URL('../../core/attention/definitions', import.meta.url));
 
 test('the shipped attention definitions are named by their file and carry the row they raise', () => {
   const files = fs.readdirSync(ATTENTION_DEFINITIONS).filter((f) => f.endsWith('.query.json')).sort();

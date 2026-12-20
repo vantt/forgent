@@ -81,7 +81,7 @@ test('dead vocabulary guard: Phase 1-3 retired symbols do not appear in src, bin
   }
 
   for (const file of docFiles) {
-    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
     let inHistory = false;
     let historyLevel = 0;
     let inRuleBullet = false;
@@ -129,7 +129,7 @@ test('dead vocabulary guard: cfg.models and .models are removed from src/runner/
 
   for (const file of files) {
     const content = fs.readFileSync(file, 'utf8');
-    const lines = content.split('\n');
+    const lines = content.split(/\r?\n/);
     lines.forEach((line, idx) => {
       // Ignore comment lines and error messages explaining the removal
       const trimmed = line.trim();
@@ -276,7 +276,7 @@ test('dead vocabulary guard: Request-to-Run P5 retired symbols (FlowDefinition, 
   const symbolRegexes = p5DeadSymbols.map((sym) => ({ symbol: sym, regex: new RegExp(`\\b${sym}\\b`) }));
 
   for (const file of docFiles) {
-    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
     let inHistory = false;
     let historyLevel = 0;
     let inRuleBullet = false;
@@ -365,8 +365,8 @@ test('dead vocabulary guard: the fgos gateway and the herdr-dashboard plugin nev
   const violations = [];
   for (const file of files) {
     const rel = path.relative(REPO_ROOT, file);
-    if (recordedVectors.test(rel)) continue;
-    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    if (recordedVectors.test(rel.split(path.sep).join('/'))) continue;
+    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
     lines.forEach((line, i) => {
       // Directory slugs under docs/history are archived records, not live names.
       if (retired.test(line.replace(/docs\/history\/\S*/g, ''))) violations.push(`${rel}:${i + 1}: retired name for the gateway or dashboard plugin`);
