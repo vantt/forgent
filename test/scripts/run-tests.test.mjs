@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cargoToolchainEnv } from '../../scripts/lib/git-addon-stage.mjs';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs, scopeMemoryFile } from '../../scripts/lib/test-file-watchdog.mjs';
 import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, refusedByName, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../scripts/lib/native-door.mjs';
@@ -642,7 +643,7 @@ test('runSelectedTests points the child at a fresh per-run temp dir, fails a run
 
 test('a run that was killed leaves no fgos-test-run dir once the next run starts, and a live run\'s dir is never removed', async () => {
   const base = tempBase();
-  const child = spawn('sleep', ['60'], { stdio: 'ignore' });
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
   await delay(100);
   const seen = observe(child.pid);
   assert.equal(seen.kind, 'live');
@@ -675,7 +676,7 @@ test('a run that was killed leaves no fgos-test-run dir once the next run starts
 });
 
 test('a run inside another pid namespace records the gate\'s anchor, so a sweeper outside the namespace judges its dir dead once the anchor is dead', async () => {
-  const child = spawn('sleep', ['60'], { stdio: 'ignore' });
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
   await delay(100);
   const seen = observe(child.pid);
   assert.equal(seen.kind, 'live');
@@ -844,7 +845,7 @@ test("a killed run's watchdog prunes the registrations of linked checkouts that 
 
 // A fixture's child that outlives its test keeps running in a directory the run then deletes (a blocked git hook
 // lived on for days that way); the run stops it and fails.
-test('a run fails when a process it started still runs in its temp dir, names it and stops it', async () => {
+test('a run fails when a process it started still runs in its temp dir, names it and stops it', { skip: windowsGap('stray-scan') }, async () => {
   const base = tempBase();
   const logs = [];
   let straggler;
@@ -871,7 +872,7 @@ test('a run fails when a process it started still runs in its temp dir, names it
 
 // A stray the door cannot stop (identity unreadable, signal refused) leaves a process running; counting it as
 // "killed now" or skipping it silently would let a leak pass, so the run fails and names a next step.
-test('a run fails when a stray cannot be stopped, and names the process with a next step', async () => {
+test('a run fails when a stray cannot be stopped, and names the process with a next step', { skip: windowsGap('stray-scan') }, async () => {
   const base = tempBase();
   const logs = [];
   let straggler;
@@ -1001,7 +1002,7 @@ test('a leftover process temp root names the test file that owns it and its top-
 });
 
 test('a test process that imports process-tmp-root.mjs keeps its temp files in a private dir and removes it at exit', () => {
-  const helper = fileURLToPath(new URL('../helpers/process-tmp-root.mjs', import.meta.url));
+  const helper = new URL('../helpers/process-tmp-root.mjs', import.meta.url).href;
   const script = `import { PROCESS_TEMP_ROOT } from ${JSON.stringify(helper)};
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-never-cleaned-'));
@@ -1017,7 +1018,7 @@ console.log(JSON.stringify({ root: PROCESS_TEMP_ROOT, tmpdir: os.tmpdir() }));`;
 });
 
 test('a test process waits at exit for a detached seal child that names its private root or a watched fixture dir', { skip: process.platform === 'win32' }, () => {
-  const helper = fileURLToPath(new URL('../helpers/process-tmp-root.mjs', import.meta.url));
+  const helper = new URL('../helpers/process-tmp-root.mjs', import.meta.url).href;
   const base = tempBase();
   const fixture = fs.mkdtempSync(path.join(base, 'fixture-'));
   const marker = (name) => path.join(base, name);
@@ -1037,8 +1038,8 @@ child(${JSON.stringify(fixture)}, ${JSON.stringify(marker('watched'))}, 1200);`;
   fs.rmSync(base, { recursive: true, force: true });
 });
 
-test('a test process ended by SIGTERM still removes its private temp dir', async () => {
-  const helper = fileURLToPath(new URL('../helpers/process-tmp-root.mjs', import.meta.url));
+test('a test process ended by SIGTERM still removes its private temp dir', { skip: windowsGap('signal-delivery') }, async () => {
+  const helper = new URL('../helpers/process-tmp-root.mjs', import.meta.url).href;
   const script = `import ${JSON.stringify(helper)};
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-never-cleaned-'));
@@ -1053,8 +1054,8 @@ console.log('ready'); setInterval(() => {}, 1000);`;
   fs.rmSync(base, { recursive: true, force: true });
 });
 
-test('a SIGTERM kill keeps its signal status: the helper cleans up and re-raises instead of exiting with a code', async () => {
-  const helper = fileURLToPath(new URL('../helpers/process-tmp-root.mjs', import.meta.url));
+test('a SIGTERM kill keeps its signal status: the helper cleans up and re-raises instead of exiting with a code', { skip: windowsGap('signal-delivery') }, async () => {
+  const helper = new URL('../helpers/process-tmp-root.mjs', import.meta.url).href;
   const script = `import ${JSON.stringify(helper)};
 console.log('ready'); setInterval(() => {}, 1000);`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, FGOS_KEEP_TEST_FIXTURES: '' }, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -1064,8 +1065,8 @@ console.log('ready'); setInterval(() => {}, 1000);`;
   assert.deepEqual(await closed, { code: null, signal: 'SIGTERM' });
 });
 
-test('a test process that installs its own SIGINT handler keeps full ownership of the signal and carries on', () => {
-  const helper = fileURLToPath(new URL('../helpers/process-tmp-root.mjs', import.meta.url));
+test('a test process that installs its own SIGINT handler keeps full ownership of the signal and carries on', { skip: windowsGap('signal-delivery') }, () => {
+  const helper = new URL('../helpers/process-tmp-root.mjs', import.meta.url).href;
   const script = `import { PROCESS_TEMP_ROOT } from ${JSON.stringify(helper)};
 import fs from 'node:fs';
 let seen = 0;
@@ -1700,7 +1701,7 @@ test('the suite report module does not import the launcher back, or the launcher
 });
 
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
-  test(`a gate killed by ${signal} still removes its own run dirs and stops the processes running in them, and leaves another live run's dirs alone`, async (t) => {
+  test(`a gate killed by ${signal} still removes its own run dirs and stops the processes running in them, and leaves another live run's dirs alone`, { skip: windowsGap('signal-delivery') }, async (t) => {
     const root = tmpFixtureRoot();
     const dirsFile = path.join(root, 'dirs.json');
     const runnerPidFile = path.join(root, 'runner.pid');

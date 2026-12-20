@@ -6,6 +6,8 @@ export const KNOWN_WINDOWS_GAPS = Object.freeze([
   'confinement',
   'path-shim',
   'borrowed-hooks',
+  'stray-scan',
+  'signal-delivery',
 ]);
 
 const KNOWN_GAP_SET = new Set(KNOWN_WINDOWS_GAPS);
@@ -25,6 +27,16 @@ export const WINDOWS_GAPS = Object.freeze({
     refusal: 'hook-not-run',
     row: 'p-ohogugiojk',
     message: 'a commit made through a borrowed Git child on Windows never runs the repository hooks, so a test that needs a hook to run or to reject cannot hold',
+  }),
+  'stray-scan': Object.freeze({
+    refusal: 'process-scan-unsupported',
+    row: 'p-j2xqktybbx',
+    message: 'the process door cannot scan Windows processes, so a test run cannot find the strays still running in its temp dir',
+  }),
+  'signal-delivery': Object.freeze({
+    refusal: 'no-signals-on-windows',
+    row: 'p-oeoakl474h',
+    message: 'Windows has no signals: a terminated process runs no handler, so a test process cannot remove its private temp dir when it is killed',
   }),
 });
 
