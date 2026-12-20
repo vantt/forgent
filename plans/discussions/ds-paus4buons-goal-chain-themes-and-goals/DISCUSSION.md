@@ -66,6 +66,7 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 | 12 | Mission trong repo này | Owner làm rõ (`ds-h3mryszto4` vòng 4) | Mọi lane trong repo này là việc fgOS; project khác chạy ở folder riêng trên fgOS đã compile. Ranh giới mission đọc thành: thay đổi phục vụ project khác dùng fgOS (#1/#2) hay chỉ phục vụ fgOS tự-host (#3). Bước 3 của lệnh 12-04 12:20 dựa trên tiền đề sai, cần thư ký sửa (`p-rmyasec76q`) |
 | 13 | Quét thô backlog theo theme | Đề xuất (`ds-h3mryszto4` vòng 3) | Theo từ khoá tiêu đề, 483 hàng `proposed`: GA ~127, GB ~38, GC ~85, GD ~109, GE ~25, GF ~8, không gắn được ~91. Thô; phần gắn đúng làm theo điểm 8. Phát hiện: backlog gần như toàn việc cho chính fgOS |
 | 14 | Goal đầu tiên thuộc GB, nhưng GA xếp trên | Mở (owner hỏi vòng 2: "goal 1 nên hiểu là gì") | "Goal 1" chỉ là goal đầu tiên được ghi vào store, không phải goal quan trọng nhất. GA (thông + nhanh) chưa có goal nào; nếu chỉ ghi goal GB, nó đứng hạng 1 chỉ vì là goal active duy nhất. Đề xuất: đặt một goal cho GA cùng lúc, hạng trên goal GB |
+| 15 | Một chủ sở hữu cho khái niệm chuỗi goal | **Đang hỏi owner (vòng 5, chat)** | Owner: dù thuần prose vẫn cần một concept/component-authority nhận trách nhiệm, không thì knowledge về nhiệm vụ phân tán tự phát. Scout: model authority (`packages/component-authority/model/components.yaml`, schema `contracts/model.v1.json`) đã quản được kiểu này: một row có `paths` (file nào cũng được, kể cả prose), `owns` (khái niệm, dạng câu), `mustNotOwn`, `spec` (chỗ ở duy nhất của tri thức), `aliases`; `fgos coding authority locate` tìm theo nghĩa. Hôm nay không row nào sở hữu goal/theme: `locate "strategic themes, goals and the owner's direction that orders next work"` trả `herdr-transport`, `supervision` điểm 2 (yếu). Giới hạn: kiểm coverage chỉ chạy trên `src/`, `packages/`, `apps/`, `domains/` (`layers.yaml` dòng 132), nên file dưới `plans/` hay `core/skills/` không bị báo khi thiếu chủ. Đề xuất A: mở rộng row `work-item` (goal đã là item `workType: goal`): `owns` thêm chuỗi theme → goal → hàng gắn goal; `paths` thêm file theme; một mục "Chuỗi goal" trong `docs/platform/work-state/spec.md` là chỗ duy nhất nói theme/goal là gì, ai ghi, hàng gắn thế nào; skill thư ký/shaper chỉ trỏ tới mục đó; `supervision` thêm `mustNotOwn` định nghĩa goal (chỉ tiêu thụ). B: component mới (vd `direction`), cần câu hỏi owner đã trả lời |
 
 ## 4. Quyết định đã chốt
 
@@ -97,6 +98,10 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 - 2026-12-20 Vòng 4. Owner về q-kysu2mefsr: "A, nhưng khoan fix vào thư ký, việc gán cho ai đó có cơ chế nào đó flexibile
   không, và hệ quản lý này là thuần skill/instruction/prose hay phải cần verb riêng?". Shaper thử ghi câu trả lời qua
   `fgos questions answer`: bị từ chối `answer-not-owner` (chỉ owner ghi). Scout cơ chế gán vai: điểm 7.
+
+- 2026-12-20 Vòng 5. Owner: "mặc dù là thuần prose nhưng liệu nên có 1 concept/component-authority nào để nhận trách nhiệm
+  việc này, không thì knowledge về nhiệm vụ sẽ phân tán tự phát khắp nơi. authority có thể quản lý kiểu này chưa". Scout
+  model authority: điểm 15.
 
 ## 6. Thiết kế đề xuất `{#design}`
 
