@@ -49,7 +49,7 @@ function install(logFile, root) {
   const note = (value, asDir = false) => {
     const abs = toAbs(value);
     if (abs === null) return;
-    const rel = path.relative(root, abs);
+    const rel = path.relative(root, abs).split(path.sep).join('/');
     if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return;
     if (IGNORED_PREFIXES.some((prefix) => `${rel}/`.startsWith(prefix) || rel.startsWith(prefix))) return;
     deps.add(asDir ? `${rel}/` : rel);
