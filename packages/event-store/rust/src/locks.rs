@@ -241,7 +241,9 @@ fn real_directory(path: &Path) -> Result<(), Error> {
         builder.mode(0o700);
     }
     match builder.create(path) {
-        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+        // A volume root (`C:\`) refuses creation with access denied instead of "exists": an existing directory is
+        // all this step needs, and the link check below still judges it.
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists && !path.is_dir() => {
             return Err(io_failure_at(path, error))
         }
         _ => {}
