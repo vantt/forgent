@@ -1011,7 +1011,7 @@ fn the_attempt_lock_is_lent_to_the_supervisor_and_the_controller_closes_its_copy
     // writing and make the exec fail with "text file busy".
     fgos_process::test_support::install_script(
         &supervisor,
-        b"#!/usr/bin/env python3\nimport fcntl, os, sys, time\nrun = os.path.dirname(sys.argv[4])\nfcntl.fcntl(3, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\nif os.path.realpath('/proc/self/fd/3') != open(os.path.join(run, 'expected-lock')).read():\n    sys.exit(9)\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nfor _ in range(400):\n    if os.path.exists(os.path.join(run, 'controller-released')):\n        break\n    time.sleep(0.05)\n",
+        b"#!/usr/bin/env python3\nimport fcntl, os, sys, time\nrun = os.path.dirname(sys.argv[4])\nfcntl.fcntl(3, fcntl.F_SETFD, fcntl.FD_CLOEXEC)\nif (os.path.realpath(fcntl.fcntl(3, fcntl.F_GETPATH, b'\\0' * 1024).split(b'\\0')[0].decode()) if hasattr(fcntl, 'F_GETPATH') else os.path.realpath('/proc/self/fd/3')) != open(os.path.join(run, 'expected-lock')).read():\n    sys.exit(9)\nopen(os.path.join(run, 'supervisor-binding.json'), 'w').close()\nfor _ in range(400):\n    if os.path.exists(os.path.join(run, 'controller-released')):\n        break\n    time.sleep(0.05)\n",
     );
     std::fs::write(
         run_dir.join("expected-lock"),
@@ -1025,6 +1025,15 @@ fn the_attempt_lock_is_lent_to_the_supervisor_and_the_controller_closes_its_copy
     std::fs::write(&side, "{}").unwrap();
     let envelope = json!({ "runDir": run_dir, "hostBin": supervisor, "sideFile": side });
 
+    // The stub is a Python program, and a cold interpreter start is part of any handover that runs it: what must not
+    // be in the handover is a wait on the supervisor's kill wait, so the bound is that start plus a quarter of it.
+    let interpreter_start = {
+        let started = std::time::Instant::now();
+        let _ = std::process::Command::new("python3")
+            .args(["-c", "pass"])
+            .status();
+        started.elapsed()
+    };
     let handing = std::time::Instant::now();
     let (bound, mut started) =
         start_and_bind(&mut attempt, &envelope, &Map::new(), None).expect("started");
@@ -1032,7 +1041,8 @@ fn the_attempt_lock_is_lent_to_the_supervisor_and_the_controller_closes_its_copy
     assert!(attempt.handed_over);
     assert!(
         handing.elapsed()
-            < std::time::Duration::from_millis(fgos_holder_lock::DEFAULT_KILL_WAIT_MS / 4),
+            < interpreter_start
+                + std::time::Duration::from_millis(fgos_holder_lock::DEFAULT_KILL_WAIT_MS / 4),
         "the handover waited on the supervisor"
     );
     assert!(

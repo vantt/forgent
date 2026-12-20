@@ -461,7 +461,18 @@ fn scrub_clock(value: &mut Value) {
 }
 
 fn scrubbed(value: &Value, root: &str) -> Value {
-    let mut out = swap_root(value, root, "$ROOT");
+    // A refusal names the real path of the root; where the root is under a link (`/tmp` on macOS) that spelling
+    // differs. The root itself may not exist yet, so its parent is resolved.
+    let root_path = Path::new(root);
+    let real = root_path
+        .parent()
+        .and_then(|parent| fs::canonicalize(parent).ok())
+        .zip(root_path.file_name())
+        .map_or_else(
+            || root.to_string(),
+            |(parent, name)| parent.join(name).to_string_lossy().into_owned(),
+        );
+    let mut out = swap_root(&swap_root(value, &real, "$ROOT"), root, "$ROOT");
     scrub_clock(&mut out);
     out
 }

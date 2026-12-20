@@ -81,6 +81,43 @@ impl Scratch {
     fn root(&self) -> String {
         self.0.to_string_lossy().into_owned()
     }
+    /// Whether this directory's filesystem names `a` and `A` the same file (macOS default).
+    fn is_case_insensitive(&self) -> bool {
+        let probe = self.0.join("case-probe");
+        fs::write(&probe, "").unwrap();
+        let same = self.0.join("CASE-PROBE").exists();
+        fs::remove_file(&probe).unwrap();
+        same
+    }
+}
+
+/// The lower-cased `filePath` of every entry in a result's `ok` list that shares it with another entry.
+fn colliding_paths(result: &Value) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    let mut colliding: Vec<String> = Vec::new();
+    for entry in result["ok"].as_array().into_iter().flatten() {
+        if let Some(path) = entry["filePath"].as_str() {
+            let path = path.to_lowercase();
+            if seen.contains(&path) {
+                colliding.push(path.clone());
+            }
+            seen.push(path);
+        }
+    }
+    colliding
+}
+
+/// `result` without the `ok` entries whose lower-cased `filePath` is in `paths`.
+fn without_paths(result: &Value, paths: &[String]) -> Value {
+    let mut out = result.clone();
+    if let Some(entries) = out.get_mut("ok").and_then(Value::as_array_mut) {
+        entries.retain(|e| {
+            e["filePath"]
+                .as_str()
+                .is_none_or(|p| !paths.contains(&p.to_lowercase()))
+        });
+    }
+    out
 }
 
 impl Drop for Scratch {
@@ -183,7 +220,19 @@ fn template_discovery_and_lookup_answer_as_node_did_over_every_tier_and_refusal(
                 ),
                 other => panic!("{label}: unknown call {other}"),
             };
-            same_bytes(&label, &got, &expand(&case["result"], &root));
+            let want = expand(&case["result"], &root);
+            if scratch.is_case_insensitive() {
+                // One directory cannot hold `a2.md` and `A2.md` here: the entries of a colliding pair exist on a
+                // case-sensitive filesystem only, so both sides leave out that pair and keep every other entry.
+                let colliding = colliding_paths(&want);
+                same_bytes(
+                    &label,
+                    &without_paths(&got, &colliding),
+                    &without_paths(&want, &colliding),
+                );
+                continue;
+            }
+            same_bytes(&label, &got, &want);
         }
     }
 }
