@@ -494,10 +494,6 @@ const WATCHDOG_READY_MS = 20_000;
  * the supervisor and reports every file that outran its limit, with the kills the door refused.
  */
 function startFileWatchdog({ files, env, fileTimeoutMs, pollMs, tempDir, cleanDirs, repo, log, memoryUnit = null }) {
-  if (process.platform === 'win32') {
-    log('run-tests: warning: per-file time limit needs `ps`; not available on win32, running without it');
-    return { stop: () => [], failure: () => null };
-  }
   const limits = {};
   for (const file of files) {
     // Keyed exactly as passed to `node --test`: each file's runner process
@@ -506,8 +502,13 @@ function startFileWatchdog({ files, env, fileTimeoutMs, pollMs, tempDir, cleanDi
   }
   let parentRecord;
   try {
-    loadRunnerDoor(env);
-    parentRecord = selfRecord();
+    // Windows has no process door for an arbitrary pid: the watchdog probes the launcher's bare pid there.
+    if (process.platform === 'win32') {
+      parentRecord = { pid: process.pid };
+    } else {
+      loadRunnerDoor(env);
+      parentRecord = selfRecord();
+    }
   } catch (err) {
     return { stop: () => [], failure: () => `the process door is unavailable: ${err.message}` };
   }

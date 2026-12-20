@@ -11,8 +11,8 @@
 // SIGKILLs the whole tree of any that outlived its limit. `node --test` then
 // reports that file as failed and carries on with the rest of the suite.
 //
-// Needs `ps` (Linux/macOS); on a platform without it the caller skips the
-// watchdog and says so.
+// Needs `ps` (Linux/macOS); on Windows the process table is read through PowerShell (CIM) and a tree is
+// stopped with `taskkill /T /F`, the two tools every Windows has.
 //
 // Process facts: the `ps -A` table is a reader the process door cannot replace (its views carry no parent
 // pid or elapsed time, and its scan is Linux-only). Every signal goes through the door, to an identity read
@@ -73,7 +73,7 @@ export function treeOf(procs, pid) {
  * path -- except the `node --test` process itself, whose own command line
  * lists the files too.
  */
-export function findOverdue(procs, rootPid, limits) {
+export function findOverdue(procs, rootPid, limits, windows = false) {
   const inTree = new Set(treeOf(procs, rootPid));
   // A descendant cannot be older than the run that spawned it. `ps` can print a
   // garbage start time for a process caught mid-fork (an etime of hundreds of
@@ -83,8 +83,10 @@ export function findOverdue(procs, rootPid, limits) {
   const overdue = [];
   for (const p of procs) {
     if (p.pid === rootPid || !inTree.has(p.pid) || !Number.isFinite(p.elapsedMs) || p.elapsedMs > maxPlausibleMs || /\s--test\s/.test(p.args)) continue;
+    // Windows prints the command line as it was quoted, and either slash separates a path.
+    const args = windows ? p.args.replace(/"/g, '').replace(/\\/g, '/') : p.args;
     for (const [file, limitMs] of Object.entries(limits)) {
-      if (p.args.endsWith(` ${file}`) && p.elapsedMs >= limitMs) {
+      if (args.endsWith(` ${windows ? file.replace(/\\/g, '/') : file}`) && p.elapsedMs >= limitMs) {
         overdue.push({ pid: p.pid, file, elapsedMs: p.elapsedMs, limitMs });
         break;
       }
@@ -93,8 +95,16 @@ export function findOverdue(procs, rootPid, limits) {
   return overdue;
 }
 
-/** Whether the launcher's recorded identity may still be running ('unknown' counts: only a proven death ends the run). */
-const isAlive = (record) => judge(record) !== 'dead';
+const WINDOWS = process.platform === 'win32';
+
+/**
+ * Whether the launcher's recorded identity may still be running ('unknown' counts: only a proven death ends the run).
+ * Windows has no process door for an arbitrary pid, so a bare pid probe answers there.
+ */
+function isAlive(record) {
+  if (!WINDOWS) return judge(record) !== 'dead';
+  try { process.kill(record.pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+}
 
 /** What to do about a process the door would not stop: the line every refusal message ends with. */
 export const refusalAdvice = (pid, why) => `pid ${pid}: ${why}; check \`ps -o pid,lstart,args -p ${pid}\`, then stop it`;
@@ -110,8 +120,9 @@ export const refusalAdvice = (pid, why) => `pid ${pid}: ${why}; check \`ps -o pi
 export function reapRunDirs(dirs, { repo = null, prune = undefined } = {}) {
   const envKeys = ['TMPDIR', 'FGOS_TEST_FIXTURE_ROOT'];
   let views;
-  try { views = scan({ envKeys }); } catch (err) { views = 'unsupported'; console.error(`test-file-watchdog: cannot scan the process table: ${err.message}`); }
-  for (const dir of dirs) {
+  // The door cannot scan on Windows: nothing is known to run there, and only the removal below happens.
+  try { views = WINDOWS ? 'unsupported' : scan({ envKeys }); } catch (err) { views = 'unsupported'; console.error(`test-file-watchdog: cannot scan the process table: ${err.message}`); }
+  for (const dir of WINDOWS ? [] : dirs) {
     try {
       const { left } = stopProcessesInside(dir, { envKeys, views, graceMs: 500 });
       for (const view of left) console.error(`test-file-watchdog: ${refusalAdvice(view.pid, 'still running after the stop')}`);
@@ -149,8 +160,30 @@ function readScopeMemory(file) {
   return null;
 }
 
+// One line per process in the shape `ps -A -o pid=,ppid=,etime=,args=` prints, so parsePs reads both.
+const WINDOWS_PROCESS_TABLE = [
+  '$now = Get-Date;',
+  'Get-CimInstance Win32_Process | ForEach-Object {',
+  '$s = [int64]($now - $_.CreationDate).TotalSeconds;',
+  "'{0} {1} {2}:{3} {4}' -f $_.ProcessId, $_.ParentProcessId, [math]::Floor($s / 60), ($s % 60), (($_.CommandLine -replace '[\\r\\n]+', ' '))",
+  '}',
+].join(' ');
+
 function snapshot() {
+  if (WINDOWS) {
+    return parsePs(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_PROCESS_TABLE], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).replace(/\r/g, ''));
+  }
   return parsePs(execFileSync('ps', ['-A', '-o', 'pid=,ppid=,etime=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }));
+}
+
+/** Windows: `taskkill /T /F` ends the root and everything it started; a process already gone (exit 128) is not a refusal. */
+function killTreeWindows(rootPid) {
+  try {
+    execFileSync('taskkill', ['/PID', String(rootPid), '/T', '/F'], { stdio: 'ignore' });
+    return [];
+  } catch (err) {
+    return err.status === 128 ? [] : [refusalAdvice(rootPid, `the kill was refused (taskkill exit ${err.status})`)];
+  }
 }
 
 /**
@@ -159,6 +192,7 @@ function snapshot() {
  * observed, so a pid that went to another process in between receives nothing. Returns the refusals as advice lines.
  */
 function killTree(procs, rootPid) {
+  if (WINDOWS) return killTreeWindows(rootPid);
   const seen = treeOf(procs, rootPid).map((pid) => ({ pid, view: observe(pid) })).filter(({ view }) => view.kind === 'live');
   const after = snapshot();
   const still = new Map(treeOf(after, rootPid).map((pid) => [pid, after.find((p) => p.pid === pid)?.args]));
@@ -197,7 +231,7 @@ function main(argv) {
     process.exit(2);
   }
   // A time limit that cannot kill is not a time limit: refuse to start where the door is unavailable.
-  try { judge(parentRecord); } catch (err) {
+  try { if (!WINDOWS) judge(parentRecord); } catch (err) {
     const failed = `process door unavailable, no time limit would hold: ${err.message}`;
     console.error(`test-file-watchdog: ${failed}`);
     fs.appendFileSync(opts.out, `${JSON.stringify({ failed })}\n`);
@@ -229,7 +263,7 @@ function main(argv) {
       return;
     }
     sampleMemory(procs);
-    for (const hit of findOverdue(procs, parentPid, limits)) {
+    for (const hit of findOverdue(procs, parentPid, limits, WINDOWS)) {
       // Killing the file can finish node --test immediately. Publish first:
       // its caller stops us, reads this journal, and removes the temp dir.
       // A file whose kill was refused stays overdue; it is published once and retried each poll.
