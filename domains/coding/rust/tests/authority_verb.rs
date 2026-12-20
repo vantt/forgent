@@ -68,7 +68,14 @@ fn listing(dir: &Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
     for entry in fs::read_dir(dir).unwrap() {
         let entry = entry.unwrap();
         let meta = entry.metadata().unwrap();
-        rows.push((entry.path(), meta.len(), meta.modified().unwrap()));
+        // NTFS refreshes a directory's modified time lazily, so it can move without the directory changing;
+        // what a directory holds is compared through its entries, and only files carry a time.
+        let modified = if meta.is_dir() {
+            std::time::UNIX_EPOCH
+        } else {
+            meta.modified().unwrap()
+        };
+        rows.push((entry.path(), meta.len(), modified));
         if meta.is_dir() {
             rows.extend(listing(&entry.path()));
         }
@@ -403,7 +410,9 @@ fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_le
     let data = &envelope["data"];
     assert_eq!(
         data["root"],
-        wt.canonicalize().unwrap().to_str().unwrap(),
+        fgos_git::plain_path(&wt.canonicalize().unwrap())
+            .to_str()
+            .unwrap(),
         "{data}"
     );
 
