@@ -112,3 +112,21 @@ path is `writes-unchecked`". Windows starts a program it did not find on the giv
 - `event-store-lock-dirs` fix message: "private" on Windows (done). The Event Store spec already says it.
 - After hand-overs 1 and 2 land, the Windows doctor rows `git-component-compatible`, the Config rows and the capacity rows should be
   re-measured by phase 9.
+
+## Follow-up round: the hand-overs closed
+
+Scratch run 50649276738 (`fgos`) is green on Windows; run 50646877713 had `fgos-run-supervisor` (120), `fgos-human-gate` (35),
+`fgos-process` (85) and `fgos-config` (125) green with real checkout line endings, `fgos` red only on the cases below.
+
+| Hand-over | Cause | Fix |
+|---|---|---|
+| 1 `config-legacy-shadowed` on a CRLF checkout | `is_tombstone` accepted one `\n` only | accepts `\r\n` too; case added to `files_select.rs` |
+| 2 memory and disk readers | no Windows reader | `GlobalMemoryStatusEx` and `GetDiskFreeSpaceExW` in `platform/windows.rs`, feature `Win32_System_SystemInformation` |
+| `main_checkout_reset` authority mismatch | verbatim trusted root against a plain lock path | compared in the plain spelling in `scoped_commit.rs` |
+| `plan_branch_push` x2 | already fixed by the drive-path remote classification; green on current main | none |
+| `doctor::workflow` x2 | tests built `core/workflows/x.yaml` with a `/`; the doctor prints `\` | tests join by component |
+| `main_checkout_reset` held-lock message | holders are not listable on Windows, so no pid | the test expects the pid only on Unix |
+
+Named gaps (rows): p-sxjkhfvguz (head tickets need the Unix head request socket: `git_incidents` ticket read, `supervision`
+done-while-release-runs), p-nltemxpxeu (session-start hook is a stub on Windows: `outside_text` session start), p-qsirjkysny (the unit
+harness cannot serve the borrow helper: two reset tests and the tail of the held-lock test).
