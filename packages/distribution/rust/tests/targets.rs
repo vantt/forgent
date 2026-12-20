@@ -9,12 +9,18 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Self {
+        // The clock reads in microseconds on macOS, so two tests of this process can start in the same tick: the
+        // counter keeps their directories apart.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("fgos-targets-{}-{nanos}", std::process::id()));
+        let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "fgos-targets-{}-{nanos}-{serial}",
+            std::process::id()
+        ));
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
     }
