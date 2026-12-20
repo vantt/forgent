@@ -12,9 +12,14 @@ Bound row: `p-ma642qgxb6` (P2, area `work-item`). Nguồn: cuộc trao đổi ow
 
 ## 1. Trạng thái hiện tại
 
-- Vòng 0 (2026-12-20). Chưa có quyết định nào được owner chốt. Có một bộ **đề xuất** (mục 6) chờ owner xác nhận từng điểm.
-- Đã làm: mở hàng `p-ma642qgxb6` chứa 17 use case; đọc code và spec để biết hiện trạng (mục 2 và mục 3).
-- Đang mở: sáu điểm ở mục 3 (hàng đánh dấu "chưa rõ"). Chưa gửi câu hỏi nào vào kho câu hỏi: shaper gửi bằng `fgos questions ask` khi start.
+- Vòng 1 (2026-12-20, shaper). Chưa có quyết định nào được chốt. Bộ **đề xuất** ở mục 6 vẫn chờ owner.
+- Vòng này: soát prior art (mục 3, hàng 10–12) và gửi bốn câu hỏi gộp vào kho câu hỏi:
+  `q-pz74rkggf3` (Q1, điểm 1+2: kho cạnh và engine), `q-rkf62y32md` (Q2, điểm 5: ai duyệt cạnh chặn),
+  `q-oi4vihujeg` (Q3, điểm 6: bước phán xét LLM), `q-7n2k4mwrfr` (Q4, điểm 9: giữ use case 12 không).
+  Mỗi câu ghi sẵn mặc định nếu không có trả lời; mặc định chỉ được ghi là **tạm**, không thành D-ID.
+- Phát hiện quan trọng: công thức `priority` tính tự động đã từng có và đã bị xoá 2026-12-16 (`ff458fddbb`), vì đầu vào
+  thưa làm điểm suy biến (69% hàng ở giá trị tệ nhất). Đây thành ràng buộc cho T6/T7 (mục 3, hàng 11).
+- Không chặn bởi câu hỏi: điểm 3, 4, 7 là việc đo của T0, để planner đặt vào phase đầu.
 - Owner muốn: gom **tất cả** use case vào **một plan lớn** (để `draft`; plan `ready` sẽ bị fg-server nhận ngay).
 
 ## 2. Mục tiêu và đề bài
@@ -36,15 +41,18 @@ case chia bốn nhóm (mục 7).
 
 | # | Điểm | Trạng thái | Ghi chú |
 |---|---|---|---|
-| 1 | Graph engine cho cạnh đã duyệt: `fgos-graph` hay graph của pkm | **Đề xuất: `fgos-graph`** | Chờ owner xác nhận. Lý do ở mục 6 |
-| 2 | Kho cạnh (kể cả cạnh đề xuất) ở work-item, event store | Owner đã nói "đúng rồi" ở cuộc trao đổi | Cần ghi thành D-ID khi owner xác nhận lại trong discussion |
+| 1 | Graph engine cho cạnh đã duyệt: `fgos-graph` hay graph của pkm | **Đề xuất: `fgos-graph`**; hỏi `q-pz74rkggf3` (Q1) {#Q1} | `fgos coding authority locate` trả component `graph` (kernel, core) làm chủ cạnh có kiểu |
+| 2 | Kho cạnh (kể cả cạnh đề xuất) ở work-item, event store | Owner đã nói "đúng rồi" ở cuộc trao đổi; xác nhận lại trong Q1 | D-ID chỉ khi giữ ổn qua hơn một vòng |
 | 3 | Phép đo recall@k trên các cạnh `dependsOn` đã khai báo | Chưa làm | Quyết định pkm có đáng làm tầng recall cho phụ thuộc hay không |
 | 4 | Không gian tìm kiếm cho corpus rộng (hàng đã `done`, plan) | Chưa rõ | `rows` chỉ chứa hàng mở và ngưỡng chỉ đo trên đó; spec cấm trộn corpus vào một index |
-| 5 | Ai duyệt cạnh chặn: owner, thư ký, hay lead của plan chứa hàng | Chưa rõ | Cần owner chọn; ảnh hưởng chi phí chờ người |
-| 6 | Bước phán xét kiểu và hướng: LLM nào, qua cửa nào, tốn bao nhiêu | Chưa rõ | Phải theo `executor dispatch`; chưa nghiên cứu |
+| 5 | Ai duyệt cạnh chặn: owner, thư ký, hay lead của plan chứa hàng | Hỏi `q-rkf62y32md` (Q2) {#Q2}; đề xuất: thư ký duyệt theo lô, owner chỉ thấy cạnh tranh chấp | Ảnh hưởng chi phí chờ người (ưu tiên 2) |
+| 6 | Bước phán xét kiểu và hướng: LLM nào, qua cửa nào, tốn bao nhiêu | Hỏi `q-oi4vihujeg` (Q3) {#Q3}; đề xuất: LLM chỉ trên ứng viên đã lọc, có ngân sách | `fgos dispatch decide --for judge` hôm nay trả `unavailable` (không executor), nên chạy inline nếu plan không đăng ký capability; plan không được pin model |
 | 7 | pkm có tool `related` (lai) và cạnh `mentions`, `replaces`, `amends`: xếp hạng ứng viên của nó có tốt hơn vector thuần không | Chưa kiểm tra | Phạm vi của phase đo |
 | 8 | `semantic-search` hiện chỉ lộ `in_force` và `findings` của graph index; mọi tool đồ thị khác cần mở cửa mới | Rõ (đọc code) | Chỉ cần nếu #7 cho kết quả tốt |
-| 9 | Use case 12 (khớp hàng với goal, soi trôi sang mission #3) | Giả thuyết | Chưa có phép đo nào; cần owner quyết có giữ trong plan không |
+| 9 | Use case 12 (khớp hàng với goal, soi trôi sang mission #3) | Hỏi `q-7n2k4mwrfr` (Q4) {#Q4}; đề xuất: bỏ khỏi plan, mở hàng riêng bắt đầu bằng phép đo | Chưa có phép đo nào |
+| 10 | Quan hệ đã có trong work-item | Rõ (đọc contract) | `backlog link` đã có `--depends-on`, `--parent`, `--discovered-from`, `--merged-into`, `--source` (`packages/work-item/contracts/backlog-door.v1.json`). `merged-into` gần nghĩa `duplicates`: T1 phải mở rộng các cờ này, không thêm kiểu trùng nghĩa (L10) |
+| 11 | Prior art điểm số tự tính | Rõ (git) | `priority-formula.mjs` (tsk-4y5, 2026-07-31) xoá trong `ff458fddbb` (2026-12-16) cùng `graphMetrics`, `computedSchedule`, không có kế nhiệm. Bài học (`docs/knowledge/work-item-priority-calculated-formula-and-intent-s-retiremen/`): trục `urgent` vắng ở 98.8% hàng, 69% hàng dồn về giá trị tệ nhất. Ràng buộc: T6/T7 đo độ phủ đầu vào trước khi xếp hạng theo nó |
+| 12 | Prior art đồ thị cạnh có kiểu | Rõ (git) | Plan `work-graph-intelligence` (2026-07-17/18, `033ec6acbb`..`84a71355a5`): cycle guard ở cửa ghi duy nhất, đồ thị cạnh có kiểu gộp deps+parent, `discoveredFrom` do runner báo qua kênh report-not-write. Planner đọc lại trước khi thiết kế T1/T5: kênh report-not-write là mẫu sẵn cho "máy đề xuất, không tự ghi" |
 
 Prior art cần đọc trước khi thiết kế (RUL: before-touching-code): `git log -S` trên `relatesTo`, `discoveredFrom`,
 `computeImpact`, triage STR21 (đã retired trước `468c61e7a6`), và mục "Lịch sử quyết định" của
@@ -64,6 +72,7 @@ phần `priority` còn sống hay không.
 - 2026-12-20 00:5x Owner nhờ liệt kê use case, rồi gom thành một plan lớn. Đã gom 17 use case (mục 7) và mở hàng `p-ma642qgxb6`.
 - 2026-12-20 00:5x Owner hỏi nền tảng graph là của pkm hay `fgos-graph`, dặn "phải có quan điểm". Trả lời: `fgos-graph` (mục 6, điểm 1).
 - 2026-12-20 01:01 Owner chọn tự mở shaper trên máy này (không qua thư ký hay supervisor), nhờ soạn sẵn DISCUSSION.md đầu tiên.
+- 2026-12-20 11:37 Shaper (vòng 1) soát prior art (mục 3, hàng 10–12) và gửi bốn câu hỏi gộp: `q-pz74rkggf3` (Q1), `q-rkf62y32md` (Q2), `q-oi4vihujeg` (Q3), `q-7n2k4mwrfr` (Q4). Chờ owner.
 
 ## 6. Thiết kế đề xuất `{#design}`
 
@@ -145,4 +154,5 @@ Mọi hạng mục đều là mở rộng QUA cửa hiện có (L10); plan phả
 
 ## Hand-off
 
-Chưa đủ điều kiện chuyển planner: owner chưa xác nhận các đề xuất ở mục 6 và chưa trả lời các điểm 5, 6, 9 ở mục 3.
+Chưa đủ điều kiện chuyển planner: chờ trả lời `q-pz74rkggf3`, `q-rkf62y32md`, `q-oi4vihujeg`, `q-7n2k4mwrfr`
+(mục 3, điểm 1, 2, 5, 6, 9). Điểm 3, 4, 7 không chặn hand-off: chúng là phép đo của T0.
