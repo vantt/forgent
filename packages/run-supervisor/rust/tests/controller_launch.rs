@@ -1,6 +1,7 @@
 //! The controller's launch half against the vectors recorded from `direct-launch.mjs`
 //! (`contracts/controller/launch.v1.json`), plus the files, locks and waits the vectors cannot carry.
 
+use fgos_process::vector_paths::{posix, posix_str};
 use fgos_run_supervisor::controller::launch::*;
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -224,7 +225,8 @@ fn every_recorded_envelope_and_refusal_is_built_as_the_node_launcher_built_it() 
                 if cfg!(target_os = "macos") && want["containment"]["preferred"] == "linux-pgroup" {
                     want["containment"]["preferred"] = json!("macos-tree");
                 }
-                assert_eq!(normalised(&body), want, "envelope {label}")
+                // The recording joins paths with `/`; a platform with drives and `\` is read through `posix`.
+                assert_eq!(posix(normalised(&body)), posix(want), "envelope {label}")
             }
             Err(error) => {
                 assert_eq!(
@@ -242,24 +244,49 @@ fn paths_gate_commands_lane_transport_and_waits_match_the_recorded_answers() {
     let v = vector();
     let paths = attempt_paths(Path::new("/r/run"), "a1");
     let want = &v["paths"];
-    assert_eq!(paths.run_dir.to_str().unwrap(), want["runDir"]);
-    assert_eq!(paths.side_file.to_str().unwrap(), want["sideFile"]);
-    assert_eq!(paths.capture_dir.to_str().unwrap(), want["captureDir"]);
-    assert_eq!(paths.stdout.to_str().unwrap(), want["stdout"]);
-    assert_eq!(paths.stderr.to_str().unwrap(), want["stderr"]);
-    assert_eq!(paths.gate_exit.to_str().unwrap(), want["gateExit"]);
-    assert_eq!(paths.outbox_dir.to_str().unwrap(), want["outboxDir"]);
     assert_eq!(
-        json!(attempt_gate_command("/h/fgos", Path::new("/r/run"), None)),
-        v["gate"]["direct"]
+        posix_str(paths.run_dir.to_str().unwrap()),
+        posix_str(want["runDir"].as_str().unwrap())
     );
     assert_eq!(
-        json!(attempt_gate_command(
+        posix_str(paths.side_file.to_str().unwrap()),
+        posix_str(want["sideFile"].as_str().unwrap())
+    );
+    assert_eq!(
+        posix_str(paths.capture_dir.to_str().unwrap()),
+        posix_str(want["captureDir"].as_str().unwrap())
+    );
+    assert_eq!(
+        posix_str(paths.stdout.to_str().unwrap()),
+        posix_str(want["stdout"].as_str().unwrap())
+    );
+    assert_eq!(
+        posix_str(paths.stderr.to_str().unwrap()),
+        posix_str(want["stderr"].as_str().unwrap())
+    );
+    assert_eq!(
+        posix_str(paths.gate_exit.to_str().unwrap()),
+        posix_str(want["gateExit"].as_str().unwrap())
+    );
+    assert_eq!(
+        posix_str(paths.outbox_dir.to_str().unwrap()),
+        posix_str(want["outboxDir"].as_str().unwrap())
+    );
+    assert_eq!(
+        posix(json!(attempt_gate_command(
+            "/h/fgos",
+            Path::new("/r/run"),
+            None
+        ))),
+        posix(v["gate"]["direct"].clone())
+    );
+    assert_eq!(
+        posix(json!(attempt_gate_command(
             "/h/fgos",
             Path::new("/r/run"),
             Some("/run/u/s.sock")
-        )),
-        v["gate"]["terminal"]
+        ))),
+        posix(v["gate"]["terminal"].clone())
     );
     for row in v["laneTransport"].as_array().unwrap() {
         let lanes = (!row["lanes"].is_null()).then(|| LaneSettings {

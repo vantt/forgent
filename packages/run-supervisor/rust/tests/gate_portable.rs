@@ -311,8 +311,13 @@ fn an_agent_that_cannot_start_ends_the_attempt_like_a_shell_command_that_cannot(
 
 #[test]
 fn a_program_the_os_refuses_to_run_ends_the_attempt_with_126() {
-    let not_a_program =
-        std::env::temp_dir().join(format!("fgos-gate-not-a-program-{}", std::process::id()));
+    // On Windows only a name ending `.exe` is looked up as a program; a text file under one is the file the OS
+    // refuses to run (`not a valid Win32 application`), where a name without it is simply not found (127).
+    let suffix = if cfg!(windows) { ".exe" } else { "" };
+    let not_a_program = std::env::temp_dir().join(format!(
+        "fgos-gate-not-a-program-{}{suffix}",
+        std::process::id()
+    ));
     fs::write(&not_a_program, "plain text, no mode bits").unwrap();
     let mut options = Options::new(&[]);
     options.command = Some(not_a_program.to_string_lossy().into_owned());

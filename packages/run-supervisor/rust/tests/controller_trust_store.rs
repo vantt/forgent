@@ -2,6 +2,7 @@
 //! (`packages/run-supervisor/contracts/controller/trust-store.v1.json`): every call must answer, write and
 //! refuse exactly as the Node module did, byte for byte in the stores it rewrites.
 
+use fgos_process::vector_paths::{json_escaped, native, native_string_text, native_text};
 use fgos_run_supervisor::controller::trust_store::*;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -44,7 +45,7 @@ fn walk(dir: &Path, base: &Path, out: &mut BTreeMap<String, String>) {
                 path.strip_prefix(base)
                     .unwrap()
                     .to_string_lossy()
-                    .into_owned(),
+                    .replace('\\', "/"),
                 fs::read_to_string(&path).unwrap(),
             );
         }
@@ -62,7 +63,7 @@ fn skipped(list: &[HookTrustSkipped]) -> Value {
 fn text(call: &Value, key: &str, dir: &str) -> Option<String> {
     call.get(key)
         .and_then(Value::as_str)
-        .map(|s| s.replace("$DIR", dir))
+        .map(|s| native_text(&s.replace("$DIR", dir)))
 }
 
 fn run_case(call: &Value, dir: &Path) -> Result<Value, TrustStoreError> {
@@ -155,7 +156,9 @@ fn every_recorded_trust_store_call_answers_and_writes_as_node_did() {
         for (rel, body) in case["files"].as_object().unwrap() {
             let file = dir.join(rel);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
-            fs::write(&file, body.as_str().unwrap().replace("$DIR", &d)).unwrap();
+            // A recorded store holds POSIX paths inside its JSON or TOML strings; they are spelled for this platform.
+            let body = body.as_str().unwrap().replace("$DIR", &json_escaped(&d));
+            fs::write(&file, native_string_text(&body)).unwrap();
         }
         #[cfg(unix)]
         for (rel, mode) in case
@@ -174,7 +177,11 @@ fn every_recorded_trust_store_call_answers_and_writes_as_node_did() {
         let outcome = run_case(&case["call"], &dir);
         match (&outcome, case.get("error")) {
             (Ok(got), None) => {
-                assert_eq!(got, &case["result"].clone().tap_dir(&d), "{name}: result")
+                assert_eq!(
+                    got,
+                    &native(case["result"].clone().tap_dir(&d)),
+                    "{name}: result"
+                )
             }
             (Err(err), Some(want)) => assert_eq!(
                 err.code,
@@ -188,13 +195,13 @@ fn every_recorded_trust_store_call_answers_and_writes_as_node_did() {
         walk(&dir, &dir, &mut after);
         let after: BTreeMap<String, String> = after
             .into_iter()
-            .map(|(k, v)| (k, v.replace(&d, "$DIR")))
+            .map(|(k, v)| (k, v.replace(&json_escaped(&d), "$DIR")))
             .collect();
         let want: BTreeMap<String, String> = case["after"]
             .as_object()
             .unwrap()
             .iter()
-            .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
+            .map(|(k, v)| (k.clone(), native_string_text(v.as_str().unwrap())))
             .collect();
         assert_eq!(after, want, "{name}: files after the call");
         #[cfg(unix)]
@@ -218,7 +225,19 @@ trait TapDir {
 
 impl TapDir for Value {
     fn tap_dir(self, dir: &str) -> Value {
-        serde_json::from_str(&self.to_string().replace("$DIR", dir)).unwrap()
+        fn put(value: Value, dir: &str) -> Value {
+            match value {
+                Value::String(text) => Value::String(text.replace("$DIR", dir)),
+                Value::Array(items) => {
+                    Value::Array(items.into_iter().map(|v| put(v, dir)).collect())
+                }
+                Value::Object(map) => {
+                    Value::Object(map.into_iter().map(|(k, v)| (k, put(v, dir))).collect())
+                }
+                other => other,
+            }
+        }
+        put(self, dir)
     }
 }
 
@@ -245,9 +264,11 @@ fn every_edit_of_a_shared_trust_store_is_refused_busy_while_the_store_lock_is_he
     let d = dir.to_string_lossy().into_owned();
     let project = format!("{d}/work");
     let root = format!("{d}/repo");
-    let codex_seeded = format!("[projects.\"{root}\"]\ntrust_level = \"trusted\"\n");
+    // A TOML basic string escapes a backslash, as a Windows path needs.
+    let (toml_root, toml_project) = (json_escaped(&root), json_escaped(&project));
+    let codex_seeded = format!("[projects.\"{toml_root}\"]\ntrust_level = \"trusted\"\n");
     let codex_with_project =
-        format!("{codex_seeded}\n[projects.\"{project}\"]\ntrust_level = \"trusted\"\n");
+        format!("{codex_seeded}\n[projects.\"{toml_project}\"]\ntrust_level = \"trusted\"\n");
     let agy_seeded = json!({ "trustedWorkspaces": [root] }).to_string();
     let agy_with_project = json!({ "trustedWorkspaces": [root, project] }).to_string();
     let seed_codex = dir.join("seed-codex.toml");
@@ -309,10 +330,11 @@ fn every_edit_of_a_shared_trust_store_is_refused_busy_while_the_store_lock_is_he
     assert!(seed_agy_trust(&seed_agy, &project, &root, None).unwrap());
     assert!(remove_codex_trust(&drop_codex, &project).unwrap());
     assert!(remove_agy_trust(&drop_agy, &project).unwrap());
-    assert!(fs::read_to_string(&seed_codex).unwrap().contains(&project));
-    assert!(fs::read_to_string(&seed_agy).unwrap().contains(&project));
-    assert!(!fs::read_to_string(&drop_codex).unwrap().contains(&project));
-    assert!(!fs::read_to_string(&drop_agy).unwrap().contains(&project));
+    let written = json_escaped(&project);
+    assert!(fs::read_to_string(&seed_codex).unwrap().contains(&written));
+    assert!(fs::read_to_string(&seed_agy).unwrap().contains(&written));
+    assert!(!fs::read_to_string(&drop_codex).unwrap().contains(&written));
+    assert!(!fs::read_to_string(&drop_agy).unwrap().contains(&written));
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&state);
 }
