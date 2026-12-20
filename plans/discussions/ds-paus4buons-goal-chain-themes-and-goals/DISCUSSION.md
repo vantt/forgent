@@ -142,6 +142,11 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 - 2026-12-20 Vòng 16. Owner ghi vào store: q-kysu2mefsr = A (một file strategic theme, prose), q-ejr74cyezo = B (thư ký ghi
   `ceiling` từng hàng), q-yjcuoi2crm = A (component mới core `project-direction`). Shaper ghi lại vào điểm 7, 11, 15, 17 và ack.
 
+- 2026-12-20 Vòng 17. Owner: "1. q-dpax7yvggt: có case một work-item không thuộc goal nào thì sao; 2. em liệt kê lại các
+  tiêu chí cho anh. giải thích điểm 14." Shaper: hàng không goal vẫn chạy qua P0, flow-blocker, một slot không goal (hàng cũ
+  nhất) và tuổi (`supervision/spec.md` dòng 246, D-ADR0095), miễn có `ceiling`; liệt kê lại Done-when 4 mặt; giải thích
+  điểm 14 bằng ví dụ thứ tự kéo.
+
 ## 6. Thiết kế đề xuất `{#design}`
 
 Đề xuất. Owner đã đồng ý: điểm 1–5, 15–17 và chỗ ở strategic theme (q-kysu2mefsr A, trong chat) ở §3, chưa D-ID. Phần ghi
