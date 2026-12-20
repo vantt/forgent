@@ -161,7 +161,7 @@ struct RawContract {
     tested_against: Vec<RawTested>,
     /// Independent of hook support: a typed wake does not enable a hook drain.
     #[serde(default)]
-    typed_nudges: BTreeMap<String, RawNudge>,
+    typed_nudges: BTreeMap<String, RawTypedNudge>,
     hook_facts: BTreeMap<String, RawFacts>,
     #[serde(rename = "deferred")]
     _deferred: IgnoredAny,
@@ -187,6 +187,18 @@ struct RawFacts {
     channels: RawChannels,
     #[serde(default)]
     nudge: Option<RawNudge>,
+}
+
+/// A typed wake channel. `versions` absent: the CLI's agent-protocol terminal profile
+/// is the one list of tested versions.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTypedNudge {
+    channel: String,
+    #[serde(default)]
+    versions: Option<Vec<String>>,
+    #[serde(rename = "source")]
+    _source: String,
 }
 
 /// The wake channel a CLI was measured to have, besides its hooks.
@@ -275,7 +287,7 @@ pub struct TestedClis {
     facts: BTreeMap<String, AdapterFacts>,
     /// The platform each CLI's facts were measured on.
     platforms: BTreeMap<String, String>,
-    typed_nudges: BTreeMap<String, Vec<String>>,
+    typed_nudges: BTreeMap<String, Option<Vec<String>>>,
 }
 
 impl TestedClis {
@@ -331,7 +343,7 @@ impl TestedClis {
         for (cli, nudge) in raw.typed_nudges {
             if !matches!(cli.as_str(), "claude" | "codex" | "agy" | "pi" | "omp")
                 || nudge.channel != "typed"
-                || nudge.versions.is_empty()
+                || nudge.versions.as_ref().is_some_and(Vec::is_empty)
             {
                 return Err(ContractError(format!(
                     "typedNudges.{cli}: invalid typed channel"
@@ -433,7 +445,11 @@ impl TestedClis {
             && self
                 .typed_nudges
                 .get(cli)
-                .is_some_and(|versions| versions.iter().any(|v| v == version))
+                .is_some_and(|listed| match listed {
+                    Some(versions) => versions.iter().any(|v| v == version),
+                    None => fgos_agent_protocol::terminal::adapter_for(cli)
+                        .is_some_and(|terminal| terminal.accepts_version(version)),
+                })
         {
             channels.push(NudgeChannel::Typed);
         }

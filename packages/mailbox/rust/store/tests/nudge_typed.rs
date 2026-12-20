@@ -39,8 +39,9 @@ impl Nudge for Attempt {
 fn typed_versions_are_separate_from_push_versions_and_never_enable_deferred_hooks() {
     let tested = TestedClis::embedded();
     for (cli, version, channels) in [
+        // Claude lists no versions: the agent-protocol terminal profile's pinned and kept versions decide.
+        ("claude", "2.1.353", vec![NudgeChannel::Typed]),
         ("claude", "2.1.332", vec![NudgeChannel::Typed]),
-        ("claude", "2.1.334", vec![NudgeChannel::Typed]),
         // codex 0.166.0 is also measured for the queue push, which goes first.
         (
             "codex",

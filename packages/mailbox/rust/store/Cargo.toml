@@ -12,6 +12,8 @@ fgos-mailbox-core = { path = "../core" }
 fgos-process = { path = "../../../process/rust" }
 fgos-holder-lock = { path = "../../../holder-lock/rust" }
 fgos-durable-file = { path = "../../../durable-file/rust" }
+# The terminal profiles own which CLI versions a typed nudge was tested on.
+fgos-agent-protocol = { path = "../../../agent-protocol/rust" }
 # Session identity reads and tests writer ids; the host provider is not needed.
 fgos-identity = { path = "../../../identity/rust", default-features = false }
 serde = { workspace = true }
