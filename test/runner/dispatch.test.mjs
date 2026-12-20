@@ -63,7 +63,8 @@ test('the worker grant, from the machine default and from the standard confined 
   assert.ok(bwrapInvocation, 'claude-cli-bwrap invocation found');
   const bwrapArgs = bwrapInvocation.args;
   assert.ok(bwrapArgs.includes('--allowedTools'));
-  assert.deepEqual(bwrapArgs[bwrapArgs.indexOf('--allowedTools') + 1].split(','), ['Bash(cargo:*)', 'Bash(node:*)', 'Bash(npm test:*)']);
+  // Owner answer A on q-47nia23qni: the review seat reads through exactly four fgos read verbs, no fgos write verb.
+  assert.deepEqual(bwrapArgs[bwrapArgs.indexOf('--allowedTools') + 1].split(','), ['Bash(cargo:*)', 'Bash(node:*)', 'Bash(npm test:*)', 'Bash(fgos events:*)', 'Bash(fgos supervisor queue:*)', 'Bash(fgos supervisor plans:*)', 'Bash(fgos workflow records:*)']);
   assert.ok(bwrapArgs.includes('--permission-mode'));
   assert.equal(bwrapArgs[bwrapArgs.indexOf('--permission-mode') + 1], 'acceptEdits');
   assert.ok(!bwrapArgs.some((arg) => /git (add|commit)/.test(arg)), 'no git add/commit grant in claude-cli-bwrap');
