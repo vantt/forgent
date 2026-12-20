@@ -244,7 +244,17 @@ pub fn domain_is_empty(domain: &Domain) -> DomainState {
 
 /// One-shot [`DomainWatch::kill_all`].
 pub fn domain_kill_all(domain: &Domain) -> KillOutcome {
-    let outcome = domain_watch(domain).kill_all(containment::DEFAULT_EMPTY_WAIT);
+    let mut watch = domain_watch(domain);
+    let outcome = watch.kill_all(containment::DEFAULT_EMPTY_WAIT);
+    // `TerminateJobObject` returns before the members are gone: answer once the job reports empty.
+    if let (KillOutcome::Ok, Domain::WindowsJob(_)) = (&outcome, domain) {
+        let start = std::time::Instant::now();
+        while watch.is_empty() != DomainState::Empty
+            && start.elapsed() < containment::DEFAULT_EMPTY_WAIT
+        {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
     // Answer after the namespace is torn down, as the other drivers answer
     // after their domain is empty. Watch callers with their own bound (the
     // predecessor rule) keep the immediate return of `DomainWatch::kill_all`.
