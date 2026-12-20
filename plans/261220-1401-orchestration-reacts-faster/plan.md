@@ -2,6 +2,7 @@
 contract: plan-v1
 title: "Orchestration reacts faster: stop false wakes, lost causes and stuck admissions"
 status: draft
+base: 466741509ac81b8a6755d415369230906cdc61e5
 priority: P1
 blockedBy: []
 footprint:
