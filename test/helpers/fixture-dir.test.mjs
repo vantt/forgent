@@ -3,9 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-
-const HELPER = fileURLToPath(new URL('./fixture-dir.mjs', import.meta.url));
+// An ES module specifier is a URL: a bare Windows path (`C:\...`) reads as the scheme `c:`.
+const HELPER = new URL('./fixture-dir.mjs', import.meta.url).href;
 
 // The helper removes directories when the process that made them ends, so each case runs a child
 // that makes one, prints its path, and exits.
