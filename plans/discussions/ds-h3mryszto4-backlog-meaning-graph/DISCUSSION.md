@@ -1,7 +1,7 @@
 ---
 id: ds-h3mryszto4
 title: "Backlog hiểu ý nghĩa: cạnh quan hệ có kiểu, đề xuất từ pkm, xếp hạng trên phụ thuộc thật"
-status: open
+status: settled
 source:
   - p-ma642qgxb6
 created: 2026-12-20
@@ -22,15 +22,13 @@ Phần goal và thứ tự giá trị đã chuyển đi; §5 giữ nguyên lịc
 
 ## 1. Trạng thái hiện tại
 
-- Vòng 5 (2026-12-20). Tách ba phần theo lệnh owner. Discussion này giữ phần **đồ thị cạnh**: kiểu cạnh, trạng thái đề xuất,
-  cửa duyệt, tín hiệu tất định, pkm làm tầng recall, không gian corpus rộng, bước phán xét, phép đo nền. Mục tiêu tối thượng,
-  sáu tiêu chí, chuỗi goal chuyển sang `ds-paus4buons` và `ds-sknrxghtdg` (§3 điểm 13–32 cũ).
-- Còn chờ owner: `q-pz74rkggf3` (Q1, kho cạnh và engine), `q-rkf62y32md` (Q2, ai duyệt cạnh chặn), `q-oi4vihujeg` (Q3, bước
-  phán xét LLM). Mỗi câu ghi sẵn mặc định; mặc định chỉ ghi là tạm.
-- Không chặn bởi câu hỏi: điểm 3, 4, 7 là việc đo của T0.
-- Vai của đồ thị trong mục tiêu chung: điều kiện cần cho thứ tự giá trị (không chọn việc bị chặn, đếm đúng việc gỡ chặn,
-  tiêu chí 4 của `ds-sknrxghtdg`). Hôm nay `backlog query order` trả 480 hàng ở tầng 0 và 3 hàng ở tầng 1: đồ thị gần như
-  rỗng.
+- Vòng 6 (2026-12-20). Owner làm rõ ba câu hỏi, rồi "đồng ý với tất cả đề xuất". Chốt D1–D5 (mục 4); discussion **settled**,
+  chuyển planner (khối Hand-off cuối file).
+- Ba câu `q-pz74rkggf3`, `q-rkf62y32md`, `q-oi4vihujeg` được trả lời trong chat, không qua kho câu hỏi; shaper rút chúng với
+  lý do trỏ về D1–D5.
+- Còn mở, không chặn hand-off: điểm 3, 4, 7 (phép đo của T0). Chúng chỉ chặn T4 và T5.
+- Vai của đồ thị trong mục tiêu chung: điều kiện cần cho thứ tự giá trị (`ds-sknrxghtdg`, tiêu chí 4). Hôm nay
+  `backlog query order` trả 480 hàng ở tầng 0 và 3 hàng ở tầng 1: đồ thị gần như rỗng.
 
 ## 2. Mục tiêu và đề bài
 
@@ -66,6 +64,9 @@ lo cho đồ thị đúng.
 | 9 | Use case 12 (khớp hàng với goal, soi trôi sang mission #3) | **Chuyển sang `ds-paus4buons`** (goal ứng viên, gắn hàng) và `ds-sknrxghtdg` (tiêu chí 1, 2); `q-7n2k4mwrfr` (Q4) {#Q4} đã huỷ | — |
 | 10 | Quan hệ đã có trong work-item | Rõ (đọc contract) | `backlog link` đã có `--depends-on`, `--parent`, `--discovered-from`, `--merged-into`, `--source` (`packages/work-item/contracts/backlog-door.v1.json`). `merged-into` gần nghĩa `duplicates`: T1 phải mở rộng các cờ này, không thêm kiểu trùng nghĩa (L10) |
 | 11 | Prior art điểm số tự tính | Rõ (git) | `priority-formula.mjs` (tsk-4y5, 2026-07-31) xoá trong `ff458fddbb` (2026-12-16) cùng `graphMetrics`, `computedSchedule`, không có kế nhiệm. Bài học (`docs/knowledge/work-item-priority-calculated-formula-and-intent-s-retiremen/`): trục `urgent` vắng ở 98.8% hàng, 69% hàng dồn về giá trị tệ nhất. Ràng buộc: T6/T7 đo độ phủ đầu vào trước khi xếp hạng theo nó |
+| 14 | Q2 làm rõ: "duyệt" hôm nay chưa tồn tại | Rõ (đọc contract) | Mọi head và coach được chạy `backlog link` (`head-permissions.v1.json`); cửa chỉ kiểm tra chu trình, cạnh có hiệu lực ngay. "Duyệt" chỉ là bước mới cho cạnh chặn do **máy** đề xuất (T5), trước khi cạnh đó tác động `ready`/`pull_order`. Cạnh agent hay người tự ghi giữ như cũ |
+| 15 | Q1 làm rõ: pkm đã có đúng "hỏi 2 bước" | Rõ (đọc code pkm) | `search` lai (BM25 + vector + tiêu đề, trộn RRF) gieo hạt giống, `related` lan PageRank cá nhân hoá trên graph có loại, cạnh mang lớp `accepted`/`proposed`/`superseded` (trọng số 1.0/0.5/0.3); `neighbors`/`reach` đi cạnh có loại. Đây là tầng **hỏi** tốt, không phải kho sự thật: graph pkm dựng lại từ Markdown. Hướng: kho ở work-item, `fgos-graph` tính thứ tự; pkm index hàng và cạnh (gồm cạnh đề xuất) để hỏi. Một nguồn, hai cách đọc |
+| 16 | `fgos-graph` lặp việc | Rõ (đọc code) | `top_unblock` và `goal_scope` (`packages/work-item/rust/src/query/unblock.rs`) tự đi bao đóng phụ thuộc, chỉ theo `depends_on` (bỏ `parent`, `waits-for`). Cải thiện: thêm truy vấn bao đóng (tổ tiên/hậu duệ, số hàng gỡ chặn), kiểm "cạnh này có tạo chu trình không" trước khi nhận, cạnh thừa (rút gọn bắc cầu); chuyển các chỗ tự đi sang đó (L10) |
 | 13 | Điểm 13–32 cũ (tiêu chí giá trị, hệ goal, theme, chuỗi vision → work item, `goalTier`, quy mô) | **Đã chuyển** (vòng 5) | Sang `ds-paus4buons` (chuỗi goal) và `ds-sknrxghtdg` (thứ tự giá trị); lịch sử ở §5 |
 | 12 | Prior art đồ thị cạnh có kiểu | Rõ (git) | Plan `work-graph-intelligence` (2026-07-17/18, `033ec6acbb`..`84a71355a5`): cycle guard ở cửa ghi duy nhất, đồ thị cạnh có kiểu gộp deps+parent, `discoveredFrom` do runner báo qua kênh report-not-write. Planner đọc lại trước khi thiết kế T1/T5: kênh report-not-write là mẫu sẵn cho "máy đề xuất, không tự ghi" |
 
@@ -78,7 +79,11 @@ phần `priority` còn sống hay không.
 
 | ID | Quyết định | Ngày | Nguồn |
 |---|---|---|---|
-| — | (chưa có; xem mục 6 cho các đề xuất chờ chốt) | — | — |
+| D1 | **Một kho, hai cách đọc.** Cạnh (kể cả cạnh đề xuất) sống trong event store của work-item, là nguồn sự thật duy nhất. `fgos-graph` tính mọi thứ tất định trên cạnh (tầng, chu trình, gỡ chặn). pkm (qua `semantic-search`) chỉ tìm ứng viên theo nghĩa, như không gian `rows` hôm nay; pkm **không** index cạnh và không giữ bản sao đồ thị. Chỉ mở phần graph của pkm (`related`, lan PageRank trên cạnh có loại) khi T0 đo thấy nó tìm ứng viên tốt hơn hẳn vector thuần | 2026-12-20 | Q1 `q-pz74rkggf3`; mục 3 điểm 1, 2, 15; owner "đồng ý với tất cả đề xuất" |
+| D2 | **Cải thiện `fgos-graph` ba chỗ:** truy vấn bao đóng (tổ tiên, hậu duệ, số hàng gỡ chặn) theo mọi kiểu cạnh có thứ tự; kiểm "cạnh này có tạo chu trình không" trước khi nhận; tìm cạnh thừa (rút gọn bắc cầu). `top_unblock` và `goal_scope` của work-item chuyển sang dùng truy vấn bao đóng, xoá đường tự đi (L10) | 2026-12-20 | mục 3 điểm 16; owner, như D1 |
+| D3 | **Duyệt lười.** Chỉ cạnh chặn do **máy** đề xuất cần duyệt; cạnh người hoặc agent tự ghi giữ như hôm nay. Cạnh đề xuất không chặn gì, chỉ hiện ra; ai sắp nhận hàng đó (supervisor khi admit, lead khi claim) thấy cạnh và giữ hoặc bỏ. Owner không duyệt cạnh | 2026-12-20 | Q2 `q-rkf62y32md`; mục 3 điểm 5, 14; owner, như D1 |
+| D4 | **Phán xét tiết kiệm.** Thứ tự: tín hiệu tất định trước (id nhắc trong văn bản, cụm chữ có hướng kiểu "chờ p-…", "sau p-…", "thay p-…", footprint, cùng cha); pkm lọc top-k ứng viên theo hạng; hàng mới không qua bộ phán xét riêng: `backlog add` trả hàng liên quan và agent đang thêm hàng quyết cạnh. LLM riêng chỉ chạy **một lần** trên các hàng tồn, kết quả lưu theo digest văn bản của cặp hàng; nếu T0 cho thấy phụ thuộc ngầm hiếm thì bỏ hẳn bước này. Không pin model; đi qua `fgos dispatch decide` | 2026-12-20 | Q3 `q-oi4vihujeg`; mục 3 điểm 6; owner, như D1 |
+| D5 | **Máy chỉ tự ghi cạnh không chặn** (`related`); mọi cạnh chặn máy tìm ra là đề xuất theo D3. Mở rộng các cờ `backlog link` có sẵn, không thêm kiểu trùng nghĩa | 2026-12-20 | mục 2, mục 3 điểm 10; owner, như D1 |
 
 ## 5. Q&A log
 
@@ -111,53 +116,59 @@ phần `priority` còn sống hay không.
 - 2026-12-20 Owner: "đồng ý: goal phẳng dưới theme".
 - 2026-12-20 Owner: "cần xem lại quy mô của thảo luận này có tách nhỏ tiếp không hay giữ nguyên" (mục 3, điểm 32).
 - 2026-12-20 Shaper khuyên tách hai (A+C ở lại, B tách). Owner: "tách thành 3 shaper có phụ thuộc thứ tự và cắt các nội dung thảo luận, backlog items của từng phần qua thảo luận riêng của nó". Shaper tạo `ds-paus4buons` (chuỗi goal, hàng `p-e6l64hhbvn`, `p-o3dux35b5f`, `p-6ghv7ioeae`, `p-rmyasec76q`, nối `p-28dd950c`) và `ds-sknrxghtdg` (thứ tự giá trị, hàng `p-77sfl6uiyu` phụ thuộc `p-e6l64hhbvn`); discussion này giữ đồ thị cạnh và hàng `p-ma642qgxb6`.
+- 2026-12-20 Vòng 6. Owner hỏi lại ba câu: Q2 "ai duyệt là sao, đang áp dụng chỗ nào, lúc nào"; Q1 "suy nghĩ kỹ", `fgos-graph` có nên cải thiện chỗ nào, "pkm là một dạng trả lời câu hỏi, một câu có thể query 2 bước kết hợp semantic và graph"; Q3 "pkm đủ để phán xét mà không dùng LLM không, nếu không đủ thì nên dùng pkm cho việc gì để tiết kiệm". Shaper đọc code pkm v0.9.0 và `fgos-graph`; kết quả ở mục 3, điểm 14–16.
+- 2026-12-20 Shaper trả lời: duyệt lười; một kho hai cách đọc cộng ba cải thiện `fgos-graph`; pkm cộng tất định, LLM một lần. Owner: "như vậy dùng cả fgos-graph và pkm à". Shaper: cả hai đã có trong hệ, mỗi bên một việc; sửa lại là pkm chưa index cạnh, phần graph của pkm chỉ mở khi T0 đo thấy đáng. Owner: "vậy đồng ý với tất cả đề xuất." Chốt D1–D5, settled.
 
-## 6. Thiết kế đề xuất `{#design}`
+## 6. Thiết kế `{#design}`
 
-Toàn bộ mục này là **đề xuất**, chờ `q-pz74rkggf3`, `q-rkf62y32md`, `q-oi4vihujeg`.
+Đã chốt theo D1–D5.
 
-1. **Một kho, một engine.** Cạnh đã duyệt sống trong event store của work-item; `fgos-graph` (`packages/graph`) tính tầng,
-   chu trình, đường tới hạn, số hàng gỡ chặn. Lý do không dùng graph pkm: dựng từ Markdown render lúc `checkpoint` nên trễ
-   và không thấy cạnh đề xuất; hai kho cho cùng dữ kiện trái L3; `graph.v1.json` đã có `depends-on`, `waits-for`,
-   `related`; 484 hàng mở trong giới hạn 20000 nút.
-2. **Cạnh có kiểu, hướng, bằng chứng, trạng thái "đề xuất".** Mở rộng các cờ đã có của `backlog link` (`--depends-on`,
-   `--parent`, `--discovered-from`, `--merged-into`), không thêm kiểu trùng nghĩa (L10). Máy chỉ tự ghi cạnh không chặn
-   (`related`); cạnh chặn (`depends-on`, `waits-for`) là đề xuất chờ duyệt, kiểm tra chu trình chạy trước khi nhận. Lý do bất
-   đối xứng: thiếu cạnh thì hàng chạy sớm (sửa được), thừa cạnh chặn thì hàng biến khỏi `ready` âm thầm. Mẫu sẵn: kênh
-   report-not-write của `discoveredFrom` (plan `work-graph-intelligence`, 2026-07).
-3. **Tín hiệu tất định trước pkm.** Id nhắc trong văn bản (`p-…`, plan dir, `D-ADR…`), footprint chồng nhau, thiếu thứ tự giữa
-   hàng con cùng cha. Gắn hàng vào goal theo component sở hữu là việc của `ds-paus4buons`.
-4. **pkm là tầng recall**, xếp theo thứ hạng chứ không theo ngưỡng điểm (điểm tương đồng nhiễu dưới 0.90 và đối xứng).
-   Corpus rộng (hàng `done`, plan) là một không gian semantic-search mới, ngưỡng đo riêng.
-5. **Bước phán xét** gán kiểu, hướng, bằng chứng trên ứng viên đã lọc, qua `fgos dispatch decide`; không pin model.
-6. **Phép đo đi trước:** recall@k của cạnh `dependsOn` đã khai trong top-k hàng xóm pkm; nếu thấp thì đề xuất cạnh chỉ dựa
-   trên tín hiệu tất định.
+1. **Một kho, hai cách đọc (D1).** Cạnh sống trong event store của work-item. `fgos-graph` (`packages/graph`) tính tầng,
+   chu trình, đường tới hạn, số hàng gỡ chặn. pkm chỉ tìm ứng viên theo nghĩa; không giữ bản sao đồ thị.
+2. **`fgos-graph` lớn đúng chỗ (D2).** Thêm truy vấn bao đóng, kiểm chu trình cho một cạnh mới, cạnh thừa; work-item bỏ
+   các phép đi graph tự viết.
+3. **Cạnh có kiểu, hướng, bằng chứng, trạng thái "đề xuất" (D5).** Mở rộng `--depends-on`, `--parent`,
+   `--discovered-from`, `--merged-into`. Máy tự ghi `related`; cạnh chặn máy tìm ra là đề xuất. Mẫu sẵn: kênh
+   report-not-write của `discoveredFrom`.
+4. **Duyệt lười (D3).** Cạnh đề xuất hiện ra nhưng không chặn; người nhận hàng (supervisor admit, lead claim) giữ hoặc bỏ.
+5. **Phán xét tiết kiệm (D4).** Tất định trước, pkm lọc, agent thêm hàng tự quyết, LLM một lần trên hàng tồn có cache.
+6. **Phép đo đi trước:** recall@k của cạnh `dependsOn` đã khai trong top-k hàng xóm pkm; tỉ lệ phụ thuộc ngầm; so `related`
+   của pkm với vector thuần.
 
 ```mermaid
 flowchart LR
-  A[hàng mới hoặc hàng đổi] --> B[pkm: top-k hàng xóm]
-  A --> C[tín hiệu tất định: id, footprint, cùng cha]
-  B --> D[bước phán xét: kiểu, hướng, bằng chứng]
-  C --> D
-  D -->|không chặn| E[tự ghi cạnh related]
-  D -->|chặn| F[cạnh đề xuất]
-  F -->|duyệt| G[event store work-item]
+  A[hàng mới hoặc hàng đổi] --> C[tín hiệu tất định: id, cụm chữ có hướng, footprint, cùng cha]
+  A --> B[pkm: top-k ứng viên theo nghĩa]
+  B --> J[agent thêm hàng hoặc LLM một lần trên hàng tồn]
+  C --> K{chặn?}
+  J --> K
+  K -->|không| E[tự ghi cạnh related]
+  K -->|có| F[cạnh đề xuất, chưa chặn]
+  F -->|người nhận hàng giữ| G[event store work-item]
   E --> G
-  G --> H[fgos-graph: tầng, chu trình, gỡ chặn]
+  G --> H[fgos-graph: tầng, chu trình, bao đóng, gỡ chặn]
   H --> I[ds-sknrxghtdg: thứ tự giá trị]
 ```
 
 ## 7. Danh mục hạng mục `{#tasks}`
 
-Tám hạng mục ứng viên; số trong ngoặc là use case của hàng `p-ma642qgxb6`.
+Chín hạng mục; số trong ngoặc là use case của hàng `p-ma642qgxb6`.
 
 ### T0. Phép đo nền `{#task-measure}`
 Recall@k của cạnh `dependsOn` đã khai báo; kiểm tra tool `related` của pkm; đo nhiễu trên corpus hiện tại; độ chính xác
 khớp hàng với goal (phục vụ `ds-paus4buons`); độ phủ của từng tín hiệu. Chặn T4, T5.
 Verify: một báo cáo đo trong `reports/` của plan, có bảng recall@1/3/5/10 và bảng độ phủ.
 
-### T1. Kiểu cạnh, trạng thái đề xuất, cửa duyệt `{#task-edge-kinds}` (5, 16)
-Mở rộng work-item door: kiểu `waits-for`, `related`, `duplicates`, `supersedes`; trạng thái "đề xuất"; verb duyệt; đánh dấu
+### T1a. `fgos-graph`: bao đóng, kiểm chu trình cho cạnh mới, cạnh thừa `{#task-graph}` (D2)
+
+Thêm ba truy vấn vào `packages/graph/contracts/graph.v1.json`; chuyển `top_unblock`, `goal_scope` của work-item sang dùng
+chúng và xoá đường tự đi. Không chờ gì.
+
+Verify: test contract của `fgos-graph` xanh; `fgos backlog query top-unblock` cho cùng kết quả trên đồ thị chỉ có
+`dependsOn` và tính thêm `parent`, `waits-for`.
+
+### T1. Kiểu cạnh, trạng thái đề xuất, duyệt lười `{#task-edge-kinds}` (5, 16)
+Mở rộng work-item door: kiểu `waits-for`, `related`, `duplicates`, `supersedes`; trạng thái "đề xuất" không chặn; verb giữ hoặc bỏ dùng khi admit hoặc claim (D3); đánh dấu
 cũ khi hàng hoặc cạnh đổi. Mở rộng cửa hiện có, không đắp cạnh bên (L10); đổi contract thì chuyển mọi caller cùng lúc.
 Verify: `packages/work-item/contracts/backlog-door.v1.json` cập nhật và test của contract xanh.
 
@@ -175,7 +186,7 @@ theo nguyên nhân, kiểm tra cạnh đã khai, hàng cũ đã được làm. C
 Verify: phép đo ngưỡng như `measure-advice-floor.md`.
 
 ### T5. Bước phán xét và đề xuất cạnh từ pkm `{#task-judge}` (5, 11)
-Hàng xóm pkm giao với tín hiệu T2, bước phán xét gán kiểu, hướng, bằng chứng, ghi thành cạnh đề xuất. Chờ T0 và T1.
+Theo D4: hàng mới do agent thêm hàng quyết; hàng tồn qua một lượt LLM có cache theo digest, chỉ khi T0 cho thấy đáng. Chờ T0 và T1.
 Verify: precision của đề xuất trên bộ nhãn; không cạnh chặn nào được ghi mà chưa duyệt.
 
 ### T6. Impact và giải thích thứ tự `{#task-impact}` (10, 11, 13)
@@ -194,4 +205,20 @@ T8 (mô hình giá trị) và T9 (goal ứng viên) đã chuyển sang `ds-sknrx
 
 ## Hand-off
 
-Chưa đủ điều kiện chuyển planner: chờ trả lời `q-pz74rkggf3`, `q-rkf62y32md`, `q-oi4vihujeg` (mục 3, điểm 1, 2, 5, 6). Điểm 3, 4, 7 không chặn hand-off: chúng là phép đo của T0.
+discussion: settled
+
+- **Outcome:** backlog có đồ thị cạnh đúng và đủ để thứ tự giá trị (`ds-sknrxghtdg`) không chọn việc bị chặn và đếm đúng
+  việc gỡ chặn; cạnh do máy tìm, người nhận hàng xác nhận cạnh chặn.
+- **Constraints:** D1–D5; L3 (một kho), L10 (mở rộng qua cửa `backlog link`, đổi contract thì chuyển mọi caller);
+  không pin model; prior art ở mục 3 điểm 10–12 đọc trước khi thiết kế T1 và T5.
+- **Non-goals:** mô hình giá trị và thứ tự (`ds-sknrxghtdg`); goal, theme, gắn hàng vào goal (`ds-paus4buons`); pkm giữ
+  bản sao đồ thị; owner duyệt cạnh.
+- **Acceptance criteria** (chưa đánh dấu nên đều `core`):
+  1. `fgos-graph` có ba truy vấn của D2; `top_unblock` và `goal_scope` dùng chúng, đường cũ đã xoá.
+  2. `backlog link` nhận kiểu mới và trạng thái đề xuất; cạnh đề xuất không đổi `ready` cho tới khi được giữ.
+  3. Không cạnh chặn nào do máy ghi mà chưa qua người nhận hàng.
+  4. Báo cáo T0 có recall@1/3/5/10, tỉ lệ phụ thuộc ngầm, so `related` của pkm với vector thuần.
+  5. `backlog add` trả hàng liên quan kèm lý do một dòng.
+  6. Chỉ số chất lượng đồ thị (T7) đọc được bằng một lệnh, đối chiếu trước và sau.
+- **Open, chỉ chặn một phần:** điểm 3, 4, 7 (phép đo T0) chặn T4, T5 và việc có chạy LLM một lần hay không.
+- **Source:** `p-ma642qgxb6`; D1–D5 ở mục 4.
