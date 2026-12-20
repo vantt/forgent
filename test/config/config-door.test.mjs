@@ -91,7 +91,8 @@ test('fix creates the machine files once as the repair a check offered and refus
   const first = call('fix', args);
   assert.deepEqual(first.changed.map((c) => [c.fix, c.path]), [['create-machine-files', 'private/gateway-token']]);
   assert.deepEqual(first.skipped, ['not-a-repair']);
-  assert.deepEqual([mode(path.join(d.global, 'private')), mode(path.join(d.global, 'private/gateway-token'))], ['700', '600']);
+  // Windows has no mode bits to read: the door reports the private mode there and sets none (config spec, gate G4).
+  if (process.platform !== 'win32') assert.deepEqual([mode(path.join(d.global, 'private')), mode(path.join(d.global, 'private/gateway-token'))], ['700', '600']);
   assert.deepEqual(call('fix', args).changed, [], 'a second run changes nothing');
   assert.equal(refusal('fix', { ...args, class: 'confined' }).id, 'config-write-confined');
 });
