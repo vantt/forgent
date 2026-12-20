@@ -46,6 +46,8 @@ Run `wf-run-1792220971594-ec5449e2` wrote version 2 from the draft that council 
 
 Event Store owns one decision: how an event of any fgOS domain becomes durable on the machine that wrote it, how it is sealed into immutable git objects on that machine's own ref, how those refs are shared between machines, and how the union of all of it is read back in one deterministic order. Work is the first consumer; porting, observe and decisions follow, and identity (the shared directory of agent sessions across machines, stream `project:identity`, docs/platform/identity/spec.md section 5) is a registered consumer in `packages/event-store/contracts/consumers.v1.json`, whose rebuild only drops its cache because its fold lives in the Rust identity crate.
 
+An event is not a signal. An event is a durable past fact with its full payload, pulled by whoever reads the union; losing one is a defect. A signal is a lossy push pointer that only says "something changed"; losing one only delays a reaction. A reactor woken by a signal re-reads events or state before it acts, so it must be idempotent and guarded against loops, and one signal may stand for many events. Event Store owns events only; it sends no signal and runs no daemon (section 3).
+
 Event truth stops being files in the git work tree. An event is appended to an open log outside the work tree and acknowledged after `fsync`; it is then sealed, on a cadence, into a commit on `refs/fgos/events/<machine-id>` through git plumbing that touches no index, no work tree, no HEAD and no hook-running porcelain. Machines exchange events by pushing their own ref and fetching the others; the read side is the union by event hash. Views are caches owned by consumers and are rebuildable.
 
 ## 2. Decisions this spec implements
