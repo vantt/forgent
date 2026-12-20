@@ -29,12 +29,12 @@ driver's argv (`--git-dir` of a linked worktree, `-c` set), the scrubbed environ
 
 Windows scratch runs (branch deleted): 50635807306 (groups of `test/git/**`, holder-lock, queue, scripts and cargo `fgos-holder-lock fgos-git fgos-land`
 + `windows_borrow windows_git_custody windows_lock_hold_route`: all green except two named below), 50638986974 (re-run of the two last
-groups after the final test fixes), scratch-6 for `fgos-identity`, `fgos-git` and `test/identity/mint-door.test.mjs` (result in the commit
-that follows). Linux: `npm test` of every touched file green (168 + 66 + 18 cases); `cargo test -p fgos-git --lib remote` green.
+groups after the final test fixes), 50640300645 (`cargo test -p fgos-git` green; `fgos-identity` green except the case below; `test/identity/mint-door.test.mjs` green). Linux: `npm test` of every touched file green (168 + 66 + 18 cases); `cargo test -p fgos-git --lib remote` green.
 
 ## Not done / hand-overs
 
 - `test/cli/fgos-lock-fence.test.mjs:33` (phase 6): the message names no holder pid on Windows because holders of a lock are not listable there (holder-lock spec). The test should expect the pid only where holders are listable.
-- `test/git/native-load.test.mjs:144` (`real append and read go through the raw store handle`) was `event-store-unsupported-platform`; it belongs to the Event Store phase and passes or fails with it (see the last run in the final message).
+- `test/git/native-load.test.mjs:144` (`real append and read go through the raw store handle`) was red with `event-store-unsupported-platform` in the last run of this phase, taken before the Event Store phase landed; re-measure after it.
+- `packages/identity/rust/tests/project.rs:266` (`the_main_root_answers_the_shared_root_table`, identity owner): the root comes back as `\\?\C:\...` where the test expects `C:\...\home/proj`; a verbatim-path spelling difference, not touched here.
 - Footprint overlaps, all test files: `test/cli/helpers/windows-gaps.mjs` (+ `borrowed-hooks`), `test/helpers/git-spawn-spy.mjs`, `test/scripts/test-git-config-guard.test.mjs`.
 - Spec: `docs/platform/holder-lock/spec.md` and `docs/platform/git/spec.md` state the Windows door; the Git spec still lists hook execution on Windows under E4 "only after driver".
