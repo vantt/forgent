@@ -7,6 +7,7 @@ priority: P2
 blockedBy: []
 source:
   - p-guggj5ur4z
+  - p-kjljfqhh3h
 footprint:
   - plans/261220-1334-fast-p-guggj5ur4z/**
   - scripts/lib/host-bin.mjs
@@ -24,11 +25,11 @@ A commit in a linked worktree finds the activated host through the main checkout
 ## Acceptance criteria
 
 1. [core] `resolveActiveHostBin` falls back to the main checkout's activation when the walk up from a linked worktree finds none, never to another repository's checkout; owning proof: `test/util/host-bin.test.mjs`.
-2. [core] A commit made inside a fresh linked worktree with `FGOS_HOST_BIN` unset passes the hook (observed on the branch that landed this change).
+2. [core] A commit made inside a fresh linked worktree with `FGOS_HOST_BIN` unset passes the hook using the active release (observed on the branch that landed this change); this also meets the done-when of `p-kjljfqhh3h`.
 
 ## Non-goals
 
-- The stale `~/.local/bin/fgos` 0.2.0 shim and the doctor check for it (row `p-kjljfqhh3h`).
+- The doctor warning for a stale `~/.local/bin/fgos` shim (its own row).
 - Provisioning `.fgos/config.yaml` into new worktrees.
 
 ## Phases
