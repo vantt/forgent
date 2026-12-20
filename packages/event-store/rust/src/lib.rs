@@ -33,6 +33,8 @@ pub mod sync;
 
 mod commit_memo;
 mod fence;
+#[cfg(windows)]
+mod windows_private_dir;
 
 pub mod diagnostics;
 pub mod export;

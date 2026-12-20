@@ -7,10 +7,7 @@ use crate::{
     layout::{Layout, StreamId},
     locks::acquire_append,
 };
-use std::{
-    fs::{self, File},
-    path::PathBuf,
-};
+use std::{fs, path::PathBuf};
 #[derive(Debug)]
 pub struct Rotation {
     pub segment: Option<PathBuf>,
@@ -55,7 +52,10 @@ pub fn rotate_guarded(
         .unwrap_or(read_hint(&paths.hwm())?.unwrap_or(0));
     let mut segment = None;
     if let Some(first) = active.events.first() {
-        File::open(paths.active())
+        // Write access: flushing a file handle needs it on Windows.
+        fs::OpenOptions::new()
+            .write(true)
+            .open(paths.active())
             .and_then(|f| f.sync_all())
             .map_err(io("sync_file", &paths.active()))?;
         point(fs, Point::AfterRotationFsync)?;

@@ -118,19 +118,40 @@ pub fn seal_held(layout: &Layout) -> Result<bool, Error> {
         .map_err(|e| Error::new(ErrorCode::EventStoreIo, format!("probe event-seal: {e}")))
 }
 
-/// The one rule for a lock directory: a real directory (never a link) with mode 0700. Where modes do not exist
-/// nothing can be shown to be private, so it never holds.
-fn is_private_directory(meta: &fs::Metadata) -> bool {
-    if !meta.is_dir() || meta.file_type().is_symlink() {
+/// A directory that is a link of any kind: a symbolic link, or on Windows a junction or other reparse point.
+fn is_link(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+/// The one rule for a lock directory: a real directory (never a link) that only its owner can write to: mode 0700 on
+/// Unix, an access list without a write entry for a broad account on Windows (`windows_private_dir`). Where neither
+/// exists nothing can be shown to be private, so it never holds.
+fn is_private_directory(path: &Path, meta: &fs::Metadata) -> bool {
+    if !meta.is_dir() || is_link(meta) {
         return false;
     }
     #[cfg(unix)]
     {
+        let _ = path;
         use std::os::unix::fs::PermissionsExt;
         meta.permissions().mode() & 0o777 == 0o700
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
+        crate::windows_private_dir::is_private(path)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
         false
     }
 }
@@ -140,13 +161,18 @@ fn validate_directory(
     fs: &dyn FileSystem,
 ) -> Result<fgos_holder_lock::Guarantee, Error> {
     let dir = layout.root.join("locks");
-    let valid = fs::symlink_metadata(&dir).is_ok_and(|meta| is_private_directory(&meta));
+    let valid = fs::symlink_metadata(&dir).is_ok_and(|meta| is_private_directory(&dir, &meta));
     if !valid {
         return Err(Error::new(
             ErrorCode::EventStoreLockDirInvalid,
             format!(
-                "{} must be an existing 0700 directory; run fgos doctor --fix (event-store-lock-dirs)",
-                dir.display()
+                "{} must be an existing {} directory; run fgos doctor --fix (event-store-lock-dirs)",
+                dir.display(),
+                if cfg!(windows) {
+                    "private (no write access for other accounts)"
+                } else {
+                    "0700"
+                }
             ),
         ));
     }
@@ -214,7 +240,7 @@ fn real_directory(path: &Path) -> Result<(), Error> {
         _ => {}
     }
     let meta = fs::symlink_metadata(path).map_err(io_failure)?;
-    if !meta.is_dir() || meta.file_type().is_symlink() {
+    if !meta.is_dir() || is_link(&meta) {
         return Err(unsafe_directory(path));
     }
     Ok(())
@@ -232,7 +258,7 @@ pub fn prepare_directories(open_root: &Path) -> Result<bool, Error> {
     let mut changed = false;
     for dir in &dirs {
         match fs::symlink_metadata(dir) {
-            Ok(meta) => changed = changed || !is_private_directory(&meta),
+            Ok(meta) => changed = changed || !is_private_directory(dir, &meta),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => changed = true,
             Err(error) => return Err(io_failure(error)),
         }
@@ -242,6 +268,10 @@ pub fn prepare_directories(open_root: &Path) -> Result<bool, Error> {
     for dir in &dirs {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(io_failure)?;
+    }
+    #[cfg(windows)]
+    for dir in &dirs {
+        crate::windows_private_dir::make_private(dir).map_err(io_failure)?;
     }
     Ok(changed)
 }
@@ -267,16 +297,41 @@ mod prepare_tests {
         assert!(prepare_directories(&open_root).unwrap());
         assert!(!prepare_directories(&open_root).unwrap());
         let locks = open_root.join("locks");
-        assert!(is_private_directory(&fs::symlink_metadata(&locks).unwrap()));
+        assert!(is_private_directory(
+            &locks,
+            &fs::symlink_metadata(&locks).unwrap()
+        ));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&locks, fs::Permissions::from_mode(0o755)).unwrap();
             assert!(!is_private_directory(
+                &locks,
                 &fs::symlink_metadata(&locks).unwrap()
             ));
             assert!(prepare_directories(&open_root).unwrap());
-            assert!(is_private_directory(&fs::symlink_metadata(&locks).unwrap()));
+            assert!(is_private_directory(
+                &locks,
+                &fs::symlink_metadata(&locks).unwrap()
+            ));
+        }
+        #[cfg(windows)]
+        {
+            let granted = std::process::Command::new("icacls")
+                .arg(&locks)
+                .args(["/grant", "*S-1-1-0:(OI)(CI)(M)"])
+                .status()
+                .unwrap();
+            assert!(granted.success());
+            assert!(!is_private_directory(
+                &locks,
+                &fs::symlink_metadata(&locks).unwrap()
+            ));
+            assert!(prepare_directories(&open_root).unwrap());
+            assert!(is_private_directory(
+                &locks,
+                &fs::symlink_metadata(&locks).unwrap()
+            ));
         }
     }
 

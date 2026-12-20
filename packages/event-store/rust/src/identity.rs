@@ -8,10 +8,7 @@ use crate::{
 use crate::{errors::io, validation::valid_store_id};
 use fgos_identity::machine::valid_machine_id;
 use serde::{Deserialize, Serialize};
-use std::{
-    fs::{self, File},
-    path::Path,
-};
+use std::{fs, path::Path};
 fn moved(detail: impl Into<String>) -> Error {
     Error::new(ErrorCode::EventStoreStoreMoved, detail)
 }
@@ -42,7 +39,8 @@ pub struct StoreIdentity {
     pub created_at: String,
     pub common_dir: String,
     /// File identity of the common directory: `<st_dev>:<st_ino>` on Linux,
-    /// `<volume-uuid-32-lowercase-hex>:<st_ino>` on macOS.
+    /// `<volume-uuid-32-lowercase-hex>:<st_ino>` on macOS, `<volume-serial-16-lowercase-hex>:<file-id-32-lowercase-hex>`
+    /// on Windows (the 128-bit NTFS/ReFS file id of the directory).
     pub common_dir_dev_ino: String,
 }
 #[cfg(target_os = "linux")]
@@ -153,7 +151,52 @@ fn dev_ino(path: &Path) -> Result<String, Error> {
     }
     Ok(format!("{hex}:{}", meta.ino()))
 }
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+fn dev_ino(path: &Path) -> Result<String, Error> {
+    use std::os::windows::{fs::OpenOptionsExt as _, io::AsRawHandle as _};
+    use windows_sys::Win32::{
+        Foundation::HANDLE,
+        Storage::FileSystem::{
+            FileIdInfo, GetFileInformationByHandleEx, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO,
+        },
+    };
+    // A directory handle needs backup semantics; no access right beyond attribute reads is asked for.
+    let dir = fs::OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .map_err(io("open", path))?;
+    let mut info = FILE_ID_INFO {
+        VolumeSerialNumber: 0,
+        FileId: unsafe { std::mem::zeroed() },
+    };
+    // SAFETY: the handle is open for the whole call and `info` is a writable `FILE_ID_INFO` of the size passed.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            dir.as_raw_handle() as HANDLE,
+            FileIdInfo,
+            (&mut info as *mut FILE_ID_INFO).cast(),
+            std::mem::size_of::<FILE_ID_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        let err = std::io::Error::last_os_error();
+        // ERROR_INVALID_PARAMETER: the file system keeps no 128-bit file id (FAT, some network shares).
+        if err.raw_os_error() == Some(87) {
+            return Err(Error::new(
+                ErrorCode::EventStoreUnsupportedFilesystem,
+                format!("{} has no persistent file id ({err})", path.display()),
+            ));
+        }
+        return Err(io("file_id", path)(err));
+    }
+    Ok(format!(
+        "{:016x}:{:032x}",
+        info.VolumeSerialNumber,
+        u128::from_le_bytes(info.FileId.Identifier)
+    ))
+}
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn dev_ino(_: &Path) -> Result<String, Error> {
     Err(Error::new(
         ErrorCode::EventStoreUnsupportedPlatform,
@@ -195,9 +238,7 @@ impl StoreIdentity {
             }
         }
         if removed {
-            File::open(&layout.root)
-                .and_then(|f| f.sync_all())
-                .map_err(io("sync_dir", &layout.root))?;
+            crate::fsio::sync_dir(&layout.root)?;
         }
         Ok(())
     }
@@ -258,9 +299,7 @@ impl StoreIdentity {
         fs::create_dir_all(&layout.root).map_err(io("create_dir_all", &layout.root))?;
         // Persist newly created directory entries as well as store.json itself.
         for parent in [layout.root.parent().unwrap(), layout.common_dir.as_path()] {
-            File::open(parent)
-                .and_then(|f| f.sync_all())
-                .map_err(io("sync_dir", parent))?;
+            crate::fsio::sync_dir(parent)?;
         }
         fgos_durable_file::install_once(&layout.root, "store.json", &line(&identity)?)
             .map_err(|e| io("install_once", &layout.root.join("store.json"))(e.source))?;
