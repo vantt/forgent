@@ -1,6 +1,6 @@
 # Phase 1: Execute fast-lane row p-ttkcd62qbb
 
-Parked: workflow propose for apps/fgos slices answers host-output-unreadable through the lead socket; cannot open the phase case. Lifts: supervisor.
+Lifted: the owner ran the proposal outside the cage and approved the frame (q-ru5esxd7ar); case wf-run-1797770881753-970861e0 is open. Relay fault tracked as row p-xwdn7jbma3.
 
 ## Inputs
 
