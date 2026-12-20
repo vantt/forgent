@@ -9,7 +9,11 @@ import path from 'node:path';
 /** A directory holding one stub executable per command, removed when the calling test file ends; pass it as a session `pathEnv`. */
 export function stubAgentCliDir(...commands) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-agent-clis-'));
-  for (const command of commands) fs.writeFileSync(path.join(dir, command), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  // A Windows lookup finds a program through PATHEXT, so the stub there is a .cmd file; elsewhere an executable script.
+  for (const command of commands) {
+    if (process.platform === 'win32') fs.writeFileSync(path.join(dir, `${command}.cmd`), '@exit /b 0\r\n');
+    else fs.writeFileSync(path.join(dir, command), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  }
   after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

@@ -103,7 +103,9 @@ function builtCase(tmp) {
   ]);
   return run.caseId;
 }
-const nodeExit = (code) => `"${process.execPath}" -e "process.exit(${code})"`;
+// The command runs through the platform shell. `cmd /C` does not read a quoted program path or a nested quote the way
+// `sh -c` does, so on Windows the command names `node` bare and takes a script with no quote or parenthesis in it.
+const nodeExit = (code) => (process.platform === 'win32' ? `node -e process.exitCode=${code}` : `"${process.execPath}" -e "process.exit(${code})"`);
 const gateArgs = (id) => ['workflow', 'gate', id, '--worktree', '.', '--writes', 'README.md', '--capability', 'code:implement'];
 /** The project declares the command its gate runs; the gate has no flag to name another. */
 function declareGate(tmp, command) {

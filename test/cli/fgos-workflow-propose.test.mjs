@@ -16,6 +16,7 @@ import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
+import { windowsGap } from './helpers/windows-gaps.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -111,8 +112,8 @@ test('the proposal writes nothing, and the lines it generates are accepted by th
   const reservations = () => eventsOf({ repoRoot: tmp, caseId }).filter((e) => e.type === 'reservation');
   // A dispatch settles its milestone only when its confined worker runs, and macOS has no confinement backend yet, so
   // the later lines (which enter on a milestone an earlier one produced) are refused there; the parser, the worktree and
-  // the start above are proven on every platform.
-  const unconfined = macosGap('confinement');
+  // the start above are proven on every platform. Windows has no confinement backend either.
+  const unconfined = macosGap('confinement') || windowsGap('confinement');
   if (unconfined) {
     t.diagnostic(`dispatch lines not run: ${unconfined}`);
     return;

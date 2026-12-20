@@ -20,6 +20,7 @@ import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
 import { capabilityServedBy, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
+import { windowsGap } from './helpers/windows-gaps.mjs';
 
 
 /** A project whose one stub executor runs `echo-worker.mjs` in a bwrap seat; the worker first runs `prelude`. */
@@ -104,11 +105,10 @@ test('fgos run "<prompt>" builds a read-only unit from the prompt, runs it and p
   assert.deepEqual(unit.writes, []);
 });
 
-// A writing run on every platform, Windows included, is served by the host (there is no Node route left). On Linux
-// it commits only the declared path on the worktree's branch, through the engine's custody of the linked worktree.
-// On Windows the host stops it before any unit run where the Config crate stops every reader there: a project
-// config file cannot be read without a no-follow open (config-platform-unsupported), and nothing is committed.
-test('fgos run --writes commits the declared path through custody on the linked worktree branch, and is refused by the config door on Windows', { skip: macosGap('confinement') }, () => {
+// A writing run is served by the host on every platform (there is no Node route left). It commits only the declared
+// path on the worktree's branch, through the engine's custody of the linked worktree. The stub seat is confined by
+// bwrap, which Windows lacks, so the run is proven where a confinement backend exists.
+test('fgos run --writes commits the declared path through custody on the linked worktree branch', { skip: macosGap('confinement') || windowsGap('confinement') }, () => {
   // The worker writes the declared file in its cwd (the worktree) beside its result.
   const tmp = setupTestRepo({ prelude: "fs.writeFileSync('notes.md', 'notes\\n');" });
   fs.writeFileSync(path.join(tmp, '.gitignore'), '.fgos/\necho-worker.mjs\n');
@@ -116,15 +116,7 @@ test('fgos run --writes commits the declared path through custody on the linked 
   execFileSync('git', ['commit', '-qm', 'seed'], { cwd: tmp, stdio: 'ignore' });
   const worktree = path.join(makeFixtureDir('fgos-cli-run-wt-'), 'wt');
   execFileSync('git', ['worktree', 'add', '-q', '-b', 'wt', worktree], { cwd: tmp, stdio: 'ignore' });
-  const seed = execFileSync('git', ['-C', worktree, 'rev-parse', 'wt'], { encoding: 'utf8' }).trim();
   const run = spawnFgos(['run', 'Write the notes', '--capability', 'docs:write', '--writes', 'notes.md', '--worktree', worktree, '--dir', tmp], { cwd: tmp, encoding: 'utf8' });
-  if (process.platform === 'win32') {
-    assert.equal(run.status, 4, run.stderr || run.stdout);
-    assert.match(run.stderr, /^fgos: config-platform-unsupported file=\.fgos\\config\.yaml/, run.stderr);
-    assert.equal(execFileSync('git', ['-C', worktree, 'rev-parse', 'wt'], { encoding: 'utf8' }).trim(), seed);
-    assert.equal(fs.existsSync(path.join(tmp, '.fgos', 'assignments')), false);
-    return;
-  }
   assert.equal(run.status, 0, run.stderr || run.stdout);
   assert.equal(JSON.parse(run.stdout).data.outcome, 'pass', run.stdout);
   const committed = execFileSync('git', ['-C', worktree, 'log', '-1', '--format=', '--name-only', 'wt'], { encoding: 'utf8' });
