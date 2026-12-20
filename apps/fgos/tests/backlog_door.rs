@@ -937,7 +937,7 @@ fn a_proposed_edge_changes_nothing_until_accepted_and_goes_stale_when_a_title_mo
         };
         door.set(id, &todo, &WriteOpts::default()).unwrap();
     }
-    let ready = |door: &Door| door.query("ready", None).unwrap()["ready"].clone();
+    let ready = |door: &Door| door.query("ready", None, &[]).unwrap()["ready"].clone();
     let before = ready(&door);
     let propose = LinkOp::Propose {
         evidence: "the text names it".into(),
