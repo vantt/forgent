@@ -68,7 +68,7 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 | 13 | Quét thô backlog theo theme | Đề xuất (`ds-h3mryszto4` vòng 3) | Theo từ khoá tiêu đề, 483 hàng `proposed`: GA ~127, GB ~38, GC ~85, GD ~109, GE ~25, GF ~8, không gắn được ~91. Thô; phần gắn đúng làm theo điểm 8. Phát hiện: backlog gần như toàn việc cho chính fgOS |
 | 14 | Goal đầu tiên thuộc GB, nhưng GA xếp trên | Mở (owner hỏi vòng 2: "goal 1 nên hiểu là gì") | "Goal 1" chỉ là goal đầu tiên được ghi vào store, không phải goal quan trọng nhất. GA (thông + nhanh) chưa có goal nào; nếu chỉ ghi goal GB, nó đứng hạng 1 chỉ vì là goal active duy nhất. Đề xuất: đặt một goal cho GA cùng lúc, hạng trên goal GB |
 | 15 | Một chủ sở hữu cho chuỗi hướng | **Owner nghiêng về component mới (vòng 6); chờ q-yjcuoi2crm để declare** | Owner: "hướng B hơn, vì như vậy thậm chí có thể giúp chuẩn hóa lại vision/mission/theme. goal vẫn thuộc work-item". Đề xuất row `direction`: owns vision, mission, strategic theme (hạng, trạng thái, ngày xem lại), quy tắc mỗi goal nêu một theme và hạng goal theo thứ tự theme, người ghi theme; paths: file theme, `core/instructions/mission-boundary.md`; spec `docs/platform/project-direction/spec.md`; mustNotOwn: bản ghi goal và cửa backlog (`work-item`), thứ tự kéo (`supervision`). Goal vẫn là item `workType: goal` của `work-item`. Hôm nay: vision ở `README.md`/`AGENTS.md` không chủ; mission D-ADR0035 ở `platform-foundations.md` (row `platform-foundations`) và `mission-boundary.md`; narrative D-ADR0035 ở chỗ đã mint, spec mới trỏ tới. Giới hạn: kiểm coverage không chạy trên `plans/` (`layers.yaml` dòng 132). Component mới cần câu hỏi owner đã trả lời (`authority declare --approved-by`) Vòng 7–8: shaper đề xuất chuyển nghĩa goal sang `direction`, giữ bản ghi ở `work-item`; owner bác: "sao phải chuyển nghĩa đi, như vậy một sự thật ở 2 nơi à". Đúng: nghĩa của goal gắn liền với các field của nó (`goal-rank`, `active`, `reviewed`, `ceiling`), tách ra là hai spec cùng mô tả goal và sẽ trôi lệch. Chốt hướng (vòng 8): **goal trọn vẹn ở `work-item`** (nghĩa, field, cửa, ai ghi, khi đóng). `direction` chỉ giữ vision, mission, theme và thứ tự theme; ranh giới giữa hai bên là một tham chiếu: goal nêu theme của nó, `direction` không nói gì về goal ngoài câu trỏ sang `work-item` |
-| 16 | Ràng buộc goal ↔ theme: chắc hay tuỳ chọn | **Đang hỏi owner (vòng 9, chat)** | Owner: "chổ ràng buộc goal-theme chưa vững chắc và là optional với goal và cũng đồng nghĩa theme (nếu có) để cho người hiểu và không tham gia vào cơ chế pick item order?". Đúng với thiết kế hiện tại: `pull_order` không đọc theme; theme chỉ vào thứ tự qua `goal-rank` do người ghi goal đặt; goal nêu theme trong `why` (prose), không ai kiểm. Phương án: A. giữ như vậy; B. goal mang fact `theme` bắt buộc (id GA…GF lấy từ file theme của `direction`), cửa từ chối goal không có theme hoặc theme không có trong danh sách; `query goals` nhóm theo theme (lộ ngay theme active không có goal, như GA ở điểm 14); hạng vẫn do người đặt, máy không kiểm thứ tự; C. như B, thêm cảnh báo khi `goal-rank` ngược thứ tự theme. Theme không bao giờ là khoá riêng trong `pull_order` (sẽ là tín hiệu kép với `goal-rank`). Shaper khuyến nghị B |
+| 16 | Ràng buộc goal ↔ theme: chắc hay tuỳ chọn | **Owner chọn B (vòng 11, chat)** | Owner: "chổ ràng buộc goal-theme chưa vững chắc và là optional với goal và cũng đồng nghĩa theme (nếu có) để cho người hiểu và không tham gia vào cơ chế pick item order?". Đúng với thiết kế hiện tại: `pull_order` không đọc theme; theme chỉ vào thứ tự qua `goal-rank` do người ghi goal đặt; goal nêu theme trong `why` (prose), không ai kiểm. Phương án: A. giữ như vậy; B. goal mang fact `theme` bắt buộc (id GA…GF lấy từ file theme của `direction`), cửa từ chối goal không có theme hoặc theme không có trong danh sách; `query goals` nhóm theo theme (lộ ngay theme active không có goal, như GA ở điểm 14); hạng vẫn do người đặt, máy không kiểm thứ tự; C. như B, thêm cảnh báo khi `goal-rank` ngược thứ tự theme. Theme không bao giờ là khoá riêng trong `pull_order` (sẽ là tín hiệu kép với `goal-rank`). Shaper khuyến nghị B Hệ quả: file theme vẫn là prose (q-kysu2mefsr A) nhưng cần một danh sách id máy đọc được (id GA…GF, trạng thái) ở đầu file, như frontmatter; `project-direction` công bố danh sách đó như một contract, cửa của `work-item` đọc nó để kiểm. Hướng phụ thuộc `work-item` → contract của `project-direction` do `fgos coding authority check` phán khi declare |
 | 17 | Tên và tầng của component mới | **Owner đề xuất (vòng 10): `project-direction`, ở core; hỏi lại q-yjcuoi2crm** | `domain-scope` tính theo đường dẫn (`layers.yaml` dòng 108–127): mọi thứ ngoài `domains/<name>/` là core, nên spec `docs/platform/project-direction/` vốn là core; `domain: coding` trên các hàng là domain của việc xây, không phải tầng của component; `fgos coding authority` là verb của domain coding nhưng model là của cả project. Tên `project-direction` đúng hơn: core định nghĩa **hình** (vision, mission, theme, thứ tự, người ghi) mà mọi project dùng fgOS giữ, **nội dung** là của từng project, đặt ở đường dẫn lấy từ `fgos convention`, không hard-code `plans/` (phục vụ mission #1/#2). Alias `direction`, `định hướng dự án` |
 
 ## 4. Quyết định đã chốt
@@ -125,6 +125,8 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 - 2026-12-20 Vòng 10. Owner: "component mới có nên goại là project-direction và đặt ở core, không phải coding?". Shaper:
   đồng ý tên; component vốn là core theo đường dẫn; tách hình (core) khỏi nội dung (từng project). Hỏi lại q-yjcuoi2crm.
 
+- 2026-12-20 Vòng 11. Owner: "Anh chọn B cho Câu hỏi: liên kết goal ↔ theme". Ghi điểm 16; §6 và hạng mục A1b.
+
 ## 6. Thiết kế đề xuất `{#design}`
 
 Đề xuất. Owner đã đồng ý điểm 1–5 ở §3 (chưa D-ID). Các phần đánh dấu (A) theo phương án khuyến nghị của câu hỏi đang chờ;
@@ -134,7 +136,10 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 quả cụ thể, phẳng, thuộc một theme, Done-when đo được, thứ hạng, `ceiling`) → work item (trỏ một goal qua trường `goal`).
 
 **Chủ sở hữu (điểm 15, q-yjcuoi2crm):** component mới `project-direction` (core) giữ vision, mission, strategic theme và thứ tự theme, một spec `docs/platform/project-direction/spec.md` là chỗ duy nhất của tri thức đó (kể cả ai ghi theme); skill chỉ trỏ tới.
-Goal trọn vẹn ở `work-item` (nghĩa, field, cửa, ai ghi, khi đóng), một chỗ duy nhất. `project-direction` chỉ giữ vision, mission,
+Goal trọn vẹn ở `work-item` (nghĩa, field, cửa, ai ghi, khi đóng), một chỗ duy nhất. Mỗi goal mang fact `theme`
+bắt buộc (điểm 16, owner chọn B): cửa từ chối goal thiếu theme hoặc theme không có trong danh sách id của `project-direction`;
+`query goals` nhóm theo theme, theme active chưa có goal lộ ra. Hạng goal do người đặt; máy không kiểm thứ tự; theme không là
+khoá của `pull_order`. `project-direction` chỉ giữ vision, mission,
 theme và thứ tự theme; goal nêu theme của nó, đó là điểm nối duy nhất. `supervision` chỉ tiêu thụ goal để kéo việc.
 
 **Theme (owner chọn A):** một file văn xuôi thuộc `project-direction`: mỗi theme có hạng, trạng thái, ngày xem lại, lời owner.
@@ -184,6 +189,13 @@ Declare row `project-direction` (`fgos coding authority declare --kind component
 `docs/platform/project-direction/spec.md`: vision, mission (trỏ D-ADR0035), theme và thứ tự, người ghi theme, một câu trỏ goal sang `work-item`; chuẩn hoá
 chữ "vision" (`p-6ghv7ioeae`). Chờ q-yjcuoi2crm.
 Verify: `fgos coding authority locate "strategic themes and goals"` trả `project-direction` đầu tiên; `fgos coding authority render --check` sạch.
+
+### A1b. Goal mang `theme` bắt buộc `{#task-goal-theme}`
+Fact `theme` trên item `workType: goal`, ghi qua `fgos backlog set <goal> --theme <id>`; cửa từ chối goal không theme
+(`theme-missing`) hoặc id không có trong danh sách của `project-direction` (`theme-unknown`); `query goals` nhóm theo theme và
+liệt kê theme active không có goal. File theme có danh sách id máy đọc được ở đầu file. Cần A0. Điểm 16.
+Verify: test cửa trong crate `packages/work-item/rust`: goal không theme bị từ chối, theme lạ bị từ chối; `query goals` trả theme
+active không goal.
 
 ### A2. Ghi `goal` của hàng qua cửa, goal mang `ceiling` `{#task-goal-attach}`
 Thêm `--goal <id>` (và `--goal` rỗng để gỡ) vào `fgos backlog set`; từ chối khi id không phải item `workType: goal`. Phép kiểm
