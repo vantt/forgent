@@ -2,7 +2,9 @@
 //! (`packages/run-supervisor/contracts/controller/trust-store.v1.json`): every call must answer, write and
 //! refuse exactly as the Node module did, byte for byte in the stores it rewrites.
 
-use fgos_process::vector_paths::{json_escaped, native, native_string_text, native_text, posix};
+use fgos_process::vector_paths::{
+    json_escaped, native, native_string_text, native_text, posix, posix_text,
+};
 use fgos_run_supervisor::controller::trust_store::*;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -33,6 +35,25 @@ fn to_value(json: &Json) -> Value {
                 .collect(),
         ),
     }
+}
+
+/// `text` with `$DIR` written as the directory `dir` inside a JSON or TOML string. The path that follows it (up to a
+/// quote, a colon, a space or an escape) is joined with this platform's separator, escaped for the string.
+fn dir_in_text(text: &str, dir: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("$DIR") {
+        out.push_str(&rest[..at]);
+        out.push_str(&json_escaped(dir));
+        rest = &rest[at + "$DIR".len()..];
+        let end = rest.find(['"', ':', ' ', '\n', '\\']).unwrap_or(rest.len());
+        let (path, tail) = rest.split_at(end);
+        let separator = json_escaped(&std::path::MAIN_SEPARATOR.to_string());
+        out.push_str(&path.replace('/', &separator));
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
 }
 
 fn walk(dir: &Path, base: &Path, out: &mut BTreeMap<String, String>) {
@@ -157,7 +178,7 @@ fn every_recorded_trust_store_call_answers_and_writes_as_node_did() {
             let file = dir.join(rel);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             // A recorded store holds POSIX paths inside its JSON or TOML strings; they are spelled for this platform.
-            let body = body.as_str().unwrap().replace("$DIR", &json_escaped(&d));
+            let body = dir_in_text(body.as_str().unwrap(), &d);
             fs::write(&file, native_string_text(&body)).unwrap();
         }
         #[cfg(unix)]
@@ -195,13 +216,13 @@ fn every_recorded_trust_store_call_answers_and_writes_as_node_did() {
         walk(&dir, &dir, &mut after);
         let after: BTreeMap<String, String> = after
             .into_iter()
-            .map(|(k, v)| (k, v.replace(&json_escaped(&d), "$DIR")))
+            .map(|(k, v)| (k, posix_text(&v.replace(&json_escaped(&d), "$DIR"))))
             .collect();
         let want: BTreeMap<String, String> = case["after"]
             .as_object()
             .unwrap()
             .iter()
-            .map(|(k, v)| (k.clone(), native_string_text(v.as_str().unwrap())))
+            .map(|(k, v)| (k.clone(), posix_text(v.as_str().unwrap())))
             .collect();
         assert_eq!(after, want, "{name}: files after the call");
         #[cfg(unix)]
