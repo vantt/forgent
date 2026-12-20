@@ -1,80 +1,88 @@
 # Phase 6 report: Node suite portability (cli, runner, host, fgctl)
 
-Proof: Windows scratch run 50619026020 (branch `scratch/win-p06-1`, deleted afterwards) ran every `*.test.mjs` of
-`test/cli`, `test/rust-host`, `test/runner`, `test/run-supervisor`, `test/workflow`, `test/skills`, `test/identity` in four
-jobs. It carried one extra commit that is NOT landed: the one-line sh launcher fix below. Linux: the touched files
-(65 cases) green locally, 1 pre-existing skip.
+Result: green on Windows. Run 50666174805 (scratch branch `scratch/win-p06-4`, deleted afterwards; real checkout line
+endings, default per-file limit, current main after phases 1 to 5, 7 and 8) ran every `*.test.mjs` of `test/cli`,
+`test/rust-host`, `test/runner`, `test/run-supervisor`, `test/workflow`, `test/skills`, `test/identity` (63 files) in 11
+parallel jobs: 0 failed, 0 cancelled, no file killed by the watchdog. The skipped cases are the named gaps below, macOS or
+Linux-only cases, and the `windowsGap` skips. Linux: the touched files are green locally.
 
-## What was wrong, per cause, and the fix
+## Round 1 (before the other phases landed)
 
-| cause | cases | fix |
+| cause | fix |
+|---|---|
+| `fgos.cmd` launcher case spawned `cmd.exe` without `FGOS_STATE_HOME` | the case passes the store as init wrote it |
+| `verify` message matched with `bin\/fgos` | regex takes either separator |
+| `fgctl uninstall` case ran the sh launcher as a program | uses `runShim` |
+| `/usr/bin/git` in the mint-door case | `git` by name |
+| `new URL(...).pathname` gave `/D:/...` | `fileURLToPath` |
+| dead-vocabulary guard: CRLF checkout, backslash relative path | split on `\r?\n`, normalise the separator |
+| `bin:` entry expected `fgos` where Windows resolves `fgos.exe` | expectation resolves the `.exe` |
+| closing-block project PATH was `/usr/bin:/bin` only | Windows keeps the machine PATH |
+| terminal-mode run-supervisor cases need bwrap and a POSIX herdr stand-in | named gap `confinement` |
+| PATH script shims cannot stand in for git, node, cargo | named gap `path-shim` |
+
+## Round 2 (after phases 1 to 5, 7 and 8 landed)
+
+The Config, Event Store, lock and sh-launcher consequences of round 1 are gone: all 17 `test/cli` files, `test/runner`,
+`test/run-supervisor`, `test/skills`, `test/workflow`, `test/identity`, `resource-check-door`, `mint-door`, `harness`,
+`release-tree` and every fgctl file passed on the first run on current main, except:
+
+| case | cause | fix |
 |---|---|---|
-| `fgos.cmd` launcher case spawned `cmd.exe` without `FGOS_STATE_HOME`, so the launcher read the default store ("active release entry not found"). The cmd launcher itself is right. | 1 | the case passes the store through the environment as init wrote it (`fgctl-init-download-sources.test.mjs`) |
-| `verify` message matched with `bin\/fgos`; Windows prints `bin\fgos` | 1 | regex takes either separator |
-| `fgctl uninstall` case ran the sh launcher as a program | 1 | uses `runShim`, like the other launcher cases |
-| `/usr/bin/git` in the mint-door case | 1 | `git` by name |
-| `new URL(...).pathname` gave `/D:/...` and then `D:\D:\...` | 1 | `fileURLToPath` |
-| dead-vocabulary guard: CRLF checkout hid the decision-history headings, and a backslash relative path missed the recorded-vectors exemption | 2 | split on `\r?\n`, normalise the separator |
-| `bin:` entry expected `fgos` where Windows resolves `fgos.exe` | 1 | expectation resolves the `.exe` beside the program |
-| closing-block project PATH was `/usr/bin:/bin` only, so git was not found | 3 (see below) | Windows keeps the machine PATH |
-| terminal-mode run-supervisor cases: `mkdtemp('/tmp/...')`, bwrap, a POSIX herdr stand-in | 9 | named gap `confinement` (row p-5pyfijglea), helper `test/cli/helpers/windows-gaps.mjs` (+ its own test) |
-| PATH script shims cannot stand in for git, node, cargo: a Windows spawn finds `.exe` only. Harness child-process evidence (2 cases) and the fgos:dev door with a stub cargo (1 case) | 3 | named gap `path-shim` (row p-emr6bbfm2i); the harness stdin case, which never needed the shim, is its own test again |
+| `fgos-lock-fence` (1) | Windows cannot list another process's holder, so the refusal names the lock without a pid | the assertion expects the pid only off Windows |
+| `fgos-case-doors` run and run `--writes` (2) | the stub agent CLIs of `test/helpers/agent-clis.mjs` were extensionless sh scripts; the host finds a program through PATHEXT, so it saw no agent CLI | on Windows the stub is `<name>.cmd` |
+| `fgos-case-doors` gate (1) | the gate command `"<node.exe>" -e "process.exit(3)"` ended with status 1: `cmd /C` does not read a quoted program path and nested quotes as `sh -c` does | on Windows the command is `node -e process.exitCode=3` (see finding 2) |
+| `execution-outcome-exit-codes` (2), `run-verb` writes (1), `fgos-workflow-propose` later lines | the stub seat is confined by bwrap | gap `confinement`; the stale Windows branch of `run-verb` (it expected `config-platform-unsupported`, which no longer happens) is removed |
+| `closing-block` (3) | the doctor never reads ok after a Windows init: the five agent hook rows fail with `local shim not runnable (dispatch-decide: exit-null)` and `agent-shell-pinned` with `no bash on PATH` (profiled on run 50663786129, row messages) | named gap `hook-shim-probe`, row p-gpqxbct52x |
 
-Result of the run: `test/rust-host` first half: 53 pass, 9 skipped (named gaps and macOS/Linux-only), 3 red. `test/rust-host`
-second half: 4 red. `test/cli` 22 red, `test/runner` etc. 18 red. Every one of the 47 reds is a consequence or a hand-over, below.
+## Why a Windows `fgctl init` takes 100 to 145 s (the per-file watchdog, phase 5 report)
 
-## Consequences of phases 1 to 3 (not touched here)
+Profiled on windows-latest (run 50663786129): `buildRustDistribution` 3.9 s; `fgctl init` 141 s; one `fgos doctor` 26 s,
+of which the row `lock-borrow-vectors` is 22 s (it runs real git under a borrowed lock: four vectors and a sibling check;
+no other row passes 3 s, and on Linux the row is not among the slowest); `doctor --fix` 26 s. The runtime tail of every
+`init`, `upgrade` and `repair` runs one to three doctors plus the event-store publish, so a tail is 100 to 145 s there. It
+is not a cold cargo build and not a retry loop: the release is built once per file (4 s), and the workspace of each file
+is already shared through `useInitializedWorkspace`. `fgctl-upgrade` has nine cases that each need their own tail
+(measured: `download` 254 s, `A -> B` 228 s, six more of 94 to 130 s), so the floor of the file is about 20 minutes unless
+a proof is deleted, which the design principles forbid.
 
-- Config (`config-platform-unsupported`): cli/dir-differs-from-cwd (3), execution-outcome-exit-codes (6), fgos-case-doors (5),
-  fgos-workflow (4), fgos-workflow-propose (2), runner/dispatch (7), herdr-claude-invocations, herdr-provider-invocations,
-  committed-config-login-stores (each fails at import reading the committed config), workflow/guide-schema (1),
-  rust-host/release-tree "coding pack" (1).
-- Event Store (`event-store-unsupported-platform`): skills/fgos-coding-knowledge (1), cli/fgos-setup (the store `locks`
-  directory is never created), rust-host/harness "host-against-host" (6 inner cases exit 2) and release-tree R3 (same).
-- Lock driver: runner/worktree-ports (5: `holderLock.lockFd`, `borrow-spawn-failed`), cli/fgos-lock-fence (the refusal
-  carries no holder pid on Windows).
-- rust-host/closing-block (3) needs a doctor that is ok. The doctor on the run listed 26 rows, most of them Config, Event
-  Store and lock-borrow-vectors; after phases 1 to 3 phase 9 must re-measure it. Rows that may still stay on Windows after
-  that and need a decision there: `project-fgos-launcher` (the case installs the POSIX `launcher.sh` as `fgos`),
-  `agent-shell-pinned` (the case pins `/bin/bash`, so no bash is pinned on Windows), `bwrap-available` and the confinement rows.
+So the cost is the Windows price of `lock-borrow-vectors` and of starting processes, which belongs to the lock driver
+(phase 3), not to these tests. The limit is therefore raised, for the files whose measured time passes 600 s only, in
+`FILE_TIMEOUT_OVERRIDES_MS` (`scripts/run-tests.mjs`, the one-line exception the lead allowed), each with its measure in
+the comment: `fgctl-upgrade` 1330 s measured, limit 2400 s; `fgctl-init` 1021 s, limit 1800 s;
+`fgctl-init-download-sources` about 1050 s, limit 1800 s. `closing-block` needs no entry: its three tail cases are skipped
+by the gap and the rest is about 380 s. Run 50666174805 passed all of them under the default limit with these entries
+(measured there: 1369 s, 1157 s, 1173 s for the job holding the download file).
 
-## Hand-overs
+Idea, not done (it changes the lock row, not the tests): a faster `lock-borrow-vectors` on Windows (fewer git commands per
+vector, or one repository for the four) would cut about 25 s from every doctor, so about 75 s from every tail.
 
-1. **Phase 5 (`packages/distribution/rust/src/shim.rs`, sh launcher body): the sh launcher rejects a Windows state root.**
-   Git Bash gets `C:\Users\...` from `FGOS_STATE_HOME`, the launcher rewrites `\` to `/` and then requires `/*`, so it
-   refuses `C:/Users/...` with exit 3 ("the state root ... is not an absolute path"). Four cases are red on main for this
-   alone: fgctl-init (R11), fgctl-init-preflight-tail, fgctl-upgrade (2).
-   Fix (proved by run 50619026020, where all fgctl init/upgrade/repair/uninstall cases went green):
-   `case $_fgos_store in /*|[A-Za-z]:/*) ;;` in `sh_body`. The `fgos.cmd` body needs no change. The golden for the sh body
-   and the `launcher.rs` tests that quote the line must be regenerated with it.
-2. **Phase 7 (`apps/fgos/src/wiring/resource_check.rs`, around line 160): `resource-check` refuses every plan on Windows with
-   `input-unsupported-platform ... no no-follow open on this platform`.** Proved by a probe of the staged host in the run. The
-   case `rust-host/resource-check-door.test.mjs` stays red until the no-follow open exists on Windows
-   (`FILE_FLAG_OPEN_REPARSE_POINT` plus a reparse-point check on the opened handle).
-3. **Phase 8 (`packages/identity`): `fgos identity mint d-adr` fails on Windows with `the counter could not be read or
-   written (Access is denied. (os error 5))`** in a fresh repository without a remote (`test/identity/mint-door.test.mjs`
-   passes `git` by name now and reaches that error). Probably the counter ref is replaced over an open file.
-4. **Phase 4 / 5 (`test/helpers/terminal-host-harness.mjs`, used by `test/plugins/terminal-skill-attach.test.mjs`):**
-   `listen EACCES ...\herdr.sock`. Node on Windows listens on a named pipe (`\\.\pipe\...`), never on a file path; the harness
-   needs the pipe name for the fake herdr's socket, and the code under test must accept it as `HERDR_SOCKET_PATH`.
-5. **Lead: consolidate the gap helper.** `test/cli/helpers/windows-gaps.mjs` (API of `macos-gaps.mjs`) lives in this
-   phase's footprint because `test/helpers/**` is phase 4's. Other phases that need a named Windows gap can import it, or the
-   lead can move it to `test/helpers/` in one commit (importers: `test/rust-host/harness.test.mjs`, `help-routes.test.mjs`,
-   `test/run-supervisor/terminal-cutover.test.mjs`, `terminal-crash-matrix.test.mjs`).
-6. `test/run-supervisor/support/terminal-harness.mjs` and `direct-harness.mjs` still name `/tmp`, `/usr/bin/bwrap` and a
-   `#!/bin/sh` herdr wrapper. They only run where bwrap works, so they were left alone; they are what the `confinement` gap
-   (row p-5pyfijglea) removes when a Windows backend exists.
+## Hand-overs and findings for other owners
+
+1. **Distribution (row p-gpqxbct52x, new).** The doctor's shim probe (`packages/distribution/rust/src/agent_hooks.rs`,
+   `probe_once`) starts `project_shim_path(root)`, the extensionless sh launcher, which a Windows spawn cannot run, while
+   `fgctl init` also writes `fgos.cmd`. After a plain Windows init `fgos doctor` fails the five hook rows and
+   `agent-shell-pinned`, so a Windows project never reads Ready. Fixing it lifts the gap `hook-shim-probe` from
+   `closing-block`.
+2. **Host, `apps/fgos/src/wiring/unit_run_host/verify.rs` (suspicion, not proven, no row).** A verify command that begins
+   with a quoted program path ended with status 1 on Windows. The borrowed verify command is `cmd /C "set X=& <command>"`
+   built from one argv element, and Rust escapes inner quotes as `\"`, which `cmd` does not read. A verify command with a
+   quoted path (for example `"C:\Program Files\nodejs\node.exe"`) is plausible in a real project. The test now avoids the
+   quote; the owner of phase 7 follow-ups should reproduce it with a path that has a space before treating it as a bug.
+3. `test/cli/helpers/windows-gaps.mjs` stays where phase 6 put it; its importers are in `test/git`, `test/rust-host`,
+   `test/run-supervisor` and `test/cli`. Moving it to `test/helpers/` is one commit for the lead.
+4. `test/run-supervisor/support/terminal-harness.mjs` and `direct-harness.mjs` still name `/tmp`, `/usr/bin/bwrap` and a
+   `#!/bin/sh` herdr wrapper; they run only where bwrap works, and the `confinement` gap keeps them off Windows.
+5. Closed since round 1: the sh launcher drive-letter check (phase 5), the `resource-check` no-follow open (phase 7) and
+   the `identity mint` counter (phase 8); their cases pass on the run above.
+6. Shard planning for the leg of phase 9: the slow files are `fgctl-upgrade` (about 22 min), `fgctl-init` (about 19 min),
+   `fgctl-init-download-sources` (about 19 min) and `closing-block` (about 6 min); give each its own shard, or weight them
+   in the shard weights.
 
 ## Named gaps and rows
 
-| gap | rows | tests it skips on Windows |
+| gap | row | tests it skips on Windows |
 |---|---|---|
-| `confinement` | p-5pyfijglea | terminal-cutover (8), terminal-crash-matrix (1) |
+| `confinement` | p-5pyfijglea | terminal-cutover (8), terminal-crash-matrix (1), `execution-outcome-exit-codes` (2), `run-verb --writes` (1), the later dispatch lines of `fgos-workflow-propose` |
 | `path-shim` | p-emr6bbfm2i | harness R5 child evidence, harness R6 injected child, help-routes fgos:dev door |
-
-## Not done
-
-Phase stays NOT done: the sh launcher fix (hand-over 1) is outside this footprint, so four launcher cases stay red on main
-until phase 5 lands it, and `closing-block`, `resource-check-door`, `mint-door` wait on phases 1 to 3, 7 and 8.
-The first half of `test/rust-host` (fgctl init, upgrade, closing-block) took about 95 minutes on a Windows runner, with the
-closing-block cases alone at about 3 minutes each; a leg that shards by file weight should give these files their own shard.
+| `hook-shim-probe` | p-gpqxbct52x | the three init cases of `closing-block` |
