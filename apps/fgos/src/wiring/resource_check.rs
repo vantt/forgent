@@ -6,7 +6,6 @@
 //! Every value taken from an input file is printed through [`escape_text`], so a hostile file cannot reach a
 //! terminal raw, and an error never quotes file content.
 use crate::routing::Call;
-#[cfg(unix)]
 use fgos_durable_file::{open_beneath, BeneathError, BeneathRefusal};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -137,7 +136,6 @@ fn refuse(code: &str, detail: impl AsRef<str>) -> Refused {
 }
 
 /// One capped read of `name` beneath `root`: the bytes and their revision.
-#[cfg(unix)]
 fn read_beneath(root: &Path, name: &Path, label: &str) -> Result<(Vec<u8>, String), Refused> {
     let shown = escape_text(&name.to_string_lossy());
     let opened = match open_beneath(root, name) {
@@ -151,17 +149,6 @@ fn read_beneath(root: &Path, name: &Path, label: &str) -> Result<(Vec<u8>, Strin
     }
 }
 
-/// No no-follow open exists here, so the symlink and escape rules cannot be enforced: refuse by name.
-#[cfg(not(unix))]
-fn read_beneath(_root: &Path, name: &Path, label: &str) -> Result<(Vec<u8>, String), Refused> {
-    let shown = escape_text(&name.to_string_lossy());
-    Err(refuse(
-        "input-unsupported-platform",
-        format!("{label}: {shown}: no no-follow open on this platform"),
-    ))
-}
-
-#[cfg(unix)]
 fn beneath_refusal(error: &BeneathError, label: &str, shown: &str) -> Refused {
     let (code, why) = match error {
         BeneathError::Refused(BeneathRefusal::Symlink) => {
@@ -856,10 +843,10 @@ impl OperationProvider for ResourceCheckProvider {
     }
 }
 
-/// The tests read real files beneath a root, which needs the no-follow open and symlinks: unix only.
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
     /// A scratch directory of its own per test; removed when the test ends.
@@ -1104,6 +1091,7 @@ mod tests {
         assert!(run(&request).unwrap_err().contains("input-missing"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlinked_plan_root_is_refused_with_and_without_a_trailing_slash() {
         let s = Scratch::new("rootlink");
@@ -1133,6 +1121,7 @@ mod tests {
         assert!(run(&request).unwrap_err().contains("input-path-invalid"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlinked_parent_of_units_and_policy_is_refused_in_every_spelling() {
         let s = Scratch::new("parentlink");
@@ -1185,6 +1174,7 @@ mod tests {
             .contains("unit-with-a-long-identifier-399"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_symlinked_leaf_a_fifo_and_an_oversize_file_are_refused_by_name() {
         let s = Scratch::new("leaf");
