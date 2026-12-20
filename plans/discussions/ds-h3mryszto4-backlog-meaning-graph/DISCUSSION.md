@@ -145,7 +145,7 @@ phần `priority` còn sống hay không.
 
 ## 6. Thiết kế đề xuất `{#design}`
 
-Toàn bộ mục này là **đề xuất**; chỉ mục tiêu (mục 2) và bộ tiêu chí (mục 3, điểm 13) đã được owner đồng ý, chưa thành D-ID.
+Toàn bộ mục này là **đề xuất**; owner đã đồng ý (chưa D-ID): mục tiêu (mục 2), sáu tiêu chí (mục 3, điểm 13), chuỗi giá trị và goal phẳng (điểm 23–31).
 
 **Đích:** một câu trả lời "làm gì tiếp theo" cụ thể và có giải thích: danh sách hàng `ready` xếp theo giá trị, mỗi hàng kèm vì
 sao (goal nào, đóng góp gì vào Done-when, gỡ chặn bao nhiêu, ai đang chờ, tốn bao nhiêu).
