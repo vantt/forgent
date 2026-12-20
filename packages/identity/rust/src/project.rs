@@ -157,11 +157,14 @@ pub fn remote_tracks(driver: &GitDriver, repo: &RepoHandle) -> Result<bool, Oper
 /// worktree of it (or has no work tree at all).
 fn main_root(repo: &RepoHandle) -> Result<(PathBuf, bool), Refusal> {
     let canonical = |path: &Path| {
-        fs::canonicalize(path).map_err(|e| Refusal {
-            candidates: Vec::new(),
-            reason: "project-root-unreadable",
-            detail: format!("{}: {e}", path.display()),
-        })
+        // Plain spelling: the root is handed to Git and printed, and Windows' verbatim form (`\\?\C:\...`) serves neither.
+        fs::canonicalize(path)
+            .map(|p| fgos_process::path::plain_path(&p))
+            .map_err(|e| Refusal {
+                candidates: Vec::new(),
+                reason: "project-root-unreadable",
+                detail: format!("{}: {e}", path.display()),
+            })
     };
     let root = canonical(repo.trusted_main_root())?;
     let linked = match repo.work_tree() {
