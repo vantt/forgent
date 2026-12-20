@@ -953,6 +953,40 @@ fn a_proposed_edge_changes_nothing_until_accepted_and_goes_stale_when_a_title_mo
 }
 
 #[test]
+fn query_suggest_answers_candidate_edges_and_writes_no_event() {
+    let scene = Scene::new("suggest");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    for id in ["p-aaaaaaaaaa", "p-bbbbbbbbbb"] {
+        door.add(&row(id), &WriteOpts::default()).unwrap();
+    }
+    let texts = std::collections::BTreeMap::from([(
+        "p-bbbbbbbbbb".to_owned(),
+        "This waits for p-aaaaaaaaaa".to_owned(),
+    )]);
+    let events = scene.log.read_since(0).unwrap().len();
+    let answer = door.suggest(&texts, Some("p-bbbbbbbbbb")).unwrap();
+    let first = &answer["suggestions"][0];
+    assert_eq!(first["to"], "p-aaaaaaaaaa", "{answer}");
+    assert_eq!(first["relation"], "dependsOn");
+    assert_eq!(first["blocking"], true);
+    assert_eq!(
+        scene.log.read_since(0).unwrap().len(),
+        events,
+        "a read writes nothing"
+    );
+    assert_eq!(
+        door.suggest(&texts, Some("p-gone")).unwrap_err().code,
+        "unknown-item"
+    );
+}
+
+#[test]
 fn add_makes_no_commit() {
     let scene = Scene::new("add");
     let (me, claims, pending) = (

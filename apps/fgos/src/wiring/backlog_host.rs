@@ -2,7 +2,7 @@
 //! recorder `fgos backlog add` calls: one `created` event plus a pending portfolio file, no commit and no merge-slot
 //! wait. The caller is the one Identity resolved for the verb (`AddCaller`), written as the event's writer.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::OnceLock;
@@ -639,6 +639,36 @@ fn read_import_file(
         .map_err(|e| input_error(format!("cannot read {}: {e}", path.display())))
 }
 
+/// The text of every open row the record holds: its title and the body of its file under `plans/backlog` (the
+/// frontmatter is left out: its links are edges already). A row with no file reads as its title alone.
+fn row_texts(root: &Path, view: &fgos_work_item::model::view::View) -> BTreeMap<String, String> {
+    let mut texts: BTreeMap<String, String> = view
+        .items
+        .values()
+        .map(|item| (item.id.clone(), item.title.clone()))
+        .collect();
+    let Ok(listing) = std::fs::read_dir(root.join("plans/backlog")) else {
+        return texts;
+    };
+    for entry in listing.filter_map(|e| e.ok()) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let id = name.splitn(3, '-').take(2).collect::<Vec<_>>().join("-");
+        let Some(text) = texts.get_mut(&id) else {
+            continue;
+        };
+        let Ok(file) = std::fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let body = file
+            .strip_prefix("---\n")
+            .and_then(|f| f.split_once("\n---"))
+            .map_or(file.as_str(), |(_, body)| body);
+        text.push('\n');
+        text.push_str(body);
+    }
+    texts
+}
+
 /// What a `link` call does with each relation it names, from its flags.
 fn link_op(call: &DoorCall) -> LinkOp {
     let evidence = call.evidence.clone();
@@ -806,6 +836,11 @@ fn serve_call(
                     let mut out = door.show_over(&view, first)?;
                     note_unrendered(root, first, Some(&view), &mut out);
                     Ok(out)
+                }
+                "query" if first == "suggest" => {
+                    let view = door.view()?;
+                    let texts = row_texts(root, &view);
+                    door.suggest(&texts, call.positional.get(1).map(String::as_str))
                 }
                 "query" => door.query(first, call.positional.get(1).map(String::as_str)),
                 "import" => {

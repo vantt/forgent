@@ -97,8 +97,8 @@
     {
       "verb": "query",
       "access": "read",
-      "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal or goals. Reads only.",
-      "positional": ["ready | order | what-if | stale-blocked | top-unblock | goal | goals", "optional item id"],
+      "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal, goals or suggest (candidate edges read from the rows' texts; it writes none). Reads only.",
+      "positional": ["ready | order | what-if | stale-blocked | top-unblock | goal | goals | suggest", "optional item id"],
       "arguments": {},
       "required": [],
       "answerByQuery": {
@@ -108,6 +108,7 @@
         "stale-blocked": { "staleBlocked": [{ "id": "item id", "status": "status", "created": "date" }] },
         "top-unblock": { "picks": [{ "id": "item id", "unblocks": "count", "newlyUnblocks": "count" }] },
         "goal": { "scope": ["item ids"] },
+        "suggest": { "suggestions": [{ "from": "item id", "to": "item id", "relation": "dependsOn | supersedes | related, or null for a sibling hint", "blocking": "boolean: the relation orders", "signal": "named-id | directed-phrase | siblings-unordered", "evidence": "one line" }] },
         "goals": { "goals": [{ "id": "item id", "title": "title", "goalRank": "number or null", "reviewed": "date or null", "active": "boolean" }] }
       },
       "refusals": ["unknown-item", "cycle", "unknown-query"]

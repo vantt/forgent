@@ -3008,7 +3008,7 @@
           ]
         },
         "query": {
-          "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal or goals. Reads only.",
+          "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal, goals or suggest (candidate edges read from the rows' texts; it writes none). Reads only.",
           "parameters": {
             "type": "object",
             "properties": {},

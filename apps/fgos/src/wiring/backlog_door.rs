@@ -972,6 +972,24 @@ impl Door<'_> {
         })
     }
 
+    /// `query suggest [id]`: candidate edges from the rows' texts (`texts`: row id to title and body, read by the
+    /// host). Reads only: no edge is written, the agent that takes a row decides.
+    pub fn suggest(
+        &self,
+        texts: &BTreeMap<String, String>,
+        id: Option<&str>,
+    ) -> Result<Value, Refusal> {
+        let view = self.view()?;
+        if let Some(id) = id {
+            check_item_exists(&view, id)?;
+        }
+        let rows: Vec<Value> = query::suggest(&view, texts, id)
+            .into_iter()
+            .map(|s| json!({"from": s.from, "to": s.to, "relation": s.relation, "blocking": s.blocking, "signal": s.signal, "evidence": s.evidence}))
+            .collect();
+        Ok(json!({ "suggestions": rows }))
+    }
+
     /// The rendered file of an item over the prose the pending store or the caller holds.
     pub fn render(&self, id: &str, prose: &str) -> Result<String, Refusal> {
         Ok(render_item(&self.view()?, id, prose)?.text)

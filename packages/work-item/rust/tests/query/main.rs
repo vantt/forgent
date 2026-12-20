@@ -9,6 +9,8 @@ mod query_order;
 mod query_ready;
 #[path = "stale.rs"]
 mod query_stale;
+#[path = "suggest.rs"]
+mod query_suggest;
 #[path = "unblock.rs"]
 mod query_unblock;
 mod support;

@@ -8,12 +8,14 @@ mod goals;
 mod order;
 mod ready;
 mod stale;
+mod suggest;
 mod unblock;
 
 pub use goals::{goals, GoalRow};
 pub use order::{order, Order};
 pub use ready::{ready, what_if};
 pub use stale::{stale_blocked, StaleRow};
+pub use suggest::{suggest, Suggestion};
 pub use unblock::{goal_scope, top_unblock, Pick};
 
 /// A dependency that no longer holds its dependents back.
