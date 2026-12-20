@@ -340,9 +340,10 @@ fn an_answer_is_written_once_by_the_owner_and_a_second_is_refused() {
     );
     let who = Fixed(Ok(owner()));
     let q = wired(&log, &who, &checkout);
-    q.answer(&id, Some("A"), Some("because"), None).unwrap();
+    q.answer(&id, Some("A"), Some("because"), None, None)
+        .unwrap();
     assert_eq!(
-        refused(q.answer(&id, Some("B"), None, None)).code,
+        refused(q.answer(&id, Some("B"), None, None, None)).code,
         "question-already-answered"
     );
     let events = log.events.borrow();
@@ -376,15 +377,15 @@ fn an_answer_needs_a_known_open_question_an_option_label_that_exists_and_some_co
     let who = Fixed(Ok(owner()));
     let q = wired(&log, &who, &checkout);
     assert_eq!(
-        refused(q.answer("q-nope", None, Some("x"), None)).code,
+        refused(q.answer("q-nope", None, Some("x"), None, None)).code,
         "question-unknown"
     );
     assert_eq!(
-        refused(q.answer(&id, None, None, None)).code,
+        refused(q.answer(&id, None, None, None, None)).code,
         "parts-incomplete"
     );
     assert_eq!(
-        refused(q.answer(&id, Some("Z"), None, None)).code,
+        refused(q.answer(&id, Some("Z"), None, None, None)).code,
         "question-unclear"
     );
     let canceller = Fixed(Ok(head("m-1/a", "head:coder-x")));
@@ -392,7 +393,7 @@ fn an_answer_needs_a_known_open_question_an_option_label_that_exists_and_some_co
         .cancel(&id, "gone")
         .unwrap();
     assert_eq!(
-        refused(q.answer(&id, Some("A"), None, None)).code,
+        refused(q.answer(&id, Some("A"), None, None, None)).code,
         "question-not-open"
     );
 }
@@ -418,13 +419,13 @@ fn an_answer_by_the_letter_of_a_place_stores_the_label_of_that_place_recommended
     let who = Fixed(Ok(owner()));
     let q = wired(&log, &who, &checkout);
     // A is the place the recommended option holds, even though the asker wrote it second.
-    q.answer(&first, Some("A"), None, None).unwrap();
+    q.answer(&first, Some("A"), None, None, None).unwrap();
     assert_eq!(
         q.show(&first).unwrap().value.answer.unwrap().option,
         Some("fold into one".into())
     );
     // A lower-case letter names the same place: b is the second place, which is the asker's first option.
-    q.answer(&second, Some("b"), None, None).unwrap();
+    q.answer(&second, Some("b"), None, None, None).unwrap();
     assert_eq!(
         q.show(&second).unwrap().value.answer.unwrap().option,
         Some("keep two stores".into())
@@ -459,7 +460,7 @@ fn a_hand_lettered_label_is_shown_with_the_letter_of_its_place_and_answered_by_t
             "B. Wait for the keeper".to_owned()
         ]
     );
-    q.answer(&id, Some("A"), None, None).unwrap();
+    q.answer(&id, Some("A"), None, None, None).unwrap();
     assert_eq!(
         q.show(&id).unwrap().value.answer.unwrap().option,
         Some("B. Keeper's lead takes it".into()),
@@ -480,13 +481,13 @@ fn an_exact_label_that_is_one_letter_names_its_own_option_and_the_letter_names_t
     let who = Fixed(Ok(owner()));
     let q = wired(&log, &who, &checkout);
     // `B` is the label of the recommended option, so it names that option, not the second place.
-    q.answer(&exact, Some("B"), None, None).unwrap();
+    q.answer(&exact, Some("B"), None, None, None).unwrap();
     assert_eq!(
         q.show(&exact).unwrap().value.answer.unwrap().option,
         Some("B".into())
     );
     // A letter that matches no label still names a place: `b` is the second place, the option labelled `A`.
-    q.answer(&place, Some("b"), None, None).unwrap();
+    q.answer(&place, Some("b"), None, None, None).unwrap();
     assert_eq!(
         q.show(&place).unwrap().value.answer.unwrap().option,
         Some("A".into())
@@ -503,12 +504,12 @@ fn the_last_place_is_a_letter_that_answers_and_the_place_past_it_is_refused_ques
     let who = Fixed(Ok(owner()));
     let q = wired(&log, &who, &checkout);
     // B is the last place of a two-option question; C is one past it and names nothing.
-    q.answer(&last, Some("B"), None, None).unwrap();
+    q.answer(&last, Some("B"), None, None, None).unwrap();
     assert_eq!(
         q.show(&last).unwrap().value.answer.unwrap().option,
         Some("keep two stores".into())
     );
-    let refusal = refused(q.answer(&past, Some("C"), None, None));
+    let refusal = refused(q.answer(&past, Some("C"), None, None, None));
     assert_eq!(
         (refusal.code.as_str(), refusal.field.as_deref()),
         ("question-unclear", Some("option"))
@@ -522,16 +523,16 @@ fn the_last_place_is_a_letter_that_answers_and_the_place_past_it_is_refused_ques
         option("D", false),
     ]);
     let four = ask_as(&log, head("m-1/a", "head:coder-x"), &checkout, &value);
-    let refusal = refused(q.answer(&four, Some("E"), None, None));
+    let refusal = refused(q.answer(&four, Some("E"), None, None, None));
     assert_eq!(
         (refusal.code.as_str(), refusal.field.as_deref()),
         ("question-unclear", Some("option")),
         "a letter past D names no place"
     );
-    let refusal = refused(q.answer(&beyond, Some("e"), None, None));
+    let refusal = refused(q.answer(&beyond, Some("e"), None, None, None));
     assert_eq!(refusal.code, "question-unclear", "in either case");
     // The four places before it are named, so the refusal is about the letter and not about the count.
-    q.answer(&four, Some("D"), None, None).unwrap();
+    q.answer(&four, Some("D"), None, None, None).unwrap();
     assert_eq!(
         q.show(&four).unwrap().value.answer.unwrap().option,
         Some("D".into())
@@ -544,7 +545,7 @@ fn the_last_place_is_a_letter_that_answers_and_the_place_past_it_is_refused_ques
 }
 
 #[test]
-fn an_agent_ancestor_blocks_an_answer_except_the_secretary_head_through_its_route() {
+fn an_agent_answers_only_on_the_owners_word_or_as_the_secretary_head_through_its_route() {
     let (log, checkout) = (MemLog::default(), checkout());
     let id = ask_as(
         &log,
@@ -552,33 +553,82 @@ fn an_agent_ancestor_blocks_an_answer_except_the_secretary_head_through_its_rout
         &checkout,
         &input("plan:p"),
     );
-    let answer = |who: fgos_questions::caller::Caller, source: Option<&str>| {
-        let who = Fixed(Ok(who));
-        wired(&log, &who, &checkout)
-            .answer(&id, Some("A"), None, source)
-            .map(|d| d.value)
-    };
+    let answer_on =
+        |who: fgos_questions::caller::Caller, source: Option<&str>, on_word_of: Option<&str>| {
+            let who = Fixed(Ok(who));
+            wired(&log, &who, &checkout)
+                .answer(&id, Some("A"), None, source, on_word_of)
+                .map(|d| d.value)
+        };
+    let answer =
+        |who: fgos_questions::caller::Caller, source: Option<&str>| answer_on(who, source, None);
     let agent = || head("m-1/b", "head:coder-y");
-    assert_eq!(answer(agent(), None).unwrap_err().code, "answer-not-owner");
+    // Without the owner's word an agent is refused by name, whatever route it claims.
+    assert_eq!(
+        answer(agent(), None).unwrap_err().code,
+        "on-word-of-required"
+    );
+    assert_eq!(
+        answer(agent(), Some("anything")).unwrap_err().code,
+        "on-word-of-required"
+    );
+    assert_eq!(
+        answer_on(agent(), None, Some("  ")).unwrap_err().code,
+        "on-word-of-required"
+    );
+    // A route it does not qualify for stays refused, with or without the word.
     assert_eq!(
         answer(agent(), Some("gateway:alice")).unwrap_err().code,
         "answer-not-owner"
     );
     assert_eq!(
-        answer(agent(), Some("anything")).unwrap_err().code,
-        "answer-not-owner"
-    );
-    assert_eq!(
-        answer(agent(), Some("secretary")).unwrap_err().code,
+        answer_on(agent(), Some("secretary"), Some("chat"))
+            .unwrap_err()
+            .code,
         "answer-not-owner"
     );
     assert_eq!(
         answer(head("m-1/s", "head:secretary-miu"), None)
             .unwrap_err()
             .code,
-        "answer-not-owner"
+        "on-word-of-required"
     );
     assert!(answer(head("m-1/s", "head:secretary-miu"), Some("secretary")).is_ok());
+    let secretary_event = log.events.borrow().last().unwrap().payload.clone();
+    assert_eq!(secretary_event["via"], "secretary");
+    assert_eq!(secretary_event["writer"], "m-1/s");
+    // A claimed human route never rides on the agent route: `via` is always `agent` and no gate takes it.
+    let third = ask_as(
+        &log,
+        head("m-1/a", "head:coder-x"),
+        &checkout,
+        &input("plan:p"),
+    );
+    let who = Fixed(Ok(agent()));
+    wired(&log, &who, &checkout)
+        .answer(
+            &third,
+            Some("A"),
+            None,
+            Some("hook:claude"),
+            Some("chat with the owner, 2026-12-20"),
+        )
+        .unwrap();
+    let recorded = log.events.borrow().last().unwrap().payload.clone();
+    assert_eq!(
+        (
+            recorded["by"].as_str(),
+            recorded["via"].as_str(),
+            recorded["writer"].as_str(),
+            recorded["onWordOf"].as_str()
+        ),
+        (
+            Some("owner"),
+            Some("agent"),
+            Some("m-1/b"),
+            Some("chat with the owner, 2026-12-20")
+        )
+    );
     let second = ask_as(
         &log,
         head("m-1/a", "head:coder-x"),
@@ -587,7 +637,7 @@ fn an_agent_ancestor_blocks_an_answer_except_the_secretary_head_through_its_rout
     );
     let gateway = Fixed(Ok(owner()));
     wired(&log, &gateway, &checkout)
-        .answer(&second, Some("B"), None, Some("gateway:alice"))
+        .answer(&second, Some("B"), None, Some("gateway:alice"), None)
         .unwrap();
     let via = log.events.borrow().last().unwrap().payload["via"].clone();
     assert_eq!(via, "gateway:alice");
@@ -655,7 +705,7 @@ fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other(
     let answer = |who: fgos_questions::caller::Caller, id: &str| {
         let who = Fixed(Ok(who));
         wired_on(&log, &who, &checkout, &facts)
-            .answer(id, Some("A"), None, Some("shaper"))
+            .answer(id, Some("A"), None, Some("shaper"), None)
             .map(|d| d.value)
     };
     let own = ask("discussion:d#Q1");
@@ -677,7 +727,7 @@ fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other(
     let who = Fixed(Ok(shaper.clone()));
     assert_eq!(
         wired_on(&log, &who, &checkout, &elsewhere)
-            .answer(&own, Some("A"), None, Some("shaper"))
+            .answer(&own, Some("A"), None, Some("shaper"), None)
             .unwrap_err()
             .code,
         "answer-not-owner"
@@ -706,7 +756,7 @@ fn a_shaper_on_another_discussions_branch_is_refused_for_a_question_another_role
     let mut bob = head("m-1/sh-bob", "head:shaper-bob");
     bob.persona = Some("shaper".into());
     let refusal = wired_on(&log, &Fixed(Ok(bob)), &checkout, &facts)
-        .answer(&q_alice, Some("A"), None, Some("shaper"))
+        .answer(&q_alice, Some("A"), None, Some("shaper"), None)
         .unwrap_err();
     assert_eq!(refusal.code, "answer-not-owner");
     assert_eq!(
@@ -727,13 +777,13 @@ fn a_shaper_on_another_discussions_branch_is_refused_for_a_question_another_role
     let mut alice_again = head("m-1/sh-alice-2", "head:shaper-alice");
     alice_again.persona = Some("shaper".into());
     let refusal = wired_on(&log, &Fixed(Ok(alice_again.clone())), &checkout, &facts)
-        .answer(&q_worker, Some("A"), None, Some("shaper"))
+        .answer(&q_worker, Some("A"), None, Some("shaper"), None)
         .unwrap_err();
     assert_eq!(refusal.code, "answer-not-owner");
 
     // The asking role itself (even a successor session holding `head:shaper-alice`) still answers its own question.
     assert!(wired_on(&log, &Fixed(Ok(alice_again)), &checkout, &facts)
-        .answer(&q_alice, Some("A"), None, Some("shaper"))
+        .answer(&q_alice, Some("A"), None, Some("shaper"), None)
         .is_ok());
 }
 
@@ -746,7 +796,7 @@ fn closing(asker: fgos_questions::caller::Caller, migrated: bool) -> (MemLog, Ch
     let id = ask_as(&log, asker, &checkout, &value);
     let who = Fixed(Ok(owner()));
     wired(&log, &who, &checkout)
-        .answer(&id, Some("A"), None, None)
+        .answer(&id, Some("A"), None, None, None)
         .unwrap();
     (log, checkout, id)
 }
@@ -989,7 +1039,7 @@ fn list_counts_what_waits_for_the_owner_and_filters_by_state() {
     );
     let owner = Fixed(Ok(owner()));
     wired(&log, &owner, &checkout)
-        .answer(&b, Some("A"), None, None)
+        .answer(&b, Some("A"), None, None, None)
         .unwrap();
     let who = Fixed(Ok(head("m-1/a", "head:coder-x")));
     wired(&log, &who, &checkout).cancel(&c, "x").unwrap();
@@ -1023,7 +1073,7 @@ fn writes_refresh_the_view_but_reads_fold_remote_events_without_writing() {
     assert_eq!(read()["questions"][0]["asked"]["id"], id);
     let owner = Fixed(Ok(owner()));
     wired(&log, &owner, &checkout)
-        .answer(&id, Some("A"), None, None)
+        .answer(&id, Some("A"), None, None, None)
         .unwrap();
     assert_eq!(read()["questions"][0]["state"], "answered");
     // An event from another machine reaches reads without rewriting the local view.
@@ -1059,7 +1109,7 @@ fn the_events_carry_the_ids_and_authors_the_contract_names() {
     );
     let owner = Fixed(Ok(owner()));
     wired(&log, &owner, &checkout)
-        .answer(&id, Some("A"), None, None)
+        .answer(&id, Some("A"), None, None, None)
         .unwrap();
     let who = Fixed(Ok(head("m-1/a", "head:coder-x")));
     wired(&log, &who, &checkout).ack(&id).unwrap();
@@ -1310,7 +1360,7 @@ fn apply_due_defaults_defaults_eligible_open_questions_once_and_respects_boundar
     let q_answered = q.ask(&input("plan:p")).unwrap().value;
     let owner_caller = Fixed(Ok(owner()));
     wired(&log, &owner_caller, &checkout)
-        .answer(&q_answered, Some("A"), None, None)
+        .answer(&q_answered, Some("A"), None, None, None)
         .unwrap();
     let q_cancelled = q.ask(&input("plan:p")).unwrap().value;
     q.cancel(&q_cancelled, "moot").unwrap();
@@ -1376,12 +1426,18 @@ fn apply_due_defaults_defaults_eligible_open_questions_once_and_respects_boundar
     q.ack(&q_due_own).unwrap();
     assert_eq!(q.show(&q_due_own).unwrap().value.state, State::Acked);
     wired(&log, &owner_caller, &checkout)
-        .answer(&q_due_own, Some("B"), None, None)
+        .answer(&q_due_own, Some("B"), None, None, None)
         .unwrap();
     assert_eq!(q.show(&q_due_own).unwrap().value.state, State::Answered);
     assert_eq!(
-        refused(wired(&log, &owner_caller, &checkout).answer(&q_due_own, Some("A"), None, None))
-            .code,
+        refused(wired(&log, &owner_caller, &checkout).answer(
+            &q_due_own,
+            Some("A"),
+            None,
+            None,
+            None
+        ))
+        .code,
         "question-already-answered"
     );
     q.cancel(&q_due_default, "superseded").unwrap();

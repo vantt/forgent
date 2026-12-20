@@ -1,7 +1,5 @@
 # Phase 08: Any agent records an owner answer
 
-Parked: grant question open; lifts: q-bxmxnspogs
-
 Row: p-4kok5xzswe. Capability: `code:implement`.
 
 ## Inputs

@@ -496,6 +496,7 @@ fn project_questions_request(
             option: value("option")?,
             text: value("text")?,
             source: value("source")?,
+            on_word_of: value("on-word-of")?,
         },
         "ack" => Verb::Ack { id: id()? },
         _ => Verb::Cancel {

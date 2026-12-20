@@ -316,15 +316,30 @@ fn a_question_is_asked_and_shown_through_the_binary_and_answered_and_acknowledge
 
     let answered = scene.run(&["questions", "answer", &id, "--option", "A"], b"");
     if under_an_agent() {
-        // The answer step needs an owner caller: the process tree of this run decides, and the owner rule itself
-        // (an agent in the ancestry is refused as `answer-not-owner`) is proved in the crate with a stubbed caller
-        // (`store_usecases.rs`), the refusal's exit category in the wiring unit test.
+        // The process tree of this run decides: an agent in the ancestry is refused by name without the owner's
+        // word (`on-word-of-required`, owner answer A to q-bxmxnspogs, 2026-12-20) and records the answer when
+        // `--on-word-of` names it. What the event carries (writer, source, route) and the refusals of the other
+        // routes are proved in the crate with a stubbed caller (`store_usecases.rs`), the refusal's exit category
+        // in the wiring unit test.
         assert_eq!(answered.status.code(), Some(2), "{answered:?}");
         assert!(
-            stderr(&answered).contains("[answer-not-owner]"),
+            stderr(&answered).contains("[on-word-of-required]"),
             "{}",
             stderr(&answered)
         );
+        let named = scene.run(
+            &[
+                "questions",
+                "answer",
+                &id,
+                "--option",
+                "A",
+                "--on-word-of",
+                "the owner's chat",
+            ],
+            b"",
+        );
+        assert!(named.status.success(), "answer on word of: {named:?}");
         return;
     }
     assert!(answered.status.success(), "answer: {answered:?}");

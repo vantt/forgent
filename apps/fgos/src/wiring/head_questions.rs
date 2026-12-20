@@ -177,6 +177,7 @@ fn verb_of(
                     }
                     .to_owned(),
                 ),
+                on_word_of: None,
             },
             None,
         )),

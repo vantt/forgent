@@ -2685,6 +2685,10 @@
               "source": {
                 "type": "string",
                 "description": "The route of the answer: secretary or gateway:<caller>; kept with the answer."
+              },
+              "on-word-of": {
+                "type": "string",
+                "description": "Required of an agent: where the owner said it (a message, a chat or a question); kept with the answer and the writer. Refused on-word-of-required without it."
               }
             },
             "positional": [

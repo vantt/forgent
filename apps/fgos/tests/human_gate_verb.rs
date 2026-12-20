@@ -278,7 +278,7 @@ fn an_ask_waits_until_the_owner_answers_it_through_the_questions_door_and_an_age
     let agent = scene.run_under_agent(&approve);
     assert_ne!(agent.code, 0);
     assert!(
-        agent.stderr.contains("[answer-not-owner]"),
+        agent.stderr.contains("[on-word-of-required]"),
         "{}{}",
         agent.stdout,
         agent.stderr

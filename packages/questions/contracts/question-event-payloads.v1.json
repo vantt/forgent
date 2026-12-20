@@ -121,7 +121,9 @@
         "answeredAt": { "$ref": "#/$defs/instant" },
         "answerer": { "$ref": "#/$defs/recipient" },
         "channel": { "$ref": "#/$defs/text", "description": "Trusted channel adapter attesting the answerer; payload content remains untrusted." },
-        "untrusted": { "const": true }
+        "untrusted": { "const": true },
+        "writer": { "$ref": "#/$defs/text", "description": "The agent session that wrote the answer." },
+        "onWordOf": { "$ref": "#/$defs/text", "description": "Where the owner said it, named by an agent that records the answer (via agent)." }
       }
     },
     {

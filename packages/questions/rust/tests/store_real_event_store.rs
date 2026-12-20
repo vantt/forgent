@@ -163,7 +163,7 @@ fn a_question_runs_ask_answer_ack_over_a_real_event_store_and_a_second_writers_a
     // store's order and shows the later answer as a conflict.
     let owner = Fixed(Ok(owner()));
     wired(&first, &owner, &checkout)
-        .answer(&id, Some("A"), None, None)
+        .answer(&id, Some("A"), None, None, None)
         .unwrap();
     second
         .append(

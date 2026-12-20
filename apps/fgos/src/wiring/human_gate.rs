@@ -273,8 +273,14 @@ impl Asker for HostAsker<'_> {
     }
 
     fn answer_as_owner(&self, id: &str, option: &str) -> Result<(), Refusal> {
-        self.with(|q| q.answer(id, Some(option), None, None))
+        // An agent that names no owner word is refused for the gate as it always was: a gate never takes
+        // an agent's record, so the questions door's `on-word-of-required` reads as `answer-not-owner` here.
+        self.with(|q| q.answer(id, Some(option), None, None, None))
             .map(|done| warn(done.warning))
+            .map_err(|r| match r.code.as_str() {
+                "on-word-of-required" => Refusal::new("answer-not-owner", r.detail),
+                _ => r,
+            })
     }
 
     fn answers(&self, ids: &[String]) -> Result<Vec<AskAnswer>, Refusal> {

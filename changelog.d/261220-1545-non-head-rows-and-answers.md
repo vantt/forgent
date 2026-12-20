@@ -1,0 +1,1 @@
+- Changed: `fgos questions answer` from an agent CLI is now allowed when it names where the owner said it with `--on-word-of` (a message, a chat or a question); the answer keeps the writer, the source and the route `agent`, never grants a gate, and a call without the source is refused `on-word-of-required` (owner answer A to q-bxmxnspogs, 2026-12-20).

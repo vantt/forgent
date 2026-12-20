@@ -237,6 +237,7 @@ fn a_relayed_attested_or_declining_answer_is_not_a_grant() {
             DeclineReason::NotHumanChannel,
         ),
         ("go", Some("shaper"), false, DeclineReason::NotHumanChannel),
+        ("go", Some("agent"), false, DeclineReason::NotHumanChannel),
         ("go", None, true, DeclineReason::NotHumanChannel),
         ("stop", None, false, DeclineReason::Declined),
     ];

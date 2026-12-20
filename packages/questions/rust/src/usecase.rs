@@ -31,6 +31,8 @@ const SECRETARY_ROLE: &str = "head:secretary";
 const SHAPER_PERSONA: &str = "shaper";
 /// The route (`via`) of an answer the Claude Code hook read from the asking session's `AskUserQuestion` result.
 pub const HOOK_CLAUDE_ROUTE: &str = "hook:claude";
+/// The route (`via`) of an answer an agent recorded on the owner's word (`--on-word-of`); not a human route.
+pub const AGENT_ROUTE: &str = "agent";
 
 /// What a verb returns. Once an event is in the store the verb is not failed: a later step that fails
 /// (re-reading the stream, rewriting the view, the cancel of a superseded question) becomes `warning`,
@@ -398,16 +400,23 @@ impl Questions<'_> {
     /// recording what the owner said about a question it asked on its own discussion (`source` `shaper`: the
     /// caller's persona is `shaper`, the question's asker holds the calling `head:` role, and the question's ref
     /// names the discussion whose branch its checkout is on). `source` is the route and is kept as `via`; one
-    /// other than these and `gateway:<caller>` gives no exemption.
+    /// other than these and `gateway:<caller>` gives no exemption. Any other agent records the owner's word
+    /// when it names where the owner said it (`on_word_of`, owner answer A to q-bxmxnspogs, 2026-12-20): the
+    /// event keeps the caller as `writer`, the source as `onWordOf` and the route as `via` `agent`, which is
+    /// never a human route, so it grants no gate; without the source the call is refused
+    /// `on-word-of-required`.
     pub fn answer(
         &self,
         id: &str,
         option: Option<&str>,
         text: Option<&str>,
         source: Option<&str>,
+        on_word_of: Option<&str>,
     ) -> Result<Done<()>, Refusal> {
         platform()?;
         let caller = self.caller.caller()?;
+        let on_word_of = on_word_of.map(str::trim).filter(|s| !s.is_empty());
+        let mut agent_route = false;
         let owner = match source {
             Some("secretary") => caller
                 .roles
@@ -425,8 +434,17 @@ impl Questions<'_> {
                     })
             }
             Some(route) if route.starts_with("gateway:") => !caller.is_agent,
-            _ => !caller.is_agent,
+            _ => {
+                agent_route = caller.is_agent;
+                true
+            }
         };
+        if agent_route && on_word_of.is_none() {
+            return Err(Refusal::new(
+                "on-word-of-required",
+                "an agent records the owner's answer only with --on-word-of naming where the owner said it (a message, a chat or a question)",
+            ));
+        }
         if !owner {
             return Err(Refusal::new(
                 "answer-not-owner",
@@ -458,11 +476,17 @@ impl Questions<'_> {
                 option: option.map(str::to_owned),
                 text: text.map(str::to_owned),
                 by: OWNER.to_owned(),
-                via: source.map(str::to_owned),
+                via: if agent_route {
+                    Some(AGENT_ROUTE.to_owned())
+                } else {
+                    source.map(str::to_owned)
+                },
                 answered_at: self.facts.now(),
                 answerer: None,
                 channel: None,
                 untrusted: false,
+                writer: caller.is_agent.then(|| caller.session_id.clone()),
+                on_word_of: on_word_of.filter(|_| agent_route).map(str::to_owned),
             },
         )?;
         self.finish(())
@@ -513,6 +537,8 @@ impl Questions<'_> {
                 answerer: None,
                 channel: None,
                 untrusted: false,
+                writer: None,
+                on_word_of: None,
             },
         )?;
         self.finish(())
@@ -563,6 +589,8 @@ impl Questions<'_> {
                 answerer: Some(answerer.clone()),
                 channel: Some(channel.to_owned()),
                 untrusted: true,
+                writer: None,
+                on_word_of: None,
             },
         )?;
         self.finish(())

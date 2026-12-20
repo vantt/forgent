@@ -109,6 +109,7 @@ pub enum Verb {
         option: Option<String>,
         text: Option<String>,
         source: Option<String>,
+        on_word_of: Option<String>,
     },
     Ack {
         id: String,
@@ -800,9 +801,16 @@ pub fn answer(
             option,
             text,
             source,
+            on_word_of,
         } => {
             let Done { warning, .. } = questions
-                .answer(id, option.as_deref(), text.as_deref(), source.as_deref())
+                .answer(
+                    id,
+                    option.as_deref(),
+                    text.as_deref(),
+                    source.as_deref(),
+                    on_word_of.as_deref(),
+                )
                 .map_err(pass)?;
             warn(warning);
             Ok(present(
@@ -1107,6 +1115,7 @@ mod tests {
             ("question-unknown", 4),
             ("question-already-answered", 3),
             ("answer-not-owner", 2),
+            ("on-word-of-required", 2),
             ("question-unclear", 4),
             ("event-store-lock-timeout", 7),
             ("event-store-append-failed", 1),
@@ -1303,6 +1312,8 @@ mod tests {
             answerer: None,
             channel: None,
             untrusted: false,
+            writer: None,
+            on_word_of: None,
         });
         assert_eq!(question_row(&q, 0)["state"], "acked");
         assert!(question_row(&q, 0)["answerStillAccepted"].is_null());

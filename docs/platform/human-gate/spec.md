@@ -52,7 +52,7 @@ D-ADR0096 (the Iron Law refusal leaves the land)).
 | Act | Owner uses | Agent uses |
 |---|---|---|
 | Ask a question | `fgos questions ask` | `fgos questions ask` |
-| Answer any question, a gate's ask included | `fgos questions answer <q-id> --option <label>`, the dashboard, the Claude `AskUserQuestion` prompt | refused `answer-not-owner`; a secretary or shaper relay is recorded and never grants a gate |
+| Answer any question, a gate's ask included | `fgos questions answer <q-id> --option <label>`, the dashboard, the Claude `AskUserQuestion` prompt | an agent CLI is refused `on-word-of-required` unless it names `--on-word-of`; a secretary, shaper or agent relay is recorded and never grants a gate |
 | Approve a gate subject that has no ask yet | `fgos gate grant --subject <file\|->` | refused `answer-not-owner` (`agent-channel-cannot-grant` over MCP) |
 | Decide whether a step needs a human | — | `fgos gate check` |
 | Ask for a gate | — | `fgos gate ask` |

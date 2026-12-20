@@ -188,6 +188,12 @@ pub struct Answered {
     pub channel: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub untrusted: bool,
+    /// The session that wrote the answer, kept when that caller is an agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer: Option<String>,
+    /// Where the owner said it, named by an agent that records the answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_word_of: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
