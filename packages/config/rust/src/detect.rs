@@ -73,17 +73,14 @@ pub struct PathDetectors {
 
 impl PathDetectors {
     /// The first candidate of the contract that is an executable file in an absolute `PATH` entry (a
-    /// relative entry would make the answer depend on the working directory).
+    /// relative entry would make the answer depend on the working directory). Where files carry no execute bit
+    /// (Windows), a candidate is a file with one of the default executable extensions.
     fn first_found(&self) -> Option<&'static str> {
-        // Windows has no execute bit, so nothing is detected there: gate G4.
-        if !cfg!(unix) {
-            return None;
-        }
         let path = self.path.as_deref()?.to_string_lossy();
         let names = contract!("detected.v1.json")["candidates"].as_array()?;
         let found = names.iter().filter_map(|n| n.as_str());
         found.into_iter().find(|name| {
-            fgos_process::spawn::resolve_program_in(name, &path, "", false, true).is_some()
+            fgos_process::spawn::resolve_program_in(name, &path, "", cfg!(windows), true).is_some()
         })
     }
 }

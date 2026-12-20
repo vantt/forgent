@@ -1,11 +1,9 @@
 //! Owning proof of `PathDetectors` (spec section 8): the executor found on the `PATH` the caller
 //! passes. Real directories with real files as the `PATH`.
-#![cfg(unix)]
 use crate::common;
 
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use fgos_config::detect::{Detectors, PathDetectors};
@@ -18,10 +16,27 @@ fn key(name: &str) -> Segment {
     Segment::Key(name.into())
 }
 
+/// A program `name` in `dir`: a script with `mode` where files carry mode bits, a file named `<name>.exe` where
+/// an executable is told by its extension.
 fn program(dir: &Path, name: &str, mode: u32) {
     fs::create_dir_all(dir).unwrap();
-    fs::write(dir.join(name), "#!/bin/sh\n").unwrap();
-    fs::set_permissions(dir.join(name), fs::Permissions::from_mode(mode)).unwrap();
+    let file = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    fs::write(dir.join(&file), "#!/bin/sh\n").unwrap();
+    common::set_mode(&dir.join(file), mode);
+}
+
+/// A file `name` that cannot run: no execute bit where files carry mode bits, no executable extension elsewhere.
+fn unfit(dir: &Path, name: &str) {
+    fs::create_dir_all(dir).unwrap();
+    if cfg!(windows) {
+        fs::write(dir.join(format!("{name}.txt")), "text\n").unwrap();
+    } else {
+        program(dir, name, 0o644);
+    }
 }
 
 fn path_of(dirs: &[&Path]) -> Option<OsString> {
@@ -67,8 +82,8 @@ fn the_template_is_the_claude_cli_invocation_of_the_runner_standard() {
 fn a_file_that_cannot_run_a_relative_entry_and_no_path_find_nothing() {
     let dir = common::temp("detect", "unfit");
     let (plain, real) = (dir.join("plain"), dir.join("real"));
-    program(&plain, "claude", 0o644);
-    assert_eq!(found(path_of(&[&plain])), None, "no execute bit");
+    unfit(&plain, "claude");
+    assert_eq!(found(path_of(&[&plain])), None, "not executable");
     fs::create_dir_all(plain.join("claude-dir")).unwrap();
     assert_eq!(found(Some("relative/bin".into())), None);
     program(&real, "claude", 0o755);
