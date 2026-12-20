@@ -26,6 +26,9 @@ allowed:
   - path: scripts/stress-test-files.mjs
     count: 1
     reason: kills the process group of the test child it just spawned
+  - path: scripts/lib/test-file-watchdog.mjs
+    count: 1
+    reason: a signal-0 liveness probe of the recorded launcher on Windows, where the process door cannot see an arbitrary pid; nothing is signalled
 debt: []
 retiredBy: "lasting: fgos-process signals by identity; the Node modules that killed their own child group went with the Node payload"
 reason: signalling by identity goes through fgos-process; the launch gate, holder-lock and two Node modules signal only the group of a child they just spawned
