@@ -16,9 +16,6 @@ pub use ready::{ready, what_if};
 pub use stale::{stale_blocked, StaleRow};
 pub use unblock::{goal_scope, top_unblock, Pick};
 
-use crate::model::item::Item;
-use crate::model::view::View;
-
 /// A dependency that no longer holds its dependents back.
 pub(crate) fn satisfies_dependents(status: &str) -> bool {
     matches!(status, "done" | "delivered")
@@ -27,13 +24,4 @@ pub(crate) fn satisfies_dependents(status: &str) -> bool {
 /// An item that needs no more work: it is out of the open set.
 pub(crate) fn is_resolved(status: &str) -> bool {
     matches!(status, "done" | "delivered" | "wontfix")
-}
-
-/// The `dependsOn` targets of an item that exist in the view.
-pub(crate) fn known_deps<'a>(view: &'a View, item: &'a Item) -> impl Iterator<Item = &'a str> {
-    item.links
-        .depends_on
-        .iter()
-        .map(String::as_str)
-        .filter(|d| view.items.contains_key(*d))
 }

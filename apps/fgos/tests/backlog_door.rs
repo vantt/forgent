@@ -17,7 +17,9 @@ mod identity_log;
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 
-use backlog_door::{CompiledRegistry, Door, GitClaims, NewRow, SetItem, SystemClock, WriteOpts};
+use backlog_door::{
+    CompiledRegistry, Door, GitClaims, LinkOp, NewRow, SetItem, SystemClock, WriteOpts,
+};
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, Event, ItemLog, Refusal};
 use serde_json::Value;
@@ -523,7 +525,7 @@ fn fact_write_makes_no_commit() {
         "p-aaaaaaaaaa",
         "source",
         "a note",
-        false,
+        &LinkOp::Add { evidence: None },
         &WriteOpts::default(),
     )
     .unwrap();
@@ -627,10 +629,22 @@ fn replayed_key_refused() {
         base: None,
         key: Some("once".into()),
     };
-    door.link("p-aaaaaaaaaa", "source", "n", false, &opts)
-        .unwrap();
+    door.link(
+        "p-aaaaaaaaaa",
+        "source",
+        "n",
+        &LinkOp::Add { evidence: None },
+        &opts,
+    )
+    .unwrap();
     let refused = door
-        .link("p-aaaaaaaaaa", "source", "n", false, &opts)
+        .link(
+            "p-aaaaaaaaaa",
+            "source",
+            "n",
+            &LinkOp::Add { evidence: None },
+            &opts,
+        )
         .unwrap_err();
     assert_eq!(refused.code, "replayed-key");
 }
@@ -838,6 +852,104 @@ fn goal_list_round_trip() {
     assert_eq!(goals["goals"][0]["id"], "p-gggggggggg");
     assert_eq!(goals["goals"][0]["goalRank"], 1);
     assert_eq!(goals["goals"][0]["active"], true);
+}
+
+#[test]
+fn a_proposed_edge_changes_nothing_until_accepted_and_goes_stale_when_a_title_moves() {
+    let scene = Scene::new("proposed-edge");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let (first, second) = ("p-aaaaaaaaaa", "p-bbbbbbbbbb");
+    for id in [first, second] {
+        door.add(&row(id), &WriteOpts::default()).unwrap();
+        let todo = SetItem {
+            status: Some("todo".into()),
+            ..Default::default()
+        };
+        door.set(id, &todo, &WriteOpts::default()).unwrap();
+    }
+    let ready = |door: &Door| door.query("ready", None).unwrap()["ready"].clone();
+    let before = ready(&door);
+    let propose = LinkOp::Propose {
+        evidence: "the text names it".into(),
+    };
+    door.link(second, "waitsFor", first, &propose, &WriteOpts::default())
+        .unwrap();
+    assert_eq!(ready(&door), before, "a proposed edge blocks nothing");
+    let shown = door.show(second).unwrap();
+    assert_eq!(
+        shown["links"]["proposed"][0]["evidence"],
+        "the text names it"
+    );
+    assert_eq!(shown["links"]["proposed"][0]["stale"], false);
+
+    // A title edit reaches the record as a facts event (the `set` verb has no title flag), written as the importer does.
+    let version = door.show(first).unwrap()["version"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    scene
+        .log
+        .append(&Event::FactsSet(fgos_work_item::model::event::FactsSet {
+            id: first.into(),
+            title: Some("A different title".into()),
+            domain: None,
+            work_type: None,
+            priority: None,
+            area: None,
+            park_reason: None,
+            not_before: None,
+            waiting_on: None,
+            envelope: fgos_work_item::model::event::Envelope {
+                writer: fgos_work_item::model::event::Writer {
+                    kind: None,
+                    session_id: None,
+                    handle: "sam".into(),
+                    roles: vec![],
+                    persona: None,
+                    pane: None,
+                    machine: "m1".into(),
+                    author: None,
+                    commit: None,
+                },
+                base_version: version,
+                idempotency_key: "retitle".into(),
+                at: "2026-12-20T00:00:00Z".into(),
+            },
+        }))
+        .unwrap();
+    let shown = door.show(second).unwrap();
+    assert_eq!(shown["links"]["proposed"][0]["stale"], true);
+
+    let accept = door.link(
+        first,
+        "waitsFor",
+        second,
+        &LinkOp::Accept,
+        &WriteOpts::default(),
+    );
+    assert_eq!(accept.unwrap_err().code, "not-proposed");
+    door.link(
+        second,
+        "waitsFor",
+        first,
+        &LinkOp::Accept,
+        &WriteOpts::default(),
+    )
+    .unwrap();
+    let after = ready(&door);
+    assert!(
+        !after.as_array().unwrap().contains(&Value::from(second)),
+        "{after}"
+    );
+    let shown = door.show(second).unwrap();
+    assert_eq!(shown["links"]["waitsFor"][0], first);
+    assert!(shown["links"].get("proposed").is_none());
 }
 
 #[test]

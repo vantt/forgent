@@ -151,3 +151,33 @@ fn domain_work_type_and_ceiling_are_checked() {
     assert_eq!(refusal.code, code::INVALID_CEILING);
     assert_eq!(refusal.carries["ceiling"], json!("clarify"));
 }
+
+#[test]
+fn waits_for_closes_a_cycle_with_depends_on_and_related_refuses_only_itself() {
+    let mut view = items(&["p-aaaaaaaa", "p-bbbbbbbb"]);
+    view.apply(
+        100,
+        &link(
+            "p-aaaaaaaa",
+            "dependsOn",
+            "p-bbbbbbbb",
+            "create-p-aaaaaaaa",
+            "k1",
+        ),
+    );
+    let refusal = check_link(&view, "p-bbbbbbbb", "waitsFor", "p-aaaaaaaa").unwrap_err();
+    assert_eq!(refusal.code, code::CYCLE);
+    check_link(&view, "p-bbbbbbbb", "related", "p-aaaaaaaa").unwrap();
+    check_link(&view, "p-bbbbbbbb", "supersedes", "p-aaaaaaaa").unwrap();
+    let own = check_link(&view, "p-aaaaaaaa", "related", "p-aaaaaaaa").unwrap_err();
+    assert_eq!(own.code, code::CYCLE);
+}
+
+#[test]
+fn accept_needs_a_proposed_edge_of_that_pair() {
+    let view = items(&["p-aaaaaaaa", "p-bbbbbbbb"]);
+    let refusal = check_accept(&view, "p-bbbbbbbb", "waitsFor", "p-aaaaaaaa").unwrap_err();
+    assert_eq!(refusal.code, code::NOT_PROPOSED);
+    assert_eq!(refusal.carries["relation"], json!("waitsFor"));
+    assert_eq!(refusal.carries["target"], json!("p-aaaaaaaa"));
+}

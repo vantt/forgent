@@ -2,7 +2,8 @@
 
 use serde_json::{json, Value};
 
-use super::{is_resolved, known_deps};
+use super::is_resolved;
+use crate::model::edges::ordering_edges;
 use crate::model::view::View;
 
 /// Layers of open item ids: layer 0 waits on no open item, each later layer waits on an earlier one.
@@ -21,9 +22,13 @@ pub fn order(view: &View) -> Result<Order, fgos_graph::Refusal> {
     let mut edges = Vec::new();
     for item in view.items.values().filter(|i| !is_resolved(&i.status)) {
         nodes.push(json!({ "id": item.id }));
-        for dep in known_deps(view, item).filter(|d| open(d)) {
-            edges.push(json!({ "from": item.id, "to": dep, "kind": "depends-on" }));
-        }
+    }
+    // `parent` is not a wait of the open order, so only the blocking kinds are drawn.
+    for edge in ordering_edges(view)
+        .iter()
+        .filter(|e| e.kind != "parent-child" && open(&e.from) && open(&e.to))
+    {
+        edges.push(edge.to_value());
     }
     let input = json!({ "nodes": Value::Array(nodes), "edges": Value::Array(edges) });
     let analysis = fgos_graph::analyze_value(&input)?;

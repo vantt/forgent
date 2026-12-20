@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::backlog_door::{
-    refusal_text, CompiledRegistry, Door, GitClaims, NewRow, SetItem, SystemClock, WriteOpts,
+    refusal_text, CompiledRegistry, Door, GitClaims, LinkOp, NewRow, SetItem, SystemClock,
+    WriteOpts,
 };
 use super::identity_log::{StoreLog, StoreLogDoor};
 use super::portfolio::{
@@ -638,6 +639,22 @@ fn read_import_file(
         .map_err(|e| input_error(format!("cannot read {}: {e}", path.display())))
 }
 
+/// What a `link` call does with each relation it names, from its flags.
+fn link_op(call: &DoorCall) -> LinkOp {
+    let evidence = call.evidence.clone();
+    if call.remove {
+        LinkOp::Remove
+    } else if call.accept {
+        LinkOp::Accept
+    } else if call.proposed {
+        LinkOp::Propose {
+            evidence: evidence.unwrap_or_default(),
+        }
+    } else {
+        LinkOp::Add { evidence }
+    }
+}
+
 /// Serves `set`, `link`, `show`, `query`, `import` and `claim` as `caller`: the read verbs read the view, the write
 /// verbs append events (no file written, no commit).
 pub fn run_call(
@@ -754,13 +771,14 @@ fn serve_call(
                 ),
                 "link" => {
                     let mut answer = Value::Null;
+                    let op = link_op(call);
                     for (at, (relation, target)) in call.relations.iter().enumerate() {
                         // One key per relation so each write is its own replay-checked event.
                         let part = WriteOpts {
                             base: if at == 0 { opts.base.clone() } else { None },
                             key: opts.key.as_ref().map(|k| format!("{k}@{at}")),
                         };
-                        answer = door.link(first, relation, target, call.remove, &part)?;
+                        answer = door.link(first, relation, target, &op, &part)?;
                     }
                     Ok(answer)
                 }

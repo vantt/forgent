@@ -274,3 +274,48 @@ fn fold_replay_nullable_facts_clear_only_when_null() {
     assert_eq!(item.waiting_on.as_deref(), Some("carol"));
     assert_eq!(item.not_before, None, "null clears");
 }
+
+#[test]
+fn a_proposed_edge_is_held_by_nothing_until_a_held_add_keeps_its_evidence() {
+    let proposal = |key: &str, base: &str| {
+        let mut change = fgos_work_item::model::event::LinkChange::held(
+            "p-bbbbbbbb",
+            "waitsFor",
+            "p-aaaaaaaa",
+            envelope(base, key),
+        );
+        change.proposed = true;
+        change.evidence = Some("names p-aaaaaaaa".into());
+        change.pair_digest = Some("d1".into());
+        fgos_work_item::Event::LinkAdded(change)
+    };
+    let mut events = vec![
+        created("p-aaaaaaaa", "backlog"),
+        created("p-bbbbbbbb", "backlog"),
+        proposal("k1", "create-p-bbbbbbbb"),
+    ];
+    let proposed = View::fold(sequenced(events.clone()));
+    let links = &proposed.items["p-bbbbbbbb"].links;
+    assert!(links.waits_for.is_empty(), "a proposal holds nothing");
+    assert_eq!(links.proposed.len(), 1);
+    assert_eq!(links.proposed[0].evidence, "names p-aaaaaaaa");
+
+    events.push(link("p-bbbbbbbb", "waitsFor", "p-aaaaaaaa", "k1", "k2"));
+    let accepted = View::fold(sequenced(events.clone()));
+    let links = &accepted.items["p-bbbbbbbb"].links;
+    assert_eq!(links.waits_for, vec!["p-aaaaaaaa"]);
+    assert!(links.proposed.is_empty());
+    assert_eq!(links.edge_evidence[0].evidence, "names p-aaaaaaaa");
+
+    events.push(fgos_work_item::Event::LinkRemoved(
+        fgos_work_item::model::event::LinkChange::held(
+            "p-bbbbbbbb",
+            "waitsFor",
+            "p-aaaaaaaa",
+            envelope("k2", "k3"),
+        ),
+    ));
+    let removed = View::fold(sequenced(events));
+    let links = &removed.items["p-bbbbbbbb"].links;
+    assert!(links.waits_for.is_empty() && links.edge_evidence.is_empty());
+}

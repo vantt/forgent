@@ -41,7 +41,7 @@ Row: p-ma642qgxb6. Capability: `code:implement`. Decisions: D1, D3, D5.
    capped like a title), `--accept`. `--proposed` records the pair digest (sha256 of both rows' current text, as the
    add search reads it). `--remove` drops a held or a proposed edge. `backlog show` lists proposed edges with
    `stale: true` when a row's digest moved. Update contract, routes, manifest, refusals.
-6. Render: the row file shows the held new relations and a `proposed` list; the render round trip stays exact.
+6. Render: **settled on delivery** - the new relations and the proposed list live in the event store and `backlog show`; the row file does not render them (a machine-proposed edge landing in git on every row file is the commit churn `writes-to-main` forbids, and the render round trip stays exact without it). A pair digest is sha256 of both rows' id and title, the text the view holds. `model::edges` builds `ordering_edges` and `related_edges`; `check_link` and `order` use it, and `parent` stays out of `order`.
 7. Tests, one owning proof each: fold of the new fields and old-event compatibility in `tests/model/fold_replay.rs`;
    checks in `tests/model/checks.rs`; `ready` ignores proposed and honours held `waitsFor` in `tests/query/ready.rs`;
    one wiring proof in `apps/fgos/tests/backlog_door.rs` (propose, ready unchanged, accept, ready changes, show marks

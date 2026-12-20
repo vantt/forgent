@@ -2881,7 +2881,7 @@
           ]
         },
         "link": {
-          "description": "Add, or with --remove drop, relations of one item: one event per relation flag given, each with its own replay key.",
+          "description": "Add, propose (--proposed), accept (--accept) or with --remove drop relations of one item: one event per relation flag given, each with its own replay key.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -2913,16 +2913,42 @@
                 "type": "string",
                 "description": "The item it was merged into."
               },
+              "waits-for": {
+                "type": "string",
+                "description": "An item it waits for without owning it; it orders like --depends-on."
+              },
+              "related": {
+                "type": "string",
+                "description": "An item it belongs with; it never orders."
+              },
+              "supersedes": {
+                "type": "string",
+                "description": "The older item this one replaces; it never orders."
+              },
+              "proposed": {
+                "type": "boolean",
+                "description": "Record the relation as proposed: it needs --evidence, and changes nothing in ready, order or top-unblock until --accept."
+              },
+              "evidence": {
+                "type": "string",
+                "description": "One line (at most 200 characters): why the edge exists."
+              },
+              "accept": {
+                "type": "boolean",
+                "description": "Turn the proposed relation into a held one."
+              },
               "remove": {
                 "type": "boolean",
-                "description": "Drop the relation instead of adding it."
+                "description": "Drop the relation, held or proposed, instead of adding it."
               }
             },
             "required": []
           },
           "examples": [
             "fgos backlog link p-abc123 --depends-on p-def456",
-            "fgos backlog link p-abc123 --parent p-def456 --remove"
+            "fgos backlog link p-abc123 --parent p-def456 --remove",
+            "fgos backlog link p-abc123 --waits-for p-def456 --proposed --evidence \"names p-def456 as a prerequisite\"",
+            "fgos backlog link p-abc123 --waits-for p-def456 --accept"
           ]
         },
         "claim": {

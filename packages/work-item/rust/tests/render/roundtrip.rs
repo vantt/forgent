@@ -80,6 +80,7 @@ fn view_of_item_file(text: &str) -> View {
         discovered_from: str_of(&f, "discoveredFrom"),
         parent: str_of(&f, "parent"),
         merged_into: str_of(&f, "mergedInto"),
+        ..Default::default()
     });
     item_view(c)
 }

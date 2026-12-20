@@ -1981,9 +1981,14 @@ pub struct DoorCall {
     pub active: Option<bool>,
     pub not_before: Option<String>,
     pub waiting_on: Option<String>,
-    /// `link`: the relation (`source`, `dependsOn`, `discoveredFrom`, `parent`, `mergedInto`) and its target.
+    /// `link`: the relation (`source`, `dependsOn`, `discoveredFrom`, `parent`, `mergedInto`, `waitsFor`, `related`, `supersedes`) and its target.
     pub relations: Vec<(String, String)>,
     pub remove: bool,
+    /// `link --proposed`: record the relations as proposed edges; `--accept` keeps a proposed one; `--evidence` is
+    /// the one-line reason of an edge.
+    pub proposed: bool,
+    pub accept: bool,
+    pub evidence: Option<String>,
     pub holder: Option<String>,
     pub claim_base: Option<String>,
     pub release: bool,
@@ -1991,12 +1996,15 @@ pub struct DoorCall {
 }
 
 /// The relation flags of `link` and the relation each names.
-const LINK_FLAGS: [(&str, &str); 5] = [
+const LINK_FLAGS: [(&str, &str); 8] = [
     ("source", "source"),
     ("depends-on", "dependsOn"),
     ("discovered-from", "discoveredFrom"),
     ("parent", "parent"),
     ("merged-into", "mergedInto"),
+    ("waits-for", "waitsFor"),
+    ("related", "related"),
+    ("supersedes", "supersedes"),
 ];
 
 /// Reads a call of `backlog add --input <file|->` (`args[0]` is the verb) through the shared parser.
@@ -2156,6 +2164,39 @@ pub fn project_backlog_request(
         }
         "link" => {
             call.remove = switch("remove")?;
+            call.proposed = switch("proposed")?;
+            call.accept = switch("accept")?;
+            call.evidence = value("evidence")?;
+            if [call.remove, call.proposed, call.accept]
+                .iter()
+                .filter(|on| **on)
+                .count()
+                > 1
+            {
+                return Err(refuse(
+                    "bad-args: backlog link: --remove, --proposed and --accept exclude each other"
+                        .to_owned(),
+                ));
+            }
+            match call.evidence.as_deref() {
+                None if call.proposed => {
+                    return Err(refuse(
+                        "bad-args: backlog link --proposed needs --evidence <one line>".to_owned(),
+                    ))
+                }
+                Some(text)
+                    if call.remove
+                        || call.accept
+                        || text.trim().is_empty()
+                        || text.chars().count() > TITLE_MAX_CHARS
+                        || text.contains(['\n', '\r']) =>
+                {
+                    return Err(refuse(format!(
+                        "bad-args: backlog link --evidence is one line of at most {TITLE_MAX_CHARS} characters, and not with --remove or --accept"
+                    )))
+                }
+                _ => {}
+            }
             for (flag, relation) in LINK_FLAGS {
                 if let Some(target) = value(flag)? {
                     call.relations.push((relation.to_owned(), target));
@@ -2163,7 +2204,7 @@ pub fn project_backlog_request(
             }
             if call.relations.is_empty() {
                 return Err(refuse(
-                    "bad-args: backlog link needs one of --source, --depends-on, --discovered-from, --parent, --merged-into"
+                    "bad-args: backlog link needs one of --source, --depends-on, --discovered-from, --parent, --merged-into, --waits-for, --related, --supersedes"
                         .to_owned(),
                 ));
             }

@@ -66,6 +66,43 @@ pub struct Links {
         skip_serializing_if = "Option::is_none"
     )]
     pub merged_into: Option<String>,
+    /// Held `waits-for` edges: they order like `dependsOn` (plan 261220-1731, D5).
+    #[serde(default, rename = "waitsFor", skip_serializing_if = "Vec::is_empty")]
+    pub waits_for: Vec<String>,
+    /// Held `related` edges: they group and never order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub related: Vec<String>,
+    /// The older row this one replaces; never orders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supersedes: Option<String>,
+    /// Edges the machine or a person proposed: they carry their evidence and change nothing until accepted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proposed: Vec<ProposedEdge>,
+    /// The one-line reason of a held edge, where one was given.
+    #[serde(
+        default,
+        rename = "edgeEvidence",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub edge_evidence: Vec<EdgeNote>,
+}
+
+/// A relation waiting for a person or agent to keep or drop it, with the digest of both rows' text when it was written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposedEdge {
+    pub relation: String,
+    pub to: String,
+    pub evidence: String,
+    #[serde(rename = "pairDigest")]
+    pub pair_digest: String,
+}
+
+/// Why a held edge exists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EdgeNote {
+    pub relation: String,
+    pub to: String,
+    pub evidence: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,8 +243,34 @@ pub struct LinkChange {
     pub id: String,
     pub relation: String,
     pub target: String,
+    /// A proposed edge: recorded with its evidence and pair digest, held by nothing until a later held add.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub proposed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+    #[serde(
+        default,
+        rename = "pairDigest",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pair_digest: Option<String>,
     #[serde(flatten)]
     pub envelope: Envelope,
+}
+
+impl LinkChange {
+    /// A plain held link change: no proposal, no evidence.
+    pub fn held(id: &str, relation: &str, target: &str, envelope: Envelope) -> Self {
+        Self {
+            id: id.into(),
+            relation: relation.into(),
+            target: target.into(),
+            proposed: false,
+            evidence: None,
+            pair_digest: None,
+            envelope,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

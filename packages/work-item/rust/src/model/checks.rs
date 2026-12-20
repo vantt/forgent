@@ -3,6 +3,7 @@
 
 use serde_json::{json, Value};
 
+use super::edges::{ordering_edges, ordering_kind, Edge};
 use super::refusal::{code, Refusal};
 use super::stage::check_ceiling;
 use super::view::View;
@@ -55,9 +56,10 @@ pub fn check_classification(
     ceiling.map_or(Ok(()), check_ceiling)
 }
 
-/// Check adding `relation` from item `id` to `target`: the target of `dependsOn`, `parent`, `mergedInto` and
-/// `discoveredFrom` must be an item in the view; `dependsOn` and `parent` stay acyclic (graph facts come from
-/// `fgos-graph`). `source` holds free text and is not checked.
+/// Check adding `relation` from item `id` to `target`: the target of every relation but `source` must be an item
+/// in the view; `dependsOn`, `parent` and `waitsFor` stay acyclic (graph facts come from `fgos-graph`);
+/// `discoveredFrom`, `related` and `supersedes` refuse only a self-reference. `source` holds free text and is
+/// not checked. A proposed edge is checked like a held one, so accepting it later cannot fail on the check.
 pub fn check_link(view: &View, id: &str, relation: &str, target: &str) -> Result<(), Refusal> {
     check_item_exists(view, id)?;
     if relation == "source" {
@@ -65,23 +67,16 @@ pub fn check_link(view: &View, id: &str, relation: &str, target: &str) -> Result
     }
     check_item_exists(view, target)?;
     let kind = match relation {
-        "dependsOn" => "depends-on",
-        "parent" => "parent-child",
         "mergedInto" => return check_merged_into(view, id, target),
-        "discoveredFrom" => return check_not_self(relation, id, target),
-        _ => return Ok(()),
+        "discoveredFrom" | "related" | "supersedes" => return check_not_self(relation, id, target),
+        other => match ordering_kind(other) {
+            Some(kind) => kind,
+            None => return Ok(()),
+        },
     };
     // An edge points from the item to what it waits for: `id` depends on `target`; `id` is the child of `target`.
-    let mut edges: Vec<Value> = Vec::new();
-    for item in view.items.values() {
-        for dep in &item.links.depends_on {
-            edges.push(json!({"from": item.id, "to": dep, "kind": "depends-on"}));
-        }
-        if let Some(parent) = &item.links.parent {
-            edges.push(json!({"from": item.id, "to": parent, "kind": "parent-child"}));
-        }
-    }
-    edges.push(json!({"from": id, "to": target, "kind": kind}));
+    let mut edges: Vec<Value> = ordering_edges(view).iter().map(Edge::to_value).collect();
+    edges.push(Edge::new(id, target, kind).to_value());
     let nodes: Vec<Value> = view.items.keys().map(|k| json!({ "id": k })).collect();
     // The graph refuses only when it cannot hold the link's items (a size limit, an id it does not know); no
     // contract code names that, and the nearest fact is that the link's target cannot be resolved in it.
@@ -94,6 +89,23 @@ pub fn check_link(view: &View, id: &str, relation: &str, target: &str) -> Result
             .with("target", target)
             .with("cycle", steps.into_iter().map(|s| s.id).collect::<Vec<_>>())),
         None => Ok(()),
+    }
+}
+
+/// `--accept` turns an edge the item proposed into a held one: an edge that is not proposed is refused.
+pub fn check_accept(view: &View, id: &str, relation: &str, target: &str) -> Result<(), Refusal> {
+    check_item_exists(view, id)?;
+    let proposed = view.items[id]
+        .links
+        .proposed
+        .iter()
+        .any(|p| p.relation == relation && p.to == target);
+    if proposed {
+        Ok(())
+    } else {
+        Err(Refusal::new(code::NOT_PROPOSED)
+            .with("relation", relation)
+            .with("target", target))
     }
 }
 

@@ -19,10 +19,11 @@ pub mod code {
     pub const UNKNOWN_WORK_TYPE: &str = "unknown-work-type";
     pub const INVALID_CEILING: &str = "invalid-ceiling";
     pub const WRITER_UNRESOLVED: &str = "writer-unresolved";
+    pub const NOT_PROPOSED: &str = "not-proposed";
 
     /// Every code the model owns: the contract's codes minus the pass-through ones and the door's own
     /// (`both-sides-changed`, `held-claimed`, `held-other-machine`). `writer-unresolved` is listed but built by the door.
-    pub const ALL: [&str; 13] = [
+    pub const ALL: [&str; 14] = [
         STALE_BASE_VERSION,
         REPLAYED_KEY,
         TRANSITION_NOT_ALLOWED,
@@ -36,6 +37,7 @@ pub mod code {
         UNKNOWN_WORK_TYPE,
         INVALID_CEILING,
         WRITER_UNRESOLVED,
+        NOT_PROPOSED,
     ];
 }
 

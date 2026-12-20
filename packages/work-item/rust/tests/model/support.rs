@@ -72,12 +72,7 @@ pub fn status_set(id: &str, status: &str, base: &str, key: &str) -> Event {
 }
 
 pub fn link(id: &str, relation: &str, target: &str, base: &str, key: &str) -> Event {
-    Event::LinkAdded(LinkChange {
-        id: id.into(),
-        relation: relation.into(),
-        target: target.into(),
-        envelope: envelope(base, key),
-    })
+    Event::LinkAdded(LinkChange::held(id, relation, target, envelope(base, key)))
 }
 
 pub fn artifact_status(address: &str, status: &str, key: &str) -> Event {

@@ -54,7 +54,7 @@
     },
     "linkRelation": {
       "type": "string",
-      "enum": ["source", "dependsOn", "discoveredFrom", "parent", "mergedInto"]
+      "enum": ["source", "dependsOn", "discoveredFrom", "parent", "mergedInto", "waitsFor", "related", "supersedes"]
     },
     "writer": {
       "type": "object",
@@ -80,7 +80,37 @@
         "dependsOn": { "type": "array", "items": { "$ref": "#/$defs/itemId" } },
         "discoveredFrom": { "$ref": "#/$defs/itemId" },
         "parent": { "$ref": "#/$defs/itemId" },
-        "mergedInto": { "$ref": "#/$defs/itemId" }
+        "mergedInto": { "$ref": "#/$defs/itemId" },
+        "waitsFor": { "type": "array", "items": { "$ref": "#/$defs/itemId" } },
+        "related": { "type": "array", "items": { "$ref": "#/$defs/itemId" } },
+        "supersedes": { "$ref": "#/$defs/itemId" },
+        "proposed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["relation", "to", "evidence", "pairDigest"],
+            "properties": {
+              "relation": { "$ref": "#/$defs/linkRelation" },
+              "to": { "$ref": "#/$defs/itemId" },
+              "evidence": { "type": "string" },
+              "pairDigest": { "type": "string" }
+            }
+          }
+        },
+        "edgeEvidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["relation", "to", "evidence"],
+            "properties": {
+              "relation": { "$ref": "#/$defs/linkRelation" },
+              "to": { "$ref": "#/$defs/itemId" },
+              "evidence": { "type": "string" }
+            }
+          }
+        }
       }
     },
     "baseVersion": { "type": "string", "description": "The idempotency key of the last accepted event on the target when the writer read it; empty before the first." },
@@ -216,6 +246,9 @@
         "id": { "$ref": "#/$defs/itemId" },
         "relation": { "$ref": "#/$defs/linkRelation" },
         "target": { "$ref": "#/$defs/text" },
+        "proposed": { "const": true, "description": "The edge is recorded as proposed: nothing reads it until a later held add (accept)." },
+        "evidence": { "type": "string", "description": "One line: why the edge exists." },
+        "pairDigest": { "type": "string", "description": "Digest of both rows' text when a proposed edge was written." },
         "writer": { "$ref": "#/$defs/writer" },
         "baseVersion": { "$ref": "#/$defs/baseVersion" },
         "idempotencyKey": { "$ref": "#/$defs/text" },

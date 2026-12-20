@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::event::{Event, Links};
+use super::event::{EdgeNote, Event, LinkChange, Links, ProposedEdge};
 use super::item::{Artifact, Claim, Item};
 use super::refusal::{code, Refusal};
 
@@ -325,8 +325,22 @@ impl View {
                     item.status_b = e.status_b.clone();
                 }
             }
-            Event::LinkAdded(e) => add_link(&mut item.links, &e.relation, &e.target),
-            Event::LinkRemoved(e) => remove_link(&mut item.links, &e.relation, &e.target),
+            Event::LinkAdded(e) if e.proposed => propose_link(&mut item.links, e),
+            Event::LinkAdded(e) => {
+                let kept = take_proposed(&mut item.links, &e.relation, &e.target);
+                add_link(&mut item.links, &e.relation, &e.target);
+                let evidence = e.evidence.clone().or(kept);
+                if let Some(evidence) = evidence {
+                    note_edge(&mut item.links, &e.relation, &e.target, evidence);
+                }
+            }
+            Event::LinkRemoved(e) => {
+                take_proposed(&mut item.links, &e.relation, &e.target);
+                remove_link(&mut item.links, &e.relation, &e.target);
+                item.links
+                    .edge_evidence
+                    .retain(|n| !(n.relation == e.relation && n.to == e.target));
+            }
             Event::GoalListSet(e) => {
                 if let Some(v) = &e.goal {
                     item.goal = v.clone();
@@ -377,8 +391,60 @@ fn add_link(links: &mut Links, relation: &str, target: &str) {
         "discoveredFrom" => links.discovered_from = Some(target),
         "parent" => links.parent = Some(target),
         "mergedInto" => links.merged_into = Some(target),
+        "waitsFor" => push_unique(&mut links.waits_for, target),
+        "related" => push_unique(&mut links.related, target),
+        "supersedes" => links.supersedes = Some(target),
         _ => {}
     }
+}
+
+/// Whether the relation already holds `target`.
+fn is_held(links: &Links, relation: &str, target: &str) -> bool {
+    match relation {
+        "source" => links.source.iter().any(|t| t == target),
+        "dependsOn" => links.depends_on.iter().any(|t| t == target),
+        "discoveredFrom" => links.discovered_from.as_deref() == Some(target),
+        "parent" => links.parent.as_deref() == Some(target),
+        "mergedInto" => links.merged_into.as_deref() == Some(target),
+        "waitsFor" => links.waits_for.iter().any(|t| t == target),
+        "related" => links.related.iter().any(|t| t == target),
+        "supersedes" => links.supersedes.as_deref() == Some(target),
+        _ => false,
+    }
+}
+
+/// A proposal of an edge the item already holds changes nothing; a repeat replaces the earlier evidence.
+fn propose_link(links: &mut Links, e: &LinkChange) {
+    if is_held(links, &e.relation, &e.target) {
+        return;
+    }
+    take_proposed(links, &e.relation, &e.target);
+    links.proposed.push(ProposedEdge {
+        relation: e.relation.clone(),
+        to: e.target.clone(),
+        evidence: e.evidence.clone().unwrap_or_default(),
+        pair_digest: e.pair_digest.clone().unwrap_or_default(),
+    });
+}
+
+/// Drops the proposal of (`relation`, `target`) and answers its evidence.
+fn take_proposed(links: &mut Links, relation: &str, target: &str) -> Option<String> {
+    let at = links
+        .proposed
+        .iter()
+        .position(|p| p.relation == relation && p.to == target)?;
+    Some(links.proposed.remove(at).evidence).filter(|e| !e.is_empty())
+}
+
+fn note_edge(links: &mut Links, relation: &str, target: &str, evidence: String) {
+    links
+        .edge_evidence
+        .retain(|n| !(n.relation == relation && n.to == target));
+    links.edge_evidence.push(EdgeNote {
+        relation: relation.to_string(),
+        to: target.to_string(),
+        evidence,
+    });
 }
 
 fn remove_link(links: &mut Links, relation: &str, target: &str) {
@@ -388,6 +454,9 @@ fn remove_link(links: &mut Links, relation: &str, target: &str) {
         "discoveredFrom" => clear_if(&mut links.discovered_from, target),
         "parent" => clear_if(&mut links.parent, target),
         "mergedInto" => clear_if(&mut links.merged_into, target),
+        "waitsFor" => links.waits_for.retain(|t| t != target),
+        "related" => links.related.retain(|t| t != target),
+        "supersedes" => clear_if(&mut links.supersedes, target),
         _ => {}
     }
 }

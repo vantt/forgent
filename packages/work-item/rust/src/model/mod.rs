@@ -2,6 +2,7 @@
 
 pub mod artifact;
 pub mod checks;
+pub mod edges;
 pub mod event;
 pub mod item;
 pub mod layer;

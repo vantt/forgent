@@ -16,7 +16,8 @@ use fgos_work_item::model::artifact::{
     check_artifact_status, check_claim_fact_path, kind_of, WritePath,
 };
 use fgos_work_item::model::checks::{
-    check_base_version, check_classification, check_idempotency, check_item_exists, check_link,
+    check_accept, check_base_version, check_classification, check_idempotency, check_item_exists,
+    check_link,
 };
 use fgos_work_item::model::event::{
     ArtifactClaimReleased, ArtifactClaimSet, ArtifactStatusSet, CeilingSet, Created, Envelope,
@@ -37,13 +38,29 @@ use fgos_work_item::{
 use serde_json::{json, Value};
 
 /// The relations `link` adds or removes.
-pub const RELATIONS: [&str; 5] = [
+pub const RELATIONS: [&str; 8] = [
     "source",
     "dependsOn",
     "discoveredFrom",
     "parent",
     "mergedInto",
+    "waitsFor",
+    "related",
+    "supersedes",
 ];
+
+/// What one `link` call does with a relation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinkOp {
+    /// Hold the edge now; `evidence` is its one-line reason, when given.
+    Add { evidence: Option<String> },
+    /// Record the edge as proposed with its evidence: nothing reads it until it is accepted.
+    Propose { evidence: String },
+    /// Turn a proposed edge into a held one.
+    Accept,
+    /// Drop the edge, held or proposed.
+    Remove,
+}
 /// A `stale-blocked` item has waited at least this many days (measured from `created`).
 pub const STALE_DAYS: u64 = 14;
 
@@ -520,40 +537,50 @@ impl Door<'_> {
         self.append_all(id, opts, build)
     }
 
-    /// `link <id>`: add or remove one relation.
+    /// `link <id>`: add, propose, accept or remove one relation.
     pub fn link(
         &self,
         id: &str,
         relation: &str,
         target: &str,
-        remove: bool,
+        op: &LinkOp,
         opts: &WriteOpts,
     ) -> Result<Value, Refusal> {
         let view = self.view()?;
         if !RELATIONS.contains(&relation) {
             return Err(Refusal::new("unknown-relation").with("relation", relation));
         }
-        if remove {
-            check_item_exists(&view, id)?;
-        } else {
-            check_link(&view, id, relation, target)?;
+        match op {
+            LinkOp::Remove => check_item_exists(&view, id)?,
+            LinkOp::Accept => {
+                check_accept(&view, id, relation, target)?;
+                check_link(&view, id, relation, target)?;
+            }
+            LinkOp::Add { .. } | LinkOp::Propose { .. } => check_link(&view, id, relation, target)?,
         }
-        let (id_s, relation_s, target_s) = (id.to_owned(), relation.to_owned(), target.to_owned());
+        let digest = pair_digest(&view, id, target);
+        let (id_s, relation_s, target_s, op) = (
+            id.to_owned(),
+            relation.to_owned(),
+            target.to_owned(),
+            op.clone(),
+        );
         self.append_all(
             id,
             opts,
             vec![Box::new(move |envelope| {
-                let change = LinkChange {
-                    id: id_s,
-                    relation: relation_s,
-                    target: target_s,
-                    envelope,
-                };
-                if remove {
-                    Event::LinkRemoved(change)
-                } else {
-                    Event::LinkAdded(change)
+                let mut change = LinkChange::held(&id_s, &relation_s, &target_s, envelope);
+                match op {
+                    LinkOp::Remove => return Event::LinkRemoved(change),
+                    LinkOp::Accept => {}
+                    LinkOp::Add { evidence } => change.evidence = evidence,
+                    LinkOp::Propose { evidence } => {
+                        change.proposed = true;
+                        change.evidence = Some(evidence);
+                        change.pair_digest = Some(digest);
+                    }
                 }
+                Event::LinkAdded(change)
             })],
         )
     }
@@ -870,6 +897,7 @@ impl Door<'_> {
     pub fn show_over(&self, view: &View, id: &str) -> Result<Value, Refusal> {
         if let Some(item) = view.items.get(id) {
             let mut out = serde_json::to_value(item).unwrap_or(Value::Null);
+            mark_stale_proposals(view, item, &mut out);
             out["version"] = json!(view.version(id));
             out["claimed"] = json!(false);
             let pending = self
@@ -947,6 +975,33 @@ impl Door<'_> {
     /// The rendered file of an item over the prose the pending store or the caller holds.
     pub fn render(&self, id: &str, prose: &str) -> Result<String, Refusal> {
         Ok(render_item(&self.view()?, id, prose)?.text)
+    }
+}
+
+/// The digest of the text of both rows of an edge: what a proposal was judged on, so a later look can tell that
+/// either row changed since. A row's text in the record is its id and title.
+fn pair_digest(view: &View, from: &str, to: &str) -> String {
+    let title = |id: &str| {
+        view.items
+            .get(id)
+            .map_or("", |i| i.title.as_str())
+            .to_owned()
+    };
+    let text = format!("{from}\n{}\n{to}\n{}", title(from), title(to));
+    fgos_event_store::envelope::sha256(text.as_bytes())
+}
+
+/// Marks each proposed edge of `item` in the shown facts `stale` when either row's text moved since it was written.
+fn mark_stale_proposals(view: &View, item: &fgos_work_item::model::item::Item, out: &mut Value) {
+    let Some(shown) = out
+        .get_mut("links")
+        .and_then(|links| links.get_mut("proposed"))
+        .and_then(Value::as_array_mut)
+    else {
+        return;
+    };
+    for (entry, proposal) in shown.iter_mut().zip(&item.links.proposed) {
+        entry["stale"] = json!(pair_digest(view, &item.id, &proposal.to) != proposal.pair_digest);
     }
 }
 

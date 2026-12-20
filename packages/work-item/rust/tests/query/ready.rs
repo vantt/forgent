@@ -89,3 +89,22 @@ fn ready_compares_a_full_not_before_timestamp_against_now() {
     let v = view(vec![past, exact, future]);
     assert_eq!(ready(&v, NOW), vec!["exact", "past"]);
 }
+
+#[test]
+fn ready_honours_a_held_waits_for_and_ignores_a_proposed_edge() {
+    use fgos_work_item::model::event::ProposedEdge;
+    let mut waits = item("w", "todo");
+    waits.links.waits_for = vec!["open".into()];
+    let mut proposes = item("p", "todo");
+    proposes.links.proposed.push(ProposedEdge {
+        relation: "dependsOn".into(),
+        to: "open".into(),
+        evidence: "names open".into(),
+        pair_digest: "d".into(),
+    });
+    let mut related = item("r", "todo");
+    related.links.related = vec!["open".into()];
+    let v = view(vec![item("open", "todo"), waits, proposes, related]);
+    assert_eq!(ready(&v, NOW), vec!["open", "p", "r"]);
+    assert_eq!(what_if(&v, NOW, "open"), vec!["w"]);
+}

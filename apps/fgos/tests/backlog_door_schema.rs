@@ -192,6 +192,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
             ]),
             "link" => paths.extend([
                 (CHECKS, "check_item_exists"),
+                (CHECKS, "check_accept"),
                 (CHECKS, "check_link"),
                 (CHECKS, "check_not_self"),
             ]),

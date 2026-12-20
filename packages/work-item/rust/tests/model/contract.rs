@@ -86,6 +86,7 @@ fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_li
         layer.check_layer_c("feature", "x", "todo").unwrap_err(),
         derive_stage(&[StageDecl::new("execute", &["go"])], &stage_input).unwrap_err(),
         check_link(&view, "p-bbbbbbbb", "dependsOn", "p-aaaaaaaa").unwrap_err(),
+        check_accept(&view, "p-aaaaaaaa", "waitsFor", "p-bbbbbbbb").unwrap_err(),
         reject_hand_written(Some("plan")).unwrap_err(),
         check_claim_fact_path("plan:a", "lead", WritePath::Other).unwrap_err(),
         check_classification(&NoDomain, "x", "bug", None).unwrap_err(),

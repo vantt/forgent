@@ -5,7 +5,7 @@
   "itemLevels": ["initiative", "phase"],
   "priorities": ["P0", "P1", "P2", "P3"],
   "bodySections": ["Why", "Done when", "Notes"],
-  "linkRelations": ["source", "dependsOn", "discoveredFrom", "parent", "mergedInto"],
+  "linkRelations": ["source", "dependsOn", "discoveredFrom", "parent", "mergedInto", "waitsFor", "related", "supersedes"],
   "statusCategories": ["backlog", "todo", "in-progress", "review", "completed", "canceled"],
   "layerAStatuses": {
     "backlog": { "category": "backlog", "derived": false },

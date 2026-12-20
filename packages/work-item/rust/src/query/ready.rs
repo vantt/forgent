@@ -7,7 +7,7 @@ use crate::model::item::Item;
 use crate::model::view::View;
 use crate::model::vocabulary::vocabulary;
 
-/// Ids of the `todo` items every `dependsOn` of which is `done` or `delivered`, whose `notBefore` has passed
+/// Ids of the `todo` items every held `dependsOn` and `waitsFor` of which is `done` or `delivered`, whose `notBefore` has passed
 /// at `now` (a full UTC timestamp) and which are not past their `ceiling`. The order is stated and plain: `created`, then id.
 pub fn ready(view: &View, now: &str) -> Vec<String> {
     ready_assuming(view, now, None)
@@ -36,7 +36,8 @@ fn ready_assuming(view: &View, now: &str, done: Option<&str>) -> Vec<String> {
 }
 
 fn deps_met(view: &View, item: &Item, assumed_done: Option<&str>) -> bool {
-    item.links.depends_on.iter().all(|dep| {
+    let held = item.links.depends_on.iter().chain(&item.links.waits_for);
+    held.into_iter().all(|dep| {
         Some(dep.as_str()) == assumed_done
             || view
                 .items

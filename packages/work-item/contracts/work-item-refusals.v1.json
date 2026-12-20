@@ -48,8 +48,15 @@
       "code": "cycle",
       "category": "conflict",
       "verbs": ["link", "import"],
-      "when": "Adding the link would close a cycle in the dependsOn or parent graph.",
+      "when": "Adding the link would close a cycle in the dependsOn, waitsFor or parent graph.",
       "carries": ["relation", "target", "cycle"]
+    },
+    {
+      "code": "not-proposed",
+      "category": "conflict",
+      "verbs": ["link"],
+      "when": "--accept named an edge the item has not proposed (never proposed, already accepted, or removed).",
+      "carries": ["relation", "target"]
     },
     {
       "code": "hand-written-stage",
