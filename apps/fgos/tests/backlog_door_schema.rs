@@ -219,6 +219,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (DOOR, "advance"),
                 (DOOR, "release"),
                 (DOOR, "record_claim"),
+                (DOOR, "claim_deviation"),
                 (DOOR, "refuse_held"),
                 (DOOR, "claim_git_error"),
                 (DOOR, "remote_holder"),

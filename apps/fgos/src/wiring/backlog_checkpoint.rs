@@ -1928,6 +1928,7 @@ impl PublishedClaim {
                 &self.address,
                 &self.holder,
                 Some(&self.base),
+                None,
                 &WriteOpts::default(),
             )
             .map(|_| ())

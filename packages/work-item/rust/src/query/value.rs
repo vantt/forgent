@@ -521,6 +521,22 @@ pub fn reaches(item: &Item, stage: &str) -> bool {
     }
 }
 
+/// A take is advised when one of the items the claimed artifact answers is the owner lens's first item for the take's
+/// stage (VO-D5). Otherwise the advice is that first item and the choice is the best-placed item the artifact answers
+/// (the first named when the lens holds none of them). No advice (an empty lens) or no answered item is no deviation.
+pub fn deviation_of(ordered: &[Ordered], answered: &[String]) -> Option<(String, String)> {
+    let advised = &ordered.first()?.id;
+    if answered.is_empty() || answered.contains(advised) {
+        return None;
+    }
+    let chosen = ordered
+        .iter()
+        .map(|o| &o.id)
+        .find(|id| answered.contains(id))
+        .unwrap_or(&answered[0]);
+    Some((advised.clone(), chosen.clone()))
+}
+
 /// The result of the owner lens: the order and the facts the owner reminders are raised from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct OwnerOrder {

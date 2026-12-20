@@ -1,0 +1,1 @@
+- Added: `fgos backlog claim` records a take that differs from the value order's advice with the advised item, the chosen item and a reason; it refuses `deviation-why-required` until `--why` gives one, and `fgos backlog query deviations [--since]` lists them.

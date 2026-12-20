@@ -27,6 +27,7 @@ use super::portfolio::{
     RowSearch,
 };
 use super::strategic_themes;
+use fgos_work_item::model::event::Deviation;
 use fgos_work_item::render::index::closing_plan;
 use fgos_work_item::render::{render_item_over, DEFAULT_DOMAIN};
 
@@ -205,6 +206,23 @@ fn lens_inputs(root: &Path, view: &View) -> LensInputs {
         flow_targets,
         incidents,
     }
+}
+
+/// The deviation a take of `address` records, or the refusal that asks for its reason (VO-D5): the rows the artifact
+/// answers, resolved from the plan and discussion files, against the owner lens's advice for its stage.
+fn claim_deviation(
+    root: &Path,
+    door: &Door<'_>,
+    address: &str,
+    why: Option<&str>,
+) -> Result<Option<Deviation>, Refusal> {
+    let view = door.view()?;
+    let (discussions, plans) = citing_of(&main_root(root));
+    let answered = super::value_signals::resolve(&view, &plans, &discussions, address);
+    if answered.is_empty() {
+        return Ok(None);
+    }
+    door.claim_deviation(address, &answered, why, &|view| lens_inputs(root, view))
 }
 
 /// The verdict of the pack that checks a plan.
@@ -864,7 +882,8 @@ fn serve_call(
                             &opts,
                         )
                     } else {
-                        door.claim(first, holder, call.claim_base.as_deref(), &opts)
+                        let deviation = claim_deviation(root, door, first, call.why.as_deref())?;
+                        door.claim(first, holder, call.claim_base.as_deref(), deviation, &opts)
                     }
                 }
                 "show" => {
@@ -879,6 +898,7 @@ fn serve_call(
                     let texts = row_texts(root, &view);
                     door.suggest(&texts, call.positional.get(1).map(String::as_str))
                 }
+                "query" if first == "deviations" => door.deviations(call.since.as_deref()),
                 "query" if matches!(first, "ready" | "order") => {
                     let lens = LensQuery {
                         criteria: call

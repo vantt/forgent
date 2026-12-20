@@ -1002,6 +1002,81 @@ fn ready_and_order_give_the_same_relative_order_and_print_reasons_and_a_lens_cha
     assert_eq!(unknown.code, "unknown-criterion");
 }
 
+// Criterion 9 (VO-D5): a take the order does not advise records advice, choice and why; the advised take, an advance
+// and a release record none.
+#[test]
+fn a_take_other_than_the_advised_one_needs_a_why_and_records_it_and_an_advance_records_none() {
+    let scene = Scene::new("deviation");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    for (id, tier) in [("p-aaaaaaaaaa", "dod"), ("p-bbbbbbbbbb", "ship-faster")] {
+        door.add(&row(id), &WriteOpts::default()).unwrap();
+        let tier = fgos_work_item::model::value::Fact {
+            value: tier.into(),
+            evidence: "test".into(),
+            source: "set".into(),
+        };
+        door.set(
+            id,
+            &SetItem {
+                status: Some("todo".into()),
+                ceiling: Some("execute".into()),
+                value: Some(fgos_work_item::model::value::ValueFacts {
+                    tier: Some(tier),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            &WriteOpts::default(),
+        )
+        .unwrap();
+    }
+    let none = |_: &fgos_work_item::model::view::View| LensInputs::default();
+    let advise = |answered: &[&str], why: Option<&str>| {
+        let answered: Vec<String> = answered.iter().map(|s| s.to_string()).collect();
+        door.claim_deviation(PLAN, &answered, why, &none)
+    };
+    // The better tier is advised: taking it records nothing, taking the other asks for a reason first.
+    assert_eq!(advise(&["p-bbbbbbbbbb"], None).unwrap(), None);
+    let refused = advise(&["p-aaaaaaaaaa"], None).unwrap_err();
+    assert_eq!(refused.code, "deviation-why-required");
+    assert_eq!(refused.carries["advised"], "p-bbbbbbbbbb");
+    let deviation = advise(&["p-aaaaaaaaaa"], Some("the owner asked for it"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (deviation.advised.as_str(), deviation.chosen.as_str()),
+        ("p-bbbbbbbbbb", "p-aaaaaaaaaa")
+    );
+    door.claim(PLAN, "lead", None, Some(deviation), &WriteOpts::default())
+        .unwrap();
+    door.claim(PLAN, "second", None, None, &WriteOpts::default())
+        .unwrap_err();
+    let listed = door.deviations(None).unwrap();
+    assert_eq!(listed["deviations"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["deviations"][0]["why"], "the owner asked for it");
+    assert_eq!(listed["deviations"][0]["chosen"], "p-aaaaaaaaaa");
+    assert!(door.deviations(Some("9999")).unwrap()["deviations"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    // A successor take records no deviation of its own.
+    door.advance(PLAN, "next", "", &WriteOpts::default())
+        .unwrap();
+    assert_eq!(
+        door.deviations(None).unwrap()["deviations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
 #[test]
 fn goal_list_round_trip() {
     let scene = Scene::new("goals");
@@ -1358,7 +1433,7 @@ fn a_plan_set_ready_by_the_holder_of_its_claim_releases_that_claim() {
     let by_holder = scene.door(&holder, &claims, &cache, &pending);
     let by_other = scene.door(&other, &claims, &cache, &pending);
     by_holder
-        .claim(PLAN, "lead:S6A", None, &WriteOpts::default())
+        .claim(PLAN, "lead:S6A", None, None, &WriteOpts::default())
         .unwrap();
 
     by_other
@@ -1386,7 +1461,7 @@ fn a_plan_set_ready_by_the_holder_of_its_claim_releases_that_claim() {
         "the view folds the release"
     );
     by_holder
-        .claim(PLAN, "lead:next", None, &WriteOpts::default())
+        .claim(PLAN, "lead:next", None, None, &WriteOpts::default())
         .expect("admission can take a fresh claim");
 }
 
@@ -1432,7 +1507,7 @@ fn two_machine_claims_end_with_one_holder() {
                     claims: &claims,
                     pending: &pending,
                 };
-                door.claim(PLAN, "lead", Some("abc"), &WriteOpts::default())
+                door.claim(PLAN, "lead", Some("abc"), None, &WriteOpts::default())
             })
         })
         .collect();
@@ -1571,10 +1646,10 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
         claims: &claims,
         pending: &pending,
     };
-    door.claim(PLAN, "lead", None, &WriteOpts::default())
+    door.claim(PLAN, "lead", None, None, &WriteOpts::default())
         .unwrap();
     let same_machine_other = door
-        .claim(PLAN, "planner", None, &WriteOpts::default())
+        .claim(PLAN, "planner", None, None, &WriteOpts::default())
         .unwrap_err();
     assert_eq!(
         same_machine_other.code, "held-claimed",
@@ -1596,7 +1671,7 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
         claims.read_holder(PLAN).unwrap().is_none(),
         "the released ref is gone"
     );
-    door.claim(PLAN, "planner", None, &WriteOpts::default())
+    door.claim(PLAN, "planner", None, None, &WriteOpts::default())
         .unwrap();
 
     // Extend the owning release proof: replace the checked tip before push's own

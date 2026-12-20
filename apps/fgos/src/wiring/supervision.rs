@@ -1131,6 +1131,42 @@ struct HostAdmission {
     root: PathBuf,
 }
 
+impl HostAdmission {
+    /// The reason admission gives the claim it takes: `admitted-order:<criterion code>` of the best-placed item the
+    /// plan answers in the pull at `execute`. The door records it only when the take differs from the owner lens's
+    /// first item, so no person is asked for it.
+    fn admitted_order(&self, plan: &Plan) -> String {
+        use fgos_supervision::pull_order as pull;
+        let plans = [plan.clone()];
+        let code = work_facts(&self.root, &plans).ok().and_then(|work| {
+            let incidents = open_queue(&self.root)
+                .map(|queue| wake::incident_items(&queue, &work))
+                .unwrap_or_default();
+            let targets = pull::flow_targets(&plans, &work);
+            let order = pull::pull_order(
+                &work.view,
+                &pull::PullFacts {
+                    now: &work.now,
+                    flow_targets: &targets,
+                    incidents: &incidents,
+                    signals: &work.signals,
+                },
+                pull::EXECUTE,
+            );
+            let answered = pull::plan_items(plan, &work);
+            order
+                .ordered
+                .iter()
+                .find(|o| answered.iter().any(|i| i.id == o.id))
+                .map(|o| o.bucket.code().to_owned())
+        });
+        format!(
+            "admitted-order:{}",
+            code.unwrap_or_else(|| "unranked".into())
+        )
+    }
+}
+
 impl wake::Admission for HostAdmission {
     fn machine(&self) -> Result<String, String> {
         machine_id()
@@ -1174,7 +1210,8 @@ impl wake::Admission for HostAdmission {
             .ok_or("land-root-not-a-repository")?;
         let base = trunk_tip(&driver, &repo)?;
         let record = DoorRecord::resolved(&main)?;
-        wake::admit_on_record(&record, plan, role, base.as_str())
+        let why = self.admitted_order(plan);
+        wake::admit_on_record(&record, plan, role, base.as_str(), &why)
     }
 }
 
@@ -1268,12 +1305,19 @@ impl portfolio::ArtifactRecord for DoorRecord {
         }
     }
 
-    fn claim(&self, address: &str, holder: &str, base: Option<&str>) -> Result<(), String> {
+    fn claim(
+        &self,
+        address: &str,
+        holder: &str,
+        base: Option<&str>,
+        why: &str,
+    ) -> Result<(), String> {
         let call = super::portfolio::DoorCall {
             sub: "claim".to_owned(),
             positional: vec![address.to_owned()],
             holder: Some(holder.to_owned()),
             claim_base: base.map(str::to_owned),
+            why: Some(why.to_owned()),
             ..Default::default()
         };
         self.call(&call).map(|_| ()).map_err(Self::text)
@@ -7553,6 +7597,7 @@ mod tests {
             host: host.to_owned(),
             base: None,
             claim_ref: None,
+            deviation: None,
             envelope: envelope(format!("claim-{dir}")),
         }))
         .expect("the lead's claim recorded");

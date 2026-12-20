@@ -84,6 +84,7 @@
         "--holder": { "type": "string", "description": "The role taking or releasing the claim." },
         "--claim-base": { "type": "string", "description": "The base recorded for the holder or successor; omitted means an empty base." },
         "--advance": { "type": "boolean", "description": "Advance this machine's claim to a successor holder and --claim-base." },
+        "--why": { "type": "string", "description": "Why this take differs from the order's advice (the owner lens's first item for the stage). Required then, with the refusal deviation-why-required naming the advised item; recorded with the claim." },
         "--release": { "type": "boolean", "description": "Delete the origin claim ref held by this machine and --holder." },
         "--reason": { "type": "string", "description": "Why the claim is released." },
         "--base": { "type": "string", "description": "The event version last read; refuse a stale work-item version before pushing." },
@@ -91,7 +92,7 @@
       },
       "required": ["holder"],
       "answer": { "target": "plan or discussion address", "versions": ["accepted event key of the recorded claim or release fact"] },
-      "refusals": ["claim-holder-required", "unknown-item", "claim-not-held", "held-claimed", "held-other-machine", "stale-base-version", "replayed-key", "caller-unresolved", "claim-git-unavailable", "claim-fetch-rejected", "claim-unreadable", "claim-push-rejected", "claim-outcome-unknown", "claim-machine-mismatch", "lock-busy"]
+      "refusals": ["claim-holder-required", "unknown-item", "claim-not-held", "held-claimed", "held-other-machine", "stale-base-version", "replayed-key", "caller-unresolved", "claim-git-unavailable", "claim-fetch-rejected", "claim-unreadable", "claim-push-rejected", "claim-outcome-unknown", "claim-machine-mismatch", "lock-busy", "deviation-why-required"]
     },
     {
       "verb": "show",
@@ -106,9 +107,10 @@
     {
       "verb": "query",
       "access": "read",
-      "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal, goals, health (edge-graph quality numbers) or suggest (candidate edges read from the rows' texts; it writes none). ready and order answer in the one value order, each row with its reasons on one line. Reads only.",
-      "positional": ["ready | order | what-if | stale-blocked | top-unblock | goal | goals | health | suggest", "optional item id"],
+      "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal, goals, deviations (--since), health (edge-graph quality numbers) or suggest (candidate edges read from the rows' texts; it writes none). ready and order answer in the one value order, each row with its reasons on one line. Reads only.",
+      "positional": ["ready | order | what-if | stale-blocked | top-unblock | goal | goals | deviations | health | suggest", "optional item id"],
       "arguments": {
+        "--since": { "type": "string", "description": "For query deviations: only the takes recorded at or after this timestamp." },
         "--lens": { "type": "string", "description": "For query order: the criteria to order by, comma-separated in this order (goal, mission, tier, done-when, unblocks, waiting, effort-risk, age); with none, the owner lens. Reads only." },
         "--area": { "type": "string", "description": "Keep only rows of this area (the component the row belongs to)." },
         "--component": { "type": "string", "description": "The same filter as --area: a row's area is its component." },
@@ -120,6 +122,7 @@
         "ready": { "ready": ["item ids in the value order"], "items": [{ "id": "item id", "line": "the reasons on one line", "reasons": [{ "code": "criterion code", "detail": "text" }] }] },
         "order": { "lens": "owner, or the criteria named", "items": [{ "id": "item id", "layer": "dependency layer or null", "bucket": "p0 | p0-dependency | flow-blocker | goal-less-slot | goal | tail", "vector": "the item's criteria values", "line": "the reasons on one line", "reasons": [{ "code": "criterion code", "detail": "text" }] }], "layers": [["item ids"]], "cyclic": "boolean", "cycleMembers": ["item ids"] },
         "what-if": { "unblocks": ["item ids"] },
+        "deviations": { "deviations": [{ "artifact": "plan or discussion address", "holder": "role", "at": "timestamp", "advised": "item id", "chosen": "item id", "why": "text" }] },
         "stale-blocked": { "staleBlocked": [{ "id": "item id", "status": "status", "created": "date" }] },
         "top-unblock": { "picks": [{ "id": "item id", "unblocks": "count", "newlyUnblocks": "count" }] },
         "goal": { "scope": ["item ids"] },

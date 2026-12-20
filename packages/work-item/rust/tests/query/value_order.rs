@@ -434,3 +434,37 @@ fn the_ready_filter_keeps_the_relative_order_of_the_owner_lens() {
     assert_eq!(ids(&ready), vec!["blocker", "free"]);
     let _ = Value::Null;
 }
+
+// Criterion 9 (VO-D5): a take is a deviation only when no answered item is the lens's first item for the stage.
+#[test]
+fn a_take_that_answers_the_first_item_is_no_deviation_and_any_other_names_advice_and_choice() {
+    use fgos_work_item::query::deviation_of;
+    let mut best = open("best", "2026-11-02");
+    best.value.tier = fact("ship-faster");
+    let mut mid = open("mid", "2026-11-01");
+    mid.value.tier = fact("dod");
+    let mut low = open("low", "2026-11-01");
+    low.value.tier = fact("polish");
+    let ordered = order(vec![low, best, mid], &[], &[], EXECUTE).ordered;
+    let ids = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(deviation_of(&ordered, &ids(&["best", "low"])), None);
+    assert_eq!(
+        deviation_of(&ordered, &ids(&["low", "mid"])),
+        Some(("best".to_owned(), "mid".to_owned())),
+        "the choice is the best-placed item the artifact answers"
+    );
+    assert_eq!(
+        deviation_of(&ordered, &[]),
+        None,
+        "an artifact answering no row has nothing to deviate from"
+    );
+    assert_eq!(
+        deviation_of(&[], &ids(&["x"])),
+        None,
+        "no advice, no deviation"
+    );
+    assert_eq!(
+        deviation_of(&ordered, &ids(&["unlisted"])),
+        Some(("best".to_owned(), "unlisted".to_owned()))
+    );
+}

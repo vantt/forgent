@@ -21,15 +21,15 @@ use fgos_work_item::model::checks::{
 };
 use fgos_work_item::model::checks::{check_goal_target, check_is_goal, check_strategic_theme};
 use fgos_work_item::model::event::{
-    ArtifactClaimReleased, ArtifactClaimSet, ArtifactStatusSet, CeilingSet, Created, Envelope,
-    Event, FactsSet, GoalListSet, Imported, LayerCSet, LinkChange, Links, StageSet, StatusSet,
-    Writer,
+    ArtifactClaimReleased, ArtifactClaimSet, ArtifactStatusSet, CeilingSet, Created, Deviation,
+    Envelope, Event, FactsSet, GoalListSet, Imported, LayerCSet, LinkChange, Links, StageSet,
+    StatusSet, Writer,
 };
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::stage::{check_ceiling, derive_stage, is_last_stage, StageInput};
 use fgos_work_item::model::transition::{check_status_transition, TransitionCtx};
 use fgos_work_item::model::value::{check_value_facts, ValueFacts};
-use fgos_work_item::model::view::View;
+use fgos_work_item::model::view::{RecordedDeviation, View};
 use fgos_work_item::model::vocabulary::vocabulary;
 use fgos_work_item::query::{Criterion, Filter, LensFacts, Signal, ValueProjection};
 use fgos_work_item::render::{
@@ -728,6 +728,7 @@ impl Door<'_> {
         address: &str,
         holder: &str,
         base: Option<&str>,
+        deviation: Option<Deviation>,
         opts: &WriteOpts,
     ) -> Result<Value, Refusal> {
         if !matches!(kind_of(address), Some(k) if k != fgos_work_item::model::artifact::ArtifactKind::Phase)
@@ -750,7 +751,63 @@ impl Door<'_> {
             }
             Err(other) => return Err(other),
         };
-        self.record_claim(address, held, opts)
+        self.record_claim(address, held, deviation, opts)
+    }
+
+    /// The deviation a take of `address` records, or the refusal that asks for its reason (VO-D5). The advice is the
+    /// owner lens's first item for the stage the claim starts (`execute` for a plan, `plan` for a discussion); a take
+    /// that answers it, or answers no row, records nothing. Any other take names the advised item until `why` gives
+    /// the reason. `answered` are the rows the artifact answers.
+    pub fn claim_deviation(
+        &self,
+        address: &str,
+        answered: &[String],
+        why: Option<&str>,
+        inputs_of: &dyn Fn(&View) -> LensInputs,
+    ) -> Result<Option<Deviation>, Refusal> {
+        let view = self.view()?;
+        let inputs = inputs_of(&view);
+        let now = self.clock.now();
+        let stage = if address.starts_with("plan:") {
+            "execute"
+        } else {
+            "plan"
+        };
+        let projection = ValueProjection::from_view(view, inputs.signals.iter().cloned());
+        let facts = LensFacts {
+            now: &now,
+            flow_targets: &inputs.flow_targets,
+            incidents: &inputs.incidents,
+        };
+        let filter = Filter {
+            reaches: Some(stage),
+            ..Filter::default()
+        };
+        let ordered = query::owner_lens(&projection, &facts, &filter).ordered;
+        let Some((advised, chosen)) = query::deviation_of(&ordered, answered) else {
+            return Ok(None);
+        };
+        match why.filter(|w| !w.trim().is_empty()) {
+            Some(why) => Ok(Some(Deviation {
+                advised,
+                chosen,
+                why: why.to_owned(),
+            })),
+            None => Err(Refusal::new("deviation-why-required")
+                .with("advised", advised)
+                .with("chosen", chosen)),
+        }
+    }
+
+    /// `query deviations [--since <ts>]`: the takes that differed from the order's advice, oldest first. Reads only.
+    pub fn deviations(&self, since: Option<&str>) -> Result<Value, Refusal> {
+        let view = self.view()?;
+        let rows: Vec<&RecordedDeviation> = view
+            .deviations
+            .iter()
+            .filter(|d| since.is_none_or(|s| d.at.as_str() >= s))
+            .collect();
+        Ok(json!({ "deviations": rows }))
     }
 
     /// A successor can advance only a claim on this machine; the adapter verifies its remote parent.
@@ -765,13 +822,14 @@ impl Door<'_> {
         check_claim_fact_path(address, holder, WritePath::Claim)?;
         self.envelope(&self.view()?, &who, address, opts, 0)?;
         let held = self.claims.advance(address, holder, base)?;
-        self.record_claim(address, held, opts)
+        self.record_claim(address, held, None, opts)
     }
 
     fn record_claim(
         &self,
         address: &str,
         held: ClaimHolder,
+        deviation: Option<Deviation>,
         opts: &WriteOpts,
     ) -> Result<Value, Refusal> {
         let (a, h) = (address.to_owned(), held);
@@ -785,6 +843,7 @@ impl Door<'_> {
                     host: h.host,
                     base: Some(h.base).filter(|b| !b.is_empty()),
                     claim_ref: Some(h.claim_ref),
+                    deviation,
                     envelope,
                 })
             })],

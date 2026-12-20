@@ -383,6 +383,15 @@ pub struct ArtifactStatusSet {
     pub envelope: Envelope,
 }
 
+/// A take other than the order's advice (VO-D5): the item the owner lens put first for the take's stage, the item the
+/// claimed artifact answers instead, and the taker's reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deviation {
+    pub advised: String,
+    pub chosen: String,
+    pub why: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtifactClaimSet {
     #[serde(rename = "ref")]
@@ -393,6 +402,9 @@ pub struct ArtifactClaimSet {
     pub base: Option<String>,
     #[serde(default, rename = "claimRef", skip_serializing_if = "Option::is_none")]
     pub claim_ref: Option<String>,
+    /// Set only when the take differs from the owner lens's advice; `--advance` and `--release` record none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deviation: Option<Deviation>,
     #[serde(flatten)]
     pub envelope: Envelope,
 }

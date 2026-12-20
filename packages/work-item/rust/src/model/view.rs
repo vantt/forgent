@@ -21,6 +21,20 @@ pub struct View {
     pub keys: BTreeMap<String, BTreeSet<String>>,
     /// Sequence of the last event applied.
     pub sequence: u64,
+    /// Every take that differed from the order's advice, in event order (`query deviations`).
+    #[serde(default)]
+    pub deviations: Vec<RecordedDeviation>,
+}
+
+/// One recorded deviation with the claim that carried it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordedDeviation {
+    pub artifact: String,
+    pub holder: String,
+    pub at: String,
+    pub advised: String,
+    pub chosen: String,
+    pub why: String,
 }
 
 impl View {
@@ -92,6 +106,16 @@ impl View {
                     base: e.base.clone(),
                     claim_ref: e.claim_ref.clone(),
                 });
+                if let Some(d) = &e.deviation {
+                    self.deviations.push(RecordedDeviation {
+                        artifact: e.artifact.clone(),
+                        holder: e.holder.clone(),
+                        at: e.envelope.at.clone(),
+                        advised: d.advised.clone(),
+                        chosen: d.chosen.clone(),
+                        why: d.why.clone(),
+                    });
+                }
                 true
             }
             Event::ArtifactClaimReleased(e) => {

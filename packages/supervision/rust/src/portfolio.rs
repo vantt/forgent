@@ -590,9 +590,16 @@ pub trait ArtifactRecord {
     fn artifacts(&self) -> Result<std::collections::BTreeMap<String, ArtifactFacts>, String>;
     /// The status of a backlog row (an item of the record); `None` for an unknown row.
     fn item_status(&self, id: &str) -> Result<Option<String>, String>;
-    /// `claim <address> --holder <holder> [--claim-base <base>]`. `Err` carries the door's refusal text
-    /// (`held-other-machine:<host>`, `held-claimed:<role>`, ...); a refusal records no fact.
-    fn claim(&self, address: &str, holder: &str, base: Option<&str>) -> Result<(), String>;
+    /// `claim <address> --holder <holder> [--claim-base <base>] [--why <why>]`. `why` is the reason the door records
+    /// when the take differs from the order's advice; a caller that is no person always gives one. `Err` carries the
+    /// door's refusal text (`held-other-machine:<host>`, `held-claimed:<role>`, ...); a refusal records no fact.
+    fn claim(
+        &self,
+        address: &str,
+        holder: &str,
+        base: Option<&str>,
+        why: &str,
+    ) -> Result<(), String>;
     /// `set <address> --status <status>`.
     fn set_status(&self, address: &str, status: &str) -> Result<(), String>;
 }
@@ -777,7 +784,7 @@ pub fn claim_planner_on_record(
     if status.as_deref() != Some(input.ready_status) {
         return Err(input.not_ready.to_owned());
     }
-    match record.claim(address, planner, None) {
+    match record.claim(address, planner, None, "planner-take") {
         Ok(()) => Ok(PlannerClaim::Claim),
         Err(text) if text.starts_with("held-") => Ok(PlannerClaim::Refused(text)),
         Err(other) => Err(other),

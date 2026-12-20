@@ -27,7 +27,7 @@ impl ArtifactRecord for Record {
     fn item_status(&self, id: &str) -> Result<Option<String>, String> {
         Ok(self.rows.get(id).cloned())
     }
-    fn claim(&self, address: &str, holder: &str, _: Option<&str>) -> Result<(), String> {
+    fn claim(&self, address: &str, holder: &str, _: Option<&str>, _: &str) -> Result<(), String> {
         if let Some(text) = &self.refuse_claim {
             return Err(text.clone());
         }

@@ -1892,10 +1892,17 @@ impl fgos_supervision::portfolio::ArtifactRecord for AdmissionRecord {
     fn item_status(&self, _: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
-    fn claim(&self, address: &str, holder: &str, base: Option<&str>) -> Result<(), String> {
-        self.log
-            .borrow_mut()
-            .push(format!("claim {address} {holder} {}", base.unwrap_or("-")));
+    fn claim(
+        &self,
+        address: &str,
+        holder: &str,
+        base: Option<&str>,
+        why: &str,
+    ) -> Result<(), String> {
+        self.log.borrow_mut().push(format!(
+            "claim {address} {holder} {} why={why}",
+            base.unwrap_or("-")
+        ));
         self.claim_answer.map_err(str::to_owned)
     }
     fn set_status(&self, address: &str, status: &str) -> Result<(), String> {
@@ -1925,12 +1932,14 @@ fn admission_reads_ready_from_the_record() {
         &plan_file_says_draft(),
         "head:lead-a",
         "tip1",
+        "admitted-order:tier",
     )
     .unwrap();
     assert_eq!(
         *record.log.borrow(),
         [
-            "claim plan:ready-plan head:lead-a tip1",
+            // Admission gives its own reason, so a take that differs from the advice never waits for a person (VO-D5).
+            "claim plan:ready-plan head:lead-a tip1 why=admitted-order:tier",
             "set plan:ready-plan running"
         ]
     );
@@ -1945,6 +1954,7 @@ fn admission_reads_ready_from_the_record() {
         &plan_file_says_draft(),
         "head:lead-a",
         "tip1",
+        "admitted-order:tier",
     )
     .unwrap_err();
     assert_eq!(refused.code, "admission-plan-stale");
@@ -1959,12 +1969,19 @@ fn a_claim_this_role_already_holds_is_ours_and_admission_goes_on_to_running() {
         claim_answer: Err("held-claimed:head:lead-a"),
         log: RefCell::default(),
     };
-    fgos_supervision::wake::admit_on_record(&own, &plan_file_says_draft(), "head:lead-a", "tip1")
-        .unwrap();
+    fgos_supervision::wake::admit_on_record(
+        &own,
+        &plan_file_says_draft(),
+        "head:lead-a",
+        "tip1",
+        "admitted-order:tier",
+    )
+    .unwrap();
     assert_eq!(
         *own.log.borrow(),
         [
-            "claim plan:ready-plan head:lead-a tip1",
+            // Admission gives its own reason, so a take that differs from the advice never waits for a person (VO-D5).
+            "claim plan:ready-plan head:lead-a tip1 why=admitted-order:tier",
             "set plan:ready-plan running"
         ]
     );
@@ -1979,12 +1996,13 @@ fn a_claim_this_role_already_holds_is_ours_and_admission_goes_on_to_running() {
         &plan_file_says_draft(),
         "head:lead-a",
         "tip1",
+        "admitted-order:tier",
     )
     .unwrap_err();
     assert_eq!(refused.code, "held-claimed:head:lead-b");
     assert_eq!(
         *other.log.borrow(),
-        ["claim plan:ready-plan head:lead-a tip1"]
+        ["claim plan:ready-plan head:lead-a tip1 why=admitted-order:tier"]
     );
 }
 
@@ -2001,12 +2019,13 @@ fn admission_starts_nothing_without_the_claim() {
         &plan_file_says_draft(),
         "head:lead-a",
         "tip1",
+        "admitted-order:tier",
     )
     .unwrap_err();
     assert_eq!(refused.code, "held-other-machine:m2");
     assert_eq!(
         *record.log.borrow(),
-        ["claim plan:ready-plan head:lead-a tip1"]
+        ["claim plan:ready-plan head:lead-a tip1 why=admitted-order:tier"]
     );
 }
 

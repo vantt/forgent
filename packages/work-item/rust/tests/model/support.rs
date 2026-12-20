@@ -86,12 +86,22 @@ pub fn artifact_status(address: &str, status: &str, key: &str) -> Event {
 }
 
 pub fn claim(address: &str, key: &str) -> Event {
+    claim_deviating(address, key, None)
+}
+
+/// A claim that records a take other than the advice, or none.
+pub fn claim_deviating(
+    address: &str,
+    key: &str,
+    deviation: Option<fgos_work_item::model::event::Deviation>,
+) -> Event {
     Event::ArtifactClaimSet(ArtifactClaimSet {
         artifact: address.into(),
         holder: "lead".into(),
         host: "machine-1".into(),
         base: None,
         claim_ref: None,
+        deviation,
         envelope: envelope("", key),
     })
 }

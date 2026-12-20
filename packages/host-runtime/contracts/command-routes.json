@@ -41,6 +41,7 @@
         "advance",
         "release",
         "reason",
+        "why",
         "base",
         "key"
       ],
@@ -75,6 +76,7 @@
         "json",
         "help",
         "lens",
+        "since",
         "area",
         "component",
         "domain",

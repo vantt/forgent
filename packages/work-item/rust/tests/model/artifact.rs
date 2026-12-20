@@ -166,3 +166,32 @@ fn claims_fold_into_the_artifact() {
         ("lead", "machine-1")
     );
 }
+
+// Criterion 9 (VO-D5): the view keeps a recorded deviation with its claim and nothing for a claim without one.
+#[test]
+fn a_claim_that_carries_a_deviation_is_listed_and_one_without_is_not() {
+    use fgos_work_item::model::event::Deviation;
+    let v = view(vec![
+        claim_deviating(PLAN, "a", None),
+        claim_deviating(
+            "plan:other",
+            "b",
+            Some(Deviation {
+                advised: "p-1".into(),
+                chosen: "p-2".into(),
+                why: "owner asked".into(),
+            }),
+        ),
+    ]);
+    assert_eq!(v.deviations.len(), 1);
+    let d = &v.deviations[0];
+    assert_eq!(
+        (
+            d.artifact.as_str(),
+            d.advised.as_str(),
+            d.chosen.as_str(),
+            d.why.as_str()
+        ),
+        ("plan:other", "p-1", "p-2", "owner asked")
+    );
+}

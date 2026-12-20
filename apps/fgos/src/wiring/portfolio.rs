@@ -2055,6 +2055,9 @@ pub struct DoorCall {
     pub value: Option<ValueFacts>,
     /// `query order --lens <codes>`: the criteria of the agent lens, comma-separated; the filters of `query ready|order`.
     pub lens: Option<String>,
+    /// `claim --why`: the reason for a take other than the order's advice. `query deviations --since`: the lower bound.
+    pub why: Option<String>,
+    pub since: Option<String>,
     pub area: Option<String>,
     pub domain: Option<String>,
     pub stage: Option<String>,
@@ -2202,6 +2205,7 @@ pub fn project_backlog_request(
             call.release = switch("release")?;
             call.advance = switch("advance")?;
             call.reason = value("reason")?;
+            call.why = value("why")?;
             if call.release && call.advance {
                 return Err(refuse(
                     "bad-args: backlog claim: --release and --advance exclude each other".into(),
@@ -2221,6 +2225,7 @@ pub fn project_backlog_request(
             };
             call.domain = value("domain")?;
             call.stage = value("stage")?;
+            call.since = value("since")?;
             if call.lens.is_some() && call.positional.first().map(String::as_str) != Some("order") {
                 return Err(refuse(
                     "bad-args: backlog query --lens is for `query order`".to_owned(),

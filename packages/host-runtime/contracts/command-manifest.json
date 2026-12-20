@@ -3004,6 +3004,10 @@
                 "type": "boolean",
                 "description": "Advance this machine's claim to a successor holder and --claim-base."
               },
+              "why": {
+                "type": "string",
+                "description": "Why this take differs from the order's advice (the owner lens's first item for the stage). Required then, with the refusal deviation-why-required naming the advised item; recorded with the claim."
+              },
               "release": {
                 "type": "boolean",
                 "description": "Delete the origin claim ref held by this machine and --holder."
@@ -3044,10 +3048,14 @@
           ]
         },
         "query": {
-          "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal, goals, health (edge-graph quality numbers) or suggest (candidate edges read from the rows' texts; it writes none). ready and order answer in the one value order, each row with its reasons on one line. Reads only.",
+          "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal, goals, deviations (--since), health (edge-graph quality numbers) or suggest (candidate edges read from the rows' texts; it writes none). ready and order answer in the one value order, each row with its reasons on one line. Reads only.",
           "parameters": {
             "type": "object",
             "properties": {
+              "since": {
+                "type": "string",
+                "description": "For query deviations: only the takes recorded at or after this timestamp."
+              },
               "lens": {
                 "type": "string",
                 "description": "For query order: the criteria to order by, comma-separated in this order (goal, mission, tier, done-when, unblocks, waiting, effort-risk, age); with none, the owner lens. Reads only."

@@ -42,7 +42,7 @@ Component `work-item` (the former `work-state` row; `work-state` stays as an ali
 | `set` | Changes facts (status, `--reason`, `--lifts`, layer c, `--work-type`, `--ceiling`, goal rank, `--reviewed`, `--active`/`--inactive`, `--not-before`, `--waiting-on`, and the value facts `--mission`, `--tier`, `--effort`, `--risk` with `--evidence` and `--fact-source`, and `--done-when-facet`), one event per fact; the stage is derived, never set; also addresses `plan:<dir>`, `plan:<dir>#phase-<id>` and `discussion:<ds-id>` for their status. A backlog or todo row goes to `done` only under the condition `plan-closed`: a plan whose status is `done` cites it under `source` and does not list it under `keepOpen`; `set` reads that evidence from the main checkout's plan files, and a `keepOpen` that cannot be read keeps every row of that plan open. The event's reason is `closed by plan:<dir>` when the caller gives none |
 | `link` | Adds or, with `--remove`, drops relations; a cycle is refused |
 | `show` | One item's facts, version and pending file, or an artifact's facts and claim |
-| `query` | `ready`, `order`, `what-if`, `stale-blocked`, `top-unblock`, `goal`, `goals`, answered from the view; `ready` and `order` answer in the one value order with each row's reasons, and `order --lens <criteria> [--area\|--component\|--domain\|--stage <v>]` orders by the caller's criteria over the same vectors and writes nothing |
+| `query` | `ready`, `order`, `what-if`, `stale-blocked`, `top-unblock`, `goal`, `goals`, answered from the view; `ready` and `order` answer in the one value order with each row's reasons, and `order --lens <criteria> [--area\|--component\|--domain\|--stage <v>]` orders by the caller's criteria over the same vectors and writes nothing; `deviations [--since <ts>]` lists the recorded takes that differed from the advice |
 | `import` | The reverse load: classifies each edited frontmatter field against the view and imports the valid ones as events |
 | `claim` | `plan:<dir>` or `discussion:<ds-id>` with `--holder <role>`: the cross-machine exclusion (see "Claim ref") |
 | `checkpoint` | Brings the rendered files on the trunk up to the record and lands them in one commit (see "Render and reverse load"); granted to the secretary and the supervisor only. Answers what it landed, closed, widened and skipped, and warnings naming each plan it held back and each pending footprint widen it held (with the `supervisor widen --withdraw` command) or removed |
@@ -1315,6 +1315,10 @@ coverage: partial
 - [docs/platform/work-state/contracts/cli-io-contract.md](contracts/cli-io-contract.md)
 
 ## 17. Lịch sử quyết định
+
+### A take that differs from the advice is recorded (discussion `ds-sknrxghtdg` VO-D4, VO-D5; plan `261220-2125-one-value-order` phase 04, 2026-12-20)
+
+No new D-ADR and no locked law changes. The order only advises; taking is admission or `backlog claim`. A claim event may carry `deviation {advised, chosen, why}`: `advised` is the owner lens's first item for the stage the claim starts (`execute` for a plan, `plan` for a discussion), `chosen` the best-placed item the claimed artifact answers. A take that answers the advised item, answers no row, or finds an empty lens records none. Any other take is refused `deviation-why-required` (it names the advised item) until `--why <text>` is given. `--advance` and `--release` record none. Admission and the planner's claim pass their own why (`admitted-order:<criterion code>`, `planner-take`), so a supervisor take needs no person. `backlog query deviations [--since <ts>]` reads the folded list.
 
 ### One value order reads for every reader of next work (discussion `ds-sknrxghtdg` VO-D2, VO-D3, VO-D7, VO-D15; plan `261220-2125-one-value-order` phase 03, 2026-12-20)
 

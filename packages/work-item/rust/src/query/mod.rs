@@ -21,8 +21,8 @@ pub use stale::{stale_blocked, StaleRow};
 pub use suggest::{mentions, suggest, Mention, Suggestion};
 pub use unblock::{goal_scope, top_unblock, Pick};
 pub use value::{
-    agent_lens, owner_lens, reaches, Bucket, Criterion, Filter, LensFacts, Ordered, OwnerOrder,
-    Reason, Signal, SignalKind, ValueInput, ValueProjection, Vector, OWNER_CRITERIA,
+    agent_lens, deviation_of, owner_lens, reaches, Bucket, Criterion, Filter, LensFacts, Ordered,
+    OwnerOrder, Reason, Signal, SignalKind, ValueInput, ValueProjection, Vector, OWNER_CRITERIA,
 };
 
 /// A dependency that no longer holds its dependents back.
