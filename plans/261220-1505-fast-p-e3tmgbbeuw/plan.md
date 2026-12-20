@@ -37,6 +37,10 @@ The measurement (plans/261218-2258-fast-p-e3sxm4rlv5/reports/lead-261218-2309-no
 - Any change outside the concrete files widened for `p-e3tmgbbeuw` (at most 6 files, none on a guarded path).
 - Any new component, door, contract, config key, or owner decision.
 
+## Impact analysis
+
+impact-analysis: full (`fgos dispatch decide --for impact-analysis --json` answers `in-process`, executor `gitnexus`, `tool.present`, not stale, on 2026-12-20). The change touches test files only: `packages/config/rust/tests/golden_standard.rs` gains tests and five Node test files are trimmed or deleted. No production function, class or method changes, so no symbol has upstream callers to report; the blast radius is the test suites themselves (`cargo test -p fgos-config --test all golden_standard`, and `node --test` on any Node file kept).
+
 ## Authority map
 
 | New thing | Model row | Note |
