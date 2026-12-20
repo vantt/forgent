@@ -12,6 +12,9 @@ Bound row: `p-ma642qgxb6` (P2, area `work-item`). Nguồn: cuộc trao đổi ow
 
 ## 1. Trạng thái hiện tại
 
+- Vòng 3, cuối (2026-12-20). Owner đồng ý bộ goal xếp hạng **GA thông+nhanh > GB ổn định > GC tự chủ cho head > GD ranh
+  giới component/harness không hardcode > GF phục vụ project khác > GE đa nền tảng** (mục 3, điểm 18, 19). Chưa có goal nào
+  trong store; không có thư ký sống trong danh sách head (`fgos mailbox list`), đang hỏi owner ai ghi goal vào store.
 - Vòng 3 (2026-12-20). Owner xác nhận ("đúng") bộ sáu tiêu chí giá trị ở mục 3 điểm 13, thứ tự 1→6 là thứ tự nặng nhẹ
   (tạm, phase đo kiểm lại). Use case 12 thành tiêu chí lõi nên `q-7n2k4mwrfr` (Q4) đã huỷ. Mục 6 và 7 dựng lại quanh
   **mô hình giá trị** (T8 mới). Còn chờ `q-pz74rkggf3`, `q-rkf62y32md`, `q-oi4vihujeg`. Đang mở: cách gộp sáu tiêu chí
@@ -71,7 +74,7 @@ chỉ có `goalRank`. Đồ thị đúng là điều kiện cần (không chọn
 | 16 | Goal đến từ đâu | **Owner chọn hướng hai (vòng 3), chưa D-ID** | pkm gom hàng mở thành cụm, đề xuất goal ứng viên kèm hàng thuộc mỗi cụm; owner duyệt, sửa, xếp hạng qua secretary (`fgos backlog set <goal-id> --goal-rank <n> --reviewed <date> --active`). Goal là lời owner, máy chỉ đề xuất. Đầu vào đề xuất nên gồm cả lệnh owner trong `standing-orders.md` và lane của program board, không chỉ cụm pkm |
 | 17 | Goal dạng văn xuôi trong `plans/standing-orders.md` | Đã liệt kê (vòng 3), chờ owner xác nhận | Tách khỏi lệnh vận hành (thứ tự plan, trần hai plan, máy nào chạy gì). Năm hướng mang tính goal: **G1 giải toả tắc nghẽn** merge slot, land, release (12-07 10:40, 12-06 07:27); **G2 ổn định**: gom lỗi nhỏ rải rác sửa dứt điểm, và harness (component authority làm cổng sớm, verification eval engine) (12-07, 12-05 18:50); **G3 tăng tốc hệ thống**, tính năng chờ (12-06, 12-07); **G4 quay lại phục vụ project khác**, tối đa một lane cho chính fgOS (12-04 12:20, bước 3; D-ADR0035); **G5 dọn bước 5**: đóng plan draft cũ, viết lại doc kiến trúc khớp main, retire decision kinds, component authority cho project khác (12-04 12:20, bước 2). Thứ tự owner đã nói: tắc nghẽn → ổn định → tốc độ, tính năng chờ. Không goal nào có Done-when đo được. Lệnh 12-04 17:5x nói sau stabilizer thì dừng và mở một discussion "kế hoạch tiếp theo"; file ghi owner chưa mở |
 | 18 | Bộ goal owner nêu (vòng 3), chưa D-ID | Owner nêu, shaper đang quét backlog để gắn hàng | **GA** giải toả tắc nghẽn + tăng tốc (gộp G1+G3). **GB** ổn định (G2). **GC** quyền và tự chủ hợp lý cho lead, head, Miu (secretary), supervisor: quy trình đơn giản hơn, bớt quan liêu, bớt cứng nhắc, bớt nhờ vả qua lại. **GD** phân chia component-authority rõ: core không hardcode domain; harness chỉ lo ổn định, đúng đắn, cung cấp tool; việc cần uyển chuyển, thông minh giao cho agent hoặc customize qua instruction/prose/doctrine; harness cung cấp cơ chế điền doctrine đi kèm công cụ tất định. G4 (phục vụ project khác) và G5 (dọn bước 5) owner không nhắc: chưa rõ bỏ hay giữ |
-| 19 | Quét backlog gắn hàng vào goal (vòng 3) | Đề xuất, chờ owner | Quét **thô theo từ khoá trên tiêu đề** 483 hàng `proposed` (không đọc nội dung hàng; T9 làm đúng cách): GA ~127 (P1 26), GB ~38, GC ~85 (P1 18), GD ~109 (P3 66, phần lớn là dời Node sang Rust và tách crate), Windows/macOS ~25, phục vụ project khác ~8, không gắn được ~91 (nhiều hàng `STR*` và P3 thời Node). Phân ranh GA/GB thô: hàng "trunk red" và "release red" rơi cả hai bên. Đề xuất thêm: **GE đa nền tảng** (có quyết định owner 2026-11-13 về Windows, `p-ffz65fjo6u`) và **GF phục vụ project khác** (mission #1/#2, D-ADR0035; chỉ ~8 hàng: `p-2lb5zjj7wq`, `p-susgoatxp3`, `p-3mncwkvnda`, `p-432hghaagj`, `STR52`, `p-j6xjp7vyzm`, `p-z3qsttp7zf`, `p-ghg7mjl3cb`). ~91 hàng không gắn: một lượt dọn (đóng, gộp), không phải goal. Phát hiện: backlog gần như toàn việc cho chính fgOS (mission #3) |
+| 19 | Quét backlog gắn hàng vào goal (vòng 3) | **Owner đồng ý (vòng 3), chưa D-ID**: giữ GE, GF; thứ hạng GA > GB > GC > GD > GF > GE; Done-when như đề xuất ở phần trả lời vòng 3 (ghi ở mục 6) | Quét **thô theo từ khoá trên tiêu đề** 483 hàng `proposed` (không đọc nội dung hàng; T9 làm đúng cách): GA ~127 (P1 26), GB ~38, GC ~85 (P1 18), GD ~109 (P3 66, phần lớn là dời Node sang Rust và tách crate), Windows/macOS ~25, phục vụ project khác ~8, không gắn được ~91 (nhiều hàng `STR*` và P3 thời Node). Phân ranh GA/GB thô: hàng "trunk red" và "release red" rơi cả hai bên. Đề xuất thêm: **GE đa nền tảng** (có quyết định owner 2026-11-13 về Windows, `p-ffz65fjo6u`) và **GF phục vụ project khác** (mission #1/#2, D-ADR0035; chỉ ~8 hàng: `p-2lb5zjj7wq`, `p-susgoatxp3`, `p-3mncwkvnda`, `p-432hghaagj`, `STR52`, `p-j6xjp7vyzm`, `p-z3qsttp7zf`, `p-ghg7mjl3cb`). ~91 hàng không gắn: một lượt dọn (đóng, gộp), không phải goal. Phát hiện: backlog gần như toàn việc cho chính fgOS (mission #3) |
 | 12 | Prior art đồ thị cạnh có kiểu | Rõ (git) | Plan `work-graph-intelligence` (2026-07-17/18, `033ec6acbb`..`84a71355a5`): cycle guard ở cửa ghi duy nhất, đồ thị cạnh có kiểu gộp deps+parent, `discoveredFrom` do runner báo qua kênh report-not-write. Planner đọc lại trước khi thiết kế T1/T5: kênh report-not-write là mẫu sẵn cho "máy đề xuất, không tự ghi" |
 
 Prior art cần đọc trước khi thiết kế (RUL: before-touching-code): `git log -S` trên `relatesTo`, `discoveredFrom`,
@@ -100,6 +103,7 @@ phần `priority` còn sống hay không.
 - 2026-12-20 Owner: "ừ liệt kê goals trong standing-orders". Shaper liệt kê năm hướng G1–G5 (mục 3, điểm 17).
 - 2026-12-20 Owner: "G1+G3 làm 1 goal; G2; quyền và tự chủ hợp lý cho các lead/head/miu/supervisor làm quy trình đơn giản hơn, bớt quan liêu, bớt cứng nhắc, bớt phải nhờ vả qua lại liên tục; phân chia component-authority rõ ràng, core thì không hardcode domain, harness chỉ đảm bảo tính ổn định, tính đúng đắn, cung cấp tool và công cụ, không hardcode các quy trình hoặc những sự việc đòi hỏi tính uyển chuyển thông minh cần giao cho agents hoặc được customize thông qua instruction/prose/doctrine, harness cung cấp cơ chế điền doctrine đi kèm các công cụ mang tính tất định của harness. rồi em quét backlog và đề nghị goal luôn." (mục 3, điểm 18)
 - 2026-12-20 Shaper quét thô 483 hàng mở theo tiêu đề, đề xuất GE (đa nền tảng), GF (phục vụ project khác), một lượt dọn ~91 hàng không gắn, và Done-when cho từng goal (mục 3, điểm 19).
+- 2026-12-20 Shaper đề xuất thứ hạng GA > GB > GC > GD > GF > GE. Owner: "đồng ý".
 
 ## 6. Thiết kế đề xuất `{#design}`
 
@@ -122,6 +126,19 @@ Toàn bộ mục này là **đề xuất**; chỉ mục tiêu (mục 2) và bộ
    bậc ưu tiên sản phẩm → impact đồ thị → chi phí chờ → công sức và rủi ro. Cách gộp còn mở (mục 3, điểm 14). Chỉ đọc, không
    ghi trường `priority` nào lên hàng: thứ tự là truy vấn trên view hiện tại, nên không có điểm cũ nằm lại như công thức
    `priority` đã xoá.
+
+**Bộ goal đầu tiên (owner đồng ý vòng 3, chưa D-ID), xếp hạng và Done-when đề xuất:**
+
+| Hạng | Goal | Done-when đề xuất |
+|---|---|---|
+| 1 | GA thông + nhanh: land, merge slot, release, thời gian gate, đĩa/RAM | rc publish xanh liên tục; land chờ slot dưới X phút; 7 ngày không cạn đĩa hay RAM |
+| 2 | GB ổn định: test chập chờn, trunk đỏ, mất dữ liệu | trunk xanh N ngày liên tiếp; không test chập chờn dưới tải |
+| 3 | GC tự chủ cho lead/head/Miu/supervisor: bớt quan liêu, bớt nhờ vả | số `coordination-help` và câu hỏi owner trên mỗi plan giảm một nửa |
+| 4 | GD ranh giới component rõ; core không hardcode domain; harness lo ổn định, đúng đắn, tool tất định, kèm cơ chế điền doctrine; việc cần uyển chuyển giao agent | authority check không exception; core không tên domain; quy trình sống trong doctrine |
+| 5 | GF phục vụ project khác (mission #1/#2) | (chưa đề xuất số; cần một project ngoài dùng được) |
+| 6 | GE đa nền tảng Windows/macOS | (theo quyết định owner 2026-11-13: Windows "installs and activates") |
+
+X, N là chỗ trống, chốt khi khai goal vào store.
 
 Phase đo đi trước: recall@k của cạnh `dependsOn` đã khai, độ chính xác khớp goal, độ phủ từng tín hiệu. Tín hiệu nào phủ
 thấp thì không được dùng để xếp hạng cho tới khi phủ đủ.
