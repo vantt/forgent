@@ -235,25 +235,69 @@ fn wait_child(
 
 type Streamed = (Vec<u8>, Option<BorrowError>);
 
+/// Bytes waiting in `pipe`, or `None` once every write end is closed and nothing is left.
+fn pipe_available(pipe: &File) -> io::Result<Option<u32>> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{ERROR_BROKEN_PIPE, HANDLE};
+    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+    let mut available = 0u32;
+    // SAFETY: a peek at a pipe handle this call borrows; no buffer is asked for.
+    let ok = unsafe {
+        PeekNamedPipe(
+            pipe.as_raw_handle() as HANDLE,
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            &mut available,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok != 0 {
+        return Ok(Some(available));
+    }
+    let err = io::Error::last_os_error();
+    if err.raw_os_error() == Some(ERROR_BROKEN_PIPE as i32) {
+        Ok(None)
+    } else {
+        Err(err)
+    }
+}
+
 /// Read `pipe` to its end or `limit`, off this thread so a child that
-/// ignores a stream cannot hide the deadline.
+/// ignores a stream cannot hide the deadline. The end is the last write end
+/// closing, or `job_ended` with nothing left to read: every process that
+/// wrote for the borrow was a member of the job, so once the job is empty the
+/// bytes it wrote are all in the pipe, and a write end some process outside the
+/// job inherited by accident (any `CreateProcess` with inheritance on, racing
+/// the borrow's own start) must not hold the borrow open.
 fn read_stream(
     mut pipe: File,
     limit: usize,
     stream: &'static str,
     fault: Arc<AtomicBool>,
+    job_ended: Arc<AtomicBool>,
 ) -> mpsc::Receiver<Streamed> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let failure = loop {
-            match capture_chunk(&mut pipe, &mut bytes, limit, stream) {
-                Ok(Some(true)) => {}
-                Ok(Some(false)) => break None,
-                Ok(None) => std::thread::sleep(EMPTY_POLL),
+            // Read the flag first: what the job wrote is in the pipe before the flag is set.
+            let ended = job_ended.load(Ordering::SeqCst);
+            match pipe_available(&pipe) {
+                Ok(None) => break None,
+                Ok(Some(0)) if ended => break None,
+                Ok(Some(0)) => std::thread::sleep(EMPTY_POLL),
+                Ok(Some(_)) => match capture_chunk(&mut pipe, &mut bytes, limit, stream) {
+                    Ok(Some(true)) | Ok(None) => {}
+                    Ok(Some(false)) => break None,
+                    Err(err) => {
+                        fault.store(true, Ordering::SeqCst);
+                        break Some(err);
+                    }
+                },
                 Err(err) => {
                     fault.store(true, Ordering::SeqCst);
-                    break Some(err);
+                    break Some(BorrowError::Io(err));
                 }
             }
         };
@@ -286,6 +330,8 @@ fn write_stdin(
 
 /// The piped streams of one explicit-I/O borrow.
 struct Capture {
+    /// Set once the job is empty: the readers then end at the last byte the job wrote.
+    job_ended: Arc<AtomicBool>,
     stdin: mpsc::Receiver<Option<BorrowError>>,
     stdout: mpsc::Receiver<Streamed>,
     stderr: mpsc::Receiver<Streamed>,
@@ -305,10 +351,24 @@ impl Capture {
         else {
             return Err(io::Error::other("the borrowed child has no pipes"));
         };
+        let job_ended = Arc::new(AtomicBool::new(false));
         Ok(Capture {
             stdin: write_stdin(stdin, io.stdin.clone(), fault.clone()),
-            stdout: read_stream(stdout, io.stdout_limit, "stdout", fault.clone()),
-            stderr: read_stream(stderr, io.stderr_limit, "stderr", fault.clone()),
+            stdout: read_stream(
+                stdout,
+                io.stdout_limit,
+                "stdout",
+                fault.clone(),
+                job_ended.clone(),
+            ),
+            stderr: read_stream(
+                stderr,
+                io.stderr_limit,
+                "stderr",
+                fault.clone(),
+                job_ended.clone(),
+            ),
+            job_ended,
         })
     }
 
@@ -521,7 +581,15 @@ fn run_core(
     let kill_wait = Duration::from_millis(handle.kill_wait_ms);
     let emptied = empty_the_job(&job, &name, kill_wait);
     finish(keeper_stdin);
-    let captured = capture.map(|c| c.finish(kill_wait)).unwrap_or_default();
+    let job_is_empty = emptied.is_ok();
+    let captured = capture
+        .map(|c| {
+            if job_is_empty {
+                c.job_ended.store(true, Ordering::SeqCst);
+            }
+            c.finish(kill_wait)
+        })
+        .unwrap_or_default();
     // A leftover that could not be killed or a failed wait outranks what the
     // I/O did, as on Unix.
     let outcome = settle(waited.code, emptied, || predecessor::remove_record(&record))?;
@@ -655,9 +723,15 @@ mod tests {
     fn a_stream_within_its_ceiling_is_captured_whole_and_raises_no_fault() {
         let (mut child, pipe) = echoing("abc");
         let fault = Arc::new(AtomicBool::new(false));
-        let (bytes, failure) = read_stream(pipe, 1024, "stdout", fault.clone())
-            .recv_timeout(Duration::from_secs(10))
-            .expect("the reader ends at end of stream");
+        let (bytes, failure) = read_stream(
+            pipe,
+            1024,
+            "stdout",
+            fault.clone(),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the reader ends at end of stream");
         child.wait().unwrap();
         assert_eq!(bytes, b"abc\r\n");
         assert!(failure.is_none());
@@ -668,12 +742,45 @@ mod tests {
     fn a_stream_over_its_ceiling_stops_the_reader_and_raises_the_fault() {
         let (mut child, pipe) = echoing("abcdefghij");
         let fault = Arc::new(AtomicBool::new(false));
-        let (bytes, failure) = read_stream(pipe, 4, "stdout", fault.clone())
-            .recv_timeout(Duration::from_secs(10))
-            .expect("the reader ends at the ceiling");
+        let (bytes, failure) = read_stream(
+            pipe,
+            4,
+            "stdout",
+            fault.clone(),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the reader ends at the ceiling");
         child.wait().unwrap();
         assert!(bytes.len() <= 4);
         assert!(matches!(failure, Some(BorrowError::OutputLimit("stdout"))));
         assert!(fault.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_write_end_held_outside_the_job_does_not_hold_a_finished_borrow_open() {
+        use std::io::Write;
+        let (reader, mut writer) = std::io::pipe().expect("pipe");
+        let fault = Arc::new(AtomicBool::new(false));
+        let ended = Arc::new(AtomicBool::new(false));
+        writer.write_all(b"written by the job").unwrap();
+        let rx = read_stream(
+            File::from(std::os::windows::io::OwnedHandle::from(reader)),
+            1024,
+            "stdout",
+            fault,
+            ended.clone(),
+        );
+        assert!(
+            rx.recv_timeout(Duration::from_millis(200)).is_err(),
+            "while the job runs, the reader keeps waiting for more"
+        );
+        ended.store(true, Ordering::SeqCst);
+        let (bytes, failure) = rx.recv_timeout(Duration::from_secs(10)).expect(
+            "the reader ends once the job is empty and the pipe is drained, `writer` still open",
+        );
+        assert_eq!(bytes, b"written by the job");
+        assert!(failure.is_none());
+        drop(writer);
     }
 }
