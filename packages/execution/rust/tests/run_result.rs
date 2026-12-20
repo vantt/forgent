@@ -827,8 +827,10 @@ fn a_validate_claim_needs_a_cited_reality_gate_and_a_row_per_medium_plus_risk() 
 fn the_validate_plan_task_spec_example_passes_the_reality_gate_shape_check() {
     use fgos_execution::run_result::evidence::{evidence_gaps, EvidenceInput, GATE_VERDICT};
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let spec =
-        std::fs::read_to_string(root.join("domains/coding/task-specs/validate-plan.md")).unwrap();
+    // A Windows checkout may hold the file with CRLF line ends.
+    let spec = std::fs::read_to_string(root.join("domains/coding/task-specs/validate-plan.md"))
+        .unwrap()
+        .replace("\r\n", "\n");
     let block = spec
         .split("```json\n")
         .nth(1)

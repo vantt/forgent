@@ -400,7 +400,11 @@ fn run_request_is_built_from_flags_as_node_builds_it() {
             (expected, Ok(request)) if !expected.is_null() => {
                 let json =
                     request.to_json(&|root| json!({ "port": "case-admission", "repoRoot": root }));
-                assert_eq!(*expected, json, "{name}");
+                assert_eq!(
+                    fgos_process::vector_paths::posix(expected.clone()),
+                    fgos_process::vector_paths::posix(json),
+                    "{name}"
+                );
             }
             (_, Ok(_)) => panic!("{name}: Node refused but Rust built a request"),
             (_, Err(refusal)) => {

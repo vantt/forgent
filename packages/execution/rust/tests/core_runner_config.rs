@@ -57,7 +57,11 @@ fn replay_config(vector: &Value) {
         Ok(loaded) => json!({"ok": {"config": loaded.config, "origins": loaded.origins}}),
         Err(error) => json!({"error": error.to_json()}),
     };
-    assert_eq!(got, vector["expect"], "{name}");
+    assert_eq!(
+        fgos_process::vector_paths::posix(got),
+        fgos_process::vector_paths::posix(vector["expect"].clone()),
+        "{name}"
+    );
 }
 
 #[test]

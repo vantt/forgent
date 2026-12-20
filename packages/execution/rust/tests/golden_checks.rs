@@ -143,8 +143,10 @@ fn every_vector_of_the_checks_contract_is_answered_as_recorded() {
         let expected = rooted(&vector["expect"]);
         let got = evaluate(vector);
         assert_eq!(
-            json!({ "passed": got.passed, "message": got.message }),
-            expected,
+            fgos_process::vector_paths::posix(
+                json!({ "passed": got.passed, "message": got.message })
+            ),
+            fgos_process::vector_paths::posix(expected),
             "{name}"
         );
         rows.insert(vector["row"].as_str().unwrap().to_owned());

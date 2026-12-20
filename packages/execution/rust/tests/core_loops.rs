@@ -53,7 +53,12 @@ fn check(case: &Value, got: Answer) {
         Ok(v) => json!({ "ok": v }),
         Err(e) => json!({ "error": e }),
     };
-    assert_eq!(&got_wrapped, want, "case: {id}");
+    // The vectors name paths as Linux joins them; a platform that joins its own way is read through `posix`.
+    assert_eq!(
+        fgos_process::vector_paths::posix(got_wrapped),
+        fgos_process::vector_paths::posix(want.clone()),
+        "case: {id}"
+    );
 }
 
 fn arg(case: &Value, i: usize) -> &Value {
