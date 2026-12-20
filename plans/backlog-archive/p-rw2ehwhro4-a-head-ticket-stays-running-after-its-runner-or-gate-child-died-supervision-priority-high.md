@@ -1,7 +1,8 @@
 ---
 id: p-rw2ehwhro4
 title: A head ticket stays running after its runner or gate child died (supervision, priority high)
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: supervision
 parent: p-fs3fn3enlo

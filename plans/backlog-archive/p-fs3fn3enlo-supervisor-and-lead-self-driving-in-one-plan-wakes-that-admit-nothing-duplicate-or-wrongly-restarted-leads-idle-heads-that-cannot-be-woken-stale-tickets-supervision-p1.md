@@ -1,7 +1,8 @@
 ---
 id: p-fs3fn3enlo
 title: "Supervisor and lead self-driving in one plan: wakes that admit nothing, duplicate or wrongly restarted leads, idle heads that cannot be woken, stale tickets (supervision, P1)"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: supervision
 workType: task

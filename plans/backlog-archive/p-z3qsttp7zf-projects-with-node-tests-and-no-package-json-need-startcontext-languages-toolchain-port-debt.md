@@ -1,7 +1,8 @@
 ---
 id: p-z3qsttp7zf
 title: Projects with Node tests and no package.json need startContext.languages (toolchain port debt)
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: coding
 workType: task

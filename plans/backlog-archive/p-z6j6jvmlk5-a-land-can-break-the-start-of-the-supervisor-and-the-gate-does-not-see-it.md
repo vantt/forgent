@@ -1,7 +1,8 @@
 ---
 id: p-z6j6jvmlk5
 title: A land can break the start of the supervisor and the gate does not see it
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: unplaced
 workType: task

@@ -1,7 +1,8 @@
 ---
 id: p-xj5x3zyncm
 title: The supervisor can remove a phase worktree already merged into its plan branch
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task

@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Supervisor and lead self-driving: wakes that admit nothing, duplicate or wrongly restarted leads, idle heads that cannot be woken, stale tickets"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 footprint:

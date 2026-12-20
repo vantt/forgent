@@ -1,7 +1,8 @@
 ---
 id: p-f7i2dktbjg
 title: Keeper restarts the lead of a plan whose only unfinished phase is parked
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task

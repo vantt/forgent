@@ -1,7 +1,8 @@
 ---
 id: p-wo2lu2snpq
 title: Keeper idle reason reaches a record (self-driving phase 03 debt)
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task

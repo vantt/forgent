@@ -1,7 +1,8 @@
 ---
 id: p-ab53wmeaho
 title: Plans view headName differs from the plan lead role, so a supervisor restart duplicates the lead
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 parent: p-fs3fn3enlo

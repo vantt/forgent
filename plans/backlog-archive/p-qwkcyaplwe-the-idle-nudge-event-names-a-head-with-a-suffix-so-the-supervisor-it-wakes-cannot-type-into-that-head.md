@@ -1,7 +1,8 @@
 ---
 id: p-qwkcyaplwe
 title: The idle-nudge event names a head with a suffix, so the supervisor it wakes cannot type into that head
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task
