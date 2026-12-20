@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "5d56f98dee1c7cbe661417e04ba0c3602cc3903e2a0325311a30825c9a5ca2f0",
+  "payloadDigest": "fbd9f28e43ba69370ce5d77b207ea6dfdf06fb77057eae9ffd94ae6cce7994dc",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -401,7 +401,7 @@
     "packages/config/rust/src/doctor.rs": "85d368076165a33e5d7897420e7b79aead661a051019cba185bc2d584ca41cc3",
     "packages/config/rust/src/error.rs": "940e2c24a28ce1095142cdcc4030e417c21a24db879f75d5b299155a89367c9b",
     "packages/config/rust/src/event_store.rs": "38a981b463259d664decdbf10c9e20b46427e2b0147b1d7d012535e53fe259c3",
-    "packages/config/rust/src/files.rs": "9aa7aab2e15edd1f8f99da517049a1ece950a52c7f3026a6f45f2207a48bb3fb",
+    "packages/config/rust/src/files.rs": "07ff2fbc32ef73ed0f3da09e25db9c54b70f1b028d2b3ff5b6ea62a59ed43f88",
     "packages/config/rust/src/grammar.rs": "28925908ca0855b2e65ed8d0acdf2669a31ecc26e206f26306406207fa0087af",
     "packages/config/rust/src/inspect.rs": "b02a0360e130b3757da45b14d368f04aae857910be84e80819726682800ce8d1",
     "packages/config/rust/src/lib.rs": "de5120ee1f93bac09287efc5d0ad3ec532b731c2930c4ce9161f00da4844f739",
@@ -417,7 +417,7 @@
     "packages/config/rust/src/retired.rs": "a5ffe4d6fe9fbf52c73c4dd3efd5b158f9407776ab84cda2f43bffdc43d96efa",
     "packages/config/rust/src/schema.rs": "9778c61cb411ccfe40d2643a5ee738fbc751dafcd1d3f9794f65d55403c05024",
     "packages/config/rust/src/scope.rs": "5893b31c0cec4fa74942ea50c599fe7f567544b2544be1c0889167a4b6ed1d64",
-    "packages/config/rust/src/secrets_seam.rs": "27f4c14ba974b5dd8fb06dac1c2f90a7a01ad3c4d71a81d30140e0ee3101c579",
+    "packages/config/rust/src/secrets_seam.rs": "a753c26289413bb031a7a8bfb8ad0f8a9ecedff3e7900534abd0fffb2ade029c",
     "packages/config/rust/src/session.rs": "f5922ac3ceb54139fbc49e0078e6bd97d745c1d5aae5c3622d2c936e6b006bbd",
     "packages/config/rust/src/snapshot.rs": "bd2c986ad1757cc438b2f38c47b486a0d41f7ff2637f666c1d50e4b934021d26",
     "packages/config/rust/src/standard.rs": "b7e5af15e7d239633ea2fd0b188c31b2ca6dc122d5a0ae15439d48a3a75b9578",
@@ -526,10 +526,13 @@
     "packages/documentation/rust/tests/knowledge_indexes.rs": "9b63d2ccc53b1784b83a5e1bf931d3d149f9eb6a5a799c8f66b183fe70b574fa",
     "packages/documentation/rust/tests/knowledge_lints.rs": "2e8722be4ade5badba24c692e9bd1dcb4ea02cbc40f93688f0975b1916d2f41b",
     "packages/documentation/rust/tests/locate.rs": "fd8ebc43dce5b2af0324fd5f4c7f2cd684d4fb44031a9b4efa80478d091762bd",
-    "packages/durable-file/rust/src/beneath.rs": "8af47b7886b385c5ef18e4fa40bf333d52699b70c414d9ee9d8c189a0ec9c19b",
-    "packages/durable-file/rust/src/lib.rs": "0f7f72ae2a4af00feb968c8bee46b5d7ca9fa331142cab32e1404a7e957bcfe1",
-    "packages/durable-file/rust/tests/all.rs": "04b08b7de4bebcce5a5c190c86876f470011864b82caa7f53a98125fdfde7f93",
+    "packages/durable-file/rust/src/beneath.rs": "e199a365b3c0a5ce5b8bbc50ba24ee751504a9b025cb4aeb2fb6e8f3a170de7c",
+    "packages/durable-file/rust/src/beneath_types.rs": "4ce2a918ee82785ac8cb5fd847ead9bc7bd29a653cf975a97ccba5b884b63dcb",
+    "packages/durable-file/rust/src/beneath_windows.rs": "06adebb6d8d64df0ad87ec5958dce93a1a4e94419d327d8dc03b149d2c5f1cba",
+    "packages/durable-file/rust/src/lib.rs": "e60a788672254baa9a881c326889c7d0229954a82543ceb58275d90d3ff6ecb4",
+    "packages/durable-file/rust/tests/all.rs": "842e992cda46dab1ffb43292dc5c88a6aaecdacb18ab63ff00283b13f2f51020",
     "packages/durable-file/rust/tests/beneath.rs": "640a72d38f8b5360f3ba8ebf825877742b7f28c64d9c5fde4dcfd6f3bfcc4f59",
+    "packages/durable-file/rust/tests/beneath_windows.rs": "bc8674668371d324599147e98be2f7d5ffc06cbc21e79eae9cd5beaaa74355cd",
     "packages/durable-file/rust/tests/creation_modes.rs": "eaa469ec9d3091c882e3801243b4c7901878ec0243bfb101ea8d42ba9e97e4a7",
     "packages/durable-file/rust/tests/dir_replace.rs": "c85b073e16c0ff8d5876af295fbea7b5ffa8d060583c2fca5202e8ccaa38e786",
     "packages/durable-file/rust/tests/install.rs": "7ba0675f02d77a5a8d59d660e5ddec59b674a6f2b860a1be116bd71930ef6135",
@@ -3190,7 +3193,7 @@
     },
     {
       "path": "packages/config/rust/src/secrets_seam.rs",
-      "line": 227,
+      "line": 255,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3340,6 +3343,13 @@
       "line": 135,
       "spawn": "Command::new",
       "binary": "git",
+      "class": "rust-test"
+    },
+    {
+      "path": "packages/durable-file/rust/tests/beneath_windows.rs",
+      "line": 25,
+      "spawn": "Command::new",
+      "binary": "cmd",
       "class": "rust-test"
     },
     {
