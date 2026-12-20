@@ -51,9 +51,15 @@ pub fn scratch(prefix: &str, label: &str) -> Scratch {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    Scratch(std::fs::canonicalize(&dir).unwrap())
+    // Its real path in the plain spelling: the long name where the temp dir carries a short one, and no `\\?\` prefix
+    // that a `/` joined onto it would turn into an invalid name.
+    Scratch(fgos_process::path::plain_path(
+        &std::fs::canonicalize(&dir).unwrap(),
+    ))
 }
 
+// Each test binary that loads this file uses some of them.
+#[allow(unused_imports)]
 pub use fgos_process::vector_paths::{
     json_escaped, native, native_abs, native_text, posix, posix_str, posix_text,
 };

@@ -1029,6 +1029,13 @@ fn the_entry_answers_one_line_and_the_exit_code_the_host_route_expects() {
                 ]
                 .into()
             });
+        // Windows names the home through USERPROFILE.
+        let mut env = env;
+        if cfg!(windows) {
+            if let Some(home) = env.get("HOME").cloned() {
+                env.insert("USERPROFILE".to_string(), home);
+            }
+        }
         let run = run_attempt_step(case["stepId"].as_str().unwrap(), &run_dir, &env, &ports);
         assert_eq!(
             i64::from(run.exit),

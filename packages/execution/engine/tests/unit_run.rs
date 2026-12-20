@@ -4895,7 +4895,7 @@ mod run_unit_runs {
             // Compared as text: the order of keys is part of what Node wrote.
             let text = |v: &Value| serde_json::to_string_pretty(v).unwrap();
             assert_eq!(
-                text(&normalize(&got, &root_text, id, None)),
+                text(&crate::common::posix(normalize(&got, &root_text, id, None))),
                 text(&case["outcome"]),
                 "{name}: outcome"
             );
@@ -4909,7 +4909,9 @@ mod run_unit_runs {
                 .map(|f| serde_json::from_slice::<Value>(&fs::read(f).unwrap()).unwrap())
                 .unwrap_or(Value::Null);
             assert_eq!(
-                text(&normalize(&record, &root_text, id, None)),
+                text(&crate::common::posix(normalize(
+                    &record, &root_text, id, None
+                ))),
                 text(&case["record"]),
                 "{name}: unit.json"
             );

@@ -211,7 +211,11 @@ fn every_legality_refusal_reads_as_node_stated_it() {
                 json!({ "error": error })
             }
         };
-        assert_eq!(got, case["result"], "{name}");
+        assert_eq!(
+            common::posix(got),
+            common::posix(case["result"].clone()),
+            "{name}"
+        );
     }
 }
 
@@ -310,7 +314,11 @@ fn every_git_half_refusal_of_a_mutating_unit_run_reads_as_node_stated_it() {
                 json!({ "error": error })
             }
         };
-        assert_eq!(got, case["result"], "{name}");
+        assert_eq!(
+            common::posix(got),
+            common::posix(case["result"].clone()),
+            "{name}"
+        );
     }
 }
 

@@ -822,7 +822,7 @@ fn credential_stores_are_read_expanded_and_checked_as_the_node_helpers_did() {
         let dir = provider_account_dir(Path::new("/rt"), provider, account)
             .map(|p| Value::from(p.to_string_lossy().into_owned()));
         assert_eq!(
-            dir.unwrap_or(Value::Null),
+            crate::common::posix(dir.unwrap_or(Value::Null)),
             case["dir"],
             "dir of {provider}/{account}"
         );

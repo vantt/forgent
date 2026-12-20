@@ -47,7 +47,7 @@ fn scratch(tag: &str) -> PathBuf {
         N.fetch_add(1, Ordering::SeqCst)
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    dir
+    fgos_process::path::plain_path(&std::fs::canonicalize(&dir).unwrap())
 }
 
 fn strs(value: &Value) -> Vec<String> {
@@ -1506,8 +1506,8 @@ fn every_recorded_selector_is_inspected_to_the_record_the_node_inspection_gave()
         let got = inspect_at(&root, &options_of(&case["options"]));
         match (case["out"].get("ok"), case["out"].get("error")) {
             (Some(ok), _) => assert_eq!(
-                got.unwrap_or_else(|e| panic!("{case}: {e}")),
-                with_root(ok, &root),
+                common::posix(got.unwrap_or_else(|e| panic!("{case}: {e}"))),
+                common::posix(with_root(ok, &root)),
                 "{}",
                 case["options"]
             ),
@@ -1548,7 +1548,12 @@ fn a_workspace_view_reads_the_guard_and_projection_evidence_it_finds() {
             },
         )
         .unwrap();
-        assert_eq!(got, with_root(&case["out"]["ok"], &root), "{}", case["cwd"]);
+        assert_eq!(
+            common::posix(got),
+            common::posix(with_root(&case["out"]["ok"], &root)),
+            "{}",
+            case["cwd"]
+        );
     }
 }
 

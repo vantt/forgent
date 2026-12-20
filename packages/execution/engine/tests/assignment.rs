@@ -533,7 +533,13 @@ fn the_brief_and_its_pointer_are_the_text_node_wrote() {
             now,
             &|_| 0,
         );
-        assert_eq!(got, case["text"].as_str().unwrap(), "{}", case["name"]);
+        // The recorded text names the run directory as Linux spells it.
+        assert_eq!(
+            got,
+            crate::common::native_text(case["text"].as_str().unwrap()),
+            "{}",
+            case["name"]
+        );
     }
     for case in cases(&v, "pointers") {
         assert_eq!(
