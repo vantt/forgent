@@ -119,8 +119,28 @@ pub(crate) fn peer_pid(stream: &UnixStream) -> Option<u32> {
     peer_cred(stream).and_then(|cred| u32::try_from(cred.pid).ok().filter(|pid| *pid > 0))
 }
 
-/// No portable peer pid elsewhere: a request that needs it is refused.
-#[cfg(all(unix, not(target_os = "linux")))]
+/// The pid of the process on the other end of a connected socket (macOS: `LOCAL_PEERPID`).
+#[cfg(target_os = "macos")]
+pub(crate) fn peer_pid(stream: &UnixStream) -> Option<u32> {
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: LOCAL_PEERPID writes one pid_t into the buffer passed.
+    let rc = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_LOCAL,
+            libc::LOCAL_PEERPID,
+            (&mut pid as *mut libc::pid_t).cast(),
+            &mut len,
+        )
+    };
+    (rc == 0)
+        .then(|| u32::try_from(pid).ok().filter(|pid| *pid > 0))
+        .flatten()
+}
+
+/// No portable peer pid on the other Unix systems: a request that needs it is refused.
+#[cfg(all(unix, not(target_os = "linux"), not(target_os = "macos")))]
 pub(crate) fn peer_pid(_stream: &UnixStream) -> Option<u32> {
     None
 }

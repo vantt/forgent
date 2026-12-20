@@ -3547,7 +3547,7 @@ fn record_signalable_here(record: &fgos_process::facts::Record) -> bool {
 fn runner_leader(record: &fgos_process::facts::Record) -> Option<(fgos_process::ProcId, u64)> {
     Some((
         record.pid?,
-        record.start_time.as_deref()?.parse::<u64>().ok()?,
+        fgos_process::facts::start_ticks_of(record.start_time.as_deref()?)?,
     ))
 }
 
@@ -3572,7 +3572,9 @@ pub fn runner_session_members(runner: &Value) -> Vec<fgos_process::facts::ProcTu
             r.session == leader.0 && r.pid != leader && !r.is_gone() && r.start_ticks >= started
         })
         .filter_map(|r| {
-            identity_of(r.pid).filter(|t| t.start_time.parse::<u64>().ok() == Some(r.start_ticks))
+            identity_of(r.pid).filter(|t| {
+                fgos_process::facts::start_ticks_of(&t.start_time) == Some(r.start_ticks)
+            })
         })
         .collect()
 }
