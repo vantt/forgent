@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "03cc7c49a5bcce22f5b3135d695977256b9d00e8016785b884e841dbffdf40b6",
+  "payloadDigest": "db18229a73640e03d1960ecb2a36e642a10c5a207f6aa7987112f665e03947f3",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -246,7 +246,7 @@
     "core/skills/fgos-cook/references/reading-ak-plans.md": "43c3642a8b9ffbfc0182ab3f0a2981ea88eec4a3641bc17486f507a8339bbdd3",
     "core/skills/fgos-group-thinking/SKILL.md": "6bc3b6403ba7c7dace502e611f169d9b2961cd45968bdd700a635839c034dcf7",
     "core/skills/fgos-indexing/SKILL.md": "be35ad83e0b74a0e69d706acfc9b1de9272647481b11cc1dcd27a01bfaaa72f9",
-    "core/skills/fgos-lead/SKILL.md": "57af2e076f69d8c0ea29c6c522e0d3153ab13973054e354707bd0a8633005e9c",
+    "core/skills/fgos-lead/SKILL.md": "50c7a4a5e1a7b607b16ebc3065b1565b80ac1d4642670a8ce32fcb174951a29d",
     "core/skills/fgos-lock-fence/SKILL.md": "8138148412cc9f7ce48ad3c592aeb7779477c2f402ff98c4a80967794b2425dc",
     "core/skills/fgos-researching/SKILL.md": "54f1faa62eca2a691bfa807ac564f030701156455125757f74e5c33f3b1bfdd1",
     "core/skills/fgos-routing/SKILL.md": "cc1d680b6b511b1566d659fa39198dfeb78ce6a9970f2f3ded17d9d3e6a81ec7",
@@ -899,7 +899,7 @@
     "packages/execution/rust/tests/golden_executor_model.rs": "d7a9c2f9fbdc6ca5fef9579e8861c8e0ae7661fe56d04b1807ef0c8c82418dc5",
     "packages/execution/rust/tests/plan_lint.rs": "e57ab69ebdbe6773f523f97e1ab9e75bf7c37d584601c31673f1938e4d4dba30",
     "packages/execution/rust/tests/record_facts.rs": "c0387ce12263856a7581c264649f93101f5f37e64da6711dcf83759ed2a91c35",
-    "packages/execution/rust/tests/run_result.rs": "3a01ce3df4834645b9d0772306d11c315ce98cd7e287ec229dd5f6c1e5a91335",
+    "packages/execution/rust/tests/run_result.rs": "07a58c1b8553c98c4d2c875c423c0b92ad19c98cde8866522b33e202e6acb9bd",
     "packages/git/rust/src/delete_guard.rs": "c0c167260b503525c2b60c89c316aa2b1f542d11bda0cb3b588a04d8a8935de3",
     "packages/git/rust/src/driver.rs": "98db8e4c78bdd22265b37af7133f68094b561963d3bd9f169d42a563d4c9007a",
     "packages/git/rust/src/driver/config_memo.rs": "4f596625d68bd8d55b4dd7c2952538a62f4899748856770bc9624d5014f8b2de",
