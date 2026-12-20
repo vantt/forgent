@@ -2367,7 +2367,7 @@
           ]
         },
         "fast-lane": {
-          "description": "Render an open backlog row that names an area (a free label) as a one-phase `lane: fast` plan (plans/<yymmdd-hhmm>-fast-<row>/) in one paths land, then admit it like the wake door does: with a free lead slot the plan is written running with its lead and host, claimed and its lead started; otherwise it is written ready and the hold code answered. Refused: row-not-open, row-already-planned, row-area-missing.",
+          "description": "Render an open backlog row that names an area (a row of the authority model) as a one-phase `lane: fast` plan (plans/<yymmdd-hhmm>-fast-<row>/) in one paths land, then admit it like the wake door does: with a free lead slot the plan is written running with its lead and host, claimed and its lead started; otherwise it is written ready and the hold code answered. Refused: row-not-open, row-already-planned, row-area-missing, row-area-unknown (the area is not a row of the authority model; the refusal names the nearest rows).",
           "parameters": {
             "type": "object",
             "properties": {

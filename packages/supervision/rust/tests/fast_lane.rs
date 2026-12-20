@@ -3,8 +3,8 @@
 //! (`test/scripts/fixtures/fast-lane-plan/`).
 
 use fgos_supervision::fast_lane::{
-    check, finish, render, resumable, Facts, FastLaneRefusal, Finish, PostLand, Row, Waits,
-    PHASE_FILE,
+    check, check_area, finish, render, resumable, AreaModel, Facts, FastLaneRefusal, Finish,
+    PostLand, Row, Waits, PHASE_FILE,
 };
 use fgos_supervision::portfolio::{read_plan, Plan};
 use std::path::PathBuf;
@@ -324,4 +324,32 @@ fn a_refused_lead_start_gives_the_claim_back_so_the_plan_is_ready_again() {
         finish(&stuck, None, &WAITS),
         Finish::Held("start-failed:x; claim-not-released:record-down".into())
     );
+}
+
+struct Model;
+
+impl AreaModel for Model {
+    fn knows(&self, area: &str) -> bool {
+        area == "supervision"
+    }
+    fn nearest(&self, _: &str) -> Vec<String> {
+        vec!["documentation".into(), "config".into()]
+    }
+}
+
+#[test]
+fn a_row_whose_area_is_not_a_row_of_the_authority_model_is_refused_with_the_nearest_rows_before_any_plan(
+) {
+    let mut docs = row();
+    docs.area = Some("docs".into());
+    let why = check_area(&docs, Some(&Model)).unwrap_err();
+    assert_eq!(why.code(), "row-area-unknown");
+    let text = why.to_string();
+    assert!(
+        text.contains("\"docs\"") && text.contains("documentation, config"),
+        "{text}"
+    );
+    assert!(check_area(&row(), Some(&Model)).is_ok());
+    // No readable model: the plan check stays the judge.
+    assert!(check_area(&docs, None).is_ok());
 }

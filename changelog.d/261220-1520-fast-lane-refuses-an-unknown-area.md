@@ -1,0 +1,1 @@
+- Fixed: `fgos supervisor fast-lane <row>` refuses `row-area-unknown`, naming the nearest authority-model rows, when the row's area is not a row of the model, instead of writing a ready plan the plan check then holds with no lead able to take it.

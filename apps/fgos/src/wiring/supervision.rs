@@ -5429,6 +5429,9 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
     let resumed = fast_lane::resumable(&row, &plans).map(|plan| plan.dir.clone());
     if resumed.is_none() {
         fast_lane::check(&row, &plans).map_err(|why| refused(why.code(), why))?;
+        let model = PackAreaModel::read(&main);
+        fast_lane::check_area(&row, model.as_ref().map(|m| m as &dyn fast_lane::AreaModel))
+            .map_err(|why| refused(why.code(), why))?;
     }
 
     let now = now_secs();
@@ -5569,6 +5572,91 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
 /// How long the fast-lane door waits for origin to show the commit it landed, and between two attempts.
 const FAST_LANE_ORIGIN_WAIT_MS: u64 = 30_000;
 const FAST_LANE_STEP_MS: u64 = 1_000;
+
+/// The component authority model, asked of the coding pack (`fgos coding authority model|locate`, the one door the
+/// plan check's authority-map rule also reads); the fast lane judges a row's `area` against it before it writes a plan.
+struct PackAreaModel {
+    main: PathBuf,
+    ids: std::collections::BTreeSet<String>,
+}
+
+impl PackAreaModel {
+    /// The model's row ids (components, contracts, door slugs); `None` when the release ships no coding pack or the
+    /// pack gives no model (the plan check stays the judge then).
+    fn read(main: &Path) -> Option<Self> {
+        let answer =
+            crate::pack_exec::capture("coding", &["authority", "model"], None, main).ok()??;
+        let ids = model_row_ids(&answer.stdout).filter(|ids| !ids.is_empty())?;
+        Some(Self {
+            main: main.to_path_buf(),
+            ids,
+        })
+    }
+}
+
+impl fgos_supervision::fast_lane::AreaModel for PackAreaModel {
+    fn knows(&self, area: &str) -> bool {
+        self.ids.contains(area)
+    }
+
+    fn nearest(&self, area: &str) -> Vec<String> {
+        crate::pack_exec::capture(
+            "coding",
+            &["authority", "locate", area, "--limit", "3"],
+            None,
+            &self.main,
+        )
+        .ok()
+        .flatten()
+        .map(|answer| nearest_row_ids(&answer.stdout))
+        .unwrap_or_default()
+    }
+}
+
+/// The `data` of a pack's `fgos.v1` answer.
+fn pack_data(stdout: &[u8]) -> Option<Value> {
+    let doc: Value = serde_json::from_slice(stdout).ok()?;
+    Some(if doc["contract"] == "fgos.v1" {
+        doc["data"].clone()
+    } else {
+        doc
+    })
+}
+
+/// The ids of `authority model`'s components and contracts and the slugs of its doors.
+fn model_row_ids(stdout: &[u8]) -> Option<std::collections::BTreeSet<String>> {
+    let data = pack_data(stdout)?;
+    let of = |list: &str, key: &str| -> Vec<String> {
+        data[list]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row[key].as_str().map(str::to_owned))
+            .collect()
+    };
+    Some(
+        of("components", "id")
+            .into_iter()
+            .chain(of("contracts", "id"))
+            .chain(of("doors", "slug"))
+            .collect(),
+    )
+}
+
+/// The ids of the components `authority locate` matched, best first.
+fn nearest_row_ids(stdout: &[u8]) -> Vec<String> {
+    pack_data(stdout)
+        .map(|data| {
+            data["matches"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|row| row["kind"] == "component")
+                .filter_map(|row| row["id"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 /// The fast-lane door's machine-local lock (`.fgos/locks/fast-lane.lock`, the watcher tick lock's directory); a
 /// second call waits for it up to the holder-lock busy ceiling.
@@ -6831,6 +6919,19 @@ impl OperationProvider for SupervisionProvider {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_pack_answers_of_the_authority_model_and_locate_read_as_row_ids_and_nearest_components() {
+        let model = br#"{"contract":"fgos.v1","data":{"components":[{"id":"documentation"}],"contracts":[{"id":"CTR001"}],"doors":[{"slug":"one-door"}]}}"#;
+        let ids = super::model_row_ids(model).unwrap();
+        assert_eq!(
+            ids.into_iter().collect::<Vec<_>>(),
+            ["CTR001", "documentation", "one-door"]
+        );
+        let locate = br#"{"contract":"fgos.v1","data":{"matches":[{"kind":"component","id":"documentation"},{"kind":"contract","id":"CTR001"}]}}"#;
+        assert_eq!(super::nearest_row_ids(locate), ["documentation"]);
+        assert!(super::model_row_ids(b"not json").is_none());
+    }
+
     use super::*;
 
     fn plan_fixture(dir: &str, status: &str, source: &[&str]) -> Plan {

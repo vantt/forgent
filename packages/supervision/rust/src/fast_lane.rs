@@ -64,6 +64,8 @@ pub enum FastLaneRefusal {
     RowAlreadyPlanned(String),
     #[error("row-area-missing: {0}")]
     RowAreaMissing(String),
+    #[error("row-area-unknown: {0}")]
+    RowAreaUnknown(String),
 }
 
 impl FastLaneRefusal {
@@ -73,6 +75,7 @@ impl FastLaneRefusal {
             FastLaneRefusal::RowNotOpen(_) => "row-not-open",
             FastLaneRefusal::RowAlreadyPlanned(_) => "row-already-planned",
             FastLaneRefusal::RowAreaMissing(_) => "row-area-missing",
+            FastLaneRefusal::RowAreaUnknown(_) => "row-area-unknown",
         }
     }
 }
@@ -103,6 +106,36 @@ pub fn check(row: &Row, plans: &[Plan]) -> Result<(), FastLaneRefusal> {
             row.id
         ))),
     }
+}
+
+/// The component authority model as the door reads it: whether a label is one of its rows (a component, a contract
+/// or a door slug, the set the plan check's authority-map rule accepts) and the rows nearest to a label.
+pub trait AreaModel {
+    fn knows(&self, area: &str) -> bool;
+    fn nearest(&self, area: &str) -> Vec<String>;
+}
+
+/// Refuses `row-area-unknown` when the row's area is not a row of `model`, before any plan is written: the rendered
+/// plan prints the area as its authority map, and the plan check holds a plan whose map names a non-row. `None` is a
+/// project or release with no readable model: nothing to judge, the plan check stays the judge.
+pub fn check_area(row: &Row, model: Option<&dyn AreaModel>) -> Result<(), FastLaneRefusal> {
+    let (Some(model), Some(area)) = (model, row.area.as_deref()) else {
+        return Ok(());
+    };
+    let area = area.trim();
+    if model.knows(area) {
+        return Ok(());
+    }
+    let nearest = model.nearest(area);
+    let hint = if nearest.is_empty() {
+        "see `fgos coding authority model`".to_owned()
+    } else {
+        format!("nearest rows: {}", nearest.join(", "))
+    };
+    Err(FastLaneRefusal::RowAreaUnknown(format!(
+        "{}: area \"{area}\" is not a row of the authority model; {hint}; set the row's area to one of them",
+        row.id
+    )))
 }
 
 /// The plan a retry of the door resumes: the row is `open` and its only live plan is a `lane: fast` plan still
