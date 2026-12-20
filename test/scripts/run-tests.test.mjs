@@ -1425,6 +1425,17 @@ test('findOverdue picks only in-tree test-file processes past their own limit; t
   assert.deepEqual(treeOf(procs, 300), [400, 300]);
 });
 
+test('findOverdue reads a Windows command line, where the file path is quoted and written with backslashes', () => {
+  const procs = parsePs([
+    '100 4 10:0 "C:\\node\\node.exe" scripts\\run-tests.mjs',
+    '200 100 10:0 "C:\\node\\node.exe" --test test\\a.test.mjs',
+    '300 200 9:0 "C:\\node\\node.exe" "test\\a.test.mjs"',
+    '500 200 0:5 "C:\\node\\node.exe" "test\\b.test.mjs"',
+  ].join('\n'));
+  const limits = { 'test\\a.test.mjs': 60_000, 'test\\b.test.mjs': 60_000 };
+  assert.deepEqual(findOverdue(procs, 100, limits, true).map((o) => [o.pid, o.file]), [[300, 'test\\a.test.mjs']]);
+});
+
 test('findOverdue skips a process whose elapsed time is implausible for the run it belongs to', () => {
   // A ps race on a just-forked process can report a start time near the epoch,
   // which prints as an etime of hundreds of millions of days.
