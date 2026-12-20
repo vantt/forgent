@@ -26,6 +26,8 @@ Capability: `code:implement`. Criterion 9. Decisions: VO-D4 (the order only advi
 2. `fgos backlog claim <plan:dir|discussion:id>` computes the lens through the same host facts as phase 03. When the
    take deviates it needs `--why <text>`; without it the door refuses `deviation-why-required` and names the advised
    item, so the caller can retry or take that one. `--advance` and `--release` record nothing.
+   The refusal is the owner's choice (2026-12-20, in the planner chat, option A over "record `why: not given`"):
+   every deviation carries a reason, because those reasons are the data that re-checks the order of the six criteria.
 3. Admission passes its own why (`admitted-order:<reason code of the admitted plan's item>`), so a supervisor take never
    needs a person.
 4. `fgos backlog query deviations [--since <ts>]` lists the recorded deviations, read only.
