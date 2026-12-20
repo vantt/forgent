@@ -95,6 +95,13 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
    through the mailbox hook.
 4. **Order.** Order the topics by the product priority (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json). A real tie goes to the owner as a question.
 
+## A file the owner names that you cannot reach
+
+Your sandbox has its own `/tmp`, so a path under another session's `/tmp` (a Claude scratchpad such as
+`/tmp/claude-<uid>/.../scratchpad/...`) does not exist for you. Never guess the content and never open the cage. Say it
+in one line ("I cannot reach <path>; put it under the project, for example `plans/reports/`, or paste it") and go on
+with the rest of the request. Why: `docs/platform/agent-confinement/spec.md` §13.6.
+
 ## The life facts of a row, and whose they are
 
 A row's life, and the plan's or discussion's status, are facts she records as she decides them, through the door, in

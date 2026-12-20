@@ -1,6 +1,6 @@
 # Phase 10: Owner-named files the secretary cannot reach
 
-Parked: sandbox question open; lifts: q-yn3yvgjer4
+Owner answered A (the cage is unchanged; ask the owner to put the file under the project or paste it) in chat on 2026-12-20 (q-yn3yvgjer4; store answer pending).
 
 Row: p-vukyn5cg3p. Capability: `code:implement` (documentation and skill).
 
@@ -18,11 +18,10 @@ Row: p-vukyn5cg3p. Capability: `code:implement` (documentation and skill).
 
 ## Steps
 
-1. Not parked: name the cause from the cage set-up of the secretary and the shaper (private `/tmp` per head, read
+1. Name the cause from the cage set-up of the secretary and the shaper (private `/tmp` per head, read
    scope, or the shaper running unconfined), with the launch argv or bind list as evidence.
-2. Per the answer, write the rule in the confinement spec: (A, recommended) the cage is unchanged; the secretary asks
-   the owner to put the file under the project (for example `plans/reports/`) or paste it; or (B) the secretary
-   gets read access to the user's Claude scratchpad directories.
+2. Answer A: write the rule in the confinement spec (§13.6): the cage is unchanged; the secretary says so in one line and asks
+   the owner to put the file under the project (for example `plans/reports/`) or paste it.
 3. Update the secretary skill: what she does when a named file is not reachable (one line to the owner, never a
    guess at the content). Regenerate renders with `npm run build:skills`.
 
