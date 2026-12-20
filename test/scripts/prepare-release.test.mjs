@@ -180,7 +180,7 @@ test('prepareRelease moves every plugin manifest to the release base version and
   const written = pluginManifestPaths(root).map((file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')));
   assert.deepEqual(written.map((m) => m.version), ['0.3.0', '0.3.0']);
   assert.deepEqual(written.map((m) => m.author), [{ name: 'x' }, { name: 'x' }], 'other plugin fields stay');
-  assert.ok(result.changedFiles.includes(path.join('plugins', 'alpha', '.claude-plugin', 'plugin.json')));
+  assert.ok(result.changedFiles.includes('plugins/alpha/.claude-plugin/plugin.json'));
   assert.match(result.nextCommands[0], /plugins\/alpha\/\.claude-plugin\/plugin\.json/);
 });
 
@@ -222,9 +222,9 @@ test('the release section holds the Unreleased lines then each changelog fragmen
   assert.equal(fs.existsSync(path.join(changelogDir, '261126-1100-beta.md')), false, 'second fragment was deleted');
   assert.equal(fs.existsSync(path.join(changelogDir, 'README.md')), true, 'README.md was preserved');
 
-  assert.ok(result.changedFiles.includes(path.join('changelog.d', '261126-1000-alpha.md')));
-  assert.ok(result.changedFiles.includes(path.join('changelog.d', '261126-1100-beta.md')));
-  assert.ok(!result.changedFiles.includes(path.join('changelog.d', 'README.md')));
+  assert.ok(result.changedFiles.includes('changelog.d/261126-1000-alpha.md'));
+  assert.ok(result.changedFiles.includes('changelog.d/261126-1100-beta.md'));
+  assert.ok(!result.changedFiles.includes('changelog.d/README.md'));
 
   // Case 2: --dry-run leaves every fragment
   const rootDry = tmpRepo();

@@ -224,6 +224,7 @@ test('live self-check: every repository platform doc passes every doc-health rul
     path.join(REPO_ROOT, 'scripts/doc-health.mjs'), '--json', '--repo-root', REPO_ROOT,
   ], { cwd: REPO_ROOT, encoding: 'utf8', timeout: 120_000, env: { ...process.env, FGOS_HOST_BIN: BUILT_HOST } });
   assert.equal(result.error, undefined);
+  assert.notEqual(result.stdout, '', `doc-health printed no report (exit ${result.status}): ${result.stderr}`);
   const report = JSON.parse(result.stdout);
   assert.equal(result.status, 0, JSON.stringify(report.findings, null, 1));
   assert.ok(report.counts.files > 0, 'the repository platform population must not be empty');
