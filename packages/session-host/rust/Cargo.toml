@@ -18,7 +18,6 @@ fgos-terminal-control = { path = "../../terminal-control/rust" }
 regex = { version = "=1.13.1", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-libc = { workspace = true }
 thiserror = { workspace = true }
 # The one civil-time door: sidecar timestamps are parsed there, never by a second parser.
 fgos-host-runtime = { path = "../../host-runtime/rust" }

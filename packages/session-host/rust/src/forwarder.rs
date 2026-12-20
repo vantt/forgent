@@ -6,9 +6,7 @@
 //! that carries it (`ask`), or refuse. It runs nothing: the run supervisor execs the host `fgos` with the returned
 //! argv, no shell and no Node hop. [`read_answer`] reads the host's answer back.
 
-#[cfg(unix)]
-use std::path::Component;
-use std::path::Path;
+use std::path::{Component, Path};
 
 use serde_json::Value;
 
@@ -18,8 +16,7 @@ use crate::permissions::{self, Decision, Policy, Rule};
 const MAX_WORDS: usize = 64;
 const MAX_WORD_BYTES: usize = 8192;
 /// The largest `config patch` file the window reads before the call (the config's own input limit is smaller).
-#[cfg(unix)]
-const MAX_PATCH_BYTES: u64 = 1 << 20;
+const MAX_PATCH_BYTES: usize = 1 << 20;
 /// A reply frame holds 65536 bytes with its own envelope; a host answer over this is refused, not lost.
 pub const ANSWER_MAX_BYTES: usize = 60_000;
 
@@ -113,7 +110,6 @@ fn provider_refusal(text: &str) -> Option<(String, String)> {
 }
 
 /// A plain project-relative path (no root, no `..`).
-#[cfg(unix)]
 fn plain_relative(path: &str) -> bool {
     !path.is_empty()
         && Path::new(path)
@@ -157,48 +153,12 @@ fn patch_file_of(argv: &[String]) -> Result<&str, Refused> {
     }
 }
 
-/// `openat` of `name` under `dir`, read-only and never following a symlink; `extra` adds flags.
-#[cfg(unix)]
-fn open_at(
-    dir: &std::fs::File,
-    name: &std::ffi::OsStr,
-    extra: libc::c_int,
-) -> std::io::Result<std::fs::File> {
-    use std::os::fd::{AsRawFd, FromRawFd};
-    use std::os::unix::ffi::OsStrExt;
-    let c = std::ffi::CString::new(name.as_bytes())
-        .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
-    // SAFETY: `c` is a NUL-terminated name and `dir` is an open descriptor for the whole call.
-    let fd = unsafe {
-        libc::openat(
-            dir.as_raw_fd(),
-            c.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | extra,
-        )
-    };
-    if fd < 0 {
-        Err(std::io::Error::last_os_error())
-    } else {
-        // SAFETY: `fd` is a fresh descriptor this call owns.
-        Ok(unsafe { std::fs::File::from_raw_fd(fd) })
-    }
-}
-
-/// A symlink on a component (`ELOOP`, or `ENOTDIR` where a directory was required) is refused by name.
-#[cfg(unix)]
-fn no_follow_refusal(err: &std::io::Error, other: Refused) -> Refused {
-    if matches!(err.raw_os_error(), Some(libc::ELOOP | libc::ENOTDIR)) {
-        Refused("the config patch file may not go through a symlink".into())
-    } else {
-        other
-    }
-}
-
 /// Opens `file` under `root` the way a head may name it: a plain project-relative path outside `.fgos`, no symlink on
-/// any component, a regular file. Reads at most [`MAX_PATCH_BYTES`].
-#[cfg(unix)]
+/// any component, a regular file. Reads at most [`MAX_PATCH_BYTES`]. The open is the durable-file no-follow door, so a
+/// link swapped in on any component after a check cannot redirect the read: the open refuses it instead of the window
+/// racing a stat.
 fn read_patch_file(root: &Path, file: &str) -> Result<Vec<u8>, Refused> {
-    use std::io::Read;
+    use fgos_durable_file::{open_beneath, BeneathError, BeneathRefusal};
     if !plain_relative(file) {
         return refuse("the config patch file must be a plain project-relative path");
     }
@@ -209,65 +169,42 @@ fn read_patch_file(root: &Path, file: &str) -> Result<Vec<u8>, Refused> {
         return refuse("the config patch file may not live under .fgos");
     }
     let unreadable = || Refused("the config patch file cannot be read by the window".into());
-    // Each component is opened relative to the one before with no-follow, so a symlink swapped in on any component
-    // after a check cannot redirect the read: the kernel refuses it instead of the window racing a stat.
-    let mut dir = std::fs::File::open(root).map_err(|_| unreadable())?;
-    let parts: Vec<&std::ffi::OsStr> = Path::new(file)
-        .components()
-        .map(Component::as_os_str)
-        .collect();
-    let Some((last, parents)) = parts.split_last() else {
-        return refuse("the config patch file must be a plain project-relative path");
+    let refused_by = |error: BeneathError| match error {
+        BeneathError::Refused(BeneathRefusal::Symlink) => {
+            Refused("the config patch file may not go through a symlink".into())
+        }
+        BeneathError::Refused(BeneathRefusal::NotRegular) => {
+            Refused("the config patch file is not a regular file".into())
+        }
+        BeneathError::Refused(BeneathRefusal::TooLarge) => {
+            Refused("the config patch file is over the size the window reads".into())
+        }
+        _ => unreadable(),
     };
-    for part in parents {
-        dir = open_at(&dir, part, libc::O_DIRECTORY)
-            .map_err(|e| no_follow_refusal(&e, unreadable()))?;
-    }
-    let opened =
-        open_at(&dir, last, libc::O_NONBLOCK).map_err(|e| no_follow_refusal(&e, unreadable()))?;
-    if !opened.metadata().map_err(|_| unreadable())?.is_file() {
-        return refuse("the config patch file is not a regular file");
-    }
-    let mut bytes = Vec::new();
+    let opened = open_beneath(root, Path::new(file))
+        .map_err(refused_by)?
+        .ok_or_else(unreadable)?;
     opened
-        .take(MAX_PATCH_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| unreadable())?;
-    if bytes.len() as u64 > MAX_PATCH_BYTES {
-        return refuse("the config patch file is over the size the window reads");
-    }
-    Ok(bytes)
+        .read(MAX_PATCH_BYTES)
+        .map(|read| read.bytes)
+        .map_err(refused_by)
 }
 
-/// Copies the checked patch bytes into a new private file at `stage` (owner-only, never overwriting).
-#[cfg(unix)]
+/// Copies the checked patch bytes into a new private file at `stage` (owner-only where the platform has modes, never
+/// overwriting; elsewhere the account's default access).
 fn stage_patch(stage: &Path, bytes: &[u8]) -> Result<(), Refused> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     let refused = || Refused("the window could not stage the config patch for the host".into());
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(stage)
-        .map_err(|_| refused())?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(stage).map_err(|_| refused())?;
     // Only a file this call created is removed on failure; a path that already existed is never touched.
     file.write_all(bytes).map_err(|_| {
         let _ = std::fs::remove_file(stage);
         refused()
     })
-}
-
-/// Heads run inside a Unix sandbox with a request socket, so a `config patch` window exists only there; no other
-/// platform has a head to read the file for.
-#[cfg(not(unix))]
-fn read_patch_file(_root: &Path, _file: &str) -> Result<Vec<u8>, Refused> {
-    refuse("the config patch window is available on Unix only")
-}
-
-#[cfg(not(unix))]
-fn stage_patch(_stage: &Path, _bytes: &[u8]) -> Result<(), Refused> {
-    refuse("the config patch window is available on Unix only")
 }
 
 /// Reads the patch file of a `config patch` and refuses it when one edit touches a protected key. Returns the bytes
