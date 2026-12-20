@@ -16,7 +16,7 @@ function fixture() {
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'fgos-scoped-'));
   const repo=path.join(temp,'repo');fs.mkdirSync(repo);
   const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
-  git('init','-q','--initial-branch=trunk');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
+  git('init','-q','--initial-branch=trunk');git('config','core.autocrlf','false');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
   fs.writeFileSync(path.join(repo,'a'),'base');git('add','.');git('commit','-qm','base');
   const linked=path.join(temp,'linked');git('worktree','add','-qb','producer',linked);
   const fence=path.join(repo,'.fgos/locks/activation.lock');fs.mkdirSync(fence,{recursive:true});fs.writeFileSync(path.join(fence,'TOMBSTONE'),JSON.stringify({lock:'activation',by:'fgos git',at:'fixture'}));

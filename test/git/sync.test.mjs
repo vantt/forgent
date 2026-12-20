@@ -14,7 +14,7 @@ const built=ensureGitAddon();const loader={descriptor:{manifest:readStagedManife
 function fixture(conflict=false) {
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'fgos-sync-'));const repo=path.join(temp,'repo');fs.mkdirSync(repo);
  const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
- git('init','-q','--initial-branch=trunk');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');fs.writeFileSync(path.join(repo,'a'),'base\n');if(conflict)fs.writeFileSync(path.join(repo,'modefile'),'base mode');git('add','.');git('commit','-qm','base');
+ git('init','-q','--initial-branch=trunk');git('config','core.autocrlf','false');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');fs.writeFileSync(path.join(repo,'a'),'base\n');if(conflict)fs.writeFileSync(path.join(repo,'modefile'),'base mode');git('add','.');git('commit','-qm','base');
  const linked=path.join(temp,'linked');git('worktree','add','-qb','producer',linked);
  fs.writeFileSync(path.join(repo,conflict?'a':'incoming'),'target\n');if(conflict)fs.writeFileSync(path.join(repo,'incoming'),'clean merged target\n');git('add','.');git('commit','-qm','target');const target=git('rev-parse','HEAD');
  if(conflict){fs.writeFileSync(path.join(linked,'a'),'producer\n');execFileSync('git',['-C',linked,'commit','-qam','producer']);}

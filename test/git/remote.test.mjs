@@ -15,7 +15,7 @@ test('Remote explicit transfers use a real bare remote and preserve push configu
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'fgos-remote-')); const repoPath=path.join(temp,'repo');fs.mkdirSync(repoPath);
  const git=(...args)=>execFileSync('git',['-C',repoPath,...args],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
  try {
-  git('init','-q','--initial-branch=trunk');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');fs.writeFileSync(path.join(repoPath,'file'),'one');git('add','.');git('commit','-qm','one');const first=git('rev-parse','HEAD');
+  git('init','-q','--initial-branch=trunk');git('config','core.autocrlf','false');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');fs.writeFileSync(path.join(repoPath,'file'),'one');git('add','.');git('commit','-qm','one');const first=git('rev-parse','HEAD');
   const bare=path.join(temp,'bare');git('init','-q','--bare',bare);const bareRef=name=>execFileSync('git',['-C',bare,'rev-parse',name],{encoding:'utf8'}).trim();git('remote','add','origin',bare);
   const fence=path.join(repoPath,'.fgos/locks/activation.lock');fs.mkdirSync(fence,{recursive:true});fs.writeFileSync(path.join(fence,'TOMBSTONE'),JSON.stringify({lock:'activation',by:'fgos git',at:'fixture'}));
   const port=createGitPort('Remote', {stateRoot:temp,repoPath,trustedMain:repoPath,writer:'fixture'},loader); const remoteGrant={name:'origin',pinnedUrl:bare};

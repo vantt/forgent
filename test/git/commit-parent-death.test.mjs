@@ -26,7 +26,7 @@ for (const mode of ['commit', 'sync']) for (const rejected of [false,true]) {
     const repo = path.join(temp, 'repo'), linked = path.join(temp, 'linked');
     const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')));
     const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', cwd: temp, env: cleanEnv }).trim();
-    fs.mkdirSync(repo);git(repo, 'init', '-q', '--initial-branch=trunk');git(repo, 'config', 'user.name', 'Fixture');git(repo, 'config', 'user.email', 'fixture@example.invalid');
+    fs.mkdirSync(repo);git(repo, 'init', '-q', '--initial-branch=trunk');git(repo, 'config', 'core.autocrlf', 'false');git(repo, 'config', 'user.name', 'Fixture');git(repo, 'config', 'user.email', 'fixture@example.invalid');
     fs.writeFileSync(path.join(repo, 'a'), 'base');git(repo, 'add', 'a');git(repo, 'commit', '-qm', 'base');git(repo, 'worktree', 'add', '-qb', 'producer', linked);
     fs.writeFileSync(path.join(repo, 'incoming'), 'target');git(repo, 'add', 'incoming');git(repo, 'commit', '-qm', 'target');
     const target = git(repo, 'rev-parse', 'HEAD'), head = git(linked, 'rev-parse', 'HEAD');

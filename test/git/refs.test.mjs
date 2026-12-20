@@ -19,7 +19,7 @@ for (const backend of ['files', 'reftable']) test(`Refs exact-old CAS and regist
   const fgosDir = path.join(repoPath, '.fgos');
   try {
     git('init','-q',`--ref-format=${backend}`,'--initial-branch=trunk');
-    git('config','user.name','Fixture'); git('config','user.email','fixture@example.invalid');
+    git('config','core.autocrlf','false');git('config','user.name','Fixture'); git('config','user.email','fixture@example.invalid');
     fs.writeFileSync(path.join(repoPath,'file'),'one'); git('add','.'); git('commit','-qm','one'); const first=git('rev-parse','HEAD');
     fs.writeFileSync(path.join(repoPath,'file'),'two'); git('commit','-qam','two'); const second=git('rev-parse','HEAD');
     fs.mkdirSync(path.join(fgosDir,'locks/activation.lock'),{recursive:true});

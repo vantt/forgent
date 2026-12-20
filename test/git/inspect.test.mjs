@@ -17,7 +17,7 @@ test('Inspect marshals real byte paths, explicit absence, reads, pages and snaps
   const repoPath = path.join(temp, 'repo'); fs.mkdirSync(repoPath);
   const git = (...args) => execFileSync('git', ['-C', repoPath, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   try {
-    git('init', '-q', '--initial-branch=trunk'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.invalid');
+    git('init', '-q', '--initial-branch=trunk'); git('config', 'core.autocrlf', 'false'); git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.invalid');
     // A non-UTF-8 name cannot exist on APFS (macOS refuses it with EILSEQ).
     const name = process.platform === 'win32'
       ? Buffer.from('strange [name]')
