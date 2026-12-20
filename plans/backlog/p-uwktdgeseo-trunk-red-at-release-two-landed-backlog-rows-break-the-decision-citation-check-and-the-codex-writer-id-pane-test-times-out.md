@@ -11,7 +11,7 @@ createdBy: supervisor:fgos-mtzw@fg-server2
 
 # Why
 
-fgos release run ticket c-3365082-1797752645181 (2026-12-20) ended checks-failed, so no release can ship. (1) test/scripts/check-decision-citation-drift.test.mjs:485 finds 2 new citations: plans/backlog/p-e6l64hhbvn-*.md:16 cites the local id D5 outside its CONTEXT.md, and plans/backlog/p-wffrf4225r-*.md:14 cites ADR0020 with no gloss. (2) The test "codex gets the attempt writer id as an explicit setting of its argv, the other CLIs inherit the environment" timed out after 60000 ms waiting for the brief typed at the pane. Log: .fgos/runtime/head-tickets/supervisor-forgent/c-3365082-1797752645181.log.
+fgos release run ticket c-3365082-1797752645181 (2026-12-20) ended checks-failed, so no release can ship. (1) test/scripts/check-decision-citation-drift.test.mjs:485 finds 2 new citations: plans/backlog/p-e6l64hhbvn-*.md:16 cites a decision id that is local to another CONTEXT.md, and plans/backlog/p-wffrf4225r-*.md:14 cites an ADR id with no one-line gloss. (2) The test "codex gets the attempt writer id as an explicit setting of its argv, the other CLIs inherit the environment" timed out after 60000 ms waiting for the brief typed at the pane. Log: .fgos/runtime/head-tickets/supervisor-forgent/c-3365082-1797752645181.log.
 
 # Done when
 
