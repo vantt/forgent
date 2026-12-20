@@ -1,0 +1,99 @@
+# Scratch workflow for a Windows measurement. Copy it to .github/workflows/scratch-win.yml on a branch named
+# scratch/win-<anything>, edit the matrices to the crates and shards the phase needs, push, read the artifacts
+# (gh run download <run> -R <repo>), delete the branch. It never lands on main.
+name: scratch-win
+on:
+  push:
+    branches: ['scratch/win-**']
+  workflow_dispatch:
+jobs:
+  cargo:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        group:
+          - 'fgos'
+          - 'fgos-event-store fgos-config fgos-questions fgos-identity fgos-human-gate'
+          - 'fgos-execution fgos-execution-engine fgos-run-supervisor fgos-session-host fgos-work-state'
+          - 'fgos-supervision fgos-host-runtime fgos-mailbox fgos-agent-context-engine fgos-agent-start-context'
+          - 'fgos-coding fgos-distribution fgos-durable-file fgos-observe fgos-process'
+          - 'fgos-semantic-search fgos-terminal-control fgos-yaml-doc herdr-fgos-common'
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: git identity
+        shell: bash
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+          git config --global core.longpaths true
+      - uses: actions/setup-node@v4
+        with: { node-version: '24', cache: npm }
+      - run: npm install
+      - run: |
+          rustup toolchain install
+          rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+      - name: cargo build fgos
+        run: cargo build --locked -p fgos --bin fgos
+      - name: cargo test per crate
+        shell: bash
+        run: |
+          : > cargo.log
+          for c in ${{ matrix.group }}; do
+            echo "=== CRATE $c" | tee -a cargo.log
+            timeout 1200 cargo test --locked -p "$c" --no-fail-fast > "one.log" 2>&1 || true
+            cat one.log >> cargo.log
+            echo "=== END $c" | tee -a cargo.log
+          done
+          true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cargo-log-${{ strategy.job-index }}
+          path: cargo.log
+  npm:
+    runs-on: windows-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: git identity
+        shell: bash
+        run: |
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI"
+          git config --global core.longpaths true
+      - uses: actions/setup-node@v4
+        with: { node-version: '24', cache: npm }
+      - run: npm install
+      - run: |
+          rustup toolchain install
+          rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+      - run: cargo build --locked --release --workspace
+      # `|| true` and `; true` matter: the job runs bash with -e -o pipefail, and a red suite must still upload its log.
+      - name: npm test shard
+        shell: bash
+        run: npm test -- --shard=${{ matrix.shard }}/6 > npm.log 2>&1 || true
+        env:
+          FGOS_FULL_SUITE_QUEUE: 'off'
+          # Scratch runs only: a hung file fails after 2.5 minutes instead of 10 and the shard still ends.
+          FGOS_TEST_FILE_TIMEOUT_MS: '150000'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: npm-log-${{ matrix.shard }}
+          path: npm.log
