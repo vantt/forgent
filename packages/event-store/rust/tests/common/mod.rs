@@ -30,8 +30,17 @@ pub struct Repo {
     pub stream: StreamId,
     pub registry: Registry,
 }
+/// Names the binary that serves the holder-lock helper roles to every Git child the store borrows a lock for:
+/// a test harness knows no roles, and a Windows borrow keeps its job through a second process that does.
+pub fn use_driver_helper() {
+    // Set by cargo for integration tests only; the driver binary itself includes this file and never calls this.
+    let driver = option_env!("CARGO_BIN_EXE_fgos-event-store-file-driver")
+        .expect("integration tests are built with the file driver binary");
+    fgos_holder_lock::HelperExe::set_process_default(driver);
+}
 impl Repo {
     pub fn new() -> Self {
+        use_driver_helper();
         let base = fs::canonicalize(std::env::temp_dir()).unwrap();
         let root = base.join(format!(
             "es-open-{}-{}",

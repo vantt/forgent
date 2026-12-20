@@ -110,6 +110,8 @@ export function loadNativeAddon({ hostBin, descriptor } = {}) {
       const resolved = fs.realpathSync(path.join(root, helper));
       if (!resolved.startsWith(`${root}${path.sep}`)) throw unavailable('helper escaped release');
       helperExes.set(addon, resolved);
+      // The Event Store builds its own Git driver inside the addon; its borrowed children name the same host.
+      addon.holderLock.setHelperExe(resolved);
     }
     const v = addon.versions(); // Enforce the process marker before exposing any crate.
     const short = abiShortfall(v, entry.napiVersion);

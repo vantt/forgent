@@ -45,6 +45,13 @@ impl FileSystem for Fault {
     }
 }
 fn main() {
+    // This binary is also the helper executable the tests' borrowed Git children name (`common::use_driver_helper`).
+    if std::env::args().nth(1).as_deref() == Some("internal")
+        && std::env::args().nth(2).as_deref() == Some("holder-lock-helper")
+    {
+        let rest: Vec<std::ffi::OsString> = std::env::args_os().skip(3).collect();
+        std::process::exit(fgos_holder_lock::helper::main(&rest));
+    }
     let args: Vec<String> = std::env::args().collect();
     if args.get(3).is_some_and(|s| s == "barrier") {
         println!("READY");

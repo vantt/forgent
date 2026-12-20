@@ -165,6 +165,14 @@ pub fn probe(path: String) -> Result<Value> {
     }
 }
 
+/// Names the release's `fgos` host as the executable that plays the helper roles for every Git child this process
+/// borrows a lock for: the addon runs inside `node`, which knows none. The first call wins.
+#[napi(namespace = "holderLock", js_name = "setHelperExe")]
+pub fn set_helper_exe(path: String) -> Result<bool> {
+    door()?;
+    Ok(fgos_holder_lock::HelperExe::set_process_default(path))
+}
+
 /// What the driver guarantees for lock files in `dir`.
 #[napi(namespace = "holderLock")]
 pub fn guarantee(dir: String) -> Result<Value> {

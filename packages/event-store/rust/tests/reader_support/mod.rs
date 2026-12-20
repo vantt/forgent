@@ -22,6 +22,7 @@ pub struct Fixture {
 }
 impl Fixture {
     pub fn new() -> Self {
+        crate::common::use_driver_helper();
         let root = std::env::temp_dir().join(format!(
             "es-reader-{}-{}",
             std::process::id(),

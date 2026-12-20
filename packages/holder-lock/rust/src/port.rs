@@ -65,10 +65,23 @@ pub enum Wait {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HelperExe(pub PathBuf);
 
+static PROCESS_HELPER: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 impl HelperExe {
-    /// This process's own executable.
+    /// The executable that plays the roles for this process: the one [`HelperExe::set_process_default`] named,
+    /// else this process's own executable.
     pub fn current() -> io::Result<Self> {
-        std::env::current_exe().map(HelperExe)
+        match PROCESS_HELPER.get() {
+            Some(path) => Ok(HelperExe(path.clone())),
+            None => std::env::current_exe().map(HelperExe),
+        }
+    }
+
+    /// Names the executable that plays the roles for every later [`HelperExe::current`] of this process, for a
+    /// process whose own executable knows none (a Node addon loaded by `node`, a test harness). The first call
+    /// wins and answers `true`; a later one changes nothing and answers `false`.
+    pub fn set_process_default(path: impl Into<PathBuf>) -> bool {
+        PROCESS_HELPER.set(path.into()).is_ok()
     }
 
     /// The argv prefix to which a role and its arguments are appended.
