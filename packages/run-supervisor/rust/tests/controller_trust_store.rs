@@ -37,18 +37,26 @@ fn to_value(json: &Json) -> Value {
     }
 }
 
-/// `text` with `$DIR` written as the directory `dir` inside a JSON or TOML string. The path that follows it (up to a
-/// quote, a colon, a space or an escape) is joined with this platform's separator, escaped for the string.
-fn dir_in_text(text: &str, dir: &str) -> String {
+/// `text` with `$DIR` written as the directory `dir`. The path that follows it (up to a quote, a colon, a space or an
+/// escape) is joined with this platform's separator. `escaped` is for text that sits inside a JSON or TOML string,
+/// where each backslash is written twice.
+fn dir_in_text(text: &str, dir: &str, escaped: bool) -> String {
+    let spell = |plain: &str| {
+        if escaped {
+            json_escaped(plain)
+        } else {
+            plain.to_owned()
+        }
+    };
+    let separator = spell(&std::path::MAIN_SEPARATOR.to_string());
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("$DIR") {
         out.push_str(&rest[..at]);
-        out.push_str(&json_escaped(dir));
+        out.push_str(&spell(dir));
         rest = &rest[at + "$DIR".len()..];
         let end = rest.find(['"', ':', ' ', '\n', '\\']).unwrap_or(rest.len());
         let (path, tail) = rest.split_at(end);
-        let separator = json_escaped(&std::path::MAIN_SEPARATOR.to_string());
         out.push_str(&path.replace('/', &separator));
         rest = tail;
     }
@@ -84,7 +92,7 @@ fn skipped(list: &[HookTrustSkipped]) -> Value {
 fn text(call: &Value, key: &str, dir: &str) -> Option<String> {
     call.get(key)
         .and_then(Value::as_str)
-        .map(|s| native_text(&s.replace("$DIR", dir)))
+        .map(|s| native_text(&dir_in_text(&s, dir, false)))
 }
 
 fn run_case(call: &Value, dir: &Path) -> Result<Value, TrustStoreError> {
@@ -178,7 +186,7 @@ fn every_recorded_trust_store_call_answers_and_writes_as_node_did() {
             let file = dir.join(rel);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             // A recorded store holds POSIX paths inside its JSON or TOML strings; they are spelled for this platform.
-            let body = dir_in_text(body.as_str().unwrap(), &d);
+            let body = dir_in_text(body.as_str().unwrap(), &d, true);
             fs::write(&file, native_string_text(&body)).unwrap();
         }
         #[cfg(unix)]
@@ -248,7 +256,7 @@ impl TapDir for Value {
     fn tap_dir(self, dir: &str) -> Value {
         fn put(value: Value, dir: &str) -> Value {
             match value {
-                Value::String(text) => Value::String(text.replace("$DIR", dir)),
+                Value::String(text) => Value::String(dir_in_text(&text, dir, false)),
                 Value::Array(items) => {
                     Value::Array(items.into_iter().map(|v| put(v, dir)).collect())
                 }
