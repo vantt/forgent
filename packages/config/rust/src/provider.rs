@@ -21,6 +21,7 @@ use fgos_yaml_doc::{rule, Segment};
 use serde_json::{json, Value};
 
 use crate::detect::PathDetectors;
+use crate::files::slash;
 use crate::inspect;
 use crate::machine;
 use crate::session::session_class;
@@ -255,7 +256,7 @@ pub fn project_file_tracked(project_root: &Path) -> Result<bool, Refusal> {
     };
     let names: Vec<Vec<u8>> = [".fgos/config.yaml", ".fgos/config.json"]
         .iter()
-        .map(|n| prefix.join(n).to_string_lossy().into_owned().into_bytes())
+        .map(|n| slash(&prefix.join(n)).into_bytes())
         .collect();
     let tracked = driver.all_tracked_paths(&repo).map_err(git)?;
     Ok(tracked.iter().any(|p| names.contains(p)))

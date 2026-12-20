@@ -19,7 +19,9 @@ use fgos_yaml_doc::path::format_path;
 use fgos_yaml_doc::{parse, Profile, Segment, Value as Doc};
 use serde_json::Value;
 
-use crate::files::{is_tombstone, read_beneath, LoadedFile, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE};
+use crate::files::{
+    is_tombstone, read_beneath, slash, LoadedFile, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE,
+};
 use crate::files::{JSON_NAME, TOMBSTONE, YAML_NAME};
 use crate::grammar::{doc_lines, is_grammar_line, Actor, Reason};
 use crate::locks::{hold, GLOBAL_CONFIG, PROJECT_CONFIG};
@@ -426,7 +428,7 @@ fn install(
     let tombstone = [TOMBSTONE.as_bytes(), b"\n"].concat();
     replace_durably_with_mode(&fgos, JSON_NAME, &tombstone, old.mode).map_err(io_error)?;
     observe(MigrateStep::TombstoneWritten)?;
-    Ok(place.backups.join(name).to_string_lossy().into_owned())
+    Ok(slash(&place.backups.join(name)))
 }
 
 /// Migrates `.fgos/config.json` of the project at `roots.project_root`. Run again after an
@@ -530,7 +532,7 @@ fn run(
         (Err(_), true) => {
             let file = place.dir.join(JSON_NAME);
             return Err(ConfigRefusal::new("config-legacy-shadowed")
-                .in_file(&file.to_string_lossy())
+                .in_file(&slash(&file))
                 .into());
         }
         (checked, _) => checked?,

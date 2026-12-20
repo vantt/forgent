@@ -14,6 +14,13 @@ pub const TOMBSTONE: &str = "moved to .fgos/config.yaml; upgrade fgOS";
 pub const PRIVATE_FILE_MODE: u32 = 0o600;
 pub const PRIVATE_DIR_MODE: u32 = 0o700;
 
+/// The text a relative path carries in a refusal, a report or a Git pathspec: separated by `/` on every platform,
+/// so one answer reads the same everywhere (the failure contract names `.fgos/config.json`).
+pub fn slash(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/")
+}
+
 /// A refusal by id, or an operating-system error that has no failure id (a permission problem).
 #[derive(Debug)]
 pub enum FileError {
@@ -68,7 +75,7 @@ pub fn read_beneath(
     max: usize,
 ) -> Result<Option<LoadedFile>, FileError> {
     use fgos_durable_file::{open_beneath, BeneathError, BeneathRefusal};
-    let name = relative.to_string_lossy();
+    let name = slash(relative);
     let map = |error: BeneathError| match error {
         BeneathError::Refused(BeneathRefusal::TooLarge) => {
             let yaml = fgos_yaml_doc::Refusal::new("input-too-large").with_file(&name);
@@ -111,7 +118,7 @@ pub fn select_source(root: &Path, dir: &Path, max: usize) -> Result<Source, File
     match (yaml, json) {
         (Some(_), Some(_)) => Err(refusal(
             "config-legacy-shadowed",
-            &dir.join(JSON_NAME).to_string_lossy(),
+            &slash(&dir.join(JSON_NAME)),
         )),
         (Some(yaml), None) => Ok(Source::Yaml(yaml)),
         (None, Some(json)) => Ok(Source::LegacyJson(json)),
