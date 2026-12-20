@@ -678,6 +678,16 @@ pub fn run_call_with_state_root(
     serve_call(root, payload_root, call, caller, state, file)
 }
 
+/// A plan set ready may end its claim, so only a plan the record shows claimed opens the claim refs; a plan with no
+/// claim (or a record that cannot be read) needs none.
+fn hands_claim_to_ready(root: &Path, caller: &AddCaller, call: &DoorCall, first: &str) -> bool {
+    call.sub == "set"
+        && first.starts_with("plan:")
+        && call.status.as_deref() == Some("ready")
+        && view(root, &caller.writer)
+            .is_ok_and(|v| v.artifacts.get(first).is_some_and(|a| a.claim.is_some()))
+}
+
 fn serve_call(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
@@ -702,11 +712,7 @@ fn serve_call(
         payload_root,
         caller,
         write,
-        (call.sub == "claim"
-            || (call.sub == "set"
-                && first.starts_with("plan:")
-                && call.status.as_deref() == Some("ready")))
-        .then_some(state),
+        (call.sub == "claim" || hands_claim_to_ready(root, caller, call, first)).then_some(state),
         |door| {
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
