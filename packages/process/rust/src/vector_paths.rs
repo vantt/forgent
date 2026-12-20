@@ -58,7 +58,13 @@ fn rewrite_rooted_words(text: &str, spell: &dyn Fn(&str) -> String) -> String {
 /// [`native_text`] for text that holds JSON or TOML strings: each path put in is escaped for a string (a backslash
 /// written twice), so the text still parses.
 pub fn native_string_text(text: &str) -> String {
-    rewrite_rooted_words(text, &|word| json_escaped(&native_abs(word)))
+    // The drive and the separators only: a `..` inside a recorded path is part of what the recording tests, so it is
+    // not resolved here (unlike [`native_abs`]).
+    rewrite_rooted_words(text, &|word| {
+        let drive = native_abs("/");
+        let drive = drive.trim_end_matches('\\');
+        json_escaped(&format!("{drive}{}", word.replace('/', "\\")))
+    })
 }
 
 /// `value` with every string read through [`native_text`].
@@ -161,5 +167,12 @@ mod tests {
         let text = format!("{{\"p\":\"{}\"}}", json_escaped("a\\b\"c"));
         let value: Value = serde_json::from_str(&text).unwrap();
         assert_eq!(value["p"], "a\\b\"c");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_dot_dot_inside_a_recorded_path_inside_a_string_is_kept() {
+        let text = native_string_text("{\"trusted\":[\"/a/b/../repo/\"]}");
+        assert!(text.contains("\\\\a\\\\b\\\\..\\\\repo\\\\"), "{text}");
     }
 }
