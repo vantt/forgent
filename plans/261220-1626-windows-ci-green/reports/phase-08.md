@@ -71,3 +71,12 @@ Linux (this machine, branch tip after rebase): `cargo test` of fgos-coding, fgos
 
 - Scratch branches `scratch/win-p08-1..3` used `--no-verify` for the scratch workflow commit only; all are deleted.
 - The disk was at 97% during the work; my cargo target was removed between runs.
+
+## Re-measure on main with phase 3 landed, real checkout line endings (run 50643602404, then 50645682467)
+
+Main at `591655bcc7`, no LF normalisation, all 13 crates in three jobs. Every red left is the CRLF checkout (hand-over 2), nothing else:
+fgos-coding 4 (`authority_verb` x3 render/tombstone, `plan_check` fast-plan rule text), fgos-yaml-doc 1, fgos-supervision 1, fgos-agent-context-engine 1,
+fgos-agent-start-context 4. fgos-identity (including the root table), fgos-questions, fgos-mailbox, fgos-observe, fgos-durable-file, herdr-fgos-common and
+fgos-work-state: 0 red. One more flake showed in fgos-process (`windows_job::fast_exits`: job accounting trailing the leader's exit); the case now waits up to 5 s
+for the domain to settle empty (commit "a domain whose leader exited settles empty within a bound"), and run 50645682467 shows fgos-process 0 red.
+Phase 8 stays not done until `.gitattributes` (phase 5) lands and these 11 cases are re-run.
