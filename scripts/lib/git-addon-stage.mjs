@@ -1,6 +1,7 @@
 // The staged Git addon and the host binary a checkout's tests run with. A leaf: the test launcher
 // (run-tests.mjs) and every script that needs the addon import it, so none of them imports the launcher.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -12,6 +13,35 @@ import { ensureOrtStatic } from '../ort-static.mjs';
 
 /** The domain packs a test host stages beside itself (binary `fgos-<pack>`, `entries.packs`). */
 const DOMAIN_PACKS = ['coding'];
+
+/**
+ * The toolchain and OS inputs a cargo build needs that the caller's env does not carry, from the account's own home
+ * (the user database, never HOME or USERPROFILE: a test points those at a scratch folder, and a build that followed
+ * them would install the toolchain and fetch every crate again). Cargo and rustup find their install through
+ * CARGO_HOME and RUSTUP_HOME; ort-sys on Windows finds its download cache through the profile folders, which the
+ * system resolves from USERPROFILE, APPDATA and LOCALAPPDATA. The caller's own values win: only a name the env lacks
+ * is added, compared without case on Windows.
+ */
+export function cargoToolchainEnv(env = process.env, { platform = process.platform, home = os.userInfo().homedir } = {}) {
+  const win = platform === 'win32';
+  const named = new Set(Object.keys(env).map((key) => (win ? key.toUpperCase() : key)));
+  const added = {};
+  const offer = (name, value) => { if (!named.has(win ? name.toUpperCase() : name) && value) added[name] = value; };
+  for (const [name, dir] of [['CARGO_HOME', '.cargo'], ['RUSTUP_HOME', '.rustup']]) {
+    const real = path.join(home, dir);
+    if (fs.existsSync(real)) offer(name, real);
+  }
+  if (win) {
+    const { root } = path.parse(home);
+    offer('USERPROFILE', home);
+    offer('HOMEDRIVE', root.replace(/[\\/]+$/, ''));
+    offer('HOMEPATH', home.slice(root.length - 1));
+    offer('APPDATA', path.join(home, 'AppData', 'Roaming'));
+    offer('LOCALAPPDATA', path.join(home, 'AppData', 'Local'));
+    offer('SystemRoot', process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows');
+  }
+  return added;
+}
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -133,7 +163,7 @@ export function ensureGitAddon(env = process.env, cwd = REPO_ROOT, locked = true
     err.step = ORT_STATIC_STEP;
     throw err;
   }
-  const cargoEnv = { ...env, CARGO_TARGET_DIR: dir, ...ortEnv };
+  const cargoEnv = { ...cargoToolchainEnv(env), ...env, CARGO_TARGET_DIR: dir, ...ortEnv };
   cargoBuildAddon(cargoEnv, cwd, locked, captureStderr);
   // Never an inherited FGOS_HOST_BIN: a release host predates this checkout's sources.
   const sourceHost = ensureHostBin({ ...env, FGOS_HOST_BIN: '' }, cwd);
@@ -361,7 +391,7 @@ export function ensureHostBin(env = process.env, cwd = REPO_ROOT) {
   // The domain packs build with the host: a test of `fgos <pack> ...` runs the pack the host stages beside it.
   const run = spawnSync('cargo', ['build', '-p', 'fgos', ...DOMAIN_PACKS.flatMap((pack) => ['-p', `fgos-${pack}`])], {
     cwd,
-    env: { ...env, CARGO_TARGET_DIR: targetDir, ...ensureOrtStatic(env) },
+    env: { ...cargoToolchainEnv(env), ...env, CARGO_TARGET_DIR: targetDir, ...ensureOrtStatic(env) },
     stdio: ['inherit', 'inherit', 'pipe'],
     encoding: 'utf8',
     maxBuffer: 256 * 1024 * 1024,

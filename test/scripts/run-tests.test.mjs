@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
+import { cargoToolchainEnv } from '../../scripts/lib/git-addon-stage.mjs';
 import { parseEtime, parsePs, treeOf, findOverdue, reapRunDirs, scopeMemoryFile } from '../../scripts/lib/test-file-watchdog.mjs';
 import { ensureReleaseArtifacts, withRunRoot, discoverTestFiles, buildTestArgv, TEST_DEP_RECORDER_PATH, GIT_CONFIG_GUARD_PATH, GIT_SPAWN_SPY_PATH, FGOS_WRITE_WITNESS_PATH, snapshotGitIdentity, diffGitIdentity, buildTestEnv, runTests as runTestsRaw, runChosenTests as runChosenTestsRaw, runSelectedTests as runSelectedTestsRaw, refusedByName, KEEP_TMP_ENV, REPO_ROOT, DEFAULT_TEST_ROOT, diffFgosWrites, SENSITIVE_FGOS_FILES, leftoverTempPrefixes, describeLeftoverTemps, strayFgosAbove, RUN_OWNER_MARKER, sweepDeadRunTemps, runOwnerRecord, RUNNER_OWN_FILES, declaredTestCases, vanishedCases, cappedRunCommand, configuredMemoryPercent, sizeConcurrency, readRunMemory, recordRunMemory, readMeminfo } from '../../scripts/run-tests.mjs';
 import { observe, selfRecord } from '../../scripts/lib/native-door.mjs';
@@ -1113,6 +1114,20 @@ test('one per-run root covers the builds and the child, and is removed after a f
   const fallback = { TMPDIR: path.join(base, 'does-not-exist') };
   withRunRoot((root) => assert.equal(path.dirname(root), path.resolve(os.tmpdir())), { env: fallback });
   fs.rmSync(base, { recursive: true, force: true });
+});
+
+test('a cargo build gets the account\'s own toolchain homes and, on Windows, its profile folders, only where the caller env has none', () => {
+  const home = tempBase();
+  fs.mkdirSync(path.join(home, '.cargo'));
+  const added = cargoToolchainEnv({ PATH: 'p' }, { home });
+  assert.equal(added.CARGO_HOME, path.join(home, '.cargo'));
+  assert.equal('RUSTUP_HOME' in added, false, 'a toolchain home that does not exist is not named');
+  assert.equal('CARGO_HOME' in cargoToolchainEnv({ CARGO_HOME: '/mine' }, { home }), false, 'the caller\'s value wins');
+  if (process.platform === 'win32') {
+    for (const name of ['USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot']) assert.ok(added[name], `${name} is given`);
+    assert.deepEqual(Object.keys(cargoToolchainEnv({ userprofile: 'x', systemroot: 'y' }, { home })).filter((name) => /^(USERPROFILE|SYSTEMROOT)$/i.test(name)), [], 'names compare without case');
+  }
+  fs.rmSync(home, { recursive: true, force: true });
 });
 
 test('runSelectedTests gives the suite a fixture root and removes it with whatever a killed file left in it', () => {
