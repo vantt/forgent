@@ -343,7 +343,12 @@ impl GitDriver {
 /// The loose ref file's bytes, before its directories: a packed or reftable
 /// ref has no such file and is flushed by git itself.
 fn sync_ref_file(repo: &RepoHandle, name: &RefName) -> Result<()> {
-    match std::fs::File::open(repo.common_dir().join(name.as_str())) {
+    // Windows flushes a file only through a handle with write access.
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .write(cfg!(windows))
+        .open(repo.common_dir().join(name.as_str()))
+    {
         Ok(file) => file.sync_all().map_err(|e| failure(e.to_string())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(failure(e.to_string())),

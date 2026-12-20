@@ -88,7 +88,7 @@ impl GitDriver {
         if url != grant.pinned_url || url_has_credentials_or_controls(url) || url.starts_with('-') {
             return Err(failure("remote-url-not-pinned-or-credentials-present"));
         }
-        let scheme = if url.starts_with('/') || url.starts_with("file://") {
+        let scheme = if url.starts_with('/') || url.starts_with("file://") || is_drive_path(url) {
             "file"
         } else if url.starts_with("https://") {
             "https"
@@ -884,6 +884,15 @@ pub(crate) fn url_has_credentials_or_controls(url: &str) -> bool {
 /// git's scp form `[user@]host:path`: no scheme, the first `:` before any `/`,
 /// a plain host name and an account name. `user:secret@host:path` also reads as
 /// host `user` with a path, so an `@` in the path's first segment is refused.
+/// `C:\dir` or `C:/dir`: a local path on Windows, never an scp-style host.
+fn is_drive_path(url: &str) -> bool {
+    let bytes = url.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
+}
+
 fn is_scp_form(url: &str) -> bool {
     let Some((target, path)) = url.split_once(':') else {
         return false;
