@@ -386,7 +386,8 @@ fn linked_worktree_seal_preserves_its_head_index_and_files_even_with_index_lock(
         .arg("-C")
         .arg(&r.root)
         .args(["worktree", "add", "--detach"])
-        .arg(&linked)
+        // Git does not take the verbatim `\\?\` spelling a canonical Windows path has.
+        .arg(fgos_process::path::plain_path(&linked))
         .arg(&receipt.commit)
         .output()
         .unwrap();
