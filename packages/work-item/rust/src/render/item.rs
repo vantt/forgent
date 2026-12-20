@@ -20,7 +20,7 @@ pub const DEFAULT_WORK_TYPE: &str = "feature";
 
 /// Fields an item file carries, in file order. The first seven in their legacy order keep today's layout; the
 /// store-owned facts a legacy file never had follow, `created` and `createdBy` stay last.
-pub const ITEM_KEYS: [&str; 25] = [
+pub const ITEM_KEYS: [&str; 26] = [
     "id",
     "title",
     "status",
@@ -38,6 +38,7 @@ pub const ITEM_KEYS: [&str; 25] = [
     "mergedInto",
     "goal",
     "goalRank",
+    "strategicTheme",
     "reviewed",
     "active",
     "ceiling",
@@ -160,6 +161,7 @@ pub fn item_fields(item: &Item) -> Fields {
     if let Some(rank) = item.goal_rank {
         f.insert("goalRank".into(), Field::Int(rank as i64));
     }
+    opt(&mut f, "strategicTheme", &item.strategic_theme);
     opt(&mut f, "reviewed", &item.reviewed);
     if let Some(active) = item.active {
         f.insert("active".into(), Field::Bool(active));
@@ -396,6 +398,7 @@ pub fn item_of_text(
         Field::Int(rank) => u64::try_from(*rank).ok(),
         _ => None,
     });
+    item.strategic_theme = value("strategicTheme");
     item.reviewed = value("reviewed");
     item.active = fields.get("active").and_then(|f| match f {
         Field::Bool(active) => Some(*active),

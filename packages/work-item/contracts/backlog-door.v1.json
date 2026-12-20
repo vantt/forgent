@@ -31,6 +31,8 @@
         "--work-type": { "type": "string", "description": "The work type." },
         "--ceiling": { "type": "string", "description": "The ceiling." },
         "--goal-rank": { "type": "number", "description": "The goal rank." },
+        "--goal": { "type": "string", "description": "The goal this row serves, an id of an item of work type goal; an empty value clears it." },
+        "--strategic-theme": { "type": "string", "description": "The strategic theme of this goal, an id on the project's strategic theme list; an empty value clears it." },
         "--reviewed": { "type": "string", "description": "Mark reviewed on this date (YYYY-MM-DD); always takes a date, a bare flag is refused." },
         "--active": { "type": "boolean", "description": "Mark the item active." },
         "--inactive": { "type": "boolean", "description": "Mark the item inactive." },
@@ -39,7 +41,7 @@
       },
       "required": [],
       "answer": { "target": "item id or artifact address", "versions": ["accepted event keys in write order; last is the current version"], "planCheck": "not-shipped, only on a plan set ready under a release that ships no coding pack to check it" },
-      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "nothing-to-set", "lock-busy", "plan-contract-failed"]
+      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "not-a-goal", "strategic-theme-unknown", "nothing-to-set", "lock-busy", "plan-contract-failed"]
     },
     {
       "verb": "link",
@@ -109,7 +111,7 @@
         "top-unblock": { "picks": [{ "id": "item id", "unblocks": "count", "newlyUnblocks": "count" }] },
         "goal": { "scope": ["item ids"] },
         "suggest": { "suggestions": [{ "from": "item id", "to": "item id", "relation": "dependsOn | supersedes | related, or null for a sibling hint", "blocking": "boolean: the relation orders", "signal": "named-id | directed-phrase | siblings-unordered", "evidence": "one line" }] },
-        "goals": { "goals": [{ "id": "item id", "title": "title", "goalRank": "number or null", "reviewed": "date or null", "active": "boolean" }] }
+        "goals": { "goals": [{ "id": "item id", "title": "title", "goalRank": "number or null", "reviewed": "date or null", "active": "boolean", "strategicTheme": "theme id or null" }], "withoutStrategicTheme": ["goal ids that name no strategic theme"], "strategicThemesWithoutGoal": ["active strategic theme ids no active goal names"] }
       },
       "refusals": ["unknown-item", "cycle", "unknown-query"]
     },

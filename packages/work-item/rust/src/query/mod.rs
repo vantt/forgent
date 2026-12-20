@@ -11,7 +11,7 @@ mod stale;
 mod suggest;
 mod unblock;
 
-pub use goals::{goals, GoalRow};
+pub use goals::{goals, theme_gaps, GoalRow};
 pub use order::{order, Order};
 pub use ready::{ready, what_if};
 pub use stale::{stale_blocked, StaleRow};

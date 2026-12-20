@@ -17,6 +17,9 @@ mod identity_log;
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 
+#[path = "../src/wiring/strategic_themes.rs"]
+mod strategic_themes;
+
 use backlog_door::{
     CompiledRegistry, Door, GitClaims, LinkOp, NewRow, SetItem, SystemClock, WriteOpts,
 };
@@ -848,10 +851,71 @@ fn goal_list_round_trip() {
         &WriteOpts::default(),
     )
     .unwrap();
-    let goals = door.query("goals", None).unwrap();
+    let goals = door.query("goals", None, &[]).unwrap();
     assert_eq!(goals["goals"][0]["id"], "p-gggggggggg");
     assert_eq!(goals["goals"][0]["goalRank"], 1);
     assert_eq!(goals["goals"][0]["active"], true);
+
+    // A row names its goal; only a goal item is accepted, and `query goal` then lists the row.
+    door.add(&row("p-rrrrrrrrrr"), &WriteOpts::default())
+        .unwrap();
+    let serve = |goal: &str| SetItem {
+        goal: Some(goal.into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        door.set(
+            "p-rrrrrrrrrr",
+            &serve("p-rrrrrrrrrr"),
+            &WriteOpts::default()
+        )
+        .unwrap_err()
+        .code,
+        "not-a-goal"
+    );
+    door.set(
+        "p-rrrrrrrrrr",
+        &serve("p-gggggggggg"),
+        &WriteOpts::default(),
+    )
+    .unwrap();
+    let scope = door.query("goal", Some("p-gggggggggg"), &[]).unwrap();
+    assert!(scope["scope"].to_string().contains("p-rrrrrrrrrr"));
+    door.set("p-rrrrrrrrrr", &serve(""), &WriteOpts::default())
+        .unwrap();
+    assert_eq!(door.view().unwrap().items["p-rrrrrrrrrr"].goal, None);
+
+    // A goal names a strategic theme from the list the host read; an unknown one and a non-goal are refused.
+    let theme = |id: &str, ids: Option<Vec<String>>| SetItem {
+        strategic_theme: Some(id.into()),
+        strategic_theme_ids: ids,
+        ..Default::default()
+    };
+    let known = Some(vec!["GA".to_string(), "GB".to_string()]);
+    let refused =
+        |id: &str, what: SetItem| door.set(id, &what, &WriteOpts::default()).unwrap_err().code;
+    assert_eq!(
+        refused("p-gggggggggg", theme("GZ", known.clone())),
+        "strategic-theme-unknown"
+    );
+    assert_eq!(
+        refused("p-gggggggggg", theme("GB", None)),
+        "strategic-theme-unknown"
+    );
+    assert_eq!(
+        refused("p-rrrrrrrrrr", theme("GB", known.clone())),
+        "not-a-goal"
+    );
+    door.set("p-gggggggggg", &theme("GB", known), &WriteOpts::default())
+        .unwrap();
+    let themes = vec!["GA".to_string(), "GB".to_string()];
+    let goals = door.query("goals", None, &themes).unwrap();
+    assert_eq!(goals["goals"][0]["strategicTheme"], "GB");
+    assert_eq!(
+        goals["strategicThemesWithoutGoal"],
+        serde_json::json!(["GA"])
+    );
+    assert_eq!(goals["withoutStrategicTheme"], serde_json::json!([]));
 }
 
 #[test]
@@ -1548,6 +1612,8 @@ fn show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_impor
         work_type: None,
         ceiling: None,
         goal_rank: None,
+        goal: None,
+        strategic_theme: None,
         reviewed: None,
         active: None,
         not_before: None,
@@ -2113,4 +2179,19 @@ fn a_project_without_its_own_registry_still_reads_the_shipped_one() {
         .read_since(0)
         .unwrap();
     assert_eq!(recorded.len(), 1, "the classified row is recorded");
+}
+
+#[test]
+fn the_strategic_theme_list_is_read_from_the_frontmatter_and_from_the_fgos_theme_file() {
+    let text = "---\nstrategicThemes:\n  - {id: GA, rank: 1, status: active, review: 2027-03-20, title: x}\n  - {id: GB, rank: 2, status: paused, review: 2027-03-20, title: y}\n---\n\n# prose\n";
+    let themes = strategic_themes::parse(text).unwrap();
+    assert_eq!(strategic_themes::ids(&themes), vec!["GA", "GB"]);
+    assert_eq!(strategic_themes::active_ids(&themes), vec!["GA"]);
+    assert_eq!(strategic_themes::parse("no frontmatter"), None);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let ours = strategic_themes::read(&root).unwrap();
+    assert_eq!(
+        strategic_themes::ids(&ours),
+        vec!["GA", "GB", "GC", "GD", "GF", "GE"]
+    );
 }

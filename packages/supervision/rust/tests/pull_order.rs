@@ -28,6 +28,7 @@ fn item(id: &str, created: &str) -> Item {
         workflow_digest: None,
         goal: None,
         goal_rank: None,
+        strategic_theme: None,
         reviewed: None,
         active: None,
         ceiling: Some("execute".into()),

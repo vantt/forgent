@@ -19,6 +19,7 @@ use fgos_work_item::model::checks::{
     check_accept, check_base_version, check_classification, check_idempotency, check_item_exists,
     check_link,
 };
+use fgos_work_item::model::checks::{check_goal_target, check_is_goal, check_strategic_theme};
 use fgos_work_item::model::event::{
     ArtifactClaimReleased, ArtifactClaimSet, ArtifactStatusSet, CeilingSet, Created, Envelope,
     Event, FactsSet, GoalListSet, Imported, LayerCSet, LinkChange, Links, StageSet, StatusSet,
@@ -84,6 +85,13 @@ pub struct SetItem {
     pub work_type: Option<String>,
     pub ceiling: Option<String>,
     pub goal_rank: Option<u64>,
+    /// The goal the row serves; an empty id clears it. The id must be an item of `workType: goal`.
+    pub goal: Option<String>,
+    /// The strategic theme of a goal; an empty id clears it. Checked against `strategic_theme_ids`.
+    pub strategic_theme: Option<String>,
+    /// The ids on the project's strategic theme list, read by the host when `strategic_theme` is named; `None`
+    /// when the list could not be read, which refuses every theme.
+    pub strategic_theme_ids: Option<Vec<String>>,
     pub reviewed: Option<String>,
     pub active: Option<bool>,
     pub not_before: Option<String>,
@@ -513,7 +521,32 @@ impl Door<'_> {
                 })
             }));
         }
-        if what.goal_rank.is_some() || what.reviewed.is_some() || what.active.is_some() {
+        if what.goal_rank.is_some()
+            || what.goal.is_some()
+            || what.strategic_theme.is_some()
+            || what.reviewed.is_some()
+            || what.active.is_some()
+        {
+            let goal = match what.goal.as_deref() {
+                None => None,
+                Some("") => Some(None),
+                Some(goal) => {
+                    check_goal_target(&view, goal)?;
+                    Some(Some(goal.to_owned()))
+                }
+            };
+            let strategic_theme = match what.strategic_theme.as_deref() {
+                None => None,
+                Some("") => Some(None),
+                Some(theme) => {
+                    check_is_goal(id, what.work_type.as_deref().unwrap_or(&item.work_type))?;
+                    check_strategic_theme(
+                        theme,
+                        what.strategic_theme_ids.as_deref().unwrap_or(&[]),
+                    )?;
+                    Some(Some(theme.to_owned()))
+                }
+            };
             let (id, rank, reviewed, active) = (
                 id_s.clone(),
                 what.goal_rank,
@@ -523,8 +556,9 @@ impl Door<'_> {
             build.push(Box::new(move |envelope| {
                 Event::GoalListSet(GoalListSet {
                     id,
-                    goal: None,
+                    goal,
                     goal_rank: rank.map(Some),
+                    strategic_theme,
                     reviewed,
                     active,
                     envelope,
@@ -921,7 +955,14 @@ impl Door<'_> {
 
     /// `query <ready|order|what-if|stale-blocked|top-unblock|goal|goals>`. `ready` leaves out an item an active
     /// claim already works on, and `stale-blocked` takes a cutoff of [`STALE_DAYS`] days before `now`.
-    pub fn query(&self, which: &str, arg: Option<&str>) -> Result<Value, Refusal> {
+    /// `active_themes` are the ids of the project's active strategic themes, read by the caller; `query goals` names
+    /// the themes no active goal serves from them.
+    pub fn query(
+        &self,
+        which: &str,
+        arg: Option<&str>,
+        active_themes: &[String],
+    ) -> Result<Value, Refusal> {
         let view = self.view()?;
         let now = self.clock.now();
         let known = |id: &str| check_item_exists(&view, id);
@@ -965,8 +1006,10 @@ impl Door<'_> {
                 json!({ "scope": query::goal_scope(&view, id) })
             }
             "goals" => {
-                let rows: Vec<Value> = query::goals(&view).into_iter().map(|g| json!({"id": g.id, "title": g.title, "goalRank": g.goal_rank, "reviewed": g.reviewed, "active": g.active})).collect();
-                json!({ "goals": rows })
+                let goals = query::goals(&view);
+                let (without, unserved) = query::theme_gaps(&goals, active_themes);
+                let rows: Vec<Value> = goals.into_iter().map(|g| json!({"id": g.id, "title": g.title, "goalRank": g.goal_rank, "reviewed": g.reviewed, "active": g.active, "strategicTheme": g.strategic_theme})).collect();
+                json!({ "goals": rows, "withoutStrategicTheme": without, "strategicThemesWithoutGoal": unserved })
             }
             other => return Err(Refusal::new("unknown-query").with("query", other)),
         })

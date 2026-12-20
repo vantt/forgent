@@ -293,6 +293,13 @@ pub struct GoalListSet {
     pub reviewed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active: Option<bool>,
+    #[serde(
+        default,
+        rename = "strategicTheme",
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub strategic_theme: Option<Option<String>>,
     #[serde(flatten)]
     pub envelope: Envelope,
 }

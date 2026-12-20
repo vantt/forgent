@@ -26,6 +26,7 @@ use super::portfolio::{
     citing_of, model_search, AddCaller, AddRefusal, BacklogAddEnv, DoorCall, NewBacklogRow,
     RowSearch,
 };
+use super::strategic_themes;
 use fgos_work_item::render::index::closing_plan;
 use fgos_work_item::render::{render_item_over, DEFAULT_DOMAIN};
 
@@ -792,6 +793,14 @@ fn serve_call(
                         work_type: call.work_type.clone(),
                         ceiling: call.ceiling.clone(),
                         goal_rank: call.goal_rank,
+                        goal: call.goal.clone(),
+                        strategic_theme: call.strategic_theme.clone(),
+                        strategic_theme_ids: call
+                            .strategic_theme
+                            .as_deref()
+                            .filter(|t| !t.is_empty())
+                            .and_then(|_| strategic_themes::read(root))
+                            .map(|themes| strategic_themes::ids(&themes)),
                         reviewed: call.reviewed.clone(),
                         active: call.active,
                         not_before: call.not_before.clone(),
@@ -842,7 +851,18 @@ fn serve_call(
                     let texts = row_texts(root, &view);
                     door.suggest(&texts, call.positional.get(1).map(String::as_str))
                 }
-                "query" => door.query(first, call.positional.get(1).map(String::as_str)),
+                "query" => {
+                    let active_themes = (first == "goals")
+                        .then(|| strategic_themes::read(root))
+                        .flatten()
+                        .map(|themes| strategic_themes::active_ids(&themes))
+                        .unwrap_or_default();
+                    door.query(
+                        first,
+                        call.positional.get(1).map(String::as_str),
+                        &active_themes,
+                    )
+                }
                 "import" => {
                     let text = file.as_deref().unwrap_or_default();
                     let id = id_of_file(text).ok_or_else(|| {

@@ -55,7 +55,7 @@ fn an_import_applies_every_field_it_carries() {
     let sha = "a".repeat(40);
     let fields = json!({
         "status": "todo", "statusCategory": "todo", "statusB": "b1", "statusC": "c1",
-        "goal": "g", "goalRank": 3, "ceiling": "plan",
+        "goal": "g", "goalRank": 3, "strategicTheme": "GB", "ceiling": "plan",
         "dependsOn": ["p-bbbbbbbb"], "parent": "p-cccccccc"
     });
     let view = View::fold(sequenced(vec![
@@ -69,6 +69,7 @@ fn an_import_applies_every_field_it_carries() {
     assert_eq!(item.status_c.as_deref(), Some("c1"));
     assert_eq!(item.goal.as_deref(), Some("g"));
     assert_eq!(item.goal_rank, Some(3));
+    assert_eq!(item.strategic_theme.as_deref(), Some("GB"));
     assert_eq!(item.ceiling.as_deref(), Some("plan"));
     assert_eq!(item.links.depends_on, vec!["p-bbbbbbbb".to_string()]);
     assert_eq!(item.links.parent.as_deref(), Some("p-cccccccc"));

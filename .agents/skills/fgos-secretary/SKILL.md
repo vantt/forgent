@@ -110,7 +110,8 @@ undone by a later event, not by an edit.
 | pause it | her | `fgos backlog set <id> --status paused`, allowed only from `todo`, `awaiting-human`, `awaiting-approval` or `blocked`; any other source refuses `transition-not-allowed` |
 | resume it | the owner, not her | `paused` → `todo` is `person-only`, and the door refuses a head `transition-not-allowed` with `condition: person-only`: she reports the resume as one line for the owner to run |
 | its ceiling | her, when the order says how far it goes | `fgos backlog set <id> --ceiling <init|discover|exploring|plan|execute|retrospective|cleanup>` |
-| the goal list | her, from the owner's order | `fgos backlog set <goal-id> --goal-rank <n> --reviewed <YYYY-MM-DD> --active`, read back with `fgos backlog query goals` |
+| the goal list | her, from the owner's order | `fgos backlog set <goal-id> --goal-rank <n> --reviewed <YYYY-MM-DD> --active [--strategic-theme <id from plans/strategic-themes.md>]`, read back with `fgos backlog query goals` |
+| a row's goal | her, after the owner approves the goal's list | `fgos backlog set <id> --goal <goal-id> --ceiling <stage>`; `--goal ""` clears it |
 
 Every fact she writes carries `--base <version>` (the version she last read) so a write on a row that changed under her
 is refused `stale-base-version` instead of silently overwriting, and `--key <stable key>` when a repeat of the same

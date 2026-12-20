@@ -111,6 +111,7 @@ fn touched(event: &Event, target: &str, scope: Scope) -> Vec<String> {
             for (name, set) in [
                 ("goal", e.goal.is_some()),
                 ("goalRank", e.goal_rank.is_some()),
+                ("strategicTheme", e.strategic_theme.is_some()),
                 ("reviewed", e.reviewed.is_some()),
                 ("active", e.active.is_some()),
             ] {

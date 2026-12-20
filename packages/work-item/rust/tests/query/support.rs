@@ -23,6 +23,7 @@ pub fn item(id: &str, status: &str) -> Item {
         workflow_digest: None,
         goal: None,
         goal_rank: None,
+        strategic_theme: None,
         reviewed: None,
         active: None,
         ceiling: None,

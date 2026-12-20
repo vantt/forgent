@@ -2851,6 +2851,14 @@
                 "type": "number",
                 "description": "The goal rank."
               },
+              "goal": {
+                "type": "string",
+                "description": "The goal this row serves, an id of an item of work type goal; an empty value clears it."
+              },
+              "strategic-theme": {
+                "type": "string",
+                "description": "The strategic theme of this goal, an id on the project's strategic theme list; an empty value clears it."
+              },
               "reviewed": {
                 "type": "string",
                 "description": "Mark reviewed on this date (YYYY-MM-DD); always takes a date, a bare flag is refused."

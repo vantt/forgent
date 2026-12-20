@@ -25,6 +25,7 @@ pub struct Item {
     pub workflow_digest: Option<String>,
     pub goal: Option<String>,
     pub goal_rank: Option<u64>,
+    pub strategic_theme: Option<String>,
     pub reviewed: Option<String>,
     pub active: Option<bool>,
     /// A root stage, inclusive: the item does not go past it.
@@ -62,6 +63,7 @@ impl Item {
             workflow_digest: None,
             goal: None,
             goal_rank: None,
+            strategic_theme: None,
             reviewed: None,
             active: None,
             ceiling: None,

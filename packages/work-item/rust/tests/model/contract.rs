@@ -92,6 +92,8 @@ fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_li
         check_classification(&NoDomain, "x", "bug", None).unwrap_err(),
         check_classification(&Coding, "coding", "epic", None).unwrap_err(),
         check_classification(&Coding, "coding", "bug", Some("clarify")).unwrap_err(),
+        check_goal_target(&view, "p-aaaaaaaa").unwrap_err(),
+        check_strategic_theme("GZ", &["GA".to_string()]).unwrap_err(),
     ];
     let rows = contract_refusals();
     let mut seen = std::collections::BTreeSet::new();

@@ -181,3 +181,24 @@ fn accept_needs_a_proposed_edge_of_that_pair() {
     assert_eq!(refusal.carries["relation"], json!("waitsFor"));
     assert_eq!(refusal.carries["target"], json!("p-aaaaaaaa"));
 }
+
+#[test]
+fn a_goal_fact_must_point_at_a_goal_item_and_a_strategic_theme_must_be_on_the_list() {
+    let view = items(&["p-aaaaaaaa"]);
+    let not_goal = check_goal_target(&view, "p-aaaaaaaa").unwrap_err();
+    assert_eq!(not_goal.code, code::NOT_A_GOAL);
+    assert_eq!(
+        check_goal_target(&view, "p-gone").unwrap_err().code,
+        code::UNKNOWN_ITEM
+    );
+    check_is_goal("g", "goal").unwrap();
+    assert_eq!(
+        check_is_goal("g", "bug").unwrap_err().code,
+        code::NOT_A_GOAL
+    );
+    let known = vec!["GA".to_string(), "GB".to_string()];
+    check_strategic_theme("GB", &known).unwrap();
+    let unknown = check_strategic_theme("GZ", &known).unwrap_err();
+    assert_eq!(unknown.code, code::STRATEGIC_THEME_UNKNOWN);
+    assert_eq!(unknown.carries["strategicTheme"], json!("GZ"));
+}

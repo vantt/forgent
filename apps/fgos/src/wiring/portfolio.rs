@@ -533,6 +533,7 @@ fn crate_item(
         workflow_digest: None,
         goal: None,
         goal_rank: None,
+        strategic_theme: None,
         reviewed: None,
         active: None,
         ceiling: None,
@@ -2037,6 +2038,10 @@ pub struct DoorCall {
     pub work_type: Option<String>,
     pub ceiling: Option<String>,
     pub goal_rank: Option<u64>,
+    /// `set --goal`: the goal a row serves; an empty value clears it.
+    pub goal: Option<String>,
+    /// `set --strategic-theme`: the strategic theme of a goal; an empty value clears it.
+    pub strategic_theme: Option<String>,
     pub reviewed: Option<String>,
     pub active: Option<bool>,
     pub not_before: Option<String>,
@@ -2199,6 +2204,8 @@ pub fn project_backlog_request(
             call.work_type = value("work-type")?;
             call.ceiling = value("ceiling")?;
             call.goal_rank = number("goal-rank")?;
+            call.goal = value("goal")?;
+            call.strategic_theme = value("strategic-theme")?;
             call.reviewed = match parsed.flag("reviewed") {
                 None => None,
                 Some(FlagValue::One(FlagScalar::Str(date))) => Some(date.clone()),

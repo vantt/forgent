@@ -26,9 +26,12 @@ mod identity_log;
 #[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
+
 #[allow(dead_code)]
 #[path = "../src/wiring/session_write_publish.rs"]
 mod session_write_publish;
+#[path = "../src/wiring/strategic_themes.rs"]
+mod strategic_themes;
 
 use fgos_run_supervisor::go_channel::read_frame;
 use fgos_run_supervisor::head_request::HeadRequests;

@@ -24,6 +24,9 @@ mod identity_log;
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
 
+#[path = "../src/wiring/strategic_themes.rs"]
+mod strategic_themes;
+
 use fgos_agent_context_engine::store::EmbedderChoice;
 use portfolio::{AddCaller, AddRefusal, AdvisedRow, BacklogAddEnv, NearRows, RowNear, RowSearch};
 use serde_json::{json, Value};

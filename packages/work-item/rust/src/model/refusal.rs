@@ -20,10 +20,12 @@ pub mod code {
     pub const INVALID_CEILING: &str = "invalid-ceiling";
     pub const WRITER_UNRESOLVED: &str = "writer-unresolved";
     pub const NOT_PROPOSED: &str = "not-proposed";
+    pub const NOT_A_GOAL: &str = "not-a-goal";
+    pub const STRATEGIC_THEME_UNKNOWN: &str = "strategic-theme-unknown";
 
     /// Every code the model owns: the contract's codes minus the pass-through ones and the door's own
     /// (`both-sides-changed`, `held-claimed`, `held-other-machine`). `writer-unresolved` is listed but built by the door.
-    pub const ALL: [&str; 14] = [
+    pub const ALL: [&str; 16] = [
         STALE_BASE_VERSION,
         REPLAYED_KEY,
         TRANSITION_NOT_ALLOWED,
@@ -38,6 +40,8 @@ pub mod code {
         INVALID_CEILING,
         WRITER_UNRESOLVED,
         NOT_PROPOSED,
+        NOT_A_GOAL,
+        STRATEGIC_THEME_UNKNOWN,
     ];
 }
 

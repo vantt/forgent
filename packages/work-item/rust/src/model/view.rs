@@ -146,6 +146,7 @@ impl View {
             workflow_digest: e.workflow_digest.clone(),
             goal: e.goal.clone(),
             goal_rank: e.goal_rank,
+            strategic_theme: None,
             reviewed: e.reviewed.clone(),
             active: e.active,
             ceiling: e.ceiling.clone(),
@@ -200,6 +201,7 @@ impl View {
             ("statusB", &mut item.status_b),
             ("statusC", &mut item.status_c),
             ("goal", &mut item.goal),
+            ("strategicTheme", &mut item.strategic_theme),
             ("ceiling", &mut item.ceiling),
             ("reviewed", &mut item.reviewed),
             ("notBefore", &mut item.not_before),
@@ -347,6 +349,9 @@ impl View {
                 }
                 if let Some(v) = &e.goal_rank {
                     item.goal_rank = *v;
+                }
+                if let Some(v) = &e.strategic_theme {
+                    item.strategic_theme = v.clone();
                 }
                 if e.reviewed.is_some() {
                     item.reviewed = e.reviewed.clone();

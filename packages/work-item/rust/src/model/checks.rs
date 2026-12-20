@@ -56,6 +56,30 @@ pub fn check_classification(
     ceiling.map_or(Ok(()), check_ceiling)
 }
 
+/// An id a goal fact points at, or an item a strategic theme is set on, must be an item of `workType: goal`.
+pub fn check_goal_target(view: &View, id: &str) -> Result<(), Refusal> {
+    check_item_exists(view, id)?;
+    check_is_goal(id, &view.items[id].work_type)
+}
+
+/// `work_type` is `goal`; `id` names the item for the refusal.
+pub fn check_is_goal(id: &str, work_type: &str) -> Result<(), Refusal> {
+    if work_type == "goal" {
+        Ok(())
+    } else {
+        Err(Refusal::new(code::NOT_A_GOAL).with("id", id))
+    }
+}
+
+/// A strategic theme must be one of the ids on the project's list (read by the host; this check reads no file).
+pub fn check_strategic_theme(theme: &str, known_ids: &[String]) -> Result<(), Refusal> {
+    if known_ids.iter().any(|k| k == theme) {
+        Ok(())
+    } else {
+        Err(Refusal::new(code::STRATEGIC_THEME_UNKNOWN).with("strategicTheme", theme))
+    }
+}
+
 /// Check adding `relation` from item `id` to `target`: the target of every relation but `source` must be an item
 /// in the view; `dependsOn`, `parent` and `waitsFor` stay acyclic (graph facts come from `fgos-graph`);
 /// `discoveredFrom`, `related` and `supersedes` refuse only a self-reference. `source` holds free text and is

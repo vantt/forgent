@@ -88,6 +88,8 @@
         "work-type",
         "ceiling",
         "goal-rank",
+        "goal",
+        "strategic-theme",
         "reviewed",
         "active",
         "inactive",
