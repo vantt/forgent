@@ -197,7 +197,9 @@ fn an_outside_rewrite_before_the_first_check_or_before_the_second_is_a_conflict_
         let rewrite = |step| {
             if step == at {
                 // Another process, not this one, writes the file.
-                let script = format!("printf 'limits:\\n  count: 77\\n' > {}", fx.file.display());
+                // The shell reads backslashes as escapes, so the path is given with forward slashes.
+                let target = fx.file.display().to_string().replace('\\', "/");
+                let script = format!("printf 'limits:\\n  count: 77\\n' > '{target}'");
                 assert!(Command::new("sh")
                     .args(["-c", &script])
                     .status()

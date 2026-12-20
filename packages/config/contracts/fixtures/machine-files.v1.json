@@ -89,6 +89,7 @@
   },
   {
    "id": "modes-report-and-fix-the-four-paths",
+   "needs": "mode-bits",
    "why": "spec 9: config file, private, accounts and token are checked; fix sets exactly those through the descriptor",
    "input": {
     "op": "modes",
@@ -301,6 +302,7 @@
   },
   {
    "id": "token-read-group-readable-refused",
+   "needs": "mode-bits",
    "why": "D6: wider than 0600 is config-token-invalid, reason mode, no byte of the value",
    "input": {
     "op": "token_read",

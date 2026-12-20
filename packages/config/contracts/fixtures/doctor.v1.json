@@ -722,6 +722,7 @@
   },
   {
    "id": "permissions-and-machine-files-are-observed-on-disk",
+   "needs": "mode-bits",
    "why": "spec 9/11: a config file wider than 0600 and a machine without a private directory or token",
    "input": {
     "files": {
@@ -793,6 +794,7 @@
   },
   {
    "id": "a-token-file-wider-than-0600-is-a-permission-row-and-an-invalid-token",
+   "needs": "mode-bits",
    "why": "spec 9: the token mode is reported by both, never its value",
    "input": {
     "files": {},
@@ -1056,6 +1058,7 @@
   },
   {
    "id": "fix-chmod-sets-the-expected-modes-and-is-idempotent",
+   "needs": "mode-bits",
    "why": "spec 9: a wide config file and token go to 0600",
    "input": {
     "files": {

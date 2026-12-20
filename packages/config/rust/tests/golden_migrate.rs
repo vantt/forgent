@@ -29,11 +29,7 @@ fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
             match entry.file_type().unwrap().is_dir() {
                 true => todo.push(path),
                 false => {
-                    let rel = path
-                        .strip_prefix(dir)
-                        .unwrap()
-                        .to_string_lossy()
-                        .into_owned();
+                    let rel = fgos_config::files::slash(path.strip_prefix(dir).unwrap());
                     out.insert(rel, fs::read(&path).unwrap());
                 }
             }

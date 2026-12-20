@@ -23,7 +23,10 @@ pub fn cases(file: &str) -> Vec<Value> {
     doc["cases"]
         .as_array()
         .unwrap_or_else(|| panic!("{file}: cases"))
-        .clone()
+        .iter()
+        .filter(|case| runs_here(case))
+        .cloned()
+        .collect()
 }
 
 /// The writer identity of a fixture: a `session` id or a `pid`.
@@ -257,6 +260,17 @@ pub fn machine_differences(source: &Value, differences: &[KeyPath]) -> Vec<KeyPa
         })
         .cloned()
         .collect()
+}
+
+/// Whether the case runs on this platform. A case marked `"needs": "mode-bits"` asks about permission bits, which a
+/// platform with none (Windows) cannot answer: it is left out by name, never silently.
+pub fn runs_here(case: &Value) -> bool {
+    let needs_mode_bits = case["needs"] == "mode-bits";
+    if needs_mode_bits && !cfg!(unix) {
+        eprintln!("not applicable without mode bits: {}", case["id"]);
+        return false;
+    }
+    true
 }
 
 /// A symbolic link at `at` to `target`, as `std::os::unix::fs::symlink` makes one: a directory link or a file link

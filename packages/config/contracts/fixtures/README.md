@@ -37,4 +37,4 @@ ids); it proves no behaviour.
   "input": {}, "expect": {} }
 ```
 
-A refusal case names its id in `expect.code`.
+A refusal case names its id in `expect.code`. A case whose answer is about permission bits carries `"needs": "mode-bits"`: a platform with no mode bits (Windows) does not run it, and says so by name (`common::runs_here`).
