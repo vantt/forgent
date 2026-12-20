@@ -451,7 +451,7 @@ async fn test_supervisor_drain_bounded_when_grandchild_holds_stdout_dispatch() {
     }
 
     let py_script = r#"
-import sys, struct, json, os, time
+import sys, struct, json, os, time, subprocess
 # Step 1: Handshake
 prefix = sys.stdin.buffer.read(4)
 if len(prefix) == 4:
@@ -474,10 +474,8 @@ if len(prefix) == 4:
     if len(prefix) == 4:
         n = struct.unpack('>I', prefix)[0]
         sys.stdin.buffer.read(n)
-        # Fork grandchild that inherits stdout and sleeps
-        if os.fork() == 0:
-            time.sleep(10)
-            os._exit(0)
+        # A grandchild that inherits stdout and sleeps (spawned, not forked: Windows has no fork)
+        subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'], stdin=subprocess.DEVNULL)
         # Direct child exits immediately
         os._exit(0)
 "#;

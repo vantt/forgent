@@ -35,6 +35,16 @@ fn write_record(project: &Path, status: &str, digest: &str, release: Option<&Pat
     std::fs::write(record.join("activation.json"), value.to_string()).unwrap();
 }
 
+/// The release directory the launcher resolves for a digest: `sha256:<hex>` where a file name may hold a colon,
+/// and its `sha256-<hex>` fallback where it may not (Windows).
+fn release_dir(root: &Path, hex: &str) -> PathBuf {
+    if cfg!(windows) {
+        root.join(format!("sha256-{hex}"))
+    } else {
+        root.join(format!("sha256:{hex}"))
+    }
+}
+
 fn digest(hex: &str) -> String {
     format!("sha256:{hex}")
 }
@@ -45,7 +55,7 @@ fn the_host_is_named_only_when_ready_and_inside_the_release_root() {
     let root = scratch("root");
     assert_eq!(activated_host_bin(&project, &root), None);
 
-    let release = root.join(digest(HEX_A));
+    let release = release_dir(&root, HEX_A);
     let bin = stage_release(&release);
     write_record(&project, "pending", &digest(HEX_A), Some(&release));
     assert_eq!(activated_host_bin(&project, &root), None);
@@ -76,8 +86,8 @@ fn the_sha256_dash_directory_is_the_fallback_the_launcher_reads() {
 fn a_release_path_that_disagrees_with_the_artifact_digest_is_refused() {
     let project = scratch("dis-project");
     let root = scratch("dis-root");
-    stage_release(&root.join(digest(HEX_A)));
-    let other = root.join(digest(HEX_B));
+    stage_release(&release_dir(&root, HEX_A));
+    let other = release_dir(&root, HEX_B);
     stage_release(&other);
 
     // The digest names release A, releasePath names release B: plain fgos would run A, so nothing is followed.
@@ -95,7 +105,7 @@ fn a_release_path_that_disagrees_with_the_artifact_digest_is_refused() {
 fn a_release_path_that_no_longer_exists_is_refused_while_the_digest_directory_resolves() {
     let project = scratch("gone-project");
     let root = scratch("gone-root");
-    stage_release(&root.join(digest(HEX_A)));
+    stage_release(&release_dir(&root, HEX_A));
     let gone = root.join("removed-release");
 
     // The digest directory resolves, but the recorded releasePath cannot be canonicalized: nothing is named.
@@ -107,7 +117,7 @@ fn a_release_path_that_no_longer_exists_is_refused_while_the_digest_directory_re
 fn a_bad_digest_or_relative_release_root_is_refused() {
     let project = scratch("bad-project");
     let root = scratch("bad-root");
-    stage_release(&root.join(digest(HEX_A)));
+    stage_release(&release_dir(&root, HEX_A));
     stage_release(&root.join("evil"));
 
     let upper = HEX_A.to_uppercase();
@@ -139,13 +149,13 @@ fn a_release_link_or_binary_link_escaping_its_root_is_refused() {
     stage_release(&outside);
 
     // The digest directory is a link inside the root that leads outside it.
-    let link = root.join(digest(HEX_A));
+    let link = release_dir(&root, HEX_A);
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     write_record(&project, "ready", &digest(HEX_A), Some(&link));
     assert_eq!(activated_host_bin(&project, &root), None);
 
     // The binary inside a release is a link leading outside that release.
-    let release = root.join(digest(HEX_B));
+    let release = release_dir(&root, HEX_B);
     let bin = stage_release(&release);
     std::fs::remove_file(&bin).unwrap();
     std::os::unix::fs::symlink(outside.join("bin").join("fgos"), &bin).unwrap();
