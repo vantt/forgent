@@ -1,14 +1,20 @@
 //! The stored head against the registering one, through process facts.
 //! Every record is a real process's; the judge's own rows belong to the
 //! process-facts contract and its tests.
+#[cfg(unix)]
 use fgos_mailbox::adapters::AdapterFacts;
-use fgos_mailbox::head::{
-    caller_is_head, head_position, head_text, is_complete, judge_stored, Ancestry, NoHead,
-};
+#[cfg(unix)]
+use fgos_mailbox::head::{caller_is_head, head_position, Ancestry, NoHead};
+use fgos_mailbox::head::{head_text, is_complete, judge_stored};
+#[cfg(unix)]
 use fgos_mailbox::hook::Adapter;
 use fgos_mailbox_core::{Binding, Liveness, StoredHead};
-use fgos_process::facts::{relation_of, self_identity, Record};
+#[cfg(unix)]
+use fgos_process::facts::relation_of;
+use fgos_process::facts::{self_identity, Record};
+#[cfg(unix)]
 use fgos_process::ProcId;
+#[cfg(unix)]
 use std::path::PathBuf;
 
 fn own_record() -> Record {
@@ -97,6 +103,7 @@ fn a_head_whose_record_loses_a_field_in_its_text_form_is_still_the_same_head() {
 
 /// An ancestry whose parent is `parent`, running `exe` invoked as
 /// `argv0`, under `grandparent`.
+#[cfg(unix)]
 fn under(parent: Record, exe: &str, argv0: &str, grandparent: Option<Record>) -> Ancestry {
     Ancestry {
         parent,
@@ -111,10 +118,12 @@ fn under(parent: Record, exe: &str, argv0: &str, grandparent: Option<Record>) ->
     }
 }
 
+#[cfg(unix)]
 fn facts(adapter: Adapter) -> AdapterFacts {
     crate::common::tested_here().facts(adapter).unwrap().clone()
 }
 
+#[cfg(unix)]
 fn real_sh() -> String {
     std::fs::canonicalize("/bin/sh")
         .unwrap()
@@ -122,6 +131,9 @@ fn real_sh() -> String {
         .to_string()
 }
 
+// Windows gap p-tjeyyvpipj: Claude Code's hook shell is not measured on Windows, and this builds its ancestry from
+// real POSIX shells.
+#[cfg(unix)]
 #[test]
 fn the_caller_check_accepts_only_the_same_complete_record_at_the_topologys_head_position() {
     let head = own_record();
@@ -170,6 +182,9 @@ fn the_caller_check_accepts_only_the_same_complete_record_at_the_topologys_head_
     );
 }
 
+// Windows gap p-tjeyyvpipj: Claude Code's hook shell is not measured on Windows, and this builds its ancestry from
+// real POSIX shells.
+#[cfg(unix)]
 #[test]
 fn only_the_shell_the_cli_invokes_for_hooks_is_accepted_as_the_hop_and_a_login_zsh_is_refused() {
     let head = own_record();
@@ -214,6 +229,9 @@ fn only_the_shell_the_cli_invokes_for_hooks_is_accepted_as_the_hop_and_a_login_z
     );
 }
 
+// Windows gap p-tjeyyvpipj: Claude Code's hook shell is not measured on Windows, and this builds its ancestry from
+// real POSIX shells.
+#[cfg(unix)]
 #[test]
 fn the_hop_shell_is_matched_by_resolved_executable_and_invoked_path_not_by_comm() {
     let head = own_record();

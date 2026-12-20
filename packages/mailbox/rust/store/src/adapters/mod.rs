@@ -500,7 +500,7 @@ fn facts_of(cli: &str, raw: RawFacts) -> Result<AdapterFacts, ContractError> {
         Topology::OneShellHop
             if !hook_shell
                 .as_deref()
-                .is_some_and(|p| p.is_absolute() || p.starts_with("/")) =>
+                .is_some_and(|p: &Path| p.is_absolute() || p.starts_with("/")) =>
         {
             return refuse("a one-shell-hop topology names an absolute hookShell")
         }
