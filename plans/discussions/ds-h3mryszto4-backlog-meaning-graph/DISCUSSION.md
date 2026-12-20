@@ -12,6 +12,10 @@ Bound row: `p-ma642qgxb6` (P2, area `work-item`). Nguồn: cuộc trao đổi ow
 
 ## 1. Trạng thái hiện tại
 
+- Vòng 2 (2026-12-20). Owner nêu mục tiêu tối thượng: **chọn việc làm tiếp theo tạo ra outcome value và impact tốt nhất,
+  theo các tiêu chí**. Đây đổi trọng tâm: đồ thị cạnh chỉ là một đầu vào (ràng buộc thứ tự và một thành phần impact), không
+  phải đích. Đang mở: bộ tiêu chí đó là gì (mục 3, điểm 13). `q-7n2k4mwrfr` (Q4) có thể phải thay: khớp hàng với goal giờ
+  có thể là một tiêu chí lõi chứ không phải phụ.
 - Vòng 1 (2026-12-20, shaper). Chưa có quyết định nào được chốt. Bộ **đề xuất** ở mục 6 vẫn chờ owner.
 - Vòng này: soát prior art (mục 3, hàng 10–12) và gửi bốn câu hỏi gộp vào kho câu hỏi:
   `q-pz74rkggf3` (Q1, điểm 1+2: kho cạnh và engine), `q-rkf62y32md` (Q2, điểm 5: ai duyệt cạnh chặn),
@@ -37,6 +41,11 @@ trên một đồ thị ràng buộc đúng, theo nguyên tắc: **pkm sinh ứn
 bằng chứng; máy chỉ tự ghi cạnh không chặn; mọi cạnh chặn do người hoặc thư ký duyệt.** Phạm vi là một plan lớn gồm 17 use
 case chia bốn nhóm (mục 7).
 
+**Mục tiêu tối thượng (owner, vòng 2):** hệ trả lời được "làm việc gì tiếp theo" sao cho việc được chọn tạo ra outcome value
+và impact tốt nhất theo một bộ tiêu chí. Hôm nay hệ không có khái niệm giá trị: `backlog query order` chỉ xếp tầng theo
+phụ thuộc (`packages/work-item/rust/src/query/order.rs`), `top-unblock` đếm số hàng được gỡ chặn (`query/unblock.rs`), và goal
+chỉ có `goalRank`. Đồ thị đúng là điều kiện cần (không chọn việc bị chặn, đếm đúng việc được gỡ), chưa phải điều kiện đủ.
+
 ## 3. Vấn đề rõ / chưa rõ
 
 | # | Điểm | Trạng thái | Ghi chú |
@@ -52,6 +61,7 @@ case chia bốn nhóm (mục 7).
 | 9 | Use case 12 (khớp hàng với goal, soi trôi sang mission #3) | Hỏi `q-7n2k4mwrfr` (Q4) {#Q4}; đề xuất: bỏ khỏi plan, mở hàng riêng bắt đầu bằng phép đo | Chưa có phép đo nào |
 | 10 | Quan hệ đã có trong work-item | Rõ (đọc contract) | `backlog link` đã có `--depends-on`, `--parent`, `--discovered-from`, `--merged-into`, `--source` (`packages/work-item/contracts/backlog-door.v1.json`). `merged-into` gần nghĩa `duplicates`: T1 phải mở rộng các cờ này, không thêm kiểu trùng nghĩa (L10) |
 | 11 | Prior art điểm số tự tính | Rõ (git) | `priority-formula.mjs` (tsk-4y5, 2026-07-31) xoá trong `ff458fddbb` (2026-12-16) cùng `graphMetrics`, `computedSchedule`, không có kế nhiệm. Bài học (`docs/knowledge/work-item-priority-calculated-formula-and-intent-s-retiremen/`): trục `urgent` vắng ở 98.8% hàng, 69% hàng dồn về giá trị tệ nhất. Ràng buộc: T6/T7 đo độ phủ đầu vào trước khi xếp hạng theo nó |
+| 13 | Bộ tiêu chí "outcome value và impact" để chọn việc tiếp theo | **Chưa rõ, đang hỏi owner (vòng 2)** | Ràng buộc từ hàng 11: tiêu chí phải lấy từ tín hiệu hệ đã có hoặc tự suy ra, không từ trường người phải điền tay, nếu không sẽ suy biến như `priority` cũ |
 | 12 | Prior art đồ thị cạnh có kiểu | Rõ (git) | Plan `work-graph-intelligence` (2026-07-17/18, `033ec6acbb`..`84a71355a5`): cycle guard ở cửa ghi duy nhất, đồ thị cạnh có kiểu gộp deps+parent, `discoveredFrom` do runner báo qua kênh report-not-write. Planner đọc lại trước khi thiết kế T1/T5: kênh report-not-write là mẫu sẵn cho "máy đề xuất, không tự ghi" |
 
 Prior art cần đọc trước khi thiết kế (RUL: before-touching-code): `git log -S` trên `relatesTo`, `discoveredFrom`,
@@ -73,6 +83,7 @@ phần `priority` còn sống hay không.
 - 2026-12-20 00:5x Owner hỏi nền tảng graph là của pkm hay `fgos-graph`, dặn "phải có quan điểm". Trả lời: `fgos-graph` (mục 6, điểm 1).
 - 2026-12-20 01:01 Owner chọn tự mở shaper trên máy này (không qua thư ký hay supervisor), nhờ soạn sẵn DISCUSSION.md đầu tiên.
 - 2026-12-20 11:37 Shaper (vòng 1) soát prior art (mục 3, hàng 10–12) và gửi bốn câu hỏi gộp: `q-pz74rkggf3` (Q1), `q-rkf62y32md` (Q2), `q-oi4vihujeg` (Q3), `q-7n2k4mwrfr` (Q4). Chờ owner.
+- 2026-12-20 Owner hỏi shaper có hiểu mục tiêu tối thượng không. Shaper trả lời: thứ tự nhận việc đúng để máy tự vận hành, hỏi lại đích là thứ tự cho máy hay để owner hiểu backlog. Owner: "mục tiêu đúng: làm việc gì tiếp theo mà tạo ra outcome value và make impact tốt nhất (theo các tiêu chí)".
 
 ## 6. Thiết kế đề xuất `{#design}`
 
