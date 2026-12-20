@@ -62,7 +62,6 @@ fn refusal(code: &'static str, file: &str) -> FileError {
 /// Read `relative` beneath `root`. `Ok(None)` when the file or a directory above it is missing;
 /// a symlink anywhere, a path leaving the root or a non-regular file is `config-path-symlink`; a
 /// file over `max` bytes is `config-parse` (rule `input-too-large`).
-#[cfg(unix)]
 pub fn read_beneath(
     root: &Path,
     relative: &Path,
@@ -93,19 +92,6 @@ pub fn read_beneath(
         mode,
         parent: (identity.dev, identity.ino),
     }))
-}
-
-/// No no-follow open exists here, so a file rule cannot be enforced.
-#[cfg(not(unix))]
-pub fn read_beneath(
-    _root: &Path,
-    relative: &Path,
-    _max: usize,
-) -> Result<Option<LoadedFile>, FileError> {
-    Err(refusal(
-        "config-platform-unsupported",
-        &relative.to_string_lossy(),
-    ))
 }
 
 /// A `config.json` whose whole content is the tombstone (with or without one final newline).

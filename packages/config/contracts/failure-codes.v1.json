@@ -84,7 +84,7 @@
       "id": "config-platform-unsupported",
       "origin": "chosen",
       "section": "9",
-      "meaning": "The platform has no no-follow open, so a file rule cannot be enforced."
+      "meaning": "The platform has no write door or findings engine for this verb."
     },
     {
       "id": "config-token-invalid",

@@ -65,6 +65,8 @@ pub fn project_redaction_with(root: &Path, env: &HashMap<String, String>) -> Red
 }
 
 /// The project and global secrets files `secrets.projectFile`, `secrets.globalFile` and `secrets.sources` name.
+/// Secrets reads a file source only where it can judge the owner and the mode (Unix); elsewhere a secret held only in
+/// such a file is not masked, and the environment alone feeds the set.
 struct FileSources {
     #[cfg(unix)]
     project: Option<fgos_secrets::FileSource>,
@@ -133,15 +135,25 @@ fn contained_relative(path: &str) -> Option<PathBuf> {
         .then(|| path.to_path_buf())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::project_redaction_with;
     use fgos_secrets::Registry;
     use serde_json::json;
     use std::collections::HashMap;
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
+
+    /// The mode a secrets file must have; a platform with no mode bits has nothing to set.
+    fn private(file: &std::path::Path) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        #[cfg(not(unix))]
+        let _ = file;
+    }
 
     struct Machine {
         base: PathBuf,
@@ -172,12 +184,13 @@ mod tests {
             }
             let global = self.base.join("home/.fgos/config.yaml");
             fs::write(&global, text).unwrap();
-            fs::set_permissions(&global, fs::Permissions::from_mode(0o600)).unwrap();
+            private(&global);
         }
+        #[cfg(unix)]
         fn project_file(&self, line: &str) {
             let file = self.root().join(".fgos/secrets.local.env");
             fs::write(&file, format!("{line}\n")).unwrap();
-            fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+            private(&file);
         }
     }
     impl Drop for Machine {
@@ -186,6 +199,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_declared_secret_held_only_in_the_project_file_is_masked_without_being_exported() {
         let m = Machine::new("file");
@@ -199,6 +213,7 @@ mod tests {
         assert_eq!(set.mask("plain text"), "plain text");
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_environment_value_wins_over_the_project_file_as_the_resolver_orders_them() {
         let m = Machine::new("env");
@@ -209,6 +224,19 @@ mod tests {
         let set = project_redaction_with(&m.root(), &env);
         assert!(!set.mask("fake-env-value-0003").contains("fake-env-value"));
         assert!(set.mask("fake-file-value-0002").contains("fake-file-value"));
+    }
+
+    #[test]
+    fn a_declared_secret_held_in_the_environment_is_masked_from_the_declaring_config() {
+        let m = Machine::new("envonly");
+        m.declare(&["EXAMPLE_KEY"]);
+        let mut env = m.env();
+        env.insert("EXAMPLE_KEY".into(), "fake-env-value-0004".into());
+        let set = project_redaction_with(&m.root(), &env);
+        assert!(!set
+            .mask("used fake-env-value-0004 here")
+            .contains("fake-env-value"));
+        assert_eq!(set.mask("plain text"), "plain text");
     }
 
     #[test]
