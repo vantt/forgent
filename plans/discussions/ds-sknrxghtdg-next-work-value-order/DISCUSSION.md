@@ -34,7 +34,9 @@ Bound row: `p-77sfl6uiyu` (P1, `supervision`).
 - Vòng 3 (owner trong chat): **query chỉ được xem; nhận việc qua pull hoặc pick, rồi claim**. Thứ tự là lời khuyên "nên làm
   gì tiếp theo", không bắt buộc lấy đúng mục đầu. Query còn phục vụ đánh giá, tổng hợp, không chỉ chọn việc (điểm 12, 13).
   Agent ghi: cửa `pick` đã xoá ở `6943966d04` (2026-12-15), nhận việc hôm nay là duyệt của supervisor và `backlog claim`
-  (điểm 14). Đang hỏi owner trong chat: có ghi lại khi người nhận chọn khác lời khuyên không (điểm 15).
+  (điểm 14).
+- Vòng 4–5 (owner trong chat): claim chỉ là khoá trên plan/discussion, cam kết là `ceiling` (điểm 16; lỗ hổng guard ceiling
+  chuyển phần 1). **Owner đồng ý ghi một dòng khi người nhận chọn khác lời khuyên** (điểm 15, hạng mục C5).
 - Câu hỏi owner đang treo: **`q-55qektrffz`** (nguồn tín hiệu cho tiêu chí 2, 3, 6: judge phân loại một lần / suy từ cấu
   trúc / bỏ tạm). Chỉ chặn C2 cho ba tiêu chí đó.
 - Vẫn chờ phần 1 (`ds-paus4buons`, đang `open`): cách gắn hàng vào goal (tiêu chí 1, 4) và vai trò P1–P3 (điểm 10 của nó).
@@ -66,7 +68,7 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
 | 12 | Hai đường: pull thuần và query chủ động | **Owner đề xuất (vòng 2); hình dạng tạm do agent viết; một câu đang hỏi** | Owner: "sẽ có 2 đường, 1 đường pull thuần và 1 đường khác query chủ động theo tiêu chí riêng của từng agent". Hình dạng: cả hai đọc cùng vector điểm (một nguồn giá trị). **Pull** = lăng kính của owner (sáu tiêu chí theo thứ tự đã đồng ý) + bộ lọc `ceiling`; là cửa duy nhất giao việc. **Query** = lăng kính do agent chọn: bộ lọc (area, component, domain, stage) và thứ tự tiêu chí riêng (ví dụ coach xếp theo chi phí chờ trước); chỉ đọc. Lăng kính owner là một lăng kính có tên của cùng query, nên không thành hai thứ tự lệch nhau như hôm nay. **Owner trả lời (vòng 3):** "chỉ được xem; muốn nhận vẫn phải qua pull hoặc qua pick … query/pull cho biết nên làm gì tiếp theo chứ không phải strictly pick cái đó, chọn làm cái nào thì pick và claim". Thứ tự là lời khuyên; chọn và nhận là việc riêng |
 | 13 | Query không chỉ để chọn việc | **Owner (vòng 3)** | "việc query cung cấp năng lực để làm các việc khác như đánh giá, tổng hợp, không chỉ là pick work". Hệ quả hình dạng: query trả từng hàng kèm cả vector và lý do, không chỉ danh sách id, để thư ký (báo cáo portfolio), coach (hàng có chi phí chờ cao), owner (goal nào đứng yên) dùng lại. Gom nhóm (theo goal, area, tiêu chí) là việc của bên dùng; chưa thêm verb tổng hợp nào cho tới khi có người dùng thật (RUL104) |
 | 14 | Cửa nhận việc hôm nay | Rõ (git) | `fgos pick`/`take` đã xoá ở `6943966d04` (2026-12-15, "delete Work, port none"); nhận việc hôm nay: supervisor duyệt theo pull, và `fgos backlog claim <plan:dir|discussion:id>`. Discussion này không dựng lại `pick`: thứ tự chỉ khuyên, cửa nhận việc nằm ngoài phạm vi. Nếu cần một cửa nhận một hàng lẻ, đó là hàng backlog riêng |
-| 15 | Ghi lại khi chọn khác lời khuyên | **Đang hỏi owner trong chat (vòng 3)** | Đề xuất: khi supervisor hay agent nhận một việc không phải mục đầu của lăng kính owner, cửa nhận ghi một fact nhẹ (lời khuyên đầu là gì, đã chọn gì, một dòng vì sao). Lợi: là dữ liệu duy nhất để kiểm thứ tự bậc của sáu tiêu chí, việc owner đã đồng ý "phase đo kiểm lại". Hại: thêm một fact ở cửa nhận (RUL104 cần owner chọn) |
+| 15 | Ghi lại khi chọn khác lời khuyên | **Owner đồng ý (vòng 5), chưa D-ID** | Đề xuất: khi supervisor hay agent nhận một việc không phải mục đầu của lăng kính owner, cửa nhận ghi một fact nhẹ (lời khuyên đầu là gì, đã chọn gì, một dòng vì sao). Lợi: là dữ liệu duy nhất để kiểm thứ tự bậc của sáu tiêu chí, việc owner đã đồng ý "phase đo kiểm lại". Hại: thêm một fact ở cửa nhận (RUL104 cần owner chọn) |
 | 16 | Agent tự claim sau khi có vector và lời khuyên? | Rõ (đọc contract), một lỗ hổng chuyển phần 1 | Owner hỏi vòng 4. `backlog claim` cho phép persona `head` và mọi persona kế thừa (lead, planner, shaper; coach bị cấm; `packages/session-host/contracts/head-permissions.v1.json`), nhưng chỉ claim `plan:<dir>` hoặc `discussion:<id>`, không claim một hàng (`backlog-door.v1.json:64-79`). Claim là khoá "ai đang giữ", không phải cam kết làm. Cam kết là `ceiling` (D7 của `ds-3in4yb5thk`: đặt ceiling là owner nâng hàng); admission giữ plan `held-no-ceiling` khi hàng nó trả lời chưa có ceiling ≥ `execute` (`docs/platform/supervision/spec.md:75`); fast-lane chỉ supervisor và thư ký. **Lỗ hổng:** `backlog set --ceiling` hôm nay mọi head gọi được, không có guard owner-only, trái D7. "Ai đặt ceiling" là điểm 11 của `ds-paus4buons` (phần 1), chuyển sang đó, không quyết ở đây |
 
 ## 4. Quyết định đã chốt
@@ -86,6 +88,8 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
   thuần và 1 đường khác query chủ động theo tiêu chí riêng của từng agent." Agent trả lời: đồng ý luôn có điểm (vector theo
   bậc); D4 cấm tổng có trọng số và số lưu sửa tay, không cấm vector suy ra; đề xuất tính vector một lần mỗi phiên bản view;
   đồng ý hai đường dùng chung vector. Hỏi lại trong chat về quyền nhận việc qua query (điểm 12).
+- 2026-12-20 Vòng 5, owner trong chat, nguyên văn: "có. khi người nhận chọn khác lời khuyên, có ghi lại một dòng (lời
+  khuyên đầu là gì, đã chọn gì, vì sao)". Ghi điểm 15 = owner đồng ý; thêm C5.
 - 2026-12-20 Vòng 4, owner trong chat, nguyên văn: "như vậy nếu không pick thì sau khi có (1) và (2) thì agent có tự claim
   được không?" Agent trả lời từ contract (điểm 16): claim được plan/discussion có sẵn, không claim hàng; claim không phải cam
   kết; cam kết là ceiling; ghi lỗ hổng guard ceiling, chuyển phần 1. Điểm 15 vẫn chờ owner.
@@ -118,6 +122,8 @@ cửa duy nhất giao việc. *Query* (mọi agent, chỉ đọc): lăng kính r
 một lăng kính có tên của query, nên `ready`, `order` và pull không lệch nhau. **Thứ tự chỉ khuyên, không nhận việc**:
 query chỉ đọc; nhận việc qua pull (supervisor duyệt) hoặc `backlog claim`, và người nhận được chọn khác lời khuyên (owner,
 vòng 3). Query trả cả vector và lý do, để đánh giá và tổng hợp, không chỉ để chọn việc.
+Khi người nhận chọn khác mục đầu của lăng kính owner, cửa nhận ghi một dòng: lời khuyên đầu, việc đã chọn, vì sao (owner,
+vòng 5). Các dòng đó là dữ liệu để đo lại thứ tự bậc của sáu tiêu chí. Cam kết làm là `ceiling`, không phải claim.
 
 **Chuỗi khoá theo bậc của lăng kính owner** (bậc trước thắng, bậc sau chỉ phá hoà):
 P0 và phụ thuộc của nó → việc chặn dòng chảy → một chỗ cho hàng không goal → goal active theo hạng → trong goal:
@@ -169,6 +175,12 @@ Hình dạng theo câu trả lời `q-55qektrffz`. Nếu A: một bước judge 
 backfill cho hàng mở, sửa được qua `backlog set`. Anh em với T5 (judge cạnh) của `ds-h3mryszto4`: dùng chung một door judge
 nếu owner chọn A ở cả hai.
 Verify: sau backfill, độ phủ mỗi tiêu chí ≥ ngưỡng; một hàng thêm mới có đủ ba fact.
+
+### C5. Ghi khi chọn khác lời khuyên `{#task-deviation}`
+Ở cửa nhận việc (admission của supervisor, `backlog claim`), khi việc được nhận không phải mục đầu của lăng kính owner trong
+cùng bộ lọc, ghi một fact: lời khuyên đầu, việc đã chọn, một dòng vì sao. Nơi ghi (event của work-item hay supervision) do
+planner chọn theo authority. Phụ thuộc: C1. §3 điểm 15.
+Verify: nhận đúng mục đầu không ghi gì; nhận mục khác ghi đúng một fact có đủ ba phần; một báo cáo đọc lại được các fact đó.
 
 ## Hand-off
 
