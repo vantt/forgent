@@ -9,7 +9,7 @@ domain: coding (row field); topic area core/platform
 
 ## 1. Trạng thái hiện tại
 
-Round 6 (2026-12-20). Owner agreed the second kind (R12); asked to re-explain R13 and to clarify `fgos-clarifying`'s goal before acceptance criteria. Round 5: owner: reuse multica's Cloudflare token (R10). Round 4: studied multica's own component (R11): it confirms two layers, a generic Clef client and a per-kind option builder, which answers the option-source question (R8). Round 3: owner chose in chat: first version carries a model judge, **Cloudflare Clef** (R4, option B
+Round 7 (2026-12-20). Owner set the hexagonal shape (R14). Round 6: owner agreed the second kind (R12); asked to re-explain R13 and to clarify `fgos-clarifying`'s goal before acceptance criteria. Round 5: owner: reuse multica's Cloudflare token (R10). Round 4: studied multica's own component (R11): it confirms two layers, a generic Clef client and a per-kind option builder, which answers the option-source question (R8). Round 3: owner chose in chat: first version carries a model judge, **Cloudflare Clef** (R4, option B
 with Clef), and kinds are declared in each domain's `registry.yaml` (R8). Both wait one more round before a D-ID.
 The store refuses an agent recording the owner's answer (`answer-not-owner`), so q-3dnydxhnaf still needs the
 owner's own `fgos questions answer`. Open now: Cloudflare credentials (R10). Round 2: owner asked for the signature, the breadth and whether kinds are declared; answered in §3
@@ -47,6 +47,7 @@ this repo.
 | R10 | Clef credentials and where they live | owner chose in chat, round 5 | **Reuse multica's Cloudflare account and token** (owner, 2026-12-20). Carried through fgOS's existing secrets component, not raw env (one door): `packages/secrets` (declaration `packages/secrets/contracts/declaration.v1.schema.json`: `name`, `source`, `consumers`, `redact: true`; a resolve for an undeclared consumer is refused; first source `file`, `core/config-standard/secrets.yaml` `projectFile: .fgos/secrets.local.env`). Two declarations, account id and token, consumer only the Clef adapter. The owner copies the values from multica's deployment into the source himself; no agent reads or moves them (multica's repo holds only `.env.example`, no value on this machine). Open for the planner: the secrets source is project-level today, while fgOS runs on many projects; whether one machine-level value serves all projects is a question for the planner to scout (install-level rule: never assume global vs project). Shared token means a revoke or rotate in multica also stops fgOS's Clef, which then fails open to the live session; accepted by the owner. |
 | R12 | Second kind | owner agreed in chat, round 6 | Second kind is **intent clear/unclear inside `fgos-clarifying`**, not `judge-ambiguity`: the latter also writes a verify command (clear) or an evidence-backed question (unclear), which a choice model cannot (`domains/coding/task-specs/judge-ambiguity.md`); it comes later, as a pre-screen at most. `fgos-clarifying` (`core/skills/fgos-clarifying/SKILL.md`) answers intent and domain from the submitted text alone (closed world), both pure labels over the same state: one Clef call. Its rewrite of title/description and its question text stay with the session. |
 | R13 | Is the live session an adapter behind `choose`? | proposed; owner did not follow the first wording, re-explained round 6 | Proposal: no. `choose` asks Clef (and rules); on `Unsure`/`NoDecision` the caller does what it does today (the session judges in prose or asks the person). The session's final pick is logged next to Clef's for comparison. |
+| R14 | Hexagonal shape, swappable model judges | owner constraint, chat round 7 | Owner: hexagonal (ports and adapters) so Clef and Jev swap easily. Proposed split. **Core (domain side, shared by every judge):** request/answer types, short keys `k1..kn` and mapping back, text clipping, answer validation (choice offered, probabilities over offered keys, sum ~1, choice is top), `p_top`/`margin`, threshold per kind -> `Chose`/`Unsure`, fail-open -> `NoDecision{reason}`, the decision log. **Port `ChoiceModel`:** one method, `(state, questions{id: instructions, options{key: text}}) -> {id: probabilities}` or an error; nothing else. **Adapters (infra side):** Clef (Workers AI wire, auth, timeout, no redirects, unread error bodies), later Jev, optionally Haiku; a fake for tests. Which adapter serves a kind is config resolved through `bind()`. Swapping Clef for Jev = one new adapter, no change to core or callers. Fits R13: the live session does not fit this port (it is not a call that returns probabilities), so it stays on the caller's side. |
 | R7 | Out of scope | proposed, carried from seed | Deterministic choices in code (`bind`, rotation thresholds, risk and slice-kind path rules); judgments that need investigation or design (reviewers, council, panel stances; the panel's `stance {choice, confidence}` in `packages/execution` is a deliberation, not a System One call). |
 
 ## 4. Quyết định đã chốt
@@ -84,6 +85,8 @@ this repo.
   revision).
 - 2026-12-20 15:30: Owner: point 1 agreed (R12); did not understand point 2 (R13); asked what `fgos-clarifying` is
   for before marking acceptance criteria.
+- 2026-12-20 15:40: Owner: "dùng mô hình hexagon để dễ chuyển đổi clef/jev" (hexagonal, so Clef/Jev swap).
+  Shaper proposed the core/port/adapter split (R14).
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -94,8 +97,10 @@ flowchart LR
   caller["caller: head start, fgos-clarifying, discover/deliver step"] -->|"kind, options, state"| port["choose port"]
   port --> rules["rules adapter"]
   port --> live["live-session adapter"]
-  port --> clef["Clef adapter: Cloudflare Workers AI"]
-  port -.later.-> model["other model adapters: Jev, Haiku"]
+  port --> core["core: keys, clip, validate, threshold, log"]
+  core -->|"ChoiceModel port"| clef["Clef adapter: Cloudflare Workers AI"]
+  core -.later.-> jev["Jev adapter"]
+  core -.tests.-> fake["fake adapter"]
   port -->|"one line per call"| log[("decision log, JSONL")]
   port -->|"choice + confidence, or unsure"| caller
 ```
