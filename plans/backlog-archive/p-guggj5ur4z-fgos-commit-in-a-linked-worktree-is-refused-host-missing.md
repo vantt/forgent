@@ -1,7 +1,8 @@
 ---
 id: p-guggj5ur4z
 title: fgos commit in a linked worktree is refused host-missing
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: packaging-distribution
 created: 2026-12-09
