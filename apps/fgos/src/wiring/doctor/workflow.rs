@@ -1529,7 +1529,12 @@ pub(crate) mod tests {
             !passed,
             "the shipped solo definition passes; the project reviewed one runs and fails"
         );
-        let file = world.project.0.join("core/workflows/reviewed.yaml");
+        let file = world
+            .project
+            .0
+            .join("core")
+            .join("workflows")
+            .join("reviewed.yaml");
         assert!(has(&message, "reviewed-fixture/build/draft"), "{message}");
         assert!(
             has(&message, &format!("project definition {}", file.display())),
@@ -1960,7 +1965,12 @@ pub(crate) mod tests {
             !passed,
             "the shipped definition is not blind; the project one is, and it runs"
         );
-        let file = world.project.0.join("core/workflows/fixture.yaml");
+        let file = world
+            .project
+            .0
+            .join("core")
+            .join("workflows")
+            .join("fixture.yaml");
         assert!(
             has(&message, &format!("project definition {}", file.display())),
             "{message}"
