@@ -133,9 +133,9 @@ export function checkAgentDefinition(name, sourceYamlText, sourcePath = `agents/
  */
 export function projectAll(agentFiles, { repoRoot = REPO_ROOT, targetDir = TARGET_DIR } = {}) {
   const planned = agentFiles.map((file) => {
-    const relPath = path.relative(repoRoot, file.filePath);
+    const relPath = path.relative(repoRoot, file.filePath).split(path.sep).join('/');
     checkAgentDefinition(file.name, fs.readFileSync(file.filePath, 'utf8'), relPath);
-    const domain = /^domains\/([^/]+)\/agents\//.exec(relPath.split(path.sep).join('/'))?.[1];
+    const domain = /^domains\/([^/]+)\/agents\//.exec(relPath)?.[1];
     return { name: file.name, domain, relPath, target: path.join(targetDir, `${file.name}.md`) };
   });
   for (const { relPath, target } of planned) {

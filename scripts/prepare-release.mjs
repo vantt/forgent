@@ -179,7 +179,7 @@ export function readChangelogFragments(repoRoot) {
   const fragments = [];
   for (const name of files) {
     const filePath = path.join(dir, name);
-    const relPath = path.relative(repoRoot, filePath);
+    const relPath = path.relative(repoRoot, filePath).split(path.sep).join('/');
     const content = fs.readFileSync(filePath, 'utf8');
     assertValidChangelogFragment(content, relPath);
     fragments.push({
@@ -303,9 +303,9 @@ export function prepareRelease({
     baseVersion,
     date,
     dryRun,
-    changedFiles: updates.map(([filePath]) => path.relative(root, filePath)),
+    changedFiles: updates.map(([filePath]) => path.relative(root, filePath).split(path.sep).join('/')),
     nextCommands: [
-      `git add ${updates.map(([filePath]) => path.relative(root, filePath)).join(' ')}`,
+      `git add ${updates.map(([filePath]) => path.relative(root, filePath).split(path.sep).join('/')).join(' ')}`,
       `git commit -m "chore: prepare ${tag}"`,
       `git tag ${tag}`,
       `git push origin HEAD ${tag}`,
