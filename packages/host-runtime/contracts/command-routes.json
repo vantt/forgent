@@ -1206,7 +1206,8 @@
         "id",
         "option",
         "text",
-        "source"
+        "source",
+        "on-word-of"
       ],
       "ask": [
         "dir",
