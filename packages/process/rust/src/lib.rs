@@ -11,6 +11,8 @@
 
 pub mod containment;
 pub mod control;
+#[cfg(windows)]
+pub mod detached;
 pub mod facts;
 pub mod interrupt;
 #[cfg(unix)]
@@ -25,6 +27,10 @@ pub mod test_support;
 #[cfg(feature = "test-support")]
 pub mod vector_paths;
 
+#[cfg(windows)]
+pub use detached::spawn_detached;
+#[cfg(unix)]
+pub use mapped::spawn_detached;
 pub use platform::ProcessPlatform;
 
 use facts::{ProcTuple, Verdict};

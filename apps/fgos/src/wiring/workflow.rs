@@ -1060,36 +1060,13 @@ pub(crate) fn advance_worktree(cwd: &Path, worktree: Option<&str>) -> PathBuf {
         .unwrap_or_else(|| cwd.to_path_buf())
 }
 
-#[cfg(unix)]
 pub(crate) fn spawn_detached(
     argv: &[OsString],
     cwd: &Path,
     env: &[(OsString, OsString)],
     log: &Path,
 ) -> std::io::Result<u32> {
-    fgos_process::mapped::spawn_detached(argv, cwd, env, &[], Some(log))
-}
-
-#[cfg(not(unix))]
-pub(crate) fn spawn_detached(
-    argv: &[OsString],
-    cwd: &Path,
-    env: &[(OsString, OsString)],
-    log: &Path,
-) -> std::io::Result<u32> {
-    let out = std::fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(log)?;
-    let child = std::process::Command::new(&argv[0])
-        .args(&argv[1..])
-        .current_dir(cwd)
-        .envs(env.iter().map(|(k, v)| (k, v)))
-        .stdin(std::process::Stdio::null())
-        .stdout(out.try_clone()?)
-        .stderr(out)
-        .spawn()?;
-    Ok(child.id())
+    fgos_process::spawn_detached(argv, cwd, env, &[], Some(log))
 }
 
 /// `workflow answer`: keep the answer as a round, then try `advance` once. Taken: the answer is folded into the

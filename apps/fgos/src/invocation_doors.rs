@@ -88,7 +88,6 @@ impl Lifecycle for EventStoreLifecycle {
     }
 }
 
-#[cfg(any(unix, test))]
 /// The arguments of the detached publish child after the host's own executable.
 fn sync_child_args(main: &Path) -> Vec<OsString> {
     vec![
@@ -101,18 +100,11 @@ fn sync_child_args(main: &Path) -> Vec<OsString> {
 }
 
 /// Starts the one detached child that publishes for this clone. Only reached where the Event Store runs.
-#[cfg(unix)]
 fn spawn_sync_child(main: &Path) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
     let mut argv = vec![exe.into_os_string()];
     argv.extend(sync_child_args(main));
-    fgos_process::mapped::spawn_detached(&argv, main, &[], &[], None).map(drop)
-}
-
-/// No detached spawn off Unix: the Event Store does not run there, so no trigger reaches this.
-#[cfg(not(unix))]
-fn spawn_sync_child(_main: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::other("no detached spawn on this platform"))
+    fgos_process::spawn_detached(&argv, main, &[], &[], None).map(drop)
 }
 
 /// Records one fault of a call through the invocation-fault writer; `None` when there is nowhere to record.
