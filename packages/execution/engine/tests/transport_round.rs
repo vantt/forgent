@@ -4,6 +4,8 @@
 //! and drives one attempt end to end: the controller's prepared round, the attempt lock acquired and handed to a
 //! stub supervisor as a duplicate descriptor, a stub agent that settles on its brief.
 
+mod common;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -300,6 +302,8 @@ fn a_heads_requirement_names_each_grant_it_has_and_the_posture_it_starts_from() 
     }
 }
 
+// The launch resolver is the bwrap policy: it names POSIX roots and exists on Unix hosts only.
+#[cfg(unix)]
 #[test]
 fn a_coordinator_head_grant_resolves_through_the_launch_resolver_port_in_the_main_checkout_it_may_write(
 ) {
@@ -376,8 +380,12 @@ fn a_head_is_named_only_when_its_environment_names_persona_name_and_a_whole_gene
         .as_array()
         .unwrap()
     {
-        let env = env_of(&case["env"]);
-        assert_eq!(Value::Object(head_of(&env)), case["out"], "{case}");
+        let env = env_of(&common::native(case["env"].clone()));
+        assert_eq!(
+            common::posix(Value::Object(head_of(&env))),
+            common::posix(common::native(case["out"].clone())),
+            "{case}"
+        );
     }
 }
 
@@ -827,7 +835,8 @@ fn confine(
 fn declared_confinement_is_refused_or_reported_as_the_node_round_did() {
     let tmp = scratch("confine");
     let sessions = RefCell::new(Vec::new());
-    let repo = Path::new("/repo/root");
+    let repo_text = common::native_abs("/repo/root");
+    let repo = Path::new(&repo_text);
     for case in vectors("round.v1.json")["confinementCases"]
         .as_array()
         .unwrap()
@@ -843,7 +852,7 @@ fn declared_confinement_is_refused_or_reported_as_the_node_round_did() {
         let got = confine(
             case.get("confinement").filter(|c| !c.is_null()),
             case["permissionMode"].as_str(),
-            Path::new(case["cwd"].as_str().unwrap()),
+            Path::new(&common::native_abs(case["cwd"].as_str().unwrap())),
             repo,
             delivery,
             &sessions,
@@ -867,7 +876,11 @@ fn declared_confinement_is_refused_or_reported_as_the_node_round_did() {
                 let got = got.unwrap_err();
                 assert_eq!(got.code, error["errorClass"].as_str().unwrap(), "{case}");
                 assert_eq!(got.detail["reason"], error["reason"], "{case}");
-                assert_eq!(got.message, error["message"].as_str().unwrap(), "{case}");
+                assert_eq!(
+                    common::posix_str(&got.message),
+                    common::posix_str(&common::native_text(error["message"].as_str().unwrap())),
+                    "{case}"
+                );
                 assert_eq!(got.detail["agentName"], "agent-a");
             }
             _ => panic!("recorded neither"),
@@ -1464,7 +1477,7 @@ fn with_root(expected: &Value, root: &Path) -> Value {
     serde_json::from_str(
         &expected
             .to_string()
-            .replace("<root>", &root.to_string_lossy()),
+            .replace("<root>", &common::json_escaped(&root.to_string_lossy())),
     )
     .unwrap()
 }
@@ -1666,17 +1679,21 @@ fn every_recorded_attention_window_lists_the_rows_the_node_view_listed() {
             definitions: Some(&definitions),
         };
         let with = attention_view(&root, since, &readers, None).unwrap();
-        assert_eq!(
-            with["lines"],
-            with_root(&case["withDefinitions"], &root)["lines"],
-            "{since}: lines"
+        // The vectors name workspaces by recorded POSIX paths; a platform that makes them absolute spells them its way.
+        let same = |got: &Value, want: Value| {
+            common::posix(got.clone()) == common::posix(common::native(want))
+        };
+        let want_with = with_root(&case["withDefinitions"], &root);
+        assert!(
+            same(&with["lines"], want_with["lines"].clone()),
+            "{since}: lines {:?}",
+            with["lines"]
         );
-        assert_eq!(with, with_root(&case["withDefinitions"], &root), "{since}");
+        assert!(same(&with, want_with), "{since}");
         readers.definitions = None;
         let without = attention_view(&root, since, &readers, None).unwrap();
-        assert_eq!(
-            without,
-            with_root(&case["withoutDefinitions"], &root),
+        assert!(
+            same(&without, with_root(&case["withoutDefinitions"], &root)),
             "{since}"
         );
     }

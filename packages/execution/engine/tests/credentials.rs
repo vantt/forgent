@@ -57,7 +57,7 @@ fn read_tree(dir: &Path) -> BTreeMap<String, String> {
                     path.strip_prefix(root)
                         .unwrap()
                         .to_string_lossy()
-                        .into_owned(),
+                        .replace('\\', "/"),
                     fs::read_to_string(&path).unwrap(),
                 );
             }
@@ -300,7 +300,8 @@ fn apply_replaces_only_a_strictly_newer_entry_with_a_different_refresh_token() {
 #[test]
 fn write_back_target_is_chosen_from_the_source_and_refused_when_unsafe() {
     for case in vectors("write-back.v1.json")["targets"].as_array().unwrap() {
-        let args = &case["args"];
+        let args = &crate::common::native(case["args"].clone());
+        let expected = crate::common::native(case["expected"].clone());
         let got = source_of(&args["credentialSource"]).and_then(|s| {
             credential_write_back_target(
                 args["provider"].as_str().unwrap(),
@@ -310,12 +311,7 @@ fn write_back_target_is_chosen_from_the_source_and_refused_when_unsafe() {
                 None,
             )
         });
-        assert_eq!(
-            got.unwrap_or(Value::Null),
-            case["expected"],
-            "{}",
-            case["id"]
-        );
+        assert_eq!(got.unwrap_or(Value::Null), expected, "{}", case["id"]);
     }
 }
 

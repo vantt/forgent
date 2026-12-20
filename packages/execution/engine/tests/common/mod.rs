@@ -53,3 +53,7 @@ pub fn scratch(prefix: &str, label: &str) -> Scratch {
     std::fs::create_dir_all(&dir).unwrap();
     Scratch(std::fs::canonicalize(&dir).unwrap())
 }
+
+pub use fgos_process::vector_paths::{
+    json_escaped, native, native_abs, native_text, posix, posix_str, posix_text,
+};

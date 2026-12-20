@@ -27,8 +27,9 @@ fn vector(name: &str) -> Value {
 }
 
 fn same_bytes(label: &str, got: &Value, want: &Value) {
+    // The vectors were recorded with `/` joins; the platform's joins write its own separator.
     let (got, want) = (
-        serde_json::to_string(got).unwrap(),
+        serde_json::to_string(&crate::common::posix(got.clone())).unwrap(),
         serde_json::to_string(want).unwrap(),
     );
     if got != want {

@@ -84,8 +84,14 @@ fn refused(root: &Path, inputs: Value, ask: Value) -> String {
     reason(resolve_inputs(&inputs, root, &ask).unwrap_err())
 }
 
+/// A path as the resolver spells it: every separator the platform's own, whichever way the fixture joined it.
 fn path_text(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
+    let text = path.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        text.replace('/', "\\")
+    } else {
+        text
+    }
 }
 
 #[test]

@@ -745,7 +745,17 @@ fn credential_stores_are_read_expanded_and_checked_as_the_node_helpers_did() {
             .as_str()
             .map_or(Some(String::new()), |c| Some(c.to_string()))
             .and_then(|c| command_cli(&c));
-        let expected = case["cli"].as_str();
+        // The recorded name is the one after the last `/`; a Windows path names its program after the last `\`
+        // too, so the recording is read the same way there.
+        let windows_name = case["command"]
+            .as_str()
+            .map(|c| c.rsplit(['/', '\\']).next().unwrap_or("").to_lowercase());
+        let expected =
+            if cfg!(windows) && case["command"].as_str().is_some_and(|c| c.contains('\\')) {
+                windows_name.as_deref().filter(|name| !name.is_empty())
+            } else {
+                case["cli"].as_str()
+            };
         // A command that is not text names no CLI, as an empty one does.
         assert_eq!(
             got.as_deref().filter(|_| !case["command"].is_null()),
@@ -1214,7 +1224,7 @@ fn the_session_probe_reads_what_the_run_left_and_names_the_fix() {
             "step": null,
             "declaredSessionDir": keep.declared_session_dir,
             "observedSessionPaths": keep.observed_session_paths,
-            "transcriptPath": keep.transcript_path.as_ref().map(|p| p.replace(&dirs.get(s(case, "runFiles").unwrap_or("")).map_or(String::new(), |d| d.to_string_lossy().into_owned()), "<RUN-DIR>")),
+            "transcriptPath": keep.transcript_path.as_ref().map(|p| p.replace(&dirs.get(s(case, "runFiles").unwrap_or("")).map_or(String::new(), |d| d.to_string_lossy().into_owned()), "<RUN-DIR>").replace('\\', "/")),
             "files": keep.files,
             "bytes": keep.bytes,
             "warnings": keep.warnings,

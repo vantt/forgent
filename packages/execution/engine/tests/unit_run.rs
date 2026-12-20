@@ -4,6 +4,8 @@
 //! Node's tests never pinned: a caller that dies or stalls fails the event closed, a recheck that is refused or
 //! unanswered lets nothing commit, a stray unprefixed line is never read as a message.
 
+mod common;
+
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
@@ -134,13 +136,29 @@ fn a_verify_run_proves_a_verdict_only_when_the_check_ran_to_an_end() {
     let pass = run_verify("exit 0", &dir, Duration::from_secs(20));
     assert_eq!(pass.verdict, Verdict::Pass);
     assert!(pass.output_digest.starts_with("sha256:"));
-    let findings = run_verify("echo found; exit 3", &dir, Duration::from_secs(20));
+    let findings = run_verify(
+        if cfg!(windows) {
+            "echo found& exit 3"
+        } else {
+            "echo found; exit 3"
+        },
+        &dir,
+        Duration::from_secs(20),
+    );
     assert_eq!(
         (findings.verdict.clone(), findings.status),
         (Verdict::Findings, Some(3))
     );
     assert_eq!(findings.tail, "found");
-    let timeout = run_verify("sleep 30", &dir, Duration::from_millis(200));
+    let timeout = run_verify(
+        if cfg!(windows) {
+            "ping -n 31 127.0.0.1 > nul"
+        } else {
+            "sleep 30"
+        },
+        &dir,
+        Duration::from_millis(200),
+    );
     assert_eq!(timeout.verdict, Verdict::Infrastructure("timeout"));
     assert_eq!(timeout.how, "timed out after 200ms");
     assert_eq!(outcome_of_verify(&timeout), "execution-failure");
@@ -151,8 +169,13 @@ fn a_verify_command_never_sees_the_parent_tickets_progress_path_and_keeps_the_re
 ) {
     std::env::set_var("FGOS_HEAD_TICKET_PROGRESS", "/tmp/parent.progress");
     std::env::set_var("FGOS_VERIFY_KEEPS_THIS", "kept");
+    // `cmd` leaves an unset `%VAR%` as it is written, so the Windows command asks `defined` instead.
     let ran = run_verify(
-        "echo \"progress=[$FGOS_HEAD_TICKET_PROGRESS] other=[$FGOS_VERIFY_KEEPS_THIS]\"",
+        if cfg!(windows) {
+            "if defined FGOS_HEAD_TICKET_PROGRESS (echo progress=[leaked]) else (echo progress=[] other=[%FGOS_VERIFY_KEEPS_THIS%])"
+        } else {
+            "echo \"progress=[$FGOS_HEAD_TICKET_PROGRESS] other=[$FGOS_VERIFY_KEEPS_THIS]\""
+        },
         &std::env::temp_dir(),
         Duration::from_secs(20),
     );
@@ -1371,9 +1394,13 @@ mod run_loop_vectors {
             assert_eq!(answer_of(got), case["answer"], "{}", case["value"]);
         }
         for case in s["pinInputs"].as_array().unwrap() {
+            // Pinned inputs are absolute paths; the vectors name them in their POSIX spelling.
             assert_eq!(
-                answer_of(checked_pin_inputs(given(&case["value"])).map(Value::from)),
-                case["answer"],
+                answer_of(
+                    checked_pin_inputs(given(&crate::common::native(case["value"].clone())))
+                        .map(Value::from)
+                ),
+                crate::common::native(case["answer"].clone()),
                 "{}",
                 case["value"]
             );
@@ -4831,6 +4858,8 @@ mod run_unit_runs {
             ));
             fs::create_dir_all(root.join("repo")).unwrap();
             fs::create_dir_all(root.join("tree")).unwrap();
+            // The record names the real path, plainly; a temp directory may be reached by a short name (`RUNNER~1`).
+            let root = fgos_process::path::plain_path(&fs::canonicalize(&root).unwrap());
             let root_text = root.display().to_string();
             let mut options = placeholders(&case["options"], &root_text);
             let port_answers = options.as_object_mut().unwrap().shift_remove("port");

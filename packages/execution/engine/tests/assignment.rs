@@ -234,7 +234,17 @@ fn declared_assignments_are_built_stamped_and_refused_as_node_did() {
             .as_str()
             .is_some_and(|m| m.contains("<repo>"))
         {
-            json!({ "error": { "message": want["error"]["message"].as_str().unwrap().replace("<repo>", repo.to_str().unwrap()) } })
+            let message = want["error"]["message"]
+                .as_str()
+                .unwrap()
+                .replace("<repo>", repo.to_str().unwrap());
+            // The recorded path is joined with `/`; the platform joins it with its own separator.
+            let message = if cfg!(windows) {
+                message.replace('/', "\\")
+            } else {
+                message
+            };
+            json!({ "error": { "message": message } })
         } else {
             want.clone()
         };
@@ -490,7 +500,7 @@ fn the_brief_and_its_pointer_are_the_text_node_wrote() {
                 "effectiveExecutionContractPath"
             ]
             .iter()
-            .map(|k| want[k].as_str().unwrap().to_string())
+            .map(|k| crate::common::native_abs(want[k].as_str().unwrap()))
             .collect::<Vec<_>>()
             .iter()
             .collect::<Vec<_>>(),

@@ -304,7 +304,7 @@ fn lay_out(files: &Value) -> Scratch {
 
 fn relative(dir: &Path, path: &Option<PathBuf>) -> Value {
     path.as_ref().map_or(Value::Null, |p| {
-        json!(p.strip_prefix(dir).unwrap().to_string_lossy())
+        common::posix(json!(p.strip_prefix(dir).unwrap().to_string_lossy()))
     })
 }
 
@@ -636,7 +636,9 @@ fn a_worker_home_is_provisioned_with_the_five_items_or_refused_leaving_nothing()
         let source = source_home(&case["trusted"]);
         let extra = &case["extra"];
         let run_id = extra["runId"].as_str().unwrap_or("run-1");
-        let workspace = extra["workspacePath"].as_str().unwrap_or("/repo/wt");
+        let workspace_text =
+            common::native_abs(extra["workspacePath"].as_str().unwrap_or("/repo/wt"));
+        let workspace = workspace_text.as_str();
         let want = &case["out"];
         let got = PermissionMode::parse(opt(&case["permissionMode"])).and_then(|mode| {
             create_worker_home(
@@ -670,11 +672,12 @@ fn a_worker_home_is_provisioned_with_the_five_items_or_refused_leaving_nothing()
                     want_tree.keys().collect::<Vec<_>>()
                 );
                 for (file, entry) in want_tree {
-                    assert_eq!(
-                        got_tree[file].1,
-                        entry["content"].as_str().unwrap(),
-                        "{file}"
+                    // The trust entry is keyed by the workspace as it was given, JSON-escaped in the file.
+                    let content = entry["content"].as_str().unwrap().replace(
+                        "/repo/wt",
+                        &common::json_escaped(&common::native_abs("/repo/wt")),
                     );
+                    assert_eq!(got_tree[file].1, content, "{file}");
                 }
                 #[cfg(unix)]
                 assert_eq!(got_tree[".claude/.credentials.json"].0, 0o600);
@@ -693,7 +696,7 @@ fn a_worker_home_is_provisioned_with_the_five_items_or_refused_leaving_nothing()
         &CreateWorkerHome {
             run_id: "r",
             source_home: &source,
-            workspace_path: "/repo/wt",
+            workspace_path: &common::native_abs("/repo/wt"),
             repo_root: "/repo",
             permission_mode: PermissionMode::Ask,
         },
@@ -728,7 +731,7 @@ fn only_a_home_this_module_made_is_redacted_or_removed_and_a_live_process_in_it_
         &CreateWorkerHome {
             run_id: "r",
             source_home: &source_home(&json!(true)),
-            workspace_path: "/repo/wt",
+            workspace_path: &common::native_abs("/repo/wt"),
             repo_root: "/repo",
             permission_mode: PermissionMode::Bypass,
         },

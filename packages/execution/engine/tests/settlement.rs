@@ -177,7 +177,12 @@ fn harvest(run_dir: &Path, names: &[&str], token: &str) -> BTreeMap<String, Stri
         .filter_map(|name| {
             std::fs::read_to_string(run_dir.join(name))
                 .ok()
-                .map(|text| ((*name).to_string(), token_free(&text, token)))
+                .map(|text| {
+                    (
+                        (*name).to_string(),
+                        common::posix_text(&token_free(&text, token)),
+                    )
+                })
         })
         .collect()
 }
@@ -260,7 +265,12 @@ fn the_worker_claim_and_report_are_found_by_round_number_and_directory_order() {
             .collect::<serde_json::Map<_, _>>()
             .into();
         lay(&dir, &files);
-        let rel = |p: PathBuf| p.strip_prefix(&dir).unwrap().to_string_lossy().into_owned();
+        let rel = |p: PathBuf| {
+            p.strip_prefix(&dir)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/")
+        };
         let name = &case["name"];
         assert_eq!(
             rel(resolve_worker_artifact_path(
@@ -644,7 +654,7 @@ fn a_refused_lease_settles_as_a_provider_failure() {
             "classification",
         ] {
             assert_eq!(
-                result.get(key).cloned().unwrap_or(Value::Null),
+                common::posix(result.get(key).cloned().unwrap_or(Value::Null)),
                 case["resultFields"][key],
                 "{name}: {key}"
             );
@@ -683,6 +693,19 @@ fn a_refused_lease_that_was_settled_by_another_path_answers_with_that_result() {
 
 // ---- steps ---------------------------------------------------------------------------------------------------
 
+/// The workspaces a trust vector names (`/work/p`, ...) as a trust store holds them on this platform: absolute, with a
+/// backslash escaped the way TOML and JSON strings both write it.
+fn workspaces_native(text: &str) -> String {
+    ["/work/p", "/work/q", "/work/other", "/work/z"]
+        .iter()
+        .fold(text.to_owned(), |text, workspace| {
+            text.replace(
+                workspace,
+                &common::json_escaped(&common::native_abs(workspace)),
+            )
+        })
+}
+
 #[test]
 fn cleanup_trust_takes_back_only_what_the_controller_wrote() {
     // The machine lock every trust-store edit takes lives under the state root: keep it inside scratch space.
@@ -697,7 +720,14 @@ fn cleanup_trust_takes_back_only_what_the_controller_wrote() {
         let run_dir = scratch("trust");
         let mut context = case["context"].clone();
         if let Some(object) = context.as_object_mut() {
-            let store = object.remove("store");
+            let store = object.remove("store").map(|store| match store {
+                Value::String(text) => json!(workspaces_native(&text)),
+                other => other,
+            });
+            if let Some(path) = object.get("projectPath").and_then(Value::as_str) {
+                let native = common::native_abs(path);
+                object.insert("projectPath".into(), json!(native));
+            }
             let target = object
                 .get("target")
                 .and_then(Value::as_str)
@@ -720,7 +750,7 @@ fn cleanup_trust_takes_back_only_what_the_controller_wrote() {
         for (rel, after) in case["storeAfter"].as_object().unwrap() {
             assert_eq!(
                 std::fs::read_to_string(run_dir.join(rel)).unwrap(),
-                after.as_str().unwrap(),
+                workspaces_native(after.as_str().unwrap()),
                 "{name}: {rel}"
             );
         }
@@ -989,13 +1019,13 @@ fn the_entry_answers_one_line_and_the_exit_code_the_host_route_expects() {
             .and_then(Value::as_object)
             .map(|o| {
                 o.iter()
-                    .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
+                    .map(|(k, v)| (k.clone(), common::native_abs(v.as_str().unwrap())))
                     .collect()
             })
             .unwrap_or_else(|| {
                 [
-                    ("FGOS_STATE_ROOT".to_string(), "/s".to_string()),
-                    ("HOME".to_string(), "/h".to_string()),
+                    ("FGOS_STATE_ROOT".to_string(), common::native_abs("/s")),
+                    ("HOME".to_string(), common::native_abs("/h")),
                 ]
                 .into()
             });

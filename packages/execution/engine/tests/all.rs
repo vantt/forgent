@@ -12,12 +12,19 @@ mod accounts;
 #[path = "assignment.rs"]
 mod assignment;
 
+// The three confinement files (driver, policy, request) replay the bwrap cage the Node modules built: POSIX roots,
+// owner modes, symbolic links and `/usr/bin/bwrap`. The cage exists on Unix hosts only, as `confinement_cleanup`'s own
+// target says; on Windows a seat that needs confinement is refused by name (`posture-unavailable`, docs/platform/git/spec.md).
+// Named gap: backlog row p-g4wltf3zwd.
+#[cfg(unix)]
 #[path = "confinement_driver.rs"]
 mod confinement_driver;
 
+#[cfg(unix)]
 #[path = "confinement_policy.rs"]
 mod confinement_policy;
 
+#[cfg(unix)]
 #[path = "confinement_request.rs"]
 mod confinement_request;
 

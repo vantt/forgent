@@ -40,11 +40,21 @@ fn scratch(tag: &str) -> common::Scratch {
 
 /// A vector's `$ROOT` is the scratch directory the test rebuilds the same layout in.
 fn rooted(value: &Value, root: &Path) -> Value {
-    serde_json::from_str(&value.to_string().replace("$ROOT", &root.to_string_lossy())).unwrap()
+    serde_json::from_str(
+        &value
+            .to_string()
+            .replace("$ROOT", &common::json_escaped(&root.to_string_lossy())),
+    )
+    .unwrap()
 }
 
 fn unrooted(value: &Value, root: &Path) -> Value {
-    serde_json::from_str(&value.to_string().replace(&*root.to_string_lossy(), "$ROOT")).unwrap()
+    serde_json::from_str(
+        &value
+            .to_string()
+            .replace(&common::json_escaped(&root.to_string_lossy()), "$ROOT"),
+    )
+    .unwrap()
 }
 
 // ---- legality ----------------------------------------------------------------------------------------------
