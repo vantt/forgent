@@ -130,3 +130,31 @@ Scratch run 50649276738 (`fgos`) is green on Windows; run 50646877713 had `fgos-
 Named gaps (rows): p-sxjkhfvguz (head tickets need the Unix head request socket: `git_incidents` ticket read, `supervision`
 done-while-release-runs), p-nltemxpxeu (session-start hook is a stub on Windows: `outside_text` session start), p-qsirjkysny (the unit
 harness cannot serve the borrow helper: two reset tests and the tail of the held-lock test).
+
+## Addendum: the detached sync child on Windows
+
+Cause: every `fgos init` on Windows recorded the fault `event-store-end-trigger: event-store-sync-child: no detached spawn on
+this platform` (5 cases of `test/observe/invocation-fault-log.test.mjs`, run 50678577510 shard 4/6). `spawn_sync_child` in
+`apps/fgos/src/invocation_doors.rs` was a Unix-only function with a `cfg(not(unix))` stub that still said the Event Store
+does not run off Unix, while the Windows Event Store driver has landed.
+
+Fix (one commit):
+- `fgos_process::detached::spawn_detached` (Windows) has the signature and contract of `fgos_process::mapped::spawn_detached`
+  (Unix): `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` (no console or window of the caller, own process group), stdin null,
+  stdout and stderr to the log (append, create) or null, the caller's environment minus the containment watch token and
+  `env_remove`, plus `env`; the handle is dropped at once so the child outlives the caller. `CREATE_BREAKAWAY_FROM_JOB` is not
+  set: it fails with access denied where the parent's job forbids breakaway.
+- `fgos_process::spawn_detached` is the one name on both platforms (re-export); the stub and the `cfg(unix)` gates on
+  `spawn_sync_child` and `sync_child_args` are deleted.
+- The same stub pattern in `wiring/workflow.rs` (a non-Unix `spawn_detached` that used a bare `Command` with no detach flags)
+  now goes through the same door; its Unix body is unchanged.
+- Unix (Linux and macOS) code paths are byte-identical.
+
+Not changed on purpose (Unix-only features, not the Event Store): `rotate.rs` `spawn_executor`, `gateway_control.rs`
+`spawn_gateway`, `head_relay.rs` `spawn_host_detached` (head sockets and gateway are Unix-only by their own contracts).
+`mutation-census.v1.json` regenerated (the new Windows spawn site is counted, 0 undeclared).
+
+Proof: Windows scratch runs 50683744750 (`cargo test -p fgos -p fgos-process`: all result lines ok, no failure; `test/observe/*`:
+12 of 12 pass including all 7 invocation-fault-log cases) and 50686368748 (the final tip). Linux: `cargo fmt --check`,
+`cargo clippy --locked -p fgos -p fgos-process --all-targets -- -D warnings`, `cargo test -p fgos -p fgos-process` green,
+`test/observe/invocation-fault-log.test.mjs` 7 of 7, git-one-door scan 0 undeclared.
