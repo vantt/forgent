@@ -700,6 +700,18 @@ mod tests {
             );
         }
 
+        // A drive-lettered state root (Git Bash hands one over on Windows, with backslashes) is absolute: the shim goes
+        // on to look for the release and names it, instead of refusing the root.
+        for root in ["C:/Users/runner/state", r"C:\Users\runner\state"] {
+            let out = run_shim(&rel_scene.shim, &path, &[("FGOS_STATE_ROOT", root)]);
+            assert_eq!(out.status.code(), Some(3), "{root}");
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(
+                stderr.contains("active release entry not found: C:/Users/runner/state/releases/"),
+                "{root}: {stderr}"
+            );
+        }
+
         let absent_scene = shim_scene("absent", "");
         std::fs::remove_file(
             absent_scene
