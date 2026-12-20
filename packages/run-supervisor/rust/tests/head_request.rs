@@ -7331,3 +7331,69 @@ fn the_retired_route_name_head_request_is_refused_head_restart_required_naming_b
     );
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn head_write_line_adds_one_line_at_the_top_or_bottom_of_a_file_over_the_frame_cap_sent_as_the_line_only(
+) {
+    let served = serve(
+        "write-line",
+        DONE_LINE,
+        Ok(true),
+        &[WRITE_VERB],
+        Duration::from_secs(5),
+    );
+    write_project(&served.dir);
+    let backlog = served.dir.join("docs/backlog.md");
+    // A file larger than a frame, whose last line has no newline: the request that edits it stays small.
+    let big = format!("{}last", "row\n".repeat(MAX_FRAME_BYTES));
+    fs::write(&backlog, &big).unwrap();
+    let top = write_request(
+        &served.socket,
+        json!({"path": "docs/backlog.md", "line": "first", "at": "top"}),
+    );
+    assert_eq!(top["result"], "done", "{top}");
+    let bottom = write_request(
+        &served.socket,
+        json!({"path": "docs/backlog.md", "line": "final", "at": "bottom"}),
+    );
+    assert_eq!(bottom["result"], "done", "{bottom}");
+    assert_eq!(
+        fs::read_to_string(&backlog).unwrap(),
+        format!("first\n{big}\nfinal\n"),
+        "one line at each end, a missing last newline supplied"
+    );
+    assert_eq!(
+        bottom["data"]["bytes"],
+        big.len() + "first\n".len() + "\nfinal\n".len()
+    );
+    // The shapes the host refuses, each writing nothing.
+    for (args, code) in [
+        (json!({"path": "docs/backlog.md", "line": "x"}), "bad-args"),
+        (
+            json!({"path": "docs/backlog.md", "line": "x", "at": "middle"}),
+            "bad-args",
+        ),
+        (
+            json!({"path": "docs/backlog.md", "line": "a\nb", "at": "top"}),
+            "bad-args",
+        ),
+        (
+            json!({"path": "docs/backlog.md", "line": "", "at": "top"}),
+            "bad-args",
+        ),
+        (
+            json!({"path": "docs/backlog.md", "line": "x", "at": "top", "content": "y"}),
+            "bad-args",
+        ),
+        (
+            json!({"path": "docs/missing.md", "line": "x", "at": "top"}),
+            "not-a-file",
+        ),
+    ] {
+        let reply = write_request(&served.socket, args.clone());
+        assert_eq!(reply["code"], code, "{args}: {reply}");
+    }
+    assert!(fs::read_to_string(&backlog)
+        .unwrap()
+        .starts_with("first\nrow\n"));
+}

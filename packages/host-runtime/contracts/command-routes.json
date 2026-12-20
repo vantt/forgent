@@ -1487,7 +1487,9 @@
         "json",
         "help",
         "path",
-        "base"
+        "base",
+        "line",
+        "at"
       ]
     },
     "store": "none"

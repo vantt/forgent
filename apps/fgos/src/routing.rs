@@ -574,7 +574,7 @@ fn refuse_over_frame_cap(frame: &str, args: &serde_json::Value) -> Result<(), St
         serde_json::json!({ "type": "REQUEST", "id": id, "verb": frame, "args": args }).to_string();
     if encoded.len() > MAX_FRAME_BYTES {
         return Err(format!(
-            "text-over-cap: the request is {} bytes encoded and a frame holds at most {MAX_FRAME_BYTES}",
+            "request-too-large: the request is {} bytes encoded and a frame holds at most {MAX_FRAME_BYTES}",
             encoded.len()
         ));
     }
@@ -699,7 +699,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         "session start" => &["name", "for-question"],
         "session rotate" => &["name", "reason"],
         "session stop" => &["name", "reason", "wake-at", "plan", "phase"],
-        "session write" => &["base"],
+        "session write" => &["base", "line", "at"],
         "session save" => &["message"],
         "release run" => &["rollback", "keep-checkout"],
         "release check" => &["worktree", "keep-checkout", "no-reuse"],
@@ -773,7 +773,10 @@ pub fn confined_head_call(
             .take(2)
             .map(|w| w.to_string_lossy().into_owned())
             .collect();
-        if head_socket && words == ["session", "write"] {
+        let one_line = cli_args
+            .iter()
+            .any(|w| w.to_string_lossy().starts_with("--line"));
+        if head_socket && words == ["session", "write"] && !one_line {
             return Some(Err("bad-args: session write reads the new content from stdin: fgos session write <path> < new-content".to_owned()));
         }
         confined_head_call_with_reader(cli_args, head_socket, &mut std::io::empty())
@@ -1022,6 +1025,28 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     return Err("bad-args: session write takes one path: fgos session write <path> < new-content".to_owned());
                 };
                 args.insert("path".to_owned(), json!(path));
+                // The insert form sends the line alone, never the file: the way into a file over the frame cap.
+                if let Some(line) = call.value("line")? {
+                    let at = call.value("at")?.ok_or(
+                        "bad-args: session write --line needs --at top|bottom: fgos session write <path> --line <text> --at top|bottom",
+                    )?;
+                    if !matches!(at.as_str(), "top" | "bottom") {
+                        return Err(format!("bad-args: --at needs top or bottom, got {at}"));
+                    }
+                    if line.is_empty() || line.contains(['\n', '\r']) {
+                        return Err(
+                            "bad-args: --line is one non-empty line without a line break"
+                                .to_owned(),
+                        );
+                    }
+                    args.insert("line".to_owned(), json!(line));
+                    args.insert("at".to_owned(), json!(at));
+                    text(&mut args, "base", "base")?;
+                    return Ok(Value::Object(args));
+                }
+                if call.value("at")?.is_some() {
+                    return Err("bad-args: session write --at goes with --line <text>".to_owned());
+                }
                 use std::io::Read;
                 let mut bytes = Vec::new();
                 stdin
@@ -1032,7 +1057,9 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     })?;
                 if bytes.len() as u64 > MAX_WRITE_INPUT_BYTES {
                     return Err(format!(
-                        "request-too-large: the new content is more than {MAX_WRITE_INPUT_BYTES} bytes, the most `session write` reads from stdin"
+                        "request-too-large: the new content is over the {MAX_WRITE_INPUT_BYTES} bytes `session write` reads from stdin ({} bytes were read before it stopped), and a request frame holds at most {}; add one line to a large file with --line <text> --at top|bottom",
+                        bytes.len(),
+                        fgos_run_supervisor::go_channel::MAX_FRAME_BYTES
                     ));
                 }
                 let content = String::from_utf8(bytes)
@@ -1885,7 +1912,11 @@ mod confined_tests {
             })
             .unwrap()
             .unwrap_err();
-        assert!(err.starts_with("text-over-cap: "), "{err}");
+        assert!(err.starts_with("request-too-large: "), "{err}");
+        assert!(
+            err.contains("80163 bytes") && err.contains("at most 65536"),
+            "{err}"
+        );
 
         let fits = std::io::Cursor::new(vec![b'x'; 60_000]);
         let call =
@@ -2387,6 +2418,62 @@ mod confined_tests {
                 json!({"path": "plans/backlog/p.md", "content": "new\n", "base": "abc"})
             )
         );
+        // The insert form sends the line alone and reads no stdin; its refusals name what to write.
+        let line = built(&[
+            "session",
+            "write",
+            "plans/log.md",
+            "--line",
+            "- 2026-12-20 one entry",
+            "--at",
+            "top",
+        ]);
+        assert_eq!(
+            (line.verb, line.args),
+            (
+                "session write",
+                json!({"path": "plans/log.md", "line": "- 2026-12-20 one entry", "at": "top"})
+            )
+        );
+        for (argv, why) in [
+            (
+                &["session", "write", "p.md", "--line", "x"][..],
+                "--at top|bottom",
+            ),
+            (
+                &["session", "write", "p.md", "--line", "x", "--at", "mid"][..],
+                "top or bottom",
+            ),
+            (
+                &["session", "write", "p.md", "--line", "", "--at", "top"][..],
+                "non-empty line",
+            ),
+            (
+                &["session", "write", "p.md", "--at", "top"][..],
+                "goes with --line",
+            ),
+        ] {
+            let refused = confined(argv).unwrap().unwrap_err();
+            assert!(refused.contains(why), "{argv:?}: {refused}");
+        }
+        // Over the stdin cap the refusal names the limit, the bytes read and the frame cap.
+        let big = vec![b'x'; MAX_WRITE_INPUT_BYTES as usize + 10];
+        let refused = confined_head_call_with_reader(
+            &os(&["session", "write", "plans/log.md"]),
+            true,
+            &mut std::io::Cursor::new(big),
+        )
+        .unwrap()
+        .unwrap_err();
+        for part in [
+            "request-too-large",
+            &MAX_WRITE_INPUT_BYTES.to_string(),
+            &(MAX_WRITE_INPUT_BYTES + 1).to_string(),
+            "at most 65536",
+            "--at top|bottom",
+        ] {
+            assert!(refused.contains(part), "{part}: {refused}");
+        }
         let plain = built(&["session", "write", "plans/backlog/p.md"]);
         assert!(
             plain.args.get("base").is_none(),

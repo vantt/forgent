@@ -420,6 +420,27 @@ fn a_catch_up_whose_merge_slot_is_held_briefly_waits_and_succeeds_once_it_is_rel
     );
 }
 
+/// A line insert into a file over the frame cap is committed alone and pushed, whatever the file's size: the request
+/// carries the line only.
+fn a_line_insert_into_a_file_over_the_frame_cap_lands(scene: &Scene) {
+    let big = "row\n".repeat(30_000);
+    assert!(big.len() > 65_536);
+    let reply = scene.write("docs/note.md", &big);
+    assert_eq!(reply["result"], "done", "{reply}");
+    let reply = scene.request(json!({"path": "docs/note.md", "line": "newest", "at": "top"}));
+    assert_eq!(reply["result"], "done", "{reply}");
+    assert_eq!(reply["data"]["commit"], scene.remote_tip(), "{reply}");
+    assert_eq!(
+        fs::read_to_string(scene.project.join("docs/note.md")).unwrap(),
+        format!("newest\n{big}")
+    );
+    let reply = scene.request(json!({"path": "docs/note.md", "line": "oldest", "at": "bottom"}));
+    assert_eq!(reply["result"], "done", "{reply}");
+    assert!(fs::read_to_string(scene.project.join("docs/note.md"))
+        .unwrap()
+        .ends_with("row\noldest\n"));
+}
+
 /// A write based on a blob a newer remote commit replaced is refused and the newer content survives; the current
 /// blob id is accepted. (A step of the scene's one scenario: the scene holds process-wide state, so only one runs.)
 fn a_stale_base_is_refused_and_the_current_one_written(scene: &Scene) {
@@ -652,6 +673,7 @@ fn a_secretary_heads_write_is_fast_forwarded_committed_alone_pushed_and_never_fo
 
     a_publish_settles_the_pending_chain_of_a_killed_writer_then_publishes(&scene);
     a_new_backlog_item_is_created_validated_and_published_alone(&scene);
+    a_line_insert_into_a_file_over_the_frame_cap_lands(&scene);
         },
     );
 }

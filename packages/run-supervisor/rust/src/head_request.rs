@@ -813,17 +813,49 @@ fn is_blob_oid(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// [`WRITE_VERB`], the checks: `args` is `{path, content}` and optionally `base`, all strings and `base` a blob id (`bad-args`), the path
+/// What a [`WRITE_VERB`] puts in the file: the whole new content, or one line the host adds at the top or the bottom of
+/// the file as it stands at the write (the insert form, which keeps a request small whatever the file's size).
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum Change<'a> {
+    Content(&'a str),
+    Line { line: &'a str, at_top: bool },
+}
+
+impl Change<'_> {
+    /// The new file content when the file now holds `current`: a line goes on its own line, and a bottom insert after a
+    /// last line that lacks its newline starts a new line.
+    fn apply(&self, current: &str) -> String {
+        match *self {
+            Change::Content(content) => content.to_owned(),
+            Change::Line { line, at_top: true } => format!("{line}\n{current}"),
+            Change::Line {
+                line,
+                at_top: false,
+            } => {
+                let gap = if current.is_empty() || current.ends_with('\n') {
+                    ""
+                } else {
+                    "\n"
+                };
+                format!("{current}{gap}{line}\n")
+            }
+        }
+    }
+}
+
+/// [`WRITE_VERB`], the checks: `args` is `{path, content}` or `{path, line, at}` (`at` is `top` or `bottom`, `line` one
+/// non-empty line) and optionally `base`, all strings and `base` a blob id (`bad-args`), the path
 /// is plain and relative (`path-invalid`) and named exactly by an entry of `writes` (`path-not-granted`). Returns the
-/// path, the content and the base (the git blob id of the content the writer read) when given.
+/// path, the change and the base (the git blob id of the content the writer read) when given.
 pub fn granted_write<'a>(
     writes: &[String],
     args: &'a Value,
-) -> Result<(&'a str, &'a str, Option<&'a str>), WriteRefusal> {
+) -> Result<(&'a str, Change<'a>, Option<&'a str>), WriteRefusal> {
     let bad = || {
         write_refused(
             "bad-args",
-            "args must be {path, content} and optionally base, all strings".to_string(),
+            "args must be {path, content} or {path, line, at}, and optionally base, all strings"
+                .to_string(),
         )
     };
     let object = args.as_object().ok_or_else(bad)?;
@@ -840,12 +872,32 @@ pub fn granted_write<'a>(
             Some(oid)
         }
     };
-    if object.len() != 2 + usize::from(base.is_some()) {
-        return Err(bad());
-    }
     let text = |name: &str| args[name].as_str();
-    let (Some(rel), Some(content)) = (text("path"), text("content")) else {
-        return Err(bad());
+    let rel = text("path").ok_or_else(bad)?;
+    let change = match (text("content"), text("line"), text("at")) {
+        (Some(content), None, None) if object.len() == 2 + usize::from(base.is_some()) => {
+            Change::Content(content)
+        }
+        (None, Some(line), Some(at)) if object.len() == 3 + usize::from(base.is_some()) => {
+            if line.is_empty() || line.contains(['\n', '\r', '\0']) {
+                return Err(write_refused(
+                    "bad-args",
+                    "line must be one non-empty line, without a line break".to_string(),
+                ));
+            }
+            let at_top = match at {
+                "top" => true,
+                "bottom" => false,
+                _ => {
+                    return Err(write_refused(
+                        "bad-args",
+                        "at must be top or bottom".to_string(),
+                    ))
+                }
+            };
+            Change::Line { line, at_top }
+        }
+        _ => return Err(bad()),
     };
     if !plain_relative(rel) {
         return Err(write_refused("path-invalid", None));
@@ -853,7 +905,7 @@ pub fn granted_write<'a>(
     if !writes.iter().any(|granted| names_grant(granted, rel)) {
         return Err(write_refused("path-not-granted", None));
     }
-    Ok((rel, content, base))
+    Ok((rel, change, base))
 }
 
 /// Whether the grant entry `granted` names `rel`: exactly, or, for an entry ending in `/*` over a plain directory, as a
@@ -957,7 +1009,7 @@ fn write_and_publish(
         code: why.code,
         detail: why.detail,
     };
-    let (rel, content, base) = match granted_write(&cfg.writes, args) {
+    let (rel, change, base) = match granted_write(&cfg.writes, args) {
         Ok(granted) => granted,
         Err(why) => return refuse_with(why),
     };
@@ -965,7 +1017,10 @@ fn write_and_publish(
         code: "write-path-unreadable",
         detail: Some(format!("{}: {}", why.code, why.detail)),
     };
-    let create = may_create(&cfg.writes, rel);
+    // A line goes into a file that exists; only a whole content may create one.
+    let create = may_create(&cfg.writes, rel) && matches!(change, Change::Content(_));
+    // A line insert with no base applies to the file as the catch-up leaves it: there is no copy it was based on.
+    let check_base = base.is_some() || matches!(change, Change::Content(_));
     // A file a `/*` grant may create is checked again after the catch-up: one that appears meanwhile was not the
     // writer's to replace blind.
     let file_exists = || match open_granted(&cfg.cwd, rel, create) {
@@ -1033,6 +1088,7 @@ fn write_and_publish(
         }
     }
     match expected {
+        Some(_) if !check_base => {}
         Some(expected) => match read_oid() {
             Ok(current) if current == expected => {}
             Ok(current) => {
@@ -1063,6 +1119,23 @@ fn write_and_publish(
         std::fs::read(cfg.cwd.join(rel)).ok()
     } else {
         None
+    };
+    let built;
+    let content: &str = match change {
+        Change::Content(content) => content,
+        Change::Line { .. } => {
+            let current = match original.as_deref().map(std::str::from_utf8) {
+                Some(Ok(current)) => current,
+                _ => {
+                    return Outcome::Refused {
+                        code: "write-path-unreadable",
+                        detail: Some(format!("{rel} cannot be read as UTF-8 text to add a line")),
+                    }
+                }
+            };
+            built = change.apply(current);
+            &built
+        }
     };
     let bytes = match install_granted(&cfg.cwd, rel, content, create) {
         Ok(bytes) => bytes,

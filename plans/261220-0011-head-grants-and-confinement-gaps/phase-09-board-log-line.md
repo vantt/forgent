@@ -1,6 +1,6 @@
 # Phase 09: One board-log line from a confined head
 
-Parked: mechanism question open; lifts: q-sykfwliuxq
+Owner answered A (the one-line insert form) in chat on 2026-12-20 (q-sykfwliuxq; store answer pending).
 
 Row: p-kh3wz44afb. Capability: `code:implement`.
 
@@ -18,18 +18,21 @@ Row: p-kh3wz44afb. Capability: `code:implement`.
 
 ## Steps
 
-1. Not parked: make every `request-too-large` refusal name the limit it hit and the size sent (frame cap or input
+1. Make every `request-too-large` refusal name the limit it hit and the size sent (frame cap or input
    cap), on both the client and the host side.
-2. Per the answer: (A, recommended) `session write` takes a one-line insert form (a line and `--at top|bottom`), sent
-   as the line only, applied by the host to the file at the land; or (B) the board log is split by month and the
-   board's instructions name the current file.
+2. Answer A: `session write` takes a one-line insert form (a line and `--at top|bottom`), sent
+   as the line only, applied by the host to the file at the land.
 3. Owning tests in `apps/fgos/tests/session_write_publish.rs`: a line insert into a file over the frame cap lands;
    an oversized frame is refused naming the limit.
 
 ## Verify
 
-`cargo test -p fgos --test session_write_publish` passes; `fgos coding test run --base c03ada21412b4c271dcdb5d000901dab41946bad` green.
+`cargo test -p fgos --test session_write_publish`, `cargo test -p fgos-run-supervisor --test all head_write` and `cargo test -p fgos --bin fgos confined_tests` pass; `fgos coding test run --base c03ada21412b4c271dcdb5d000901dab41946bad` green.
 
 ## Rollback
 
 Revert the phase commit.
+
+## Done notes
+
+On main the client frame cap and the host's oversize `bad-frame` already named limit and size; this phase unified the frame-cap code to `request-too-large` (was `text-over-cap` in `routing.rs`), made the stdin refusal name bytes read and the frame cap, and added the insert form (`--line`, `--at`). Owning proofs: `head_write_line_adds_one_line_at_the_top_or_bottom_of_a_file_over_the_frame_cap_sent_as_the_line_only` (host rules), `a_line_insert_into_a_file_over_the_frame_cap_lands` (wiring), `confined_tests` (client). The supervisor's grant (`plans`, `plans/backlog/*`) does not name the board log path for `session write` (`names_grant` is exact or one level under `<dir>/*`); widening it is a grant question left to the owner.
