@@ -2,15 +2,17 @@
 contract: plan-v1
 title: "The stage and upgrade commands of the local release steps point at a fixed release path even when the cache build directory is used"
 lane: fast
-status: ready
+status: withdrawn
 priority: P3
 blockedBy: []
-base: b9abfdedb1925187f0848cb2ed422f4d74072d28
+base: 693fd51ee8e30d87fd71cb24cd0a50eb4d3b9cde
+lead: head:lead-forgent-261220-1408-fast-p-fee0a
 host: fg-server-sqs7es
 source:
   - p-stne6udwdg
 footprint:
   - plans/261220-1408-fast-p-stne6udwdg/**
+  - docs/how-to/measure-a-real-case.md
 created: 2026-12-20
 ---
 
@@ -40,7 +42,7 @@ The stage and upgrade commands of the local release steps point at a fixed relea
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-stne6udwdg](phase-01-fast-lane.md) | - | `plans/261220-1408-fast-p-stne6udwdg/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-stne6udwdg](phase-01-fast-lane.md) | - | `plans/261220-1408-fast-p-stne6udwdg/**`, `docs/how-to/measure-a-real-case.md` | 1 | running |
 
 ## Unattended run
 

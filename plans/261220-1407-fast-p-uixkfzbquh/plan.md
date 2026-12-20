@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "The local release recipe in measure-a-real-case.md builds too little: it needs the whole workspace"
 lane: fast
-status: ready
+status: withdrawn
 priority: P3
 blockedBy: []
 base: 466741509ac81b8a6755d415369230906cdc61e5
