@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "346733ebd8867f8b2a6a283f48abbbae2520c5f4712ff137f8650f175eb6ffa9",
+  "payloadDigest": "a5285d35ec2c15798a648b6829148d3d5f54f9a23e238bd3491f915c22df4b2a",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -33,8 +33,8 @@
     "apps/fgos/src/wiring/agents.rs": "74a7cf39b156f0880f58fe2aa28101841b0c30fb46746273db26dcb8b8ec6c4f",
     "apps/fgos/src/wiring/attempt_step.rs": "ff1bcfa466b8b0749d62d4dcf72667bace29aea12d98296de3485cd5317fbc79",
     "apps/fgos/src/wiring/backlog_checkpoint.rs": "94c561dcda54e2be7c477e729154d726fa820738841281a9841aac06e92842e5",
-    "apps/fgos/src/wiring/backlog_door.rs": "dc55daf930ba43e598f487836c69bbeed2927c69c32f36a8c0ae681ee3ec38d1",
-    "apps/fgos/src/wiring/backlog_host.rs": "770b49c8f84d26acc0b5d5e6ba5b872abb5d13c19703a633ca36d8083307688d",
+    "apps/fgos/src/wiring/backlog_door.rs": "e74012facec95dfbf0a8740ea6c3389d9a52e70a9875c3a23a87261ebe1c1b2f",
+    "apps/fgos/src/wiring/backlog_host.rs": "6d22f4b4cf773988db7ab4e7f36cfcfbd490719ab2d5b627f6c6438f3e7294f1",
     "apps/fgos/src/wiring/broad_root.rs": "8223277bf8631348b81b886e67c3a2b0bda2bfaf7ed1680d5a2178e695ae1ce1",
     "apps/fgos/src/wiring/can_i.rs": "3eab93cc9e7348d772cf7027472e73b626d4882ec8ffbc6278d3273e58fc2da5",
     "apps/fgos/src/wiring/context_engine.rs": "31ed96382ed229f33f7083c9295272f5ba871eedeef2b3ed4119e71be0c959b2",
@@ -81,7 +81,7 @@
     "apps/fgos/src/wiring/head_session/list.rs": "334ada939b1a71f80a691e065ab3fbf0d5a36226310470b8957c173f8ba0409e",
     "apps/fgos/src/wiring/head_session/mod.rs": "4c512fd0e2a852cd00964d0f6587520453bebe3142e9664ee404b6ccf884a389",
     "apps/fgos/src/wiring/head_session/rotate.rs": "032dfe481b61f4f6779c0f6ed596ac94ecbc7fca7b5e0fc095cf5c7296fc65c2",
-    "apps/fgos/src/wiring/head_session/start.rs": "2257288ae66c1a6e81543b89e6937a9e0793a68c61211ba935c5eba38959b96e",
+    "apps/fgos/src/wiring/head_session/start.rs": "dd95f46ee7e5ec6b2f0f5e1ee874930ed9a90f2865f19486a7ebacf35e12acf9",
     "apps/fgos/src/wiring/head_session/stop.rs": "9cb8a040cfc957a747b7554d668a6bfafb25a776419f81e03d8a3fdc5a9aeeed",
     "apps/fgos/src/wiring/head_session/vectors.rs": "0dd3c7b6793b857a6b4c5886e5629d229f9b4b4b0c6b1fe5b874673821f970da",
     "apps/fgos/src/wiring/human_gate.rs": "e4398dbc727c1b70ea5edc5eb38bb76b8bf9a3ad6844784f344226543d163aa4",
@@ -169,7 +169,7 @@
     "apps/fgos/tests/attention_definitions.rs": "ac14105e92b532c645496252427e787afef8b788f6d90ba57b7d11b2a02e71e7",
     "apps/fgos/tests/backlog_add.rs": "c909117c8a93a4858203bd862c5876d44a27dd8e762c0f48f7c6c6e0fa0a4965",
     "apps/fgos/tests/backlog_checkpoint.rs": "5c443ea74ee385a6bf3bd49d7b3afe62c985c1e7bb650cc6d6ba50d64a66503d",
-    "apps/fgos/tests/backlog_door.rs": "f357dc85da0339b2d66fb0878ecd84f9813444e2a45ef070debd7cef9af66d28",
+    "apps/fgos/tests/backlog_door.rs": "57b638df9d27a0c6c5cf6d6402a1173f5d3a42547f28f1bb74523cf84b89aa55",
     "apps/fgos/tests/backlog_door_schema.rs": "2302d24911a6ece7249ecabf6612c128432b8f8a9e7c5da8dec6d46783184f32",
     "apps/fgos/tests/cli_tests.rs": "6f10303aecefe61939418f7d14d42248c67cfcd4dd0cc7fc4eec98748b849a50",
     "apps/fgos/tests/context_engine.rs": "f33953544b69166c89dab2f393063a9c896104e0070ffd06b63e9c454e453ee2",
@@ -2544,7 +2544,7 @@
     },
     {
       "path": "apps/fgos/tests/backlog_door.rs",
-      "line": 1188,
+      "line": 1238,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
