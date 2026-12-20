@@ -531,11 +531,26 @@ impl GitDriver {
     }
 
     pub(crate) fn require_floor(&self) -> Result<()> {
-        if self.git_floor_verdict()?.supported {
-            Ok(())
-        } else {
-            Err(failure("git-floor-unsupported"))
+        let verdict = self.git_floor_verdict()?;
+        if verdict.supported {
+            return Ok(());
         }
+        let failed: Vec<&str> = verdict
+            .probes
+            .iter()
+            .filter(|probe| !probe.passed)
+            .map(|probe| probe.name.as_str())
+            .collect();
+        Err(failure("git-floor-unsupported").with_diagnostic(format!(
+            "git {} against the floor {}; failed probes: {}",
+            verdict.version,
+            verdict.minimum,
+            if failed.is_empty() {
+                "none (the version is below the floor)".to_owned()
+            } else {
+                failed.join(", ")
+            }
+        )))
     }
 
     /// Resolve only from an explicit trusted main checkout (or bare repository).
