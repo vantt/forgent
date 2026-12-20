@@ -1206,7 +1206,12 @@ pub(crate) mod tests {
                 root: &self.project.0,
                 payload_root: self.payload.0.clone(),
                 path_env: Some(self.clis.0.display().to_string()),
-                registry: Some(Some(bwrap_registry(&self.bwrap.0.join("bwrap")))),
+                registry: Some(Some(bwrap_registry(
+                    &self
+                        .bwrap
+                        .0
+                        .join(format!("bwrap{}", std::env::consts::EXE_SUFFIX)),
+                ))),
             }
         }
 
@@ -1772,7 +1777,11 @@ pub(crate) mod tests {
             root: &repo,
             payload_root: repo.clone(),
             path_env: Some(clis.0.display().to_string()),
-            registry: Some(Some(bwrap_registry(&bwrap.0.join("bwrap")))),
+            registry: Some(Some(bwrap_registry(
+                &bwrap
+                    .0
+                    .join(format!("bwrap{}", std::env::consts::EXE_SUFFIX)),
+            ))),
         };
         let (passed, message) = inputs.seat_binding_dry_bind(Ok(runner.clone()));
         assert!(passed, "{message}");
@@ -1979,7 +1988,10 @@ pub(crate) mod tests {
             "{message}"
         );
         assert!(!has(&message, "mine:frame"), "{message}");
-        world.clis.write("graph-tool", "#!/bin/sh\nexit 0\n");
+        world.clis.write(
+            &format!("graph-tool{}", std::env::consts::EXE_SUFFIX),
+            "#!/bin/sh\nexit 0\n",
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
