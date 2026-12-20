@@ -35,6 +35,7 @@ pub fn item(id: &str, status: &str) -> Item {
         created: "2026-12-01".into(),
         created_by: None,
         imported_blob: None,
+        value: Default::default(),
     }
 }
 

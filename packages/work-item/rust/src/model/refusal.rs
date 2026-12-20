@@ -22,10 +22,14 @@ pub mod code {
     pub const NOT_PROPOSED: &str = "not-proposed";
     pub const NOT_A_GOAL: &str = "not-a-goal";
     pub const STRATEGIC_THEME_UNKNOWN: &str = "strategic-theme-unknown";
+    pub const VALUE_FACT_UNKNOWN: &str = "value-fact-unknown";
+    pub const VALUE_FACT_EVIDENCE_REQUIRED: &str = "value-fact-evidence-required";
+    pub const VALUE_FACT_ON_GOAL: &str = "value-fact-on-goal";
+    pub const FACET_NEEDS_GOAL: &str = "facet-needs-goal";
 
     /// Every code the model owns: the contract's codes minus the pass-through ones and the door's own
     /// (`both-sides-changed`, `held-claimed`, `held-other-machine`). `writer-unresolved` is listed but built by the door.
-    pub const ALL: [&str; 16] = [
+    pub const ALL: [&str; 20] = [
         STALE_BASE_VERSION,
         REPLAYED_KEY,
         TRANSITION_NOT_ALLOWED,
@@ -42,6 +46,10 @@ pub mod code {
         NOT_PROPOSED,
         NOT_A_GOAL,
         STRATEGIC_THEME_UNKNOWN,
+        VALUE_FACT_UNKNOWN,
+        VALUE_FACT_EVIDENCE_REQUIRED,
+        VALUE_FACT_ON_GOAL,
+        FACET_NEEDS_GOAL,
     ];
 }
 

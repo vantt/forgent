@@ -2878,6 +2878,34 @@
               "waiting-on": {
                 "type": "string",
                 "description": "What the item waits on."
+              },
+              "mission": {
+                "type": "string",
+                "description": "What the row serves: project, workflow or self. Needs --evidence."
+              },
+              "tier": {
+                "type": "string",
+                "description": "Product priority tier: ship-faster, release-humans, dod or polish. Needs --evidence."
+              },
+              "effort": {
+                "type": "string",
+                "description": "Effort: S, M or L. Needs --evidence."
+              },
+              "risk": {
+                "type": "string",
+                "description": "Risk: low, medium or high. Needs --evidence."
+              },
+              "evidence": {
+                "type": "string",
+                "description": "Why the mission, tier, effort or risk given in the same call holds; recorded with each fact."
+              },
+              "fact-source": {
+                "type": "string",
+                "description": "Who judged the facts: set (default) or decide."
+              },
+              "done-when-facet": {
+                "type": "string",
+                "description": "The Done-when facet label of a row that serves a goal; an empty value clears it."
               }
             },
             "required": []

@@ -805,6 +805,7 @@ fn serve_call(
                         active: call.active,
                         not_before: call.not_before.clone(),
                         waiting_on: call.waiting_on.clone(),
+                        value: call.value.clone(),
                     },
                     &opts,
                 ),

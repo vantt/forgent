@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::event::{Links, Origin};
+use super::value::ValueRecord;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Item {
@@ -39,6 +40,9 @@ pub struct Item {
     pub created_by: Option<String>,
     /// Blob sha of the markdown last imported for this item.
     pub imported_blob: Option<String>,
+    /// Mission, tier, effort, risk and the Done-when facet, each written with its evidence.
+    #[serde(default)]
+    pub value: ValueRecord,
 }
 
 impl Item {
@@ -75,6 +79,7 @@ impl Item {
             created: String::new(),
             created_by: None,
             imported_blob: None,
+            value: ValueRecord::default(),
         }
     }
 

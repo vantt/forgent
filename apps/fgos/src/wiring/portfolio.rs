@@ -20,6 +20,7 @@ use fgos_host_runtime::{
 };
 use fgos_identity::mint::{random, RandomKind};
 use fgos_questions::caller::CallerSource;
+use fgos_work_item::model::value::{Fact as ValueFact, ValueFacts};
 use fgos_yaml_doc::{parse, Profile, Value};
 use question_ports::IdentityCaller;
 use serde::{Deserialize, Serialize};
@@ -550,6 +551,7 @@ fn crate_item(
         created: created.to_owned(),
         created_by: created_by.map(str::to_owned),
         imported_blob: None,
+        value: Default::default(),
     }
 }
 
@@ -2049,6 +2051,8 @@ pub struct DoorCall {
     pub active: Option<bool>,
     pub not_before: Option<String>,
     pub waiting_on: Option<String>,
+    /// `set --mission|--tier|--effort|--risk <v> --evidence <text> [--fact-source decide]` and `--done-when-facet`.
+    pub value: Option<ValueFacts>,
     /// `link`: the relation (`source`, `dependsOn`, `discoveredFrom`, `parent`, `mergedInto`, `waitsFor`, `related`, `supersedes`) and its target.
     pub relations: Vec<(String, String)>,
     pub remove: bool,
@@ -2231,6 +2235,24 @@ pub fn project_backlog_request(
             };
             call.not_before = value("not-before")?;
             call.waiting_on = value("waiting-on")?;
+            call.evidence = value("evidence")?;
+            let source = value("fact-source")?.unwrap_or_else(|| "set".to_owned());
+            let fact = |name: &str| -> Result<Option<ValueFact>, CategorisedRefusal> {
+                Ok(value(name)?.map(|v| ValueFact {
+                    value: v,
+                    evidence: call.evidence.clone().unwrap_or_default(),
+                    source: source.clone(),
+                }))
+            };
+            let facts = ValueFacts {
+                mission: fact("mission")?,
+                tier: fact("tier")?,
+                effort: fact("effort")?,
+                risk: fact("risk")?,
+                done_when_facet: value("done-when-facet")?
+                    .map(|l| Some(l).filter(|l| !l.is_empty())),
+            };
+            call.value = Some(facts).filter(|f| !f.is_empty());
         }
         "link" => {
             call.remove = switch("remove")?;

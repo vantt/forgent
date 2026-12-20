@@ -129,6 +129,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
     const HOST: &str = "apps/fgos/src/wiring/backlog_host.rs";
     const PORTFOLIO: &str = "apps/fgos/src/wiring/portfolio.rs";
     const CHECKS: &str = "packages/work-item/rust/src/model/checks.rs";
+    const VALUE: &str = "packages/work-item/rust/src/model/value.rs";
     const STAGE: &str = "packages/work-item/rust/src/model/stage.rs";
     const ARTIFACT: &str = "packages/work-item/rust/src/model/artifact.rs";
     const LAYER: &str = "packages/work-item/rust/src/model/layer.rs";
@@ -188,6 +189,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (CHECKS, "check_goal_target"),
                 (CHECKS, "check_is_goal"),
                 (CHECKS, "check_strategic_theme"),
+                (VALUE, "check_value_facts"),
                 (STAGE, "check_ceiling"),
                 (STAGE, "derive_stage"),
                 (STAGE, "not_derivable"),

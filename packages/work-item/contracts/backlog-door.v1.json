@@ -37,11 +37,18 @@
         "--active": { "type": "boolean", "description": "Mark the item active." },
         "--inactive": { "type": "boolean", "description": "Mark the item inactive." },
         "--not-before": { "type": "string", "description": "Not to start before this date." },
-        "--waiting-on": { "type": "string", "description": "What the item waits on." }
+        "--waiting-on": { "type": "string", "description": "What the item waits on." },
+        "--mission": { "type": "string", "description": "What the row serves: project, workflow or self. Needs --evidence." },
+        "--tier": { "type": "string", "description": "Product priority tier: ship-faster, release-humans, dod or polish. Needs --evidence." },
+        "--effort": { "type": "string", "description": "Effort: S, M or L. Needs --evidence." },
+        "--risk": { "type": "string", "description": "Risk: low, medium or high. Needs --evidence." },
+        "--evidence": { "type": "string", "description": "Why the mission, tier, effort or risk given in the same call holds; recorded with each fact." },
+        "--fact-source": { "type": "string", "description": "Who judged the facts: set (default) or decide." },
+        "--done-when-facet": { "type": "string", "description": "The Done-when facet label of a row that serves a goal; an empty value clears it." }
       },
       "required": [],
       "answer": { "target": "item id or artifact address", "versions": ["accepted event keys in write order; last is the current version"], "planCheck": "not-shipped, only on a plan set ready under a release that ships no coding pack to check it" },
-      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "not-a-goal", "strategic-theme-unknown", "nothing-to-set", "lock-busy", "plan-contract-failed"]
+      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "not-a-goal", "strategic-theme-unknown", "value-fact-unknown", "value-fact-evidence-required", "value-fact-on-goal", "facet-needs-goal", "nothing-to-set", "lock-busy", "plan-contract-failed"]
     },
     {
       "verb": "link",

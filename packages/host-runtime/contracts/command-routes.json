@@ -94,7 +94,14 @@
         "active",
         "inactive",
         "not-before",
-        "waiting-on"
+        "waiting-on",
+        "mission",
+        "tier",
+        "effort",
+        "risk",
+        "evidence",
+        "fact-source",
+        "done-when-facet"
       ],
       "show": [
         "dir",

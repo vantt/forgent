@@ -158,6 +158,7 @@ impl View {
             created: e.created.clone(),
             created_by: e.created_by.clone(),
             imported_blob: None,
+            value: Default::default(),
         };
         self.items.insert(e.id.clone(), item);
         true
@@ -380,6 +381,9 @@ impl View {
                 }
                 if let Some(v) = &e.waiting_on {
                     item.waiting_on = v.clone();
+                }
+                if let Some(v) = &e.value {
+                    item.value.apply(v);
                 }
             }
             _ => return false,

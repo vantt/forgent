@@ -8,3 +8,4 @@ mod layer;
 mod stage;
 mod support;
 mod transitions;
+mod value;

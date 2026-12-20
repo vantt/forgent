@@ -9,5 +9,6 @@ pub mod layer;
 pub mod refusal;
 pub mod stage;
 pub mod transition;
+pub mod value;
 pub mod view;
 pub mod vocabulary;

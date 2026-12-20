@@ -28,6 +28,7 @@ use fgos_work_item::model::event::{
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::stage::{check_ceiling, derive_stage, is_last_stage, StageInput};
 use fgos_work_item::model::transition::{check_status_transition, TransitionCtx};
+use fgos_work_item::model::value::{check_value_facts, ValueFacts};
 use fgos_work_item::model::view::View;
 use fgos_work_item::model::vocabulary::vocabulary;
 use fgos_work_item::render::{
@@ -96,6 +97,9 @@ pub struct SetItem {
     pub active: Option<bool>,
     pub not_before: Option<String>,
     pub waiting_on: Option<String>,
+    /// Mission, tier, effort, risk and the Done-when facet this call sets, already stamped with their evidence and
+    /// source by the host.
+    pub value: Option<ValueFacts>,
 }
 
 /// A new row: its facts and the prose of its file.
@@ -385,6 +389,7 @@ impl Door<'_> {
                     park_reason: None,
                     not_before: None,
                     waiting_on: None,
+                    value: None,
                     envelope,
                 })
             }));
@@ -504,6 +509,7 @@ impl Door<'_> {
                         park_reason: None,
                         not_before: not_before.map(Some),
                         waiting_on: waiting_on.map(Some),
+                        value: None,
                         envelope,
                     })
                 }));
@@ -561,6 +567,35 @@ impl Door<'_> {
                     strategic_theme,
                     reviewed,
                     active,
+                    envelope,
+                })
+            }));
+        }
+        if let Some(facts) = what.value.as_ref().filter(|v| !v.is_empty()) {
+            let goal = match what.goal.as_deref() {
+                Some("") => None,
+                Some(goal) => Some(goal),
+                None => item.goal.as_deref(),
+            };
+            check_value_facts(
+                id,
+                what.work_type.as_deref().unwrap_or(&item.work_type),
+                goal,
+                facts,
+            )?;
+            let (id, facts) = (id_s.clone(), facts.clone());
+            build.push(Box::new(move |envelope| {
+                Event::FactsSet(FactsSet {
+                    id,
+                    title: None,
+                    domain: None,
+                    work_type: None,
+                    priority: None,
+                    area: None,
+                    park_reason: None,
+                    not_before: None,
+                    waiting_on: None,
+                    value: Some(facts),
                     envelope,
                 })
             }));

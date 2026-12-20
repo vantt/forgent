@@ -42,11 +42,13 @@ fn the_crate_codes_are_the_contract_codes_that_are_neither_passed_through_nor_th
 
 #[test]
 fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_lists() {
+    use crate::model::support::facts_of;
     use fgos_work_item::model::artifact::{
         check_artifact_status, check_claim_fact_path, WritePath,
     };
     use fgos_work_item::model::checks::*;
     use fgos_work_item::model::stage::{derive_stage, reject_hand_written, StageDecl, StageInput};
+    use fgos_work_item::model::value::{check_value_facts, ValueFacts};
     use fgos_work_item::model::view::View;
     use fgos_work_item::DomainSpec;
 
@@ -94,6 +96,19 @@ fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_li
         check_classification(&Coding, "coding", "bug", Some("clarify")).unwrap_err(),
         check_goal_target(&view, "p-aaaaaaaa").unwrap_err(),
         check_strategic_theme("GZ", &["GA".to_string()]).unwrap_err(),
+        check_value_facts("p-a", "goal", None, &ValueFacts::default()).unwrap_err(),
+        check_value_facts("p-a", "feature", None, &facts_of("tier", "x", "why")).unwrap_err(),
+        check_value_facts("p-a", "feature", None, &facts_of("tier", "dod", " ")).unwrap_err(),
+        check_value_facts(
+            "p-a",
+            "feature",
+            None,
+            &ValueFacts {
+                done_when_facet: Some(Some("f".into())),
+                ..ValueFacts::default()
+            },
+        )
+        .unwrap_err(),
     ];
     let rows = contract_refusals();
     let mut seen = std::collections::BTreeSet::new();

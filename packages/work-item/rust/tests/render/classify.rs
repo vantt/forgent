@@ -63,6 +63,7 @@ fn facts_set(title: &str, key: &str) -> Event {
         park_reason: None,
         not_before: None,
         waiting_on: None,
+        value: None,
         envelope: envelope(key),
     })
 }

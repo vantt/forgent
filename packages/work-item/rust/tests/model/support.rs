@@ -113,3 +113,46 @@ pub fn sequenced(events: Vec<Event>) -> Vec<(u64, Event)> {
         .map(|(i, e)| (i as u64 + 1, e))
         .collect()
 }
+
+/// One value fact (`field` is mission, tier, effort or risk) written by `set` with `evidence`.
+pub fn facts_of(
+    field: &str,
+    value: &str,
+    evidence: &str,
+) -> fgos_work_item::model::value::ValueFacts {
+    use fgos_work_item::model::value::{Fact, ValueFacts};
+    let fact = Some(Fact {
+        value: value.into(),
+        evidence: evidence.into(),
+        source: "set".into(),
+    });
+    let mut facts = ValueFacts::default();
+    match field {
+        "mission" => facts.mission = fact,
+        "tier" => facts.tier = fact,
+        "effort" => facts.effort = fact,
+        _ => facts.risk = fact,
+    }
+    facts
+}
+
+pub fn value_set(
+    id: &str,
+    facts: fgos_work_item::model::value::ValueFacts,
+    base: &str,
+    key: &str,
+) -> Event {
+    Event::FactsSet(fgos_work_item::model::event::FactsSet {
+        id: id.into(),
+        title: None,
+        domain: None,
+        work_type: None,
+        priority: None,
+        area: None,
+        park_reason: None,
+        not_before: None,
+        waiting_on: None,
+        value: Some(facts),
+        envelope: envelope(base, key),
+    })
+}

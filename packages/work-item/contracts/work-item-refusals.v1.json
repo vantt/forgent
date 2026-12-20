@@ -135,6 +135,34 @@
       "carries": ["strategicTheme"]
     },
     {
+      "code": "value-fact-unknown",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "A mission, tier, effort or risk value is outside its set, or --fact-source is not set or decide.",
+      "carries": ["field", "value"]
+    },
+    {
+      "code": "value-fact-evidence-required",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "A mission, tier, effort or risk is set without --evidence.",
+      "carries": ["field"]
+    },
+    {
+      "code": "value-fact-on-goal",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "A value fact is set on an item of workType goal; goals are ordered by goalRank.",
+      "carries": ["id"]
+    },
+    {
+      "code": "facet-needs-goal",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "--done-when-facet is set on a row that serves no goal.",
+      "carries": ["id"]
+    },
+    {
       "code": "event-store-unsupported-platform",
       "category": "precondition",
       "verbs": ["*"],

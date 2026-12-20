@@ -40,6 +40,7 @@ fn item(id: &str, created: &str) -> Item {
         created: created.into(),
         created_by: None,
         imported_blob: None,
+        value: Default::default(),
     }
 }
 

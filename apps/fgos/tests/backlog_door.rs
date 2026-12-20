@@ -828,6 +828,78 @@ fn a_row_goes_to_done_only_with_a_closing_plan_and_the_reason_names_that_plan() 
 }
 
 #[test]
+fn value_facts_are_set_with_evidence_shown_and_corrected_by_a_later_set() {
+    use fgos_work_item::model::value::{Fact, ValueFacts};
+    let scene = Scene::new("value-facts");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    door.add(&row("p-rrrrrrrrrr"), &WriteOpts::default())
+        .unwrap();
+    let fact = |value: &str, evidence: &str| {
+        Some(Fact {
+            value: value.into(),
+            evidence: evidence.into(),
+            source: "set".into(),
+        })
+    };
+    let set = |value: ValueFacts| SetItem {
+        value: Some(value),
+        ..Default::default()
+    };
+    let refused = door
+        .set(
+            "p-rrrrrrrrrr",
+            &set(ValueFacts {
+                tier: fact("dod", ""),
+                ..Default::default()
+            }),
+            &WriteOpts::default(),
+        )
+        .unwrap_err();
+    assert_eq!(refused.code, "value-fact-evidence-required");
+    door.set(
+        "p-rrrrrrrrrr",
+        &set(ValueFacts {
+            tier: fact("dod", "first read"),
+            effort: fact("M", "two files"),
+            ..Default::default()
+        }),
+        &WriteOpts::default(),
+    )
+    .unwrap();
+    door.set(
+        "p-rrrrrrrrrr",
+        &set(ValueFacts {
+            tier: fact("ship-faster", "the owner said so"),
+            ..Default::default()
+        }),
+        &WriteOpts::default(),
+    )
+    .unwrap();
+    let shown = door.show("p-rrrrrrrrrr").unwrap();
+    assert_eq!(shown["value"]["tier"]["value"], "ship-faster");
+    assert_eq!(shown["value"]["tier"]["evidence"], "the owner said so");
+    assert_eq!(shown["value"]["tier"]["source"], "set");
+    assert_eq!(shown["value"]["effort"]["value"], "M");
+    let no_goal = door
+        .set(
+            "p-rrrrrrrrrr",
+            &set(ValueFacts {
+                done_when_facet: Some(Some("proof".into())),
+                ..Default::default()
+            }),
+            &WriteOpts::default(),
+        )
+        .unwrap_err();
+    assert_eq!(no_goal.code, "facet-needs-goal");
+}
+
+#[test]
 fn goal_list_round_trip() {
     let scene = Scene::new("goals");
     let (me, claims, pending) = (
@@ -969,6 +1041,7 @@ fn a_proposed_edge_changes_nothing_until_accepted_and_goes_stale_when_a_title_mo
             park_reason: None,
             not_before: None,
             waiting_on: None,
+            value: None,
             envelope: fgos_work_item::model::event::Envelope {
                 writer: fgos_work_item::model::event::Writer {
                     kind: None,

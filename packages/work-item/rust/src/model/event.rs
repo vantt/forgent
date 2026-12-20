@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-fn nullable<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+use super::value::ValueFacts;
+
+pub(crate) fn nullable<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
@@ -346,6 +348,9 @@ pub struct FactsSet {
         skip_serializing_if = "Option::is_none"
     )]
     pub waiting_on: Option<Option<String>>,
+    /// The value facts (mission, tier, effort, risk, Done-when facet) this event sets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<ValueFacts>,
     #[serde(flatten)]
     pub envelope: Envelope,
 }
