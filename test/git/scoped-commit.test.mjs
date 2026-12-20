@@ -10,6 +10,7 @@ import { createGitPort } from '../../scripts/lib/git-ports.mjs';
 import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 const built=ensureGitAddon();
 const loader={descriptor:{manifest:readStagedManifest(built.manifest),releaseRoot:root}};
 function fixture() {
@@ -41,7 +42,7 @@ test('ScopedCommit requires exact custody, preserves pre-existing dirt and liter
 test('ScopedCommit refuses foreign staged entries even within the write scope',()=>{
   const f=fixture();try {fs.writeFileSync(path.join(f.linked,'a'),'dirty');execFileSync('git',['-C',f.linked,'add','a']);assert.throws(()=>f.port.preflight({},f.held),/foreign-staged/);} finally {f.close();}
 });
-test('ScopedCommit preserves rejection evidence and unstages only its own paths',{skip:macosGap('git-wal')},()=>{
+test('ScopedCommit preserves rejection evidence and unstages only its own paths',{skip:macosGap('git-wal')||windowsGap('borrowed-hooks')},()=>{
   const f=fixture();try {
     const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);fs.writeFileSync(path.join(hooks,'pre-commit'),'#!/bin/sh\necho original-hook-rejection >&2\nexit 1\n',{mode:0o755});f.git('config','core.hooksPath','hooks');
     const baseline=f.port.preflight({},f.held);fs.writeFileSync(path.join(f.linked,'a'),'producer');
@@ -50,7 +51,7 @@ test('ScopedCommit preserves rejection evidence and unstages only its own paths'
   } finally {f.close();}
 });
 
-test('ScopedCommit receipt replay retains the actual hook-expanded file set',{skip:macosGap('git-wal')},()=>{
+test('ScopedCommit receipt replay retains the actual hook-expanded file set',{skip:macosGap('git-wal')||windowsGap('borrowed-hooks')},()=>{
   const f=fixture();try {
     const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);
     fs.writeFileSync(path.join(hooks,'pre-commit'),'#!/bin/sh\nprintf added > hook-added\ngit add hook-added\n',{mode:0o755});f.git('config','core.hooksPath','hooks');
@@ -131,7 +132,7 @@ test('ScopedCommit never reports plain success while a setsid hook child without
   } finally { if(pid)try{process.kill(pid,'SIGKILL');}catch{} f.close(); }
 });
 
-test('rejecting hook restores a producer move, binary bytes, modes, symlinks and the index',{skip:macosGap('git-wal')},()=>{
+test('rejecting hook restores a producer move, binary bytes, modes, symlinks and the index',{skip:macosGap('git-wal')||windowsGap('borrowed-hooks')},()=>{
   const f=fixture();try {
     const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);
     fs.writeFileSync(path.join(hooks,'pre-commit'),`#!/bin/sh
@@ -165,7 +166,7 @@ exit 1
   } finally {f.close();}
 });
 
-test('ScopedCommit refuses invalid requests, post-preflight staging and replay of a rejected attempt',{skip:macosGap('git-wal')},()=>{
+test('ScopedCommit refuses invalid requests, post-preflight staging and replay of a rejected attempt',{skip:macosGap('git-wal')||windowsGap('borrowed-hooks')},()=>{
   const f=fixture();try {
     const baseline=f.port.preflight({},f.held);fs.writeFileSync(path.join(f.linked,'a'),'producer');
     const request={operationId:'refusal-cases',baseline,request:{writes:['a'],message:'valid'}};
@@ -195,7 +196,7 @@ test('baseline-dirty paths changed by the producer are excluded with an explicit
   assert.equal(fs.readFileSync(path.join(f.linked,'a'),'utf8'),'after producer');
  }finally{f.close();}
 });
-for(const name of ['literal*star','control\tname','control\nname']) test(`literal path ${JSON.stringify(name)} commits and replays losslessly`,{skip:macosGap('git-wal')},()=>{
+for(const name of ['literal*star','control\tname','control\nname']) test(`literal path ${JSON.stringify(name)} commits and replays losslessly`,{skip:macosGap('git-wal')||(process.platform==='win32'&&/[*\t\n]/.test(name)&&'a Windows file name cannot hold * or a control character')},()=>{
  const f=fixture();try {
   const baseline=f.port.preflight({},f.held);fs.writeFileSync(path.join(f.linked,name),'producer');
   const args={operationId:'literal-path',baseline,request:{writes:['**'],message:'literal path'}};
@@ -208,7 +209,7 @@ for(const name of ['literal*star','control\tname','control\nname']) test(`litera
  }finally{f.close();}
 });
 
-test('post-commit compaction failure returns the landed receipt with a warning',{skip:macosGap('git-wal')},()=>{
+test('post-commit compaction failure returns the landed receipt with a warning',{skip:macosGap('git-wal')||windowsGap('borrowed-hooks')},()=>{
  const f=fixture();try {
   const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);
   fs.writeFileSync(path.join(hooks,'post-commit'),'#!/bin/sh\nprintf evidence > "$(git rev-parse --git-common-dir)/fgos/git/operations/compaction-warning/.durable-file-4242-7.tmp"\n',{mode:0o755});f.git('config','core.hooksPath','hooks');
@@ -226,7 +227,7 @@ test('post-commit compaction failure returns the landed receipt with a warning',
  }finally{f.close();}
 });
 
-test('rejected hooks restore clean permission bits and leave skip-worktree paths alone',{skip:macosGap('git-wal')},()=>{
+test('rejected hooks restore clean permission bits and leave skip-worktree paths alone',{skip:macosGap('git-wal')||windowsGap('borrowed-hooks')},()=>{
  const f=fixture();try {
   for(const name of ['clean','skipped'])fs.writeFileSync(path.join(f.linked,name),name);
   execFileSync('git',['-C',f.linked,'add','clean','skipped']);execFileSync('git',['-C',f.linked,'commit','-qm','snapshot fixture']);
@@ -240,7 +241,7 @@ test('rejected hooks restore clean permission bits and leave skip-worktree paths
  }finally{f.close();}
 });
 
-test('a clean-path restore failure still restores producer bytes on independent paths',{skip:macosGap('git-wal')},()=>{
+test('a clean-path restore failure still restores producer bytes on independent paths',{skip:macosGap('git-wal')||windowsGap('borrowed-hooks')},()=>{
  const f=fixture();const dir=path.join(f.linked,'blocked');try {
   fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'clean'),'base');
   execFileSync('git',['-C',f.linked,'add','blocked/clean']);execFileSync('git',['-C',f.linked,'commit','-qm','restore fixture']);
@@ -283,7 +284,7 @@ test('ScopedCommit refreshes config between calls on the same port',{skip:macosG
   } finally {f.close();}
 });
 
-for(const rejected of [false,true]) test(`ScopedCommit fences post-hook config changes on ${rejected?'rejection':'success'}`,{skip:macosGap('git-wal')},()=>{
+for(const rejected of [false,true]) test(`ScopedCommit fences post-hook config changes on ${rejected?'rejection':'success'}`,{skip:macosGap('git-wal')||windowsGap('borrowed-hooks')},()=>{
   const f=fixture();try {
     const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);
     fs.writeFileSync(path.join(hooks,'pre-commit'),`#!/bin/sh\ngit config filter.evil.clean 'touch /unreachable'\nexit ${rejected?1:0}\n`,{mode:0o755});
@@ -306,7 +307,7 @@ test('ScopedCommit checks object format again on an existing port',()=>{
   } finally {fs.writeFileSync(config,original);f.close();}
 });
 
-for(const rejected of [false,true]) test(`ScopedCommit refuses post-hook promisor changes on ${rejected?'rejection':'success'}`,{skip:macosGap('git-wal')},()=>{
+for(const rejected of [false,true]) test(`ScopedCommit refuses post-hook promisor changes on ${rejected?'rejection':'success'}`,{skip:macosGap('git-wal')||windowsGap('borrowed-hooks')},()=>{
   const f=fixture();try {
     const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);
     fs.writeFileSync(path.join(hooks,'pre-commit'),`#!/bin/sh\ngit config remote.origin.promisor true\nexit ${rejected?1:0}\n`,{mode:0o755});

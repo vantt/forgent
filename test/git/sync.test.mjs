@@ -10,6 +10,7 @@ import { createGitPort } from '../../scripts/lib/git-ports.mjs';
 import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 const built=ensureGitAddon();const loader={descriptor:{manifest:readStagedManifest(built.manifest),releaseRoot:root}};
 function fixture(conflict=false) {
  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'fgos-sync-'));const repo=path.join(temp,'repo');fs.mkdirSync(repo);
@@ -56,7 +57,7 @@ test('Sync refuses foreign staged resolver paths and retains their bytes',{skip:
  }finally{f.close();}
 });
 
-test('Sync preserves a rejecting hook cause and never reports its open merge as not started',{skip:macosGap('git-wal')},()=>{
+test('Sync preserves a rejecting hook cause and never reports its open merge as not started',{skip:macosGap('git-wal')||windowsGap('borrowed-hooks')},()=>{
  const f=fixture();try {
  const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);fs.writeFileSync(path.join(hooks,'pre-commit'),'#!/bin/sh\necho original-sync-rejection >&2\nexit 1\n',{mode:0o755});f.git('config','core.hooksPath','hooks');
  assert.throws(()=>f.port.start({operationId:'rejected',target:f.target,message:'sync'},f.held),/commit-rejected/);
@@ -72,7 +73,7 @@ test('Sync preserves a rejecting hook cause and never reports its open merge as 
  }finally{f.close();}
 });
 
-test('a recreated worktree does not inherit a rejected Sync from the dead checkout',{skip:macosGap('git-wal')},()=>{
+test('a recreated worktree does not inherit a rejected Sync from the dead checkout',{skip:macosGap('git-wal')||windowsGap('borrowed-hooks')},()=>{
  const f=fixture();try {
   const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);fs.writeFileSync(path.join(hooks,'pre-commit'),'#!/bin/sh\nexit 1\n',{mode:0o755});f.git('config','core.hooksPath','hooks');
   assert.throws(()=>f.port.start({operationId:'dead-sync',target:f.target,message:'sync'},f.held),/commit-rejected/);
@@ -100,7 +101,7 @@ test('Sync abort restores pre-merge permission bits on clean merged paths',{skip
   assert.equal(f.port.start({operationId:'sync-mode',target,message:'sync mode'},f.held).state,'conflicted-open');
   fs.chmodSync(path.join(f.linked,'modefile'),0o644);fs.writeFileSync(path.join(f.linked,'a'),'keep resolution');
   assert.equal(f.port.abort({operationId:'sync-mode'},f.held).state,'conflict-aborted');
-  assert.equal(fs.readFileSync(path.join(f.linked,'modefile'),'utf8'),'base mode');assert.equal(fs.statSync(path.join(f.linked,'modefile')).mode&0o777,0o600);
+  assert.equal(fs.readFileSync(path.join(f.linked,'modefile'),'utf8'),'base mode');if(process.platform!=='win32')assert.equal(fs.statSync(path.join(f.linked,'modefile')).mode&0o777,0o600); // Windows keeps no permission bits
  }finally{f.close();}
 });
 
