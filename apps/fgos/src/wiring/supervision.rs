@@ -4588,9 +4588,7 @@ impl keeper::Snapshot for KeeperSnapshot<'_> {
         use keeper::History;
         let (result, names, past) = self.collect(true)?;
         *self.read.borrow_mut() = result.inputs.clone();
-        for decision in
-            sources::source_status_decisions(&names, &result.unavailable, &past.decisions)
-        {
+        for decision in sources::source_status_decisions(&names, &result.states, &past.decisions) {
             self.history.record(&decision)?;
         }
         Ok((result.inputs, result.caps))
@@ -6404,7 +6402,10 @@ fn run_records(root: &Path, item: Option<&str>) -> Result<Value, CategorisedRefu
     let sources: Vec<Value> = names
         .iter()
         .map(|name| {
-            let failed = collected.unavailable.iter().any(|d| d.item == *name);
+            let failed = collected
+                .states
+                .iter()
+                .any(|d| d.item == *name && d.reason == "source-unavailable");
             json!({
                 "name": name,
                 "state": if failed { "source-unavailable" } else { "read" },

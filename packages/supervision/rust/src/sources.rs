@@ -12,6 +12,10 @@ pub struct SourceError(pub String);
 pub trait Source {
     fn records(&self) -> Result<Vec<Record>, SourceError>;
     fn closed(&self, item: &str) -> bool;
+    /// Why the source projects nothing, when it can say (for example a keeper that is idle).
+    fn status(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Source-owned head facts. Only proven absence permits projecting a sleep deadline.
@@ -146,10 +150,11 @@ pub fn capability_actor(
     }
 }
 
-/// Record source state edges, including recovery so a subsequent outage is observable again.
+/// Record source state edges (unavailable, or idle with its reason), including the return to
+/// normal so a subsequent outage or idle is observable again. An unchanged state records nothing.
 pub fn source_status_decisions(
     names: &[String],
-    unavailable: &[Decision],
+    states: &[Decision],
     past: &[Decision],
 ) -> Vec<Decision> {
     names
@@ -159,17 +164,17 @@ pub fn source_status_decisions(
                 .iter()
                 .rev()
                 .find(|d| d.item == *name && d.step == "source");
-            let failed = unavailable.iter().find(|d| d.item == *name);
-            match failed {
-                Some(decision) if previous != Some(decision) => Some(decision.clone()),
-                None if previous.is_some_and(|d| d.reason == "source-unavailable") => {
-                    Some(Decision {
-                        item: name.clone(),
-                        step: "source".into(),
-                        action: Action::Hold,
-                        reason: "source-recovered".into(),
-                    })
-                }
+            let failed = states.iter().find(|d| d.item == *name);
+            let back = |reason: &str| Decision {
+                item: name.clone(),
+                step: "source".into(),
+                action: Action::Hold,
+                reason: reason.into(),
+            };
+            match (failed, previous.map(|d| d.reason.as_str())) {
+                (Some(decision), _) if previous != Some(decision) => Some(decision.clone()),
+                (None, Some("source-unavailable")) => Some(back("source-recovered")),
+                (None, Some(r)) if r.starts_with("idle:") => Some(back("source-active")),
                 _ => None,
             }
         })
@@ -179,7 +184,8 @@ pub fn source_status_decisions(
 pub struct Collected {
     pub inputs: Vec<Input>,
     pub caps: Caps,
-    pub unavailable: Vec<Decision>,
+    /// Sources that are not projecting normally: unavailable, or idle with a reason.
+    pub states: Vec<Decision>,
 }
 
 /// Each source fails independently. Question answers clear only their own person wait. A wait whose
@@ -196,7 +202,7 @@ pub fn collect_records(
             starts,
             held: BTreeMap::new(),
         },
-        unavailable: vec![],
+        states: vec![],
     };
     let mut seen = BTreeSet::new();
     for (name, source) in sources {
@@ -205,13 +211,21 @@ pub fn collect_records(
             .map_err(Clone::clone)
             .and_then(|s| s.records());
         match records {
-            Err(_) => result.unavailable.push(Decision {
+            Err(_) => result.states.push(Decision {
                 item: (*name).into(),
                 step: "source".into(),
                 action: Action::Hold,
                 reason: "source-unavailable".into(),
             }),
             Ok(records) => {
+                if let Some(reason) = source.as_ref().ok().and_then(|s| s.status()) {
+                    result.states.push(Decision {
+                        item: (*name).into(),
+                        step: "source".into(),
+                        action: Action::Hold,
+                        reason: format!("idle:{reason}"),
+                    });
+                }
                 for mut record in records {
                     // Match the keeper's first projection per key before claiming any capacity.
                     if !seen.insert(record.key()) {

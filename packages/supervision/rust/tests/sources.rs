@@ -204,7 +204,7 @@ fn execute(collected: Collected) -> Runtime {
     let rt = Runtime {
         records: collected.inputs,
         caps: collected.caps,
-        decisions: RefCell::new(collected.unavailable),
+        decisions: RefCell::new(collected.states),
         commands: RefCell::new(vec![]),
         starts: RefCell::new(Default::default()),
         now: Cell::new(100),
@@ -479,7 +479,7 @@ fn unseen_owner_input_is_one_actionable_secretary_record_and_none_leaves_no_reco
     )
     .unwrap();
     assert!(collected.inputs.is_empty());
-    assert_eq!(collected.unavailable[0].reason, "source-unavailable");
+    assert_eq!(collected.states[0].reason, "source-unavailable");
 }
 
 #[test]

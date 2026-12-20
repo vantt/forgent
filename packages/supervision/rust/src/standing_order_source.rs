@@ -307,4 +307,11 @@ impl Source for StandingOrders<'_> {
     fn closed(&self, item: &str) -> bool {
         self.item_planned(item)
     }
+
+    fn status(&self) -> Option<String> {
+        match self.verdict() {
+            Standing::Idle(idle) => Some(idle.reason().into()),
+            _ => None,
+        }
+    }
 }

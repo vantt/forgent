@@ -6,7 +6,7 @@ use fgos_supervision::{
         Record, Snapshot,
     },
     portfolio::{head_name, planner_claim, read_plan, Plan, PlannerClaim, ROW_INPUT},
-    sources::{collect_records, Resolver, Source},
+    sources::{collect_records, source_status_decisions, Resolver, Source},
     standing_order_source::*,
     wake::run_keeper,
 };
@@ -195,6 +195,34 @@ fn nothing_starts_when_the_lead_load_and_live_planners_reach_the_tighter_cap() {
     assert_eq!(w.verdict(), Standing::Idle(Idle::AtCap));
     assert!(w.source().records().unwrap().is_empty());
     assert_eq!(Idle::AtCap.reason(), "at-cap");
+}
+
+#[test]
+fn an_idle_keeper_records_why_once_per_change_and_never_repeats_an_unchanged_reason() {
+    let names = vec!["standing-orders".to_string()];
+    let mut w = World::new();
+    let mut past: Vec<Decision> = vec![];
+    // One keeper wake: collect the source's state, record only the edge.
+    let mut wake = |w: &World, past: &mut Vec<Decision>| {
+        let src = w.source();
+        let h = KeeperHarness::new(vec![], None);
+        let collected = collect_records(&[("standing-orders", Ok(&src))], &h, 2, 100).unwrap();
+        let edge = source_status_decisions(&names, &collected.states, past);
+        past.extend(edge.clone());
+        edge.into_iter().map(|d| d.reason).collect::<Vec<_>>()
+    };
+    w.lead_load = 2;
+    assert_eq!(wake(&w, &mut past), ["idle:at-cap"]);
+    assert!(wake(&w, &mut past).is_empty(), "same reason, no repeat");
+    w.order = "# Orders\n\nNo dated section.\n";
+    assert_eq!(wake(&w, &mut past), ["idle:no-order"]);
+    assert!(wake(&w, &mut past).is_empty());
+    // Work resumes, then the same idle reason is a new change and is recorded again.
+    w.order = ORDER;
+    w.lead_load = 0;
+    assert_eq!(wake(&w, &mut past), ["source-active"]);
+    w.lead_load = 2;
+    assert_eq!(wake(&w, &mut past), ["idle:at-cap"]);
 }
 
 #[test]
