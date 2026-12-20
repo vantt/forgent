@@ -233,7 +233,7 @@ fn every_config_directory_handed_in_is_scanned_for_transcripts_and_memory() {
             let AttrValue::Str(path) = &r.attrs["fgos.citation.transcript"] else {
                 panic!("transcript is a path");
             };
-            (path.rsplit('/').next().unwrap().to_owned(), count(r))
+            (path.rsplit(['/', '\\']).next().unwrap().to_owned(), count(r))
         })
         .collect();
     found.sort();
