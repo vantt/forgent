@@ -11,6 +11,7 @@ export const KNOWN_WINDOWS_GAPS = Object.freeze([
   'door-kill',
   'script-executable',
   'mailbox-record',
+  'argv-backslash',
 ]);
 
 const KNOWN_GAP_SET = new Set(KNOWN_WINDOWS_GAPS);
@@ -50,6 +51,11 @@ export const WINDOWS_GAPS = Object.freeze({
     refusal: 'mailbox-status-no-answer',
     row: 'p-ha5c5pogm6',
     message: 'on Windows `fgos mailbox status` answers no record, so the doctor mailbox-hook row cannot read it',
+  }),
+  'argv-backslash': Object.freeze({
+    refusal: 'msys-halves-backslashes',
+    row: 'p-4zil3e3yjs',
+    message: 'Git Bash started from Node halves a run of backslashes in a -c argument, so the delete guard glob for a JSON-escaped newline before a shell word reads one backslash and does not match',
   }),
   'door-kill': Object.freeze({
     refusal: 'process-door-has-no-windows-signal',

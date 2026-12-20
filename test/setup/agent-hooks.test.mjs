@@ -214,7 +214,9 @@ for (const cli of ['claude', 'codex', 'agy']) {
       if (cli === 'agy') assert.deepEqual(JSON.parse(res.stdout), { decision: 'allow' }, 'agy reads a decision on stdout even for a skipped call');
       else assert.equal(res.stdout, '');
     }
-    for (const shellCommand of PREFILTER_STARTS_GUARD) {
+    // Where the argv gap is open, the one vector that needs the escaped-newline glob is named in the skip, not dropped.
+    const startsGuard = PREFILTER_STARTS_GUARD.filter((shellCommand) => !(windowsGap('argv-backslash') && shellCommand === 'ls\nsh'));
+    for (const shellCommand of startsGuard) {
       const res = runDeleteGuard(repoRoot, cli, command, shellCommand);
       assert.equal(res.ran, true, `${shellCommand} must start the shim`);
       assert.equal(res.status, 2, `${shellCommand}: the shim's refusal reaches the CLI`);
