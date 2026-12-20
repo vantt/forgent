@@ -1,0 +1,113 @@
+## recall.py
+
+dependsOn: 8 edges
+  open  asked=8 in-space=4 @1=1/8 @3=3/8 @5=3/8 @10=3/8
+    ranks: [None, None, None, None, 1, 2, 2, 75]
+  rows  asked=8 in-space=8 @1=1/8 @3=4/8 @5=4/8 @10=6/8
+    ranks: [6, 6, 3, 40, 1, 3, 2, 217]
+  wide  asked=8 in-space=8 @1=0/8 @3=1/8 @5=4/8 @10=6/8
+    ranks: [10, 9, 4, 118, 2, 4, 4, 450]
+
+parent: 39 edges
+  open  asked=39 in-space=28 @1=3/39 @3=8/39 @5=11/39 @10=15/39
+  rows  asked=39 in-space=37 @1=4/39 @3=8/39 @5=11/39 @10=13/39
+  wide  asked=39 in-space=37 @1=1/39 @3=6/39 @5=8/39 @10=10/39
+
+discoveredFrom: 35 edges
+  open  asked=35 in-space=8 @1=2/35 @3=5/35 @5=5/35 @10=7/35
+  rows  asked=35 in-space=29 @1=6/35 @3=13/35 @5=14/35 @10=15/35
+  wide  asked=35 in-space=29 @1=4/35 @3=10/35 @5=12/35 @10=13/35
+
+mergedInto: 2 edges
+  open  asked=2 in-space=2 @1=2/2 @3=2/2 @5=2/2 @10=2/2
+  rows  asked=2 in-space=2 @1=2/2 @3=2/2 @5=2/2 @10=2/2
+  wide  asked=2 in-space=2 @1=2/2 @3=2/2 @5=2/2 @10=2/2
+
+## wide.py
+floor | open rows given advice | mean rows named | sample: rows advised, pairs shown, pairs labelled same-cause/done (Xd|Xc), precision | cases found: Xd rows, Xc rows
+0.88 | 480/486 = 99% | 2.93 | 60/60, 178, 24 (6d|16c rows), 0.13 | Xd rows 6, Xc rows 16, any 20
+0.90 | 434/486 = 89% | 2.46 | 53/60, 153, 23 (6d|15c rows), 0.15 | Xd rows 6, Xc rows 15, any 19
+0.91 | 370/486 = 76% | 1.88 | 46/60, 115, 22 (6d|15c rows), 0.19 | Xd rows 6, Xc rows 15, any 19
+0.92 | 250/486 = 51% | 1.09 | 30/60, 65, 18 (5d|13c rows), 0.28 | Xd rows 5, Xc rows 13, any 16
+0.93 | 138/486 = 28% | 0.46 | 16/60, 28, 12 (4d|8c rows), 0.43 | Xd rows 4, Xc rows 8, any 10
+0.94 | 65/486 = 13% | 0.16 | 10/60, 17, 9 (4d|5c rows), 0.53 | Xd rows 4, Xc rows 5, any 7
+0.95 | 27/486 = 6% | 0.06 | 5/60, 6, 5 (2d|3c rows), 0.83 | Xd rows 2, Xc rows 3, any 4
+
+labelled same-cause/done pairs (score, rank among closed+plan, rank among open only for the same row's best open hit):
+  Xc p-3mncwkvnda p-7lbid77g4g score=0.97 wide-rank=1
+  Xc p-432hghaagj p-7eb9e65b score=0.951 wide-rank=2
+  Xd p-432hghaagj p-bssnrehp7e score=0.954 wide-rank=1
+  Xc p-7llwqff3an p-flcz3o5pwo score=0.934 wide-rank=1
+  Xc p-810b034e p-4c81ca74 score=0.919 wide-rank=3
+  Xd p-99951b9e plan:261023-1649-yaml-config-slice-c-node-door-cutover score=0.949 wide-rank=1
+  Xc p-aptnes4xxw p-ekqtvofdoh score=0.906 wide-rank=10
+  Xd p-djw435fsb4 p-yx3a7mmhz6 score=0.946 wide-rank=1
+  Xc p-djw435fsb4 plan:261213-0816-stop-self-congestion score=0.946 wide-rank=1
+  Xc p-drz2pckiuy p-7bpw76lws4 score=0.913 wide-rank=4
+  Xc p-drz2pckiuy p-qejablaj6w score=0.921 wide-rank=1
+  Xc p-e2cj4h32jl p-fa33vwklcm score=0.915 wide-rank=3
+  Xc p-e2cj4h32jl p-q7rjys3wgu score=0.927 wide-rank=1
+  Xc p-fy3jyjjfvr plan:261201-1234-outside-tool-instructions-held-and-selected score=0.884 wide-rank=3
+  Xc p-hhfz6avzjs plan:261218-1500-phase-time-from-work-item-phase-facts score=0.919 wide-rank=1
+  Xc p-ieorhtfdmv plan:261218-1049-merge-consent-plan-footprint score=0.95 wide-rank=1
+  Xd p-ixrbglli5o plan:261127-1003-h2-step2-core-write-door score=0.97 wide-rank=1
+  Xc p-k5cjv2axt5 p-guggj5ur4z score=0.904 wide-rank=4
+  Xc p-k5cjv2axt5 p-kjljfqhh3h score=0.939 wide-rank=1
+  Xc p-k5cjv2axt5 plan:261220-1334-fast-p-guggj5ur4z score=0.907 wide-rank=2
+  Xc p-mffh57yxtd p-y4jpw2klyi score=0.926 wide-rank=4
+  Xc p-nnbfsrxcss plan:261115-2328-execution-read-door score=0.943 wide-rank=1
+  Xc p-nqftk5hypy plan:261118-1045-project-supervisor score=0.926 wide-rank=1
+  Xd p-oqs75qwyco plan:261124-1853-confinement-to-rust score=0.917 wide-rank=5
+  Xc p-orrtgr5733 p-ljaclc576t score=0.939 wide-rank=2
+  Xd p-uaodratg6d p-7b134628 score=0.917 wide-rank=2
+  Xd p-v7p5np5gsa p-dcntoale6b score=0.921 wide-rank=1
+  Xc p-w26qcthj37 p-ez232qhrbo score=0.922 wide-rank=2
+  Xc p-xq3shspjlt plan:261215-2006-plan-close-brings-source-rows-to-done score=0.927 wide-rank=1
+
+## precision.py
+signal | pairs touching the 60 rows | real | blocking | precision real | precision blocking
+id-named | 23 | 23 | 0 | 1.00 | 0.00
+footprint | 34 | 2 | 0 | 0.06 | 0.00
+directed and siblings are not on the sample (it holds rows with no edge): read by hand, see the report
+
+embedding neighbours, open rows only, 60 rows x top 5
+top 1: 60 pairs, real relation 22 = 0.37, blocking 0
+top 3: 180 pairs, real relation 46 = 0.26, blocking 1
+top 5: 300 pairs, real relation 52 = 0.17, blocking 1
+rows with at least one real open neighbour in the top 5: 30 of 60
+rows with at least one real pair named by a deterministic signal: 19 of 60
+rows covered by either: 36
+
+implicit blocking dependency: 1 of 60 rows (1.7%), 95% interval 0.3% to 8.9%; rows: ['p-ond3qatb7k']
+label counts on pairs of the sample (each pair once per sampled row): {'R': 58, 'Xc': 22, 'Xd': 7, 'D': 5, 'K': 1}
+
+## bands.py
+score floor | pairs | real relation (R, D, K, B) | precision | rows with any
+0.00 | 300 | 52 | 0.17 | 60
+0.88 | 285 | 52 | 0.18 | 59
+0.90 | 171 | 37 | 0.22 | 46
+0.91 | 73 | 31 | 0.42 | 31
+0.92 | 25 | 14 | 0.56 | 15
+0.93 | 10 | 8 | 0.80 | 7
+0.94 | 3 | 3 | 1.00 | 3
+0.96 | 0 | 0 | 0.00 | 0
+
+## health.py
+{
+ "open rows": 487,
+ "rows with no edge at all": 404,
+ "share without an edge": 0.83,
+ "ordering edges (dependsOn + parent) between open rows": 33,
+ "dependsOn edges": 8,
+ "ready rows": 1,
+ "ready rows with an open neighbour": 0,
+ "proposed edges waiting": "0 (the state does not exist before phase 02)",
+ "stale proposed edges": "0 (same)",
+ "redundant ordering edges": 0,
+ "redundant list": []
+}
+signals.py: pairs per signal: {'id-named': 310, 'directed': 16, 'footprint': 439, 'siblings': 116} | rows reached through a plan footprint: 639
+signals.py: declared edges reached by each signal (either direction):
+signals.py:   dependsOn       n=8 {'id-named': 5, 'directed': 0, 'footprint': 0, 'siblings': 0}
+signals.py:   parent          n=39 {'id-named': 29, 'directed': 0, 'footprint': 8, 'siblings': 0}
+signals.py:   discoveredFrom  n=35 {'id-named': 14, 'directed': 1, 'footprint': 2, 'siblings': 0}

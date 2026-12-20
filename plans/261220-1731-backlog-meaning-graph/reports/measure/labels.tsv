@@ -1,0 +1,88 @@
+STR80	STR81	R	same enduser-docs-index area, no order
+p-2otwq4fuc5	p-ptymkb4yow	R	both agy launch quirks
+p-3mncwkvnda	p-7lbid77g4g	Xc	closed row names the same fresh-clone fgctl init ask
+p-432hghaagj	p-bssnrehp7e	Xd	closed row is the ak update hook re-add this row says is still open
+p-432hghaagj	p-7eb9e65b	Xc	closed fgOS/ak overwrite row, same cause
+p-5bfotvajc3	p-pz2tngogn3	R	same plan 261218-2353 (live proof of the same cache)
+p-6dzabks6sj	p-msda3ux2m3	R	both live proofs on the activated release
+p-7hr52jdvbi	p-7b6bx27ggp	R	keeper start live proof, same keeper behaviour
+p-7hr52jdvbi	p-6rrwwlke77	R	the row the keeper picked (named in text)
+p-7llwqff3an	p-flcz3o5pwo	Xc	closed row introduced the second event this row folds
+p-810b034e	p-4c81ca74	Xc	origin: idea raised while investigating that closed row
+p-99951b9e	plan:261023-1649-yaml-config-slice-c-node-door-cutover	Xd	the slices A-C plans delivered exactly this row
+p-aptnes4xxw	p-s2isys3hlh	R	same checkpoint/claim land refusal family
+p-aptnes4xxw	p-vu3bl6xbfu	R	same base field handling at checkpoint
+p-aptnes4xxw	p-ekqtvofdoh	Xc	closed row: admission marks running without base, same missing-base cause
+p-arszphqjdi	p-aho4qjp3fl	R	linked worktree and .fgos layout
+p-arszphqjdi	p-uih4diqreo	R	linked worktree with a .fgos dir, same trigger
+p-arszphqjdi	p-wffrf4225r	R	linked worktree without config, same family
+p-djw435fsb4	p-fkbm6ao62y	R	same Git journal/WAL ledger growth
+p-djw435fsb4	p-wqhrcfrpbq	R	git WAL load
+p-djw435fsb4	p-yx3a7mmhz6	Xd	closed row: ledger only grows, nothing archives it (same cause, still seen)
+p-djw435fsb4	plan:261213-0816-stop-self-congestion	Xc	plan removed the whole-ledger scan on the sync path, same cause
+p-drz2pckiuy	p-uykdzhkrp5	D	the quarantine half of this row is that row
+p-e2cj4h32jl	p-q7rjys3wgu	Xc	closed EDQUOT on /tmp, same cause
+p-eoxnl7prii	p-4vrkzdsrop	R	same split-by-role family
+p-eoxnl7prii	p-fzuhplcgan	R	same split-by-role family
+p-fy3jyjjfvr	p-e6dy2cyfnt	D	same ask: prove the land outside-text warning
+p-fy3jyjjfvr	p-lbwhq44h6b	R	same plan 261201-1234 remainder
+p-fy3jyjjfvr	plan:261201-1234-outside-tool-instructions-held-and-selected	Xc	the plan whose gaps this row names
+p-hhfz6avzjs	p-6dzabks6sj	R	both follow plan 261218-1500
+p-hhfz6avzjs	plan:261218-1500-phase-time-from-work-item-phase-facts	Xc	follow-up of that plan
+p-htafr6t4nz	p-lkankv25yz	R	flaky under load family
+p-htafr6t4nz	p-qp6ivithge	R	flaky under load family
+p-htafr6t4nz	p-razedv4um5	R	provenance: found in that debt row's plan phase
+p-ieorhtfdmv	plan:261218-1049-merge-consent-plan-footprint	Xc	the plan whose live proof this row is
+p-ixrbglli5o	plan:261127-1003-h2-step2-core-write-door	Xd	that plan built this core write door
+p-k5cjv2axt5	p-kjljfqhh3h	Xc	closed row: old installed host cannot commit, same stale-shim cause
+p-k5cjv2axt5	plan:261220-1334-fast-p-guggj5ur4z	Xc	plan fixing the linked-worktree host lookup, same stale shim family
+p-k5cjv2axt5	p-drz2pckiuy	R	both doctor readiness rows
+p-k5cjv2axt5	p-uih4diqreo	R	rule-owner-unknown from an old shim
+p-l5qm6qo5zu	p-3sy6timboa	R	same L10 record-contract move family
+p-l5qm6qo5zu	p-w7xxmhttze	R	same L10 record-contract move family
+p-mffh57yxtd	p-y4jpw2klyi	Xc	closed row: test helper process outlived its worktree, same leak cause
+p-mffh57yxtd	p-hpxdx4w2rf	R	test run load cap and floor, same agent-test hygiene
+p-nnbfsrxcss	plan:261115-2328-execution-read-door	Xc	named in the row
+p-nqftk5hypy	plan:261118-1045-project-supervisor	Xc	named in the row (decision PS-19)
+p-ond3qatb7k	p-i33nf2avje	K	the cluster row waits for the bus/connector choice this spike measures
+p-ond3qatb7k	p-jctgbaw444	R	same gateway design
+p-oqs75qwyco	plan:261124-1853-confinement-to-rust	Xd	that plan states a peers head keeps its own pid namespace
+p-oqs75qwyco	p-hfcsr32zyt	R	head confinement parent row
+p-orrtgr5733	p-3h3wwbka2r	R	same trim budget family
+p-orrtgr5733	p-zxccxoyqpj	R	same trim family
+p-orrtgr5733	p-v5hxptprim	R	same trim family
+p-orrtgr5733	p-ljaclc576t	Xc	closed row: reap frees nothing for head targets for the same missing CACHEDIR.TAG
+p-sdwybf7yre	p-r3qqgwtcai	R	same supervisor-review T3/T4 items
+p-sdwybf7yre	p-xdgjxoqluw	R	same supervisor-review source
+p-slv7twfhtz	p-kit7zjkw55	D	same defect: project-agents.mjs exits before writing
+p-slv7twfhtz	p-bazzipipk5	R	same script
+p-uaodratg6d	p-255ethjzzt	D	same defect: fgos-git unix-only calls without cfg gates on Windows
+p-uaodratg6d	p-c7joj4gc6v	R	Windows compile of another crate
+p-uaodratg6d	p-ffz65fjo6u	R	Windows runtime parent
+p-uaodratg6d	p-7b134628	Xd	closed row: the git package does not compile for Windows
+p-v7p5np5gsa	p-dcntoale6b	Xd	closed row: the same land-paths-empty answer
+p-vu3bl6xbfu	p-s2isys3hlh	D	same claim-not-held refusal at checkpoint
+p-w26qcthj37	p-ez232qhrbo	Xc	closed row: floor verdict write, same probe
+p-w26qcthj37	p-6vo5qjaaks	R	git-floor-probe-failed family
+p-w7s7slljx6	p-3sy6timboa	R	same invocation-fault records
+p-x4qeqdvfl5	p-fimvrao5qk	R	confinement escape family
+p-xq3shspjlt	p-zmt4sl2wmt	R	same checkpoint refusal family
+p-xq3shspjlt	p-s2isys3hlh	R	same checkpoint refusal family
+p-xq3shspjlt	p-yo3eewvzcb	R	same checkpoint render family
+p-xq3shspjlt	plan:261215-2006-plan-close-brings-source-rows-to-done	Xc	plan that made checkpoint close source rows, same area and cause
+p-xq3shspjlt	p-stne6udwdg	R	provenance: the source row named in the text
+p-xrnu3b2xj7	p-nswc3yoizq	R	same knowledge registry redesign
+p-yvrredtequ	p-6e3y2pc47z	R	false wakes umbrella
+p-yvrredtequ	p-3b7h4nmbvs	R	false and true wakes measure
+p-yvrredtequ	p-7km3tedgez	R	keeper wake/session start faults
+p-6dzabks6sj	p-jt5odgcguq	R	result is noted on that closed row
+p-7hr52jdvbi	p-2rrz76g6lv	R	the umbrella row the cause names
+p-810b034e	p-af05e742	R	text contrasts its root cause with that row
+p-djw435fsb4	p-szbeke5db4	R	text says it is separate from that git-timeout row
+p-drz2pckiuy	p-7bpw76lws4	Xc	text: third form of the same refusal
+p-drz2pckiuy	p-qejablaj6w	Xc	text: third form of the same refusal
+p-e2cj4h32jl	p-fa33vwklcm	Xc	closed plan row owned the same /tmp fill
+p-k5cjv2axt5	p-guggj5ur4z	Xc	split from the row whose half that plan fixed
+p-mffh57yxtd	p-dbh2oykqk5	R	text: Related: that row
+p-ixrbglli5o	p-hia45sd2zc	R	closed doc locate row, same write-door family
+p-w7xxmhttze	p-wrohrsasnp	R	same eval engine area

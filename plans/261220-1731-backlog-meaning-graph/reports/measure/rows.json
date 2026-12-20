@@ -1,0 +1,4599 @@
+{
+"STR27": {
+"title": "Orchestrator service t\u1ea7ng fleet: registry worker + heartbeat + push assignment + lease/liveness + ca",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"STR36": {
+"title": "Metric ri\u00eang cho t\u1eebng fix c\u1ee7a v\u00f2ng evolving (per STR13), ch\u1ec9 m\u1edf khi entropy-trend ch\u1ee9ng minh kh\u00f4ng \u0111",
+"status": "backlog",
+"priority": "P2",
+"area": "work-state",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"STR38": {
+"title": "Human-UI listener (web/chat) tr\u00ean \u0111\u1ea5t Host Adapter (D b2d18cc7): translator nh\u1eadn transport (HTTP/cha",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-07-17",
+"links": {},
+"goal": null
+},
+"STR48": {
+"title": "K\u00eanh attention/push (\"c\u1ea7n b\u1ea1n\") nh\u01b0 m\u1ed9t subsystem c\u00f3 delivery-semantics",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"STR52": {
+"title": "Domain th\u1ee9 hai TH\u1eacT: marketing",
+"status": "backlog",
+"priority": "P2",
+"area": "domain-components",
+"created": "2026-07-18",
+"links": {},
+"goal": null
+},
+"STR62": {
+"title": "Sibling-aware / agent-driven on-demand cross-item context",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-07-19",
+"links": {},
+"goal": null
+},
+"STR69b": {
+"title": "V\u1ec7t event g\u1ea7n nh\u1ea5t + diff gi\u00e0u h\u01a1n khi ng\u01b0\u1eddi quay l\u1ea1i gate (c\u1ea7n ch\u1ed1t l\u1ea1i STR61's own \"material\" decision tr\u01b0\u1edbc)",
+"status": "backlog",
+"priority": "P2",
+"area": "work-state",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"STR70a": {
+"title": "Checkpoint distillate + record ch\u1ed1t 3-ph\u1ea7n l\u00ean gate (fgOS core, KH\u00d4NG b\u1ecb ch\u1eb7n)",
+"status": "backlog",
+"priority": "P2",
+"area": "work-state",
+"created": "2026-07-21",
+"links": {},
+"goal": null
+},
+"STR70b": {
+"title": "Raw backstop cho cu\u1ed9c b\u00e0n \u1edf gate \u2014 CH\u1edc Q1 (ch\u01b0a c\u00f3 nh\u00e0 h\u1ee3p l\u1ec7)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-07-21",
+"links": {},
+"goal": null
+},
+"STR71": {
+"title": "Ch\u1ea5t l\u01b0\u1ee3ng c\u00e2u h\u1ecfi gate (ask self-sufficiency, ph\u00f2ng ng\u1eeba \u2014 b\u1ed5 tr\u1ee3 STR70a)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"STR80": {
+"title": "Trang tr\u00ed th\u00eam quy \u01b0\u1edbc OKF cho enduser-docs-index: `index.md` m\u1ed7i ng\u0103n (progressive disclosure) + `log.md` l\u1ecbch s\u1eed \u0111\u1ed5i theo ng\u00e0y",
+"status": "backlog",
+"priority": "P2",
+"area": "enduser-docs-index",
+"created": "2026-07-22",
+"links": {},
+"goal": null
+},
+"STR81": {
+"title": "Ki\u1ec3m tra l\u1ec7ch gi\u1eefa \u0111\u1ea7u-m\u00f4-t\u1ea3 (frontmatter) v\u00e0 log cho `enduser-docs-index`",
+"status": "backlog",
+"priority": "P2",
+"area": "enduser-docs-index",
+"created": "2026-07-22",
+"links": {},
+"goal": null
+},
+"p-09351985": {
+"title": "T\u00e1ch core verb-logic th\u00e0nh lib g\u1ecdi \u0111\u01b0\u1ee3c \u0111\u1ed9c l\u1eadp CLI",
+"status": "backlog",
+"priority": "P3",
+"area": "host-surface",
+"created": "2026-07-27",
+"links": {},
+"goal": null
+},
+"p-1837c4c7": {
+"title": "A pi-backed run keeps no transcript, so a blocked or failed claim cannot be audited afterwards",
+"status": "backlog",
+"priority": "P3",
+"area": "execution-core",
+"created": "2026-10-22",
+"links": {},
+"goal": null
+},
+"p-22ej6x7loc": {
+"title": "The keeper raises needs-judgement needs-missing for every running plan whose remaining phases are all parked",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-08",
+"links": {},
+"goal": null
+},
+"p-23sgjfdke6": {
+"title": "Seats are often cut off mid-way and their output is truncated, so work stops before it is done",
+"status": "backlog",
+"priority": "P1",
+"area": "execution-core",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-24hbfnvlnd": {
+"title": "fgos can-i outside a head is refused by admission instead of answering locally",
+"status": "backlog",
+"priority": "P3",
+"area": "host-surface",
+"created": "2026-12-09",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-255ethjzzt": {
+"title": "Windows build: fgos-git calls libc and MetadataExt dev/ino with no cfg(unix) gate",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-04",
+"links": {},
+"goal": null
+},
+"p-265qfonr5w": {
+"title": "Dropping the host recursion guard for a child that calls `fgos` itself is hand-written in six places (one-door, priority low; needs OPC review, owner HARDEN or one-door-debt)",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-28dd950c": {
+"title": "Multi-focus: support more than one simultaneously active goal, each with its own goal-scoped ranking",
+"status": "backlog",
+"priority": "P2",
+"area": "work-state",
+"created": "2026-11-21",
+"links": {
+"source": [
+"discussion:ds-paus4buons"
+]
+},
+"goal": null
+},
+"p-2a39f940": {
+"title": "Neither fgOS trigger path (interactive pick, headless runner) reaches an MVP2-equivalent outcome on",
+"status": "backlog",
+"priority": "P2",
+"area": "host-surface",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-2bs36vzzlc": {
+"title": "Windows flake in the identity directory test of a dead holder replaced under the lock (identity, priority medium; source: lead:WINCUSTODY and lead:OPC, 2026-11-21 20:27)",
+"status": "backlog",
+"priority": "P2",
+"area": "identity",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-2dhz7ghfux": {
+"title": "A live head keeps its request door when a release renames the head-request route",
+"status": "backlog",
+"priority": "P2",
+"area": "run-supervisor",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-ruv3qjcgpj",
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-2iiybjxz35": {
+"title": "A release run fails checks when its cargo cache is pruned under it mid-run",
+"status": "backlog",
+"priority": "P1",
+"area": "packaging-distribution",
+"created": "2026-12-08",
+"links": {},
+"goal": null
+},
+"p-2la4xozwby": {
+"title": "Driving measure 6 (defect detection latency) has no source (observe, coding driving; priority low; the owner chose one row per unmeasured driving measure)",
+"status": "backlog",
+"priority": "P3",
+"area": "observe",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-2lb5zjj7wq": {
+"title": "Other projects use component authority: how a project builds its first model, the default layerings for a new project, and the reader for the next language after Node and Rust (component-authority, priority P1; source: owner via Miu, 2026-11-28)",
+"status": "backlog",
+"priority": "P1",
+"area": "component-authority",
+"created": "2026-11-28",
+"links": {},
+"goal": null
+},
+"p-2otwq4fuc5": {
+"title": "agy shows a transient not-logged-in line at startup that can be misread as a dead login",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-05",
+"links": {},
+"goal": null
+},
+"p-2otxfl4rm2": {
+"title": "Agents' own cargo calls outside the fgOS commands are not capped on the machine",
+"status": "backlog",
+"priority": "P2",
+"area": "coding",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-2wb2lfgky3": {
+"title": "Head start preflight (supervisor, priority medium; source: supervisor-review \u00a77 T2)",
+"status": "backlog",
+"priority": "P2",
+"area": "session-host",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-32aibvgmma": {
+"title": "The Git fetch-mapping fix does not repair missing or stale provenance, so two Event Store refusals cannot point at `fgos doctor --fix` (Git and Event Store, priority medium; owner approved 2026-11-15, routed to OPC)",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-11-15",
+"links": {},
+"goal": null
+},
+"p-36af7086": {
+"title": "`research-260929-1203-herdr-cook-plan-vs-fgos-dispatch-coordination.md` \u0111\u1ec1 xu\u1ea5t ch\u1ea1y th\u1eadt m\u1ed9t plan 3",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-3ao7lyltez": {
+"title": "Retire the last two tracked-path paging loops",
+"status": "backlog",
+"priority": "P3",
+"area": "git",
+"created": "2026-12-17",
+"links": {},
+"goal": null
+},
+"p-3b7h4nmbvs": {
+"title": "Measure false and true supervisor wakes over 24 hours in one plan (supervision, priority P1; source: owner via Miu, 2026-12-19)",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-3c9e7a15": {
+"title": "Every third-party dependency gets an upgrade record and acceptance tests in its owning package",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-10-23",
+"links": {},
+"goal": null
+},
+"p-3cemp2khsz": {
+"title": "fgos git and land verbs repeat worktree-cwd-unreadable warnings for processes fgOS does not own",
+"status": "backlog",
+"priority": "P3",
+"area": "git",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-3errlyr62p": {
+"title": "context_engine test paths_belongs_to_check_only panics on BrokenPipe",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-14",
+"links": {},
+"goal": null
+},
+"p-3garyquwvj": {
+"title": "A fast-lane lead loops in validate-plan on a one-hunk documentation row and misses the 45-minute limit",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-20",
+"links": {
+"discoveredFrom": "p-blfp65bwfp"
+},
+"goal": null
+},
+"p-3h3wwbka2r": {
+"title": "The developer CARGO_TARGET_DIR (~/.cache/forgent-cargo-target) has no budget trim and grew to 143 GB, while the trim door covers only land, release, seat and head targets",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-3lnt76trsr": {
+"title": "Owner questions only the owner can answer stall plans when they only ask for an unconfined shell command in a linked worktree",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {
+"parent": "p-u6geosaqa2"
+},
+"goal": null
+},
+"p-3mncwkvnda": {
+"title": "A fresh clone of an fgOS project activates with a plain `fgctl init`: the pin names a downloadable release, and init writes the machine-local .fgos ignore rules",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-3qgqkwupwb": {
+"title": "Config key to override the mailbox receiver instruction",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-3sy6timboa": {
+"title": "Move invocation faults onto the record contract (observe, priority low; L10 rest of the ops-metrics plan)",
+"status": "backlog",
+"priority": "P3",
+"area": "observe",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-3u7ntmlhyz": {
+"title": "A case of a conductor-driven workflow cannot be checked for freshness, because `readCase` supplies no current digests and a workflow whose `subject` is prose has no locator",
+"status": "backlog",
+"priority": "P3",
+"area": "workflow",
+"created": "2026-10-24",
+"links": {},
+"goal": null
+},
+"p-3ulx4375vx": {
+"title": "Settle every work-item leftover in one planner pass (umbrella: debt rows p-razedv4um5 and p-pdh4ucw27i, p-ldv3buicjb, p-5ofiiuacok)",
+"status": "backlog",
+"priority": "P2",
+"area": "work-item",
+"created": "2026-12-14",
+"links": {},
+"goal": null
+},
+"p-3wx2u7adyr": {
+"title": "The plan-file guard's claim-line rule is not covered on branch lands the way its paths rule is",
+"status": "backlog",
+"priority": "P3",
+"area": "git",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-3xlj2ihxxu": {
+"title": "Keep a plan's measures after its run directories are pruned (observe, coding driving; priority low; linked to p-tslryr3buq)",
+"status": "backlog",
+"priority": "P3",
+"area": "observe",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-3y4wu5fmbw": {
+"title": "startContext.languages description says to set it for a project with Node tests and no package.json",
+"status": "backlog",
+"priority": "P3",
+"area": "config",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-3ycelhhfa5": {
+"title": "A land that changes doctor row scopes leaves a stale test the land gate does not select",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-432hghaagj": {
+"title": "fgOS and `ak` coexist without duplicate hooks or instruction blocks: `ak update` stops re-adding hooks and an install-order test proves both orders",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-455xuspko7": {
+"title": "A known-reset quota quarantine makes the install readiness check refuse the install, so a passing release rolled back twice",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-4fowqykkfg": {
+"title": "Rows rendered in plans/backlog.md answer unknown-item to fgos backlog show (p-c22da2vmg6, p-cquhwovrin)",
+"status": "backlog",
+"priority": "P2",
+"area": "work-item",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-4k3gshaewa": {
+"title": "Accounts stay fresh before their login expires and rotate correctly, so every provider stays usable in the system",
+"status": "backlog",
+"priority": "P1",
+"area": "execution-core",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-4k7nx6y7yu": {
+"title": "Trunk red: 20 Node tests fail in the release check on main (fgctl init/upgrade/repair, dev door, crash-idempotency e2e, stage-decompose e2e)",
+"status": "backlog",
+"priority": "P1",
+"area": "unplaced",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-4kok5xzswe": {
+"title": "Every kind of agent can add a backlog row and record the owner's answer to a question, the way the secretary does (session-host identity and head permissions, owner order 2026-12-09)",
+"status": "backlog",
+"priority": "P2",
+"area": "session-host",
+"created": "2026-12-09",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-4p463ojp5j": {
+"title": "Release check red: herdr_driver_fake descriptor test needs a descriptor limit above 2048",
+"status": "backlog",
+"priority": "P1",
+"area": "terminal-control",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-4qbpdv2cfw": {
+"title": "Three cross-platform test gaps left by the S4 gate (tests, priority low; needs OPC review)",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-4vjneux6wv": {
+"title": "`distill.mjs add` can write extra frontmatter keys into its own index file from a crafted url (distill skill, priority low)",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-4vrkzdsrop": {
+"title": "Split the identity directory store and the identity crate root by role",
+"status": "backlog",
+"priority": "P3",
+"area": "identity",
+"created": "2026-12-02",
+"links": {},
+"goal": null
+},
+"p-4zk57qmynl": {
+"title": "A gone planning lane's plan claim blocks admission",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-52qutnzrkv": {
+"title": "Deliver plan 261118-1117-external-ui-integration-multica",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {
+"source": [
+"plans/261118-1117-external-ui-integration-multica/plan.md"
+]
+},
+"goal": null
+},
+"p-56oslt7ejt": {
+"title": "The lead skill does not say how a lead picks the worker that fits each task (supervisor, priority medium; source: owner via Miu, 2026-11-21)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {
+"parent": "p-fs3fn3enlo"
+},
+"goal": null
+},
+"p-5bfotvajc3": {
+"title": "Measure the opt-in sccache cache with incremental kept for workspace crates",
+"status": "backlog",
+"priority": "P2",
+"area": "coding",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-5do4tjndix": {
+"title": "A question by note also compares the notes the asked note links to, and two processes opening one space together cannot both restart its index",
+"status": "backlog",
+"priority": "P3",
+"area": "semantic-search",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-5hfbb6fdwk": {
+"title": "cargo test an_activation_pointing_at_a_binary_that_does_not_answer_is_a_host_error_never_a_pass fails with ETXTBSY (Text file busy) under host load",
+"status": "backlog",
+"priority": "P2",
+"area": "identity",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-5i65rnwmmz": {
+"title": "derive_outcome names a policy refusal with no code policy-policy-refused (double prefix)",
+"status": "backlog",
+"priority": "P3",
+"area": "run-result",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-5ltd7wkj7v": {
+"title": "The closing-block test 'a doctor that still names a fix runs doctor --fix' fails intermittently: the second `fgctl init` exits 2 instead of 0",
+"status": "backlog",
+"priority": "P2",
+"area": "distribution",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-5lzbe67n7y": {
+"title": "Keeper mail refused sender-share-full: answered-question resumes are dropped",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-5ofiiuacok": {
+"title": "Extract the Work verb use cases out of bin/fgos.mjs into Rust",
+"status": "backlog",
+"priority": "P2",
+"area": "work-item",
+"created": "2026-12-12",
+"links": {
+"parent": "p-3ulx4375vx"
+},
+"goal": null
+},
+"p-5qreqhts4k": {
+"title": "Keeper raises needs-missing for a coding/discover record that carries no needs",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-5tpnkvzorq": {
+"title": "Stop the herdr-transport crate root from calling the config crate",
+"status": "backlog",
+"priority": "P3",
+"area": "herdr-transport",
+"created": "2026-12-02",
+"links": {},
+"goal": null
+},
+"p-5tprbf4be4": {
+"title": "fgos git status answers in under 10 s on this repository after compaction",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-5yh2vvo5r6": {
+"title": "The owner-reaction hook stops flagging unexplained-id on task notifications and generic Vietnamese words",
+"status": "backlog",
+"priority": "P2",
+"area": "observe",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-5zpg2d67jq": {
+"title": "Windows tests still red on GitHub: fgos-git wal and driver tests, fgos-distribution, windows_job::spawn_plumbing",
+"status": "backlog",
+"priority": "P1",
+"area": "unplaced",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-62wxgseejr": {
+"title": "Coding cutover c\u1ee7a Workflow case (spec workflow.md R2/N12): Work Unit g\u1ecdi t\u00ean case + activity, khung",
+"status": "backlog",
+"priority": "P2",
+"area": "workflow",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-67eeysqi6h": {
+"title": "The project scout-block hook stops agents from running a host build (cargo build, target/debug/fgos) and only the owner can change its ignore list",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-6dzabks6sj": {
+"title": "Live proof: phase time rows after five plans close on the activated release",
+"status": "backlog",
+"priority": "P2",
+"area": "observe",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-6e3y2pc47z": {
+"title": "Orchestration reacts faster: stop false wakes, lost causes and stuck admissions (one plan over the bounded keeper, watcher, wake and review fixes)",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-6ectcp6jyg": {
+"title": "The skill assembly render (`src/setup/skill-wrappers.mjs`) moves to Rust, so the door row `skill-generated-stamp` has an owner (distribution, priority high; source: owner via the manual supervisor, 2026-11-24)",
+"status": "backlog",
+"priority": "P1",
+"area": "packaging-distribution",
+"created": "2026-11-24",
+"links": {},
+"goal": null
+},
+"p-6ghv7ioeae": {
+"title": "The word vision names both the product vision and one component's roadmap document",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-20",
+"links": {
+"source": [
+"discussion:ds-paus4buons"
+]
+},
+"goal": null
+},
+"p-6gir6iutxi": {
+"title": "A land finds some dirty main-checkout overlaps only after its gates, or after its push",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-e5mc27lmev"
+},
+"goal": null
+},
+"p-6gzh6grpmm": {
+"title": "`assembleSkills(packageRoot)` (src/setup/skill-wrappers.mjs:323, called from\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-6hf2iirsx5": {
+"title": "Release check red: linked-worktree staged projection test",
+"status": "backlog",
+"priority": "P2",
+"area": "release",
+"created": "2026-12-19",
+"links": {
+"mergedInto": "p-jt6lp4ce7f"
+},
+"goal": null
+},
+"p-6l2wynngvu": {
+"title": "Choose which machine takes an item across all its phases (shape, plan, execute, close), not only at plan admission",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-6qbzyyvf2m": {
+"title": "Finish the leftovers of macOS node-suite plan phase 5 (gap row, census, closing report, macOS CI)",
+"status": "backlog",
+"priority": "P2",
+"area": "platform/macos",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-6rkfzc5n6i": {
+"title": "Rerun the live head-mail suite when every head is idle (mailbox, test; source: lead of plan 261125-2313, 2026-11-26)",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-mailbox",
+"created": "2026-11-26",
+"links": {},
+"goal": null
+},
+"p-6tmbvyt2zx": {
+"title": "Codex and agy sessions opened by hand get no start context: their SessionStart rows only register the session (agent-start-context, priority low; source: plan 261122-1946-agent-start-context phase 10, 2026-11-27)",
+"status": "backlog",
+"priority": "P3",
+"area": "agent-start-context",
+"created": "2026-11-27",
+"links": {},
+"goal": null
+},
+"p-6vo5qjaaks": {
+"title": "fgos app tests fail on macos-latest: 44 red, mostly git-floor-probe-failed git-spawn-failed",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-6w36qbazlv": {
+"title": "Add a docs/how-to guide for configuring a runner executor to dispatch via the herdr-spawn adapter:\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-73d99989": {
+"title": "[NGHI\u00caM TR\u1eccNG \u2014 r\u1ee7i ro m\u1ea5t d\u1eef li\u1ec7u th\u1eadt]",
+"status": "backlog",
+"priority": "P3",
+"area": "host-surface",
+"created": "2026-07-28",
+"links": {},
+"goal": null
+},
+"p-73gjgsa63q": {
+"title": "A claude run that fails credential-provisioning is bound to the same account again",
+"status": "backlog",
+"priority": "P2",
+"area": "runner",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-e5mc27lmev"
+},
+"goal": null
+},
+"p-754tnyv3e3": {
+"title": "Trunk red under load: fgos-observe store_lock_multiprocess",
+"status": "backlog",
+"priority": "P2",
+"area": "observe",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-7b6bx27ggp": {
+"title": "Prove live that the keeper starts the standing order's next planner and that a passing hourly review delivers its findings to the supervisor queue",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-09",
+"links": {
+"parent": "p-fs3fn3enlo"
+},
+"goal": null
+},
+"p-7ez4jd5hxo": {
+"title": "Live proof: on the first release that carries the land conflict fix, no land on main dropped a branch edit",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-7fdjwopmmw": {
+"title": "Gateway follows the Work retirement: rebind its Work MCP tools to fgos backlog and drop goalTier",
+"status": "backlog",
+"priority": "P1",
+"area": "fgos-gateway",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-7hr52jdvbi": {
+"title": "The keeper starts a planner for a backlog row that a ready plan already holds in its footprint and criteria, because it checks only plans' source: lists",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-7km3tedgez": {
+"title": "Keeper session starts fail with session-start-exit-2 about 14 times a day",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-7llwqff3an": {
+"title": "Fold the `fgos.land.refusal` event into `fgos.land.attempt`, so one event carries the outcome of every land",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-7lqtzavhvo": {
+"title": "fgos-exploring should re-scout mid-conversation when a human's answer reveals new facts/terms worth",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-7lyi4alivn": {
+"title": "A running plan placed on another machine can be left with no owner and no record of the handover",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-7mgq6ic5dx": {
+"title": "Dispatch kh\u00f4ng bi\u1ebft model n\u00e0o TH\u1eacT S\u1ef0 \u0111\u00e3 ch\u1ea1y -- ch\u1ec9 bi\u1ebft model \u0111\u00e3 Y\u00caU C\u1ea6U, n\u00ean to\u00e0n b\u1ed9 kinh t\u1ebf\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-7njf4sgiu2": {
+"title": "Th\u00eam 1 metric/view PH\u00c1T HI\u1ec6N (kh\u00f4ng ph\u1ea3i khai b\u00e1o tay) nh\u1eefng 'n\u1ed7i \u0111au lan r\u1ed9ng' -- c\u01a1 ch\u1ebf/l\u1ed7i m\u00e0 V\u00d4",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-7pld4d5ka5": {
+"title": "Ping the TEST lane when the per-CLI release check (H13) is confirmed (tests, priority low; source: HARDEN ledger hand-off `plans/handoffs/harden-ledger-open-handoffs-20261118-1830.md`, ledger rows H3 and H13)",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-7r4yxkqx3e": {
+"title": "Idle leads on Claude CLI 2.1.340 cannot be woken by session type or mailbox",
+"status": "backlog",
+"priority": "P1",
+"area": "session-host",
+"created": "2026-12-10",
+"links": {
+"parent": "p-fs3fn3enlo"
+},
+"goal": null
+},
+"p-7slvgtud4b": {
+"title": "Hardware for land gates: 64 GB RAM or a separate gate machine",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-14",
+"links": {},
+"goal": null
+},
+"p-7svdtjfsij": {
+"title": "A confined head's private /tmp lives in RAM and the agent CLI's task outputs fill it (13 GB in one lead), exhausting host memory",
+"status": "backlog",
+"priority": "P1",
+"area": "runner",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-7vhcyxj2zy": {
+"title": "Split fgos-coding-implement into a driver half and a worker half, add the provider-neutral worker\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-7xdabjaaac": {
+"title": "Re-distill upstream beegog: docs/distillery/sources/beehive.md and upstreams/beehive are stale at\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-7y75kf54rh": {
+"title": "Delete the legacy ledger reader once no ledger entry on disk still needs it",
+"status": "backlog",
+"priority": "P2",
+"area": "workflow",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-810b034e": {
+"title": "\u00dd t\u01b0\u1edfng n\u00eau ra l\u00fac \u0111i\u1ec1u tra `p-4c81ca74` (2026-07-28, dogfood `tsk-1wd`): `bin/fgos.mjs` l\u00e0 c\u1eeda CLI",
+"status": "backlog",
+"priority": "P3",
+"area": "host-surface",
+"created": "2026-07-28",
+"links": {},
+"goal": null
+},
+"p-8da4b370": {
+"title": "Command values in a pulled project config run without anyone approving them",
+"status": "backlog",
+"priority": "P2",
+"area": "config",
+"created": "2026-11-06",
+"links": {},
+"goal": null
+},
+"p-99592f2a": {
+"title": "anti-loop suy ra co-nguoi-can-thiep tu su-kien-mang-vai-nguoi, va dai dien do suy thoai dan",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-99951b9e": {
+"title": "YAML Document and Config foundation components",
+"status": "backlog",
+"priority": "P3",
+"area": "config",
+"created": "2026-10-22",
+"links": {},
+"goal": null
+},
+"p-a4763bywbo": {
+"title": "Doc edits for the DOC lane have no receiver (docs, priority medium; source: HARDEN ledger hand-off `plans/handoffs/harden-ledger-open-handoffs-20261118-1830.md`, ledger row H12)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-aho4qjp3fl": {
+"title": "The regenerate chain run in a linked worktree drops the Outside tools section from AGENTS.md",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-context-engine",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-yncm5wec4t"
+},
+"goal": null
+},
+"p-aid6tyusln": {
+"title": "fgos coding verify stops cargo at the first failing crate",
+"status": "backlog",
+"priority": "P2",
+"area": "coding-pack",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-ajh6wqjubq": {
+"title": "\u0110o c\u00e1c t\u00edn hi\u1ec7u m\u1edf l\u1ea1i \u1edf workflow.md m\u1ee5c 14 ch\u01b0a c\u00f3 s\u1ed1: s\u1ed1 l\u1ea7n t\u1eeb ch\u1ed1i `playbook-case-admits-via-pro",
+"status": "backlog",
+"priority": "P2",
+"area": "workflow",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-aptnes4xxw": {
+"title": "A plan claim taken without --claim-base is accepted, then every land that renders that plan is refused",
+"status": "backlog",
+"priority": "P2",
+"area": "work-item",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-arszphqjdi": {
+"title": "Model lookup reads a linked worktree as its own project once the context engine leaves .fgos/runtime there",
+"status": "backlog",
+"priority": "P1",
+"area": "agent-context-engine",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-asil2r35e4": {
+"title": "Trunk red: test/setup/agent-wiring.test.mjs:106 confinement probes write ~/.cache/fgos-confinement in HOME",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-14",
+"links": {},
+"goal": null
+},
+"p-at4duwbwe3": {
+"title": "Measure and bound the tree hashing readCaseProjection does for delivery milestones",
+"status": "backlog",
+"priority": "P3",
+"area": "workflow",
+"created": "2026-12-03",
+"links": {},
+"goal": null
+},
+"p-auqwzzpp4x": {
+"title": "The legacy `.fgos/gate-bypass.json` is still read when the effective `gateBypass.level` comes from the standard alone",
+"status": "backlog",
+"priority": "P2",
+"area": "config",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-b654jjrbmk": {
+"title": "Live-prove harden-next-round on fg-server2 with no Node on PATH",
+"status": "backlog",
+"priority": "P2",
+"area": "distribution",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-bazzipipk5": {
+"title": "The committed `.claude/agents/*.md` are stale against `scripts/project-agents.mjs` (agent projection, priority medium; owner question Q1 of the YAML write door plan)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-17",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-bck5j3zmu5": {
+"title": "plan-contract-check computes an optional phase wave from the phase dependencies instead of requiring a written wave (tooling; source: supervisor sweep of old worktrees, 2026-11-25)",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-11-25",
+"links": {},
+"goal": null
+},
+"p-bii76twi4s": {
+"title": "Declare the integration gate command on the integrate activity of the coding/deliver workflow, not on a capability",
+"status": "backlog",
+"priority": "P3",
+"area": "workflow",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-bjmoxexuwi": {
+"title": "TEMPORARY (owner 2026-11-17): three kinds of provider taste are dropped in capability step 2 with no home; plan where taste per job or seat should live (capability, priority medium)",
+"status": "backlog",
+"priority": "P2",
+"area": "runner",
+"created": "2026-11-17",
+"links": {},
+"goal": null
+},
+"p-bjxsvxtrhk": {
+"title": "Event store: rewrite or retire spec \u00a723.2 items 6 and 7 now that migrate and the rollback export are gone",
+"status": "backlog",
+"priority": "P3",
+"area": "event-store",
+"created": "2026-12-03",
+"links": {},
+"goal": null
+},
+"p-bkjq7nledj": {
+"title": "docs/how-to/produce-failing-test-first-proof-for-an-iron-law-gated-diff.md and\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-blfp65bwfp": {
+"title": "Live proof: a small row sent through fgos supervisor fast-lane reaches main within 45 minutes, 2 sessions, 3 commits and no supervisor wake",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-yncm5wec4t",
+"parent": "p-4wrkklzve5"
+},
+"goal": null
+},
+"p-bmrmckasdn": {
+"title": "Rename the supervision event queue to 'attention queue' and its events to 'attention items'; keep the name Event Store (supervision, priority low; source: owner decision in ds-64l3h22msc, 2026-11-27 16:31)",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-11-28",
+"links": {},
+"goal": null
+},
+"p-br2raf7juf": {
+"title": "Split the runner loop src/runner/loop.mjs from runner",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-bv4xcs2xdl": {
+"title": "The `executor-skills-installed` message still says a worktree gets skills \"only from worktreeSetup provisioning\"",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-by4qglvlfb": {
+"title": "A settled discussion is recorded under its short id but session start planner looks it up by directory name, so its planner is refused discussion-not-settled",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-bzx55qofsm": {
+"title": "Three of four supervisor wakes end nothing-admissible while every lane is full",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-09",
+"links": {
+"parent": "p-fs3fn3enlo"
+},
+"goal": null
+},
+"p-c2cvmtguog": {
+"title": "A fresh land candidate rebuilds all 40 workspace crates in a warm pool slot, so the pool saves 28% and not 40%",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-e5mc27lmev"
+},
+"goal": null
+},
+"p-c5zver4yft": {
+"title": "One shared leaf for euid and dirfd syscalls (geteuid, unlinkat) instead of per-crate unsafe copies",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-c6au2dlxpt": {
+"title": "Split runner by role when it is worth it: runner carries three orchestration-ring roles today (selection, routing, launching) (component-authority, priority P3; source: ds-zfqskcns7j, owner via Miu, 2026-11-28)",
+"status": "backlog",
+"priority": "P3",
+"area": "runner",
+"created": "2026-11-28",
+"links": {},
+"goal": null
+},
+"p-c7joj4gc6v": {
+"title": "Trunk red: the fgos app tests do not compile on Windows, a supervision.rs fixture uses std::os::unix with no cfg(unix)",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-cf1280a6": {
+"title": "A codex council seat in a worktree without project hooks stopped at `Continue anyway? [y/N]` once (c",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-10-09",
+"links": {},
+"goal": null
+},
+"p-cgsag7jzju": {
+"title": "Give the test tooling scripts a component owner",
+"status": "backlog",
+"priority": "P3",
+"area": "component-authority",
+"created": "2026-12-17",
+"links": {},
+"goal": null
+},
+"p-ch3ylgdvwj": {
+"title": "Trunk red is detected and owned: a trunk verifier runs after code lands, and a red GitHub CI run on main is raised instead of staying silent",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-ciqbhtalcg": {
+"title": "Git component creates .local/state/fgos relative to cwd when HOME and XDG_STATE_HOME are unset",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-cjwu5qtesl": {
+"title": "Land gates do not run clippy, so main goes red on clippy -D warnings unnoticed until GitHub CI",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-cl3rqf4sdb": {
+"title": "The periodic review's claude fallback seat is still refused every fgos read verb, so a review that falls back to claude settles blocked",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-clpl3zzjtz": {
+"title": "Mailbox reads its defaults only from the Config standard",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-cp5ucx45gk": {
+"title": "The questions crate (domain) depends on the event-store crate (infra): the one remaining violation of authority check --all",
+"status": "backlog",
+"priority": "P3",
+"area": "component-authority",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-cv54irexpy": {
+"title": "rollbackReadOnlyMutations (src/runner/dispatch/assignment-runner.mjs) has zero callers\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-cxqcfeuzog": {
+"title": "Live proof: lands without the Iron Law, re-measure 80 first-parent commits",
+"status": "backlog",
+"priority": "P2",
+"area": "human-gate",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-d7t4mcs37i": {
+"title": "fgctl end-to-end flows: write Rust flow tests for init, stage, upgrade, repair and uninstall, then retire nine Node files",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-18",
+"links": {
+"parent": "p-tjt3be7edz"
+},
+"goal": null
+},
+"p-dfcsbdznw5": {
+"title": "Host CLI wiring: write binary-level Rust tests for the unowned exit codes, refusals and envelopes, then retire about 35 Node files",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-18",
+"links": {
+"parent": "p-tjt3be7edz"
+},
+"goal": null
+},
+"p-dfrx7565uy": {
+"title": "Host steps handed to the landing machine by p2-small-faults-group3 have no done record",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-dii7rycmes": {
+"title": "An origin whose store is permanently lost needs an explicit, event-recorded way to be declared abandoned",
+"status": "backlog",
+"priority": "P2",
+"area": "event-store",
+"created": "2026-12-11",
+"links": {
+"discoveredFrom": "p-kwhf2xc2mi"
+},
+"goal": null
+},
+"p-djw435fsb4": {
+"title": "The Git journal ledger grows without a cleanup pass, so fgos git status and every whole-journal read take over 40 minutes",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-djznnfrbbe": {
+"title": "A milestone can be accepted by an evaluator kind its guard does not name, because the rule is not enforced on every event path",
+"status": "backlog",
+"priority": "P3",
+"area": "workflow",
+"created": "2026-10-24",
+"links": {
+"parent": "p-nbgjswut6j"
+},
+"goal": null
+},
+"p-dmhyv7vj4k": {
+"title": "Cap nhat fgos-fanout/SKILL.md's \"Known hazard\" section (va bat ky doc nao khac dang dan chieu cung\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-dmuwwx53qu": {
+"title": "The head-grant probe reports five failed rows in every head: no planned call for session save, release check and supervisor widen, and watcher tune uses a key that is not tunable",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-confinement",
+"created": "2026-12-09",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-dnmw63gtn6": {
+"title": "Tr\u1ea3 ph\u1ea7n frame ch\u01b0a d\u00f9ng c\u1ee7a case con v\u1ec1 case cha khi case con \u0111\u00f3ng. Hi\u1ec7n nay: l\u00fac m\u1edf case con (nest",
+"status": "backlog",
+"priority": "P2",
+"area": "workflow",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-drz2pckiuy": {
+"title": "Release install refuses on doctor checks about machine state that the release did not change",
+"status": "backlog",
+"priority": "P1",
+"area": "packaging-distribution",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-du5zzobkqm": {
+"title": "The land CAS test against a manual commit races a fixed 1.5 s sleep and fails under gate load",
+"status": "backlog",
+"priority": "P2",
+"area": "runner",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-e2cj4h32jl": {
+"title": "native-addon and mailbox-live-confined tests fail with EDQUOT on the 16 GB /tmp tmpfs of fg-server",
+"status": "backlog",
+"priority": "P1",
+"area": "process",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-e2leza4slj": {
+"title": "A live coding plan run writes m4/m5 records (coding domain, priority P3; source: tier-7-domain closing, named debt on a debt-ok criterion)",
+"status": "backlog",
+"priority": "P3",
+"area": "coding-domain",
+"created": "2026-12-04",
+"links": {},
+"goal": null
+},
+"p-e33gjoltxv": {
+"title": "Run fgos config refresh-docs after the release that retires ironLaw",
+"status": "backlog",
+"priority": "P3",
+"area": "config",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-e3arjew7jh": {
+"title": "A unit's --sync refresh fails when the trunk changed a file the worktree hides with skip-worktree and modified or deleted locally",
+"status": "backlog",
+"priority": "P2",
+"area": "runner",
+"created": "2026-12-19",
+"links": {
+"discoveredFrom": "p-6xr2muqc7f"
+},
+"goal": null
+},
+"p-e3f7q4j5vh": {
+"title": "test/util/session-identity.test.mjs's \"3-hop walk reaches the real ancestor across a spawned\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-e3tmgbbeuw": {
+"title": "Config standard content checks: judge six Node tests that read core/config-standard through the host and give each a content test beside golden_standard.rs",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-18",
+"links": {
+"parent": "p-tjt3be7edz"
+},
+"goal": null
+},
+"p-e6dy2cyfnt": {
+"title": "Prove the outside-text warning that fgos land prints",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-e6l64hhbvn": {
+"title": "Goal chain: strategic themes and concrete flat goals drive the next-work choice, rows attach to a goal by owning component",
+"status": "backlog",
+"priority": "P1",
+"area": "work-item",
+"created": "2026-12-20",
+"links": {
+"source": [
+"discussion:ds-paus4buons"
+]
+},
+"goal": null
+},
+"p-eaaa6lx5bt": {
+"title": "M\u1edf r\u1ed9ng npm run build:skills (src/setup/skill-wrappers.mjs) \u0111\u1ec3 t\u1ef1 \u0111\u1ed9ng copy\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-ecofaploih": {
+"title": "Land runs its seconds-long checks before the heavy gates and reports every refusal in one answer",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-ed6pdv7kgn": {
+"title": "Write-once self record for the hot mutex (Work layer idea, priority low; source: HARDEN ledger hand-off `plans/handoffs/harden-ledger-open-handoffs-20261118-1830.md`, ledger row H22)",
+"status": "backlog",
+"priority": "P3",
+"area": "work-state",
+"created": "2026-11-18",
+"links": {},
+"goal": null
+},
+"p-eeqxkpzmrn": {
+"title": "Compiled cross-check b\u1eaft bu\u1ed9c khi GitNexus impact-analysis tr\u1ea3 impactedCount=0 ho\u1eb7c not-found",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-ef3z4balgk": {
+"title": "An rc is never published on GitHub since rc.21: macOS doctor Git tests, Windows jobs and one timing-flaky containment test keep the tag workflow red",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-efs4d6tw4k": {
+"title": "Land a plan-only change without the plan-status check refusing ak-plan's pending status",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-ehlf7hjj27": {
+"title": "The Release workflow is red for rc.13 and rc.14 and the Linux assets were published by hand (release, priority high)",
+"status": "backlog",
+"priority": "P1",
+"area": "unplaced",
+"created": "2026-12-08",
+"links": {},
+"goal": null
+},
+"p-eijbkxwhk5": {
+"title": "A run log that is not writable is reported with the wrong cause",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-eoxnl7prii": {
+"title": "Split infra work out of the merge, state and events verbs so host-surface files rank honestly",
+"status": "backlog",
+"priority": "P3",
+"area": "host-surface",
+"created": "2026-12-02",
+"links": {},
+"goal": null
+},
+"p-eugmkzzdpa": {
+"title": "Delete the node-addon crate now that no Node payload loads it",
+"status": "backlog",
+"priority": "P3",
+"area": "distribution",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-f2bllhvhxm": {
+"title": "macOS: Event Store tests that seal or sync intermittently refuse with publication-borrow-unavailable",
+"status": "backlog",
+"priority": "P2",
+"area": "process",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-f3vvnxyd43": {
+"title": "fgos release run answers only through a confined head's socket, so with no supervisor alive nobody can run a release",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-f5uizcjv7d": {
+"title": "Live-prove fgos coding verify and a confined seat's regenerate step on the active release",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-17",
+"links": {},
+"goal": null
+},
+"p-feqja7cjii": {
+"title": "ensure_ready in the semantic search crate takes its wait from the caller and offers no default",
+"status": "backlog",
+"priority": "P3",
+"area": "semantic-search",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-fexngskgm4": {
+"title": "A running plan that moves to another machine makes every paths land on the project refuse host-change-refused",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-peokivdmox"
+},
+"goal": null
+},
+"p-ffyk4lcxxl": {
+"title": "A shell hook warns or blocks cargo build|test --workspace and cargo build --release in agent shells",
+"status": "backlog",
+"priority": "P2",
+"area": "coding",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-ffz65fjo6u": {
+"title": "Windows runtime support (Windows, priority high, owner decision 2026-11-13: rc.7 ships Windows at the level \"installs and activates\")",
+"status": "backlog",
+"priority": "P1",
+"area": "config",
+"created": "2026-11-13",
+"links": {},
+"goal": null
+},
+"p-fgu5n3oct4": {
+"title": "An unreachable project path is counted as gone",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-fimvrao5qk": {
+"title": "A confined session is recognised only by an environment marker the worker can remove",
+"status": "backlog",
+"priority": "P3",
+"area": "identity",
+"created": "2026-10-25",
+"links": {},
+"goal": null
+},
+"p-fkbm6ao62y": {
+"title": "fgos doctor reports six pending Git operations, five with undecided writers, and the Git WAL id ledger near capacity",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-flmo3lbars": {
+"title": "Split the work-state mutation door src/state/store.mjs from work-state",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-fqka5xu435": {
+"title": "native-addon and dev-host test fixtures copy ~800 MB of real bytes per stage and time out under load",
+"status": "backlog",
+"priority": "P2",
+"area": "distribution",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-frdfsc5evc": {
+"title": "Remove LandRequest.files and the WAL files field once no older binary writes them",
+"status": "backlog",
+"priority": "P3",
+"area": "git",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-ftn2uvbz6i": {
+"title": "The scout-block hook refuses any Bash command that contains the word \"target\" (security, priority low; source: `plans/261117-1430-portfolio-driving-draft/reports/trial-261117-1705-solo-driving-trial.md`)",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-11-17",
+"links": {},
+"goal": null
+},
+"p-fwcs5dcqre": {
+"title": "Live proof on the activated release: land refusal names its step and Git command (plan 1529 criterion 8)",
+"status": "backlog",
+"priority": "P3",
+"area": "land",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-fx4b5judsa": {
+"title": "Trunk red: three doc-invariant Node tests fail the release check on main at d912aa7972 (verification-discipline anchor quote, retired ADR narratives, 'L\u1ecbch s\u1eed quy\u1ebft \u0111\u1ecbnh retired' heading)",
+"status": "backlog",
+"priority": "P1",
+"area": "release",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-fy3jyjjfvr": {
+"title": "Outside-tool plan: land-warning test and live run with the real tools are missing",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-fzuhplcgan": {
+"title": "Split the config facade and the config crate root so config ranks without exceptions",
+"status": "backlog",
+"priority": "P3",
+"area": "config",
+"created": "2026-12-02",
+"links": {},
+"goal": null
+},
+"p-g427pgwvra": {
+"title": "The piped one-liner root=$(git rev-parse --path-format=absolute --git-common-dir | xargs dirname)\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-g6izgqgrgf": {
+"title": "A land started from a background shell job ignores SIGINT in its gate children, so the host-interrupt bridge test fails the gate",
+"status": "backlog",
+"priority": "P2",
+"area": "host-surface",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-g7yn3j7q4x": {
+"title": "WORK and COOK: three leftovers of the skill and domain audit sit in their files",
+"status": "backlog",
+"priority": "P2",
+"area": "domain-registry-loader",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-gd3rm7rbvw": {
+"title": "Runner items: fanout cannot run outside the fgOS checkout, step/discover/plan Unit templates move into composer units, and fgos-runner use is measured (core/platform; source: owner via the agent-start-door shaper, 2026-11-22 19:45)",
+"status": "backlog",
+"priority": "P1",
+"area": "runner",
+"created": "2026-11-22",
+"links": {},
+"goal": null
+},
+"p-gd4clo7tkn": {
+"title": "Run the phase 7 and 11 global config cleanups on fg-server and design-lap (invocation config debt left open when that plan closed)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-30",
+"links": {},
+"goal": null
+},
+"p-gfpohkjss2": {
+"title": "Production login-store masks never reach the confinement resolver",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-confinement",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-gh6ihriifc": {
+"title": "Under full-gate load a git read fails git-driver-io: No such file or directory (os error 2) in a random test",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-ghg7mjl3cb": {
+"title": "Gateway multi-project ph\u00eda server: hi\u1ec7n th\u1ef1c ho\u00e1 D2 (m\u1ed9t gateway m\u1ed7i m\u00e1y qu\u1ea3n m\u1ecdi project) m\u00e0 v1",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-gjurdvd6a7": {
+"title": "Measure two release gates meeting on the new host and the warm npm test time after the gate-lane release is activated",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-01",
+"links": {},
+"goal": null
+},
+"p-gl243nld2h": {
+"title": "macOS: a confinement backend so fgos run can serve a seat on macOS",
+"status": "backlog",
+"priority": "P3",
+"area": "execution",
+"created": "2026-12-17",
+"links": {
+"discoveredFrom": "p-6xr2muqc7f"
+},
+"goal": null
+},
+"p-grjglnhv4p": {
+"title": "Verify must run and be red before a plan reaches executing, and verify-miss stays the top friction class",
+"status": "backlog",
+"priority": "P2",
+"area": "coding-pack",
+"created": "2026-12-18",
+"links": {
+"parent": "p-nbgjswut6j"
+},
+"goal": null
+},
+"p-gu5u2zrj35": {
+"title": "pi and omp heads have no version source, so session type refuses them as unknown (session-host, priority P2; source: plan 261128-0942 closing report, 2026-11-28)",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-mailbox",
+"created": "2026-11-29",
+"links": {},
+"goal": null
+},
+"p-gvus42yym6": {
+"title": "A phase landed outside the phase land door leaves the work-item record saying the phase is not done",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-h7i4atanx7": {
+"title": "A fast plan can widen to a missing dotted path that later becomes a directory, and its branch land does not run the plan check",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-yncm5wec4t"
+},
+"goal": null
+},
+"p-hajxjxbhzu": {
+"title": "A session-rotation hook test fails in every linked worktree with: the project has no name",
+"status": "backlog",
+"priority": "P2",
+"area": "session-host",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-hbpacxb3mw": {
+"title": "Mess found around agent start and ambient context, outside the start-door scope (core; source: agent-start-door shaper scan, 2026-11-22)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-22",
+"links": {},
+"goal": null
+},
+"p-hdwvanapww": {
+"title": "Session-write publisher and execution engine narrow their commit reads with preflight_commit within",
+"status": "backlog",
+"priority": "P3",
+"area": "git",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-hfcsr32zyt": {
+"title": "Head grants and confinement gaps in one plan: the verbs and paths a head needs but its grant or cage refuses (agent-confinement and session-host, priority P1; source: owner via Miu, 2026-12-19)",
+"status": "backlog",
+"priority": "P1",
+"area": "agent-confinement",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-hhfz6avzjs": {
+"title": "Observe skips the work-item phase source for queries that exclude phase-status",
+"status": "backlog",
+"priority": "P3",
+"area": "observe",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-hiuuaescu3": {
+"title": "The hourly periodic review still binds to gemini and dies before reaching a model on rc.18 (run-error not-sent in 0.3 s, or infra-exec-failed), so no review returns a claim",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-08",
+"links": {},
+"goal": null
+},
+"p-hjuv72ytaa": {
+"title": "Flaky test: event-store status test fails its temp directory cleanup with ENOTEMPTY and can stop a release",
+"status": "backlog",
+"priority": "P2",
+"area": "event-store",
+"created": "2026-12-17",
+"links": {},
+"goal": null
+},
+"p-hpxdx4w2rf": {
+"title": "A test run by an agent has a load cap and a disk floor, so it cannot fill the disk or starve the machine",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-hqgvy46ohb": {
+"title": "fgos faults: read surface for the invocation-fault log",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-htafr6t4nz": {
+"title": "event-store p02_review maintenance-beside-writer test hangs the binary when its 5 s timeout fires under load",
+"status": "backlog",
+"priority": "P2",
+"area": "event-store",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-hytojcrndt": {
+"title": "Live proof: a coach session runs confined on the activated release and lands its report",
+"status": "backlog",
+"priority": "P2",
+"area": "observe",
+"created": "2026-12-17",
+"links": {},
+"goal": null
+},
+"p-i33nf2avje": {
+"title": "Restore the gateway, split it into components, and join gateways of many machines into one cluster that carries coordination events fast (gateway, priority high; source: owner, 2026-11-27)",
+"status": "backlog",
+"priority": "P1",
+"area": "fgos-gateway",
+"created": "2026-11-27",
+"links": {},
+"goal": null
+},
+"p-i7e43pixcs": {
+"title": "Deliver plan 261117-0831-mail-frame-reword-remeasure",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {
+"source": [
+"plans/261117-0831-mail-frame-reword-remeasure/plan.md"
+]
+},
+"goal": null
+},
+"p-ib5ar6pqxj": {
+"title": "Count true and false lead-turn-ended and session-idle wakes over 24 hours at the new limits",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-yncm5wec4t",
+"parent": "p-3b7h4nmbvs"
+},
+"goal": null
+},
+"p-ibsx7yqgzw": {
+"title": "RUL ids collide across specs: RUL1 (several meanings), RUL2 (several meanings), RUL3 (several meanings), RUL10 (several meanings), RUL24 (several meanings) and RUL101 (several meanings) each carry different meanings in different places (governance, priority medium; source: shaper of component-authority via Miu, 2026-11-21, out of scope of that discussion, item T8)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-iedx7hgev5": {
+"title": "scripts/fgos-shell-integration.sh's fgos() shell function resolves $root (git rev-parse\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-ieorhtfdmv": {
+"title": "Live proof: merge consent by plan footprint, re-measure over 80 non-merge commits",
+"status": "backlog",
+"priority": "P2",
+"area": "human-gate",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-ioqxauopot": {
+"title": "apps/fgos tests still gated to Linux for a reason that no longer holds: the Event Store and the Git journal run on macOS",
+"status": "backlog",
+"priority": "P2",
+"area": "fgos",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-ipwtb5tbz7": {
+"title": "A blocked --sync run leaves a Sync operation that no recovery verb settles",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-irt4weqipe": {
+"title": "Mailbox is re-tested without the Node agent hook table once component-authority-doors deletes it, and fixed if it is unstable (mailbox, priority P2; owner decision 2026-11-23)",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-mailbox",
+"created": "2026-11-23",
+"links": {},
+"goal": null
+},
+"p-itlgrtnm4n": {
+"title": "A land's ~230 fsyncs and the branch land's reset --hard candidate build cost time on every land",
+"status": "backlog",
+"priority": "P3",
+"area": "land",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-iumxmviudu": {
+"title": "Component platform-foundations has no covered file left: decide its model shape",
+"status": "backlog",
+"priority": "P3",
+"area": "component-authority",
+"created": "2026-12-16",
+"links": {
+"parent": "p-imqzfvepfo"
+},
+"goal": null
+},
+"p-ivmvh7y2hf": {
+"title": "Plans split the switch to a new path from deleting the old one, and a deletion estimate counts the tests it retires (planning, priority medium; source: owner, 2026-11-22 18:40, lesson from s6a phase 21)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-22",
+"links": {},
+"goal": null
+},
+"p-ixrbglli5o": {
+"title": "A core write door adds evidence to the unit that already carries a claim; the retrospective writer is its first caller (documentation, H2 build step 2)",
+"status": "backlog",
+"priority": "P2",
+"area": "write-door",
+"created": "2026-11-06",
+"links": {},
+"goal": null
+},
+"p-j6uf43x35f": {
+"title": "Close the post-merge gaps the worker-slot four-way split left behind",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-j6xjp7vyzm": {
+"title": "Entry persona: a user who opens a session in an fgOS project always lands on one predefined agent, by default the secretary Miu (core; source: owner via the agent-start-door shaper, 2026-11-22 17:35)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-22",
+"links": {},
+"goal": null
+},
+"p-jeiiqpugwc": {
+"title": "`fgos session read` of a lead shows a supervisor seat's output (wake-report writes) mixed into the lead's screen, so on-site reads of that lead cannot be trusted",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-08",
+"links": {},
+"goal": null
+},
+"p-jfa2jsuhil": {
+"title": "The standing order to finish November work first is part of the always-loaded product priority rule",
+"status": "backlog",
+"priority": "P1",
+"area": "unplaced",
+"created": "2026-11-30",
+"links": {},
+"goal": null
+},
+"p-jjusaqtge3": {
+"title": "On macOS the Git driver fails to start Git with `git-spawn-failed` in the identity mint tests and init's Git WAL step (Git, priority medium; routed to OPC)",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-jnjmw766j2": {
+"title": "Live check: gate cargo run builds with line tables only on the installed release",
+"status": "backlog",
+"priority": "P2",
+"area": "coding",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-jratddrj7p": {
+"title": "A land with a very large writes list publishes to main, then reports failure git-wal-corrupt: record byte bound (git)",
+"status": "backlog",
+"priority": "P1",
+"area": "git",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-jsmjpfypeq": {
+"title": "Trunk red: supervision_verbs question-deadline test fails under load",
+"status": "backlog",
+"priority": "P2",
+"area": "questions",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-jt3zm5q5r6": {
+"title": "fgos-workflow admission test fails 'the free worktree is admitted' on main, possibly only in a confined sandbox",
+"status": "backlog",
+"priority": "P2",
+"area": "workflow",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-jt6lp4ce7f": {
+"title": "Release checks red on two node tests: sync controller-death custody and linked-worktree staged projection render",
+"status": "backlog",
+"priority": "P1",
+"area": "release",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-juxlgebsmu": {
+"title": "Live proof of stop-self-congestion criterion 9 after the release that carries it",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-14",
+"links": {},
+"goal": null
+},
+"p-k3mcmjeobn": {
+"title": "fgos supervisor fast-lane admits a row whose only file is guarded, or whose area is not a model row, and finds out only after a lead starts",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-20",
+"links": {
+"discoveredFrom": "p-blfp65bwfp"
+},
+"goal": null
+},
+"p-k5cjv2axt5": {
+"title": "Doctor warns when the installed fgos shim is older than the active release",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-kaukxf2xwf": {
+"title": "Count false supervisor wakes over 24 h on the installed release after fix e5833f6a2e",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-12",
+"links": {
+"parent": "p-3b7h4nmbvs"
+},
+"goal": null
+},
+"p-kcgp2x4cc4": {
+"title": "fgos questions list --all fails with host-output-unreadable while list and list --answered work",
+"status": "backlog",
+"priority": "P2",
+"area": "questions",
+"created": "2026-12-19",
+"links": {
+"discoveredFrom": "p-u6geosaqa2"
+},
+"goal": null
+},
+"p-kd6dthfwkq": {
+"title": "session-no-result still fires for worker units that settled pass or findings, each with usage reason transcript-not-found",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-kfa5bgja2n": {
+"title": "fgos-routing's Mode gate (SKILL.md \"Mode gate (mechanical, not vibes)\" section) classifies every\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-kfbvb7ldgq": {
+"title": "The doctor warning threshold for retained items (64) and the auto-clean threshold (256) disagree, so a warning can persist without ever clearing",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-kfum2f3mo3": {
+"title": "Show the hold reason in supervisor plans",
+"status": "backlog",
+"priority": "P3",
+"area": "supervisor",
+"created": "2026-12-17",
+"links": {},
+"goal": null
+},
+"p-kh3wz44afb": {
+"title": "A confined head can add a line to the platform board log, which session write refuses as request-too-large",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-18",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-kicrtxwb56": {
+"title": "Quy\u1ebft \u0111\u1ecbnh storage engine cho t\u1ea7ng \u0111\u1ecdc cross-project c\u1ee7a fgOS interface daemon (SQLite vs in-memory",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-kijsxfuiy5": {
+"title": "A reviewer seat does not fail over to the next account when its credential refresh fails",
+"status": "backlog",
+"priority": "P2",
+"area": "runner",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-kit5nmwfch": {
+"title": "The plan check cannot read any owner question, so no plan with a Beyond the rule question can pass as ready",
+"status": "backlog",
+"priority": "P1",
+"area": "coding",
+"created": "2026-12-19",
+"links": {
+"discoveredFrom": "p-3b7h4nmbvs"
+},
+"goal": null
+},
+"p-kit7zjkw55": {
+"title": "`node scripts/project-agents.mjs` exits 1 before writing (tooling, priority low)",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-kj4yqujjsm": {
+"title": "Identity state was written under the repository root (identity/pins/) because the state-root door accepts a path that resolves against the working directory",
+"status": "backlog",
+"priority": "P3",
+"area": "identity",
+"created": "2026-12-14",
+"links": {},
+"goal": null
+},
+"p-kkkgpg6dzc": {
+"title": "The head-session and rotation use cases landed in Node and should move to Rust (session-host, priority medium; source: owner 2026-11-18, new code goes to Rust when it can)",
+"status": "backlog",
+"priority": "P2",
+"area": "session-rotation",
+"created": "2026-11-18",
+"links": {},
+"goal": null
+},
+"p-km47m5aygs": {
+"title": "fgos-coding-planning's Approach step (SKILL.md Step 2 + references/approach-and-shape.md) and its\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-kmjpeyui2e": {
+"title": "Hand-off of program 261114-2051: S1 hook verdicts, Q1 and the capped-jsonl-log readers need a named owner in HARDEN next round",
+"status": "backlog",
+"priority": "P2",
+"area": "host-surface",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-koquzbgoiq": {
+"title": "Path-only lands are not held by the worktree disk floor",
+"status": "backlog",
+"priority": "P2",
+"area": "land",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-ksba6jri66": {
+"title": "A plan marked done in plan.md leaves Observe fgos.plan.status at running, so the watcher keeps reporting it active and stalled",
+"status": "backlog",
+"priority": "P2",
+"area": "observe",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-ktwlw3j2cs": {
+"title": "The main-checkout.lock wait has no visibility beyond a bare 'still waiting on main-checkout lock\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-kw5cgkevvt": {
+"title": "LTTO AC1-live: measure the land slot hold time of a Rust-touching branch land on the activated release",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-kwhf2xc2mi": {
+"title": "The release gate removes the forge-probe peer mirror ref from the real event store, which then refuses every supervisor read",
+"status": "backlog",
+"priority": "P1",
+"area": "event-store",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-kwo2umui67": {
+"title": "Confinement request assembly moves under execution-core, so confinement/request/ needs no ring exception",
+"status": "backlog",
+"priority": "P3",
+"area": "agent-confinement",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-kyen4k2k7z": {
+"title": "Three kept-worktree lists over one door: land door, workflow and runner each keep their own (git/supervision, priority P2; source: shaper of ds-6psli4i4xl, 2026-11-23)",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-11-23",
+"links": {},
+"goal": null
+},
+"p-kz4ijtwdda": {
+"title": "Land checks for dirty-overlap early and names the files, instead of failing late",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-l24jwxltkb": {
+"title": "Decide whether the routing rule from the gate-question discussion (pattern disagreement is the machine's, only goal disagreement escalates) is already inside the when-to-ask rule",
+"status": "backlog",
+"priority": "P3",
+"area": "coding-pack",
+"created": "2026-12-18",
+"links": {
+"parent": "p-nbgjswut6j"
+},
+"goal": null
+},
+"p-l5qm6qo5zu": {
+"title": "Retire the v1 `Observation` and `ObservationSource` once `WorkSource` moves (observe, priority low; when the Work layer resumes)",
+"status": "backlog",
+"priority": "P3",
+"area": "observe",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-l6am4jfm4j": {
+"title": "Lock-acquire timing tests flake under full cargo workspace load",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-l7tqnmzss3": {
+"title": "workflow propose refuses any writing slice in a crate with more than 30 tests (test-scan-too-wide), however small the slice",
+"status": "backlog",
+"priority": "P1",
+"area": "workflow",
+"created": "2026-12-19",
+"links": {
+"discoveredFrom": "p-zsy3fmbcpd"
+},
+"goal": null
+},
+"p-lavb757dgw": {
+"title": "Run the live proof that a planner binds to a backlog row once a release carries claim-planner --row",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-06",
+"links": {},
+"goal": null
+},
+"p-lbwhq44h6b": {
+"title": "Run the outside-text capture on the main checkout (plan 261201-1234 acceptance A1 remainder)",
+"status": "backlog",
+"priority": "P1",
+"area": "packaging-distribution",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-ldv3buicjb": {
+"title": "Move Work's unrelated stores out of src/state before work-state becomes the work-item record",
+"status": "backlog",
+"priority": "P2",
+"area": "component-authority",
+"created": "2026-12-04",
+"links": {
+"parent": "p-3ulx4375vx"
+},
+"goal": null
+},
+"p-lfvyehvvx7": {
+"title": "Rename the upper supervisor layer to orchestration and clear the name clashes: two supervisor components and three gates",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-01",
+"links": {},
+"goal": null
+},
+"p-lkankv25yz": {
+"title": "Full-gate tests fail only under parallel host load (questions_head lock timeout, run-tests real-run, canary)",
+"status": "backlog",
+"priority": "P2",
+"area": "event-store",
+"created": "2026-12-03",
+"links": {},
+"goal": null
+},
+"p-lkzx3oygy4": {
+"title": "Integration phase and dormant switch in the plan contract (supervisor, priority medium; source: supervisor-review \u00a77 T5, \u00a76 steps 8-10)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-ln6kvsltgm": {
+"title": "The test of two simultaneous backlog adds fails on main with lock-busy when one add takes close to the ten-second lock wait",
+"status": "backlog",
+"priority": "P1",
+"area": "work-item",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-peokivdmox"
+},
+"goal": null
+},
+"p-ltwb2h3k6s": {
+"title": "The admission gate cannot refuse a catalogued operation (host-runtime, priority low; deliberately deferred by the owner 2026-11-18)",
+"status": "backlog",
+"priority": "P3",
+"area": "host-runtime",
+"created": "2026-11-18",
+"links": {},
+"goal": null
+},
+"p-lu3paxjjci": {
+"title": "Gc of dead runs does not handle the PID-namespace case",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-lwdpukgwhd": {
+"title": "The owner's chosen assessor seat (option (a): one read-only, out-of-process assessor issuing a verdict) exists only as advice, with no defined provenance or independence proof",
+"status": "backlog",
+"priority": "P3",
+"area": "workflow",
+"created": "2026-10-24",
+"links": {},
+"goal": null
+},
+"p-ma642qgxb6": {
+"title": "Backlog understands meaning: typed, evidence-backed relation and dependency edges proposed from pkm neighbours, so ordering and impact rest on real blocks",
+"status": "backlog",
+"priority": "P2",
+"area": "work-item",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-maologahtb": {
+"title": "Iron Law's classifyIronLaw (src/evolve/iron-law.mjs) keyword-matches HEAVY_KEYWORDS against an",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-mffh57yxtd": {
+"title": "Test runs leave bwrap/git processes alive for days after the test and its temp directory are gone (process, priority medium; source: owner 2026-12-10, found while auditing observe)",
+"status": "backlog",
+"priority": "P2",
+"area": "process",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-msda3ux2m3": {
+"title": "Prove live that a confined lead opens and gates a workflow case through the head relay on an activated release",
+"status": "backlog",
+"priority": "P2",
+"area": "run-supervisor",
+"created": "2026-12-18",
+"links": {
+"dependsOn": [
+"p-a3pwwllx27"
+]
+},
+"goal": null
+},
+"p-mtxj7ucg6f": {
+"title": "fgos identity mint decision-file still scans the retired docs/decisions/ directory",
+"status": "backlog",
+"priority": "P3",
+"area": "identity",
+"created": "2026-12-14",
+"links": {
+"source": [
+"plan:261021-1656-convention-second-wave"
+]
+},
+"goal": null
+},
+"p-mvzxcjqlj2": {
+"title": "The mutation census makes every two Rust branches conflict, so each land forces the other to regenerate and repeat an hour-long gate",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-ruv3qjcgpj"
+},
+"goal": null
+},
+"p-mxd3twqmkt": {
+"title": "Watcher tick errors carry no problem text",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-mxpv6beuzs": {
+"title": "Bug: `assembleSkills()`/`fgos setup` unconditionally overwrites `.agents/skills/**` from\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-n2dcrvllq7": {
+"title": "A friction entry cannot name a discussion as its subject",
+"status": "backlog",
+"priority": "P3",
+"area": "observe",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-n3cvko4z4m": {
+"title": "Cho ph\u00e9p m\u1ecdi lo\u1ea1i agent (m\u1ecdi persona) t\u1ea1o backlog row qua c\u1eeda fgos backlog add",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-n7d7akmonw": {
+"title": "Windows asset build job fails in the external consumer proof: FGCTL_ASSET_BASE_URL set with no FGCTL_VERSION",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-nbgjswut6j": {
+"title": "Owner questions: fewer, in the right place, and never stuck (umbrella over the questions, human-gate, supervision and plan-contract rows)",
+"status": "backlog",
+"priority": "P1",
+"area": "human-gate",
+"created": "2026-12-18",
+"links": {
+"parent": "p-u6geosaqa2"
+},
+"goal": null
+},
+"p-ncuwy3my64": {
+"title": "Storytelling-material harvesting for fgOS's compound-learn: extract real story material from\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-nga3o36bfv": {
+"title": "Trunk red: event-store kill_append sigkill_at_seven_seal_boundaries fails on main 9035753703",
+"status": "backlog",
+"priority": "P1",
+"area": "event-store",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-nke5kdz2df": {
+"title": "Six Rust test binaries stay apart only because they call set_var; move their env reads behind a parameter",
+"status": "backlog",
+"priority": "P3",
+"area": "execution",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-nmhwjv5ymw": {
+"title": "fgos app tests fail on windows-latest: 56 of 502 red, JSON fixtures with backslash paths",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-nnb5zlde5n": {
+"title": "Test two_concurrent_lands_into_one_target_serialize is flaky under load",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-nnbfsrxcss": {
+"title": "TEMPORARY (owner 2026-11-17): the coding capability rows stay as named debt until S7; plan the real fix (capability, priority high)",
+"status": "backlog",
+"priority": "P1",
+"area": "runner",
+"created": "2026-11-17",
+"links": {},
+"goal": null
+},
+"p-nqftk5hypy": {
+"title": "Landing gates run branch code unconfined as the owner (supervision, priority medium; plan 261118-1045 decision PS-19, option b)",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-nswc3yoizq": {
+"title": "X\u00e2y B6 metrics harness cho knowledge registry -- theo Track B c\u1ee7a\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-nt7f6gfred": {
+"title": "macOS: the descriptor-anchored durable replace syncs its directory with plain fsync, not F_FULLFSYNC",
+"status": "backlog",
+"priority": "P3",
+"area": "durable-file",
+"created": "2026-12-17",
+"links": {
+"discoveredFrom": "p-l3hszu75mw"
+},
+"goal": null
+},
+"p-ntf6atgn3r": {
+"title": "A negative finding in fgos-researching and the stage skills is accepted as evidence without the",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-nwza2hj7gj": {
+"title": "Run-supervisor and runner execution: write Rust tests for the resume refusals, supersede paths and SIGKILL cases, then retire nine Node files",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-18",
+"links": {
+"parent": "p-tjt3be7edz"
+},
+"goal": null
+},
+"p-nxr47yacrc": {
+"title": "Show the sender's role in the mailbox frame (mailbox, priority medium)",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-mailbox",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-o3dux35b5f": {
+"title": "Strategic themes get one home with a status, apart from the operational orders in plans/standing-orders.md",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-20",
+"links": {
+"source": [
+"discussion:ds-paus4buons"
+]
+},
+"goal": null
+},
+"p-o5q6hc72m7": {
+"title": "No head can push a rebased plan branch: a force-with-lease door is missing",
+"status": "backlog",
+"priority": "P2",
+"area": "session-host",
+"created": "2026-12-16",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-o6vzj27iuv": {
+"title": "Flaky test: wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_session_start sees a second lead start",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-17",
+"links": {},
+"goal": null
+},
+"p-o75wztejlh": {
+"title": "architecture.test.mjs aborts with 'Rust host timed out after 5000ms' under load",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-14",
+"links": {},
+"goal": null
+},
+"p-ob4tkazsbg": {
+"title": "Design principles say new code is Rust, Node is only a thin caller into Rust, and every new .mjs names its reason",
+"status": "backlog",
+"priority": "P1",
+"area": "unplaced",
+"created": "2026-11-30",
+"links": {},
+"goal": null
+},
+"p-odfmpw6tme": {
+"title": "Release node check fails: a test leaves agy --bg-updater processes running in its temp dir",
+"status": "backlog",
+"priority": "P1",
+"area": "testing",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-oisgk74z6a": {
+"title": "Measure the real effect of the Agent Context Engine and the start-context composer after they are released: real tokens per start, rules refused at write, and how often heads ask the owner for missing context (tests, priority P1; source: owner via Miu, 2026-11-27 23:3x)",
+"status": "backlog",
+"priority": "P1",
+"area": "unplaced",
+"created": "2026-11-27",
+"links": {},
+"goal": null
+},
+"p-oknj5znuwq": {
+"title": "Four draft plans do not name their own Deliver row under source, so the row stays open after the plan is done",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-17",
+"links": {},
+"goal": null
+},
+"p-olhhatbuox": {
+"title": "Windows: make the Node test suite pass on Windows, then make cross-os (windows-latest) decide the Windows asset again",
+"status": "backlog",
+"priority": "P2",
+"area": "test",
+"created": "2026-12-17",
+"links": {},
+"goal": null
+},
+"p-ond3qatb7k": {
+"title": "Spike: compare Zenoh and iroh-gossip for the event bus and the cross-machine connector, measured between fg-server and fg-server2 (gateway-cluster, priority medium; source: owner approval 2026-11-27 18:17 via ds-64l3h22msc shaper)",
+"status": "backlog",
+"priority": "P1",
+"area": "fgos-gateway",
+"created": "2026-11-28",
+"links": {},
+"goal": null
+},
+"p-onhoywwudh": {
+"title": "A plan close marks only its own source rows done, and the plan contract check runs against the rows it changes",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-opi2umm5iy": {
+"title": "`fgos friction --check` that names bad lines with file:line (observe, priority low); source: HARDEN plan review `plans/reports/review-261118-1850-harden-plan-review.md` Q2 (owner 2026-11-18: move the Additions to backlog); origin: root plan section \"Additions waiting for the owner\", found 2026-10-24",
+"status": "backlog",
+"priority": "P3",
+"area": "observe",
+"created": "2026-11-18",
+"links": {},
+"goal": null
+},
+"p-oqaic7vcrn": {
+"title": "check-decision-citation-drift.mjs's --write-baseline still has no protection against silently\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-oqs75qwyco": {
+"title": "A peers-granted head keeps its pid namespace (agent confinement, priority medium)",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-confinement",
+"created": "2026-11-18",
+"links": {},
+"goal": null
+},
+"p-orrtgr5733": {
+"title": "The seat build target carries no CACHEDIR.TAG, so the trim always skips it and it grows past its budget",
+"status": "backlog",
+"priority": "P2",
+"area": "execution-core",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-otpdw3e34p": {
+"title": "fgos setup's skill-wrapper generation (generateWrapperContent, src/setup/skill-wrappers.mjs) threw\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-oyp6kke6dh": {
+"title": "F13: \u0111\u1ed5i t\u00ean v\u1eadt l\u00fd theo m\u1ed9t b\u01b0\u1edbc L10 ri\u00eang (`fgos-runner`, `src/runner/**`) sau khi l\u00f5i case \u0111\u00e3 lan",
+"status": "backlog",
+"priority": "P2",
+"area": "runner",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-pb5sp6hz26": {
+"title": "herdr terminal-control driver ignores XDG_CONFIG_HOME when locating herdr's socket",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-pbrirq7hws": {
+"title": "fgos-cli-fallback.md shared template prefers stale .fgos/installation/bin/fgos shim over live\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-pdh4ucw27i": {
+"title": "Measure main traffic after the work-item door: under 10% plans-only commits",
+"status": "backlog",
+"priority": "P2",
+"area": "work-item",
+"created": "2026-12-14",
+"links": {
+"parent": "p-3ulx4375vx"
+},
+"goal": null
+},
+"p-pdzflgdm4e": {
+"title": "Production code that writes a script a test then runs still has the text-file-busy window",
+"status": "backlog",
+"priority": "P3",
+"area": "process",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-pe3zvyr3sk": {
+"title": "The release gate's npm test times out under concurrent lead load even after the full-gate-under-load plan closed",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-phiba5v2o4": {
+"title": "A land whose gate failed leaves a pending Land operation that blocks the next land",
+"status": "backlog",
+"priority": "P1",
+"area": "git",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-pjc36yau3r": {
+"title": "Windows clippy is not clean and nothing gates it (CI, priority low)",
+"status": "backlog",
+"priority": "P3",
+"area": "process",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-ppwz4ticiu": {
+"title": "Native door: separate the addon loading from the port callers rely on",
+"status": "backlog",
+"priority": "P3",
+"area": "process",
+"created": "2026-12-02",
+"links": {},
+"goal": null
+},
+"p-prmd22ehtl": {
+"title": "authority check cannot see contract consumption by exec, request, event or document",
+"status": "backlog",
+"priority": "P3",
+"area": "component-authority",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-ptymkb4yow": {
+"title": "agy -p (headless/print mode) ignores the invoking OS process cwd entirely and defaults to a stale\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-pvtvpzcj3t": {
+"title": "Record each gate ask with the cases that fired and the owner's answer, so the precision of every case can be read",
+"status": "backlog",
+"priority": "P2",
+"area": "human-gate",
+"created": "2026-12-18",
+"links": {
+"dependsOn": [
+"p-i3g5mef3w7"
+],
+"parent": "p-nbgjswut6j"
+},
+"goal": null
+},
+"p-pyzphtk4ru": {
+"title": "The periodic review still settles blocked on the claude seat after p-k264v7n6an closed, and ran every minute on 2026-12-11",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-pz2tngogn3": {
+"title": "Live proof on the activated release: opt-in compile cache and --no-fail-fast",
+"status": "backlog",
+"priority": "P3",
+"area": "coding",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-q7sm6yvxea": {
+"title": "Host flag projection lists positional parameters as flags",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-qdjkc4ltoe": {
+"title": "Cage drops its writable mailbox.lock and runtime/mailbox binds once plan 261124-1853 is done (agent-confinement, priority P1; source: plan 261130-0840 closing report, criterion 9 debt-ok)",
+"status": "backlog",
+"priority": "P1",
+"area": "agent-confinement",
+"created": "2026-11-30",
+"links": {},
+"goal": null
+},
+"p-qe4u6pwu7r": {
+"title": "Pure portfolio rules of supervision live in a domain-valued home, so portfolio_verdict.rs needs no exception",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-qgb3hetbef": {
+"title": "Trunk red: the doc-health live self-check fails on main with 39 findings, mostly platform docs naming deleted src files",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-qlvkwmdpql": {
+"title": "The verification and eval engine gets a separate plan for its phase 5: the judge and its calibration, split out of plan 261201-2353 and opened again after the architecture gate has landed",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-07",
+"links": {},
+"goal": null
+},
+"p-qp6ivithge": {
+"title": "head_request and unit_run run_loop tests fail under load on fixed deadlines and event order",
+"status": "backlog",
+"priority": "P2",
+"area": "run-supervisor",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-qszir5m3y4": {
+"title": "Backlog door: a row with a wrong id can be re-minted, and a dropped row's file leaves the naming scope",
+"status": "backlog",
+"priority": "P3",
+"area": "work-item",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-quvc4z22xy": {
+"title": "supervise_terminal_fake_herdr test can hang under load",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-qvudub6mti": {
+"title": "A land's conflict check does not compare file modes: an executable bit can be dropped, and a deleted 755 file can be refused under a misleading code",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-2sckfs43kh"
+},
+"goal": null
+},
+"p-r2x5lpgkpv": {
+"title": "The forge-probe event-store mirror ref keeps disappearing",
+"status": "backlog",
+"priority": "P1",
+"area": "unplaced",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-r3iu3nbsot": {
+"title": "A staged addon directory still in use can be pruned by its 6-hour mtime age",
+"status": "backlog",
+"priority": "P3",
+"area": "git",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-r3qqgwtcai": {
+"title": "Merge queue with independent review (supervisor, priority medium; source: supervisor-review \u00a77 T3, \u00a76 steps 2-7)",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-r4qoi7npcc": {
+"title": "Cross-machine mailbox between lead:SUPERVISOR (fg-server2) and lead:DOCOS (design-lap) does not\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-razedv4um5": {
+"title": "backlog query verbs take 106-114 ms, over the 100 ms target",
+"status": "backlog",
+"priority": "P1",
+"area": "work-item",
+"created": "2026-12-14",
+"links": {
+"parent": "p-3ulx4375vx"
+},
+"goal": null
+},
+"p-rbkxhb3ke4": {
+"title": "fgos-iron-law-gate test fails event-store-lock-timeout on the seal lock under load",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-14",
+"links": {},
+"goal": null
+},
+"p-retotwhoq4": {
+"title": "Decide whether the five reserved words (event, state, store, signal, run) become a live naming rule",
+"status": "backlog",
+"priority": "P3",
+"area": "component-authority",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-rk25cfw4ct": {
+"title": "`landRunnerItem` (`src/runner/merge.mjs:870`) still lands through its own path instead of the landing use case (runner, supervision; priority medium; L10 debt left by plan 261118-1045)",
+"status": "backlog",
+"priority": "P2",
+"area": "runner",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-rkgx7up3bt": {
+"title": "Land builds git-addon from a stale write-scope cache and goes red",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-rmyasec76q": {
+"title": "Portfolio corrections: close stale row p-7fdjwopmmw and fix step 3 of the 2026-12-04 12:20 standing order",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-20",
+"links": {
+"source": [
+"discussion:ds-paus4buons"
+]
+},
+"goal": null
+},
+"p-rnruofhvvi": {
+"title": "The host lists retired flags in its unknown-flag text; Node leaves them out (host routing, priority low, must land before any Work verb ports; needs OPC review)",
+"status": "backlog",
+"priority": "P3",
+"area": "host-surface",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-ro7m75gfcx": {
+"title": "Live re-measure of land-gate failure causes seven days after plan 1525 landed",
+"status": "backlog",
+"priority": "P3",
+"area": "coding",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-rzlkzrxfc7": {
+"title": "A refused backlog add leaves no accepted event behind",
+"status": "backlog",
+"priority": "P3",
+"area": "work-item",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-ruv3qjcgpj"
+},
+"goal": null
+},
+"p-rzxmumkgyd": {
+"title": "main-checkout.lock's wait/error messaging labels contention as 'likely your own session's other\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-s2isys3hlh": {
+"title": "Backlog checkpoint cannot land plan.md renders: land guard refuses them claim-not-held",
+"status": "backlog",
+"priority": "P1",
+"area": "work-item",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-s2x6ejt575": {
+"title": "Land the two unlanded mailbox commits of `mail/live-confined-zombie` (mailbox, priority medium; source: owner via Miu, 2026-11-21, branch verdict table group C)",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-mailbox",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-s6sggnota4": {
+"title": "Deliver plan 261106-1216-doctor-readiness-only",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {
+"source": [
+"plans/261106-1216-doctor-readiness-only/plan.md"
+]
+},
+"goal": null
+},
+"p-sdob6gbxdj": {
+"title": "A backlog row written by `fgos backlog add` never reaches main: the pending-files queue has no path into a land",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-sdwybf7yre": {
+"title": "Failure ladder and caps (supervisor, priority medium; source: supervisor-review \u00a77 T4)",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-se5krasb7f": {
+"title": "Kh\u1ea3o s\u00e1t c\u00e1c m\u1ea3ng c\u00f2n t\u00f9m lum ngo\u00e0i dispatch v\u00e0 ra l\u1ed9 tr\u00ecnh gom, theo \u0111\u00fang RUL11 -- \u0111o tr\u01b0\u1edbc, x\u1ebfp\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-shtdt7wpfh": {
+"title": "The closed guard catalog has no primitive for a reviewer's verdict, and a solo activity whose workflow requires a verify receipt can still pass with no verify command",
+"status": "backlog",
+"priority": "P3",
+"area": "workflow",
+"created": "2026-10-24",
+"links": {},
+"goal": null
+},
+"p-siwamt2owf": {
+"title": "A head renamed mid-flight cannot ack or cancel the owner questions it asked under its old role",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-04",
+"links": {
+"parent": "p-u6geosaqa2"
+},
+"goal": null
+},
+"p-slv7twfhtz": {
+"title": "`node scripts/project-agents.mjs` refuses the whole run when one unstamped file sits in its output directory (agent projection, priority low-to-medium: a normal-entry-point gap with a known workaround, but it blocks every regeneration until fixed)",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-smpjat452m": {
+"title": "Trunk red: committed compiled rule set differs from a fresh render (instruction-projections linked-worktree test)",
+"status": "backlog",
+"priority": "P1",
+"area": "release",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-sozeraj6zq": {
+"title": "The seat binding picked a gemini seat for the secretary head (Miu) when the owner wants claude sonnet (seat binding, priority medium; source: owner 2026-11-18)",
+"status": "backlog",
+"priority": "P2",
+"area": "seat-binding",
+"created": "2026-11-18",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-sqoycz664j": {
+"title": "The npm test runner finds .fgos/runtime read-only in a confined head, so no Node test runs (EROFS on git-addon)",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-confinement",
+"created": "2026-12-09",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-sr57vj5afx": {
+"title": "design-lap upgrade faults (a) and (e): the build path pins the toolchain outside a worktree, and the default pick through agy-herdr is explained or fixed",
+"status": "backlog",
+"priority": "P2",
+"area": "config",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-ssablbty6c": {
+"title": "Re-measure fgos doctor wall time on the activated release (H2: 15 s vs 12 s)",
+"status": "backlog",
+"priority": "P3",
+"area": "distribution",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-stne6udwdg": {
+"title": "The stage and upgrade commands of the local release steps point at a fixed release path even when the cache build directory is used",
+"status": "backlog",
+"priority": "P3",
+"area": "documentation",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-susgoatxp3": {
+"title": "Iron Law ch\u1ec9 qu\u1ea3n \u0111\u01b0\u1ee3c ch\u00ednh fgOS \u2014 tr\u00ean project kh\u00e1c d\u00f9ng fgOS, c\u1ed5ng an to\u00e0n t\u1eaft im l\u1eb7ng nh\u01b0ng v\u1eabn",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-swuktvocgp": {
+"title": "Th\u1ea3o lu\u1eadn \u0111\u1ed5i syntax CLI fgos binary t\u1eeb `fgos <verb> [args]` (flat verb, vd: fgos move, fgos pick,",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-sx2aps3heh": {
+"title": "Money and price tables (observe, priority low; deferred by the owner on 2026-11-18: no pricing infrastructure exists and most accounts are subscriptions)",
+"status": "backlog",
+"priority": "P3",
+"area": "observe",
+"created": "2026-11-18",
+"links": {},
+"goal": null
+},
+"p-szbeke5db4": {
+"title": "fgos git layer times out (git-timeout) on land sync and worktree create while plain git is fast",
+"status": "todo",
+"priority": "P1",
+"area": "git",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-t4tpvhqh7m": {
+"title": "On Windows, `fgos` run from a linked worktree outside the main checkout finds its installation through the main checkout",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-t5f7xzlpvc": {
+"title": "Test planner reads its own call through the host argument parser",
+"status": "backlog",
+"priority": "P3",
+"area": "host-runtime",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-t6poctxken": {
+"title": "The lead head cannot run fgos worktree remove --delivered-to that its doctrine gives it",
+"status": "backlog",
+"priority": "P2",
+"area": "session-host",
+"created": "2026-12-16",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-tcoqmfrcsw": {
+"title": "git-addon-stage test helper builds into the shared default Cargo target when no per-worktree target is set",
+"status": "backlog",
+"priority": "P3",
+"area": "coding",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-tdai6i4rzo": {
+"title": "fix real gaps found in tsk-31v's fgos gateway start|stop|status code review: (1) no lock around\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-tf4smfnrei": {
+"title": "LTTO AC9: the land checks that the verified tree equals the landed tree",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-tihkmihglu": {
+"title": "Release checks fail when the git gate process scan catches a process before its argv exists",
+"status": "backlog",
+"priority": "P1",
+"area": "holder-lock",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-tjt3be7edz": {
+"title": "Move the black-box CLI tests from the Node harness to Rust",
+"status": "backlog",
+"priority": "P3",
+"area": "test",
+"created": "2026-12-17",
+"links": {
+"dependsOn": [
+"p-e3sxm4rlv5"
+],
+"discoveredFrom": "p-e3sxm4rlv5"
+},
+"goal": null
+},
+"p-tnxbnqboeb": {
+"title": "The gateway's caller record is not durable for most verbs (Work later)",
+"status": "backlog",
+"priority": "P2",
+"area": "host-surface",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-tnzd2tweod": {
+"title": "fgos coding plan check cannot read a question state from inside a confined head, so no plan with an owner question can pass --as ready there",
+"status": "backlog",
+"priority": "P1",
+"area": "agent-confinement",
+"created": "2026-12-19",
+"links": {
+"discoveredFrom": "p-hfcsr32zyt",
+"mergedInto": "p-kit5nmwfch"
+},
+"goal": null
+},
+"p-tqbcrown4m": {
+"title": "Consent for a milestone has no defined writer, subject or digest rule",
+"status": "backlog",
+"priority": "P3",
+"area": "workflow",
+"created": "2026-10-24",
+"links": {
+"parent": "p-nbgjswut6j"
+},
+"goal": null
+},
+"p-truxvrpyto": {
+"title": "git_recover_confirm_dead test run inside a head's cage files real owner questions through the live request window",
+"status": "backlog",
+"priority": "P2",
+"area": "session-host",
+"created": "2026-12-16",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-ttkcd62qbb": {
+"title": "The questions hook has no deadline: a busy Event Store makes every prompt wait until the hook times out at 10 s",
+"status": "backlog",
+"priority": "P2",
+"area": "questions",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-tvljgdrmqy": {
+"title": "The live test dependency map in the main checkout is from 2026-12-10, so affected-test runs keep extra picks",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-tvwb4f62p3": {
+"title": "fgos docs-index (src/report/enduser-index-generate.mjs's enumerateDocEntries) still enumerates\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-tvwy24txpj": {
+"title": "One `spawn.rs` extension: caller-owned containment, an output cap and descriptor closing, which retires the three `run-bounded-child` door rows (process, priority P3; source: report `unit-261124-1035-p12b-bounded-child-stop.md` of the doors plan)",
+"status": "backlog",
+"priority": "P3",
+"area": "process",
+"created": "2026-11-24",
+"links": {},
+"goal": null
+},
+"p-twnnonlbe4": {
+"title": "A finished shaper cannot close its own pane or remove its own landed worktree, so the owner or supervisor must clean up after it",
+"status": "backlog",
+"priority": "P2",
+"area": "session-host",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-tynv2dszal": {
+"title": "`fgos doctor --fix` edits files at key level with golden tests, has a per-fix time limit, and covers the Node-judged rows in dry run and backup",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-u2dnnc3wpg": {
+"title": "Six fgOS agent definitions in core/agents (planner, debugger, code-reviewer, researcher,\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-u3da323zyx": {
+"title": "rename t\u00e2t c\u1ea3 skill /fgOS:* th\u00e0nh /fgos:*",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-u4gmg3dqfx": {
+"title": "Old plans fail `plan-contract-check --all`: 89 plan directories are unreadable to the supervisor (plans, priority medium; source: owner via Miu, 2026-11-21, from the work-data-model lead's criterion 7 question)",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-u62miesz45": {
+"title": "Decide the owning component of the pending-widen store (pending.rs)",
+"status": "backlog",
+"priority": "P3",
+"area": "work-item",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-u7t6ws4ezy": {
+"title": "fgos session start fails with identity-unavailable because the Identity lookup takes 15-25 s against a fixed 20 s limit",
+"status": "backlog",
+"priority": "P2",
+"area": "session-host",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-uaodratg6d": {
+"title": "fgos-git does not compile on Windows",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-05",
+"links": {},
+"goal": null
+},
+"p-ubm2sm2w6d": {
+"title": "controller_launch test fails ETXTBSY (Text file busy) under load",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-14",
+"links": {},
+"goal": null
+},
+"p-uckp5nct43": {
+"title": "Trunk red: committed .fgos/instructions/effective/rules.json is stale against a fresh render",
+"status": "backlog",
+"priority": "P1",
+"area": "platform",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-ucnc6j52qk": {
+"title": "`fgos session start shaper --name <topic>` refuses a new topic with `discussion-not-found`; the shaper start must create the discussion stub instead (session-host, priority medium; source: owner decision via Miu, 2026-11-21)",
+"status": "backlog",
+"priority": "P2",
+"area": "session-host",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-ufct7fpugf": {
+"title": "One decision component for fixed-option System One judgments: decide(kind, options, state) with pluggable adapters (core/platform; source: owner via the agent-start-door shaper, 2026-11-22 17:30)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-22",
+"links": {},
+"goal": null
+},
+"p-ufgicxjfij": {
+"title": "Probe leg for agy accounts so quota quarantine can be lifted, then one real agy-cli-bwrap writer run (invocation config debt left open when that plan closed)",
+"status": "backlog",
+"priority": "P2",
+"area": "execution-core",
+"created": "2026-11-30",
+"links": {},
+"goal": null
+},
+"p-uih4diqreo": {
+"title": "Worktree pre-commit rule-unit check answers rule-owner-unknown when the worktree has a .fgos directory without config.yaml",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-11",
+"links": {
+"discoveredFrom": "p-kjljfqhh3h"
+},
+"goal": null
+},
+"p-uijruans63": {
+"title": "Git driver refuses test state dirs created under umask 002, failing 18 npm tests on fg-server",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-uo7fhtt4lg": {
+"title": "The planner head cannot record plan defects: fgos metrics record is not in its grant, though the validating skill requires it",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-confinement",
+"created": "2026-12-19",
+"links": {
+"discoveredFrom": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-uqxzga55vn": {
+"title": "Head forwarder read_answer ignores data.refusals[].code, so a relay refusal loses its code",
+"status": "backlog",
+"priority": "P2",
+"area": "session-host",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-uwbky7tyr4": {
+"title": "The release gate at main 21d66ef2bb fails two tests: the v1 main-checkout.lock init test and the confined-run setsid cleanup test that p-vqwpkam4be marked fixed",
+"status": "backlog",
+"priority": "P1",
+"area": "packaging-distribution",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-uwktdgeseo": {
+"title": "Trunk red at release: two landed backlog rows break the decision citation check, and the codex writer-id pane test times out",
+"status": "backlog",
+"priority": "P1",
+"area": "work-item",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-uykdzhkrp5": {
+"title": "Install readiness refuses on a provider-capacity quarantine, even an expired quota one, so a normal quota state blocks every release",
+"status": "backlog",
+"priority": "P1",
+"area": "packaging-distribution",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-uz3hc7gz37": {
+"title": "The coding workflow lets a plan be called validated without a validation step, and its consent subject is documented wrongly",
+"status": "backlog",
+"priority": "P3",
+"area": "coding-domain",
+"created": "2026-10-24",
+"links": {},
+"goal": null
+},
+"p-uzydb6mpe5": {
+"title": "Lock registry names the full-suite build seats, and the release stage cargo build takes a bounded job count",
+"status": "backlog",
+"priority": "P3",
+"area": "coding",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-v2x355vbgr": {
+"title": "decide and the seat binding disagree about gemini (dispatch, priority P2; source: plan 261128-0942 closing report, 2026-11-28)",
+"status": "backlog",
+"priority": "P2",
+"area": "seat-binding",
+"created": "2026-11-29",
+"links": {},
+"goal": null
+},
+"p-v5hxptprim": {
+"title": "The main checkout keeps about 460,000 ignored files: its own Cargo target is in no sweep, and old unit run directories outlive their retention",
+"status": "backlog",
+"priority": "P1",
+"area": "packaging-distribution",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-v5kfqaiq43": {
+"title": "Some shipped text still says a land carries pending portfolio files, but only fgos backlog checkpoint does",
+"status": "backlog",
+"priority": "P3",
+"area": "work-item",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-ruv3qjcgpj"
+},
+"goal": null
+},
+"p-v7kgptar2o": {
+"title": "fgos events export runs unbounded and its help omits --stream and --since",
+"status": "backlog",
+"priority": "P2",
+"area": "event-store",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-v7p5np5gsa": {
+"title": "fgos land --paths answers a clean no-op when the named paths already match trunk (land-paths-empty)",
+"status": "backlog",
+"priority": "P2",
+"area": "land",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-vaf4iuuzlw": {
+"title": "Drop the legacy dispatch-decide-hook.mjs marker from the agent hook table",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-vhbgs3rtva": {
+"title": "Two rules for one token shape: a word after a switch (host routing, priority low; co-owner MAIL for the mailbox verbs; needs OPC review)",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-vie6so2ytc": {
+"title": "Retire the Rust-host parity helpers now that verb-parity.test.mjs is gone",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-19",
+"links": {
+"discoveredFrom": "p-zbv4rdykvd"
+},
+"goal": null
+},
+"p-vj7naljiqw": {
+"title": "Mailbox record root joins the invocation-root door",
+"status": "backlog",
+"priority": "P3",
+"area": "git",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-vu3bl6xbfu": {
+"title": "Checkpoint treats a tip-landed plan base field as an unclaimed hand edit",
+"status": "backlog",
+"priority": "P2",
+"area": "work-item",
+"created": "2026-12-17",
+"links": {},
+"goal": null
+},
+"p-vukyn5cg3p": {
+"title": "The secretary cannot read a scratchpad draft that the shaper she started can read (agent confinement, priority P2; source: owner observation to the secretary, 2026-11-23)",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-confinement",
+"created": "2026-11-23",
+"links": {
+"parent": "p-hfcsr32zyt"
+},
+"goal": null
+},
+"p-vuspmgm5hj": {
+"title": "The search-space verb is only partly native: a bare or unknown sub-word reaches the legacy Node entry, which refuses it",
+"status": "backlog",
+"priority": "P3",
+"area": "semantic-search",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-vy7ovg75de": {
+"title": "fgos land <branch> does not retry when the target moves: on design-lap 2026-11-22 15:10-16:20 a\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-w26qcthj37": {
+"title": "The Git one-door census scan cannot run inside the seat sandbox, because the Git floor probe cannot write its verdict (git, priority medium; source: `plans/261117-1430-portfolio-driving-draft/reports/trial-261117-1705-solo-driving-trial.md`)",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-11-17",
+"links": {},
+"goal": null
+},
+"p-w2y7uf2lso": {
+"title": "macOS: admit git-wal-v1 at activation so an installed release can run the writing Git verbs",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-17",
+"links": {
+"dependsOn": [
+"p-ciwn2xwl4i"
+],
+"discoveredFrom": "p-l3hszu75mw"
+},
+"goal": null
+},
+"p-w3ix3kxwki": {
+"title": "Small leftovers of the land and ticket work: old wait text in two skills, three untested refusals, one trim test gap",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-e5mc27lmev"
+},
+"goal": null
+},
+"p-w4xzcbssv4": {
+"title": "Release assets check is red on ubuntu-22.04: the installer tests cannot compile fgos, and the test output hides the compiler error",
+"status": "backlog",
+"priority": "P2",
+"area": "packaging-distribution",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-w7s7slljx6": {
+"title": "Invocation-fault records keep the first token verbatim, so a secret typed as the verb is stored raw",
+"status": "backlog",
+"priority": "P2",
+"area": "observe",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-w7xxmhttze": {
+"title": "Move the eval journal onto the record contract (observe, priority low; L10 rest of the ops-metrics plan)",
+"status": "backlog",
+"priority": "P3",
+"area": "observe",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-welrqxgcsc": {
+"title": "Node `detectTrunk` calls the Git trunk door (runner, git; priority low; lead:OPC review of plan 261118-1045 phase 14, 2026-11-18)",
+"status": "backlog",
+"priority": "P3",
+"area": "git",
+"created": "2026-11-18",
+"links": {},
+"goal": null
+},
+"p-wffrf4225r": {
+"title": "Config-reading tests fail in a linked worktree because it carries no .fgos/config.yaml",
+"status": "backlog",
+"priority": "P3",
+"area": "coding",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-wgbzcazoak": {
+"title": "Fold `fgos ask`, Workflow gates and the five-part checker into the owner-question store (Work layer, owner questions; priority medium; when the Work layer resumes)",
+"status": "backlog",
+"priority": "P2",
+"area": "questions",
+"created": "2026-11-21",
+"links": {
+"parent": "p-nbgjswut6j"
+},
+"goal": null
+},
+"p-wh7nw2jfbr": {
+"title": "A release candidate publishes its Linux assets even when the Windows or macOS legs fail",
+"status": "backlog",
+"priority": "P1",
+"area": "packaging-distribution",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-whvn2fgyep": {
+"title": "Measure and fix mailbox delivery latency and reliability (mailbox, priority medium; source: owner 2026-11-19, 'anh ch\u01b0a c\u1ea3m nh\u1eadn mailbox reliable v\u00e0 n\u00f3 \u0111ang b\u1ecb tr\u1ec5'; `docs/discussions/secretary-supervisor-powers/DISCUSSION.md` \u00a73 row 15)",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-mailbox",
+"created": "2026-11-19",
+"links": {},
+"goal": null
+},
+"p-wm4hdcucmu": {
+"title": "Doctor must report deferred and missing events of the event store",
+"status": "backlog",
+"priority": "P1",
+"area": "event-store",
+"created": "2026-12-11",
+"links": {
+"discoveredFrom": "p-kwhf2xc2mi"
+},
+"goal": null
+},
+"p-wpobsx44rc": {
+"title": "The scratch-root timer guard compares a resolved project root with unresolved scratch roots, so it never fires on macOS or under a symlinked TMPDIR",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-09",
+"links": {},
+"goal": null
+},
+"p-wqbu2peb7d": {
+"title": "Live proof: on the activated release, ready refuses a plan that breaks the plan contract",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-17",
+"links": {},
+"goal": null
+},
+"p-wqd7c2tfii": {
+"title": "Retire the six Work/Workflow Node imports of the human-gate door adapter",
+"status": "backlog",
+"priority": "P2",
+"area": "work-item",
+"created": "2026-12-14",
+"links": {},
+"goal": null
+},
+"p-wqhrcfrpbq": {
+"title": "The git WAL test of ten thousand operations takes most of an hour when several fgos-git lib runs share the disk, and workers take it for a hang",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-wrohrsasnp": {
+"title": "Verification and eval system for the fgOS harness: discuss how to apply it and where it fits (owner request 2026-12-01)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-01",
+"links": {},
+"goal": null
+},
+"p-wy7jm3xhsa": {
+"title": "The real-forge probe must not leave a mirror that later events depend on",
+"status": "backlog",
+"priority": "P2",
+"area": "event-store",
+"created": "2026-12-11",
+"links": {
+"discoveredFrom": "p-r2x5lpgkpv"
+},
+"goal": null
+},
+"p-wyxefmikmt": {
+"title": "Ingest OpenTelemetry (OTLP) from agent CLIs (observe, priority low)",
+"status": "backlog",
+"priority": "P3",
+"area": "observe",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-x4qeqdvfl5": {
+"title": "A confined worker still reaches abstract unix sockets and localhost services",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-confinement",
+"created": "2026-11-06",
+"links": {},
+"goal": null
+},
+"p-xd3yfovkgm": {
+"title": "Agents often fail with `Error: No such tool available: bash. Tool names are case-sensitive: call Bash instead.` (agent tooling, priority medium; source: owner 2026-11-18, seen often)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-18",
+"links": {},
+"goal": null
+},
+"p-xdgjxoqluw": {
+"title": "Small corrections to the supervisor design (supervisor, priority medium; source: `docs/discussions/supervisor-review/DISCUSSION.md` \u00a77 T0)",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-xpc327btjz": {
+"title": "The Work arms and the Work REST and MCP argv still hold their own logic in `bin/fgos.mjs` (Host surface, priority low, left by decision 78)",
+"status": "backlog",
+"priority": "P3",
+"area": "host-surface",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-xq3shspjlt": {
+"title": "Backlog checkpoint refuses every render when a landed fast-lane plan cites a row whose prose file never reached main",
+"status": "backlog",
+"priority": "P1",
+"area": "work-item",
+"created": "2026-12-20",
+"links": {},
+"goal": null
+},
+"p-xrnu3b2xj7": {
+"title": "Ch\u1ea1y migration apply th\u1eadt cho knowledge registry (b\u01b0\u1edbc 9-10 c\u1ee7a\u2026",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-xvqtjidt3w": {
+"title": "macOS CI leg: read the first main run of npm test and list each remaining failure with its owning row",
+"status": "backlog",
+"priority": "P3",
+"area": "packaging-distribution",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-xyqxwj6np2": {
+"title": "convention check with explicit paths answers invalid-path",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-y6kt3hpykj": {
+"title": "The authority check does not see a Rust dependency written as an inline path or as a use of another crate",
+"status": "backlog",
+"priority": "P3",
+"area": "component-authority",
+"created": "2026-12-17",
+"links": {
+"discoveredFrom": "p-qshb4uhujq"
+},
+"goal": null
+},
+"p-y6vb27xlj4": {
+"title": "Measure over the next 10 closed plans whether an inherited red still held a plan (plan 1502 criterion 6)",
+"status": "backlog",
+"priority": "P3",
+"area": "release",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-yb3bs5bfdc": {
+"title": "fgOS hooks fail open in agy when the account wrapper sets HOME: the shim looks for the active release under the account home",
+"status": "backlog",
+"priority": "P1",
+"area": "packaging-distribution",
+"created": "2026-12-05",
+"links": {},
+"goal": null
+},
+"p-ychq22hffn": {
+"title": "Event store: prove the non-Linux platforms for spec \u00a723.2 items 9 and 10 (windows-x64 addon, APFS, NTFS, WSL2 power loss)",
+"status": "backlog",
+"priority": "P3",
+"area": "event-store",
+"created": "2026-12-03",
+"links": {},
+"goal": null
+},
+"p-yd5xulzrqm": {
+"title": "Main checkout housekeeping: move the permissions.allow block of tracked .claude/settings.json into ignored settings.local.json, then restore .fgos/distribution.json to main's version (owner, housekeeping)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-29",
+"links": {},
+"goal": null
+},
+"p-yo3eewvzcb": {
+"title": "fgos backlog checkpoint does not re-render a phase status set back from parked to ready",
+"status": "backlog",
+"priority": "P2",
+"area": "work-item",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-yrhsr6wf7v": {
+"title": "Render the fixed part of each agent start context to a digest-named file and inject it at start; long situational rules load by path (context engine, priority P1; source: owner via Miu, 2026-11-27 23:2x)",
+"status": "backlog",
+"priority": "P1",
+"area": "agent-start-context",
+"created": "2026-11-27",
+"links": {},
+"goal": null
+},
+"p-yvrredtequ": {
+"title": "A supervisor wake keeps opening with a handoff that was already consumed days earlier",
+"status": "backlog",
+"priority": "P3",
+"area": "session-host",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-yzhxzqf33m": {
+"title": "Automated CHANGELOG capture wired into fgOS's compound-learn/retrospective pipeline: when a done",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-12-12",
+"links": {},
+"goal": null
+},
+"p-z3r3dihh45": {
+"title": "fgos config explain shows the effective value of a key",
+"status": "backlog",
+"priority": "P3",
+"area": "config",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-z3rbxxoria": {
+"title": "A backlog row that no plan owns can only be closed as wontfix, even when its work was delivered",
+"status": "backlog",
+"priority": "P2",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {},
+"goal": null
+},
+"p-z5cxep5x6h": {
+"title": "The session type confirm proof runs on a static fake screen (testing, priority P3; source: plan 261128-0942 closing report, 2026-11-28)",
+"status": "backlog",
+"priority": "P3",
+"area": "unplaced",
+"created": "2026-11-29",
+"links": {},
+"goal": null
+},
+"p-z5klzyo3lp": {
+"title": "Plan check validates cargo test targets named in proof commands",
+"status": "backlog",
+"priority": "P3",
+"area": "coding-pack",
+"created": "2026-12-18",
+"links": {},
+"goal": null
+},
+"p-z5qjzipe52": {
+"title": "No GitHub release has published since v0.2.0-rc.21: the Release workflow failed for nine tags in a row, rc.22 to rc.30",
+"status": "backlog",
+"priority": "P1",
+"area": "packaging-distribution",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-z6zpggduby": {
+"title": "The land door does not refuse an origin branch of the same plan, and its backlog row was closed as done",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-10",
+"links": {},
+"goal": null
+},
+"p-zay2fvvqi4": {
+"title": "convention-conformance test is red: 121 post-cutoff naming violations",
+"status": "backlog",
+"priority": "P1",
+"area": "unplaced",
+"created": "2026-12-14",
+"links": {},
+"goal": null
+},
+"p-zczlfzaymo": {
+"title": "Make the root-into-main merge-gate test independent of wall-clock under load",
+"status": "backlog",
+"priority": "P1",
+"area": "git",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-ze62ygxmgw": {
+"title": "Three branches hold finished documents that never reached main, and 88 branches count as unmerged although most are not (git, priority medium; source: owner via Miu, 2026-11-21)",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-zhjqb4sxfk": {
+"title": "Where \"a team under a lead per task type\" was settled is not found; today a lead leads one plan, not one task type (workflow, priority medium; source: the workflow-engine discussion's open point, owner via Miu, 2026-11-21)",
+"status": "backlog",
+"priority": "P2",
+"area": "workflow",
+"created": "2026-11-21",
+"links": {},
+"goal": null
+},
+"p-zl7tslf24b": {
+"title": "No-waiting-on-people review unit hardening and live proof",
+"status": "backlog",
+"priority": "P2",
+"area": "unplaced",
+"created": "2026-12-11",
+"links": {},
+"goal": null
+},
+"p-zmt4sl2wmt": {
+"title": "fgos backlog checkpoint refuses drift-done-item-plan-running when the plan fact is done but its plan.md render still says running, so it cannot render away the drift it checks (work-item, P1)",
+"status": "backlog",
+"priority": "P1",
+"area": "work-item",
+"created": "2026-12-19",
+"links": {},
+"goal": null
+},
+"p-zp66dwzjhn": {
+"title": "A land can still overwrite ignored content when it replaces a tracked submodule path, or a tracked directory that holds a nested .git",
+"status": "backlog",
+"priority": "P2",
+"area": "git",
+"created": "2026-12-15",
+"links": {},
+"goal": null
+},
+"p-zw7wpf3wxo": {
+"title": "A checkpoint can hold a valid footprint widen because it judges by the statuses in plan.md, not the recorded ones",
+"status": "backlog",
+"priority": "P3",
+"area": "supervision",
+"created": "2026-12-16",
+"links": {
+"discoveredFrom": "p-7qnyzwo3wa"
+},
+"goal": null
+},
+"p-zxccxoyqpj": {
+"title": "The build-target trim deletes a release check's test binaries mid-run: cargo releases .cargo-lock while tests execute, so the target reads idle",
+"status": "backlog",
+"priority": "P1",
+"area": "packaging-distribution",
+"created": "2026-12-08",
+"links": {},
+"goal": null
+},
+"p-zxcx57q2fz": {
+"title": "Two test leftovers of the F0 close: a help-routes spawn lacks its boundary reason, and the fault-record Rust test needs a session identity",
+"status": "backlog",
+"priority": "P3",
+"area": "host-surface",
+"created": "2026-12-13",
+"links": {},
+"goal": null
+},
+"p-zyxiffe2kh": {
+"title": "The login-copies fix strands copies of a renamed or disabled account (runner, priority low; source: lead:OPC, 2026-11-19, doctor credential-copies-retained)",
+"status": "backlog",
+"priority": "P3",
+"area": "execution-core",
+"created": "2026-11-19",
+"links": {},
+"goal": null
+},
+"p-77sfl6uiyu": {
+"title": "One value order: backlog query ready uses the supervision pull order, extended by six value criteria, and explains each pick",
+"status": "backlog",
+"priority": "P1",
+"area": "supervision",
+"created": "2026-12-20",
+"links": {
+"source": [
+"discussion:ds-sknrxghtdg"
+],
+"dependsOn": [
+"p-e6l64hhbvn"
+]
+},
+"goal": null
+},
+"p-bvyl3pda2x": {
+"title": "The authority check judges a module-only crate root by its modules, so it needs no hexagon label",
+"status": "backlog",
+"priority": "P3",
+"area": "component-authority",
+"created": "2026-12-18",
+"links": {
+"dependsOn": [
+"p-y6kt3hpykj"
+],
+"parent": "p-imqzfvepfo"
+},
+"goal": null
+},
+"p-dra7cdpg2c": {
+"title": "Live proof: a confined unit runs land.regenerate.run in its seat with no refusal and a clean tree",
+"status": "backlog",
+"priority": "P2",
+"area": "agent-confinement",
+"created": "2026-12-16",
+"links": {
+"dependsOn": [
+"p-aho4qjp3fl"
+],
+"discoveredFrom": "p-yncm5wec4t"
+},
+"goal": null
+},
+"p-jctgbaw444": {
+"title": "Signed signal entry on the gateway (moved from OSP phase 2)",
+"status": "backlog",
+"priority": "P2",
+"area": "fgos-gateway",
+"created": "2026-12-18",
+"links": {
+"dependsOn": [
+"p-i33nf2avje"
+]
+},
+"goal": null
+}
+}
