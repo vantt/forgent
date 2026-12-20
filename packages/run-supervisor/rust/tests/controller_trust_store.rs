@@ -2,7 +2,7 @@
 //! (`packages/run-supervisor/contracts/controller/trust-store.v1.json`): every call must answer, write and
 //! refuse exactly as the Node module did, byte for byte in the stores it rewrites.
 
-use fgos_process::vector_paths::{json_escaped, native, native_string_text, native_text};
+use fgos_process::vector_paths::{json_escaped, native, native_string_text, native_text, posix};
 use fgos_run_supervisor::controller::trust_store::*;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -178,8 +178,8 @@ fn every_recorded_trust_store_call_answers_and_writes_as_node_did() {
         match (&outcome, case.get("error")) {
             (Ok(got), None) => {
                 assert_eq!(
-                    got,
-                    &native(case["result"].clone().tap_dir(&d)),
+                    posix(got.clone()),
+                    posix(native(case["result"].clone().tap_dir(&d))),
                     "{name}: result"
                 )
             }
