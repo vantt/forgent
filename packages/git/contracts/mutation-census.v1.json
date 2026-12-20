@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "f54143b82ba4dbfcd2ab11777805739b86f9f1e765fa45bd5c30e49df760d9b2",
+  "payloadDigest": "c07b178e771fc0c3c81049e71744d1d04e780b5bfc0fe8cbf98ab2e61ff010c9",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -579,7 +579,7 @@
     "packages/event-store/rust/tests/append_recovery.rs": "80ed4e69d3a7d965b917f53d57904e1f2653be7cdb84b715253d265e0742572d",
     "packages/event-store/rust/tests/branch_local_refs.rs": "458042a9276b3e1594e2e7bf12d193066fc99de1eaf961caf99d6872cb68459d",
     "packages/event-store/rust/tests/checkpoint.rs": "942507feb5bea71c00b771035b0115a7a2e10c9daabccf6d322ed1dd810bcfd1",
-    "packages/event-store/rust/tests/common/mod.rs": "6438cd232c61cc2e25ed2e34b238a83ef421342424259a034db5747211efa5d8",
+    "packages/event-store/rust/tests/common/mod.rs": "ed431fa35a9e7cc9fa9995554af0d458597e291e5fad231d638284c5d0af9958",
     "packages/event-store/rust/tests/cursor_incremental.rs": "e632458e5a94acf05f995a1a16d92bcd1d263be56afb2736d5937ae5ad877951",
     "packages/event-store/rust/tests/distribution_compatibility.rs": "27a73fa86d90395fb62b98bc7dbc5779538cccae607023ee9e1675235d8b6ac9",
     "packages/event-store/rust/tests/framing_prefixes.rs": "3be8252ef680eea99b6769979f089630047969e8cd3a2e308e34473b2f86f8af",
@@ -596,17 +596,17 @@
     "packages/event-store/rust/tests/read_only_state_root.rs": "97a04b9f7a44ee05408f01028bdbb4e9b27312314db994ec0c24351c547cbcd1",
     "packages/event-store/rust/tests/reader_review_regressions.rs": "44c5cf3b7babfb73b29573c0af15e67e1838aaf88ccebfaf7e353e31e62173c9",
     "packages/event-store/rust/tests/reader_seal_stress.rs": "fc37813d3c07dea67a786bf6533290a2fadfd99dbcb94fadce9c16bb9af73553",
-    "packages/event-store/rust/tests/reader_support/mod.rs": "75caf82b3a275a25c84a0fcb3c86976a35a71915f12304014b41e5d6fb44f564",
+    "packages/event-store/rust/tests/reader_support/mod.rs": "11c698f55b261ad98bbb60db6fc303d3ab3a3111b1bb30e65208a345c9da0b31",
     "packages/event-store/rust/tests/registry_identity_layout.rs": "0f8e1383014f934634d6a698a1b8ce435f9ffdedeaee78362f04b8f56fae3e89",
     "packages/event-store/rust/tests/registry_rows.rs": "fa4a175b6317b708e2aeba0266b9abcf80ae8caab7d543b255a5315909e425b1",
     "packages/event-store/rust/tests/review_fixes.rs": "d3aa5b3493b5f55d8fe3cd8809d63e9abe69598a5d26166addabd63bd1b617bb",
     "packages/event-store/rust/tests/seal_cas_race.rs": "de1ff6eeb0f6ef01f8b8964bf009af880846dea64fe293293afa4b5d93b90660",
     "packages/event-store/rust/tests/seal_checkpoint.rs": "90ec82d31be0f140a3229ea00130ba9c94747d252feb10c219b6c669dbbe6f46",
-    "packages/event-store/rust/tests/seal_publication.rs": "6d327019ea4c16478936fdea459c8ba83b3033de03e229aa8c5b0efc345e35f3",
+    "packages/event-store/rust/tests/seal_publication.rs": "3e5134a14e6620acd0f03ca5da54dcb20e5e4dff5554b8ff1753786fbb7eced4",
     "packages/event-store/rust/tests/shared_machine_id.rs": "3ddedee54e178317b328199db0e121efc7a8ef4cc7eda532314c950cb84a49b6",
-    "packages/event-store/rust/tests/support/driver.rs": "13bce115ed5c232f50a63a6de2f354aca455ef3c2fab786dbe56a067e99fd3c9",
+    "packages/event-store/rust/tests/support/driver.rs": "f40bb76a54986cfcc5edadeef6ae90be6a0325e069c9b4001142f0e2524fd629",
     "packages/event-store/rust/tests/sync_review.rs": "f05bbd301649b2aeebab7a6e28b7846119d528b30a9498da214006bac6138545",
-    "packages/event-store/rust/tests/sync_support/mod.rs": "fd0a50fa9883a5b8f5ce2ccd3b1f0e84c291173320fa8dba83a7d145e250eec5",
+    "packages/event-store/rust/tests/sync_support/mod.rs": "519d510fe621270ddd1b9195ba147bbe05cfd00e8d73d3adc66a13ce2ce4fd60",
     "packages/event-store/rust/tests/sync_unchanged_mirror.rs": "ad0aad4a142ba5503cc3638b1a529ea2cb4a62c0b1200c83b8f0983118fadd4c",
     "packages/event-store/rust/tests/three_clones.rs": "eff370c27bdddab94a34752092fdb0ae44941281eed9360c5d1c52a570e0b43e",
     "packages/event-store/rust/tests/v_event.rs": "903f911317af25ade0ad4b1c6d4c387c1e90e194cd7f999335b231b9ee93f596",
@@ -798,7 +798,7 @@
     "packages/execution/node-addon/src/durable_file.rs": "92d33582a588824a105683b230a694f3b103657b1b1520fc0b86bac079c490e1",
     "packages/execution/node-addon/src/event_store.rs": "89d6b6d33fcbc89b86b699ee38c2f346afd7fe7d220c6896344e5898313ec9c9",
     "packages/execution/node-addon/src/execution.rs": "d6390adec8a2705e65f4963644dd87c421d2c676fef9e57b4937a349cfced447",
-    "packages/execution/node-addon/src/git.rs": "d9bd2643e636b2ca3945d20a774fa2032189942c6d855406e5342b179ff72ed7",
+    "packages/execution/node-addon/src/git.rs": "6614c959962cb45a59db717572f14ed96d0ad1163e12048f96aa70492db6bd7a",
     "packages/execution/node-addon/src/git/config.rs": "ba08c6f1afc6141e6ff7a819428ecdb0853d590d5889c73d64e94bc00b8ccf6e",
     "packages/execution/node-addon/src/git/handover.rs": "89f0b1e5c40a375cd033b11aa8eb516b2a01f0318537929bb0213695bb5ba891",
     "packages/execution/node-addon/src/git/inspect.rs": "4187a8c25ec4e03290eb8598e1226d62e14c4bf5d327eb05127c9f217aae6c87",
@@ -812,7 +812,7 @@
     "packages/execution/node-addon/src/git/worktree.rs": "3b3eb8e6417dcd945d14deb365f254a93deb44b640b8f9222f1398277dfd81ff",
     "packages/execution/node-addon/src/git/write_scope.rs": "10ab13e68e0953e5b7289ebf7ee28849e6669adb3b5da3b45848b38fdc0ba08b",
     "packages/execution/node-addon/src/graph.rs": "88c3b729a7c39d699fa4fc2bb495794c341046d79ac10b83c2881d373dd9f2bc",
-    "packages/execution/node-addon/src/holder_lock.rs": "6e1e8568946ff87501df3b89cb955987a3d26005909c23790b4c68d9fd5f06f4",
+    "packages/execution/node-addon/src/holder_lock.rs": "f1c8de2c62db94684e475d98f314808527c85017108fcfddbe2f96ebbc8f1917",
     "packages/execution/node-addon/src/lib.rs": "ce5f6807a0e5c26ceb7fc0e1f77732f02a043dc390455e5b2307fd5d14b56164",
     "packages/execution/node-addon/src/marshal.rs": "d96a5fa11942e38fb1678bf3408bdf34417fc59ce877685130e89849bea2c7aa",
     "packages/execution/node-addon/src/process.rs": "6a78fdb49cd420eb8f5b4fe91f53817cdb1ffe4be6083a123eede47b26d149b1",
@@ -908,7 +908,7 @@
     "packages/execution/rust/tests/record_facts.rs": "c0387ce12263856a7581c264649f93101f5f37e64da6711dcf83759ed2a91c35",
     "packages/execution/rust/tests/run_result.rs": "73f30a4b08b0af785cb38566d244e7ffee777d27fca3121e976674624b734927",
     "packages/git/rust/src/delete_guard.rs": "c0c167260b503525c2b60c89c316aa2b1f542d11bda0cb3b588a04d8a8935de3",
-    "packages/git/rust/src/driver.rs": "98db8e4c78bdd22265b37af7133f68094b561963d3bd9f169d42a563d4c9007a",
+    "packages/git/rust/src/driver.rs": "644ce918db5adf1e39373a9ae4f076c71f15ecccef7c2dbc81e8003b7184acdf",
     "packages/git/rust/src/driver/config_memo.rs": "4f596625d68bd8d55b4dd7c2952538a62f4899748856770bc9624d5014f8b2de",
     "packages/git/rust/src/incidents.rs": "b1a066bdf65f71adc2c5c44bf791be38cab52a738cb773b444f034e43b84df34",
     "packages/git/rust/src/inspect.rs": "cf692979d8e44552ac61eb2287f887f825d7dc42628bb5d5686eaac40d7cde09",
@@ -973,8 +973,8 @@
     "packages/herdr-fgos-common/rust/src/settings.rs": "91efc1cec8057a0ff2c813f7c98a1930e5259ea2857d84ca886062a34faf24fe",
     "packages/holder-lock/rust/src/beacon.rs": "bc9870523a496455171aff969eeb1a4651f90d6cdb9bd0780acfcfc517bd4c9a",
     "packages/holder-lock/rust/src/borrow_vectors.rs": "0ae12497345f24f36ef58605ceeab2f86aaa0390f8a857fc61e0d784c3a89779",
-    "packages/holder-lock/rust/src/borrow_windows.rs": "8b81731275c79ee79733ae5f22acf69b21ae2c48c4a14824806b155132afcf0a",
-    "packages/holder-lock/rust/src/driver/flock.rs": "fea8021b86501eab6c2856bc034ad9f625e1bf19752e6f5d3962e3e2380817d2",
+    "packages/holder-lock/rust/src/borrow_windows.rs": "e78c3884df7f9841141f1e1df602de9b02e9d5140b46e3e1bd82f60fed5ad588",
+    "packages/holder-lock/rust/src/driver/flock.rs": "4d3059bdf24e955effa4fb55eae190599a50ccf3feff68b96d8499007df0ceb8",
     "packages/holder-lock/rust/src/driver/mod.rs": "628f731764b307df1430fbc9aa548114260248ab4c113a2cfff5574cfcf0f84f",
     "packages/holder-lock/rust/src/driver/windows.rs": "bb6ee8e22f27d7c1bb8cb736b4ca64c28665a9fabcd947587862b5917dd73d90",
     "packages/holder-lock/rust/src/fence.rs": "c522271af6faa61186d5e712fe9f12e529d97eb68c5559294597fd41f2f94c9d",
@@ -982,7 +982,7 @@
     "packages/holder-lock/rust/src/hot_record.rs": "a98dff93ddd2084408876f37f1a82564e7a805216f610660896026f43ada0ecc",
     "packages/holder-lock/rust/src/lib.rs": "35b7c2e018061317df2630b210954e0347d85f0d1ed4593ef2de8d2bf86fbd52",
     "packages/holder-lock/rust/src/origin.rs": "bb1b83fd875746b6907894a3aeaaee2e5013c45661b7a199bb425882bd9c2317",
-    "packages/holder-lock/rust/src/port.rs": "a484b686d36c9fe011f0f37664b9d84f62bc367ef1516c7fa38e0bb8df335df4",
+    "packages/holder-lock/rust/src/port.rs": "750a1afdaeb77aa509cbf85cb8eb25dc6567c5e22850cbf73ead6022d14f3efb",
     "packages/holder-lock/rust/src/predecessor.rs": "04735a46e5476bd41697f2b3f3584f5a844af98dd0cf90965727e5a4578f547d",
     "packages/holder-lock/rust/src/route.rs": "bf2de9763fd5b1363fae1307d52bc85f29f6b34781fde7f45ab39f96cb256559",
     "packages/holder-lock/rust/src/route/hold.rs": "19dc61f82187fd7c444a6b37518c3adc7ab8469a133212cfed6a24c29bf8b03b",
@@ -1382,7 +1382,7 @@
     "packages/run-supervisor/rust/tests/controller_lease.rs": "c481f8535230f5cd8695e95b8e604e61549111a0abfd5fee58412a2d918b7693",
     "packages/run-supervisor/rust/tests/controller_runtime_dir.rs": "e55574c966b43ecf1483f582bc065971ce4702cc0561e32f5df8f8557bc52bd1",
     "packages/run-supervisor/rust/tests/controller_sweep.rs": "104a1dae0f9aa9b23aa17e2b27306277c66c88025fb67b2a708590a40aabade3",
-    "packages/run-supervisor/rust/tests/controller_trust_store.rs": "0c12b53d4a4850419dda453aeb50691b5521f54eeb5b2358d6cf56f15df2bc59",
+    "packages/run-supervisor/rust/tests/controller_trust_store.rs": "cf1b1ad7102b9737ddb33eb36a61dece7ecf52f24233815a2426b745a6d91c45",
     "packages/run-supervisor/rust/tests/envelope_digest_vectors.rs": "1b2ed2f04aaa0dd81ba07db7526dcf0ebbf90f6ea63c931a6d4dda20dd5f186d",
     "packages/run-supervisor/rust/tests/fixtures/ignore-sigterm.sh": "5e83e7c47f0c6dd3ee7c21e7aa6c3854b39535fe7593d1becd6a89e806419d0a",
     "packages/run-supervisor/rust/tests/fixtures/noisy-agent.mjs": "d384bd401ebc75cc0dbdaf2700614f9fea03a1db79567ebd0f0c846f959771ac",
@@ -1739,7 +1739,7 @@
     "scripts/lib/fgos-write-witness.mjs": "550fae7fb5d60089475b390d79d69742307f98103c5ac8eeca43a0a024bc7137",
     "scripts/lib/fs-safe.mjs": "af25d60632ce9e322720c41b7f4b4e7b3734d23b740181a6534c3670b9e1f352",
     "scripts/lib/full-suite-queue.mjs": "cf3e36ac3ceb88bb54fe0780e507e4aabb747963f5bcaeb227a224c9f0852c9d",
-    "scripts/lib/git-addon-stage.mjs": "d39156f699af7605afae5cc9c09b8ecd0c3d755a53ed33c00292d1bcbbe381a4",
+    "scripts/lib/git-addon-stage.mjs": "261f7fb90dbe090d99949a1371c1ea10e474f7f625433797e8ac1c3ede060016",
     "scripts/lib/git-dir-layout.mjs": "69537e638d20415922c6d828cb50e102fd1dbcdd8be0382199c9814beadd4a56",
     "scripts/lib/git-ports.mjs": "35dcea2397530a88cdde54b1c71f4ddf82d3bd08399033b57db2d2df27b07e0a",
     "scripts/lib/git-spawn-match.mjs": "216c610fd670d4c8bc37d2c06317e8bc60399b3e0c4f9334fc400841aaad6561",
@@ -1747,7 +1747,7 @@
     "scripts/lib/instruction-projections.mjs": "56a589cb5b42ffcb53376d6e330ad8050b4bd1304a0162660d9738fe6da60ad1",
     "scripts/lib/is-main-module.mjs": "e39f98fb73a497be73b7d92f0335d9f0c88eb627a77f2ab964f9c7034f711a45",
     "scripts/lib/js-source-lexer.mjs": "3effa44590fde482bbc593d49fa46fac7f5519198232fe56c704f09508a071a4",
-    "scripts/lib/native-door.mjs": "f7145427687fc15aa4a7f190c2fa0976d755055d1b828562bbe82ddf99b8f69b",
+    "scripts/lib/native-door.mjs": "82c707f78f39a81e1cc9465ca1a8be1bc75eab55994bd12a7a634682217216ba",
     "scripts/lib/outside-labels.mjs": "a8529ef42b8bf37116c6f0e41cb4e75220240e0ac894d61ae990e0d35b382d40",
     "scripts/lib/release-artifact.mjs": "4fafeb8d9306653e926ba05a2e3928744a7b2681e5ab932bfa624f6e3fd77613",
     "scripts/lib/release-binary-path.mjs": "f74aefea9a51b750049a9d32b62c2dbd9fb9782f944535b293e9cc352b466f76",
@@ -1773,13 +1773,13 @@
     "scripts/render-doctor-howto-tables.mjs": "242fc6e77cf5824e4d52cb003b19f67f35fb1cdc4f0f6d63cfb58090cf9a0456",
     "scripts/run-rust-dev-host.mjs": "4d69b89728e826b3c34ed950b3b1048398b1393774d5388245737f9399b5de5f",
     "scripts/run-test-canary.mjs": "ef25e2f8237ffefddbf707c68289c0fe00ee95bd10da6a51a80fd965b30c42ba",
-    "scripts/run-tests.mjs": "673ff9fd05e9c759b93dc2cab1e7ae3b0a13d81de1280a4e3e929f8986cbd4d6",
+    "scripts/run-tests.mjs": "e9af91057d733f82617d4527dbb54956250523b0a4fc3822833acd8c25c2fca9",
     "scripts/stress-test-files.mjs": "1c9298587bae21b5971c2e1eba5effd3c2a0c85ba94372936fa5e0c1d70d4f4e",
     "scripts/test-proof-inventory.mjs": "20bca919379f0b912371b782c574435f93b6890a14bfe099a1d536164adb0b36",
     "scripts/test-timing.mjs": "9b9dd13f78f4aaeaf60d43909e3224c465a4e34270032bf9845c23529bc243c1",
     "scripts/write-test-marker.mjs": "1445d9ed19f0fb35ddf6e94ecfc936423e97ac8f1cfe2a81da714535cf05867b",
     "scripts/write-wrapper-script.mjs": "e9e76f2b72329bb4dee9ec980db7a5df7515da3ff339e232466049de259d5c50",
-    "scripts/lib/git-one-door-declarations.v1.json": "ed78e5e72706ec4f51b3d47121e141f6f8ab3ae7d29650c62474427b5560bcd0"
+    "scripts/lib/git-one-door-declarations.v1.json": "b880a022f8963271a57dbfed46d9293bece9ba7effb5fbdea8c1a845391fa10d"
   },
   "sites": [],
   "classes": [
@@ -3372,7 +3372,7 @@
     },
     {
       "path": "packages/event-store/rust/tests/common/mod.rs",
-      "line": 43,
+      "line": 53,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3421,28 +3421,28 @@
     },
     {
       "path": "packages/event-store/rust/tests/reader_support/mod.rs",
-      "line": 32,
+      "line": 33,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/event-store/rust/tests/reader_support/mod.rs",
-      "line": 56,
+      "line": 57,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/event-store/rust/tests/reader_support/mod.rs",
-      "line": 324,
+      "line": 325,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/event-store/rust/tests/reader_support/mod.rs",
-      "line": 356,
+      "line": 357,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3470,21 +3470,21 @@
     },
     {
       "path": "packages/event-store/rust/tests/seal_publication.rs",
-      "line": 735,
+      "line": 736,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/event-store/rust/tests/seal_publication.rs",
-      "line": 904,
+      "line": 905,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/event-store/rust/tests/seal_publication.rs",
-      "line": 1000,
+      "line": 1001,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3633,42 +3633,42 @@
     },
     {
       "path": "packages/execution/node-addon/src/holder_lock.rs",
-      "line": 313,
+      "line": 321,
       "spawn": "Command::new <- packages/holder-lock/rust/src/semantics.rs:127",
       "binary": "(uncalled two_process_probe)",
       "class": "uncalled-wrapper"
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 1653,
+      "line": 1654,
       "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "? path.to_str() .map(|text| plain_drive_path(text).unwrap_or(text).to_owned()) .ok",
       "class": "git-driver"
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 3599,
+      "line": 3600,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 3651,
+      "line": 3652,
       "spawn": "Command::new",
       "binary": "sh",
       "class": "rust-test"
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 3900,
+      "line": 3901,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/git/rust/src/driver.rs",
-      "line": 4211,
+      "line": 4212,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3994,10 +3994,21 @@
     },
     {
       "path": "packages/holder-lock/rust/src/borrow_windows.rs",
-      "line": 645,
+      "line": 713,
       "spawn": "Command::new",
       "binary": "cmd.exe",
       "class": "rust-test"
+    },
+    {
+      "path": "packages/holder-lock/rust/src/port.rs",
+      "line": 75,
+      "spawn": "Command::new <- packages/holder-lock/rust/src/semantics.rs:127",
+      "binary": "? path",
+      "siteId": "current:13d374ff21089a4815b1bfb4954cf4c8c3032ce42b3604fe3c94344c827137d2",
+      "family": "unresolved-binary",
+      "class": "configured-binary",
+      "reason": "the executable that plays the holder-lock helper roles (HelperExe::current: the process's own executable or the host named once per process), which the lock semantics probe starts with its probe-holder role; it is the fgos host, never git",
+      "retireWhen": "the scanner follows a helper executable handed through HelperExe to the spawn that starts it"
     },
     {
       "path": "packages/holder-lock/rust/src/route.rs",
@@ -4021,7 +4032,7 @@
       "spawn": "Command::new",
       "binary": "(self)",
       "class": "argv-runner",
-      "resolvedAt": "packages/holder-lock/rust/src/port.rs:71"
+      "resolvedAt": "packages/holder-lock/rust/src/port.rs:76"
     },
     {
       "path": "packages/holder-lock/rust/tests/borrow_git.rs",
@@ -4949,7 +4960,7 @@
     },
     {
       "path": "scripts/lib/git-addon-stage.mjs",
-      "line": 370,
+      "line": 373,
       "spawn": "execFileSync",
       "binary": "(env FGOS_HOST_BIN)",
       "class": "configured-binary"

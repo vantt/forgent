@@ -112,6 +112,13 @@
       "class": "configured-binary",
       "reason": "the argv of a tool's job, read from the runner config's job invocation (global-only command), run bounded in the unit's worktree as the seat; the unit run, not the job, commits its writes through the Git door",
       "retireWhen": "the scanner's Rust path resolves a binary read from a job invocation's argv in the runner config to configured-binary"
+    },
+    {
+      "path": "packages/holder-lock/rust/src/port.rs",
+      "siteId": "current:13d374ff21089a4815b1bfb4954cf4c8c3032ce42b3604fe3c94344c827137d2",
+      "class": "configured-binary",
+      "reason": "the executable that plays the holder-lock helper roles (HelperExe::current: the process's own executable or the host named once per process), which the lock semantics probe starts with its probe-holder role; it is the fgos host, never git",
+      "retireWhen": "the scanner follows a helper executable handed through HelperExe to the spawn that starts it"
     }
   ]
 }
