@@ -32,6 +32,7 @@ Bound row: `p-e6l64hhbvn` (P1, `work-item`). Hàng thuộc phần này: `p-o3dux
 - Đã rõ từ doctrine có sẵn (không hỏi): thư ký ghi danh sách goal và `ceiling` theo lệnh owner (`core/skills/fgos-secretary/SKILL.md` dòng 111–112);
   P1–P3 không còn là khoá xếp hạng (D-ADR0095, `docs/platform/supervision/spec.md` dòng 246).
 - q-kysu2mefsr: owner trả lời A trong chat (vòng 4), kèm câu hỏi ai ghi; còn mở phần người ghi.
+- q-ne7gn7t6pm (mới, vòng 6): component `direction` sở hữu vision/mission/theme; goal ở lại `work-item`.
 - Đang chờ owner (ba câu, gom một lần): **q-dpax7yvggt** cách hàng gắn goal (điểm 8),
   **q-ejr74cyezo** goal mang `ceiling` (điểm 11), **q-ahlxx4jjtq** Done-when goal 1 (điểm 9). Mặc định nếu không trả lời trước
   2026-12-22 01:00 UTC: theo phương án A của mỗi câu.
@@ -66,7 +67,7 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 | 12 | Mission trong repo này | Owner làm rõ (`ds-h3mryszto4` vòng 4) | Mọi lane trong repo này là việc fgOS; project khác chạy ở folder riêng trên fgOS đã compile. Ranh giới mission đọc thành: thay đổi phục vụ project khác dùng fgOS (#1/#2) hay chỉ phục vụ fgOS tự-host (#3). Bước 3 của lệnh 12-04 12:20 dựa trên tiền đề sai, cần thư ký sửa (`p-rmyasec76q`) |
 | 13 | Quét thô backlog theo theme | Đề xuất (`ds-h3mryszto4` vòng 3) | Theo từ khoá tiêu đề, 483 hàng `proposed`: GA ~127, GB ~38, GC ~85, GD ~109, GE ~25, GF ~8, không gắn được ~91. Thô; phần gắn đúng làm theo điểm 8. Phát hiện: backlog gần như toàn việc cho chính fgOS |
 | 14 | Goal đầu tiên thuộc GB, nhưng GA xếp trên | Mở (owner hỏi vòng 2: "goal 1 nên hiểu là gì") | "Goal 1" chỉ là goal đầu tiên được ghi vào store, không phải goal quan trọng nhất. GA (thông + nhanh) chưa có goal nào; nếu chỉ ghi goal GB, nó đứng hạng 1 chỉ vì là goal active duy nhất. Đề xuất: đặt một goal cho GA cùng lúc, hạng trên goal GB |
-| 15 | Một chủ sở hữu cho khái niệm chuỗi goal | **Đang hỏi owner (vòng 5, chat)** | Owner: dù thuần prose vẫn cần một concept/component-authority nhận trách nhiệm, không thì knowledge về nhiệm vụ phân tán tự phát. Scout: model authority (`packages/component-authority/model/components.yaml`, schema `contracts/model.v1.json`) đã quản được kiểu này: một row có `paths` (file nào cũng được, kể cả prose), `owns` (khái niệm, dạng câu), `mustNotOwn`, `spec` (chỗ ở duy nhất của tri thức), `aliases`; `fgos coding authority locate` tìm theo nghĩa. Hôm nay không row nào sở hữu goal/theme: `locate "strategic themes, goals and the owner's direction that orders next work"` trả `herdr-transport`, `supervision` điểm 2 (yếu). Giới hạn: kiểm coverage chỉ chạy trên `src/`, `packages/`, `apps/`, `domains/` (`layers.yaml` dòng 132), nên file dưới `plans/` hay `core/skills/` không bị báo khi thiếu chủ. Đề xuất A: mở rộng row `work-item` (goal đã là item `workType: goal`): `owns` thêm chuỗi theme → goal → hàng gắn goal; `paths` thêm file theme; một mục "Chuỗi goal" trong `docs/platform/work-state/spec.md` là chỗ duy nhất nói theme/goal là gì, ai ghi, hàng gắn thế nào; skill thư ký/shaper chỉ trỏ tới mục đó; `supervision` thêm `mustNotOwn` định nghĩa goal (chỉ tiêu thụ). B: component mới (vd `direction`), cần câu hỏi owner đã trả lời |
+| 15 | Một chủ sở hữu cho chuỗi hướng | **Owner nghiêng về component mới (vòng 6); chờ q-ne7gn7t6pm để declare** | Owner: "hướng B hơn, vì như vậy thậm chí có thể giúp chuẩn hóa lại vision/mission/theme. goal vẫn thuộc work-item". Đề xuất row `direction`: owns vision, mission, strategic theme (hạng, trạng thái, ngày xem lại), quy tắc mỗi goal nêu một theme và hạng goal theo thứ tự theme, người ghi theme; paths: file theme, `core/instructions/mission-boundary.md`; spec `docs/platform/direction/spec.md`; mustNotOwn: bản ghi goal và cửa backlog (`work-item`), thứ tự kéo (`supervision`). Goal vẫn là item `workType: goal` của `work-item`. Hôm nay: vision ở `README.md`/`AGENTS.md` không chủ; mission D-ADR0035 ở `platform-foundations.md` (row `platform-foundations`) và `mission-boundary.md`; narrative D-ADR0035 ở chỗ đã mint, spec mới trỏ tới. Giới hạn: kiểm coverage không chạy trên `plans/` (`layers.yaml` dòng 132). Component mới cần câu hỏi owner đã trả lời (`authority declare --approved-by`) |
 
 ## 4. Quyết định đã chốt
 
@@ -103,6 +104,10 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
   việc này, không thì knowledge về nhiệm vụ sẽ phân tán tự phát khắp nơi. authority có thể quản lý kiểu này chưa". Scout
   model authority: điểm 15.
 
+- 2026-12-20 Vòng 6. Owner: "Anh hướng B hơn, vì như vậy thậm chí có thể giúp chuẩn hóa lại vision/mission/theme. goal vẫn
+  thuộc work-item đúng không (nhớ là 1 goal là 1 work-item)". Shaper: đúng, goal ở lại `work-item`. Hỏi chính thức
+  q-ne7gn7t6pm (component mới cần câu trả lời owner để declare). §6 sinh lại phần chủ sở hữu.
+
 ## 6. Thiết kế đề xuất `{#design}`
 
 Đề xuất. Owner đã đồng ý điểm 1–5 ở §3 (chưa D-ID). Các phần đánh dấu (A) theo phương án khuyến nghị của câu hỏi đang chờ;
@@ -111,8 +116,12 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 **Chuỗi:** vision → mission → **strategic theme** (ưu tiên của giai đoạn, lời owner, vài tuần tới một quý) → **goal** (kết
 quả cụ thể, phẳng, thuộc một theme, Done-when đo được, thứ hạng, `ceiling`) → work item (trỏ một goal qua trường `goal`).
 
-**Theme (owner chọn A):** một file văn xuôi dưới `plans/`: mỗi theme có hạng, trạng thái, ngày xem lại, lời owner. Người ghi
-chưa gắn cứng (điểm 7): đề xuất theo nội dung, chỉ lời owner có ngày và nguồn, không verb mới. `standing-orders.md` chỉ giữ lệnh vận hành và trỏ tới file đó. Máy không đọc theme; goal ghi theme trong `why`; thư
+**Chủ sở hữu (điểm 15, q-ne7gn7t6pm):** component mới `direction` giữ vision, mission, strategic theme và quy tắc goal ↔
+theme, một spec `docs/platform/direction/spec.md` là chỗ duy nhất của tri thức đó (kể cả ai ghi theme); skill chỉ trỏ tới.
+Goal vẫn là item `workType: goal` của `work-item`; `supervision` chỉ tiêu thụ goal để kéo việc.
+
+**Theme (owner chọn A):** một file văn xuôi thuộc `direction`: mỗi theme có hạng, trạng thái, ngày xem lại, lời owner.
+Người ghi do spec `direction` nêu, không gắn cứng (điểm 7): chỉ lời owner có ngày và nguồn, không verb mới. `standing-orders.md` chỉ giữ lệnh vận hành và trỏ tới file đó. Máy không đọc theme; goal ghi theme trong `why`; thư
 ký đặt `--goal-rank` theo thứ tự theme.
 
 **Goal:** item `workType: goal` đã có (`--goal-rank`, `--reviewed`, `--active`). Thư ký ghi theo lệnh owner (doctrine có
@@ -133,8 +142,13 @@ sách đầu.
 ```mermaid
 flowchart TD
   V[vision: README] --> M[mission: D-ADR0035]
-  M --> T[strategic theme: file văn xuôi, lời owner]
-  T -. thứ tự .-> G[goal: Done-when, goal-rank, ceiling]
+  subgraph direction [component direction]
+    V
+    M
+    T[strategic theme: file văn xuôi, lời owner]
+  end
+  M --> T
+  T -. thứ tự .-> G[goal = work item workType goal, thuộc work-item: Done-when, goal-rank, ceiling]
   C[component + cụm pkm] -. đề xuất .-> R[báo cáo ứng viên]
   R -->|owner duyệt, thư ký ghi --goal| W[work item: goal]
   G --> W
@@ -147,6 +161,12 @@ flowchart TD
 Một file theme dưới `plans/` (hạng, trạng thái, ngày xem lại, lời owner); `standing-orders.md` trỏ tới đó. Hàng
 `p-o3dux35b5f`. Owner chọn A. Không code. Người ghi: chưa gắn cứng (điểm 7).
 Verify: sáu theme đọc được ở một chỗ; không lệnh vận hành nào trong file theme; `standing-orders.md` không còn thứ tự theme.
+
+### A0. Component `direction` `{#task-direction-component}`
+Declare row `direction` (`fgos coding authority declare --kind component --approved-by q-ne7gn7t6pm`), viết
+`docs/platform/direction/spec.md`: vision, mission (trỏ D-ADR0035), theme, quy tắc goal ↔ theme, người ghi theme; chuẩn hoá
+chữ "vision" (`p-6ghv7ioeae`). Chờ q-ne7gn7t6pm.
+Verify: `fgos coding authority locate "strategic themes and goals"` trả `direction` đầu tiên; `fgos coding authority render --check` sạch.
 
 ### A2. Ghi `goal` của hàng qua cửa, goal mang `ceiling` `{#task-goal-attach}`
 Thêm `--goal <id>` (và `--goal` rỗng để gỡ) vào `fgos backlog set`; từ chối khi id không phải item `workType: goal`. Phép kiểm
