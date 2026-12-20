@@ -40,6 +40,9 @@ status, or when a file's meaning changes for a later session (a decision, a corr
    refuses `running` on a plan no claim holds (`claim-not-held`), and the claim fact is the `lead`, `host` and `base` the
    supervisor reads for your liveness. Admission by the wake door writes the same two facts; a lead that takes a plan
    itself writes them the same way.
+   Then read `fgos backlog show <row>` of each source row the supervisor did not already decide: keep a proposed edge
+   with `fgos backlog link <row> --accept --<relation> <id> --evidence "<why>"` or drop it with `--remove`; a `stale`
+   proposal is re-read first. Never write a blocking edge without `--proposed`.
 1. `fgos request result` with no id lists this role's tickets. A restarted lead reads them first and resumes runs
    already started instead of starting them again.
 2. Read `plan.md` (outcome, footprint, phase table) and the phase files of the next wave. Phases not `done` and whose

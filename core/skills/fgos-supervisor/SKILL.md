@@ -130,6 +130,12 @@ one plan it names when that plan's status is `draft`; any other status or no mat
 You never write `plans/standing-orders.md`, never open a plan or a plan draft, and never start a plan's lead: the order
 chooses the step, the planner writes the plan, the wake door admits it, and the keeper starts its lead.
 
+## Proposed edges
+
+A machine never writes a blocking edge (`waitsFor`, `dependsOn`, `supersedes`) unless it is `--proposed`; a proposed edge changes nothing in `ready` or the pull order until a head keeps it. At admission, read `fgos backlog show <row>` of each source row of the plan you admit. For each proposed edge decide once: keep it with `fgos backlog link <row> --accept --<relation> <id> --evidence "<why>"`, or drop it with `fgos backlog link <row> --remove --<relation> <id>`. A proposal marked `stale` (either row's title moved) is re-read before it is kept. A `related` edge never orders work: keep it held when it helps a reader. Never accept an edge you did not read.
+
+Sweep (only on a release that carries plan `261220-1731-backlog-meaning-graph`): run `fgos backlog query health`, then `fgos backlog query suggest` over the open rows; write a non-blocking `related` edge held, with `--evidence`; write every blocking candidate only with `--proposed --evidence`; run `health` again and record both outputs in a sweep report. Exact argv: `plans/261220-1731-backlog-meaning-graph/reports/sweep-runbook.md`.
+
 ## Running plans
 
 You may widen any `ready` or `running` plan with `fgos supervisor widen <plan-dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` for an approved acceptance criterion (supervision spec §4.2); the lead uses the same verb for its own plan only, and overlap is advice, not a hold. A wrong widen still waiting is taken back with `--withdraw` in place of `--criterion` (`fgos supervisor widen <plan-dir> --phase <id> --path <p> --withdraw`), for any plan at any status. A checkpoint warning that names a held widen goes to that plan's lead; when the plan has no live lead, you withdraw it yourself.

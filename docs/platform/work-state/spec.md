@@ -32,7 +32,7 @@ Bộ nhớ công việc tự quản của forgent: nơi duy nhất ghi nhận "�
 
 Component `work-item` (the former `work-state` row; `work-state` stays as an alias and keeps its decision kind). It owns the record of a backlog item, the one write door, the view and the queries. Prose stays markdown; structured facts live in the Event Store. This section is the current model; sections 2-16 describe the frozen Work store.
 
-**Facts in the Event Store.** An item's structured facts (status, stage, `workType`, layer-c name, links `source`/`dependsOn`/`discoveredFrom`/`parent`/`mergedInto`, goal rank, `reviewed`, `active`, `ceiling`, `notBefore`, `waitingOn`, priority keys) are events sealed on the machine's own ref `refs/fgos/events/<machine>`, written by the Rust crate `packages/work-item/rust`. No write commits to main. The event and refusal vocabularies are `packages/work-item/contracts/work-item-events.v1.json`, `work-item-event-streams.v1.json`, `work-item-vocabulary.v2.json` and `work-item-refusals.v1.json`. The authored text of a row (why, done-when, notes) and every plan, discussion and spec body stay markdown and stay the truth for prose.
+**Facts in the Event Store.** An item's structured facts (status, stage, `workType`, layer-c name, links `source`/`dependsOn`/`waitsFor`/`related`/`supersedes`/`discoveredFrom`/`parent`/`mergedInto`, goal rank, `reviewed`, `active`, `ceiling`, `notBefore`, `waitingOn`, priority keys) are events sealed on the machine's own ref `refs/fgos/events/<machine>`, written by the Rust crate `packages/work-item/rust`. No write commits to main. The event and refusal vocabularies are `packages/work-item/contracts/work-item-events.v1.json`, `work-item-event-streams.v1.json`, `work-item-vocabulary.v2.json` and `work-item-refusals.v1.json`. The authored text of a row (why, done-when, notes) and every plan, discussion and spec body stay markdown and stay the truth for prose.
 
 **The door.** One verb family, `fgos backlog`, with the contract `packages/work-item/contracts/backlog-door.v1.json` (arguments, answers, refusal codes):
 
@@ -1315,6 +1315,10 @@ coverage: partial
 - [docs/platform/work-state/contracts/cli-io-contract.md](contracts/cli-io-contract.md)
 
 ## 17. Lịch sử quyết định
+
+### The backlog graph carries typed edges and a proposed state (discussion `ds-h3mryszto4`, plan `261220-1731-backlog-meaning-graph`, 2026-12-20)
+
+No new D-ADR and no locked law changes. An edge has a kind. `dependsOn` and `waitsFor` order work and are read by `ready`, `order` and `top-unblock`; `related` and `supersedes` never order it. `parent` frees a parent only when its children are done, in `top-unblock` and in the goal scope, both asking one graph closure (`packages/graph`) over one edge builder. a machine writes a blocking edge only as `--proposed` (with `--evidence`), a proposed edge changes nothing until a head keeps it with `--accept` or drops it with `--remove`, and `backlog show` marks one `stale` when either row's title moved; the supervisor decides at admission, the lead at claim. candidates are read, not guessed: `backlog query suggest` reads ids named in a row's text and tight directed phrases (the shared-footprint and sibling signals measured below the 0.6 bar and are not shipped), `backlog add` answers up to three `related` rows from the advice floor 0.92 and writes no edge, and `backlog query health` prints the graph's quality numbers; reads write nothing. the lazy review and the sweep are a runbook, not a service; the model-judged pass was dropped because the measured rate of missed blocking dependencies was 1.7% (bar 10%). Measured in the plan's `reports/measure-candidates.md`. Relations and proposals live in the event store and are not rendered into row files, so a machine proposal never costs a commit on main.
 
 ### Workflow chaining harvest and cuts (ds-mjoeii6rtx DB6, DB8; plan `261205-1429-workflow-chaining-by-declared-artifacts`, 2026-12-17)
 

@@ -33,6 +33,8 @@ footprint:
 source:
   - plans/discussions/ds-h3mryszto4-backlog-meaning-graph/DISCUSSION.md
   - p-ma642qgxb6
+keepOpen:
+  - p-ma642qgxb6
 created: 2026-12-20
 ---
 
