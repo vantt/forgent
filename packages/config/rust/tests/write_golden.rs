@@ -1,12 +1,11 @@
 //! Owning proof of the write transaction's edit semantics over `contracts/fixtures/write.v1.json`:
 //! byte fidelity, comment blocks, redundancy, refusals and their order, and that a refusal leaves
 //! every file byte-identical. Cases write real files under a temp directory.
-#![cfg(unix)]
 use crate::common;
 
+use crate::common::symlink;
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::Path;
 
 use crate::common::text;
@@ -44,10 +43,6 @@ fn tree(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
-fn mode(path: &Path) -> u32 {
-    fs::metadata(path).unwrap().permissions().mode() & 0o777
-}
-
 #[test]
 fn write_cases() {
     let fixture = common::fixture("write.v1.json");
@@ -73,11 +68,7 @@ fn write_cases() {
             symlink(to.as_str().unwrap(), dir.join(link)).unwrap();
         }
         for (rel, bits) in input["modes"].as_object().into_iter().flatten() {
-            fs::set_permissions(
-                dir.join(rel),
-                fs::Permissions::from_mode(bits.as_u64().unwrap() as u32),
-            )
-            .unwrap();
+            common::set_mode(&dir.join(rel), bits.as_u64().unwrap() as u32);
         }
         let (req, file) = common::write_request(&dir, input, roots);
         let before = tree(&dir);
@@ -170,10 +161,10 @@ fn write_cases() {
             _ => panic!("{id}: expected refusal {refused}, got {got:?}"),
         }
         for (rel, bits) in want["modes"].as_object().into_iter().flatten() {
-            assert_eq!(
-                mode(&dir.join(rel)),
+            common::assert_mode(
+                &dir.join(rel),
                 bits.as_u64().unwrap() as u32,
-                "{id}: {rel}"
+                &format!("{id}: {rel}"),
             );
         }
         if want["no_lock"] == true {

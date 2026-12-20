@@ -1,7 +1,6 @@
 //! Owning proof of the write transaction's locking: one committer among racing writers, a held
 //! lock, the second revision check and an observer that aborts. Real threads, real child processes,
 //! real lock files; nothing is switched off for a test.
-#![cfg(unix)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

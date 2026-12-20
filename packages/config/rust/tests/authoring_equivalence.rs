@@ -2,7 +2,6 @@
 //! as this repository's tuned config (pinned in `authoring-source.config.json`), that no machine- or
 //! owner-specific string is in the standard, and that the real `runner` keys sit in the files and
 //! scopes the spec gives them. The generic scope and placement rules are owned by `golden_scope.rs`.
-#![cfg(unix)]
 
 use std::fs;
 use std::path::PathBuf;

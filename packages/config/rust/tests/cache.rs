@@ -1,5 +1,4 @@
 //! Owning proof of the cache rules on real files: what is reused and what misses.
-#![cfg(unix)]
 
 use std::fs::{self, File};
 use std::path::PathBuf;

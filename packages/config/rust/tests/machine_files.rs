@@ -1,7 +1,6 @@
 //! Owning proof of the machine files: the private directory, the gateway token file, the
 //! accounts-only read and the mode findings. Real files in temp directories, a real child process
 //! for the held lock; the sentinels of a case never appear in any shown form of a refusal.
-#![cfg(unix)]
 
 use std::fs;
 use std::time::{Duration, Instant};
@@ -14,7 +13,7 @@ use serde_json::{json, Value};
 
 use crate::common;
 use crate::machine_fs;
-use machine_fs::{check_refusal, hold, lay, mode_of};
+use machine_fs::{assert_mode_text, check_refusal, hold, lay};
 
 /// The child process of the held-lock case runs this test of the same binary.
 #[test]
@@ -150,19 +149,19 @@ fn machine_file_cases() {
             );
         }
         if let Some(mode) = want["mode"].as_str() {
-            assert_eq!(mode_of(&private.join("gateway-token")), mode, "{id}");
+            assert_mode_text(&private.join("gateway-token"), mode, id);
         }
         if let Some(mode) = want["dirMode"].as_str() {
-            assert_eq!(mode_of(&private), mode, "{id}");
+            assert_mode_text(&private, mode, id);
         }
         if let Some(rel) = want["absent"].as_str().filter(|_| want["code"].is_string()) {
             assert!(!config.join(rel).exists(), "{id}: wrote {rel}");
         }
         for (rel, mode) in want["modesAfter"].as_object().into_iter().flatten() {
-            assert_eq!(
-                mode_of(&config.join(rel)),
+            assert_mode_text(
+                &config.join(rel),
                 mode.as_str().unwrap(),
-                "{id}: {rel}"
+                &format!("{id}: {rel}"),
             );
         }
         let _ = fs::remove_dir_all(&dir);
@@ -182,14 +181,14 @@ fn unready_names_what_the_machine_files_lack_and_nothing_once_they_are_in_order(
     let locks = dir.join("locks");
     token::ensure(&global, &locks, 2000, || Ok("a".repeat(8))).unwrap();
     assert_eq!(unready(&global), None);
-    fs::set_permissions(
-        global.join("private/gateway-token"),
-        std::os::unix::fs::PermissionsExt::from_mode(0o644),
-    )
-    .unwrap();
-    assert_eq!(
-        unready(&global).as_deref(),
-        Some("config-token-invalid mode")
-    );
+    // A token readable by others is not in order; a platform with no mode bits has no such state.
+    #[cfg(unix)]
+    {
+        common::set_mode(&global.join("private/gateway-token"), 0o644);
+        assert_eq!(
+            unready(&global).as_deref(),
+            Some("config-token-invalid mode")
+        );
+    }
     let _ = fs::remove_dir_all(&dir);
 }

@@ -1,10 +1,9 @@
 //! Owning proof of `init` (spec section 6, first row): the file it creates holds the header and nothing
 //! else, it never overwrites or shadows, and it takes the scope's lock. Real files in temp directories.
-#![cfg(unix)]
 use crate::common;
 
+use crate::common::symlink;
 use std::fs;
-use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::Path;
 
 use fgos_config::files::TOMBSTONE;
@@ -27,10 +26,6 @@ fn roots(dir: &Path, class: SessionClass) -> SnapshotRequest {
     }
 }
 
-fn mode(path: &Path) -> u32 {
-    fs::metadata(path).unwrap().permissions().mode() & 0o777
-}
-
 fn code(error: fgos_config::snapshot::SnapshotError) -> &'static str {
     match error {
         fgos_config::snapshot::SnapshotError::Refused(all) => all[0].code,
@@ -51,7 +46,7 @@ fn a_new_file_holds_the_header_and_no_key() {
         let bytes = fs::read(dir.join(file)).unwrap();
         assert!(done.created, "{file}");
         assert_eq!(done.revision.len(), 64, "{file}");
-        assert_eq!(mode(&dir.join(file)), file_mode, "{file}");
+        common::assert_mode(&dir.join(file), file_mode, file);
         let text = String::from_utf8(bytes.clone()).unwrap();
         assert!(text.starts_with("# @fgos:v1\n"), "{file}: {text}");
         assert!(
@@ -65,7 +60,7 @@ fn a_new_file_holds_the_header_and_no_key() {
         let doc = parse(&bytes, Profile::StrictConfig, file).unwrap();
         assert_eq!(doc.to_json().unwrap(), serde_json::Value::Null, "{file}");
     }
-    assert_eq!(mode(&dir.join("home/.fgos")), 0o700);
+    common::assert_mode(&dir.join("home/.fgos"), 0o700, "home/.fgos");
 }
 
 #[test]

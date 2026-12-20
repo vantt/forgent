@@ -1,7 +1,6 @@
 //! Owning proof of the two-stage move of the account pools and the gateway token out of the global
 //! JSON: destination first, the observer seam for the crash windows, destination wins, the JSON
 //! bytes kept, the lock. Real files in temp directories and a real child process for the lock.
-#![cfg(unix)]
 
 use std::fs;
 use std::io;
@@ -17,7 +16,7 @@ use sha2::{Digest, Sha256};
 
 use crate::common;
 use crate::machine_fs;
-use machine_fs::{check_refusal, hold, lay, mode_of};
+use machine_fs::{assert_mode_text, check_refusal, hold, lay};
 
 /// The child process of the held-lock case runs this test of the same binary.
 #[test]
@@ -156,10 +155,10 @@ fn check_files(
         );
     }
     for (rel, mode) in want["modes"].as_object().into_iter().flatten() {
-        assert_eq!(
-            mode_of(&global.join(rel)),
+        assert_mode_text(
+            &global.join(rel),
             mode.as_str().unwrap(),
-            "{id}: {rel}"
+            &format!("{id}: {rel}"),
         );
     }
     check_backups(id, want, global, original);
@@ -193,7 +192,7 @@ fn check_backups(id: &str, want: &Value, global: &Path, original: &Option<Vec<u8
     }
     for (key, path) in [("backupMode", entry.path()), ("backupDirMode", dir)] {
         if let Some(mode) = want[key].as_str() {
-            assert_eq!(mode_of(&path), mode, "{id}: {key}");
+            assert_mode_text(&path, mode, &format!("{id}: {key}"));
         }
     }
 }

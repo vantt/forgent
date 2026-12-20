@@ -3,11 +3,10 @@
 //! worktree made by `fgos worktree create`). It lives apart from `write_golden.rs` because the fact is
 //! produced from a real Git repository through the host provider, which the fixture runner does not have.
 //! One test body: the provider reads `HOME`, which is process-wide.
-#![cfg(all(unix, feature = "host-provider"))]
+#![cfg(feature = "host-provider")]
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -31,6 +30,20 @@ fn git(dir: &Path, args: &[&str]) {
     );
 }
 
+/// The permission bits of `path` itself; a platform with no mode bits reports none, so a listing still compares.
+fn mode_of(path: &Path) -> u32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::symlink_metadata(path).unwrap().permissions().mode()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        0
+    }
+}
+
 /// Every entry under `.fgos` as (relative name, bytes, mode), sorted.
 fn listing(project: &Path) -> Vec<(String, Vec<u8>, u32)> {
     fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>, u32)>) {
@@ -39,7 +52,7 @@ fn listing(project: &Path) -> Vec<(String, Vec<u8>, u32)> {
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            let mode = fs::symlink_metadata(&path).unwrap().permissions().mode();
+            let mode = mode_of(&path);
             let name = path.strip_prefix(base).unwrap().display().to_string();
             if path.is_dir() {
                 out.push((name, Vec::new(), mode));

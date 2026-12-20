@@ -7,8 +7,7 @@
 mod common;
 
 // The lock child of `machine_files`, `relocate` and `write_concurrency`; declared once so the aggregate
-// compiles it once. It symlinks and sets file modes with `std::os::unix`.
-#[cfg(unix)]
+// compiles it once.
 #[path = "common/machine_fs.rs"]
 mod machine_fs;
 

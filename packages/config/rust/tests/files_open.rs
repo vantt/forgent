@@ -1,9 +1,8 @@
 //! Wiring of Durable File's open-beneath into the config failure ids, on real directories. The
 //! owning proofs of the no-follow open itself are in fgos-durable-file's tests.
-#![cfg(unix)]
-use fgos_config::files::{check_mode, read_beneath, FileError, ModeFinding, PRIVATE_FILE_MODE};
+use crate::common::symlink;
+use fgos_config::files::{read_beneath, FileError};
 use std::fs;
-use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 fn tree(name: &str) -> PathBuf {
@@ -84,15 +83,13 @@ fn a_file_over_the_bound_is_refused_before_any_parse_without_echoing_content() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_loose_mode_is_a_finding_not_a_refusal_and_the_expected_mode_has_none() {
+    use fgos_config::files::{check_mode, ModeFinding, PRIVATE_FILE_MODE};
     let base = tree("mode");
     let root = base.join("root");
-    fs::set_permissions(
-        root.join(".fgos/config.yaml"),
-        fs::Permissions::from_mode(0o644),
-    )
-    .unwrap();
+    crate::common::set_mode(&root.join(".fgos/config.yaml"), 0o644);
     let loaded = read_beneath(&root, Path::new(".fgos/config.yaml"), 64)
         .unwrap()
         .unwrap();

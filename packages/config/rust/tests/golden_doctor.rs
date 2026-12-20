@@ -1,12 +1,10 @@
 //! Owning proof of the findings engine over `contracts/fixtures/doctor.v1.json`: which row each
 //! file state raises, with which fix and severity per consumer, that each source is judged on its
 //! own, that no finding holds a value, and that the repairs are idempotent.
-#![cfg(unix)]
 use crate::common;
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, SystemTime};
 
 use fgos_config::detect::NoDetectors;
@@ -22,9 +20,7 @@ const DAY: u64 = 86_400;
 /// directory and a token. The case's `machine: "bare"` leaves the token and directory out, and its
 /// `modes` (file under the global directory to mode) state other modes.
 fn settle(dir: &std::path::Path, input: &Value) {
-    let (global, mode) = (dir.join("home/.fgos"), |p: &std::path::Path, m: u32| {
-        fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
-    });
+    let (global, mode) = (dir.join("home/.fgos"), common::set_mode);
     let private = global.join("private");
     if input["machine"] != "bare" {
         fs::create_dir_all(&private).unwrap();
@@ -197,11 +193,10 @@ fn run_fix(
         );
     }
     for (rel, bits) in want["modes"].as_object().into_iter().flatten() {
-        let found = fs::metadata(dir.join(rel)).unwrap().permissions().mode() & 0o777;
-        assert_eq!(
-            u64::from(found),
-            bits.as_u64().unwrap(),
-            "{id}: mode of {rel}"
+        common::assert_mode(
+            &dir.join(rel),
+            bits.as_u64().unwrap() as u32,
+            &format!("{id}: mode of {rel}"),
         );
     }
     let again = fix(ctx, build, &writer, &ids, ack).unwrap();

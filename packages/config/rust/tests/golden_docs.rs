@@ -1,7 +1,6 @@
 //! Owning proof of the comment renderer for an existing file over `contracts/fixtures/docs.v1.json`:
 //! which keys have missing or drifted doc lines, what the refresh writes, that `@fgos:why` lines and
 //! free notes keep their text and order, and that a second refresh changes nothing.
-#![cfg(unix)]
 use crate::common;
 
 use std::fs;

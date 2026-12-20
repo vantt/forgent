@@ -1,6 +1,5 @@
 //! Owning proof of the snapshot: ladder, merge rules, absent versus null, provenance, trusted root,
 //! confined accounts, detected values and refusals. Cases write real files under a temp directory.
-#![cfg(unix)]
 use crate::common;
 
 use std::fs;

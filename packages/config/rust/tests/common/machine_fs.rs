@@ -1,8 +1,8 @@
 //! Shared by the runners that lay machine files out on a real disk and hold a real lock from a
 //! child process: `machine_files.rs`, `relocate.rs` and `write_concurrency.rs` include this file by path.
 #![allow(dead_code)]
+use super::common::{set_mode, symlink};
 use std::fs;
-use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -100,11 +100,9 @@ pub fn octal(text: &str) -> u32 {
     u32::from_str_radix(text, 8).unwrap()
 }
 
-pub fn mode_of(path: &Path) -> String {
-    format!(
-        "{:o}",
-        fs::metadata(path).unwrap().permissions().mode() & 0o777
-    )
+/// Asserts the permission bits of `path` are the octal text `want`, where files carry them.
+pub fn assert_mode_text(path: &Path, want: &str, what: &str) {
+    super::common::assert_mode(path, octal(want), what);
 }
 
 /// Lays a case out: `files` (lines), then `raw` (exact bytes; `@PAD@` is `pad` letters), `dirs`,
@@ -128,8 +126,7 @@ pub fn lay(dir: &Path, input: &Value) -> SnapshotRequest {
         symlink(dir.join(target.as_str().unwrap()), path).unwrap();
     }
     for (rel, mode) in input["modes"].as_object().into_iter().flatten() {
-        let perms = fs::Permissions::from_mode(octal(mode.as_str().unwrap()));
-        fs::set_permissions(dir.join(rel), perms).unwrap();
+        set_mode(&dir.join(rel), octal(mode.as_str().unwrap()));
     }
     req
 }

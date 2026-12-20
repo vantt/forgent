@@ -127,7 +127,6 @@ pub fn schemas_and_standard(
 
 /// The write of a case: its target, the revision it was computed against (`current`, `absent` or
 /// `stale`), edits, reason and acknowledgement. Also the file the target is.
-#[cfg(unix)]
 pub fn write_request(
     dir: &Path,
     input: &Value,
@@ -179,8 +178,6 @@ pub fn write_request(
 }
 
 /// The options of a migration run in a case directory (locks beside the files).
-/// Unix only, like the migration it configures.
-#[cfg(unix)]
 pub fn migrate_options(
     dir: &Path,
     accept: bool,
@@ -260,4 +257,59 @@ pub fn machine_differences(source: &Value, differences: &[KeyPath]) -> Vec<KeyPa
         })
         .cloned()
         .collect()
+}
+
+/// A symbolic link at `at` to `target`, as `std::os::unix::fs::symlink` makes one: a directory link or a file link
+/// on Windows, as `target` is on disk.
+pub fn symlink(target: impl AsRef<Path>, at: impl AsRef<Path>) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, at)
+    }
+    #[cfg(windows)]
+    {
+        // A relative target is relative to the directory of the link.
+        let beside = at
+            .as_ref()
+            .parent()
+            .unwrap_or(Path::new(""))
+            .join(target.as_ref());
+        if beside.is_dir() {
+            std::os::windows::fs::symlink_dir(target, at)
+        } else {
+            std::os::windows::fs::symlink_file(target, at)
+        }
+    }
+}
+
+/// Sets the permission bits of `path`. A platform with no mode bits (Windows) has nothing to set: a file there
+/// is as private as the directory it inherits its access list from.
+pub fn set_mode(path: &Path, mode: u32) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("chmod");
+    }
+    #[cfg(not(unix))]
+    let _ = (path, mode);
+}
+
+/// The permission bits (`0o777` mask) of `path`; Unix only, as a platform with no mode bits reports none.
+#[cfg(unix)]
+pub fn mode_bits(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .expect("metadata")
+        .permissions()
+        .mode()
+        & 0o777
+}
+
+/// Asserts the permission bits of `path` are `want`, where files carry them: a platform with no mode bits has no
+/// mode to assert (config spec, gate G4).
+pub fn assert_mode(path: &Path, want: u32, what: &str) {
+    #[cfg(unix)]
+    assert_eq!(mode_bits(path), want, "{what}");
+    #[cfg(not(unix))]
+    let _ = (path, want, what);
 }

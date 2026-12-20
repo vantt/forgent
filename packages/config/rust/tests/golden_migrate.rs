@@ -3,7 +3,6 @@
 //! overrides and the equivalence check; plus one rehearsal of this repository's own project file
 //! (pinned in `authoring-source.config.json`) on the bundled schemas and standard. The file-system
 //! behaviour (backup, tombstone, crash, concurrency) is owned by `migrate_files.rs`.
-#![cfg(unix)]
 use crate::common;
 
 use std::collections::BTreeMap;
@@ -137,9 +136,11 @@ fn migration_cases() {
                 }
                 let yaml = dir.join("home/.fgos/config.yaml");
                 if global && report.backup.is_some() {
-                    use std::os::unix::fs::PermissionsExt;
-                    let mode = fs::metadata(&yaml).unwrap().permissions().mode() & 0o777;
-                    assert_eq!(mode, 0o600, "{id}: the global file stays private");
+                    common::assert_mode(
+                        &yaml,
+                        0o600,
+                        &format!("{id}: the global file stays private"),
+                    );
                 }
             }
             _ => panic!("{id}: got {got:?}"),

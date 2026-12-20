@@ -1,8 +1,7 @@
 //! One source per scope (spec section 3) on real directories.
-#![cfg(unix)]
+use crate::common::symlink;
 use fgos_config::files::{select_source, FileError, Source, TOMBSTONE};
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 fn scope(name: &str, yaml: Option<&[u8]>, json: Option<&[u8]>) -> PathBuf {

@@ -1,7 +1,6 @@
 //! Owning proof that the registry rows say what the crate's constants say, and that a config lock
 //! nests where the rank rule lets a leaf nest. The registry's schema validity is proven by the Node
 //! registry contract test.
-#![cfg(unix)]
 use fgos_config::locks::{scope_params, GLOBAL_CONFIG, PROJECT_CONFIG, RANK};
 use fgos_holder_lock::scope::rank;
 use fgos_holder_lock::{

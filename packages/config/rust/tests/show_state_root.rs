@@ -1,7 +1,7 @@
 //! Owning proof that `config show` on a repository is a read of disk facts: with the fgOS state root pinned
 //! to a path that does not exist, the answer is given and the path stays absent. One test body: the provider
 //! reads `HOME` and the pinned root, which are process-wide.
-#![cfg(all(unix, feature = "host-provider"))]
+#![cfg(feature = "host-provider")]
 mod common;
 
 use std::fs;

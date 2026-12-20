@@ -2,13 +2,11 @@
 //! only), the tombstone and the YAML file's modes, a symlinked `.fgos`, a crash after each stage
 //! and the run that finishes it, a changed JSON file, and two writers. The decisions that shape
 //! the YAML are owned by `golden_migrate.rs`.
-#![cfg(unix)]
 use crate::common;
 
+use crate::common::symlink;
 use std::fs;
 use std::io;
-use std::os::unix::fs::{symlink, PermissionsExt};
-use std::path::Path;
 
 use fgos_config::detect::NoDetectors;
 use fgos_config::files::TOMBSTONE;
@@ -17,10 +15,6 @@ use fgos_config::snapshot::{Context, SnapshotError, SnapshotRequest};
 use serde_json::json;
 
 const JSON: &str = r#"{"gateBypass": {"level": "light"}}"#;
-
-fn mode(path: &Path) -> u32 {
-    fs::metadata(path).unwrap().permissions().mode() & 0o777
-}
 
 struct Fixture {
     dir: std::path::PathBuf,
@@ -86,25 +80,23 @@ fn code(result: Result<MigrationReport, SnapshotError>) -> (&'static str, Option
 #[test]
 fn a_run_leaves_a_private_backup_a_tombstone_and_a_readable_yaml_file() {
     let f = Fixture::new("modes");
-    fs::set_permissions(
-        f.dir.join("project/.fgos/config.json"),
-        fs::Permissions::from_mode(0o640),
-    )
-    .unwrap();
+    common::set_mode(&f.dir.join("project/.fgos/config.json"), 0o640);
     let report = f.run(0, |_| Ok(())).unwrap();
     let backup = f.dir.join("project").join(report.backup.unwrap());
     assert_eq!(fs::read_to_string(&backup).unwrap(), JSON);
-    assert_eq!(
-        (mode(&backup), mode(backup.parent().unwrap())),
-        (0o600, 0o700)
-    );
+    common::assert_mode(&backup, 0o600, "the backup");
+    common::assert_mode(backup.parent().unwrap(), 0o700, "the backup directory");
     assert_eq!(f.file("config.json"), format!("{TOMBSTONE}\n"));
-    assert_eq!(
-        mode(&f.dir.join("project/.fgos/config.json")),
+    common::assert_mode(
+        &f.dir.join("project/.fgos/config.json"),
         0o640,
-        "the tombstone keeps the mode"
+        "the tombstone keeps the mode",
     );
-    assert_eq!(mode(&f.dir.join("project/.fgos/config.yaml")), 0o644);
+    common::assert_mode(
+        &f.dir.join("project/.fgos/config.yaml"),
+        0o644,
+        "the yaml file",
+    );
     let again = f.run(0, |_| Ok(())).unwrap();
     assert!(
         again.already_migrated && again.backup.is_none(),
@@ -205,7 +197,7 @@ fn a_backup_name_already_holding_other_bytes_is_not_trusted() {
     // Put the JSON file back (as if restored) and corrupt its backup: the same name now holds other bytes.
     fs::remove_file(f.dir.join("project/.fgos/config.yaml")).unwrap();
     fs::write(f.dir.join("project/.fgos/config.json"), JSON).unwrap();
-    fs::set_permissions(&backup, fs::Permissions::from_mode(0o600)).unwrap();
+    common::set_mode(&backup, 0o600);
     fs::write(&backup, "other").unwrap();
     assert_eq!(
         code(f.run(0, |_| Ok(()))),

@@ -1,7 +1,6 @@
 //! Owning proof of what the read verbs print (`show`, `explain`, `standard`) over the bundled
 //! schemas and standard and a small project. Redaction itself is `golden_no_echo.rs`; the routing
 //! of the verbs is one case per verb in `apps/fgos/tests/cli_tests.rs`.
-#![cfg(unix)]
 use crate::common;
 
 use fgos_config::detect::NoDetectors;
