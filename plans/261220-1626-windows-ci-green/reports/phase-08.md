@@ -80,3 +80,10 @@ fgos-agent-start-context 4. fgos-identity (including the root table), fgos-quest
 fgos-work-state: 0 red. One more flake showed in fgos-process (`windows_job::fast_exits`: job accounting trailing the leader's exit); the case now waits up to 5 s
 for the domain to settle empty (commit "a domain whose leader exited settles empty within a bound"), and run 50645682467 shows fgos-process 0 red.
 Phase 8 stays not done until `.gitattributes` (phase 5) lands and these 11 cases are re-run.
+
+## Final: line endings fixed on main (run 50659356666)
+
+With `* text=auto eol=lf` (phase 5) and the CRLF-tolerant tombstone (phase 7) on main `4071f61589`, a Windows run with the real checkout of
+fgos-coding, fgos-process, fgos-yaml-doc, fgos-supervision, fgos-agent-context-engine and fgos-agent-start-context has 0 failed tests. Together with run
+50643602404 (the other seven crates, 0 red), every crate of this phase is green on Windows. `git-one-door-scan` on Linux: 0 undeclared sites (the
+`node-addon/src/git.rs` site the lead mentioned does not appear on this main). Phase 8 is done.
