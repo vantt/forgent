@@ -69,7 +69,9 @@ function withHostPackagingRows(home, proj) {
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(path.join(bin, 'fgos'), fs.readFileSync(path.join(REPO, 'packages/distribution/rust/src/launcher.sh')), { mode: 0o755 });
-  return [bin, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter);
+  // A Windows machine has no /usr/bin: git and the system tools come from the machine's own PATH.
+  const system = process.platform === 'win32' ? [process.env.PATH ?? ''] : ['/usr/bin', '/bin'];
+  return [bin, path.dirname(process.execPath), ...system].join(path.delimiter);
 }
 
 const transactionStatus = (state) => {

@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { useReleaseFixture, fixture, runFgctl, removeStateHome } from './fgctl-init-fixture.mjs';
+import { useReleaseFixture, fixture, runFgctl, runShim, removeStateHome } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
 
@@ -33,7 +33,7 @@ test('fgctl uninstall reverses the wiring through the shim of a real release and
     assert.match(fs.readFileSync(settings, 'utf8'), /hook dispatch-decide/, 'the install wired the hook the reversal takes out');
 
     // The recorded answers the fgctl fake-shim cases replay still have the shape this host prints.
-    const live = spawnSync(path.join(project, '.fgos', 'installation', 'bin', 'fgos'), ['uninstall'], {
+    const live = runShim(path.join(project, '.fgos', 'installation', 'bin', 'fgos'), ['uninstall'], {
       cwd: project,
       env: { ...process.env, FGOS_STATE_HOME: state, HOME: home, FGOS_ACTIVE_RELEASE_PATH: '', FGOS_ACTIVE_MANIFEST_PATH: '' },
       encoding: 'utf8',

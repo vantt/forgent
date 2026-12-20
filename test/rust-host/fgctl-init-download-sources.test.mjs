@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { useReleaseFixture, useInitializedWorkspace, fixture, runFgctl, makeDownloadProject, readActivation, removeTree, removeStateHome } from './fgctl-init-fixture.mjs';
+import { useReleaseFixture, useInitializedWorkspace, fixture, runFgctl, makeDownloadProject, readActivation, removeTree, removeStateHome, withoutActiveRelease } from './fgctl-init-fixture.mjs';
 
 useReleaseFixture();
 // One real `fgctl init --from <fixture release>`, restored by the cases that start from it.
@@ -90,7 +90,7 @@ test('fgctl init writes the sh and cmd launchers; verify names a missing one and
     fs.rmSync(path.join(binDir, 'fgos'));
     const missing = runFgctl(['verify'], opts);
     assert.notEqual(missing.status, 0);
-    assert.match(`${missing.stdout}${missing.stderr}`, /bin\/fgos is missing; run fgctl repair/);
+    assert.match(`${missing.stdout}${missing.stderr}`, /bin[\\/]fgos is missing; run fgctl repair/);
     assert.equal(fs.readdirSync(path.join(tempState, 'releases')).length, 1, 'the release must stay staged');
     assert.ok(
       !fs.existsSync(path.join(tempState, 'quarantine')) || fs.readdirSync(path.join(tempState, 'quarantine')).length === 0,
@@ -123,7 +123,12 @@ test('the cmd launcher runs the activated fgos from a plain Windows shell', { sk
     assert.equal(init.status, 0, `fgctl init: stdout=${init.stdout} stderr=${init.stderr}`);
 
     const cmdShim = path.join(tempProj, '.fgos', 'installation', 'bin', 'fgos.cmd');
-    const res = spawnSync('cmd.exe', ['/d', '/c', cmdShim, 'version', '--runtime-json'], { cwd: tempProj, encoding: 'utf8' });
+    const res = spawnSync('cmd.exe', ['/d', '/c', cmdShim, 'version', '--runtime-json'], {
+      cwd: tempProj,
+      // The launcher finds the release store through the environment, as init did.
+      env: { ...withoutActiveRelease(process.env), FGOS_STATE_HOME: tempState, HOME: tempHome, USERPROFILE: tempHome },
+      encoding: 'utf8',
+    });
     assert.equal(res.status, 0, `fgos.cmd: stdout=${res.stdout} stderr=${res.stderr}`);
     const info = JSON.parse(res.stdout);
     assert.equal(info.data.host, 'rust');
