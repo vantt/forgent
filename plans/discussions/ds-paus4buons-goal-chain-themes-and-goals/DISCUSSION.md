@@ -128,7 +128,7 @@ sách đầu.
 ```mermaid
 flowchart TD
   V[vision: README] --> M[mission: D-ADR0035]
-  M --> T[strategic theme: file văn xuôi, thư ký giữ]
+  M --> T[strategic theme: file văn xuôi, lời owner]
   T -. thứ tự .-> G[goal: Done-when, goal-rank, ceiling]
   C[component + cụm pkm] -. đề xuất .-> R[báo cáo ứng viên]
   R -->|owner duyệt, thư ký ghi --goal| W[work item: goal]
@@ -140,7 +140,7 @@ flowchart TD
 
 ### A1. Chỗ ở của theme `{#task-theme-home}`
 Một file theme dưới `plans/` (hạng, trạng thái, ngày xem lại, lời owner); `standing-orders.md` trỏ tới đó. Hàng
-`p-o3dux35b5f`. Chờ q-kysu2mefsr. Không code (A). Việc của thư ký (portfolio file).
+`p-o3dux35b5f`. Owner chọn A. Không code. Người ghi: chưa gắn cứng (điểm 7).
 Verify: sáu theme đọc được ở một chỗ; không lệnh vận hành nào trong file theme; `standing-orders.md` không còn thứ tự theme.
 
 ### A2. Ghi `goal` của hàng qua cửa, goal mang `ceiling` `{#task-goal-attach}`
