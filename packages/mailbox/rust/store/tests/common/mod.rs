@@ -33,6 +33,28 @@ pub fn snapshot_fixture() -> PathBuf {
 /// The adapters contract inside [`contracts_dir`].
 pub const ADAPTERS_CONTRACT: &str = "adapters.v1.json";
 
+/// The adapters contract text with every CLI's hook facts stated as measured on this platform. The facts are
+/// measured on one platform and the product uses them only there (`TestedClis::facts`); a test of the drain, the
+/// caller check or a nudge runs the same logic over the same facts on whatever platform it runs on.
+pub fn contract_text_here() -> String {
+    let text = std::fs::read_to_string(contracts_dir().join(ADAPTERS_CONTRACT)).unwrap();
+    let mut contract: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for facts in contract["hookFacts"].as_object_mut().unwrap().values_mut() {
+        facts["measuredOn"]["platform"] = serde_json::Value::from(std::env::consts::OS);
+    }
+    contract.to_string()
+}
+
+/// The tested CLIs of [`contract_text_here`].
+pub fn tested_here() -> &'static fgos_mailbox::adapters::TestedClis {
+    static TESTED: std::sync::OnceLock<fgos_mailbox::adapters::TestedClis> =
+        std::sync::OnceLock::new();
+    TESTED.get_or_init(|| {
+        fgos_mailbox::adapters::TestedClis::from_contract(&contract_text_here())
+            .expect("the adapters contract parses")
+    })
+}
+
 /// The recorded hook fixtures, one directory per CLI.
 pub fn hook_fixtures_dir() -> PathBuf {
     contracts_dir().join("fixtures").join("hooks")

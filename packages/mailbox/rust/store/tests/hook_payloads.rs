@@ -8,10 +8,7 @@
 #![cfg(unix)]
 use crate::common;
 
-use crate::common::{
-    contracts_dir, files, fixture, hook_limits, limits, vector_input, vectors, SeqIds, ADAPTERS,
-    ADAPTERS_CONTRACT,
-};
+use crate::common::{files, fixture, hook_limits, limits, vector_input, vectors, SeqIds, ADAPTERS};
 use fgos_mailbox::adapters::TestedClis;
 use fgos_mailbox::hook::{
     begin, finish, render_reply, Adapter, Begun, Claimed, HeadFacts, HookCall, HookEvent,
@@ -37,7 +34,7 @@ fn t(secs: u64) -> Timestamp {
 fn tested() -> Vec<Adapter> {
     ADAPTERS
         .into_iter()
-        .filter(|a| TestedClis::embedded().contains(*a))
+        .filter(|a| common::tested_here().contains(*a))
         .collect()
 }
 
@@ -47,7 +44,7 @@ fn stop_draining() -> Vec<Adapter> {
 }
 
 fn stop_delivers(adapter: Adapter) -> bool {
-    TestedClis::embedded()
+    common::tested_here()
         .facts(adapter)
         .is_some_and(|facts| facts.stop_delivers)
 }
@@ -111,9 +108,9 @@ impl Drain {
                 own_suffix: Some("2b".to_string()),
                 cli_session: None,
             },
-            tested: TestedClis::embedded().clone(),
+            tested: common::tested_here().clone(),
             hook_limits: hook_limits(),
-            stop_drains: TestedClis::embedded().stop_drains(),
+            stop_drains: common::tested_here().stop_drains(),
             now: 100,
         }
     }
@@ -677,7 +674,7 @@ fn the_state_changed_flag_says_when_the_snapshot_must_be_written() {
 #[test]
 fn a_cli_missing_from_the_tested_list_is_quiet_and_changes_nothing() {
     for adapter in tested() {
-        let text = std::fs::read_to_string(contracts_dir().join(ADAPTERS_CONTRACT)).unwrap();
+        let text = common::contract_text_here();
         let mut contract: Value = serde_json::from_str(&text).unwrap();
         contract["testedAgainst"]
             .as_array_mut()
@@ -712,7 +709,7 @@ fn context_of(stdout: &str) -> String {
 }
 
 fn step_bound(adapter: Adapter) -> u64 {
-    TestedClis::embedded()
+    common::tested_here()
         .facts(adapter)
         .and_then(|facts| facts.post_tool_use_max_bytes)
         .expect("every drained CLI has a measured step bound")
@@ -812,7 +809,7 @@ fn a_too_large_wake_message_is_still_taken_by_a_stop_drain() {
 #[test]
 fn a_cli_without_a_measured_step_bound_drains_nothing_at_post_tool_use_and_keeps_its_mail() {
     for adapter in tested() {
-        let text = std::fs::read_to_string(contracts_dir().join(ADAPTERS_CONTRACT)).unwrap();
+        let text = common::contract_text_here();
         let mut contract: Value = serde_json::from_str(&text).unwrap();
         contract["hookFacts"][adapter.word()]["postToolUseContextMaxBytes"] = Value::Null;
         contract["hookFacts"][adapter.word()]["channels"]["postToolUse"]["deliver"] =

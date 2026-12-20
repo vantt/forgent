@@ -6,7 +6,7 @@
 use crate::common::hook_limits;
 use crate::common::record::{mkfifo, TempFgos};
 use fgos_mailbox::adapters::claude_head::find_head;
-use fgos_mailbox::adapters::{payload_head, AdapterFacts, TestedClis};
+use fgos_mailbox::adapters::{payload_head, AdapterFacts};
 use fgos_mailbox::ancestry::ancestry_of;
 use fgos_mailbox::head::{Ancestry, NoHead};
 use fgos_mailbox::hook::Adapter;
@@ -66,7 +66,7 @@ fn write(dir: &Path, pid: u32, doc: &Value) {
 }
 
 fn facts(adapter: Adapter) -> AdapterFacts {
-    TestedClis::embedded().facts(adapter).unwrap().clone()
+    crate::common::tested_here().facts(adapter).unwrap().clone()
 }
 
 /// An ancestry whose parent runs `exe` invoked as `argv0`, under
@@ -114,23 +114,27 @@ fn claude_head() -> (Spawned, u32, Ancestry) {
 
 /// The first child of `parent`, waited for.
 fn child_of(parent: u32) -> u32 {
-    let tree = fgos_identity::os_process_tree();
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        for entry in std::fs::read_dir("/proc").unwrap().flatten() {
-            let Some(pid) = entry
-                .file_name()
-                .to_str()
-                .and_then(|n| n.parse::<u32>().ok())
-            else {
-                continue;
-            };
-            if tree.stat(pid).is_some_and(|s| s.ppid == parent) {
-                return pid;
-            }
+        if let Some(child) = fgos_process::facts::relations()
+            .into_iter()
+            .flatten()
+            .find(|r| r.parent == parent)
+        {
+            return child.pid.0;
         }
         assert!(Instant::now() < deadline, "no child of {parent} appeared");
         std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A start time one tick after `start`, in the text form the platform records it in (Linux clock ticks, macOS
+/// `sec.usec`).
+fn one_tick_later(start: &str) -> String {
+    let ticks = fgos_process::facts::start_ticks_of(start).expect("a start time in ticks") + 1;
+    match start.contains('.') {
+        true => format!("{}.{:06}", ticks / 1_000_000, ticks % 1_000_000),
+        false => ticks.to_string(),
     }
 }
 
@@ -171,11 +175,22 @@ fn under_one_shell_hop_the_head_is_the_shells_parent_and_any_other_parent_is_the
     let dir = TempFgos::new("head-finder");
     // A shell that does not exec its last command, invoked as the path the
     // contract names, as Claude Code's hook runner was measured to start
-    // the entry; its parent is this process. Every fact is the OS's.
-    let shell = spawn("/bin/sh", &["-c", "sleep 30; :"]);
+    // the entry; its parent is this process. Every fact is the OS's. macOS's `/bin/sh` is bash, which its process
+    // table reports as `/bin/bash`, so the hook shell the contract names stands for `/bin/dash` there.
+    let hook_shell = if cfg!(target_os = "macos") {
+        "/bin/dash"
+    } else {
+        "/bin/sh"
+    };
+    let mut hop_facts = facts(Adapter::Claude);
+    hop_facts.hook_shell = Some(hook_shell.into());
+    let find = |dir: &Path, ancestry: &Ancestry| {
+        find_head(dir, ancestry, &hop_facts, &writer(), &hook_limits().hook)
+    };
+    let shell = spawn(hook_shell, &["-c", "sleep 30; :"]);
     let entry = child_of(shell.0.id());
     let hop = ancestry_of(entry).unwrap();
-    assert_eq!(hop.parent_argv0.as_deref(), Some("/bin/sh"));
+    assert_eq!(hop.parent_argv0.as_deref(), Some(hook_shell));
     let own = self_identity().unwrap().to_record();
     write(
         dir.scratch().as_path(),
@@ -288,12 +303,8 @@ fn a_missing_unreadable_symlinked_fifo_or_oversized_session_file_gives_no_head_a
 fn a_start_time_the_session_file_disagrees_with_gives_no_head() {
     let dir = TempFgos::new("head-finder");
     let (_child, pid, ancestry) = claude_head();
-    let start: u64 = record_of(pid).start_time.unwrap().parse().unwrap();
-    write(
-        dir.scratch().as_path(),
-        pid,
-        &session(pid, &(start + 1).to_string()),
-    );
+    let disagreeing = one_tick_later(&record_of(pid).start_time.unwrap());
+    write(dir.scratch().as_path(), pid, &session(pid, &disagreeing));
 
     assert_eq!(
         find(dir.scratch().as_path(), &ancestry),

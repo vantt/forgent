@@ -8,7 +8,7 @@ use fgos_mailbox::adapters::version::VersionSources;
 use fgos_mailbox::adapters::NudgeChannel;
 use fgos_mailbox::nudge::Nudge;
 use fgos_mailbox::record::{Reported, Wait};
-use fgos_mailbox::verbs::{inbox, inbox_claim, send};
+use fgos_mailbox::verbs::{inbox, inbox_claim, send_with};
 use fgos_mailbox_core::record_error_text;
 
 /// Version sources that read nothing: no Claude config directory and a
@@ -19,6 +19,28 @@ fn no_versions() -> VersionSources {
         codex_program: "/nonexistent/codex".into(),
         max_read_bytes: common::hook_limits().hook.max_read_bytes,
     }
+}
+
+/// `verbs::send` judging versions and channels by the adapters contract as measured on this platform.
+fn send(
+    record: &fgos_mailbox::record::Record,
+    req: fgos_mailbox_core::SendRequest<'_>,
+    wait: Wait,
+    now: fgos_mailbox_core::Timestamp,
+    limits: &fgos_mailbox_core::Limits,
+    versions: &VersionSources,
+    nudge: &dyn Nudge,
+) -> fgos_mailbox::verbs::SendAnswer {
+    send_with(
+        record,
+        req,
+        wait,
+        now,
+        limits,
+        versions,
+        nudge,
+        common::tested_here(),
+    )
 }
 
 /// A nudge channel that never delivers: these tests are about the report.
@@ -348,7 +370,7 @@ fn a_pi_or_omp_heads_version_is_the_package_version_behind_the_script_or_binary_
     let script = pi.join("dist/cli.js");
     let head = Child(
         std::process::Command::new("sh")
-            .args(["-c", "sleep 60", "sh"])
+            .args(["-c", "sleep 60; :", "sh"])
             .arg(&script)
             .spawn()
             .unwrap(),

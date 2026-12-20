@@ -123,8 +123,7 @@ fn every_adapter_word_is_a_cli_the_core_accepts() {
 
 #[test]
 fn every_channel_a_tested_cli_delivers_through_has_the_output_shape_it_was_recorded_injecting() {
-    use fgos_mailbox::adapters::TestedClis;
-    let tested = TestedClis::embedded();
+    let tested = crate::common::tested_here();
     let mut delivering = 0;
     for adapter in ADAPTERS {
         let Some(facts) = tested.facts(adapter) else {

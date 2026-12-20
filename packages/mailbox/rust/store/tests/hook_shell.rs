@@ -7,7 +7,6 @@
 
 use crate::common::record::{self as rec, read_state, send_req, wait_exit, TempFgos, T0};
 use crate::common::{files, fixture, hook_limits, limits};
-use fgos_mailbox::adapters::TestedClis;
 use fgos_mailbox::head::Ancestry;
 use fgos_mailbox::hook::shell::{
     arm_budget, run, GateState, Quiet, Resolved, ShellInput, ShellOutcome, WriteGate,
@@ -109,7 +108,7 @@ fn gated_call(
         fgos_dir: record.paths().fgos_dir(),
         limits: &limits,
         hook: &hook,
-        tested: TestedClis::embedded(),
+        tested: crate::common::tested_here(),
         clock: &clock,
         ancestry: &ancestry,
         resolve: &resolve,
@@ -473,7 +472,7 @@ fn a_shell_whose_step_drain_finds_only_too_large_mail_writes_the_pointer_and_fin
         .unwrap()
         .name
         .to_string();
-    let bound = TestedClis::embedded()
+    let bound = crate::common::tested_here()
         .facts(Adapter::Claude)
         .and_then(|f| f.post_tool_use_max_bytes)
         .unwrap();
@@ -538,7 +537,7 @@ fn call_as(
         fgos_dir: record.paths().fgos_dir(),
         limits: &limits,
         hook: &hook,
-        tested: TestedClis::embedded(),
+        tested: crate::common::tested_here(),
         clock: &clock,
         ancestry: &ancestry,
         resolve: &resolve,
@@ -623,7 +622,7 @@ fn the_breaker_opens_after_the_configured_counted_failures_and_answers_quiet_bef
         fgos_dir: record.paths().fgos_dir(),
         limits: &limits,
         hook: &hook,
-        tested: TestedClis::embedded(),
+        tested: crate::common::tested_here(),
         clock: &clock,
         ancestry: &ancestry,
         resolve: &resolve,
@@ -938,7 +937,7 @@ fn a_confined_head_with_no_session_file_is_bound_by_its_hook_and_its_mail_carrie
                 .unwrap(),
         }),
     };
-    let facts = TestedClis::embedded().facts(Adapter::Claude).unwrap();
+    let facts = crate::common::tested_here().facts(Adapter::Claude).unwrap();
     let limits = limits();
     let hook = hook_limits();
     let resolve = resolver_for(Adapter::Claude, facts, &env, &hook.hook);
@@ -951,7 +950,7 @@ fn a_confined_head_with_no_session_file_is_bound_by_its_hook_and_its_mail_carrie
         fgos_dir: record.paths().fgos_dir(),
         limits: &limits,
         hook: &hook,
-        tested: TestedClis::embedded(),
+        tested: crate::common::tested_here(),
         clock: &clock,
         ancestry: &ancestry,
         resolve: &resolve,
@@ -986,7 +985,7 @@ fn a_codex_entry_whose_environment_names_another_session_than_its_payload_is_qui
     let fgos = TempFgos::new("shell-codex-env");
     let record = fgos.record();
     let payload = serde_json::to_vec(&fixture(Adapter::Codex, files::POST_TOOL_USE)).unwrap();
-    let facts = TestedClis::embedded().facts(Adapter::Codex).unwrap();
+    let facts = crate::common::tested_here().facts(Adapter::Codex).unwrap();
     let hook = hook_limits();
     let env = HookEnv {
         home: None,
@@ -1015,7 +1014,7 @@ fn a_codex_entry_whose_environment_names_another_session_than_its_payload_is_qui
         fgos_dir: record.paths().fgos_dir(),
         limits: &limits,
         hook: &hook,
-        tested: TestedClis::embedded(),
+        tested: crate::common::tested_here(),
         clock: &clock,
         ancestry: &ancestry,
         resolve: &resolve,
@@ -1052,7 +1051,7 @@ fn a_malformed_payload_never_opens_or_creates_the_record() {
             fgos_dir: paths.fgos_dir(),
             limits: &limits,
             hook: &hook,
-            tested: TestedClis::embedded(),
+            tested: crate::common::tested_here(),
             clock: &clock,
             ancestry: &ancestry,
             resolve: &resolve,

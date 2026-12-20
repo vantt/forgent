@@ -2,7 +2,7 @@
 //! queue gets, the account home read from the head's own process, and the
 //! three ways it fails (refused, too slow, head unknown).
 #![cfg(unix)]
-use fgos_mailbox::adapters::{NudgeChannel, TestedClis};
+use fgos_mailbox::adapters::NudgeChannel;
 use fgos_mailbox::nudge::{Nudge, SystemNudge, NUDGE_LINE};
 use fgos_mailbox_core::{Cli, NudgeReport, RemoteWake, WriterKey};
 use fgos_process::facts::Record;
@@ -125,7 +125,7 @@ fn a_refused_a_too_slow_and_an_unknown_head_are_each_named() {
 #[cfg(target_os = "linux")]
 #[test]
 fn only_the_measured_clis_have_a_nudge_channel_and_only_on_the_versions_they_were_measured_on() {
-    let tested = TestedClis::embedded();
+    let tested = crate::common::tested_here();
     assert_eq!(
         tested.nudge_for("claude", "2.1.309"),
         Some(NudgeChannel::ClaudeSocket)
@@ -204,16 +204,31 @@ fn a_wake_taken_from_another_machine_is_nudged_through_the_same_gates_as_a_send_
 
     // No wake that took effect, or a recipient with no channel: nothing is asked of anyone.
     assert_eq!(
-        fgos_mailbox::verbs::nudge_remote(&remote_wake(false, true, false), &tested, &stub),
+        fgos_mailbox::verbs::nudge_remote_with(
+            &remote_wake(false, true, false),
+            &tested,
+            &stub,
+            crate::common::tested_here()
+        ),
         None
     );
     assert_eq!(
-        fgos_mailbox::verbs::nudge_remote(&remote_wake(true, false, false), &tested, &stub),
+        fgos_mailbox::verbs::nudge_remote_with(
+            &remote_wake(true, false, false),
+            &tested,
+            &stub,
+            crate::common::tested_here()
+        ),
         None
     );
     // An earlier wake is still unread: it is not repeated.
     assert_eq!(
-        fgos_mailbox::verbs::nudge_remote(&remote_wake(true, true, true), &tested, &stub),
+        fgos_mailbox::verbs::nudge_remote_with(
+            &remote_wake(true, true, true),
+            &tested,
+            &stub,
+            crate::common::tested_here()
+        ),
         Some(NudgeReport::Pending)
     );
     assert!(stub.0.borrow().is_empty());
@@ -224,19 +239,34 @@ fn a_wake_taken_from_another_machine_is_nudged_through_the_same_gates_as_a_send_
         "echo 'codex-cli 9.9.9'",
     ));
     assert_eq!(
-        fgos_mailbox::verbs::nudge_remote(&remote_wake(true, true, false), &untested, &stub),
+        fgos_mailbox::verbs::nudge_remote_with(
+            &remote_wake(true, true, false),
+            &untested,
+            &stub,
+            crate::common::tested_here()
+        ),
         Some(NudgeReport::Refused("version-not-tested".into()))
     );
     let missing = versions(dir.join("no-such-codex"));
     assert_eq!(
-        fgos_mailbox::verbs::nudge_remote(&remote_wake(true, true, false), &missing, &stub),
+        fgos_mailbox::verbs::nudge_remote_with(
+            &remote_wake(true, true, false),
+            &missing,
+            &stub,
+            crate::common::tested_here()
+        ),
         Some(NudgeReport::Refused("version-unreadable".into()))
     );
     assert!(stub.0.borrow().is_empty());
 
     // On a tested version the head's channel is asked once, for the head's own key.
     assert_eq!(
-        fgos_mailbox::verbs::nudge_remote(&remote_wake(true, true, false), &tested, &stub),
+        fgos_mailbox::verbs::nudge_remote_with(
+            &remote_wake(true, true, false),
+            &tested,
+            &stub,
+            crate::common::tested_here()
+        ),
         Some(NudgeReport::Sent)
     );
     assert_eq!(
@@ -310,6 +340,40 @@ fn line_read(listener: &std::os::unix::net::UnixListener) -> Option<String> {
     Some(text)
 }
 
+/// A reader already waiting on `listener`, for a write that is expected: a connection closed before it is accepted
+/// is dropped by some kernels (macOS), so the accept must be under way when the writer connects.
+fn line_reader(
+    listener: &std::os::unix::net::UnixListener,
+) -> std::thread::JoinHandle<Result<String, String>> {
+    use std::io::Read;
+    let listener = listener.try_clone().expect("listener clones");
+    listener
+        .set_nonblocking(true)
+        .expect("nonblocking listener");
+    std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((stream, _)) => break stream,
+                Err(_) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
+                Err(e) => return Err(format!("accept: {e}")),
+            }
+        };
+        stream
+            .set_nonblocking(false)
+            .map_err(|e| format!("blocking: {e}"))?;
+        // A socket whose peer already closed refuses a timeout (EINVAL on macOS) and reads to the end at once.
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut text = String::new();
+        stream
+            .read_to_string(&mut text)
+            .map_err(|e| format!("read: {e} after {text:?}"))?;
+        Ok(text)
+    })
+}
+
 #[test]
 fn a_claude_head_started_with_the_accept_is_written_one_user_line_holding_only_the_fixed_nudge() {
     let mut head = claude_head(
@@ -317,14 +381,18 @@ fn a_claude_head_started_with_the_accept_is_written_one_user_line_holding_only_t
         &["--settings", r#"{"crossSessionInbound":"accept"}"#],
         true,
     );
+    let reader = line_reader(&head.listener);
     let result = claude_nudge(&head.dir).nudge(NudgeChannel::ClaudeSocket, &key(), &head.record);
-    let seen = line_read(&head.listener);
+    let seen = reader.join().unwrap();
     let _ = head.child.kill();
     let _ = head.child.wait();
 
     assert_eq!(result, Ok(()));
-    let doc: serde_json::Value =
-        serde_json::from_str(seen.expect("a line arrived").trim()).expect("json");
+    let doc: serde_json::Value = serde_json::from_str(
+        seen.unwrap_or_else(|e| panic!("no line arrived: {e}"))
+            .trim(),
+    )
+    .expect("json");
     assert_eq!(
         doc,
         serde_json::json!({"type": "user", "message": {"role": "user", "content": NUDGE_LINE}})
@@ -374,11 +442,13 @@ fn a_claude_head_is_written_when_the_accept_is_in_its_user_settings_unless_it_re
     )
     .expect("user settings");
     let nudger = claude_nudge(&head.dir);
+    let reader = line_reader(&head.listener);
     assert_eq!(
         nudger.nudge(NudgeChannel::ClaudeSocket, &key(), &head.record),
         Ok(())
     );
-    assert!(line_read(&head.listener).is_some());
+    let seen = reader.join().unwrap();
+    assert!(seen.is_ok(), "{seen:?}");
     let _ = head.child.kill();
     let _ = head.child.wait();
 
@@ -472,7 +542,7 @@ fn with_codex_head(fgos: &common::record::TempFgos, writer: &str) -> String {
 fn mail_a_head_has_not_drained_is_nudged_again_on_request_and_nothing_pending_is_never_nudged() {
     use common::record::{key, send_req, TempFgos, T0};
     use fgos_mailbox::record::Wait;
-    use fgos_mailbox::verbs::{pending_age_secs, renudge, send};
+    use fgos_mailbox::verbs::{pending_age_secs, renudge_with, send_with};
 
     struct NoChannel;
     impl Nudge for NoChannel {
@@ -492,7 +562,7 @@ fn mail_a_head_has_not_drained_is_nudged_again_on_request_and_nothing_pending_is
     let limits = common::limits();
     let record = fgos.record();
     // The recorded send asked for no wake and its own nudge never reached the pane: the mail stays pending.
-    let sent = send(
+    let sent = send_with(
         &record,
         send_req("sender-x", &name, "hello"),
         Wait::Try,
@@ -500,6 +570,7 @@ fn mail_a_head_has_not_drained_is_nudged_again_on_request_and_nothing_pending_is
         &limits,
         &versions,
         &NoChannel,
+        common::tested_here(),
     );
     assert!(sent.recorded, "{}", sent.text);
     let later = T0.plus_secs(90);
@@ -510,14 +581,15 @@ fn mail_a_head_has_not_drained_is_nudged_again_on_request_and_nothing_pending_is
     );
     let stub = Counting::default();
     assert_eq!(
-        renudge(
+        renudge_with(
             &record,
             &key("head-a"),
             Wait::Try,
             later,
             &limits,
             &versions,
-            &stub
+            &stub,
+            common::tested_here()
         ),
         Ok(Some(NudgeReport::Sent))
     );
@@ -532,14 +604,15 @@ fn mail_a_head_has_not_drained_is_nudged_again_on_request_and_nothing_pending_is
             Ok(None)
         );
         assert_eq!(
-            renudge(
+            renudge_with(
                 &record,
                 &key(other),
                 Wait::Try,
                 later,
                 &limits,
                 &versions,
-                &stub
+                &stub,
+                common::tested_here()
             ),
             Ok(None)
         );

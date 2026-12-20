@@ -21,17 +21,12 @@ impl Drop for Spawned {
 fn child_of(parent: u32) -> u32 {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        for entry in std::fs::read_dir("/proc").unwrap().flatten() {
-            let Some(pid) = entry
-                .file_name()
-                .to_str()
-                .and_then(|n| n.parse::<u32>().ok())
-            else {
-                continue;
-            };
-            if fgos_process::facts::relation_of(ProcId(pid)).is_some_and(|r| r.parent == parent) {
-                return pid;
-            }
+        if let Some(child) = fgos_process::facts::relations()
+            .into_iter()
+            .flatten()
+            .find(|r| r.parent == parent)
+        {
+            return child.pid.0;
         }
         assert!(Instant::now() < deadline, "no child of {parent} appeared");
         std::thread::sleep(Duration::from_millis(20));
@@ -57,9 +52,18 @@ fn the_ancestry_of_a_child_names_its_real_parent_and_grandparent_with_their_exec
     );
     assert_eq!(ancestry.parent_relation.pid, ProcId(shell_pid));
     assert_eq!(ancestry.parent_relation.parent, std::process::id());
-    assert_eq!(
-        ancestry.parent_exe,
-        Some(std::fs::canonicalize("/bin/sh").unwrap())
+    // macOS's `/bin/sh` is a build of bash and its process table names the executable `/bin/bash`.
+    let shells = [
+        std::fs::canonicalize("/bin/sh").unwrap(),
+        std::fs::canonicalize("/bin/bash").unwrap(),
+    ];
+    assert!(
+        ancestry
+            .parent_exe
+            .as_ref()
+            .is_some_and(|exe| shells.contains(exe)),
+        "{:?}",
+        ancestry.parent_exe
     );
     assert_eq!(ancestry.parent_argv0.as_deref(), Some("/bin/sh"));
     assert_eq!(

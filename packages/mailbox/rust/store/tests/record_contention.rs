@@ -397,7 +397,6 @@ fn a_hold_that_cannot_get_the_lock_within_the_wait_cap_changes_nothing() {
 /// A head's first hook call through the shell: the head is a real `sleep`
 /// process whose ancestry names the Claude Code hook shell.
 fn first_hook_call(fgos_dir: &std::path::Path) -> fgos_mailbox::hook::shell::ShellOutcome {
-    use fgos_mailbox::adapters::TestedClis;
     use fgos_mailbox::head::Ancestry;
     use fgos_mailbox::hook::shell::{run, Resolved, ShellInput, WriteGate};
     use fgos_mailbox::hook::{Adapter, HeadFacts, HookEvent};
@@ -444,7 +443,7 @@ fn first_hook_call(fgos_dir: &std::path::Path) -> fgos_mailbox::hook::shell::She
         fgos_dir,
         limits: &limits,
         hook: &hook,
-        tested: TestedClis::embedded(),
+        tested: common::tested_here(),
         clock: &clock,
         ancestry: &ancestry,
         resolve: &resolve,

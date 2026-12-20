@@ -1,7 +1,7 @@
 //! The stored head against the registering one, through process facts.
 //! Every record is a real process's; the judge's own rows belong to the
 //! process-facts contract and its tests.
-use fgos_mailbox::adapters::{AdapterFacts, TestedClis};
+use fgos_mailbox::adapters::AdapterFacts;
 use fgos_mailbox::head::{
     caller_is_head, head_position, head_text, is_complete, judge_stored, Ancestry, NoHead,
 };
@@ -112,7 +112,7 @@ fn under(parent: Record, exe: &str, argv0: &str, grandparent: Option<Record>) ->
 }
 
 fn facts(adapter: Adapter) -> AdapterFacts {
-    TestedClis::embedded().facts(adapter).unwrap().clone()
+    crate::common::tested_here().facts(adapter).unwrap().clone()
 }
 
 fn real_sh() -> String {

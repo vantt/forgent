@@ -486,12 +486,12 @@ fn every_drained_cli_names_its_hook_topology_shell_head_executables_and_output_b
     use fgos_mailbox::head::Topology;
     use fgos_mailbox::hook::Adapter;
     let text = fs::read_to_string(contracts_dir().join(ADAPTERS_CONTRACT)).unwrap();
-    let tested = TestedClis::from_contract(&text).expect("the adapters contract parses");
     assert_eq!(
-        &tested,
+        &TestedClis::from_contract(&text).expect("the adapters contract parses"),
         TestedClis::embedded(),
         "the embedded contract is this file"
     );
+    let tested = crate::common::tested_here();
     for adapter in [Adapter::Claude, Adapter::Codex] {
         assert!(tested.contains(adapter));
         let facts = tested.facts(adapter).expect("a drained CLI has hookFacts");
@@ -527,7 +527,6 @@ fn every_drained_cli_names_its_hook_topology_shell_head_executables_and_output_b
 #[test]
 fn every_drained_cli_lists_both_channel_facts_and_only_a_channel_not_reaching_the_model_as_user_delivers(
 ) {
-    use fgos_mailbox::adapters::TestedClis;
     use fgos_mailbox::hook::Adapter;
     let text = fs::read_to_string(contracts_dir().join(ADAPTERS_CONTRACT)).unwrap();
     let contract: Value = serde_json::from_str(&text).unwrap();
@@ -549,7 +548,7 @@ fn every_drained_cli_lists_both_channel_facts_and_only_a_channel_not_reaching_th
             );
         }
     }
-    let tested = TestedClis::embedded();
+    let tested = crate::common::tested_here();
     // Codex hands a Stop block reason to the model as a user message, so its
     // Stop takes no mail; Claude Code's Stop still does.
     assert!(!tested.facts(Adapter::Codex).unwrap().stop_delivers);
@@ -651,8 +650,7 @@ fn the_adapters_contract_refuses_missing_or_inconsistent_hook_facts() {
 fn hook_facts_measured_on_another_platform_are_not_used_so_that_cli_is_quiet_as_untested() {
     use fgos_mailbox::adapters::TestedClis;
     use fgos_mailbox::hook::Adapter;
-    let text = fs::read_to_string(contracts_dir().join(ADAPTERS_CONTRACT)).unwrap();
-    let mut contract: Value = serde_json::from_str(&text).unwrap();
+    let mut contract: Value = serde_json::from_str(&crate::common::contract_text_here()).unwrap();
     contract["hookFacts"]["claude"]["measuredOn"]["platform"] = Value::from("plan9");
     let tested = TestedClis::from_contract(&contract.to_string()).expect("still a valid contract");
     assert!(tested.contains(Adapter::Claude), "still a tested CLI");
