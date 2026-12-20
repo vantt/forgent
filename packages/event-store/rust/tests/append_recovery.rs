@@ -791,8 +791,10 @@ fn a_declared_secret_is_masked_in_the_stored_events_and_in_the_published_events_
         fs::set_permissions(&config, fs::Permissions::from_mode(0o600)).unwrap();
     }
     // The value reaches the append through the environment map it is given; the process environment is untouched.
+    // The variable the config door reads for the user's home: `HOME` on Unix, `USERPROFILE` on Windows.
+    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
     let env = HashMap::from([
-        ("HOME".to_owned(), home.to_string_lossy().into_owned()),
+        (home_var.to_owned(), home.to_string_lossy().into_owned()),
         ("PLAIN_APPEND_PROBE_TOKEN".to_owned(), FAKE.to_owned()),
     ]);
     let events = [EventInput {

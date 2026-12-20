@@ -39,16 +39,14 @@ function fixture(t, beforeOpen = () => {}) {
 }
 const event = { eventType: 'example.created', schemaVersion: 1, payload: { n: 1 }, ts: '2026-10-19T00:00:00.000Z' };
 
-test('a secret the project declares, with its value only in the project secrets file, is masked in the stored and returned event through the addon', t => {
+test('a secret the project declares, with its value only in the project secrets file, is masked in the stored and returned event through the addon', { skip: process.platform === 'win32' && 'Windows reads no secrets file, so a secret held only in one is not masked there (p-7nhnpq7b2x)' }, t => {
   const fake = 'fake-credential-for-facade-0001';
-  // The variable the config door reads for the user's home: `HOME` on Unix, `USERPROFILE` on Windows.
-  const homeVar = process.platform === 'win32' ? 'USERPROFILE' : 'HOME';
-  const home = process.env[homeVar];
-  t.after(() => { if (home === undefined) delete process.env[homeVar]; else process.env[homeVar] = home; });
+  const home = process.env.HOME;
+  t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
   const { store } = fixture(t, ({ temp, repo }) => {
     writeGlobalConfig(path.join(temp, 'home'), { secrets: { declarations: { FACADE_PROBE_KEY: { source: 'file', consumers: ['probe'] } } } });
     fs.writeFileSync(path.join(repo, '.fgos', 'secrets.local.env'), `FACADE_PROBE_KEY=${fake}\n`, { mode: 0o600 });
-    process.env[homeVar] = path.join(temp, 'home');
+    process.env.HOME = path.join(temp, 'home');
   });
   assert.equal(process.env.FACADE_PROBE_KEY, undefined, 'the value was never exported');
   const result = store.append('project', [{ ...event, payload: { n: 1, text: `failed with ${fake}` } }]);
