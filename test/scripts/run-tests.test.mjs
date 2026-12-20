@@ -1008,7 +1008,8 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-never-cleaned-'));
 console.log(JSON.stringify({ root: PROCESS_TEMP_ROOT, tmpdir: os.tmpdir() }));`;
   const base = tempBase();
-  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { ...process.env, TMPDIR: base, FGOS_KEEP_TEST_FIXTURES: '' } });
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', // os.tmpdir() reads TMP and TEMP on Windows, TMPDIR elsewhere.
+  env: { ...process.env, TMPDIR: base, TMP: base, TEMP: base, FGOS_KEEP_TEST_FIXTURES: '' } });
   assert.equal(run.status, 0, run.stderr);
   const { root, tmpdir } = JSON.parse(run.stdout);
   assert.equal(tmpdir, root);
@@ -1132,7 +1133,7 @@ test('a cargo build gets the account\'s own toolchain homes and, on Windows, its
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-test('runSelectedTests gives the suite a fixture root and removes it with whatever a killed file left in it', () => {
+test('runSelectedTests gives the suite a fixture root and removes it with whatever a killed file left in it', { skip: windowsGap('confinement') }, () => {
   const base = tempBase();
   let fixtureRoot;
   runSelectedTests(['a.test.mjs'], {
@@ -1472,7 +1473,7 @@ test('findOverdue skips a process whose elapsed time is implausible for the run 
 for (const pauseAfterKill of [false, true]) {
   test(pauseAfterKill
     ? 'timeout evidence survives the nested runner finishing while the watchdog is paused after killing a file'
-    : 'a hung test file is killed with its whole process tree, named, and the rest of the suite still runs', async (t) => {
+    : 'a hung test file is killed with its whole process tree, named, and the rest of the suite still runs', { skip: pauseAfterKill && windowsGap('door-kill') }, async (t) => {
     const root = tmpFixtureRoot();
     const runnerPidFile = path.join(root, 'runner.pid');
     const grandchildPidFile = path.join(root, 'grandchild.pid');

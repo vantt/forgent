@@ -8,6 +8,7 @@ export const KNOWN_WINDOWS_GAPS = Object.freeze([
   'borrowed-hooks',
   'stray-scan',
   'signal-delivery',
+  'door-kill',
 ]);
 
 const KNOWN_GAP_SET = new Set(KNOWN_WINDOWS_GAPS);
@@ -37,6 +38,11 @@ export const WINDOWS_GAPS = Object.freeze({
     refusal: 'no-signals-on-windows',
     row: 'p-oeoakl474h',
     message: 'Windows has no signals: a terminated process runs no handler, so a test process cannot remove its private temp dir when it is killed',
+  }),
+  'door-kill': Object.freeze({
+    refusal: 'process-door-has-no-windows-signal',
+    row: 'p-hb7pdnuqut',
+    message: 'the per-file watchdog ends a hung file with taskkill on Windows, not through the process door signal a test can hold open',
   }),
 });
 
