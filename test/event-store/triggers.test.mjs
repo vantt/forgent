@@ -42,8 +42,13 @@ function faultRecords(dir) {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
 }
 const HOST = process.env.FGOS_HOST_BIN;
-/** A group-writable locks directory makes every seal refuse, while a read verb never takes that lock. */
-const refuseSeals = (repo) => fs.chmodSync(path.join(repo, '.git/fgos/events/locks'), 0o775);
+/** A locks directory others can write makes every seal refuse, while a read verb never takes that lock: group-writable
+ * where there are modes, an access entry that lets Everyone write where there are access lists (Windows). */
+const refuseSeals = (repo) => {
+  const locks = path.join(repo, '.git/fgos/events/locks');
+  if (process.platform === 'win32') execFileSync('icacls', [locks, '/grant', '*S-1-1-0:(OI)(CI)(W)'], { stdio: 'pipe' });
+  else fs.chmodSync(locks, 0o775);
+};
 
 test('a detached seal or sync child that fails leaves a record and exits non-zero', { skip: macosGap('git-wal') }, (t) => {
   const { repo, dir, store } = workRepo(t);

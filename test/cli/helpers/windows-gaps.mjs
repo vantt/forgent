@@ -12,11 +12,17 @@ export const KNOWN_WINDOWS_GAPS = Object.freeze([
   'script-executable',
   'mailbox-record',
   'argv-backslash',
+  'git-loan-ports',
 ]);
 
 const KNOWN_GAP_SET = new Set(KNOWN_WINDOWS_GAPS);
 
 export const WINDOWS_GAPS = Object.freeze({
+  'git-loan-ports': Object.freeze({
+    refusal: 'git-lock-handover-unsupported',
+    row: 'p-m5r2notjov',
+    message: 'the addon refuses the Git Refs, Remote and Publication ports on Windows because a lock the Node caller holds cannot be loaned to their borrowed child yet',
+  }),
   confinement: Object.freeze({
     refusal: 'posture-unavailable',
     row: 'p-5pyfijglea',
