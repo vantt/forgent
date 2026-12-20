@@ -51,7 +51,7 @@ impact-analysis: full (`fgos dispatch decide --for impact-analysis --json` answe
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-e3tmgbbeuw](phase-01-fast-lane.md) | - | `plans/261220-1505-fast-p-e3tmgbbeuw/**`, `packages/config/rust/tests/golden_standard.rs`, `test/runner/dispatch.test.mjs`, `test/runner/herdr-claude-invocations.test.mjs`, `test/runner/herdr-provider-invocations.test.mjs`, `test/runner/execution/committed-config-login-stores.test.mjs`, `test/setup/capability-catalog-doctrine.test.mjs` | 1 | parked |
+| 1 | [Execute fast-lane row p-e3tmgbbeuw](phase-01-fast-lane.md) | - | `plans/261220-1505-fast-p-e3tmgbbeuw/**`, `packages/config/rust/tests/golden_standard.rs`, `test/runner/dispatch.test.mjs`, `test/runner/herdr-claude-invocations.test.mjs`, `test/runner/herdr-provider-invocations.test.mjs`, `test/runner/execution/committed-config-login-stores.test.mjs`, `test/setup/capability-catalog-doctrine.test.mjs` | 1 | running |
 
 ## Unattended run
 
