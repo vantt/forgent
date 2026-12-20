@@ -274,11 +274,15 @@ fn spawn_plumbing(driver: &dyn ContainmentDriver, props: &Props) {
         stdout.contains("stdin:conformance stdin"),
         "stdin: {stdout}"
     );
-    assert!(
-        stdout.contains(&format!(
-            "cwd:{}",
-            fs::canonicalize(&dir).unwrap().display()
-        )),
+    // The child reports the directory as it was handed to it; compare both resolved, since the temporary
+    // directory can be spelled in its short form on Windows.
+    let reported = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("cwd:"))
+        .unwrap_or_default();
+    assert_eq!(
+        fs::canonicalize(reported).ok(),
+        fs::canonicalize(&dir).ok(),
         "cwd: {stdout}"
     );
     assert!(

@@ -123,11 +123,14 @@ pub fn helper_argv(entry: &str) -> Vec<String> {
     ]
 }
 
+/// A helper process that does nothing but stay alive unless the caller names another role afterwards. The role
+/// of the process that builds the command is not inherited: a child that ran its parent's role would start the
+/// same children again, and a child that opens the job would keep it open for ever.
 #[cfg(windows)]
 pub fn helper_command(entry: &str) -> std::process::Command {
     let argv = helper_argv(entry);
     let mut cmd = std::process::Command::new(&argv[0]);
-    cmd.args(&argv[1..]);
+    cmd.args(&argv[1..]).env("FGOS_TEST_ROLE", "sleep");
     cmd
 }
 
