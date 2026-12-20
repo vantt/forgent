@@ -1,0 +1,22 @@
+{
+  "request": "Judge six Node tests that read core/config-standard (or composed doctrine) through the host only as a reader, and give each standard-content check an owning content test beside golden_standard.rs (row p-e3tmgbbeuw).",
+  "slices": [
+    {
+      "id": "standard-content-checks",
+      "objective": "Phase 1 of plans/261220-1505-fast-p-e3tmgbbeuw (row p-e3tmgbbeuw, criterion 1). Six Node tests use the host only as a config reader: test/runner/dispatch.test.mjs, test/runner/herdr-claude-invocations.test.mjs, test/runner/herdr-provider-invocations.test.mjs, test/runner/execution/committed-config-login-stores.test.mjs, test/setup/capability-catalog-doctrine.test.mjs, test/docs/run-doors-doctrine.test.mjs. For each assertion decide: is it a fact of the standard layer (core/config-standard/*.yaml, the value of Standard::bundled)? Then move it as a #[test] into packages/config/rust/tests/golden_standard.rs, reading Standard::bundled like the existing tests there, one test per behaviour named in plain words, asserting no less than the Node assertion did. An assertion about the frozen project fixture test/fixtures/committed-config.yaml only (for example runner.executor args, or executors that exist only there) is not standard content: keep it in Node with a one-line comment saying why, or, if it only pins a frozen copy and proves no live behaviour, retire it and say so. capability-catalog-doctrine: its first two tests (standard capability keys and serves) are standard content and move; tests 3-6 lint core/skills/_shared doc fragments and stay in that file. run-doors-doctrine asserts doctrine text in instructions and skill renders, not config content; it is expected to be kept unchanged (do not edit it; confirm the judgement in your summary). Delete a Node file whose every case moved; edit it when some stay. Do not touch test/suite-baseline.json or the fixture. Run `cargo test -p fgos-config --test all golden_standard` and `node --test` on every Node file you kept or edited. The first line of your summary is the commit subject (conventional, e.g. `test(config): ...`); the summary body must list, for each of the six files, kept (with reason) / replaced / trimmed, and which Rust test now owns each moved behaviour.",
+      "writes": [
+        "packages/config/rust/tests/golden_standard.rs",
+        "test/runner/dispatch.test.mjs",
+        "test/runner/herdr-claude-invocations.test.mjs",
+        "test/runner/herdr-provider-invocations.test.mjs",
+        "test/runner/execution/committed-config-login-stores.test.mjs",
+        "test/setup/capability-catalog-doctrine.test.mjs"
+      ],
+      "verify": "cargo test -p fgos-config --test all golden_standard",
+      "inputs": [
+        "plans/261220-1505-fast-p-e3tmgbbeuw/plan.md",
+        "plans/261220-1505-fast-p-e3tmgbbeuw/phase-01-fast-lane.md"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-e3tmgbbeuw
 
+Parked: validateApprove gate asks the owner (size-not-covered, open-items); lead holds no gate grant. Lifts: q-yc3up3cqem. Report: reports/lead-261220-1524-validate-approve-park.md.
+
 ## Inputs
 
 - `plans/261220-1505-fast-p-e3tmgbbeuw/plan.md` (Outcome, Acceptance criteria, Non-goals).
