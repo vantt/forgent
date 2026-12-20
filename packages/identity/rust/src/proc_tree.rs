@@ -21,12 +21,12 @@ pub trait ProcessTree {
     }
 }
 
-/// Linux driver: one `/proc/<pid>/stat` read through `fgos-process`, the
-/// crate that owns the parser.
-#[cfg(target_os = "linux")]
+/// Linux and macOS driver: one process-table read through `fgos-process`, the
+/// crate that owns the platform readers.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 struct FactsTree;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl ProcessTree for FactsTree {
     fn stat(&self, pid: u32) -> Option<ProcStat> {
         let relation = fgos_process::facts::relation_of(fgos_process::ProcId(pid))?;
@@ -44,10 +44,10 @@ impl ProcessTree for FactsTree {
 
 /// Other unix driver: no portable way to walk parents or read the tty, so
 /// only the session is known and the rule falls to the session step.
-#[cfg(all(unix, not(target_os = "linux")))]
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 struct SessionOnlyTree;
 
-#[cfg(all(unix, not(target_os = "linux")))]
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 impl ProcessTree for SessionOnlyTree {
     fn stat(&self, pid: u32) -> Option<ProcStat> {
         // SAFETY: getsid only reads the kernel's process table.
@@ -73,9 +73,9 @@ impl ProcessTree for UnreadableTree {
 
 /// The driver for the platform this binary runs on.
 pub fn os_process_tree() -> Box<dyn ProcessTree> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     return Box::new(FactsTree);
-    #[cfg(all(unix, not(target_os = "linux")))]
+    #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
     return Box::new(SessionOnlyTree);
     #[cfg(not(unix))]
     return Box::new(UnreadableTree);
