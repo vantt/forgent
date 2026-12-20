@@ -391,10 +391,13 @@ fn herdr_socket_dir_of(
         return Ok(None);
     };
     let dir = dirname(&resolve(socket_path));
-    let covered = broad
-        .iter()
-        .flatten()
-        .find(|b| !b.is_empty() && is_inside_root(&resolve(b), &dir));
+    // Compare real paths: `/tmp` is a link to `/private/tmp` on macOS, and the same directory must be refused by
+    // either spelling. The answer still names the spellings the caller used.
+    let real_dir = real_or_null(&dir).unwrap_or_else(|| dir.clone());
+    let covered = broad.iter().flatten().find(|b| {
+        let b = resolve(b);
+        !b.is_empty() && is_inside_root(&real_or_null(&b).unwrap_or(b), &real_dir)
+    });
     if let Some(covered) = covered {
         return Err(ConfinementResourceError::new(
             "herdr-socket-dir-too-broad",
