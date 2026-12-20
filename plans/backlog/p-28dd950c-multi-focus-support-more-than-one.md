@@ -4,6 +4,8 @@ title: "Multi-focus: support more than one simultaneously active goal, each with
 status: proposed
 priority: P2
 area: work-state
+source:
+  - discussion:ds-paus4buons
 created: 2026-11-21
 ---
 

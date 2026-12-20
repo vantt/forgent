@@ -1,7 +1,8 @@
 ---
 id: p-kjljfqhh3h
 title: "The installed fgos host (0.2.0) is too old to commit in a linked worktree: the pre-commit rule-unit check answers rule-owner-unknown"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: packaging-distribution
 workType: task
