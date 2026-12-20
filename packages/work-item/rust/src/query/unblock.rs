@@ -1,10 +1,13 @@
 //! Which open item, once done, frees the most work; and the goal scope that ranking can be limited to.
-//! Both walk the view over dense integer indices (ids mapped once, adjacency as `Vec<Vec<usize>>`) so a
-//! query over a thousand items stays well inside a few milliseconds.
+//! Both ask `fgos-graph` (`closure`, `descendant_counts`) over the one ordering-edge builder of `model::edges`,
+//! so every held ordering kind (`dependsOn`, `parent`, `waitsFor`) counts and a proposed edge does not.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+
+use fgos_graph::{Direction, Graph};
 
 use super::is_resolved;
+use crate::model::edges::ordering_graph;
 use crate::model::view::View;
 
 /// One pick: finishing `id` frees `unblocks` open items (its transitive dependents), of which
@@ -16,59 +19,31 @@ pub struct Pick {
     pub newly_unblocks: usize,
 }
 
-/// The view's items as dense indices in id order, with the `dependsOn` edges that land on a known item.
-struct Dense<'a> {
-    ids: Vec<&'a str>,
-    deps: Vec<Vec<usize>>,
-}
-
-impl<'a> Dense<'a> {
-    fn new(view: &'a View) -> Self {
-        let ids: Vec<&str> = view.items.keys().map(String::as_str).collect();
-        let index: BTreeMap<&str, usize> = ids.iter().enumerate().map(|(n, id)| (*id, n)).collect();
-        let deps = view
-            .items
-            .values()
-            .map(|item| {
-                item.links
-                    .depends_on
-                    .iter()
-                    .filter_map(|d| index.get(d.as_str()).copied())
-                    .collect()
-            })
-            .collect();
-        Dense { ids, deps }
-    }
-
-    /// Items naming `goal_id` plus the closure of what they wait on, as a membership mask.
-    fn goal_mask(&self, view: &View, goal_id: &str) -> Vec<bool> {
-        let mut scope: Vec<bool> = view
-            .items
-            .values()
-            .map(|i| i.goal.as_deref() == Some(goal_id))
-            .collect();
-        let mut stack: Vec<usize> = (0..scope.len()).filter(|&n| scope[n]).collect();
-        while let Some(n) = stack.pop() {
-            for &d in &self.deps[n] {
-                if !scope[d] {
-                    scope[d] = true;
-                    stack.push(d);
-                }
-            }
-        }
-        scope
-    }
-}
-
-/// Ids of the items whose `goal` is `goal_id`, plus everything they wait on (the `dependsOn` closure), in id
+/// Ids of the items whose `goal` is `goal_id`, plus everything they wait on (the ordering closure), in id
 /// order. Empty for a goal no item names. The goal item itself is not in the scope: it is the container, not
-/// a member, unless an item in the scope depends on it.
+/// a member, unless an item in the scope waits for it. An answer is empty too when the graph cannot hold the
+/// record (over its size limits).
 pub fn goal_scope(view: &View, goal_id: &str) -> Vec<String> {
-    let dense = Dense::new(view);
-    let mask = dense.goal_mask(view, goal_id);
-    (0..mask.len())
-        .filter(|&n| mask[n])
-        .map(|n| dense.ids[n].to_string())
+    let Ok(graph) = ordering_graph(view, &[]) else {
+        return Vec::new();
+    };
+    scope_over(view, &graph, goal_id).into_iter().collect()
+}
+
+fn scope_over(view: &View, graph: &Graph, goal_id: &str) -> BTreeSet<String> {
+    let members: Vec<&str> = view
+        .items
+        .values()
+        .filter(|i| i.goal.as_deref() == Some(goal_id))
+        .map(|i| i.id.as_str())
+        .collect();
+    let waited_on = graph
+        .closure(&members, Direction::Ancestors, None)
+        .unwrap_or_default();
+    members
+        .into_iter()
+        .map(str::to_string)
+        .chain(waited_on)
         .collect()
 }
 
@@ -76,54 +51,33 @@ pub fn goal_scope(view: &View, goal_id: &str) -> Vec<String> {
 /// `k` picks or until nothing adds coverage; ties go to the smaller id. With `goal` the candidates and the
 /// counted dependents are limited to that goal's scope.
 pub fn top_unblock(view: &View, goal: Option<&str>, k: usize) -> Vec<Pick> {
-    let dense = Dense::new(view);
-    let n = dense.ids.len();
-    let open: Vec<bool> = view
+    let Ok(graph) = ordering_graph(view, &[]) else {
+        return Vec::new();
+    };
+    let scope = goal.map(|g| scope_over(view, &graph, g));
+    let live: Vec<&str> = view
         .items
         .values()
-        .map(|i| !is_resolved(&i.status))
+        .filter(|i| !is_resolved(&i.status))
+        .filter(|i| scope.as_ref().is_none_or(|s| s.contains(&i.id)))
+        .map(|i| i.id.as_str())
         .collect();
-    let keep: Vec<bool> = match goal {
-        Some(g) => dense.goal_mask(view, g),
-        None => vec![true; n],
+    // Positions in `live`, which is the order the graph answers in (both are id order).
+    let Ok(sets) = graph.descendant_positions(Some(&live)) else {
+        return Vec::new();
     };
-    let live: Vec<bool> = (0..n).map(|i| open[i] && keep[i]).collect();
+    // On a cycle a node waits for itself: it never counts among what finishing it frees.
+    let downstream: Vec<Vec<usize>> = sets
+        .into_iter()
+        .enumerate()
+        .map(|(n, set)| set.into_iter().filter(|&d| d != n).collect())
+        .collect();
 
-    // dependents[d] = the open items that wait on open item d.
-    let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); n];
-    for i in (0..n).filter(|&i| open[i]) {
-        for &d in &dense.deps[i] {
-            if open[d] {
-                dependents[d].push(i);
-            }
-        }
-    }
-
-    let candidates: Vec<usize> = (0..n).filter(|&i| live[i]).collect();
-    let mut downstream: Vec<Vec<usize>> = vec![Vec::new(); n];
-    let mut seen = vec![usize::MAX; n];
-    let mut stack = Vec::new();
-    for &c in &candidates {
-        seen[c] = c;
-        stack.extend(dependents[c].iter().copied());
-        while let Some(next) = stack.pop() {
-            if !live[next] || seen[next] == c {
-                continue;
-            }
-            seen[next] = c;
-            downstream[c].push(next);
-            stack.extend(dependents[next].iter().copied());
-        }
-    }
-
-    let mut covered = vec![false; n];
+    let mut covered = vec![false; live.len()];
     let mut picks = Vec::new();
     for _ in 0..k {
         let mut best: Option<(usize, usize)> = None;
-        for &c in &candidates {
-            if covered[c] {
-                continue;
-            }
+        for c in (0..live.len()).filter(|&c| !covered[c]) {
             let gain = 1 + downstream[c].iter().filter(|&&d| !covered[d]).count();
             if best.is_none_or(|(_, g)| gain > g) {
                 best = Some((c, gain));
@@ -131,7 +85,7 @@ pub fn top_unblock(view: &View, goal: Option<&str>, k: usize) -> Vec<Pick> {
         }
         let Some((c, gain)) = best else { break };
         picks.push(Pick {
-            id: dense.ids[c].to_string(),
+            id: live[c].to_string(),
             unblocks: downstream[c].len(),
             newly_unblocks: gain,
         });

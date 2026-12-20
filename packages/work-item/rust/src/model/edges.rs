@@ -37,8 +37,8 @@ pub fn ordering_kind(relation: &str) -> Option<&'static str> {
     }
 }
 
-/// Every held ordering edge of the view, in item id order: `dependsOn`, `parent` (the child points at its parent,
-/// as the pre-write cycle check always read it) and `waitsFor`.
+/// Every held ordering edge of the view, in item id order: `dependsOn`, `parent` (the parent waits for its child, as
+/// `graph.v1.json` states it) and `waitsFor`.
 pub fn ordering_edges(view: &View) -> Vec<Edge> {
     let mut edges = Vec::new();
     for item in view.items.values() {
@@ -46,13 +46,30 @@ pub fn ordering_edges(view: &View) -> Vec<Edge> {
             edges.push(Edge::new(&item.id, dep, "depends-on"));
         }
         if let Some(parent) = &item.links.parent {
-            edges.push(Edge::new(&item.id, parent, "parent-child"));
+            // As the graph contract states it: the parent waits for its child.
+            edges.push(Edge::new(parent, &item.id, "parent-child"));
         }
         for target in &item.links.waits_for {
             edges.push(Edge::new(&item.id, target, "waits-for"));
         }
     }
     edges
+}
+
+/// The graph of the view's held ordering edges plus `extra`: every item is a node, an edge to an id the view does not
+/// hold is left out. The one door the checks and the queries ask `fgos-graph` through.
+pub fn ordering_graph(
+    view: &View,
+    extra: &[Edge],
+) -> Result<fgos_graph::Graph, fgos_graph::Refusal> {
+    let nodes: Vec<Value> = view.items.keys().map(|id| json!({ "id": id })).collect();
+    let edges: Vec<Value> = ordering_edges(view)
+        .iter()
+        .chain(extra)
+        .filter(|e| view.items.contains_key(&e.from) && view.items.contains_key(&e.to))
+        .map(Edge::to_value)
+        .collect();
+    fgos_graph::Graph::from_value(&json!({ "nodes": nodes, "edges": edges }))
 }
 
 /// Every held `related` edge of the view.

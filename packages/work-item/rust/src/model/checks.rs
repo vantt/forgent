@@ -1,9 +1,7 @@
 //! Write-time checks against the folded view: base version, idempotency key, link targets and cycles, and the
 //! domain, workType and ceiling of a new or edited item. Each refusal uses a code of `work-item-refusals.v1.json`.
 
-use serde_json::{json, Value};
-
-use super::edges::{ordering_edges, ordering_kind, Edge};
+use super::edges::{ordering_graph, ordering_kind, Edge};
 use super::refusal::{code, Refusal};
 use super::stage::check_ceiling;
 use super::view::View;
@@ -98,15 +96,15 @@ pub fn check_link(view: &View, id: &str, relation: &str, target: &str) -> Result
             None => return Ok(()),
         },
     };
-    // An edge points from the item to what it waits for: `id` depends on `target`; `id` is the child of `target`.
-    let mut edges: Vec<Value> = ordering_edges(view).iter().map(Edge::to_value).collect();
-    edges.push(Edge::new(id, target, kind).to_value());
-    let nodes: Vec<Value> = view.items.keys().map(|k| json!({ "id": k })).collect();
-    // The graph refuses only when it cannot hold the link's items (a size limit, an id it does not know); no
-    // contract code names that, and the nearest fact is that the link's target cannot be resolved in it.
+    // An edge points from what waits to what it waits for: `id` depends on `target`; the parent waits for its child.
+    let new = match kind {
+        "parent-child" => Edge::new(target, id, kind),
+        _ => Edge::new(id, target, kind),
+    };
+    // The graph refuses only when it cannot hold the link's items (a size limit); no contract code names that, and
+    // the nearest fact is that the link's target cannot be resolved in it.
     let unresolved = |_| Refusal::new(code::UNKNOWN_ITEM).with("id", target);
-    let graph = fgos_graph::Graph::from_value(&json!({"nodes": nodes, "edges": edges}))
-        .map_err(unresolved)?;
+    let graph = ordering_graph(view, &[new]).map_err(unresolved)?;
     match graph.cycle_through(id).map_err(unresolved)? {
         Some(steps) => Err(Refusal::new(code::CYCLE)
             .with("relation", relation)

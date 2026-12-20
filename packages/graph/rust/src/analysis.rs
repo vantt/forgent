@@ -105,6 +105,37 @@ impl Graph {
     /// For every node of `within` (default all), in input order: the nodes that wait for it, directly or
     /// not, inside `within`, with their count. One call instead of one closure per node.
     pub fn descendant_counts(&self, within: Option<&[&str]>) -> Result<Vec<ClosureEntry>, Refusal> {
+        let reached = self.reach_sets(within)?;
+        Ok(reached
+            .into_iter()
+            .map(|(u, nodes)| ClosureEntry {
+                id: self.ids[u].clone(),
+                count: nodes.len(),
+                descendants: nodes.into_iter().map(|v| self.ids[v].clone()).collect(),
+            })
+            .collect())
+    }
+
+    /// [`Self::descendant_counts`] without the ids: for each node of `within` (default all), in input order, the
+    /// positions in that same list of the nodes that wait for it, directly or not, ascending. For a caller that
+    /// ranks thousands of nodes and would only turn every id back into a position.
+    pub fn descendant_positions(
+        &self,
+        within: Option<&[&str]>,
+    ) -> Result<Vec<Vec<usize>>, Refusal> {
+        let reached = self.reach_sets(within)?;
+        let mut position = vec![usize::MAX; self.ids.len()];
+        for (at, (u, _)) in reached.iter().enumerate() {
+            position[*u] = at;
+        }
+        Ok(reached
+            .into_iter()
+            .map(|(_, nodes)| nodes.into_iter().map(|v| position[v]).collect())
+            .collect())
+    }
+
+    /// Node positions of `within` in input order, each with the node positions that wait for it inside `within`.
+    fn reach_sets(&self, within: Option<&[&str]>) -> Result<Vec<(usize, Vec<usize>)>, Refusal> {
         let allowed = self.allowed(within)?;
         let (_, waited_on_by) = self.ordering_adjacency();
         let n = self.ids.len();
@@ -127,11 +158,7 @@ impl Graph {
                 }
             }
             reached.sort_unstable();
-            entries.push(ClosureEntry {
-                id: self.ids[u].clone(),
-                count: reached.len(),
-                descendants: reached.into_iter().map(|v| self.ids[v].clone()).collect(),
-            });
+            entries.push((u, reached));
         }
         Ok(entries)
     }

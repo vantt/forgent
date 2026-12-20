@@ -976,6 +976,15 @@ fn descendant_counts_answer_every_node_of_within_in_one_call() {
     let inside = g.descendant_counts(Some(&["a", "c"])).unwrap();
     let shape: Vec<(&str, usize)> = inside.iter().map(|e| (e.id.as_str(), e.count)).collect();
     assert_eq!(shape, vec![("a", 1), ("c", 0)]);
+    // The same sets as positions in `within`, for a caller that ranks by index.
+    assert_eq!(
+        g.descendant_positions(None).unwrap(),
+        vec![vec![1, 2], vec![2], vec![]]
+    );
+    assert_eq!(
+        g.descendant_positions(Some(&["a", "c"])).unwrap(),
+        vec![vec![1], vec![]]
+    );
     assert_eq!(
         g.descendant_counts(Some(&["zz"])).unwrap_err().code,
         "closure-unknown-id"

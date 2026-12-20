@@ -82,3 +82,36 @@ fn top_unblock_terminates_on_a_cycle_and_counts_each_member_once() {
     assert_eq!(picks[0].unblocks, 2);
     assert_eq!(picks[0].newly_unblocks, 3);
 }
+
+#[test]
+fn waits_for_and_parent_edges_count_and_a_proposed_edge_does_not() {
+    use fgos_work_item::model::event::ProposedEdge;
+    let mut waiter = item("w", "todo");
+    waiter.links.waits_for = vec!["a".into()];
+    // The parent waits for its child, so finishing the child frees the parent.
+    let mut child = item("kid", "todo");
+    child.links.parent = Some("mom".into());
+    let mut proposer = item("prop", "todo");
+    proposer.links.proposed.push(ProposedEdge {
+        relation: "dependsOn".into(),
+        to: "a".into(),
+        evidence: "x".into(),
+        pair_digest: "d".into(),
+    });
+    let v = view(vec![
+        item("a", "todo"),
+        waiter,
+        child,
+        item("mom", "todo"),
+        proposer,
+    ]);
+    let got: Vec<_> = top_unblock(&v, None, 5)
+        .iter()
+        .map(|p| (p.id.clone(), p.unblocks))
+        .collect();
+    // `prop` frees nothing: its proposed edge to `a` is held by no one.
+    assert_eq!(
+        got,
+        vec![("a".into(), 1), ("kid".into(), 1), ("prop".into(), 0)]
+    );
+}
