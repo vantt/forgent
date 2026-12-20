@@ -38,7 +38,8 @@ fn kind(source: Result<Source, FileError>) -> String {
 fn exactly_one_source_is_chosen_and_both_files_are_config_legacy_shadowed() {
     let tomb = TOMBSTONE.as_bytes();
     let tomb_nl = format!("{TOMBSTONE}\n");
-    let cases: [Case; 9] = [
+    let tomb_crlf = format!("{TOMBSTONE}\r\n");
+    let cases: [Case; 11] = [
         ("none", None, None, "absent"),
         ("yaml", Some(b"a: 1\n"), None, "yaml"),
         ("json", None, Some(b"{}"), "json"),
@@ -50,7 +51,15 @@ fn exactly_one_source_is_chosen_and_both_files_are_config_legacy_shadowed() {
         ),
         ("tomb", None, Some(tomb), "absent"),
         ("tomb-nl", None, Some(tomb_nl.as_bytes()), "absent"),
+        // A checkout that writes the platform's line ends turns the tracked tombstone into CRLF.
+        ("tomb-crlf", None, Some(tomb_crlf.as_bytes()), "absent"),
         ("tomb-yaml", Some(b"a: 1\n"), Some(tomb), "yaml"),
+        (
+            "tomb-cr",
+            None,
+            Some(b"moved to .fgos/config.yaml; upgrade fgOS\r"),
+            "json",
+        ),
         (
             "tomb-near",
             None,

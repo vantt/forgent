@@ -101,11 +101,13 @@ pub fn read_beneath(
     }))
 }
 
-/// A `config.json` whose whole content is the tombstone (with or without one final newline).
+/// A `config.json` whose whole content is the tombstone (with or without one final line end: `\n`, or `\r\n` where a
+/// checkout wrote the file with the platform's line ends).
 pub fn is_tombstone(bytes: &[u8]) -> bool {
     let text = TOMBSTONE.as_bytes();
-    bytes == text
-        || (bytes.len() == text.len() + 1 && bytes.starts_with(text) && bytes.ends_with(b"\n"))
+    bytes
+        .strip_prefix(text)
+        .is_some_and(|rest| matches!(rest, b"" | b"\n" | b"\r\n"))
 }
 
 /// Choose the one source of the scope whose directory is `dir` beneath `root` (`.fgos` for a
