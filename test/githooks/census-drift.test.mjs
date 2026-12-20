@@ -90,15 +90,15 @@ test('the census check reads all staged blobs through one cat-file child and see
   write('src/m spaced.mjs', 'export const s = 2;\n');
   fs.rmSync(path.join(repo, 'src/m5.mjs'));
   git('add', '-A', 'src');
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'git-log-'));
-  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
-  const log = path.join(bin, 'cat-file.log');
-  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$1" in cat-file) echo "$*" >> '${log}';; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
-  const result = spawnSync(process.execPath, [HOOK], { cwd: repo, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+  const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'git-log-'));
+  t.after(() => fs.rmSync(traceDir, { recursive: true, force: true }));
+  const log = path.join(traceDir, 'git-trace.log');
+  const result = spawnSync(process.execPath, [HOOK], { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_TRACE: log } });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /src\/m spaced\.mjs, src\/m0\.mjs.*and 2 more\)/);
-  assert.deepEqual(fs.readFileSync(log, 'utf8').trim().split('\n'), ['cat-file --batch']);
+  const catFileRuns = fs.readFileSync(log, 'utf8').split('\n').filter((line) => /trace: built-in: git cat-file /.test(line));
+  assert.equal(catFileRuns.length, 1, catFileRuns.join('\n'));
+  assert.match(catFileRuns[0], /git cat-file --batch$/);
 });
 
 test('the hook judges with the committing checkout\'s own scanner, not the one beside the hook', (t) => {
