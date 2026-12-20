@@ -10,6 +10,7 @@ import { createGitPort } from '../../scripts/lib/git-ports.mjs';
 import { acquireHere } from '../helpers/hold-lock-in-child.mjs';
 import { readStagedManifest } from '../../scripts/lib/dev-host-manifest.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
+import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
 const built=ensureGitAddon();
 const loader={descriptor:{manifest:readStagedManifest(built.manifest),releaseRoot:root}};
 function fixture() {
@@ -131,7 +132,7 @@ test('ScopedCommit never reports plain success while a setsid hook child without
   } finally { if(pid)try{process.kill(pid,'SIGKILL');}catch{} f.close(); }
 });
 
-test('rejecting hook restores a producer move, binary bytes, modes, symlinks and the index',{skip:macosGap('git-wal')},()=>{
+test('rejecting hook restores a producer move, binary bytes, modes, symlinks and the index',{skip:macosGap('git-wal')||windowsGap('restore-links-modes')},()=>{
   const f=fixture();try {
     const hooks=path.join(f.repo,'hooks');fs.mkdirSync(hooks);
     fs.writeFileSync(path.join(hooks,'pre-commit'),`#!/bin/sh
@@ -226,7 +227,7 @@ test('post-commit compaction failure returns the landed receipt with a warning',
  }finally{f.close();}
 });
 
-test('rejected hooks restore clean permission bits and leave skip-worktree paths alone',{skip:macosGap('git-wal')},()=>{
+test('rejected hooks restore clean permission bits and leave skip-worktree paths alone',{skip:macosGap('git-wal')||(process.platform==='win32'&&'a Windows file has no permission bits to restore')},()=>{
  const f=fixture();try {
   for(const name of ['clean','skipped'])fs.writeFileSync(path.join(f.linked,name),name);
   execFileSync('git',['-C',f.linked,'add','clean','skipped']);execFileSync('git',['-C',f.linked,'commit','-qm','snapshot fixture']);
@@ -240,7 +241,7 @@ test('rejected hooks restore clean permission bits and leave skip-worktree paths
  }finally{f.close();}
 });
 
-test('a clean-path restore failure still restores producer bytes on independent paths',{skip:macosGap('git-wal')},()=>{
+test('a clean-path restore failure still restores producer bytes on independent paths',{skip:macosGap('git-wal')||(process.platform==='win32'&&'chmod 000 cannot make a Windows directory unreadable')},()=>{
  const f=fixture();const dir=path.join(f.linked,'blocked');try {
   fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'clean'),'base');
   execFileSync('git',['-C',f.linked,'add','blocked/clean']);execFileSync('git',['-C',f.linked,'commit','-qm','restore fixture']);

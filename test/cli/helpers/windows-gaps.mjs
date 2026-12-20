@@ -13,11 +13,17 @@ export const KNOWN_WINDOWS_GAPS = Object.freeze([
   'argv-backslash',
   'git-loan-ports',
   'hook-shim-probe',
+  'restore-links-modes',
 ]);
 
 const KNOWN_GAP_SET = new Set(KNOWN_WINDOWS_GAPS);
 
 export const WINDOWS_GAPS = Object.freeze({
+  'restore-links-modes': Object.freeze({
+    refusal: 'commit-worktree-restore-required',
+    row: 'p-jihuyhzlpn',
+    message: 'after a rejected hook, the restore of a replaced symlink and of permission bits does not complete on Windows',
+  }),
   'git-loan-ports': Object.freeze({
     refusal: 'git-lock-handover-unsupported',
     row: 'p-m5r2notjov',
