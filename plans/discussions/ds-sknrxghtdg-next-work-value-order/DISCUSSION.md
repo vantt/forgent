@@ -67,6 +67,7 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
 | 13 | Query không chỉ để chọn việc | **Owner (vòng 3)** | "việc query cung cấp năng lực để làm các việc khác như đánh giá, tổng hợp, không chỉ là pick work". Hệ quả hình dạng: query trả từng hàng kèm cả vector và lý do, không chỉ danh sách id, để thư ký (báo cáo portfolio), coach (hàng có chi phí chờ cao), owner (goal nào đứng yên) dùng lại. Gom nhóm (theo goal, area, tiêu chí) là việc của bên dùng; chưa thêm verb tổng hợp nào cho tới khi có người dùng thật (RUL104) |
 | 14 | Cửa nhận việc hôm nay | Rõ (git) | `fgos pick`/`take` đã xoá ở `6943966d04` (2026-12-15, "delete Work, port none"); nhận việc hôm nay: supervisor duyệt theo pull, và `fgos backlog claim <plan:dir|discussion:id>`. Discussion này không dựng lại `pick`: thứ tự chỉ khuyên, cửa nhận việc nằm ngoài phạm vi. Nếu cần một cửa nhận một hàng lẻ, đó là hàng backlog riêng |
 | 15 | Ghi lại khi chọn khác lời khuyên | **Đang hỏi owner trong chat (vòng 3)** | Đề xuất: khi supervisor hay agent nhận một việc không phải mục đầu của lăng kính owner, cửa nhận ghi một fact nhẹ (lời khuyên đầu là gì, đã chọn gì, một dòng vì sao). Lợi: là dữ liệu duy nhất để kiểm thứ tự bậc của sáu tiêu chí, việc owner đã đồng ý "phase đo kiểm lại". Hại: thêm một fact ở cửa nhận (RUL104 cần owner chọn) |
+| 16 | Agent tự claim sau khi có vector và lời khuyên? | Rõ (đọc contract), một lỗ hổng chuyển phần 1 | Owner hỏi vòng 4. `backlog claim` cho phép persona `head` và mọi persona kế thừa (lead, planner, shaper; coach bị cấm; `packages/session-host/contracts/head-permissions.v1.json`), nhưng chỉ claim `plan:<dir>` hoặc `discussion:<id>`, không claim một hàng (`backlog-door.v1.json:64-79`). Claim là khoá "ai đang giữ", không phải cam kết làm. Cam kết là `ceiling` (D7 của `ds-3in4yb5thk`: đặt ceiling là owner nâng hàng); admission giữ plan `held-no-ceiling` khi hàng nó trả lời chưa có ceiling ≥ `execute` (`docs/platform/supervision/spec.md:75`); fast-lane chỉ supervisor và thư ký. **Lỗ hổng:** `backlog set --ceiling` hôm nay mọi head gọi được, không có guard owner-only, trái D7. "Ai đặt ceiling" là điểm 11 của `ds-paus4buons` (phần 1), chuyển sang đó, không quyết ở đây |
 
 ## 4. Quyết định đã chốt
 
@@ -85,6 +86,9 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
   thuần và 1 đường khác query chủ động theo tiêu chí riêng của từng agent." Agent trả lời: đồng ý luôn có điểm (vector theo
   bậc); D4 cấm tổng có trọng số và số lưu sửa tay, không cấm vector suy ra; đề xuất tính vector một lần mỗi phiên bản view;
   đồng ý hai đường dùng chung vector. Hỏi lại trong chat về quyền nhận việc qua query (điểm 12).
+- 2026-12-20 Vòng 4, owner trong chat, nguyên văn: "như vậy nếu không pick thì sau khi có (1) và (2) thì agent có tự claim
+  được không?" Agent trả lời từ contract (điểm 16): claim được plan/discussion có sẵn, không claim hàng; claim không phải cam
+  kết; cam kết là ceiling; ghi lỗ hổng guard ceiling, chuyển phần 1. Điểm 15 vẫn chờ owner.
 - 2026-12-20 Vòng 3, owner trong chat, nguyên văn: "chỉ được xem; muốn nhận vẫn phải qua pull hoặc qua pick. cái này em
   advise, thực chất là query/pull cho biết nên làm gì tiếp theo chứ không phải strictly pick cái đó, chọn làm cái nào thì pick
   và claim. việc query cung cấp năng lực để làm các việc khác như đánh giá, tổng hợp, không chỉ là pick work". Agent ghi điểm
