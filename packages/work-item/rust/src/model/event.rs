@@ -350,7 +350,7 @@ pub struct FactsSet {
     pub waiting_on: Option<Option<String>>,
     /// The value facts (mission, tier, effort, risk, Done-when facet) this event sets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<ValueFacts>,
+    pub value: Option<Box<ValueFacts>>,
     #[serde(flatten)]
     pub envelope: Envelope,
 }

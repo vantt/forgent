@@ -11,6 +11,7 @@ mod ready;
 mod stale;
 mod suggest;
 mod unblock;
+mod value;
 
 pub use goals::{goals, theme_gaps, GoalRow};
 pub use health::{health, Health};
@@ -19,6 +20,10 @@ pub use ready::{ready, what_if};
 pub use stale::{stale_blocked, StaleRow};
 pub use suggest::{mentions, suggest, Mention, Suggestion};
 pub use unblock::{goal_scope, top_unblock, Pick};
+pub use value::{
+    agent_lens, owner_lens, reaches, Bucket, Criterion, Filter, LensFacts, Ordered, OwnerOrder,
+    Reason, Signal, SignalKind, ValueInput, ValueProjection, Vector, OWNER_CRITERIA,
+};
 
 /// A dependency that no longer holds its dependents back.
 pub(crate) fn satisfies_dependents(status: &str) -> bool {

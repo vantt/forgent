@@ -25,6 +25,11 @@ pub fn what_if(view: &View, now: &str, id: &str) -> Vec<String> {
         .collect()
 }
 
+/// The ids [`ready`] answers, unordered: the filter the value order reads.
+pub(crate) fn ready_set(view: &View, now: &str) -> BTreeSet<String> {
+    ready_assuming(view, now, None).into_iter().collect()
+}
+
 fn ready_assuming(view: &View, now: &str, done: Option<&str>) -> Vec<String> {
     let mut rows: Vec<&Item> = view
         .items

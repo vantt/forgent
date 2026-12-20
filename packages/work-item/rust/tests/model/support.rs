@@ -152,7 +152,7 @@ pub fn value_set(
         park_reason: None,
         not_before: None,
         waiting_on: None,
-        value: Some(facts),
+        value: Some(Box::new(facts)),
         envelope: envelope(base, key),
     })
 }

@@ -59,6 +59,21 @@ fn main() {
     });
     run("goal", &|| query::goal_scope(&view, "g1").len());
     run("goals", &|| query::goals(&view).len());
+    let items: Vec<_> = view.items.values().cloned().collect();
+    run("value-fold", &|| {
+        support::projection(items.clone()).vectors().count()
+    });
+    let projection = support::projection(items.clone());
+    run("owner-lens", &|| {
+        let facts = query::LensFacts {
+            now: NOW,
+            flow_targets: &[],
+            incidents: &[],
+        };
+        query::owner_lens(&projection, &facts, &query::Filter::default())
+            .ordered
+            .len()
+    });
     if failed {
         eprintln!("a query took 10 ms or more");
         std::process::exit(1);

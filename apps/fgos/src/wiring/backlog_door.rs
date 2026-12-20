@@ -595,7 +595,7 @@ impl Door<'_> {
                     park_reason: None,
                     not_before: None,
                     waiting_on: None,
-                    value: Some(facts),
+                    value: Some(Box::new(facts)),
                     envelope,
                 })
             }));

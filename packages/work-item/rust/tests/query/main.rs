@@ -15,4 +15,8 @@ mod query_stale;
 mod query_suggest;
 #[path = "unblock.rs"]
 mod query_unblock;
+#[path = "value_order.rs"]
+mod query_value_order;
+#[path = "value_projection.rs"]
+mod query_value_projection;
 mod support;
