@@ -1,0 +1,16 @@
+{
+  "request": "Fix p-stne6udwdg: the stage, upgrade, status and verify commands of the local release steps in docs/how-to/measure-a-real-case.md section 5 run ./target/release/fgctl, which does not exist when CARGO_TARGET_DIR (the cache build directory) is set; the release-tree build script already resolves $CARGO_TARGET_DIR/release, else target/release.",
+  "slices": [
+    {
+      "id": "doc-release-path",
+      "objective": "Phase 1 of plans/261220-1408-fast-p-stne6udwdg (row p-stne6udwdg). In docs/how-to/measure-a-real-case.md section 5 'Staging & Verifying the Host Runtime', steps 3 and 4 hard-code ./target/release/fgctl. Make every fgctl invocation there resolve the release directory the same way the release-tree build script in scripts/ does ($CARGO_TARGET_DIR/release when CARGO_TARGET_DIR is set, else ./target/release), by adding, right after the cargo command of step 1, the exact line FGCTL=\"${CARGO_TARGET_DIR:-target}/release/fgctl\" and writing steps 3 and 4 as exactly \"$FGCTL\" stage --from /tmp/fgos-release-candidate, \"$FGCTL\" upgrade --from /tmp/fgos-release-candidate, \"$FGCTL\" status and \"$FGCTL\" verify (each on its own line, indented as the doc indents code), and say in one sentence that cargo writes there when CARGO_TARGET_DIR is set. Change nothing else; keep the doc's style; commands must be bash 3.2 safe with quoted expansions.",
+      "writes": [
+        "docs/how-to/measure-a-real-case.md"
+      ],
+      "verify": "f=docs/how-to/measure-a-real-case.md; ! grep -q '\\./target/release/fgctl' \"$f\" && grep -qxE '[[:space:]]*FGCTL=\"\\$\\{CARGO_TARGET_DIR:-target\\}/release/fgctl\"' \"$f\" && grep -qxE '[[:space:]]*\"\\$FGCTL\" stage --from /tmp/fgos-release-candidate' \"$f\" && grep -qxE '[[:space:]]*\"\\$FGCTL\" upgrade --from /tmp/fgos-release-candidate' \"$f\" && grep -qxE '[[:space:]]*\"\\$FGCTL\" status' \"$f\" && grep -qxE '[[:space:]]*\"\\$FGCTL\" verify' \"$f\"",
+      "inputs": [
+        "plans/261220-1408-fast-p-stne6udwdg/phase-01-fast-lane.md"
+      ]
+    }
+  ]
+}
