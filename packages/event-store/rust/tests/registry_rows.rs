@@ -25,14 +25,17 @@ fn rust_paths_names_and_ranks_match_shared_registry() {
         assert_eq!(row["kind"], "mutex");
         assert_eq!(row["scope"], "repo");
         assert_eq!(row["owner"], "event-store");
-        // Compared as paths: the registry writes `/` and Windows spells the same path with `\`.
+        // The registry writes `/` between components; Windows joins them with `\`, and a verbatim root keeps `/` as a
+        // character, so the registry path is rebuilt component by component under the root.
+        let relative = row["v3Path"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("<eventOpenRoot>/")
+            .unwrap();
         assert_eq!(
-            std::path::PathBuf::from(
-                row["v3Path"]
-                    .as_str()
-                    .unwrap()
-                    .replace("<eventOpenRoot>", layout.root.to_str().unwrap())
-            ),
+            relative
+                .split('/')
+                .fold(layout.root.clone(), |path, part| path.join(part)),
             lock_path(&layout, seal)
         );
         assert!(v["ranks"][rank.to_string()]["kinds"]

@@ -300,7 +300,8 @@ fn layouts_and_linked_worktrees_share_common_root() {
     assert!(git()
         .current_dir(&repo.0)
         .args(["worktree", "add", "-q", "-b", "linked"])
-        .arg(&linked)
+        // Git does not take the verbatim `\\?\` spelling a canonical Windows path has.
+        .arg(fgos_process::path::plain_path(&linked))
         .status()
         .unwrap()
         .success());
