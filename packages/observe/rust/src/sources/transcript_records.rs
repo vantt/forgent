@@ -95,7 +95,7 @@ fn matching_project_dirs(root: &Path) -> Vec<std::path::PathBuf> {
     if !projects_dir.is_dir() {
         return Vec::new();
     }
-    let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let root_canon = super::claude_transcripts::canonical_path(root);
     let enc = encode_project_dir(&root_canon);
     let worktree_prefix = format!("{enc}--claude-worktrees-");
 

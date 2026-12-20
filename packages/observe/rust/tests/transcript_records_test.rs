@@ -26,13 +26,13 @@ impl Fixture {
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("project");
         std::fs::create_dir_all(&root).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = fgos_git::plain_path(&root.canonicalize().unwrap());
         let home = base.join("home");
         let dir = home.join("projects").join(encode_project_dir(&root));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("s.jsonl"),
-            transcript.replace("CWD", root.to_str().unwrap()),
+            transcript.replace("CWD", &root.to_str().unwrap().replace('\\', "\\\\")),
         )
         .unwrap();
         std::env::set_var("CLAUDE_CONFIG_DIR", &home);

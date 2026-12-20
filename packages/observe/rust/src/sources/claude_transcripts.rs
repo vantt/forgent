@@ -57,23 +57,21 @@ impl Default for ClaudeTranscriptsSource {
     }
 }
 
+/// The path as the CLI records it in a transcript and encodes it in a directory name: resolved, and on Windows
+/// without the verbatim `\\?\` prefix `canonicalize` adds (a transcript's `cwd` is `C:\...`).
+pub(crate) fn canonical_path(path: &Path) -> PathBuf {
+    fgos_git::plain_path(&path.canonicalize().unwrap_or_else(|_| path.to_path_buf()))
+}
+
 /// Helper to get valid project and worktree paths from git.
 fn get_valid_cwds(root: &Path) -> Vec<PathBuf> {
-    let mut cwds = Vec::new();
-    if let Ok(canon) = root.canonicalize() {
-        cwds.push(canon);
-    } else {
-        cwds.push(root.to_path_buf());
-    }
+    let mut cwds = vec![canonical_path(root)];
 
     // The other worktrees of this repository, as the Git component lists them.
     for path in listed_worktrees(root) {
-        if let Ok(canon) = path.canonicalize() {
-            if !cwds.contains(&canon) {
-                cwds.push(canon);
-            }
-        } else if !cwds.contains(&path) {
-            cwds.push(path);
+        let canon = canonical_path(&path);
+        if !cwds.contains(&canon) {
+            cwds.push(canon);
         }
     }
     cwds
@@ -114,12 +112,13 @@ fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
     PathBuf::from(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// Encodes project dir replacing '/' and '.' with '-'
+/// Encodes a project dir the way the CLI names its transcript directory: `/`, `\`, `:` and `.` become `-`
+/// (`C:\Users\me\p` is `C--Users-me-p`).
 pub fn encode_project_dir(path: &Path) -> String {
     let s = path.to_string_lossy();
     let mut encoded = String::with_capacity(s.len());
     for c in s.chars() {
-        if c == '/' || c == '.' {
+        if matches!(c, '/' | '\\' | ':' | '.') {
             encoded.push('-');
         } else {
             encoded.push(c);
@@ -140,7 +139,7 @@ pub fn project_transcript_dirs(claude_dir: &Path, root: &Path) -> std::io::Resul
     if !projects_dir.is_dir() {
         return Ok(Vec::new());
     }
-    let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let root_canon = canonical_path(root);
     let worktree_prefix = format!("{}--claude-worktrees-", encode_project_dir(&root_canon));
     let valid_enc_names: HashSet<String> = get_valid_cwds(&root_canon)
         .iter()
@@ -198,7 +197,7 @@ impl ClaudeTranscriptsSource {
             return Ok(Vec::new());
         };
 
-        let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let root_canon = canonical_path(root);
         let valid_cwds = get_valid_cwds(&root_canon);
         let matching_dirs = project_transcript_dirs(&claude_dir, root)
             .map_err(|err| SourceError::Io("claude-transcripts", err))?;
@@ -360,6 +359,11 @@ mod tests {
     use std::fs;
     use std::process::Command;
 
+    /// A path as a transcript records it inside JSON text: resolved, plain, with `\` escaped.
+    fn json_path(path: &Path) -> String {
+        canonical_path(path).to_str().unwrap().replace('\\', "\\\\")
+    }
+
     #[test]
     fn test_encode_project_dir() {
         let p = Path::new("/home/vantt/projects/forgentX");
@@ -376,6 +380,7 @@ mod tests {
         let home_dir = temp_dir.join("home");
         let project_root = temp_dir.join("project");
         fs::create_dir_all(&project_root).unwrap();
+        let project_root = canonical_path(&project_root);
 
         let enc = encode_project_dir(&project_root);
         let projects_dir = home_dir.join("projects").join(&enc);
@@ -390,7 +395,7 @@ mod tests {
 {{"sessionId":"s1","cwd":"{cwd}","timestamp":"2026-09-29T10:02:00Z","message":{{"id":"msg_2","model":"claude-3-5-sonnet","usage":{{"input_tokens":200,"output_tokens":80,"cache_read_input_tokens":20,"cache_creation_input_tokens":0}}}}}}
 {{"sessionId":"s1","cwd":"/different/path","timestamp":"2026-09-29T10:03:00Z","message":{{"id":"msg_3","model":"claude-3-5-sonnet","usage":{{"input_tokens":50,"output_tokens":20,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}}}}
 "#,
-            cwd = project_root.to_str().unwrap()
+            cwd = json_path(&project_root)
         );
         fs::write(file_path, content).unwrap();
 
@@ -463,8 +468,8 @@ mod tests {
             .expect("git worktree add");
         assert!(wt_output.status.success(), "worktree add must succeed");
 
-        let enc_root = encode_project_dir(&project_root.canonicalize().unwrap());
-        let enc_external_wt = encode_project_dir(&external_wt.canonicalize().unwrap());
+        let enc_root = encode_project_dir(&canonical_path(&project_root));
+        let enc_external_wt = encode_project_dir(&canonical_path(&external_wt));
         let enc_fake_unrelated = format!("{}-worker-isolation", enc_root);
 
         let projects_base = home_dir.join("projects");
@@ -481,7 +486,7 @@ mod tests {
         // 1. Root transcript with msg_1
         let root_content = format!(
             r#"{{"sessionId":"s1","cwd":"{cwd}","timestamp":"2026-09-29T10:00:00Z","message":{{"id":"msg_1","model":"claude-3-5-sonnet","usage":{{"input_tokens":100,"output_tokens":50,"cache_read_input_tokens":10,"cache_creation_input_tokens":5}}}}}}"#,
-            cwd = project_root.canonicalize().unwrap().to_str().unwrap()
+            cwd = json_path(&project_root)
         );
         fs::write(root_dir.join("root-session.jsonl"), root_content).unwrap();
 
@@ -489,7 +494,7 @@ mod tests {
         let wt_content = format!(
             r#"{{"sessionId":"s2","cwd":"{cwd}","timestamp":"2026-09-29T10:05:00Z","message":{{"id":"msg_1","model":"claude-3-5-sonnet","usage":{{"input_tokens":100,"output_tokens":50,"cache_read_input_tokens":10,"cache_creation_input_tokens":5}}}}}}
 {{"sessionId":"s2","cwd":"{cwd}","timestamp":"2026-09-29T10:06:00Z","message":{{"id":"msg_2","model":"claude-3-5-sonnet","usage":{{"input_tokens":150,"output_tokens":75,"cache_read_input_tokens":15,"cache_creation_input_tokens":0}}}}}}"#,
-            cwd = external_wt.canonicalize().unwrap().to_str().unwrap()
+            cwd = json_path(&external_wt)
         );
         fs::write(wt_dir.join("wt-session.jsonl"), wt_content).unwrap();
 

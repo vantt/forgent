@@ -269,7 +269,7 @@ fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()
-        .into_owned()
+        .replace(std::path::MAIN_SEPARATOR, "/")
 }
 
 /// Reads every `.jsonl` shard of `store`. A missing store directory is empty;

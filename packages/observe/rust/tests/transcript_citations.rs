@@ -37,7 +37,7 @@ fn project(tag: &str) -> Project {
     let rules = root.join(".fgos/instructions/effective");
     std::fs::create_dir_all(&rules).unwrap();
     std::fs::copy(fixtures().join("rules.json"), rules.join("rules.json")).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = fgos_git::plain_path(&root.canonicalize().unwrap());
     let claude = base.join("claude");
     let dir = claude.join("projects").join(encode_project_dir(&root));
     std::fs::create_dir_all(dir.join("memory")).unwrap();

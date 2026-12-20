@@ -100,7 +100,7 @@ fn rule_needles(root: &Path) -> Vec<String> {
 
 /// The `name:` of each memory file's frontmatter under `<claude dir>/projects/<encoded root>/memory/`.
 fn memory_needles(claude_dir: &Path, root: &Path) -> Vec<String> {
-    let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let root_canon = super::claude_transcripts::canonical_path(root);
     let dir = claude_dir
         .join("projects")
         .join(encode_project_dir(&root_canon))
