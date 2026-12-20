@@ -1,8 +1,10 @@
 ---
-discussion: settled
 id: ds-hdz2aqwonh
-source: [p-ufct7fpugf, ds-2d55ty37zz#P12]
-domain: coding (row field); topic area core/platform
+title: "Một thành phần quyết định cho các phán đoán System One có lựa chọn cố định: choose với cổng ChoiceModel và adapter Clef"
+status: settled
+source:
+  - p-ufct7fpugf
+created: 2026-12-20
 ---
 
 # One decision component for fixed-option judgments
