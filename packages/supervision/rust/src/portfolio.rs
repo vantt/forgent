@@ -770,7 +770,7 @@ pub fn claim_planner_on_record(
         });
     }
     let status = if input.kind == "discussion" {
-        facts.status
+        discussion_status_on_record(&artifacts, address, input.ready_status)
     } else {
         record.item_status(address.strip_prefix("discussion:").unwrap_or(address))?
     };
@@ -781,6 +781,39 @@ pub fn claim_planner_on_record(
         Ok(()) => Ok(PlannerClaim::Claim),
         Err(text) if text.starts_with("held-") => Ok(PlannerClaim::Refused(text)),
         Err(other) => Err(other),
+    }
+}
+
+/// `ds-<id>` of a discussion directory name `ds-<id>-<slug>` or of a short id `ds-<id>`; `None` without one.
+pub fn discussion_id(dir: &str) -> Option<String> {
+    let mut parts = dir.splitn(3, '-');
+    let (ds, id) = (parts.next()?, parts.next()?);
+    (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
+}
+
+/// The status of a discussion, read under every address the record may hold it by: the given address, the short
+/// `discussion:ds-<id>` and every `discussion:<dir>` of the same id. The ready status under any of them wins;
+/// otherwise the status under the given address.
+fn discussion_status_on_record(
+    artifacts: &std::collections::BTreeMap<String, ArtifactFacts>,
+    address: &str,
+    ready_status: &str,
+) -> Option<String> {
+    let given = artifacts.get(address).and_then(|f| f.status.clone());
+    let Some(id) = address.strip_prefix("discussion:").and_then(discussion_id) else {
+        return given;
+    };
+    let settled = artifacts.iter().any(|(key, facts)| {
+        key.strip_prefix("discussion:")
+            .and_then(discussion_id)
+            .as_deref()
+            == Some(id.as_str())
+            && facts.status.as_deref() == Some(ready_status)
+    });
+    if settled {
+        Some(ready_status.to_owned())
+    } else {
+        given
     }
 }
 
