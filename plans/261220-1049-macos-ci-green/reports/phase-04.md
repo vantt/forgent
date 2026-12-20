@@ -19,9 +19,21 @@
   no leg is needed by another job) and `test/scripts/release-packaging.test.mjs` (a red, cancelled, skipped or unknown
   macOS leg now refuses an rc; a red Windows build still drops Windows and ships the rest).
 
-## Proof
+## Proof: CI run 50599606668 on main (8ad460b78c), job `cross-os (macos-latest)` (156135669860)
 
-See the bottom section "CI read on main" for the real run.
+- `cargo test` step (host build + whole workspace, nothing excluded): success.
+- `npm test`: `# pass 1401`, `# fail 1`. The one failure is `test/scripts/check-decision-citation-drift.test.mjs`
+  "CLI run against the real repo root, with the checked-in baseline, exits 0": two backlog rows written by another session
+  (`p-e6l64hhbvn`, `p-wffrf4225r`, commits 099882cd77 and fbd45576da) cite `D5` and `ADR0020` without a gloss. It is not
+  macOS-specific: `test shard (3/5)` on Linux fails on the same test in the same run, and so does `cargo (workspace)` on
+  Linux for an unrelated clippy error (`unused mut` in `packages/supervision/rust/tests/standing_order_source.rs:206`).
+  So on that commit macOS reached the same state as Linux: red only for trunk reds that are not the plan's.
+- Decision: kept macOS bound (no crate I took off the exclusion list failed). Until those two trunk reds are fixed the
+  required macOS leg, like the Linux jobs, shows red on main. The leftover `left-by-a-killed-file*: 1` line is the
+  inner-runner log noted in phase 1, not a failure.
+- Local: gate and advisory-leg logic checked (the release-packaging gate cases pass; the advisory-leg predicate was run
+  against the parsed ci.yml and the broken variants). The advisory-leg test file itself needs the native addon and was
+  not runnable on this machine from a worktree; CI Linux shards run it.
 
 ## Concerns carried from phases 2 and 3
 
