@@ -414,7 +414,11 @@ pub fn disk_space(path: &std::path::Path) -> Option<DiskSpace> {
             free_bytes: (stat.f_bavail as u64).saturating_mul(unit),
         })
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        crate::platform::windows::disk_space(path)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = path;
         None
@@ -464,7 +468,11 @@ pub fn memory_available_bytes() -> Option<u64> {
     {
         crate::platform::macos::memory_available_bytes()
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(windows)]
+    {
+        crate::platform::windows::memory_available_bytes()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         None
     }
@@ -519,6 +527,15 @@ pub fn capacity_hold(
 #[cfg(test)]
 mod capacity_hold_tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_reads_available_memory_and_the_disk_space_of_a_directory() {
+        assert!(memory_available_bytes().is_some_and(|bytes| bytes > 0));
+        let space = disk_space(&std::env::temp_dir()).expect("the temp volume answers");
+        assert!(space.total_bytes > 0 && space.free_bytes <= space.total_bytes);
+        assert!(disk_space(std::path::Path::new("Z:\\no\\such\\volume")).is_none());
+    }
 
     #[test]
     fn a_floor_not_met_holds_naming_the_measured_value_and_the_floor() {

@@ -785,3 +785,34 @@ mod tests {
         assert_eq!(parts.to_string(), tuple.start_time);
     }
 }
+
+/// Memory the machine can hand out without paging, in bytes (`ullAvailPhys` of `GlobalMemoryStatusEx`). `None` when
+/// the system does not answer.
+pub fn memory_available_bytes() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: `status` is a writable MEMORYSTATUSEX whose `dwLength` is set, as the call requires.
+    let status = unsafe {
+        let mut status: MEMORYSTATUSEX = std::mem::zeroed();
+        status.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        if GlobalMemoryStatusEx(&mut status) == 0 {
+            return None;
+        }
+        status
+    };
+    Some(status.ullAvailPhys)
+}
+
+/// Total and free bytes of the volume holding `path` (`GetDiskFreeSpaceExW`; free is what the calling account can
+/// use). `None` when the path cannot be read.
+pub fn disk_space(path: &std::path::Path) -> Option<crate::facts::DiskSpace> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let (mut free, mut total, mut total_free) = (0u64, 0u64, 0u64);
+    // SAFETY: `wide` is NUL terminated and the three out values are writable u64s for the whole call.
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, &mut total, &mut total_free) };
+    (ok != 0).then_some(crate::facts::DiskSpace {
+        total_bytes: total,
+        free_bytes: free,
+    })
+}

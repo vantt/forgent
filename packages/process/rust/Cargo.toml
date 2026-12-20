@@ -18,7 +18,7 @@ serde_json = { workspace = true }
 libc = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Security_Cryptography", "Win32_System_Console"] }
+windows-sys = { workspace = true, features = ["Win32_Security_Cryptography", "Win32_System_Console", "Win32_System_SystemInformation"] }
 
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
 # per file: 14 targets became 1 aggregate plus the files that must keep their own process.
