@@ -899,9 +899,7 @@ pub fn generate_backlog_index(
 
 /// `ds-<id>` of a discussion directory name `ds-<id>-<slug>`.
 pub fn discussion_id(dir: &str) -> Option<String> {
-    let mut parts = dir.splitn(3, '-');
-    let (ds, id) = (parts.next()?, parts.next()?);
-    (ds == "ds" && !id.is_empty()).then(|| format!("ds-{id}"))
+    fgos_supervision::portfolio::discussion_id(dir)
 }
 
 /// The frontmatter of a plan file's text as YAML entries; `None` when it has none or is not a mapping.

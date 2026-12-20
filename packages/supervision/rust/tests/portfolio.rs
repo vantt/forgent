@@ -171,6 +171,56 @@ fn a_claim_of_a_discussion_that_is_not_settled_in_the_record_is_refused() {
 }
 
 #[test]
+fn a_discussion_settled_under_its_short_or_directory_address_is_claimed_under_the_given_address() {
+    let settled = |key: &str| {
+        let mut record = Record::default();
+        record.artifacts.insert(
+            key.to_owned(),
+            ArtifactFacts {
+                status: Some("settled".to_owned()),
+                ..ArtifactFacts::default()
+            },
+        );
+        record
+    };
+    for recorded in ["discussion:ds-aaaaaaaaaa", "discussion:ds-aaaaaaaaaa-topic"] {
+        for given in ["discussion:ds-aaaaaaaaaa", "discussion:ds-aaaaaaaaaa-topic"] {
+            let record = settled(recorded);
+            assert_eq!(
+                claim_planner_on_record(&record, given, "head:planner-d", "m1", &DISCUSSION_INPUT),
+                Ok(PlannerClaim::Claim),
+                "recorded {recorded}, given {given}"
+            );
+            assert_eq!(
+                *record.claims.borrow(),
+                vec![(given.to_owned(), "head:planner-d".to_owned())]
+            );
+        }
+    }
+    // Another discussion's status never counts, and a value with no `ds-` id reads the given address alone.
+    assert_eq!(
+        claim_planner_on_record(
+            &settled("discussion:ds-bbbbbbbbbb"),
+            "discussion:ds-aaaaaaaaaa-topic",
+            "head:planner-d",
+            "m1",
+            &DISCUSSION_INPUT
+        ),
+        Err("discussion-not-settled".to_owned())
+    );
+    assert_eq!(
+        claim_planner_on_record(
+            &settled("discussion:odd"),
+            "discussion:odd",
+            "head:planner-d",
+            "m1",
+            &DISCUSSION_INPUT
+        ),
+        Ok(PlannerClaim::Claim)
+    );
+}
+
+#[test]
 fn a_plan_file_that_says_draft_reads_as_ready_when_the_record_says_ready() {
     let body = "| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | x/ | 1 | todo |\n";
     let file =
