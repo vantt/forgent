@@ -1141,7 +1141,10 @@ pub(crate) mod tests {
     pub(crate) fn stub_clis(names: &[&str]) -> Scratch {
         let dir = Scratch::new("clis");
         for name in names {
-            let file = dir.0.join(name);
+            // Windows finds a program by its extension, so a stub is named as an executable there.
+            let file = dir
+                .0
+                .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
             std::fs::write(&file, "#!/bin/sh\nexit 0\n").unwrap();
             #[cfg(unix)]
             {

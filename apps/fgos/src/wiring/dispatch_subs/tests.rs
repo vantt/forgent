@@ -150,7 +150,12 @@ fn first_difference(got: &Value, want: &Value, at: &str) -> Option<String> {
 }
 
 fn assert_same(got: &Value, want: &Value, label: &str) {
-    if let Some(found) = first_difference(got, want, "") {
+    // The corpus names paths as Linux spells them; another platform's spelling is read through `posix`.
+    let (got, want) = (
+        fgos_process::vector_paths::posix(got.clone()),
+        fgos_process::vector_paths::posix(want.clone()),
+    );
+    if let Some(found) = first_difference(&got, &want, "") {
         panic!("{label}: {found}");
     }
 }

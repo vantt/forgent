@@ -1199,7 +1199,13 @@ pub(crate) mod patterns {
             world.project(json!({ "runner": { "patterns": { "reviewed": { "maxRounds": 3 } } } }));
             let (passed, message) = world.judge();
             assert!(!passed);
-            let file = world.repo.0.join(".fgos/config.yaml").display().to_string();
+            let file = world
+                .repo
+                .0
+                .join(".fgos")
+                .join("config.yaml")
+                .display()
+                .to_string();
             assert!(message.contains(&format!("{file}:")), "{message}");
             assert!(message.contains("runner.loops.reviewed"), "{message}");
             // The same key in the global file names the global file.
@@ -1208,7 +1214,15 @@ pub(crate) mod patterns {
             let (passed, message) = world.judge();
             assert!(!passed);
             assert!(
-                message.contains(&world.home.0.join(".fgos/config.yaml").display().to_string()),
+                message.contains(
+                    &world
+                        .home
+                        .0
+                        .join(".fgos")
+                        .join("config.yaml")
+                        .display()
+                        .to_string()
+                ),
                 "{message}"
             );
             assert!(message.contains("runner.loops.reviewed"), "{message}");
@@ -1232,7 +1246,13 @@ pub(crate) mod patterns {
             world.legacy(r#"{"runner":{"patterns":{"reviewed":{"maxRounds":3}}}}"#);
             let (passed, message) = world.judge();
             assert!(!passed);
-            let file = world.repo.0.join(".fgos/config.json").display().to_string();
+            let file = world
+                .repo
+                .0
+                .join(".fgos")
+                .join("config.json")
+                .display()
+                .to_string();
             assert!(message.contains(&file), "{message}");
             assert!(
                 message.contains("runner.loops.reviewed.maxRounds"),
@@ -1288,7 +1308,15 @@ pub(crate) mod patterns {
             assert!(!passed);
             assert!(message.starts_with("runner config ("), "{message}");
             assert!(
-                message.contains(&world.repo.0.join(".fgos/config.yaml").display().to_string()),
+                message.contains(
+                    &world
+                        .repo
+                        .0
+                        .join(".fgos")
+                        .join("config.yaml")
+                        .display()
+                        .to_string()
+                ),
                 "{message}"
             );
             assert!(

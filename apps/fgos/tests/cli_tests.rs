@@ -1973,7 +1973,7 @@ fn identity_project_reads_mints_once_and_refuses_a_second_mint_through_the_cwd()
     let _ = fs::remove_dir_all(&base);
     let repo = base.join("sample-app");
     fs::create_dir_all(&repo).unwrap();
-    let init = Command::new("/usr/bin/git")
+    let init = Command::new("git")
         .args(["init", "-q"])
         .current_dir(&repo)
         .output()

@@ -1301,7 +1301,8 @@ mod tests {
             )
             .unwrap(),
             WorkflowRead::Status {
-                root: PathBuf::from("/q"),
+                // A rooted path with no drive is made absolute on Windows.
+                root: PathBuf::from(fgos_process::vector_paths::native_abs("/q")),
                 case_id: "wf-2".into()
             }
         );

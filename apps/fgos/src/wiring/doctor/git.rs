@@ -1061,19 +1061,6 @@ mod tests {
         );
     }
 
-    #[cfg(not(unix))]
-    #[test]
-    fn without_a_git_driver_on_this_platform_the_rows_that_read_it_fail_naming_the_platform() {
-        let f = Fixture::new("driver-refused");
-        let row = row_of(&f, "git-component-compatible");
-        assert!(!row.passed);
-        assert!(
-            message(&row).contains("config-platform-unsupported"),
-            "{}",
-            message(&row)
-        );
-    }
-
     #[test]
     fn the_driver_directories_fix_is_current_after_the_first_call() {
         let f = Fixture::new("dirs");
@@ -1086,8 +1073,6 @@ mod tests {
             .starts_with("fgOS Git driver directories"));
     }
 
-    // The Git door's repository driver is Unix only; elsewhere it refuses by name.
-    #[cfg(unix)]
     #[test]
     fn the_repository_rows_report_information_not_a_failure_outside_a_git_repository() {
         let f = Fixture::plain("norepo");

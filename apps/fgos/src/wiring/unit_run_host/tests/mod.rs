@@ -141,8 +141,10 @@ fn the_git_door_opens_a_worktree_under_its_main_checkout() {
     let scratch = Scratch::new("git");
     let (main, tree) = repo(&scratch);
     let (_driver, handle) = machine::git(&tree, &main).unwrap();
-    assert_eq!(handle.work_tree(), Some(tree.as_path()));
-    assert_eq!(handle.trusted_main_root(), main.as_path());
+    // The door holds the canonical (verbatim, on Windows) spelling; the plain one names the same directory.
+    let plain = |path: &Path| fgos_process::path::plain_path(path);
+    assert_eq!(handle.work_tree().map(plain), Some(plain(&tree)));
+    assert_eq!(plain(handle.trusted_main_root()), plain(&main));
     assert!(machine::git(&scratch.0, &scratch.0).is_err());
 }
 
@@ -842,7 +844,7 @@ fn settled_run(scratch: &Scratch) -> PathBuf {
 fn inputs_resolve_to_the_report_a_seat_left_and_a_blind_unit_gets_digested_copies() {
     let scratch = Scratch::new("inputs");
     let main = settled_run(&scratch);
-    let report = main.join("notes/report.md");
+    let report = main.join("notes").join("report.md");
     let inputs = json!([
         "unit-run:unit-run-1/producer",
         "docs/a.md",
