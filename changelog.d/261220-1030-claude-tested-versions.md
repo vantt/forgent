@@ -1,1 +1,0 @@
-- Changed: a typed wake now types into the installed Claude Code 2.1.353 (pinned from a real idle frame recorded with tmux; 2.1.339, 2.1.337, 2.1.334 and 2.1.332 stay tested), and the mailbox no longer keeps its own Claude version list: it asks the agent-protocol terminal profile, so the two cannot disagree. An untested version is still refused by name.

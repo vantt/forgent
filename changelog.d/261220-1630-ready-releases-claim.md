@@ -1,1 +1,0 @@
-- Fixed: a plan set `ready` by the holder of its claim now releases that claim in the same write, so admission no longer refuses it with `held-claimed` until someone releases it by hand.

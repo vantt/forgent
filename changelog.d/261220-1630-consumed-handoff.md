@@ -1,1 +1,0 @@
-- Fixed: a head start carries its lineage's rotation handoff only while a successor still awaits its answer; a handoff already answered is no longer handed to every later start of that head.

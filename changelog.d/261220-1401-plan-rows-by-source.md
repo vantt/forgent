@@ -1,1 +1,0 @@
-- Changed: `fgos coding plan check` fails a draft, ready or running plan whose footprint names a backlog row file (`plans/backlog/<id>-*`) with an id missing from `source:`; a plan holds a row only through `source:` (plans created before 2026-12-20 get a warning).

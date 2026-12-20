@@ -1,1 +1,0 @@
-- Fixed: the `session-no-result` watcher row is raised only for runs that settled with no result, not for runs that settled with a pass or findings verdict; the `supervisor-wake-failed` row now points at the recorded wake error.

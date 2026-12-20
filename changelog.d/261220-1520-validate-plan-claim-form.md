@@ -1,1 +1,0 @@
-- Fixed: a validate-plan seat is now shown the exact reality-gate claim form the case settle checks, so a fast-lane lead on a small plan is no longer refused `plan-validated` (`receipt-evidence-missing`) for form and looped through repeated validations.

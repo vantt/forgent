@@ -1,1 +1,0 @@
-- Fixed: the hourly independent review works on the claude seat again: confined claude workers may run four read verbs (`fgos events`, `fgos supervisor queue`, `fgos supervisor plans`, `fgos workflow records`) and `watcher.actions.review-due` is back to `start-review` (owner question q-47nia23qni).

@@ -1,1 +1,0 @@
-- Added: a lead can remove its own merged phase worktrees (`fgos worktree remove <path> --delivered-to <plan slug>/plan`) and publish its rebased plan branch with the new `fgos plan-branch-push` (force-with-lease, own `<plan slug>/plan` only), so a plan no longer stalls on grant questions between waves.

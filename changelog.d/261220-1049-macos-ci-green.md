@@ -1,1 +1,0 @@
-- Changed: the macOS CI leg runs every workspace crate and the whole Node suite and is now a required leg: a red macOS leg fails the CI run and the release gate refuses a release candidate for it like a red Linux job. Windows stays advisory.
