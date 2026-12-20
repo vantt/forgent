@@ -25,16 +25,10 @@ Bound row: `p-e6l64hhbvn` (P1, `work-item`). Hàng thuộc phần này: `p-o3dux
 
 ## 1. Trạng thái hiện tại
 
-- Vòng 16 (2026-12-20, shaper `goal-chain`). Owner đã trả lời (store): q-kysu2mefsr = A (strategic theme là một file prose,
-  người ghi không gắn cứng), q-ejr74cyezo = B (thư ký đặt `ceiling` từng hàng; `pull_order` không đổi), q-yjcuoi2crm = A
-  (component mới core `project-direction` giữ vision, mission, strategic theme; goal trọn vẹn ở `work-item`). Trong chat:
-  fact `strategic-theme` tuỳ chọn trên goal, có thì hợp lệ (điểm 16); P1–P3 chuyển sang `ds-sknrxghtdg` (điểm 10); chọn máy
-  qua mọi phase tách thành hàng `p-6l2wynngvu` (điểm 11).
-- Owner trả lời q-dpax7yvggt = A (vòng 21): trường `goal` tường minh trên hàng.
-- Owner đồng ý Done-when goal 1 (6 mặt, 26 hàng) trong chat; hỏi lại q-g2dy462ael để ghi. Owner thêm phase rà backlog (điểm 18).
-- Còn chờ owner: **q-g2dy462ael** (ghi Done-when goal 1 vào store); điểm 18 owner đồng ý (vòng 23). Sau khi q-g2dy462ael vào store: mint D-ID và
-  settle.
-- Chưa mint D-ID: các điểm owner đồng ý giữ ổn thêm một vòng rồi mint.
+- **Settled** (vòng 24, 2026-12-20). Mọi câu hỏi owner đã trả lời và ack (q-kysu2mefsr A, q-dpax7yvggt A, q-ejr74cyezo B,
+  q-yjcuoi2crm A, q-g2dy462ael A). Quyết định D1–D11 ở §4; hand-off ở cuối file.
+- Mở ngoài phạm vi: vai trò P1–P3 (`ds-sknrxghtdg`), chọn máy qua mọi phase (`p-6l2wynngvu`), account tươi (`p-4k3gshaewa`)
+  và output bị cắt (`p-23sgjfdke6`) là hàng của goal 1.
 
 ## 2. Mục tiêu và đề bài
 
@@ -74,7 +68,17 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 
 | ID | Quyết định | Ngày | Nguồn |
 |---|---|---|---|
-| — | (chưa có; các điểm owner đồng ý ở mục 3 chờ giữ ổn qua hơn một vòng) | — | — |
+| D1 | Chuỗi giá trị: vision → mission → **strategic theme** → **goal** → work item. Tên tầng hướng là "strategic theme"; tên kỹ thuật `strategic-theme`, không dùng chữ "theme" trơn | 2026-12-20 | §3 điểm 1–2; owner `ds-h3mryszto4` vòng 3, giữ qua 23 vòng; tên kỹ thuật owner vòng 13 |
+| D2 | Sáu strategic theme theo thứ tự: GA thông + nhanh > GB ổn định > GC tự chủ > GD ranh giới component > GF phục vụ project khác > GE đa nền tảng | 2026-12-20 | §3 điểm 3; lệnh owner 12-04 → 12-07, owner vòng 3 của `ds-h3mryszto4` |
+| D3 | Goal là kết quả cụ thể, **phẳng** (không lồng), Done-when quan sát được, là thước value/impact và thu hẹp việc tiếp theo; giữ bước đóng goal | 2026-12-20 | §3 điểm 4–5 |
+| D4 | Strategic theme ở **một file prose**, đầu file có danh sách id máy đọc được (id, hạng, trạng thái, ngày xem lại); người ghi không gắn cứng vào vai nào: chỉ ghi lời owner, có ngày và nguồn; không verb mới; `plans/standing-orders.md` chỉ giữ lệnh vận hành và trỏ tới file đó | 2026-12-20 | §3 điểm 7; q-kysu2mefsr = A; owner vòng 4 |
+| D5 | Component mới **core** `project-direction` sở hữu vision, mission, strategic theme và thứ tự của chúng, người ghi strategic theme; định nghĩa khuôn chung cho mọi project dùng fgOS, nội dung mỗi project ở đường dẫn lấy từ `fgos convention`. **Goal trọn vẹn ở `work-item`** (nghĩa, field, cửa, ai ghi, khi đóng); spec `project-direction` không định nghĩa goal | 2026-12-20 | §3 điểm 15, 17; q-yjcuoi2crm = A; owner vòng 6, 8, 10 |
+| D6 | Goal mang fact `strategic-theme` **tuỳ chọn**; có thì phải là id trong danh sách của `project-direction` (`strategic-theme-unknown`); `query goals` nhóm theo strategic theme, hiện goal không strategic theme và strategic theme active không có goal; strategic theme không bao giờ là khoá của `pull_order` | 2026-12-20 | §3 điểm 16; owner vòng 11 → 13 |
+| D7 | Hàng gắn goal bằng trường `goal` **tường minh**, ghi qua `fgos backlog set <row> --goal <id>` (cờ mới trên verb có sẵn); component và cụm pkm chỉ đề xuất; owner duyệt; thư ký ghi. Hàng không goal vẫn chạy qua P0, flow-blocker, slot không goal, tuổi | 2026-12-20 | §3 điểm 8; q-dpax7yvggt = A |
+| D8 | Thư ký đặt `ceiling` **từng hàng** lúc gắn goal; goal không mang `ceiling`; `pull_order` không đổi | 2026-12-20 | §3 điểm 11; q-ejr74cyezo = B |
+| D9 | Một **phase rà toàn bộ backlog mở**: máy đề xuất cho mỗi hàng đúng một kết cục (goal có sẵn, goal ứng viên mới, strategic theme khi không goal, hoặc `wontfix`/merge); owner duyệt theo lô từng strategic theme; thư ký ghi. Sinh goal mới (gồm goal GA, điểm 14) và thứ hạng mọi goal. Strategic theme của hàng không goal chỉ nằm trong báo cáo, không thành fact | 2026-12-20 | §3 điểm 14, 18; owner vòng 22–23 |
+| D10 | Goal đầu tiên "vòng đời seat và account ổn định", strategic theme GB, Done-when 6 mặt (bật session; chọn seat; account; pane sống; seat làm tới xong, không cắt/truncate, executor không xong brief dài thì ra khỏi route; account tươi và rotate đúng), 26 hàng; đạt khi mỗi mặt có test và một live proof và mọi hàng `done`/`wontfix` có lý do | 2026-12-20 | §3 điểm 9; q-g2dy462ael = A |
+| D11 | Ngoài phạm vi, đã chuyển: vai trò P1–P3 → `ds-sknrxghtdg`; chọn máy cho item qua mọi phase → hàng `p-6l2wynngvu` | 2026-12-20 | §3 điểm 10, 11 |
 
 ## 5. Q&A log
 
@@ -173,10 +177,12 @@ Cách gộp các tiêu chí thành một thứ tự là việc của `ds-sknrxgh
 - 2026-12-20 Vòng 23. Owner: "ok đồng ý" (phase rà backlog; strategic theme của hàng không goal chỉ trong báo cáo). Ghi
   điểm 18.
 
-## 6. Thiết kế đề xuất `{#design}`
+- 2026-12-20 Vòng 24. Owner ghi q-g2dy462ael = A (Done-when goal 1, 6 mặt, 26 hàng); ack. Mint D1–D11 (§4), viết hand-off,
+  settle.
 
-Đề xuất. Owner đã đồng ý: điểm 1–5, 15–17 và chỗ ở strategic theme (q-kysu2mefsr A, trong chat) ở §3, chưa D-ID. Phần ghi
-(A, q-…) theo phương án khuyến nghị của câu hỏi còn chờ; đổi nếu owner chọn khác.
+## 6. Thiết kế đã chốt `{#design}`
+
+Đã chốt: D1–D11 (§4).
 
 **Chuỗi:** vision → mission → **strategic theme** (ưu tiên của giai đoạn, lời owner, vài tuần tới một quý) → **goal** (kết
 quả cụ thể, phẳng, Done-when đo được, hạng, có thể nêu một strategic theme) → work item (trỏ một goal qua trường `goal`).
@@ -234,7 +240,7 @@ Verify: sáu strategic theme đọc được ở một chỗ; không lệnh vậ
 ### A0. Component `project-direction` `{#task-project-direction-component}`
 Declare row `project-direction` (`fgos coding authority declare --kind component --approved-by q-yjcuoi2crm`), viết
 `docs/platform/project-direction/spec.md`: vision, mission (trỏ D-ADR0035), strategic theme và thứ tự, người ghi strategic theme, một câu trỏ goal sang `work-item`; chuẩn hoá
-chữ "vision" (`p-6ghv7ioeae`). Chờ q-yjcuoi2crm.
+chữ "vision" (`p-6ghv7ioeae`). Owner duyệt q-yjcuoi2crm (D5).
 Verify: `fgos coding authority locate "strategic themes and goals"` trả `project-direction` đầu tiên; `fgos coding authority render --check` sạch.
 
 ### A1b. Goal mang `strategic-theme` (tuỳ chọn, có thì hợp lệ) `{#task-goal-strategic-theme}`
@@ -260,9 +266,9 @@ Verify: báo cáo phủ 100% hàng mở, mỗi hàng đúng một kết cục; t
 trước khi owner duyệt; sau duyệt, `fgos backlog query goals` liệt kê các goal với hàng của chúng.
 
 ### A5. Ghi goal đầu tiên `{#task-first-goal}`
-Thư ký ghi goal 1 (Done-when theo q-ahlxx4jjtq, strategic theme GB), rồi gắn các hàng qua cửa A2 và đặt `ceiling` từng hàng.
+Thư ký ghi goal 1 (Done-when D10, q-g2dy462ael; strategic theme GB), rồi gắn 26 hàng qua cửa A2 và đặt `ceiling` từng hàng.
 Cần A2 xong. Việc của thư ký, không code.
-Verify: `fgos backlog query goals` có goal 1 active; `fgos backlog query goal <id>` trả 13 hàng.
+Verify: `fgos backlog query goals` có goal 1 active; `fgos backlog query goal <id>` trả 26 hàng.
 
 ### A6. Sửa portfolio và tên `{#task-portfolio-fixes}`
 `p-6ghv7ioeae` (chữ "vision" trùng tên), `p-rmyasec76q` (`p-7fdjwopmmw` lỗi thời, câu chữ lệnh 12-04). Việc của thư ký và
@@ -271,5 +277,49 @@ discussion này xong.
 
 ## Hand-off
 
-Chưa đủ điều kiện chuyển planner: chờ q-g2dy462ael (ghi Done-when goal 1), rồi mint D-ID cho các điểm đã ổn định và settle. Điểm 1–5
-cần giữ ổn thêm một vòng rồi mới mint D-ID.
+discussion: settled
+
+- **Outcome.** Chuỗi vision → mission → strategic theme → goal → work item được nối bằng dữ kiện máy đọc được: một component
+  core `project-direction` giữ vision, mission và strategic theme; goal ở `work-item` có thể nêu strategic theme của nó; mỗi hàng
+  ghi rõ goal của nó; một phase rà toàn bộ backlog mở cho mỗi hàng một kết cục; goal đầu tiên được ghi với 26 hàng. Hệ chọn
+  việc tiếp theo theo goal mà owner xếp hạng, thay vì theo tuổi như hôm nay (0 goal).
+- **Constraints.**
+  - Một sự thật một chỗ: goal (nghĩa, field, cửa) chỉ ở `work-item` (`docs/platform/work-state/spec.md`); vision, mission,
+    strategic theme chỉ ở spec `project-direction`. Chỗ cũ (`work-state/spec.md` dòng 50, 111; bảng "life facts" của
+    `core/skills/fgos-secretary/SKILL.md`) chỉ trỏ, không viết lại.
+  - Declare component: `fgos coding authority declare --kind component --approved-by q-yjcuoi2crm`; `domain-scope` core.
+  - Mở rộng cửa có sẵn (L10, RUL104): cờ `--goal` và `--strategic-theme` trên `fgos backlog set`; không verb mới, không
+    store mới; `pull_order` không đổi.
+  - Đường dẫn file strategic theme lấy từ `fgos convention`, không hard-code `plans/`.
+  - Danh sách id strategic theme là contract của `project-direction` mà cửa `work-item` đọc; hướng phụ thuộc do
+    `fgos coding authority check` phán.
+  - Phase rà không ghi store trước khi owner duyệt; owner duyệt theo lô từng strategic theme.
+  - Một proof cho mỗi hành vi (design principle 8): mở rộng test sở hữu trong `packages/work-item/rust` và
+    `packages/supervision/rust/tests/pull_order.rs`.
+  - Thay đổi người dùng thấy: một file `changelog.d/`.
+- **Non-goals.**
+  - Cách gộp các tiêu chí thành một thứ tự, và vai trò P1–P3 (`ds-sknrxghtdg`).
+  - Đồ thị cạnh có kiểu từ pkm (`ds-h3mryszto4`); phase rà chỉ dùng chung đầu vào cụm.
+  - Chọn máy cho item qua mọi phase (`p-6l2wynngvu`).
+  - Strategic theme làm khoá xếp hạng; kiểm máy rằng hạng goal theo thứ tự strategic theme.
+  - Gắn hàng tự động theo component; goal lồng nhau; gắn tay từng hàng không qua báo cáo đề xuất.
+  - Sửa chính các hàng của goal 1 (đó là việc của goal, sau khi ghi).
+- **Acceptance criteria** (mark đề xuất; chưa đánh dấu tính là `core`).
+  1. `[core]` `fgos coding authority locate "strategic themes, vision and mission"` trả `project-direction` đầu tiên;
+     `docs/platform/project-direction/spec.md` tồn tại; `fgos coding authority render --check` sạch. (A0)
+  2. `[core]` File strategic theme của fgOS ở đường dẫn convention, có danh sách id GA…GF ở đầu; `standing-orders.md` không
+     còn thứ tự strategic theme. (A1)
+  3. `[core]` `fgos backlog set <goal> --strategic-theme <id>` nhận id có trong danh sách, từ chối id lạ
+     `strategic-theme-unknown`; goal không strategic theme được nhận; `query goals` nhóm theo strategic theme và liệt kê
+     goal không strategic theme, strategic theme active không goal. Test trong crate `packages/work-item/rust`. (A1b)
+  4. `[core]` `fgos backlog set <row> --goal <id>` từ chối id không phải item `workType: goal`; hàng có `goal` và `ceiling`
+     được `pull_order` xếp theo goal (test sở hữu sẵn có). (A2)
+  5. `[core]` Báo cáo rà phủ 100% hàng mở, mỗi hàng đúng một kết cục, chứa đủ 26 hàng của goal 1, store không đổi trước khi
+     owner duyệt. (A3)
+  6. `[core][live-proof: secretary]` Goal 1 được ghi (Done-when D10, strategic theme GB), 26 hàng gắn `goal` và có `ceiling`;
+     `fgos backlog query goal <id>` trả 26 hàng. (A5)
+  7. `[debt-ok]` Chữ "vision" trùng tên được chuẩn hoá (`p-6ghv7ioeae`); hàng lỗi thời `p-7fdjwopmmw` và câu chữ lệnh 12-04
+     được sửa (`p-rmyasec76q`); `p-28dd950c` (multi-focus) đóng vì nhiều goal active theo hạng đã có. (A6)
+- **Open points that block only some parts.** Không. Owner cần đánh dấu `core`/`debt-ok` cho tiêu chí nếu khác đề xuất.
+- **Sources.** `p-e6l64hhbvn` (bound), `p-o3dux35b5f`, `p-6ghv7ioeae`, `p-rmyasec76q`, `p-28dd950c`; hàng mở trong lúc
+  shape: `p-6l2wynngvu`, `p-4k3gshaewa`, `p-23sgjfdke6`.
