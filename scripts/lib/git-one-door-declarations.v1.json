@@ -16,6 +16,13 @@
       "retireWhen": "p-7aqs6rhb2k"
     },
     {
+      "path": "packages/execution/node-addon/src/git.rs",
+      "siteId": "driver_with_helper:ae3f6da9af8b079f90c329fac9f58828a874f8fcff7f4ea2f30895680c56dc8a",
+      "class": "configured-binary",
+      "reason": "the host executable a Windows caller passes for the holder-lock helper roles, which the lock semantics probe starts with its own probe-holder role; it is the fgos host, never git",
+      "retireWhen": "the scanner follows a helper executable handed through a driver constructor to the spawn that starts it"
+    },
+    {
       "path": "packages/execution/checkout/src/provision.rs",
       "siteId": "run_setup_commands:6c234bc09629f4d029db15602027886cb3cdbce26438dcbaa2680862178283c1",
       "class": "configured-binary",
