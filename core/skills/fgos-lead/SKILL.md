@@ -153,6 +153,8 @@ phase, footprint the plan directory only. Read the row (`fgos backlog show <id>`
    `fgos supervisor widen <dir> --phase 1 --path <p> --withdraw`.
 2. One unit in one phase worktree, inside its case (Per wave, step 2), one `code-reviewer` review, at most one fix unit
    for blocking findings.
+   A `plan-validated` refusal `receipt-evidence-missing` names `evidenceGaps`: fix only those lines (the form is in
+   `domains/coding/task-specs/validate-plan.md`) and rerun once; it is a shape refusal, never a finding about the plan.
 3. The closing gate is the domain doctrine's pre-land verification without its closing gate step, then
    `fgos land <branch>`; a fast plan runs no `fgos release check`. After the
    land set the plan `done` (`fgos backlog set plan:<dir> --status done`); the next checkpoint closes the row, so a

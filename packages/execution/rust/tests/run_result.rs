@@ -821,6 +821,33 @@ fn a_validate_claim_needs_a_cited_reality_gate_and_a_row_per_medium_plus_risk() 
     assert!(!named.iter().any(|g| g.contains("Typo")), "{named:?}");
 }
 
+/// The validate-plan task spec shows the seat the claim shape the settle reads (RUL-WF-43); its example must pass the
+/// shape check, so a seat that copies it is never refused `receipt-evidence-missing` for form (row p-3garyquwvj).
+#[test]
+fn the_validate_plan_task_spec_example_passes_the_reality_gate_shape_check() {
+    use fgos_execution::run_result::evidence::{evidence_gaps, EvidenceInput, GATE_VERDICT};
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let spec =
+        std::fs::read_to_string(root.join("domains/coding/task-specs/validate-plan.md")).unwrap();
+    let block = spec
+        .split("```json\n")
+        .nth(1)
+        .and_then(|rest| rest.split("```").next())
+        .expect("the task spec carries a json example");
+    let claim: Value = serde_json::from_str(block).unwrap();
+    let exists = |path: &str| root.join(path).exists();
+    let gaps = evidence_gaps(
+        GATE_VERDICT,
+        &EvidenceInput {
+            claim: Some(&claim),
+            report: None,
+            plan: None,
+            exists: &exists,
+        },
+    );
+    assert!(gaps.is_empty(), "{gaps:?}");
+}
+
 /// The medium+ risks of a plan come from its risk table and its `- name: level` lines, never from a low row.
 #[test]
 fn the_medium_plus_risks_of_a_plan_are_read_from_its_risk_table_and_list() {

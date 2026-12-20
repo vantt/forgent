@@ -383,7 +383,10 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   verdict receipt of the settle carries `passed: false` and `evidenceGaps`, and every milestone the activity produces
   is refused `receipt-evidence-missing` with the gaps. The check is shape only: it never resolves a ref against a
   branch and is no proof; claims and reports are untrusted data, matched and never run. The rules are the Node
-  operation choice's (`src/runner/operation-choice.mjs`, deleted in `471aa547aa`).
+  operation choice's (`src/runner/operation-choice.mjs`, deleted in `471aa547aa`). The seat is told the form by the
+  `validate-plan` task spec (`domains/coding/task-specs/validate-plan.md`), whose example claim is the one proof that the
+  form passes this check (`the_validate_plan_task_spec_example_passes_the_reality_gate_shape_check`, row p-3garyquwvj): a
+  one-hunk plan scores the same six dimensions as a large one.
   **The review finding table (D-ADR0097 (a review answers with a finding table; only an open P0 or P1 blocks)).** A review claim states `assessment.verdict` (`pass` or `findings`; the
   former `APPROVED | REJECT` words are retired) and `findings: [{id, severity, route, evidence, disposition}]`:
   `severity` is `P0` to `P3`, `route` is `patch`, `decision-needed` or `defer`, `evidence` is one non-placeholder
