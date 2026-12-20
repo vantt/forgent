@@ -433,8 +433,7 @@ pub fn session_class_entry(args: Value) -> Result<String> {
     })
 }
 
-#[cfg(unix)]
-mod unix {
+mod findings {
     use super::*;
     use fgos_config::doctor::{check, Consumer, Severity};
     use fgos_config::repair::fix_with_roots;
@@ -468,23 +467,12 @@ mod unix {
     }
 }
 
-/// Writes and the findings engine need the no-follow primitives of Durable File, which are Unix only.
-#[cfg(not(unix))]
-mod unix {
-    use super::*;
-
-    pub fn check_entry(_: Request) -> Res<Value> {
-        Err(failure("config-platform-unsupported", "write"))
-    }
-    pub use check_entry as fix_entry;
-}
-
 /// The findings of the config files of a project and the machine, each source judged on its own, with the
 /// doctor severities: `{ findings: [{ row, severity, file, line, column, path, fix, detail }] }`.
 /// `{ projectRoot, globalDir, class, rows? }`; `rows` keeps only the named rows.
 #[napi(namespace = "config", js_name = "check")]
 pub fn check_config(args: Value) -> Result<String> {
-    entry(args, unix::check_entry)
+    entry(args, findings::check_entry)
 }
 
 /// Applies the named repairs a check offered, as the writer this process resolves to: `{ changed: [{ fix,
@@ -492,7 +480,7 @@ pub fn check_config(args: Value) -> Result<String> {
 /// acknowledge? }`.
 #[napi(namespace = "config", js_name = "fix")]
 pub fn fix_config(args: Value) -> Result<String> {
-    entry(args, unix::fix_entry)
+    entry(args, findings::fix_entry)
 }
 
 /// A refusal of the door as one line of text, the way the Node facade's `ConfigDoorError` words it: every refusal
@@ -591,7 +579,9 @@ pub(crate) fn runner_door_read(project_root: &str) -> fgos_execution::runner_con
                 .map(|m| m.refusals.iter().map(place_of).collect())
                 .unwrap_or_default();
             let check_findings = machine::global_dir(lookup)
-                .and_then(|dir| unix::check_entry(request(dir.to_string_lossy().into_owned())).ok())
+                .and_then(|dir| {
+                    findings::check_entry(request(dir.to_string_lossy().into_owned())).ok()
+                })
                 .and_then(|found| found["findings"].as_array().cloned())
                 .unwrap_or_default();
             DoorRead::Refused {
