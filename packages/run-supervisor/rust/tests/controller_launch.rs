@@ -217,7 +217,15 @@ fn every_recorded_envelope_and_refusal_is_built_as_the_node_launcher_built_it() 
     for ((label, case), want) in cases.iter().zip(recorded) {
         assert_eq!(want["label"], *label);
         match build(case) {
-            Ok(body) => assert_eq!(normalised(&body), want["envelope"], "envelope {label}"),
+            Ok(body) => {
+                // The recording was made on Linux, where the plain process-tree driver is `linux-pgroup`; each
+                // platform names its own.
+                let mut want = want["envelope"].clone();
+                if cfg!(target_os = "macos") && want["containment"]["preferred"] == "linux-pgroup" {
+                    want["containment"]["preferred"] = json!("macos-tree");
+                }
+                assert_eq!(normalised(&body), want, "envelope {label}")
+            }
             Err(error) => {
                 assert_eq!(
                     json!({"code": error.code, "message": error.message, "runDir": error.detail["runDir"]}),

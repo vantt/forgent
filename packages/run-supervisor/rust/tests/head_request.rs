@@ -788,7 +788,7 @@ fn a_second_request_while_one_runs_is_busy_and_the_tick_is_never_held() {
 fn a_ticket_verb_answers_at_once_while_its_detached_runner_outlives_the_route_child() {
     let served = serve(
         "ticket",
-        r#"cat > /dev/null; (setsid sh -c 'touch "$0/runner-started"; sleep 2; echo finished > "$0/runner-done"' "$OUT" >/dev/null 2>&1 </dev/null &); n=0; while [ ! -e "$OUT/runner-started" ] && [ $n -lt 200 ]; do n=$((n+1)); sleep 0.05; done; echo '{"v":1,"protocol":1,"result":"done","data":{"ticket":"r1","state":"running"}}'"#,
+        r#"cat > /dev/null; (perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' sh -c 'touch "$0/runner-started"; sleep 2; echo finished > "$0/runner-done"' "$OUT" >/dev/null 2>&1 </dev/null &); n=0; while [ ! -e "$OUT/runner-started" ] && [ $n -lt 200 ]; do n=$((n+1)); sleep 0.05; done; echo '{"v":1,"protocol":1,"result":"done","data":{"ticket":"r1","state":"running"}}'"#,
         Ok(true),
         &["land"],
         Duration::from_secs(20),
@@ -1684,6 +1684,13 @@ fn the_files_verify_regenerate_declares_are_restored_before_a_check_checkout_is_
     );
 }
 
+/// Takes `flock` on the file named by `$1` and then becomes `sleep`, so one process holds it. `perl` stands in for the
+/// `flock` command, which macOS does not ship; its `flock` is the same `flock(2)` call the code under test takes.
+const SEAT_HOLDER_SCRIPT: &str = r#"exec perl -e 'use Fcntl ":flock"; $^F = 255; open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; exec "sleep", "300"' "$1""#;
+
+/// As `SEAT_HOLDER_SCRIPT` for the file named by `$0`, with the lock held by a background child that outlives the shell.
+const QUEUE_HOLDER_SCRIPT: &str = r#"perl -e 'use Fcntl ":flock"; $^F = 255; open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; exec "sleep", "300"' "$0" & exec sleep 300"#;
+
 /// Hold seat `k` of the gate pool under `root` from a child process (`flock` on the seat file), so killing the
 /// child is how its holder dies.
 fn hold_gate_seat(root: &Path, k: u64) -> std::process::Child {
@@ -1693,7 +1700,7 @@ fn hold_gate_seat(root: &Path, k: u64) -> std::process::Child {
     // The shell takes the lock on its own descriptor and becomes `sleep`, so one process holds the seat.
     let mut child = std::process::Command::new("sh")
         .arg("-c")
-        .arg("exec 9>\"$1\"; flock -x 9; exec sleep 300")
+        .arg(SEAT_HOLDER_SCRIPT)
         .arg("sh")
         .arg(&seat)
         .spawn()
@@ -6676,10 +6683,7 @@ fn request_result_on_a_dead_release_runner_stops_its_check_children_and_removes_
     let queue = served.dir.join("test-queue.lock");
     fs::write(&queue, "").unwrap();
     let mut runner = std::process::Command::new("sh");
-    runner
-        .arg("-c")
-        .arg(r#"flock -x "$0" sleep 300 & exec sleep 300"#)
-        .arg(&queue);
+    runner.arg("-c").arg(QUEUE_HOLDER_SCRIPT).arg(&queue);
     // SAFETY: setsid is async-signal-safe.
     unsafe {
         runner.pre_exec(|| {
@@ -6918,16 +6922,13 @@ impl Drop for MarkerRefresher {
 
 /// An ISO instant `offset_secs` from now.
 fn iso_at(offset_secs: i64) -> String {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
-    let secs = now + offset_secs;
-    let out = std::process::Command::new("date")
-        .args(["-u", "-d", &format!("@{secs}"), "+%Y-%m-%dT%H:%M:%S.000Z"])
-        .output()
-        .unwrap();
-    String::from_utf8(out.stdout).unwrap().trim().to_string()
+    let now = std::time::SystemTime::now();
+    let at = if offset_secs >= 0 {
+        now + Duration::from_secs(offset_secs as u64)
+    } else {
+        now - Duration::from_secs(offset_secs.unsigned_abs())
+    };
+    fgos_host_runtime::civil_time::format_system_time_utc(at)
 }
 
 #[test]
