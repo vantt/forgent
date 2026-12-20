@@ -635,6 +635,47 @@ fn a_row_with_advised_near_rows_is_created_and_answers_their_warnings_in_order()
 }
 
 #[test]
+fn add_answers_at_most_three_related_rows_with_reasons_and_writes_no_edge() {
+    let mut scene = Scene::new("related-rows");
+    let named = scene.add(&row("Named row"), "shaper").unwrap();
+    let other = scene.add(&row("Other row"), "shaper").unwrap();
+    let (named_id, other_id) = (
+        named["id"].as_str().unwrap().to_owned(),
+        other["id"].as_str().unwrap().to_owned(),
+    );
+    let advice = |id: &str| AdvisedRow {
+        id: id.to_owned(),
+        path: format!("plans/backlog/{id}.md"),
+        score: 0.93,
+    };
+    let advised = vec![advice(&other_id), advice(&named_id)];
+    scene.env.near = Arc::new(move |_, _, _, _| {
+        Ok(RowNear {
+            duplicate: None,
+            advice: advised.clone(),
+        })
+    });
+    let mut input = row("A third row");
+    input["notes"] = json!(format!("This waits for {named_id} to land."));
+    let answer = scene.add(&input, "lead").unwrap();
+    let related = answer["related"].as_array().unwrap();
+    assert_eq!(related.len(), 2, "{answer}");
+    assert_eq!(related[0]["id"], named_id.as_str());
+    assert_eq!(related[0]["title"], "Named row");
+    assert_eq!(related[0]["reason"], format!("\"waits for {named_id}\""));
+    assert_eq!(related[1]["id"], other_id.as_str());
+    assert_eq!(related[1]["reason"], "meaning rank 1");
+    assert!(answer["relatedNote"].as_str().unwrap().contains("no edge"));
+    assert!(
+        scene
+            .events()
+            .iter()
+            .all(|event| event["kind"] == "work-item.created"),
+        "the add writes no link event"
+    );
+}
+
+#[test]
 fn the_real_search_reaches_advice_for_an_open_row_in_the_advice_band() {
     let mut scene = Scene::new("real-search-advice");
     scene.env.near = portfolio::model_search(RowSearch {

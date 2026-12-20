@@ -28,6 +28,10 @@ Row: p-ma642qgxb6. Capability: `code:implement`. Decisions: D4, D5.
 3. Door: `fgos backlog query suggest [id]` answers `{ suggestions: [...] }`; reads only. Contract, routes, manifest.
 4. Tests: each signal on fixed rows in `tests/query/suggest.rs`; one wiring proof that the query writes no event.
 
+## Delivered as (facts changed on main)
+
+Three signals ship: named id, directed phrase, unordered siblings (a hint with no relation, only when one row is asked about). The shared-footprint signal needs the plans' footprints passed in by the host and is left out until phase 03 shows its precision; `reads only` holds (`Door::suggest`, wiring proof in `apps/fgos/tests/backlog_door.rs`).
+
 ## Verify
 
 `cargo test -p fgos-work-item suggest` and `cargo test -p fgos --test backlog_door --test backlog_door_schema`, then

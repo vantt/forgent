@@ -1908,6 +1908,8 @@ fn add_row(
     // write rebuilds the search index while this one reads it.
     let _held = (env.hold)(root)?;
     let mut warnings = Vec::new();
+    let mut advised: Vec<AdvisedRow> = Vec::new();
+    let mut search_unavailable = None;
     match (env.near)(root, &created.id, &path, created.content.as_bytes()) {
         Ok(RowNear {
             duplicate: Some((row_id, row_path)),
@@ -1924,15 +1926,20 @@ fn add_row(
             duplicate: None,
             advice,
         }) => {
-            for row in advice {
+            for row in &advice {
                 warnings.push(format!(
                     "near-row: {} ({}) scores {:.3}: if it is the same work, extend that row and close this one",
                     row.id, row.path, row.score
                 ));
             }
+            advised = advice;
         }
-        Err(why) => warnings.push(format!("dup-check-skipped: {why}")),
+        Err(why) => {
+            warnings.push(format!("dup-check-skipped: {why}"));
+            search_unavailable = Some(why);
+        }
     }
+    let related = related_rows(root, &created.id, &created.content, &advised);
     // The row's file is never written into the tree: it waits as a pending file until the next `fgos backlog checkpoint` renders and lands it.
     let mut answer = (env.record)(
         root,
@@ -1948,7 +1955,60 @@ fn add_row(
         &caller,
     )?;
     answer["warnings"] = json!(warnings);
+    answer["related"] = json!(related);
+    answer["relatedNote"] = json!(RELATED_NOTE);
+    if let Some(why) = search_unavailable {
+        answer["searchUnavailable"] = json!(why);
+    }
     Ok(answer)
+}
+
+/// What `related` in the `add` answer means for the adding agent.
+const RELATED_NOTE: &str = "backlog add writes no edge: link the rows that matter with `fgos backlog link` (a blocking edge you are unsure of goes `--proposed --evidence <line>`)";
+
+/// At most this many related rows are answered.
+const RELATED_MAX: usize = 3;
+
+/// The open rows a new row is related to, each with a one-line reason: the rows its text names (a directed phrase
+/// gives its words), then the near search's advice by rank. Deterministic reasons come first; a row listed once.
+fn related_rows(
+    root: &Path,
+    id: &str,
+    text: &str,
+    advised: &[AdvisedRow],
+) -> Vec<serde_json::Value> {
+    let open = open_rows(root, id).unwrap_or_default();
+    let title_of = |row: &RowFile| {
+        let text = String::from_utf8_lossy(&row.text);
+        read_backlog_item(Path::new(&row.path), &text)
+            .map(|item| item.title)
+            .unwrap_or_default()
+    };
+    let known = |candidate: &str| open.iter().any(|row| row.id == candidate);
+    let mut picked: Vec<(String, String)> = Vec::new();
+    let named = fgos_work_item::query::mentions(text, id, &known)
+        .into_iter()
+        .map(|m| (m.to, m.evidence));
+    let by_meaning = advised
+        .iter()
+        .enumerate()
+        .map(|(rank, row)| (row.id.clone(), format!("meaning rank {}", rank + 1)));
+    for (row_id, reason) in named.chain(by_meaning) {
+        if picked.len() < RELATED_MAX && !picked.iter().any(|(seen, _)| *seen == row_id) {
+            picked.push((row_id, reason));
+        }
+    }
+    picked
+        .into_iter()
+        .map(|(row_id, reason)| {
+            let title = open
+                .iter()
+                .find(|row| row.id == row_id)
+                .map(title_of)
+                .unwrap_or_default();
+            json!({ "id": row_id, "title": title, "reason": reason })
+        })
+        .collect()
 }
 
 /// One `fgos backlog add` call, as the projector read it. `input` is the `--input` file; `None` reads `stdin`.

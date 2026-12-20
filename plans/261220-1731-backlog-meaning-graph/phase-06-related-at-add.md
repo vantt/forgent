@@ -28,6 +28,10 @@ Row: p-ma642qgxb6. Capability: `code:implement`. Decisions: D4, D5.
 5. Tests: one wiring proof in `apps/fgos/tests/backlog_door.rs` (related rows answered with reasons; no event besides
    the add).
 
+## Delivered as (facts changed on main)
+
+Phase 03's recall table is not yet in; `related` reads the near search's existing advice band (the hits at or above the advice floor, at most the search's own top), not a lower floor. Ids and directed phrases come from `query::mentions`, the same reader `query suggest` uses. "Same parent" does not apply at add (a new row has no parent). The area suggestion (criterion 9, debt-ok) is not done here: named debt, the area vocabulary is a free label today (see the add contract: `area is a free label`).
+
 ## Verify
 
 `cargo test -p fgos --test backlog_door --test backlog_door_schema`, then `fgos coding test run --base <branch point>`.

@@ -49,7 +49,14 @@ pub fn suggest(
         let Some(item) = view.items.get(from).filter(|i| !is_resolved(&i.status)) else {
             continue;
         };
-        for (to, relation, signal, evidence) in mentions(view, from, text) {
+        let open = |id: &str| view.items.get(id).is_some_and(|i| !is_resolved(&i.status));
+        for Mention {
+            to,
+            relation,
+            signal,
+            evidence,
+        } in mentions(text, from, &open)
+        {
             if only.is_some_and(|o| o != from && o != to) || linked(view, item, &to) {
                 continue;
             }
@@ -78,12 +85,18 @@ pub fn suggest(
     rows
 }
 
-/// Targets the text of `from` names, with the relation a directed phrase gives (`None` for a bare mention).
-fn mentions(
-    view: &View,
-    from: &str,
-    text: &str,
-) -> Vec<(String, Option<&'static str>, &'static str, String)> {
+/// A row id a text names, with the relation a directed phrase before it gives (`None` for a bare mention).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mention {
+    pub to: String,
+    pub relation: Option<&'static str>,
+    pub signal: &'static str,
+    pub evidence: String,
+}
+
+/// The ids `text` (the text of row `from`) names that `known` accepts, in reading order. The one reader of ids and
+/// directed phrases: `suggest` calls it over the record, `backlog add` over the new row's text.
+pub fn mentions(text: &str, from: &str, known: &dyn Fn(&str) -> bool) -> Vec<Mention> {
     let lower = text.to_lowercase();
     let words: Vec<&str> = lower
         .split(|c: char| !(c.is_alphanumeric() || c == '-'))
@@ -92,23 +105,25 @@ fn mentions(
     let mut found = Vec::new();
     for (at, word) in words.iter().enumerate() {
         let id = word.trim_matches('-');
-        if id == from || !view.items.contains_key(id) {
-            continue;
-        }
-        if is_resolved(&view.items[id].status) {
+        if id == from || !known(id) {
             continue;
         }
         let directed = PHRASES
             .iter()
             .find(|(lead, _)| at >= lead.len() && words[at - lead.len()..at] == **lead);
         found.push(match directed {
-            Some((lead, relation)) => (
-                id.to_string(),
-                Some(*relation),
-                "directed-phrase",
-                format!("\"{} {id}\"", lead.join(" ")),
-            ),
-            None => (id.to_string(), None, "named-id", format!("names {id}")),
+            Some((lead, relation)) => Mention {
+                to: id.to_string(),
+                relation: Some(*relation),
+                signal: "directed-phrase",
+                evidence: format!("\"{} {id}\"", lead.join(" ")),
+            },
+            None => Mention {
+                to: id.to_string(),
+                relation: None,
+                signal: "named-id",
+                evidence: format!("names {id}"),
+            },
         });
     }
     found
