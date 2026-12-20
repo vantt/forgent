@@ -30,8 +30,11 @@ Bound row: `p-77sfl6uiyu` (P1, `supervision`).
   mọi hàng mở, mỗi lối đọc tự lọc), 5 (lý do theo tên tiêu chí), nguồn tiêu chí 5.
 - Vòng 2 (2026-12-20, owner trong chat): owner hỏi lại "không chấm điểm" (về nguyên tắc luôn có điểm; tính mỗi lần pull có
   chậm không) và đề xuất **hai đường: pull thuần, và query chủ động theo tiêu chí riêng của từng agent**. Agent đồng ý cả
-  hai ý, sửa điểm 3 thành "điểm dạng vector theo bậc" (điểm 11), thêm điểm 12 (hai đường). Đang hỏi owner trong chat: agent
-  có được nhận việc tìm qua lăng kính riêng, nhảy trước thứ tự của owner không (điểm 12).
+  hai ý, sửa điểm 3 thành "điểm dạng vector theo bậc" (điểm 11), thêm điểm 12 (hai đường).
+- Vòng 3 (owner trong chat): **query chỉ được xem; nhận việc qua pull hoặc pick, rồi claim**. Thứ tự là lời khuyên "nên làm
+  gì tiếp theo", không bắt buộc lấy đúng mục đầu. Query còn phục vụ đánh giá, tổng hợp, không chỉ chọn việc (điểm 12, 13).
+  Agent ghi: cửa `pick` đã xoá ở `6943966d04` (2026-12-15), nhận việc hôm nay là duyệt của supervisor và `backlog claim`
+  (điểm 14). Đang hỏi owner trong chat: có ghi lại khi người nhận chọn khác lời khuyên không (điểm 15).
 - Câu hỏi owner đang treo: **`q-55qektrffz`** (nguồn tín hiệu cho tiêu chí 2, 3, 6: judge phân loại một lần / suy từ cấu
   trúc / bỏ tạm). Chỉ chặn C2 cho ba tiêu chí đó.
 - Vẫn chờ phần 1 (`ds-paus4buons`, đang `open`): cách gắn hàng vào goal (tiêu chí 1, 4) và vai trò P1–P3 (điểm 10 của nó).
@@ -60,7 +63,10 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
 | 9 | Hàm nằm ở đâu | **Agent quyết (vòng 1), tạm** | `fgos-supervision` import `fgos_work_item::query` (`pull_order.rs:17-19`); `backlog query ready` chạy trong `work-item` (`apps/fgos/src/wiring/backlog_door.rs:887`). `backlog query` gọi `supervision` sẽ đảo tầng (design principle 2). `fgos coding authority locate` trả `work-item`. Quyết: hàm thứ tự chuyển xuống `packages/work-item/rust/src/query/`; dữ kiện của supervisor (flow targets, incidents) và của friction/câu hỏi đi vào như tham số dữ liệu; `pull_order.rs` thành lối gọi mỏng, xoá thân cũ cùng đợt (L10) |
 | 10 | Độ phủ từng tiêu chí, đo 2026-12-20 | Rõ (đo); nguồn cho 2, 3, 6: **`q-55qektrffz`** | (1) goal: 0/210; (2) mission: không trường nào; (3) bậc ưu tiên sản phẩm: không trường nào; (4) Done-when goal: 0 (không goal), gỡ chặn: 3/210; (5) chờ: điểm 6; (6) công sức, rủi ro: không trường nào. `priority` P1 31, P2 103, P3 76 (phủ 100% nhưng người đặt lúc add; vai trò của nó là điểm 10 của `ds-paus4buons`). Quy tắc giữ: tiêu chí chỉ vào chuỗi khi đo độ phủ đạt ngưỡng; ngưỡng do planner đặt, có báo cáo đo |
 | 11 | "Không chấm điểm" và tốc độ pull | **Agent đồng ý với owner (vòng 2), tạm** | Owner: "về nguyên tắc luôn có điểm đúng không", và tính mỗi lần pull có thể chậm. Đúng: một khoá sắp xếp chính là điểm, dạng vector; xếp theo bậc là điểm có trọng số cách nhau vô hạn. D4 của `ds-3in4yb5thk` (2026-11-26, `plans/discussions/ds-3in4yb5thk-work-item-record/DISCUSSION.md:204`) thật ra cấm hai thứ: (a) tổng có trọng số để bậc dưới bù bậc trên (lỗi của `priority-formula.mjs`); (b) một con số lưu lại mà người/agent sửa tay. Tốc độ: `pull_order.rs:256-262` gọi `what_if` cho mỗi hàng trong goal, mỗi lần tính `ready` hai lần trên cả view, nên khoảng O(n²); bench có sẵn (`packages/work-item/rust/benches/query.rs`, 1000 hàng) không đo `pull_order`. Hướng: tính vector một lần cho mỗi phiên bản view, giữ như một projection suy ra (L3: truth ở JSONL, db là view), pull và query chỉ đọc + lọc + sắp. Tiêu chí đắt (fact do judge phân loại, `q-55qektrffz`) đã được ghi lúc add nên không tính lại khi pull |
-| 12 | Hai đường: pull thuần và query chủ động | **Owner đề xuất (vòng 2); hình dạng tạm do agent viết; một câu đang hỏi** | Owner: "sẽ có 2 đường, 1 đường pull thuần và 1 đường khác query chủ động theo tiêu chí riêng của từng agent". Hình dạng: cả hai đọc cùng vector điểm (một nguồn giá trị). **Pull** = lăng kính của owner (sáu tiêu chí theo thứ tự đã đồng ý) + bộ lọc `ceiling`; là cửa duy nhất giao việc. **Query** = lăng kính do agent chọn: bộ lọc (area, component, domain, stage) và thứ tự tiêu chí riêng (ví dụ coach xếp theo chi phí chờ trước); chỉ đọc. Lăng kính owner là một lăng kính có tên của cùng query, nên không thành hai thứ tự lệch nhau như hôm nay. Đang hỏi: agent có được nhận việc tìm qua query, nhảy trước thứ tự owner không |
+| 12 | Hai đường: pull thuần và query chủ động | **Owner đề xuất (vòng 2); hình dạng tạm do agent viết; một câu đang hỏi** | Owner: "sẽ có 2 đường, 1 đường pull thuần và 1 đường khác query chủ động theo tiêu chí riêng của từng agent". Hình dạng: cả hai đọc cùng vector điểm (một nguồn giá trị). **Pull** = lăng kính của owner (sáu tiêu chí theo thứ tự đã đồng ý) + bộ lọc `ceiling`; là cửa duy nhất giao việc. **Query** = lăng kính do agent chọn: bộ lọc (area, component, domain, stage) và thứ tự tiêu chí riêng (ví dụ coach xếp theo chi phí chờ trước); chỉ đọc. Lăng kính owner là một lăng kính có tên của cùng query, nên không thành hai thứ tự lệch nhau như hôm nay. **Owner trả lời (vòng 3):** "chỉ được xem; muốn nhận vẫn phải qua pull hoặc qua pick … query/pull cho biết nên làm gì tiếp theo chứ không phải strictly pick cái đó, chọn làm cái nào thì pick và claim". Thứ tự là lời khuyên; chọn và nhận là việc riêng |
+| 13 | Query không chỉ để chọn việc | **Owner (vòng 3)** | "việc query cung cấp năng lực để làm các việc khác như đánh giá, tổng hợp, không chỉ là pick work". Hệ quả hình dạng: query trả từng hàng kèm cả vector và lý do, không chỉ danh sách id, để thư ký (báo cáo portfolio), coach (hàng có chi phí chờ cao), owner (goal nào đứng yên) dùng lại. Gom nhóm (theo goal, area, tiêu chí) là việc của bên dùng; chưa thêm verb tổng hợp nào cho tới khi có người dùng thật (RUL104) |
+| 14 | Cửa nhận việc hôm nay | Rõ (git) | `fgos pick`/`take` đã xoá ở `6943966d04` (2026-12-15, "delete Work, port none"); nhận việc hôm nay: supervisor duyệt theo pull, và `fgos backlog claim <plan:dir|discussion:id>`. Discussion này không dựng lại `pick`: thứ tự chỉ khuyên, cửa nhận việc nằm ngoài phạm vi. Nếu cần một cửa nhận một hàng lẻ, đó là hàng backlog riêng |
+| 15 | Ghi lại khi chọn khác lời khuyên | **Đang hỏi owner trong chat (vòng 3)** | Đề xuất: khi supervisor hay agent nhận một việc không phải mục đầu của lăng kính owner, cửa nhận ghi một fact nhẹ (lời khuyên đầu là gì, đã chọn gì, một dòng vì sao). Lợi: là dữ liệu duy nhất để kiểm thứ tự bậc của sáu tiêu chí, việc owner đã đồng ý "phase đo kiểm lại". Hại: thêm một fact ở cửa nhận (RUL104 cần owner chọn) |
 
 ## 4. Quyết định đã chốt
 
@@ -79,6 +85,10 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
   thuần và 1 đường khác query chủ động theo tiêu chí riêng của từng agent." Agent trả lời: đồng ý luôn có điểm (vector theo
   bậc); D4 cấm tổng có trọng số và số lưu sửa tay, không cấm vector suy ra; đề xuất tính vector một lần mỗi phiên bản view;
   đồng ý hai đường dùng chung vector. Hỏi lại trong chat về quyền nhận việc qua query (điểm 12).
+- 2026-12-20 Vòng 3, owner trong chat, nguyên văn: "chỉ được xem; muốn nhận vẫn phải qua pull hoặc qua pick. cái này em
+  advise, thực chất là query/pull cho biết nên làm gì tiếp theo chứ không phải strictly pick cái đó, chọn làm cái nào thì pick
+  và claim. việc query cung cấp năng lực để làm các việc khác như đánh giá, tổng hợp, không chỉ là pick work". Agent ghi điểm
+  12 (trả lời), 13, 14; hỏi điểm 15 trong chat.
 - 2026-12-20 07:10 Vòng 1 (shaper `ds-sknrxghtdg`). Scout: `ready.rs`, `pull_order.rs`, callers (`backlog_door.rs:887`,
   `wake.rs:640,843`), authority locate (→ `work-item`), độ phủ trên 210 hàng mở, friction và câu hỏi trên store chung. Agent
   quyết tạm điểm 3, 4, 5, 8, 9 và nguồn tiêu chí 5 (lý do ở §3). Hỏi owner `q-55qektrffz` (nguồn tín hiệu tiêu chí 2, 3, 6;
@@ -101,7 +111,9 @@ phiên bản view và giữ như projection suy ra (không ai sửa tay, dựng 
 
 **Hai đường trên cùng vector.** *Pull* (supervisor, giao việc): lăng kính owner, thứ tự bậc bên dưới, lọc `ceiling`; là
 cửa duy nhất giao việc. *Query* (mọi agent, chỉ đọc): lăng kính riêng, chọn bộ lọc và thứ tự tiêu chí. Lăng kính owner là
-một lăng kính có tên của query, nên `ready`, `order` và pull không lệch nhau. Quyền nhận việc qua query: đang hỏi (§3 điểm 12).
+một lăng kính có tên của query, nên `ready`, `order` và pull không lệch nhau. **Thứ tự chỉ khuyên, không nhận việc**:
+query chỉ đọc; nhận việc qua pull (supervisor duyệt) hoặc `backlog claim`, và người nhận được chọn khác lời khuyên (owner,
+vòng 3). Query trả cả vector và lý do, để đánh giá và tổng hợp, không chỉ để chọn việc.
 
 **Chuỗi khoá theo bậc của lăng kính owner** (bậc trước thắng, bậc sau chỉ phá hoà):
 P0 và phụ thuộc của nó → việc chặn dòng chảy → một chỗ cho hàng không goal → goal active theo hạng → trong goal:
