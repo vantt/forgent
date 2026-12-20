@@ -11,7 +11,7 @@ createdBy: agent:claude-oc4v@fg-server2
 
 # Why
 
-Linked worktrees never carry .fgos/ (ADR0020), yet some tests read the project config from the repository root they run in. In a worktree readProjectConfig answers {} for the absent file, so test/config/verify-regenerate-formats-rust.test.mjs dies with 'Cannot destructure property regenerate of config.verify', and the @fgos:doc config-render check fails too. fgos coding verify run in a fresh worktree therefore shows red that main does not (seen 2026-12-20 on a host-resolver fix). A lead's own verify and the closing gate carry the same false red.
+Linked worktrees never carry .fgos/, per D-ADR0020 (block .fgos/ from worker worktrees), yet some tests read the project config from the repository root they run in. In a worktree readProjectConfig answers {} for the absent file, so test/config/verify-regenerate-formats-rust.test.mjs dies with 'Cannot destructure property regenerate of config.verify', and the @fgos:doc config-render check fails too. fgos coding verify run in a fresh worktree therefore shows red that main does not (seen 2026-12-20 on a host-resolver fix). A lead's own verify and the closing gate carry the same false red.
 
 # Done when
 
