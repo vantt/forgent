@@ -12,6 +12,11 @@ Bound row: `p-ma642qgxb6` (P2, area `work-item`). Nguồn: cuộc trao đổi ow
 
 ## 1. Trạng thái hiện tại
 
+- Vòng 4 (2026-12-20). Owner đồng ý chuỗi **vision → mission → strategic theme → goal → work item**, tên *strategic theme*,
+  GA–GE là theme, goal là kết quả cụ thể **phẳng** dưới một theme; goal đầu tiên "vòng đời seat và account ổn định" thuộc GB;
+  goal là thước value/impact và làm việc tiếp theo cụ thể (mục 3, điểm 23–31). Rà chuỗi (điểm 28) cho thấy không tầng nào
+  nối tầng trên bằng dữ kiện máy đọc được. Đang mở: chia phạm vi plan này với các hàng tách riêng (điểm 28); cách theme được
+  quản lý (điểm 26). Mục 6 dựng lại.
 - Vòng 3, cuối (2026-12-20). Owner đồng ý bộ goal xếp hạng **GA thông+nhanh > GB ổn định > GC tự chủ cho head > GD ranh
   giới component/harness không hardcode > GF phục vụ project khác > GE đa nền tảng** (mục 3, điểm 18, 19). Chưa có goal nào
   trong store; không có thư ký sống trong danh sách head (`fgos mailbox list`), đang hỏi owner ai ghi goal vào store.
@@ -94,7 +99,7 @@ cách gắn hàng; mọi chi tiết khác của mô hình goal nằm ngoài ph�
 | 28 | Rà toàn chuỗi vision → mission → strategic theme → goal → work item (owner đồng ý chuỗi và tên *strategic theme*, vòng 4) | Đã rà (vòng 4), chờ owner chọn phạm vi | **Vision:** câu định vị ở `README.md`/`AGENTS.md`; chữ "vision" còn được dùng cho tầm nhìn của một component (`docs/platform/packaging-distribution/vision.md`): trùng tên. **Mission:** đặt đúng chỗ (D-ADR0035, `core/instructions/mission-boundary.md`, luôn nạp) nhưng không máy nào đọc: không hàng nào mang mission; lệnh 12-04 "tối đa một lane cho chính fgOS" chưa thực thi. **Theme:** nằm trong `plans/standing-orders.md` lẫn với lệnh vận hành (thứ tự plan, trần, chia máy), 18 mục, không có trạng thái active/hết hạn hay ngày xem lại; thêm lane ở program board và `product-priority-order` cũng đóng vai theme; hàng `p-jfa2jsuhil` còn muốn đưa lệnh "làm tháng 11 trước" vào luật luôn nạp. **Goal:** cơ chế đủ (item `workType: goal`, rank, `reviewed`, `active`, `ceiling`, `pull_order`, nhắc goal-list theo `supervisor.goalListMinActive`=1) nhưng **0 goal**; kho câu hỏi không có câu goal-list nào đang mở; `backlog query ready` xếp theo `created` trong khi `pull_order` xếp theo chuỗi khoá: **hai thứ tự** cho cùng câu hỏi; gateway còn `goalTier` (`p-7fdjwopmmw`); `p-28dd950c` (multi-focus) có trước D5. **Work item:** `priority` P1–P3 bắt buộc trên 488 file hàng (74/233/181) nhưng D5(d) đã đưa nó ra khỏi xếp hạng: tín hiệu kép (chính shaper đã dùng P1 để chọn); chỉ 7 hàng có `ceiling` (6 `execute`, 1 `plan`), mà admission giữ mọi plan không có hàng `ceiling` ≥ `execute`: ai đặt `ceiling` chưa rõ; `backlog query order` trả 480 hàng ở tầng 0 và 3 ở tầng 1: **đồ thị phụ thuộc gần như rỗng**; 0 hàng có `goal`. **Hệ quả:** không tầng nào nối với tầng trên bằng dữ kiện máy đọc được; thứ tự nhận việc thực tế chỉ còn P0, flow-blocker và tuổi |
 | 29 | Lệnh 12-04 "tối đa một lane cho chính fgOS" | Owner làm rõ (vòng 4) | Owner: không có trường hợp vừa làm fgOS vừa làm project khác trong cùng chỗ: project khác làm ở working folder khác, dùng fgOS đã compile; khó khăn chỉ ở chỗ fgOS dùng chính nó để cải thiện chính nó. **Hệ quả:** mọi lane trong repo này đều là việc fgOS; câu lệnh 12-04 bước 3 (bản thư ký ghi) không áp được như một trần lane và **bỏ khỏi danh sách cần thực thi** (điểm 28). Ranh giới mission trong repo này đọc lại thành: một thay đổi fgOS phục vụ việc project khác dùng fgOS (#1/#2), hay chỉ phục vụ việc fgOS tự-host (#3, ví dụ đau của tự build, land, release trên chính mình). Đó là cách đọc tiêu chí 2. Câu chữ bước 3 trong `standing-orders.md` cần thư ký sửa cho khớp |
 | 30 | `goalTier` thật ra là gì | Đọc lại theo yêu cầu owner (vòng 4); shaper đã mô tả sai | **Hai vai:** (1) **mốc giao hàng có danh sách đích**: item đánh dấu `mvp` hoặc `milestone` mang mảng `targets` (các item phải xong), đóng khi mọi target xong (`docs/knowledge/how-to-close-out-a-goaltier-milestone-mvp-item-once-all-its/`); dùng làm lộ trình thật, ví dụ MVP `tsk-4bc` "install/setup/doctor ổn định" có target là bốn milestone `tsk-3nx`, `tsk-4c05`, `tsk-3uj`, `tsk-2jc` (`docs/platform/packaging-distribution/history/distribution-vision.md` §6); (2) **khoá sắp xếp** đầu tiên của `fgos triage`. Hội đồng D5 (ds-3in4yb5thk) chỉ cân vai (2) ("hai tầng trộn độ quan trọng với tầm thời gian") khi bỏ nó; vai (1) chính là "goal cụ thể có tập việc" owner muốn: nó sống tiếp một nửa qua trường `goal` (hàng trỏ goal, ngược chiều `targets`), mất tầng MVP chứa milestone và bước đóng khi đủ target. Bị xoá ở rc.24 (2026-12-14, CHANGELOG). **Gateway:** `apps/fgos-gateway/src` không còn `goal-tier` từ `0cc9002e66` (2026-12-16), nên hàng `p-7fdjwopmmw` (P1) đã lỗi thời; mục "bỏ goalTier khỏi gateway" ở điểm 28 rút lại |
-| 31 | Goal phẳng hay lồng MVP → milestone | Owner nhờ khuyên (vòng 4); **shaper khuyên: phẳng, tạm** | Lý do: (a) mục đích goal ở đây là làm việc tiếp theo cụ thể; một goal phẳng cụ thể đã thu còn ~13 hàng; (b) thứ tự bên trong goal là việc của cạnh `depends-on` và số gỡ chặn (plan này dựng), không cần một tầng; mốc trong goal là phụ thuộc, không phải cấp; (c) lần lồng trước (`goalTier` MVP → milestone) công cụ không theo kịp: `fgos rollup` không đọc `targets`, phải theo dõi bằng tay (`distribution-vision.md` §6), chỉ vài lần dùng thật; (d) mỗi tầng thêm là thêm thứ owner phải đặt và xem lại (ưu tiên 2). Goal quá to thì tách thành hai goal cùng theme, xếp hạng. **Giữ lại phần đã mất đáng giá:** bước đóng goal: goal xong khi Done-when đạt, và `backlog query goal <id>` cho thấy hàng còn mở của nó. **Điều kiện xem lại:** một goal thường xuyên giữ quá ~20 hàng mở, hoặc có những chặng cần Done-when khác nhau: khi đó lồng goal qua cạnh `parent` đã có |
+| 31 | Goal phẳng hay lồng MVP → milestone | **Owner đồng ý: goal phẳng dưới theme (vòng 4), chưa D-ID** | Lý do: (a) mục đích goal ở đây là làm việc tiếp theo cụ thể; một goal phẳng cụ thể đã thu còn ~13 hàng; (b) thứ tự bên trong goal là việc của cạnh `depends-on` và số gỡ chặn (plan này dựng), không cần một tầng; mốc trong goal là phụ thuộc, không phải cấp; (c) lần lồng trước (`goalTier` MVP → milestone) công cụ không theo kịp: `fgos rollup` không đọc `targets`, phải theo dõi bằng tay (`distribution-vision.md` §6), chỉ vài lần dùng thật; (d) mỗi tầng thêm là thêm thứ owner phải đặt và xem lại (ưu tiên 2). Goal quá to thì tách thành hai goal cùng theme, xếp hạng. **Giữ lại phần đã mất đáng giá:** bước đóng goal: goal xong khi Done-when đạt, và `backlog query goal <id>` cho thấy hàng còn mở của nó. **Điều kiện xem lại:** một goal thường xuyên giữ quá ~20 hàng mở, hoặc có những chặng cần Done-when khác nhau: khi đó lồng goal qua cạnh `parent` đã có |
 | 12 | Prior art đồ thị cạnh có kiểu | Rõ (git) | Plan `work-graph-intelligence` (2026-07-17/18, `033ec6acbb`..`84a71355a5`): cycle guard ở cửa ghi duy nhất, đồ thị cạnh có kiểu gộp deps+parent, `discoveredFrom` do runner báo qua kênh report-not-write. Planner đọc lại trước khi thiết kế T1/T5: kênh report-not-write là mẫu sẵn cho "máy đề xuất, không tự ghi" |
 
 Prior art cần đọc trước khi thiết kế (RUL: before-touching-code): `git log -S` trên `relatesTo`, `discoveredFrom`,
@@ -136,32 +141,39 @@ phần `priority` còn sống hay không.
 - 2026-12-20 Owner: ""tối đa một lane cho chính fgOS" chưa hiểu. nếu anh hiểu thì sẽ không có case vừa làm fgos và vừa làm project khác. project khác nếu làm sẽ được làm ở working folder khác và sử dụng fgos đã compile sẵn, chỉ khó khăn ở chổ fgos sử dụng chính nó để cải thiện chính nó." (mục 3, điểm 29)
 - 2026-12-20 Owner: "goalTier hình như có mục đích khác, đang dùng sai keyword/concept, đọc lại chi tiết" (mục 3, điểm 30).
 - 2026-12-20 Shaper hỏi goal cần tầng lồng MVP → milestone hay phẳng. Owner: "advise đi". Shaper khuyên phẳng, có điều kiện xem lại (mục 3, điểm 31).
+- 2026-12-20 Owner: "đồng ý: goal phẳng dưới theme".
 
 ## 6. Thiết kế đề xuất `{#design}`
 
 Toàn bộ mục này là **đề xuất**; chỉ mục tiêu (mục 2) và bộ tiêu chí (mục 3, điểm 13) đã được owner đồng ý, chưa thành D-ID.
 
-**Đích:** một câu trả lời "làm gì tiếp theo" có giải thích: danh sách hàng `ready` xếp theo giá trị, mỗi hàng kèm vì sao
-(goal nào, mission nào, gỡ chặn bao nhiêu, ai đang chờ, tốn bao nhiêu). Hệ gồm ba tầng, tầng dưới không biết tầng trên.
+**Đích:** một câu trả lời "làm gì tiếp theo" cụ thể và có giải thích: danh sách hàng `ready` xếp theo giá trị, mỗi hàng kèm vì
+sao (goal nào, đóng góp gì vào Done-when, gỡ chặn bao nhiêu, ai đang chờ, tốn bao nhiêu).
+
+**Chuỗi giá trị (owner đồng ý vòng 4):** vision (`README.md`) → mission (D-ADR0035) → **strategic theme** (ưu tiên của giai
+đoạn, lời owner, hiện là GA–GE) → **goal** (kết quả cụ thể, phẳng, thuộc một theme, Done-when đo được, có thứ hạng; item
+`workType: goal` đã có trong work-item) → work item (trỏ tới một goal qua trường `goal`). Goal là thước đo: giá trị một hàng
+= đóng góp vào Done-when của goal active, theo hạng goal; goal cụ thể thu tập ứng viên lại, không phải chấm cả backlog. Goal
+đóng khi Done-when đạt; `backlog query goal <id>` cho thấy hàng còn mở của nó.
+
+Hệ gồm ba tầng, tầng dưới không biết tầng trên.
 
 1. **Tầng ràng buộc: đồ thị cạnh đúng.** Cạnh đã duyệt sống trong event store của work-item; `fgos-graph` (`packages/graph`)
-   tính tầng, chu trình, đường tới hạn, số hàng gỡ chặn. Lý do chọn `fgos-graph` thay vì graph pkm: graph pkm dựng từ
-   Markdown render lúc `checkpoint` nên trễ và không thấy cạnh đề xuất; hai kho cho cùng dữ kiện trái L3; `graph.v1.json` đã
-   có `depends-on`, `waits-for`, `related`; 484 hàng mở trong giới hạn 20000 nút (`q-pz74rkggf3`). Cạnh có kiểu, hướng, bằng
-   chứng, trạng thái "đề xuất"; máy chỉ tự ghi cạnh không chặn; cạnh chặn chờ duyệt (`q-rkf62y32md`). Mở rộng các cờ đã có
-   của `backlog link` (`--depends-on`, `--discovered-from`, `--merged-into`, `--parent`), không thêm kiểu trùng nghĩa.
-2. **Tầng tín hiệu: suy ra, không điền tay.** pkm sinh ứng viên theo thứ hạng (hàng xóm gần nghĩa, goal gần nhất cho hàng
-   chưa gắn goal); tín hiệu tất định (id nhắc trong văn bản, component sở hữu, footprint chồng nhau); friction và câu hỏi
-   treo cho chi phí chờ; một bước phán xét gán kiểu, hướng, bằng chứng trên ứng viên đã lọc (`q-oi4vihujeg`). Corpus rộng
-   (hàng `done`, plan) là không gian semantic-search mới, ngưỡng đo riêng. Mỗi tín hiệu đi kèm độ phủ đo được.
-3. **Tầng giá trị: xếp hạng và giải thích.** Gộp sáu tiêu chí theo thứ tự owner đồng ý: goal/`goalRank` → mission →
-   bậc ưu tiên sản phẩm → impact đồ thị → chi phí chờ → công sức và rủi ro. Cách gộp còn mở (mục 3, điểm 14). Chỉ đọc, không
-   ghi trường `priority` nào lên hàng: thứ tự là truy vấn trên view hiện tại, nên không có điểm cũ nằm lại như công thức
-   `priority` đã xoá.
+   tính tầng, chu trình, đường tới hạn, số hàng gỡ chặn (`q-pz74rkggf3`). Hôm nay đồ thị gần như rỗng (`backlog query order`:
+   480 hàng tầng 0, 3 hàng tầng 1). Cạnh có kiểu, hướng, bằng chứng, trạng thái "đề xuất"; máy chỉ tự ghi cạnh không chặn;
+   cạnh chặn chờ duyệt (`q-rkf62y32md`). Mở rộng các cờ đã có của `backlog link`, không thêm kiểu trùng nghĩa.
+2. **Tầng tín hiệu: suy ra, không điền tay.** pkm sinh ứng viên theo thứ hạng (hàng xóm gần nghĩa, goal gần nhất); tín hiệu
+   tất định (id nhắc trong văn bản, component sở hữu, footprint chồng nhau): **component sở hữu là cách chính để gắn hàng vào
+   goal**, vì một goal cụ thể nêu được component của nó; friction và câu hỏi treo cho chi phí chờ; bước phán xét gán kiểu,
+   hướng, bằng chứng trên ứng viên đã lọc (`q-oi4vihujeg`). Mỗi tín hiệu đi kèm độ phủ đo được.
+3. **Tầng giá trị: một thứ tự duy nhất.** Nối dài chuỗi khoá đã có ở `packages/supervision/rust/src/pull_order.rs` (P0, việc
+   chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng với hàng gỡ chặn trước, tuổi) bằng sáu tiêu chí; `backlog query
+   ready` dùng cùng thứ tự đó (hôm nay nó xếp theo `created`, lệch spec). Không điểm số, không lưu thứ hạng. Tiêu chí 2
+   (mission) trong repo này đọc là: thay đổi phục vụ project khác dùng fgOS (#1/#2) hay chỉ phục vụ fgOS tự-host (#3).
 
-**Bộ goal đầu tiên (owner đồng ý vòng 3, chưa D-ID), xếp hạng và Done-when đề xuất:**
+**Bộ theme (owner đồng ý vòng 3, đặt lại thành theme ở vòng 4, chưa D-ID), xếp hạng và hướng đo đề xuất:**
 
-| Hạng | Goal | Done-when đề xuất |
+| Hạng | Theme | Hướng đo (goal cụ thể dưới theme sẽ mang Done-when thật) |
 |---|---|---|
 | 1 | GA thông + nhanh: land, merge slot, release, thời gian gate, đĩa/RAM | rc publish xanh liên tục; land chờ slot dưới X phút; 7 ngày không cạn đĩa hay RAM |
 | 2 | GB ổn định: test chập chờn, trunk đỏ, mất dữ liệu | trunk xanh N ngày liên tiếp; không test chập chờn dưới tải |
@@ -170,7 +182,9 @@ Toàn bộ mục này là **đề xuất**; chỉ mục tiêu (mục 2) và bộ
 | 5 | GF phục vụ project khác (mission #1/#2) | (chưa đề xuất số; cần một project ngoài dùng được) |
 | 6 | GE đa nền tảng Windows/macOS | (theo quyết định owner 2026-11-13: Windows "installs and activates") |
 
-X, N là chỗ trống, chốt khi khai goal vào store.
+X, N là chỗ trống. Goal cụ thể đầu tiên: **"vòng đời seat và account ổn định"** thuộc GB (bật/đóng pane, bật seat, chọn
+account, rotate account, sức khoẻ account), component `terminal-control`, `session-host`, `seat-binding`,
+`derive-executor-facts`, `execution-doctor-judgments`; Done-when chờ chốt.
 
 Phase đo đi trước: recall@k của cạnh `dependsOn` đã khai, độ chính xác khớp goal, độ phủ từng tín hiệu. Tín hiệu nào phủ
 thấp thì không được dùng để xếp hạng cho tới khi phủ đủ.
