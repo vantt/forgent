@@ -1,5 +1,5 @@
 // Requires a Git write (seals and publishes history onto Git refs).
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 //! A process's repeat read: answered from what the last read concluded only
 //! while every real input it observes is exactly the remembered one.
 use crate::reader_support::*;

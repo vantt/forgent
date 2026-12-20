@@ -1,5 +1,5 @@
 // Requires a supported platform (`append::append`) and a Git write (`seal` and `sync`).
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod common;
 mod reader_support;
 mod sync_support;
@@ -274,7 +274,6 @@ fn legacy_is_distributed_only_at_the_tracked_fence_pin() {
 
 #[test]
 fn v_event_real_sigkill_after_seal_cas_then_sync_recovers_receipt_and_publishes() {
-    use std::os::unix::process::ExitStatusExt;
     use std::{
         io::{BufRead, BufReader},
         process::{Command, Stdio},
@@ -307,7 +306,12 @@ fn v_event_real_sigkill_after_seal_cas_then_sync_recovers_receipt_and_publishes(
     let (result, line) = reached.expect("seal checkpoint not reached");
     result.unwrap();
     assert_eq!(line.trim(), "STOP");
-    assert_eq!(status.signal(), Some(9));
+    assert!(!status.success());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(status.signal(), Some(9));
+    }
     a.sync(false).unwrap();
     a.append(1);
     a.sync(false).unwrap();

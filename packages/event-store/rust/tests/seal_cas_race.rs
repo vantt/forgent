@@ -1,5 +1,5 @@
 // Requires a Git write (`seal` writes Git refs) and a supported platform (`append::append`).
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 use crate::common;
 use crate::common::Repo;
 use fgos_event_store::{
@@ -31,12 +31,7 @@ fn two_independent_stores_with_one_machine_ref_have_one_cas_winner() {
         root: r.layout.common_dir.join("fgos/events-other"),
     };
     std::fs::create_dir_all(other.root.join("locks")).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(
-        other.root.join("locks"),
-        std::fs::Permissions::from_mode(0o700),
-    )
-    .unwrap();
+    common::private_store_dirs(&other.root);
     append(
         &other,
         &r.registry,

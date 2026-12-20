@@ -1,5 +1,5 @@
 // Requires a Git write (`seal_checkpointed` writes Git refs).
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 //! A seal that publishes and verifies new commits moves the history checkpoint file to them, so the
 //! next process's read continues from the sealed commit instead of walking it again.
 use crate::common::Repo;

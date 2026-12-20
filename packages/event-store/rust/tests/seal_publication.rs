@@ -1,5 +1,5 @@
 // Requires a Git write (`seal` writes Git refs) and a supported platform (`append::append`).
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 use crate::common;
 use crate::common::Repo;
 use fgos_event_store::{
@@ -40,10 +40,18 @@ fn exact_changeset_bytes_determinism_receipt_deletion_and_private_git_context() 
     std::fs::write(r.root.join("untracked"), "keep").unwrap();
     let hooks = r.layout.common_dir.join("hooks");
     let marker = r.root.join("hook-ran");
+    let hook = format!("#!/bin/sh\ntouch '{}'\n", marker.display());
+    #[cfg(unix)]
     fgos_process::test_support::install_script(
         &hooks.join("reference-transaction"),
-        format!("#!/bin/sh\ntouch '{}'\n", marker.display()).as_bytes(),
+        hook.as_bytes(),
     );
+    // Git for Windows runs a hook through its own `sh` whatever the file mode, so no executable bit is needed.
+    #[cfg(windows)]
+    {
+        std::fs::create_dir_all(&hooks).unwrap();
+        std::fs::write(hooks.join("reference-transaction"), hook).unwrap();
+    }
     let head = std::fs::read(r.layout.common_dir.join("HEAD")).unwrap();
     assert_eq!(run(&r).last_seq, 3);
     let receipt = Receipt::read(&r.layout.stream(&r.stream).sealed()).unwrap();

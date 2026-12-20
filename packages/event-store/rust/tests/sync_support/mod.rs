@@ -43,8 +43,7 @@ impl World {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&root).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        common::private_dir(&root);
         let remote = root.join("remote.git");
         git(&root, &["init", "--bare", "-q", remote.to_str().unwrap()]);
         Self { root, remote }
@@ -60,8 +59,7 @@ impl World {
                 root.to_str().unwrap(),
             ],
         );
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        common::private_dir(&root);
         let driver = GitDriver::new(&self.root).unwrap();
         let repo = match driver.resolve_repo(&root, &root).unwrap() {
             ResolveRepo::Repository(r) => r,
@@ -76,9 +74,7 @@ impl World {
         )
         .unwrap();
         fs::create_dir_all(layout.root.join("locks")).unwrap();
-        for p in [layout.common_dir.join("fgos"), layout.root.join("locks")] {
-            fs::set_permissions(p, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        common::private_store_dirs(&layout.root);
         Clone {
             root,
             driver,

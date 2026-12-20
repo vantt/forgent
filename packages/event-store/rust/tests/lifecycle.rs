@@ -1,5 +1,5 @@
 // Requires a supported platform (`lifecycle::maintain`, `append::append`) and a Git write (`seal`).
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 //! Owning proof of the maintain policy of the lifecycle triggers: what a trigger seals, when a publish is due,
 //! and that one failing step does not stop the next.
 use crate::common::Repo;
@@ -25,8 +25,7 @@ impl World {
             repo.root.display().to_string().replace('/', "_")
         ));
         fs::create_dir_all(&state).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+        crate::common::private_dir(&state);
         let (_, machine) = fgos_identity::machine::mint(&state, "lifecycle-host").unwrap();
         Self {
             repo,

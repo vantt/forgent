@@ -1,4 +1,6 @@
 // Requires a supported platform (`append::append`) and a Git write (`sync`).
+// Named gap (Windows): this test counts the Git children the store starts by putting a `git` wrapper script first on
+// PATH; a Windows process search finds `git.exe` and never a script of that name, so the wrapper sees no call.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 //! Own binary: the Git driver resolves its `git` once per process, so the counting
 //! wrapper must be on PATH before the first driver exists and no sibling test may race it.

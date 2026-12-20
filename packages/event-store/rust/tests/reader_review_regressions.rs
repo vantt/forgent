@@ -1,5 +1,5 @@
 // Requires a Git write (seals and publishes history onto Git refs).
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 use crate::reader_support::*;
 use fgos_event_store::{
     cursor::Cursor,

@@ -1,4 +1,6 @@
 // Requires a Git write (`seal_checkpointed` writes Git refs).
+// Named gap (Windows): this test counts the Git children the store starts by putting a `git` wrapper script first on
+// PATH; a Windows process search finds `git.exe` and never a script of that name, so the wrapper sees no call.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 //! How many git processes one seal and one checkpointed read start. The Git driver finds `git`
 //! once per process on PATH, so this binary puts a logging `git` first on PATH before any driver

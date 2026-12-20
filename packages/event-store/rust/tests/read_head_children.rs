@@ -1,7 +1,10 @@
 // Requires a Git write (seals and publishes history onto Git refs).
+// Named gap (Windows): this test counts the Git children the store starts by putting a `git` wrapper script first on
+// PATH; a Windows process search finds `git.exe` and never a script of that name, so the wrapper sees no call.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 //! An Event Store read observes HEAD in the listing that reads the event refs: an attached HEAD costs
 //! no separate HEAD children; a detached or unborn HEAD keeps the two-child observation.
+mod common;
 mod reader_support;
 use fgos_event_store::{
     cursor::Cursor,

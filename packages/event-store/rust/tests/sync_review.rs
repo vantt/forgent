@@ -1,5 +1,5 @@
 // Requires a supported platform (`append::append`) and a Git write (`sync` and `seal`).
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(target_os = "linux", target_os = "macos", windows))]
 use crate::reader_support;
 use crate::sync_support::*;
 use fgos_event_store::{envelope::Seal, errors::ErrorCode, sync::sync_status};
@@ -177,7 +177,6 @@ fn sync_record_rejects_unknown_fields_and_versions() {
 
 #[test]
 fn real_sigkill_after_merge_cas_before_push_authenticates_only_the_recorded_candidate() {
-    use std::os::unix::process::ExitStatusExt;
     use std::{
         io::{BufRead, BufReader},
         process::{Command, Stdio},
@@ -217,7 +216,13 @@ fn real_sigkill_after_merge_cas_before_push_authenticates_only_the_recorded_cand
         remote
     );
     child.kill().unwrap();
-    assert_eq!(child.wait().unwrap().signal(), Some(9));
+    let status = child.wait().unwrap();
+    assert!(!status.success());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(status.signal(), Some(9));
+    }
     b.sync(false).unwrap();
     assert_eq!(b.tip(), merged);
     assert_eq!(

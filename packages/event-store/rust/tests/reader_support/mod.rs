@@ -28,8 +28,7 @@ impl Fixture {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&root).unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        crate::common::private_dir(&root);
         assert!(Command::new("git")
             .args(["init", "-q"])
             .arg(root.join("repo"))
@@ -54,11 +53,6 @@ impl Fixture {
         .unwrap();
         let layout = Layout::from_common_dir(Some(repo.common_dir())).unwrap();
         fs::create_dir_all(layout.root.join("locks")).unwrap();
-        fs::set_permissions(
-            layout.common_dir.join("fgos"),
-            fs::Permissions::from_mode(0o700),
-        )
-        .unwrap();
         assert!(Command::new("git")
             .arg("-C")
             .arg(root.join("repo"))
@@ -67,7 +61,7 @@ impl Fixture {
             .status()
             .unwrap()
             .success());
-        fs::set_permissions(layout.root.join("locks"), fs::Permissions::from_mode(0o700)).unwrap();
+        crate::common::private_store_dirs(&layout.root);
         Self {
             root,
             repo,

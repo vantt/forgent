@@ -39,11 +39,7 @@ impl Repo {
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&root).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
-        }
+        private_dir(&root);
         let mut git = Command::new("git");
         for (k, _) in std::env::vars_os() {
             if k.to_string_lossy().starts_with("GIT_") {
@@ -66,21 +62,7 @@ impl Repo {
         .unwrap();
         let layout = Layout::from_common_dir(Some(&root.join(".git"))).unwrap();
         fs::create_dir_all(layout.root.join("locks")).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(
-                layout.common_dir.join("fgos"),
-                fs::Permissions::from_mode(0o700),
-            )
-            .unwrap();
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(layout.root.join("locks"), fs::Permissions::from_mode(0o700))
-                .unwrap();
-        }
+        private_store_dirs(&layout.root);
         Self {
             root,
             layout,
@@ -165,4 +147,28 @@ pub fn batch(origin: &str, first: u64, n: usize) -> Vec<u8> {
     };
     bytes.extend(m.canonical_line().unwrap());
     bytes
+}
+
+/// A directory only its owner may write: mode 0700 on Unix; on Windows a directory under the user's profile
+/// already is (its access list comes from the profile).
+pub fn private_dir(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+}
+
+/// The directories a store requires private: the event root's parent and its `locks`. Where there is no mode the
+/// store's own `prepare_directories` is the door that makes them so.
+pub fn private_store_dirs(root: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        private_dir(root.parent().unwrap());
+        private_dir(&root.join("locks"));
+    }
+    #[cfg(windows)]
+    fgos_event_store::locks::prepare_directories(root).unwrap();
 }
