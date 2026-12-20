@@ -459,6 +459,36 @@ pub fn is_own_temporary(name: &str) -> bool {
         })
 }
 
+/// Removes one temporary; `Ok(false)` means a writer is moving it right now and it is left for the next sweep.
+#[cfg(not(windows))]
+fn remove_temporary(path: &Path) -> io::Result<bool> {
+    fs::remove_file(path).map(|()| true)
+}
+
+/// Windows deletes the file object, not the name: a delete issued by name while a writer renames the same
+/// file into place would take the writer's finished file with it. The sweep instead opens the temporary
+/// with delete-on-close and without delete sharing, so the writer's rename either happened before the open
+/// (the name is gone: `NotFound`) or is refused for as long as the sweep holds it (`Ok(false)`).
+#[cfg(windows)]
+fn remove_temporary(path: &Path) -> io::Result<bool> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+    use windows_sys::Win32::Storage::FileSystem::{
+        DELETE, FILE_FLAG_DELETE_ON_CLOSE, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ,
+        FILE_SHARE_WRITE,
+    };
+    match OpenOptions::new()
+        .access_mode(DELETE)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+    {
+        Ok(_) => Ok(true),
+        Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// Remove temporaries a killed or failed write left in `dir` (this crate keeps a
 /// failed temporary for diagnosis), then sync the directory when any was removed.
 /// Recovery only: the caller must exclude every live writer of `dir`. A missing
@@ -474,8 +504,9 @@ pub fn sweep_stale_temps(dir: &Path) -> io::Result<usize> {
     for entry in entries {
         let entry = entry?;
         if entry.file_name().to_str().is_some_and(is_own_temporary) {
-            match fs::remove_file(entry.path()) {
-                Ok(()) => removed += 1,
+            match remove_temporary(&entry.path()) {
+                Ok(true) => removed += 1,
+                Ok(false) => {}
                 // A writer that holds only its own lock (the seal lock, not the append lock the sweeping
                 // callers hold) renamed this temporary into place between our directory listing and this
                 // removal: the temporary is gone, which is what the sweep wanted.
