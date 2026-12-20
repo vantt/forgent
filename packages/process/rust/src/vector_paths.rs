@@ -41,8 +41,12 @@ fn rewrite_rooted_words(text: &str, spell: &dyn Fn(&str) -> String) -> String {
             at += 1;
             continue;
         }
+        // A word ends at a delimiter, or at an escaped quote (`\"`) that closes a string inside the text.
         let end = (at..chars.len())
-            .find(|&n| matches!(chars[n], ' ' | '"' | '\'' | ')' | ']' | ','))
+            .find(|&n| {
+                matches!(chars[n], ' ' | '"' | '\'' | ')' | ']' | ',')
+                    || (chars[n] == '\\' && chars.get(n + 1) == Some(&'"'))
+            })
             .unwrap_or(chars.len());
         let word: String = chars[at..end].iter().collect();
         out.push_str(&spell(&word));
@@ -116,7 +120,7 @@ fn map_strings(value: Value, change: &dyn Fn(&str) -> String) -> Value {
         }
         Value::Object(map) => Value::Object(
             map.into_iter()
-                .map(|(key, value)| (key, map_strings(value, change)))
+                .map(|(key, value)| (change(&key), map_strings(value, change)))
                 .collect(),
         ),
         other => other,
