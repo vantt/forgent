@@ -1230,7 +1230,8 @@ fn regenerate_host_binary_needed(input: &ResolveInput) -> bool {
             .is_some_and(|d| super::regenerate::regenerate_chain_command(d).is_some())
 }
 
-#[cfg(test)]
+// The launch target the cage replaces is a POSIX `/tmp` path; the confinement backend exists on Unix only.
+#[cfg(all(test, unix))]
 mod seat_target_tests {
     use super::replaced_tmp_target;
 

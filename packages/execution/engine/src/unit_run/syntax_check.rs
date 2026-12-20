@@ -102,9 +102,11 @@ mod tests {
 
     #[test]
     fn a_script_node_cannot_check_is_unchecked_while_a_parse_failure_stays_unparsable() {
-        // No `node` can be found: the gate is `writes-unchecked` and names the file.
+        // No `node` can be found: the gate is `writes-unchecked` and names the file. The search path is a real
+        // directory that holds none: an empty path string falls back to the parent's search on Windows.
         let ok = tree_with("ok.mjs", "export const a = 1;\n");
-        let gate = unparsable_write(&ok, &["ok.mjs".into()], Some("")).expect("unchecked gate");
+        let none = ok.to_string_lossy().into_owned();
+        let gate = unparsable_write(&ok, &["ok.mjs".into()], Some(&none)).expect("unchecked gate");
         assert_eq!(gate["reason"], UNCHECKED, "{gate:#}");
         assert!(
             gate["detail"].as_str().unwrap().starts_with("ok.mjs: "),

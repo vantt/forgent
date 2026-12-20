@@ -212,9 +212,12 @@ pub fn resolve_task_spec_path(domain: &str, spec_id: &str, root: Option<&Path>) 
         format!("domains/{domain}/task-specs/{filename}")
     };
     match root {
-        Some(root) if !root.as_os_str().is_empty() => {
-            root.join(relative).to_string_lossy().into_owned()
-        }
+        // Joined name by name, as `path.join` does: every separator of the result is the platform's own.
+        Some(root) if !root.as_os_str().is_empty() => relative
+            .split('/')
+            .fold(root.to_path_buf(), |path, name| path.join(name))
+            .to_string_lossy()
+            .into_owned(),
         _ => relative,
     }
 }
