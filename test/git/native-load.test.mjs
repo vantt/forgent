@@ -72,7 +72,9 @@ test('a second physical addon copy refuses at load, while a child owns its own m
   try {
     const copy = path.join(temp, 'second.node');
     fs.copyFileSync(built.addon, copy);
-    assert.throws(() => require(copy), /git-addon-second-load/);
+    // In a child that has loaded the addon: a library stays mapped (and its file undeletable on Windows) for as long as its process lives.
+    const second = execFileSync(process.execPath, ['-e', "require(process.argv[1]); try { require(process.argv[2]); console.log('loaded'); } catch (e) { console.log(e.message); }", built.addon, copy], { encoding: 'utf8' });
+    assert.match(second, /git-addon-second-load/);
     assert.equal(execFileSync(process.execPath, ['-e', 'console.log(require(process.argv[1]).versions().napi)', copy], { encoding: 'utf8' }).trim(), '8');
   } finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
@@ -112,7 +114,7 @@ test('the door refuses a symlinked addon and a value that is not JSON, and write
     assert.equal(installOnce(temp, 'once', 'b', 0o640), 'already-exists');
     assert.equal(replaceDurably(temp, 'once', Buffer.from('c'), 0o640), 'created');
     assert.equal(fs.readFileSync(path.join(temp, 'once'), 'utf8'), 'c');
-    assert.equal(fs.statSync(path.join(temp, 'once')).mode & 0o777, 0o640 & ~process.umask());
+    if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(temp, 'once')).mode & 0o777, 0o640 & ~process.umask()); // Windows has no mode bits to read back
     assert.throws(() => replaceDurably(path.join(temp, 'missing'), 'x', 'c', 0o600), (e) => e.installed === 'none' && /durable-file-replaceDurably/.test(e.message));
     // A write that fails before the name is installed leaves no retained temporary behind, and the error names the step.
     fs.mkdirSync(path.join(temp, 'occupied'));
