@@ -199,7 +199,7 @@ test('a git call aimed at the protected repository is refused whatever way it se
     ['--exec-path=<dir> worktree add from the real repository', [`--exec-path=${path.dirname(process.execPath)}`, 'worktree', 'add', 'x'], repo.root, {}],
   ];
   for (const [name, args, cwd, childEnv] of refused) assert.throws(() => guard(args, cwd, childEnv), /refusing/, name);
-  if (process.getuid?.() !== 0) {
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) { // a Windows file has no mode bit that makes it unreadable
     const broken = tempDir('fgos-guard-broken-');
     fs.writeFileSync(path.join(broken, '.git'), 'gitdir: elsewhere');
     fs.chmodSync(path.join(broken, '.git'), 0);
