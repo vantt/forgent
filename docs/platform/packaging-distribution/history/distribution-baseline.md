@@ -13,7 +13,7 @@ Last reviewed: 2026-09-13
 Related:
 - docs/platform/packaging-distribution/spec.md
 - docs/platform/packaging-distribution/history/distribution-vision.md
-- docs/platform/packaging-distribution/vision.md
+- docs/platform/packaging-distribution/roadmap.md
 - docs/platform/packaging-distribution/history/distribution-baseline.md#distribution-baseline-and-scattered-spec-fragments
 Implementation: Original section-specific implementation statements retained; provenance does not certify current implementation
 Provenance: `docs/architect/packaging-distribution/history/distribution-baseline.md` at `947dc310396071a4d530216d5c06d05993d63bf5`; `docs/platform/packaging-distribution/history/distribution-baseline.md` at `947dc310396071a4d530216d5c06d05993d63bf5`; `docs/specs/distribution.md` at `f053de033bc4399a42db3c67cfd6583412ab283e`; `docs/specs/distribution.md` at `3ea75475d911ca02c9d8b5011dca4f748cc5820f`
@@ -45,7 +45,7 @@ Those facts remain useful, especially for compatibility behavior.
 
 ## 3. Vision Source
 
-`docs/distribution-vision.md` introduced a stronger direction that now lives in `../vision.md`:
+`docs/distribution-vision.md` introduced a stronger direction that now lives in `../roadmap.md`:
 
 - install should not require cloning;
 - setup/doctor should self-repair where possible;
@@ -75,7 +75,7 @@ Use old docs as source material, not final authority:
 | Old source | Use |
 | --- | --- |
 | `docs/specs/distribution.md` | Extract implemented behavior and setup/doctor rules. |
-| `docs/distribution-vision.md` | Historical source for `../vision.md`; preserve old context and supersession trail. |
+| `docs/distribution-vision.md` | Historical source for `../roadmap.md`; preserve old context and supersession trail. |
 | `docs/architect/packaging-distribution/**` | Promote architecture after implementation alignment is explicit. |
 
 ## 6. Do Not Lose

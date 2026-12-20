@@ -29,7 +29,7 @@ Superseded by: None
 
 fgOS exists to make agent applications and business-base workflows faster, safer, more reusable, and less dependent on a human sitting in the loop.
 
-This document is the whole-platform north star. Area visions, such as `docs/platform/packaging-distribution/vision.md`, should align with it.
+This document is the whole-platform north star. Area roadmaps, such as `docs/platform/packaging-distribution/roadmap.md`, should align with it.
 
 The companion [intent-preservation-ledger.md](intent-preservation-ledger.md)
 tracks parts of this direction that are only partially implemented or

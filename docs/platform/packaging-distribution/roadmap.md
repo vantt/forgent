@@ -1,7 +1,7 @@
-# Vision: Packaging-Distribution
+# Roadmap: Packaging-Distribution
 
 ```txt
-Document type: Vision
+Document type: Roadmap
 Audience: Human reviewer, maintainer, architect, implementation agent
 Purpose: State the living direction for fgOS packaging, install, doctor/fix readiness, and runtime activation
 Design status: Draft
@@ -29,7 +29,7 @@ Superseded by: None recorded
 
 Packaging-distribution exists so fgOS can be reused outside its own source repo without making humans babysit install, runtime selection, or environment repair.
 
-This vision is the north star for the area. Current behavior belongs in `spec.md`; exact contracts belong in `contracts/`; proof belongs in `verification/`.
+This roadmap is the direction of the area, below the platform vision in `docs/platform/vision.md`. Current behavior belongs in `spec.md`; exact contracts belong in `contracts/`; proof belongs in `verification/`.
 
 ## 2. Direction
 

@@ -11,7 +11,7 @@ Owner: Platform documentation
 Source type: Promoted from docs/specs/distribution.md, docs/distribution-vision.md, and docs/architect/packaging-distribution/**
 Last reviewed: 2026-09-18
 Related:
-- docs/platform/packaging-distribution/vision.md
+- docs/platform/packaging-distribution/roadmap.md
 - docs/platform/packaging-distribution/spec.md
 - docs/platform/packaging-distribution/architecture/runtime-identity-and-activation.md
 - docs/platform/packaging-distribution/contracts/repository-runtime-layout.md
@@ -53,7 +53,7 @@ Do not use this area as the owner for ordinary workflow semantics after a runtim
 
 | Reader goal | Read |
 | --- | --- |
-| Understand the direction and why this area exists | [vision.md](vision.md) |
+| Understand the direction and why this area exists | [roadmap.md](roadmap.md) |
 | Understand current user-visible behavior | [spec.md](spec.md) |
 | Understand runtime identity and activation design | [architecture/runtime-identity-and-activation.md](architecture/runtime-identity-and-activation.md) |
 | Understand repository/workspace/release-store layout | [contracts/repository-runtime-layout.md](contracts/repository-runtime-layout.md) |
@@ -74,7 +74,7 @@ When sources disagree, read them in this order:
 
 | Source class | Use for | Do not use for |
 | --- | --- | --- |
-| Architecture/vision in this area | Target direction and supersession of older vocabulary. | Claiming implementation without evidence. |
+| Architecture/roadmap in this area | Target direction and supersession of older vocabulary. | Claiming implementation without evidence. |
 | Contracts in this area | Exact boundary and behavior promises for the target model. | Historical rationale unless linked. |
 | Implementation alignment and proof docs | Whether a claim is implemented, partial, planned, legacy, or unknown. | Deciding the target direction by itself. |
 | Current code/tests | What the repo does today. | Deciding that a legacy behavior remains the target. |
@@ -178,14 +178,14 @@ The active tracking table lives in `verification/implementation-alignment.md`.
 The accepted source-conservation records preserve original input and dated discussion. Current navigation is this portal, [spec.md](spec.md), and its exact contracts/architecture/proofs.
 
 - Historical source: `docs/specs/distribution.md` at `947dc3103`; `docs/architect/packaging-distribution/**` at `947dc310396071a4d530216d5c06d05993d63bf5` is retired source lineage, not a detailed-source delegation.
-- Historical source: `docs/distribution-vision.md` at `23fb220e309f82998a62ae4e62727bc405515035` records original direction; current area direction is [vision.md](vision.md).
+- Historical source: `docs/distribution-vision.md` at `23fb220e309f82998a62ae4e62727bc405515035` records original direction; current area direction is [roadmap.md](roadmap.md).
 - Verbatim historical source detail below remains evidence only; its original dates and qualifications are not fresh implementation claims.
 
 ## 10. Related Files
 
 | Relationship | File |
 | --- | --- |
-| area vision | [vision.md](vision.md) |
+| area roadmap | [roadmap.md](roadmap.md) |
 | current behavior | [spec.md](spec.md) |
 | runtime architecture | [architecture/runtime-identity-and-activation.md](architecture/runtime-identity-and-activation.md) |
 | repository/runtime layout contract | [contracts/repository-runtime-layout.md](contracts/repository-runtime-layout.md) |

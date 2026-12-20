@@ -1,0 +1,1 @@
+- Changed: the packaging-distribution direction document is now `docs/platform/packaging-distribution/roadmap.md` (was `vision.md`), so the word "vision" names only the product and platform vision (`docs/platform/vision.md`); every link and the always-loaded install/setup/doctor gate point to the new name.

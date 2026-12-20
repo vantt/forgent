@@ -21,7 +21,7 @@ Superseded by: None
 
 ```txt
 Legacy status: Promoted source
-Promoted to: docs/platform/packaging-distribution/vision.md
+Promoted to: docs/platform/packaging-distribution/roadmap.md
 Current reader entry: docs/platform/packaging-distribution/README.md
 Use this legacy file for: Historical wording, original rationale, and supersession trace
 Do not use this legacy file for: Current implementation status or canonical area navigation
