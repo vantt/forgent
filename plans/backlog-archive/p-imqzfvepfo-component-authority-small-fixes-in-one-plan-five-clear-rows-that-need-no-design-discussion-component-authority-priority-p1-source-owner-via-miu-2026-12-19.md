@@ -1,7 +1,8 @@
 ---
 id: p-imqzfvepfo
 title: "Component-authority small fixes in one plan: five clear rows that need no design discussion (component-authority, priority P1; source: owner via Miu, 2026-12-19)"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: component-authority
 workType: task

@@ -5,7 +5,7 @@ lane: fast
 status: running
 priority: P3
 blockedBy: []
-base: 8ad460b78c98e042dfa5f78ba5bf970f72749a66
+base: 0be9e00aba4b14729a06352db644c5cbf7b999c5
 host: fg-server2-jdp2bv
 lead: head:lead-forgent-261220-1505-fast-p-37ef6
 source:
@@ -41,7 +41,7 @@ The measurement (plans/261218-2258-fast-p-e3sxm4rlv5/reports/lead-261218-2309-no
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-e3tmgbbeuw](phase-01-fast-lane.md) | - | `plans/261220-1505-fast-p-e3tmgbbeuw/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-e3tmgbbeuw](phase-01-fast-lane.md) | - | `plans/261220-1505-fast-p-e3tmgbbeuw/**` | 1 | running |
 
 ## Unattended run
 

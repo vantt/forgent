@@ -1,7 +1,8 @@
 ---
 id: p-43k6sgxn66
 title: "`fgos authority declare --approved-by` should accept a settled discussion decision id, not only an answered question id (authority; source: supervisor via mail, 2026-11-26)"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: component-authority
 parent: p-imqzfvepfo

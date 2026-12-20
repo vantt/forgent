@@ -1,7 +1,8 @@
 ---
 id: p-xpd3c42wr7
 title: "Clear the remainder of the architecture gate: the run-supervisor to write-scope edge and two exceptions that change nothing"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: component-authority
 parent: p-imqzfvepfo

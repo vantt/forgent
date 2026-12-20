@@ -1,7 +1,8 @@
 ---
 id: p-f7u5gghxz5
 title: Component-authority live facts left by phase 04 (three debts)
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: component-authority
 workType: task

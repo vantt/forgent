@@ -1,7 +1,8 @@
 ---
 id: p-cpqkxefwga
 title: "fgos authority locate answers authority: inactive in a linked worktree without saying why, while fgos questions names the disconnected .fgos snapshot and points to --dir"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: component-authority
 parent: p-imqzfvepfo

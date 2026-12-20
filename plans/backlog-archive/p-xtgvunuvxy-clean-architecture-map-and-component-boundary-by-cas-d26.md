@@ -1,7 +1,8 @@
 ---
 id: p-xtgvunuvxy
 title: "Clean architecture-map.md and component-boundary.md: brief-card layout, merge the duplicate tables, move the content that belongs elsewhere, and write the one-line text for about 70 rows (docs, priority P2; source: ds-zfqskcns7j, owner via Miu, 2026-11-28)"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: component-authority
 parent: p-imqzfvepfo
