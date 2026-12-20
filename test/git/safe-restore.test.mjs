@@ -23,6 +23,8 @@ for (const linked of [false, true]) test(`SafeRestore preserves binary, staged/u
     const request = { expectedHead: f.request.target, target: f.request.source, reason: 'carry local producer delta', reapplyLocalDelta: true };
     fs.writeFileSync(path.join(repo, 'b'), Buffer.from([0, 1, 255])); git('add', 'b');
     fs.writeFileSync(path.join(repo, 'b'), Buffer.from([0, 2, 254])); fs.chmodSync(path.join(repo, 'b'), 0o751);
+    // The rewrite is the same size as the staged bytes and lands within one timestamp tick of the `git add` (a tick is 10 ms or more on Windows); dated apart, Git sees a changed file instead of a racily clean one it would smudge in the index.
+    fs.utimesSync(path.join(repo, 'b'), new Date(0), new Date(0));
     fs.writeFileSync(path.join(repo, 'untracked'), Buffer.from([0, 250])); fs.symlinkSync('b', path.join(repo, 'link'));
     const indexPath = git('rev-parse', '--absolute-git-dir').toString().trim();
     const index = fs.readFileSync(path.join(indexPath, 'index'));
@@ -33,7 +35,7 @@ for (const linked of [false, true]) test(`SafeRestore preserves binary, staged/u
     assert.equal(out.outcome.state, 'restored');
     assert.deepEqual(git('show', ':b'), Buffer.from([0, 1, 255]));
     assert.deepEqual(fs.readFileSync(path.join(repo, 'b')), Buffer.from([0, 2, 254]));
-    assert.equal(fs.statSync(path.join(repo, 'b')).mode & 0o777, 0o751);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(repo, 'b')).mode & 0o777, 0o751); // Windows has no mode bits to restore
     assert.deepEqual(fs.readFileSync(path.join(repo, 'untracked')), Buffer.from([0, 250]));
     assert.equal(fs.readlinkSync(path.join(repo, 'link')), 'b');
     assert.equal(fs.readFileSync(path.join(repo, 'a'), 'utf8'), 'incoming\n');
