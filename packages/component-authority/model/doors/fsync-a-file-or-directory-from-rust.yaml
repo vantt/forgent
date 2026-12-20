@@ -11,6 +11,9 @@ patterns:
 allowed:
   - path: packages/durable-file/rust/src/lib.rs
     count: 5
+  - path: packages/durable-file/rust/src/beneath_windows.rs
+    count: 1
+    reason: the Windows backend of the door itself, which fsyncs the temporary file before it installs it by rename
   - path: packages/git/rust/src/restore.rs
     count: 3
     reason: Git writes the restored worktree files with Git's own durability, behind the Git door
@@ -26,9 +29,6 @@ allowed:
   - path: packages/event-store/rust/src/rotate.rs
     count: 1
     reason: renames an existing segment; Durable File has no move primitive, and the directory sync goes through the door
-  - path: packages/event-store/rust/src/identity.rs
-    count: 2
-    reason: syncs the ancestors of the store directory before the store identity is installed (the door leaves ancestors to its caller); Event Store keeps its own directory-sync calls at the same points
   - path: packages/event-store/rust/src/fsio.rs
     count: 1
     reason: the trait default of sync_file fsyncs an appended segment through an injectable seam; the door installs whole files
