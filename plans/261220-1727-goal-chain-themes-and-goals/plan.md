@@ -53,6 +53,9 @@ source:
   - p-6ghv7ioeae
   - p-rmyasec76q
   - p-28dd950c
+keepOpen:
+  - p-e6l64hhbvn
+  - p-rmyasec76q
 created: 2026-12-20
 ---
 
