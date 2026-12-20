@@ -229,9 +229,7 @@ planner picking up the code half must not duplicate it.
 
 ## Settled this run (step 7, before → after)
 
-- `workflow-propose-output-truncated`: **12 unsettled → 0**, `friction resolve --class
-  workflow-propose-output-truncated --reason filed:p-huxlfxjbmv --by coach`. The row exists, is open, and names the
-  refusal; the records' job (notice → row) is done.
+- `workflow-propose-output-truncated`: **settled**, `friction resolve --class workflow-propose-output-truncated --reason filed:p-huxlfxjbmv --by coach`, which wrote 7 resolution events; the unsettled view drops from 553 to 541 records and the class no longer appears in it. The row exists, is open, and names the refusal, so the records' job (notice → row) is done.
 
 Carried on purpose, never closed as a wish:
 
@@ -240,19 +238,38 @@ Carried on purpose, never closed as a wish:
 
 ## Proposals, in one list
 
-1. **Raised** — `coordination-help`, problem 1: the mailbox's undrained idle head, with the measured numbers
-   (`p-whvn2fgyep`, `p-5lzbe67n7y`, `p-7r4yxkqx3e` are one mechanism).
-2. **Raised** — `coordination-help`, problem 2: keep the rejected claim, do not charge a seat's contract fault to the
-   frame, fail the seat over, and let a fully-dispositioned `findings` outcome reach `plan-validated`.
-3. **Raised** — `coordination-help`, problem 3: widen `p-5yh2vvo5r6` to every program-injected frame and the bare
-   language phrase. No owner text is touched; the paragraph stays with `q-mrbgkg7glw`.
+1. **Raised** — `coordination-help` `f64757a95daf8864`, problem 2: keep the rejected claim, do not charge a seat's
+   contract fault to the frame, fail the seat over, and let a fully-dispositioned `findings` outcome reach
+   `plan-validated`. Ref `plan:261220-1505-fast-p-e3tmgbbeuw`.
+2. **Raised** — `coordination-help` `f8186c1f8c4b7266`, problem 1: the mailbox's undrained idle head, with the measured
+   numbers (`p-whvn2fgyep`, `p-5lzbe67n7y`, `p-7r4yxkqx3e` are one mechanism). Ref `backlog:p-whvn2fgyep`.
+3. **Raised** — `coordination-help` `f61c4a6266d1f922`, problem 3: widen `p-5yh2vvo5r6` to every program-injected frame
+   and the bare language phrase. Ref `backlog:p-5yh2vvo5r6`.
 
 No owner question is asked this run: the only text proposal this loop has is the one that just defaulted, and asking it
 again an hour later would spend the owner's attention twice for one decision.
 
+Two frictions recorded on this run itself, both on `case:coach-261220-2303`:
+`rnd:33eecd01e7af4e96781cf11795dc045e` (`question-defaulted-before-owner-visit`) and
+`rnd:7b9d1d97d1135a25702d911411b4edc6` (`question-origin-cannot-receive-writeback`). Both carry
+`plan:261220-0011-head-grants-and-confinement-gaps` as a ref by mistake; that plan is not involved — ignore the ref and
+read the subject.
+
+One further obstacle closed in the same turn: `fgos supervisor wake`, tried once to make sure the three events reach a
+supervisor, mints an owner grant question for a coach head rather than waking anything. The question it minted
+(`q-cwfuqjoq42`) was cancelled in the same turn, so the queue keeps 9 questions, not 10. The coach did not retry; the
+events sit on the supervision queue for the supervisor's own schedule.
+
+**The answer write-back this run was told to make could not be made.** `q-mrbgkg7glw`'s ref names
+`discussion:ds-abplbwphmm-coach-agent-and-observe-views#Q2`, and that file has no `Q2` anchor; the coach's sandbox also
+mounts the project root read-only except `plans/reports`, `.fgos/observe/private/coach` and its run outbox. Its outcome
+is therefore written here and the question was **acked** (its default applies; the owner may still answer it), not
+cancelled.
+
 ## Unresolved questions
 
-- `q-mrbgkg7glw` — the guard paragraph — is answerable and unanswered. The coach has no way to put a defaulted
-  question back in the owner's queue without asking it again; that gap is named above and left for the next run.
+- `q-mrbgkg7glw` — the guard paragraph — is answerable and unanswered; it was acked with its default applied. The coach
+  has no way to put a defaulted question back in the owner's queue without asking it again; that gap is named above and
+  left for the next run.
 
 The coach stops after this report.
