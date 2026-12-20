@@ -317,7 +317,9 @@ impl RunRequestHost for VectorRunHost<'_> {
         let linked_at = self.roots["linkedAt"].as_str().unwrap();
         Ok(GitRoots {
             main_checkout_root: self.roots["main"].as_str().unwrap().to_string(),
-            is_linked_worktree: dir == linked_at || linked_at == "*",
+            // The recorded roots are Linux paths; a directory spelled with a drive and `\` is read through `posix_str`.
+            is_linked_worktree: fgos_process::vector_paths::posix_str(dir) == linked_at
+                || linked_at == "*",
         })
     }
     fn confined_write_refusal(&self, _main_root: &str, _case_id: Option<&str>) -> Option<String> {

@@ -13,11 +13,18 @@ use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const ROOT: &str = "/vector-root";
+/// The directory the replay's machine lives at, spelled as the platform spells an absolute path.
+fn root() -> String {
+    fgos_process::vector_paths::native_abs("/vector-root")
+}
 
-/// The vector with `$ROOT` written as the directory the replay's machine lives at.
+/// The vector with `$ROOT` written as the directory the replay's machine lives at, and every other rooted path of
+/// the recording spelled as the platform spells an absolute one.
 fn rooted(value: &Value) -> Value {
-    serde_json::from_str(&value.to_string().replace("$ROOT", ROOT)).unwrap()
+    let text = value
+        .to_string()
+        .replace("$ROOT", &fgos_process::vector_paths::json_escaped(&root()));
+    fgos_process::vector_paths::native(serde_json::from_str(&text).unwrap())
 }
 
 /// The paths a vector's machine holds: every file and directory it names, and every directory above them.
@@ -40,7 +47,7 @@ impl Tree {
                 .filter_map(|p| p.as_str().map(PathBuf::from))
                 .collect()
         };
-        tree.dirs.insert(Path::new(ROOT).join("home"));
+        tree.dirs.insert(Path::new(&root()).join("home"));
         for dir in names("dirs") {
             tree.dirs.extend(dir.ancestors().map(Path::to_path_buf));
         }
@@ -76,7 +83,7 @@ impl OmpHost for VectorOmp<'_> {
         self.tree.dirs.contains(path) || self.tree.files.contains(path)
     }
     fn home(&self) -> PathBuf {
-        Path::new(ROOT).join("home")
+        Path::new(&root()).join("home")
     }
     fn platform(&self) -> &str {
         self.machine["platform"].as_str().unwrap_or("linux")
@@ -92,7 +99,7 @@ struct VectorHomes {
 
 impl SubHomes for VectorHomes {
     fn home(&self) -> String {
-        format!("{ROOT}/home")
+        format!("{}/home", root())
     }
     fn resolve(&self, path: &str) -> String {
         path.to_owned()
