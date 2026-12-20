@@ -1,0 +1,21 @@
+{
+  "request": "A settled discussion starts its planner through fgos session start planner whether its status was recorded under the short address discussion:<ds-id> or the directory address discussion:<ds-id>-<slug> (row p-by4qglvlfb).",
+  "slices": [
+    {
+      "id": "planner-claim-either-address",
+      "objective": "Phase 1 of plans/261220-1821-fast-p-by4qglvlfb (row p-by4qglvlfb, criterion 1). Bug: `fgos session start planner --name <discussion dir>` calls `fgos internal claim-planner --discussion <dir>`; apps/fgos/src/wiring/supervision.rs `claim_planner` builds the address `discussion:{item}` from that directory name, and packages/supervision/rust/src/portfolio.rs `claim_planner_on_record` reads `facts.status` under that exact address. Shapers record the status under the short id (core/skills/fgos-shaping/SKILL.md: `fgos backlog set discussion:<ds-id> --status settled`), and the wake view (supervision.rs, `discussion_status`, via `portfolio::discussion_id`) and the checkpoint (backlog_checkpoint.rs) already read the short address. So a discussion settled under its short id is refused `discussion-not-settled`; one recorded only under its directory address (older or worked-around records, e.g. ds-paus4buons-goal-chain-themes-and-goals) must keep working. Fix, keeping one place that decides: in packages/supervision (lowest layer that needs it) the claim takes the discussion's canonical short address `discussion:ds-<id>` (derived from either a directory name or a short id; reuse or move `discussion_id` from apps/fgos/src/wiring/portfolio.rs rather than copy it, and move its callers if you move it, L10), and reads the claim facts (host/holder) and status from the short address, falling back to the directory address only when the short one carries none. `claim_planner` must accept either form for `--discussion`. A status that is truly not settled under both keeps the code `discussion-not-settled`; held-other-machine / held-claimed behaviour is unchanged and a claim already held under either address is seen. Owning proof: one test in packages/supervision/rust/tests/portfolio.rs (next to `a_claim_of_a_discussion_that_is_not_settled_in_the_record_is_refused`) that shows a status recorded under the short address and one recorded under the directory address both claim, through both input forms, and reach the same record; extend the existing test doubles, no new fixture files. Add changelog.d/261220-1900-discussion-claim-either-address.md with one `- Fixed:` bullet. Do not edit any other file. Run `cargo test -p fgos-supervision --test all portfolio` and `cargo build -p fgos` (or the crate name of apps/fgos). The first line of your summary is the commit subject (conventional, e.g. `fix(supervision): ...`); the body names the address form chosen and every caller moved.",
+      "writes": [
+        "packages/supervision/rust/src/portfolio.rs",
+        "packages/supervision/rust/tests/portfolio.rs",
+        "apps/fgos/src/wiring/supervision.rs",
+        "apps/fgos/src/wiring/portfolio.rs",
+        "changelog.d/261220-1900-discussion-claim-either-address.md"
+      ],
+      "verify": "cargo test -p fgos-supervision --test all portfolio",
+      "inputs": [
+        "plans/261220-1821-fast-p-by4qglvlfb/plan.md",
+        "plans/261220-1821-fast-p-by4qglvlfb/phase-01-fast-lane.md"
+      ]
+    }
+  ]
+}

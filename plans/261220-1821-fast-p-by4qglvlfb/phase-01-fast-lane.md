@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-by4qglvlfb
 
+Parked: workflow propose answers host-output-unreadable through the lead socket (same fault as plan 261220-1745), so the phase case cannot open. Lifts: supervisor. Footprint already widened; the slice list is `slices.json` beside this file; worktree `261220-1821-fast-p-by4qglvlfb-plan` exists.
+
 ## Inputs
 
 - `plans/261220-1821-fast-p-by4qglvlfb/plan.md` (Outcome, Acceptance criteria, Non-goals).
