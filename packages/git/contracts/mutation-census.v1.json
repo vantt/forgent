@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "db18229a73640e03d1960ecb2a36e642a10c5a207f6aa7987112f665e03947f3",
+  "payloadDigest": "7e8f392ef31fbcb4987977aece4630b82e1c4db29e5de890ca9525c9d85f6f9d",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -138,7 +138,7 @@
     "apps/fgos/src/wiring/start_context.rs": "78c8ed0eb625788ecdf29d5672a7bbbc8a36518ae1059b8bda5a1c2c9f649abd",
     "apps/fgos/src/wiring/start_context/outside.rs": "d5a5a8a7b11ac68bd9c8b91db541845f3bb1cdd57938698a0683d5a7feca5779",
     "apps/fgos/src/wiring/start_context/table.rs": "2939b49101faa0eab3a362d6b19ef531ac20e21dacd0441ab07df5ee83a92686",
-    "apps/fgos/src/wiring/supervision.rs": "5ae60c1f9858cece9eb955c8e6f5600df648359c316cab3ab3dd3d2cd057737e",
+    "apps/fgos/src/wiring/supervision.rs": "447a1018fb52d61545f97b2a2abe6a57d3473b8a4d70b26de474f0c8a61b1c5a",
     "apps/fgos/src/wiring/terminal_route.rs": "e29a3ec670db995fbf7a3e00c70ed8bf3870fd772f298a01ebe9e4198096aed0",
     "apps/fgos/src/wiring/terminal_tabs.rs": "a519a4903b296a3f6bfd486f41ea93d1ceb1489c28a4e6dc6dcfe03223ce3130",
     "apps/fgos/src/wiring/uninstall.rs": "38f7141869faf7125d4ae8486162d7ab376c59ee9893a06bc3358ae35e5f7a4b",
@@ -251,7 +251,7 @@
     "core/skills/fgos-researching/SKILL.md": "54f1faa62eca2a691bfa807ac564f030701156455125757f74e5c33f3b1bfdd1",
     "core/skills/fgos-routing/SKILL.md": "cc1d680b6b511b1566d659fa39198dfeb78ce6a9970f2f3ded17d9d3e6a81ec7",
     "core/skills/fgos-run/SKILL.md": "0e903958f1958ebb7063cbce9b5b756b1745fec399dbb56a690f80b92a0375a0",
-    "core/skills/fgos-secretary/SKILL.md": "93dc77d217b7cd6c72a5a6866586556fa49f2162eec170fca780273b40f1cd2f",
+    "core/skills/fgos-secretary/SKILL.md": "b7a365555cb6456100de953a7127d83858f4f79386b59e1f2f63c1716db61928",
     "core/skills/fgos-shaping/SKILL.md": "155fc2aa4c3f908931c354529dc176d85750ff51c8031bfce81cb3efaa856dd0",
     "core/skills/fgos-supervisor/SKILL.md": "e23747dc9379ee1405c50e655355df69f85c33023b18523742e56775b944b811",
     "core/skills/handoff/SKILL.md": "343de2c43cdcb3f01106a91c5b26953655450bafe2822d2a90a6e33561694a6a",
@@ -1479,7 +1479,7 @@
     "packages/session-host/rust/tests/release.rs": "741ce6df2a50495d45fe94dc70ecf9adb3653cb6709d4041bbc0a8f23bdf474f",
     "packages/session-host/rust/tests/typed_wake.rs": "e841d938afea9983bdb716232641ddd965459433142fb7b9e118bbf0879c92c4",
     "packages/supervision/rust/src/discussion_source.rs": "b19b3daaa73160d87f73af8786e786838eb8a370a04aa98fab6cf36f885a38c1",
-    "packages/supervision/rust/src/fast_lane.rs": "38d36ebbea30edfb1a7bd0a3ffd43705f9788eb102a537f0baa7d47c17f6cccb",
+    "packages/supervision/rust/src/fast_lane.rs": "eaec209c22302ea883a71fdbb5e6abed6b2c3e025ace9099b81a32bf8030fbbb",
     "packages/supervision/rust/src/keeper.rs": "65e0dbd5a17cb4977f6d6096a352bbe22073f61915295c74c82ccc576a7943bb",
     "packages/supervision/rust/src/lib.rs": "ce56aafcce0d876c894d9985cc6a43d072cb356f0ffd44ad00ae2a340af8d940",
     "packages/supervision/rust/src/notify.rs": "2a8ce19013396e3a31c915a903c4762889cc3f902137279e6378c3deb84e8edd",
@@ -1498,7 +1498,7 @@
     "packages/supervision/rust/tests/all.rs": "dcfcff589e4a3269c5f12c95ea14dbeb7e714b687e8fd6e810504a8cb4ad905b",
     "packages/supervision/rust/tests/definitions.rs": "68210d326345c8e8395b34862cf04eff0e8456dcc0a4262c7f6db2b276c67297",
     "packages/supervision/rust/tests/discussion_source.rs": "bb19504674865c37025b7ab0811d98ef64de8152bd2856247262397bf6966bb8",
-    "packages/supervision/rust/tests/fast_lane.rs": "baca5004ff67e418ea78479e67d794e6932bd14bbc7f988d7ca8c436f02ea1cf",
+    "packages/supervision/rust/tests/fast_lane.rs": "8985929ac66454186b3b5f8ef0541a19d3ea2d101c93e390e10eae20138dd4dc",
     "packages/supervision/rust/tests/keeper.rs": "e1a2115bba0fe0020fc70bd1eb9266f0eebdd64f5d5de3034f0f928e2cab13ea",
     "packages/supervision/rust/tests/plan_guard.rs": "6a561c024f5f54d7623813ab00dac1c14c0f13325e21727e32cd699d9f318a58",
     "packages/supervision/rust/tests/portfolio.rs": "86e251b590ef705650fdef5dd3b6a87e8a199fd4056f0f14635638e5efacf771",
@@ -2430,14 +2430,14 @@
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 8368,
+      "line": 8469,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 8496,
+      "line": 8597,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
