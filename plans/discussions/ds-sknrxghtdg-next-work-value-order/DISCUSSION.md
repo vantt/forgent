@@ -1,7 +1,7 @@
 ---
 id: ds-sknrxghtdg
 title: "Một thứ tự giá trị: chọn việc tiếp theo cho value và impact tốt nhất, có giải thích"
-status: open
+status: settled
 source:
   - p-77sfl6uiyu
 created: 2026-12-20
@@ -21,14 +21,12 @@ Bound row: `p-77sfl6uiyu` (P1, `supervision`).
 
 ## 1. Trạng thái hiện tại
 
-- **Mở lại 2026-12-20 vòng 14 theo lệnh owner** ("tôi không muốn tách lắt nhắt như vậy … fix vào discussion hiện tại"): sửa
-  ngay trong discussion này thay vì mở discussion nối tiếp. Trạng thái đặt lại `open` qua cửa lúc chưa planner nào claim
-  và chưa plan nào ghi discussion này là `source` (đã kiểm). Ngoại lệ có chủ ý với luật "settled là cuối" của
-  `fgos-shaping`; friction đã ghi.
-- Đã chốt VO-D1…VO-D11 (vòng 1–13). Vòng 15: owner chốt điểm 22 (judge qua component `decide`, thiết kế
-  component ở discussion riêng của `p-ufct7fpugf`; hàng này phụ thuộc nó). Còn chờ owner gật đầu: tín hiệu "đóng góp
-  Done-when" (điểm 23); chi phí chờ theo bậc (điểm 24); projection nghe cả stream friction và câu hỏi (điểm 25). Ba điểm planner tự quyết đã ghi ở điểm 26.
-- Phần 1 (`ds-paus4buons`) settled, planner đang giữ; plan của nó land trước plan này (§3 điểm 20).
+- **Settled lần hai 2026-12-20, vòng 16.** Mở lại ở vòng 14 theo lệnh owner (sửa tại chỗ thay vì discussion nối tiếp), lúc
+  chưa planner nào claim và chưa plan nào cite. Vòng 14–16 thêm VO-D12…VO-D15: judge phân loại qua component `decide`
+  (`p-ufct7fpugf`, thiết kế ở discussion riêng; hàng này phụ thuộc nó), fact "mặt Done-when", chi phí chờ theo bậc,
+  projection nghe ba stream. Điểm 26 giao planner tự quyết.
+- Không điểm nào còn mở. Phụ thuộc: plan phần 1 (`p-e6l64hhbvn`) land trước; C4 chờ component `decide`.
+- Diễn tiến từng vòng ở §5.
 
 ## 2. Mục tiêu và đề bài
 
@@ -64,10 +62,10 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
 | 19 | Vai trò P1–P3 | **VO-D10** | Chuyển từ `ds-paus4buons` D11. Hôm nay: D4 của `ds-3in4yb5thk` (2026-11-26) đã đưa P1–P3 ra khỏi thứ hạng, admission không xếp theo P1–P3 (`docs/platform/supervision/spec.md:75`); nhưng `backlog add` vẫn bắt buộc P1–P3 (`backlog-door.v1.json`), độ phủ 100% (P1 31, P2 103, P3 76), và `docs/platform/work-state/spec.md` dòng 171 (#25 `priority`), 173 (#26 `intent`), 1083 (thứ tự `ready` v2) còn tả công thức cũ đã xoá. P1–P3 là trường người điền tay, trùng nghĩa với tier (tiêu chí 3) mà judge sẽ ghi (VO-D… điểm 6, `q-55qektrffz` = A). P0 (expedite của owner, thư ký ghi) không đổi **Vấn đề hiện tại (đo vòng 10):** (a) một thứ tự thứ ba ẩn: `plans/backlog.md` render xếp theo P0→P3 rồi `created` (`packages/work-item/rust/src/render/index.rs:63-68`), lệch thứ tự giá trị; (b) người đặt không chung thước: trong 210 hàng mở, người tạo là agent 92, supervisor 35, lead 24, thư ký 12, shaper 4, không rõ 41; (c) dồn giữa: P2 = 103/210 (49%); (d) chép vào tiêu đề ("priority high", ví dụ `p-ffz65fjo6u`), hai chỗ lệch được; (e) plan bắt buộc `priority` (`packages/supervision/rust/src/portfolio.rs:354`, `plan-priority-unknown`), fast-lane chép từ hàng (`fast_lane.rs:270`), nhưng admission không đọc (`pull_order.rs:427`); wake còn kiểu đánh thức `plan-priority-changed` (`wake.rs:20`); spec supervision dòng 79 còn nói "same priority"; (f) spec work-state #25, #26, dòng 1083 tả công thức đã xoá; (g) khi judge ghi tier, P và tier là hai câu trả lời cho cùng một câu hỏi. Thêm phương án D: giữ cột P trên `backlog.md` nhưng render từ tier của judge, không ai điền tay |
 | 20 | Đầu vào từ phần 1 đã settled | Rõ (đọc `ds-paus4buons` §4, hand-off) | Tiêu chí 1 đọc trường `goal` (D7) và `goalRank` của goal active; tiêu chí 4 "đóng góp Done-when" đọc Done-when của goal (D3, D10). `ceiling` do thư ký đặt lúc gắn goal (D8), nên lỗ hổng guard ở `p-dn7fygs5ae` có quy tắc rõ: chỉ thư ký (theo lời owner). Phần 1 giữ "`pull_order` không đổi"; plan của discussion này đổi nó sau, nên thứ tự land: plan phần 1 trước. Strategic theme không là khoá (D6), nên tiêu chí 2 (mission) do judge chấm riêng, không suy từ theme GF |
 | 21 | Con người chỉ định ưu tiên bằng gì khi không còn P1–P3 | **VO-D11** | Owner: "nếu bỏ p1-p3 cũng không sao, nhưng làm sao con người chỉ định priority?". Cần gạt đã có hoặc đã chốt, từ mạnh tới nhẹ: (1) **P0** = expedite, đứng trước mọi thứ, chỉ thư ký ghi theo lời owner (`priority-owner-only`; `pull_order.rs:183`); (2) **hạng goal**: owner xếp goal, hàng theo goal (`goalRank`; `ds-paus4buons` D7, D9); (3) **gắn hàng vào goal** (owner duyệt, thư ký ghi; D7); (4) **`ceiling`**: không có thì không chạy (D8); (5) **sửa fact của judge** (mission, tier, effort/risk) qua `backlog set` khi judge chấm sai (VO-D9); (6) **cạnh `dependsOn`**: "A trước B"; (7) người nhận chọn khác lời khuyên, có lý do (VO-D5). Khoảng trống có thể có: "đẩy một hàng lên sớm hơn" mà không phải P0, không thuộc goal nào. Agent nghiêng: không thêm gạt mới; dùng (3) hoặc (5), vì một gạt "đẩy lên" tay chính là P1–P3 quay lại **Cách của agent (vòng 12), tạm:** không thêm trường hay nút mới. Owner nói bằng lời thường ("đẩy X lên"), thư ký hỏi một câu nếu chưa rõ ý rồi map vào đúng một gạt có sẵn theo **ý của người nói**, và báo lại gạt nào đã dùng: "làm ngay, trước mọi thứ" → P0 (tối đa một lúc, `ds-3in4yb5thk` D4); "quan trọng vì phục vụ mục tiêu Y" → gắn goal hoặc đổi hạng goal; "hệ thống chấm sai" → sửa fact tier/mission/effort kèm lý do; "làm cái này tiếp theo" → thư ký đặt `ceiling` và nhận thẳng (fast-lane hoặc claim), ghi lệch lời khuyên với lý do "lệnh owner" (VO-D5); "sớm hơn, không gấp, không goal nào hợp" → tín hiệu thiếu goal: thư ký đề xuất goal mới hoặc goal gần nhất, owner từ chối thì dùng sửa tier. Vòng phản hồi: nhiều lệnh owner ngoài goal → bộ goal thiếu; nhiều lần sửa tier → rubric judge sai; cả hai đọc từ fact VO-D5 và lịch sử `backlog set` |
-| 22 | Judge phân loại đi qua đâu | **Owner (vòng 15): đi qua component `decide`; thiết kế component tách sang discussion riêng của `p-ufct7fpugf`** | Owner: "judge này cảm giác phải có năng lực tổng quát hơn", "judge này có dùng jev chưa?". Chưa: không chỗ nào dùng Jev. `fgos dispatch decide --for judge` trả `unavailable` (`selector.unregistered`, `capability.unknown`); `backlog add` là cửa Rust, không tự gọi model, nên "judge lúc add" trên thực tế thành agent thêm hàng tự điền, lặp lại bệnh P1–P3. Prior art: `ds-2d55ty37zz` P12 (owner 2026-11-22: một component cho mọi quyết định "System One", `decide(kind, options, state) -> {choice, confidence, source}`, adapter rẻ trước: luật, session sống, LLM nano schema chặt, sau là Jev hoặc Clef trên Cloudflare; fork `vantt/multica` patch 0007 đã chạy: p ≥ 0.6, fail-open, log mỗi lần gọi); hàng `p-ufct7fpugf` (proposed, P2, chưa ai shape). Phần 2 (`ds-h3mryszto4` D4, plan `261220-1731` phase 08) phán kiểu cạnh inline trong lượt rà của supervisor. Phân biệt: judge System One (chọn nhanh trong tập cố định) khác vai `judge` của Unit (phán quyết sau điều tra, mẫu `debate`). Đề xuất: phân loại mission, tier, effort/risk và kiểu cạnh của phần 2 là hai `kind` đầu tiên của component `p-ufct7fpugf`; adapter đầu là session sống trong lượt rà; mỗi quyết định ghi log để đổi adapter theo độ khớp đo được; `p-77sfl6uiyu` phụ thuộc `p-ufct7fpugf`. Owner vòng 15: "tách thiết kế component decide qua một thảo luận khác". Đã làm: `fgos backlog link p-77sfl6uiyu --depends-on p-ufct7fpugf`; nhờ supervisor/thư ký mở shaper cho `p-ufct7fpugf` (`supervisor raise` id `f9d457cc6b919475`, lúc đó không head thư ký/supervisor nào sống). Discussion này chỉ giữ: hai kind đầu (phân loại hàng; kiểu cạnh của phần 2) và việc tiêu chí 2, 3, 6 tắt cho tới khi component trả quyết định đủ độ phủ |
-| 23 | Tín hiệu "đóng góp Done-when" (nửa đầu tiêu chí 4) | **Agent đề xuất (vòng 14), chờ owner** | Store không ghi hàng nào phục vụ mặt nào của Done-when: goal 1 có 6 mặt, 26 hàng, chỉ ở văn bản (`ds-paus4buons` §3 điểm 9, D10); `packages/work-item/rust/src/query/goals.rs` không có Done-when. Đề xuất: một fact "mặt Done-when" trên hàng, ghi cùng lúc gắn goal (thư ký, `ds-paus4buons` D7; phase rà D9 đã chia hàng theo mặt). Giá trị tiêu chí: hàng thuộc mặt còn nhiều hàng mở nhất đi trước |
-| 24 | Chi phí chờ gộp thế nào | **Agent đề xuất (vòng 14), chờ owner** | Cộng số câu hỏi treo với số friction là tổng có trọng số trá hình (trái VO-D1). Đề xuất theo bậc: người đang chờ (câu hỏi owner mở chạm hàng) trước, agent đang vướng (friction chưa settle) sau |
-| 25 | Projection nghe stream nào | **Agent đề xuất (vòng 14), chờ owner** | VO-D7 gấp event work-item; friction và câu hỏi ở stream khác, nên chi phí chờ sẽ đứng yên. Đề xuất: projection nghe ba stream (work-item, friction, questions); mỗi event friction hay câu hỏi làm bẩn đúng các hàng nó trỏ tới (trực tiếp hoặc qua `source`), cùng một hàm `apply`; khởi động lạnh chạy lại cả ba |
+| 22 | Judge phân loại đi qua đâu | **VO-D12** | Owner: "judge này cảm giác phải có năng lực tổng quát hơn", "judge này có dùng jev chưa?". Chưa: không chỗ nào dùng Jev. `fgos dispatch decide --for judge` trả `unavailable` (`selector.unregistered`, `capability.unknown`); `backlog add` là cửa Rust, không tự gọi model, nên "judge lúc add" trên thực tế thành agent thêm hàng tự điền, lặp lại bệnh P1–P3. Prior art: `ds-2d55ty37zz` P12 (owner 2026-11-22: một component cho mọi quyết định "System One", `decide(kind, options, state) -> {choice, confidence, source}`, adapter rẻ trước: luật, session sống, LLM nano schema chặt, sau là Jev hoặc Clef trên Cloudflare; fork `vantt/multica` patch 0007 đã chạy: p ≥ 0.6, fail-open, log mỗi lần gọi); hàng `p-ufct7fpugf` (proposed, P2, chưa ai shape). Phần 2 (`ds-h3mryszto4` D4, plan `261220-1731` phase 08) phán kiểu cạnh inline trong lượt rà của supervisor. Phân biệt: judge System One (chọn nhanh trong tập cố định) khác vai `judge` của Unit (phán quyết sau điều tra, mẫu `debate`). Đề xuất: phân loại mission, tier, effort/risk và kiểu cạnh của phần 2 là hai `kind` đầu tiên của component `p-ufct7fpugf`; adapter đầu là session sống trong lượt rà; mỗi quyết định ghi log để đổi adapter theo độ khớp đo được; `p-77sfl6uiyu` phụ thuộc `p-ufct7fpugf`. Owner vòng 15: "tách thiết kế component decide qua một thảo luận khác". Đã làm: `fgos backlog link p-77sfl6uiyu --depends-on p-ufct7fpugf`; nhờ supervisor/thư ký mở shaper cho `p-ufct7fpugf` (`supervisor raise` id `f9d457cc6b919475`, lúc đó không head thư ký/supervisor nào sống). Discussion này chỉ giữ: hai kind đầu (phân loại hàng; kiểu cạnh của phần 2) và việc tiêu chí 2, 3, 6 tắt cho tới khi component trả quyết định đủ độ phủ |
+| 23 | Tín hiệu "đóng góp Done-when" (nửa đầu tiêu chí 4) | **VO-D13** | Store không ghi hàng nào phục vụ mặt nào của Done-when: goal 1 có 6 mặt, 26 hàng, chỉ ở văn bản (`ds-paus4buons` §3 điểm 9, D10); `packages/work-item/rust/src/query/goals.rs` không có Done-when. Đề xuất: một fact "mặt Done-when" trên hàng, ghi cùng lúc gắn goal (thư ký, `ds-paus4buons` D7; phase rà D9 đã chia hàng theo mặt). Giá trị tiêu chí: hàng thuộc mặt còn nhiều hàng mở nhất đi trước |
+| 24 | Chi phí chờ gộp thế nào | **VO-D14** | Cộng số câu hỏi treo với số friction là tổng có trọng số trá hình (trái VO-D1). Đề xuất theo bậc: người đang chờ (câu hỏi owner mở chạm hàng) trước, agent đang vướng (friction chưa settle) sau |
+| 25 | Projection nghe stream nào | **VO-D15** | VO-D7 gấp event work-item; friction và câu hỏi ở stream khác, nên chi phí chờ sẽ đứng yên. Đề xuất: projection nghe ba stream (work-item, friction, questions); mỗi event friction hay câu hỏi làm bẩn đúng các hàng nó trỏ tới (trực tiếp hoặc qua `source`), cùng một hàm `apply`; khởi động lạnh chạy lại cả ba |
 | 26 | Ba chỗ planner tự quyết | Rõ: giao planner, ghi trong plan | (a) chỗ cho hàng không goal lấy hàng **đứng đầu phần đuôi theo vector**, không phải hàng cũ nhất, cho khớp VO-D8; (b) trong tiêu chí 6: công sức trước, rủi ro sau (rủi ro chỉ hãm); (c) con số ngưỡng độ phủ để bật một tiêu chí, kèm số đo |
 
 ## 4. Quyết định đã chốt
@@ -81,9 +79,13 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
 | VO-D5 | Người nhận chọn khác mục đầu của lăng kính owner thì cửa nhận ghi một dòng: lời khuyên đầu, việc đã chọn, vì sao | 2026-12-20 | §3 điểm 15; owner vòng 5 |
 | VO-D7 | Vector là projection gấp từ event như `View::fold`: mỗi event đánh dấu đúng giá trị nó làm bẩn, lan ngược cạnh `dependsOn`, dừng khi giá trị không đổi hoặc tới gốc của DAG; khởi động lạnh là cùng hàm chạy lại từ event đầu; một cơ chế, làm đúng ngay từ đầu | 2026-12-20 | §3 điểm 17; owner vòng 7, giữ vòng 8–9 |
 | VO-D8 | Hàng không goal: giữ một chỗ cho hàng không goal cũ nhất; phần đuôi không goal xếp theo tiêu chí 2–6 rồi mới tới tuổi | 2026-12-20 | §3 điểm 18; owner vòng 8, giữ vòng 9 |
-| VO-D9 | Tiêu chí 2, 3, 6 lấy từ fact do một judge ghi một lần cho mỗi hàng lúc `backlog add`, kèm một dòng bằng chứng, và một lượt backfill cho hàng mở; sửa được qua `backlog set`; không bao giờ là trường người điền tay | 2026-12-20 | `q-55qektrffz` = A (owner ghi vào store vòng 9) |
+| VO-D9 | Tiêu chí 2, 3, 6 lấy từ fact do judge ghi một lần cho mỗi hàng, kèm một dòng bằng chứng, và một lượt cho hàng mở; sửa được qua `backlog set`; không bao giờ là trường người điền tay. (Đường đi của judge: VO-D12) | 2026-12-20 | `q-55qektrffz` = A (owner ghi vào store vòng 9) |
 | VO-D10 | P1–P3 rút khỏi hệ: `backlog add` không nhận P1–P3; `priority` của plan không còn bắt buộc, fast-lane thôi chép, bỏ kiểu đánh thức `plan-priority-changed`; giá trị cũ giữ trong lịch sử event. P0 giữ nguyên (expedite, chỉ thư ký ghi theo lời owner). Cột P trên `plans/backlog.md` render P0 hoặc tier do judge ghi, không ai điền tay; bảng xếp theo thứ tự giá trị | 2026-12-20 | §3 điểm 19; owner vòng 11 ("bỏ p1-p3 cũng không sao") và vòng 13 ("đồng ý") |
 | VO-D11 | Người chỉ định ưu tiên chỉ qua bảy gạt có sẵn: P0, hạng goal, gắn goal, `ceiling`, sửa fact của judge, cạnh `dependsOn`, chọn khác lời khuyên có lý do. Không có trường hay nút "đẩy lên". Owner nói bằng lời thường; thư ký map theo ý người nói vào đúng một gạt và báo lại gạt đã dùng (bảng ở §6) | 2026-12-20 | §3 điểm 21; owner vòng 11–13 |
+| VO-D12 | Phân loại mission, tier, effort/risk (và kiểu cạnh của `ds-h3mryszto4`) là các `kind` của một component quyết định chung `decide(kind, options, state) -> {choice, confidence, source}` (`p-ufct7fpugf`); thiết kế component ở discussion riêng; `p-77sfl6uiyu` phụ thuộc `p-ufct7fpugf`; tiêu chí 2, 3, 6 tắt cho tới khi component trả quyết định đủ độ phủ. Thay phần "judge lúc `backlog add`" của VO-D9 | 2026-12-20 | §3 điểm 22; owner vòng 14–15 |
+| VO-D13 | "Đóng góp Done-when" (nửa đầu tiêu chí 4) đọc một fact "mặt Done-when" trên hàng, thư ký ghi cùng lúc gắn goal; hàng thuộc mặt còn nhiều hàng mở nhất đi trước | 2026-12-20 | §3 điểm 23; owner vòng 16 |
+| VO-D14 | Chi phí chờ theo bậc: câu hỏi owner mở chạm hàng trước, friction chưa settle sau; không cộng hai số | 2026-12-20 | §3 điểm 24; owner vòng 16 |
+| VO-D15 | Projection vector nghe ba stream (work-item, friction, questions) qua một hàm `apply`; event friction hay câu hỏi làm bẩn đúng các hàng nó trỏ tới, trực tiếp hoặc qua `source`; khởi động lạnh chạy lại cả ba. Mở rộng VO-D7 | 2026-12-20 | §3 điểm 25; owner vòng 16 |
 | VO-D6 | Lời giải thích là danh sách lý do có mã tiêu chí và giá trị, in một dòng; tiêu chí tắt được nói là tắt | 2026-12-20 | §3 điểm 5; vòng 1, giữ tới vòng 8 |
 
 ## 5. Q&A log
@@ -97,6 +99,8 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
   thuần và 1 đường khác query chủ động theo tiêu chí riêng của từng agent." Agent trả lời: đồng ý luôn có điểm (vector theo
   bậc); D4 cấm tổng có trọng số và số lưu sửa tay, không cấm vector suy ra; đề xuất tính vector một lần mỗi phiên bản view;
   đồng ý hai đường dùng chung vector. Hỏi lại trong chat về quyền nhận việc qua query (điểm 12).
+- 2026-12-20 Vòng 16, owner trong chat, nguyên văn: "đồng ý cả ba]" (điểm 23, 24, 25). Mint VO-D12…VO-D15; viết lại §6,
+  §7, hand-off; settle lần hai.
 - 2026-12-20 Vòng 15, owner trong chat, nguyên văn: "tách thiết kế component decide qua một thảo luận khác". Ghi điểm 22;
   link `p-77sfl6uiyu` depends-on `p-ufct7fpugf`; raise `f9d457cc6b919475` nhờ mở shaper. Hỏi lại điểm 23–25.
 - 2026-12-20 Vòng 14, owner trong chat, nguyên văn (theo thứ tự): "còn điểm gì cần bàn không"; "nói rõ hơn số 3"; "như vậy
@@ -147,7 +151,8 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
 mở thật. Thiết kế thay bằng một thứ tự, có giải thích.
 
 **Một vector, một tầng (VO-D1, VO-D2, VO-D7).** Mỗi hàng mở không phải goal có một vector giá trị nội tại theo từng tiêu chí.
-Vector là projection gấp từ event trong `work-item` (`query/`), cùng kiểu `View::fold`: mỗi event đánh dấu đúng giá trị nó
+Vector là projection gấp từ event của ba stream (work-item, friction, câu hỏi owner; VO-D15)
+trong `work-item` (`query/`), cùng kiểu `View::fold`: mỗi event đánh dấu đúng giá trị nó
 làm bẩn, lan ngược cạnh `dependsOn`, dừng khi giá trị không đổi hoặc tới gốc của DAG; khởi động lạnh là cùng hàm chạy lại
 từ đầu. Thứ hạng không lưu, sắp lúc đọc. Dữ kiện ngoài view (plan ready/running, incident, friction, câu hỏi owner mở)
 vào như tham số dữ liệu do host đọc, nên `work-item` không biết tầng trên.
@@ -158,9 +163,11 @@ Trong mỗi goal và trong phần đuôi: mission (#1/#2 trước #3) → tier s
 công sức và rủi ro (nhẹ trước; rủi ro chỉ hãm) → tuổi, rồi id. Tiêu chí dưới ngưỡng độ phủ thì tắt (coi như hoà) và lời
 giải thích nói nó tắt.
 
-**Nguồn tín hiệu (VO-D9).** Tiêu chí 1, 4: trường `goal`, `goalRank`, Done-when của goal (`ds-paus4buons` D3, D7). Tiêu chí
-2, 3, 6: fact do một judge ghi một lần lúc `backlog add` kèm một dòng bằng chứng, một lượt backfill cho hàng mở, sửa được qua
-`backlog set`. Tiêu chí 5: friction chưa settle và câu hỏi owner mở chạm hàng, trực tiếp hoặc qua `source` của plan/discussion.
+**Nguồn tín hiệu (VO-D9).** Tiêu chí 1: trường `goal`, `goalRank` (`ds-paus4buons` D7). Tiêu chí 4: fact
+"mặt Done-when" thư ký ghi lúc gắn goal, hàng thuộc mặt còn nhiều hàng mở nhất trước (VO-D13), rồi số hàng gỡ chặn. Tiêu chí
+2, 3, 6: các `kind` của component quyết định chung `decide` (`p-ufct7fpugf`, VO-D12), ghi thành fact kèm bằng chứng, sửa được
+qua `backlog set`; tắt cho tới khi đủ độ phủ. Tiêu chí 5, theo bậc (VO-D14): câu hỏi owner mở chạm hàng trước, friction chưa
+settle sau; cả hai trỏ tới hàng trực tiếp hoặc qua `source` của plan/discussion.
 
 **Hai đường, chỉ khuyên (VO-D3, VO-D4, VO-D5).** *Pull* = lăng kính owner + lọc `ceiling`, supervisor dùng để duyệt. *Query*
 = lăng kính agent chọn (bộ lọc, thứ tự tiêu chí), chỉ đọc, trả vector và lý do để đánh giá, tổng hợp. `ready` = lọc `todo`,
@@ -188,7 +195,8 @@ Nhiều lệnh ngoài goal báo bộ goal thiếu; nhiều lần sửa tier báo
 flowchart LR
   EV[event work-item] --> V["vector: projection gấp tăng dần (work-item/query)"]
   G[goal, goalRank: phần 1] --> V
-  J[fact judge: mission, tier, effort] --> V
+  J["decide (p-ufct7fpugf): mission, tier, effort"] --> V
+  DW[fact mặt Done-when] --> V
   F[friction, câu hỏi mở] --> V
   SV[plan ready/running, incident] --> V
   E[đồ thị cạnh: phần 2] -. mềm .-> V
@@ -220,11 +228,16 @@ với thứ tự hôm nay trên backlog thật, kèm độ phủ từng tiêu ch
 `Why` thành danh sách lý do có mã tiêu chí; tiêu chí tắt được nói là tắt. Phụ thuộc: C1; lớn dần cùng C2.
 Verify: mỗi mục của `ready`, `order` và pull mang ít nhất một lý do có tên tiêu chí.
 
-### C4. Nguồn tín hiệu cho tiêu chí 2, 3, 6 `{#task-signal}`
-Owner chọn A (vòng 8): một bước judge ở `backlog add` ghi fact phân loại kèm bằng chứng, một lần
-backfill cho hàng mở, sửa được qua `backlog set`. Anh em với T5 (judge cạnh) của `ds-h3mryszto4`: dùng chung một door judge
-nếu owner chọn A ở cả hai.
-Verify: sau backfill, độ phủ mỗi tiêu chí ≥ ngưỡng; một hàng thêm mới có đủ ba fact.
+### C4. Tiêu chí 2, 3, 6 qua component `decide` `{#task-signal}`
+Khai báo hai `kind` (phân loại hàng: mission, tier, effort/risk; cùng kiểu cạnh của `ds-h3mryszto4` nếu plan đó chưa làm) trên
+component `decide` của `p-ufct7fpugf`; ghi kết quả thành fact kèm bằng chứng; một lượt cho hàng mở. Phụ thuộc:
+`p-ufct7fpugf` (component), C1. VO-D9, VO-D12.
+Verify: fact ghi qua `decide` với adapter giả trong test; sau lượt thật, độ phủ mỗi tiêu chí ≥ ngưỡng.
+
+### C8. Fact "mặt Done-when" `{#task-facet}`
+Một fact trên hàng nêu mặt Done-when của goal mà nó phục vụ; thư ký ghi qua `backlog set` lúc gắn goal; tiêu chí 4 đọc nó.
+VO-D13. Phụ thuộc: C1; plan phần 1 (trường `goal`).
+Verify: test: hàng thuộc mặt còn nhiều hàng mở hơn đứng trước trong cùng goal.
 
 ### C5. Ghi khi chọn khác lời khuyên `{#task-deviation}`
 Ở cửa nhận việc (admission của supervisor, `backlog claim`), khi việc được nhận không phải mục đầu của lăng kính owner trong
@@ -244,42 +257,47 @@ Verify: skill chứa bảng; `npm run build:skills` sạch.
 
 ## Hand-off
 
-discussion: open (mở lại vòng 14; hand-off dưới đây là bản vòng 13, sẽ viết lại khi settle)
+discussion: settled
 
 - **Outcome.** Một thứ tự giá trị duy nhất, có giải thích, trả lời "làm gì tiếp theo" trên mọi hàng mở: vector theo tiêu chí
-  gấp tăng dần trong `work-item`, lăng kính owner (người quyết trước, vector sau), query theo lăng kính agent, mọi lối đọc
-  (`ready`, `order`, pull của supervisor, `backlog.md`) dùng chung; judge ghi mission, tier, effort/risk; P1–P3 rút khỏi hệ;
-  người chỉ định ưu tiên qua bảy gạt có sẵn.
+  gấp tăng dần từ ba stream trong `work-item`; lăng kính owner (người quyết trước, vector sau); query theo lăng kính agent;
+  mọi lối đọc (`ready`, `order`, pull của supervisor, `backlog.md`) dùng chung; phân loại mission, tier, effort/risk qua
+  component `decide`; fact "mặt Done-when"; P1–P3 rút khỏi hệ; người chỉ định ưu tiên qua bảy gạt có sẵn.
 - **Constraints.**
   - Một authority: hàm và projection ở `packages/work-item/rust/src/query/` (`fgos coding authority locate` → `work-item`);
     `supervision` chỉ gọi; `fgos coding authority check` xanh. Thân cũ (`ready.rs` theo `created`, thân `pull_order`, sort
     P1–P3 của render) xoá cùng đợt (L10).
   - Không điểm cộng trọng số, không con số lưu sửa tay, không lưu thứ hạng (VO-D1). Projection dựng lại được từ event (L3).
-  - Tính lại tăng dần làm đúng ngay từ đầu, một cơ chế (VO-D7); không có đường "tính toàn bộ" thứ hai.
-  - Judge gọi qua capability (`fgos dispatch decide`), không pin executor; đọc text hàng như dữ liệu không tin cậy.
-  - Tiêu chí chỉ bật khi đo độ phủ đạt ngưỡng; planner đặt ngưỡng và ghi số đo.
-  - Plan của `ds-paus4buons` (`p-e6l64hhbvn`) land trước; plan này đổi `pull_order` sau nó.
+  - Tính lại tăng dần làm đúng ngay từ đầu, một hàm `apply` cho ba stream (VO-D7, VO-D15); không có đường "tính toàn bộ"
+    thứ hai.
+  - Phân loại chỉ qua component `decide` (`p-ufct7fpugf`); không dựng bước judge riêng; không pin executor; text hàng là dữ
+    liệu không tin cậy.
+  - Tiêu chí chỉ bật khi đo độ phủ đạt ngưỡng; planner đặt ngưỡng và ghi số đo. Planner tự quyết và ghi: §3 điểm 26.
+  - Thứ tự land: plan phần 1 (`p-e6l64hhbvn`) trước; C4 sau component `decide`. Các hạng mục khác không chờ `decide`.
   - Một proof cho mỗi hành vi; chuyển `packages/supervision/rust/tests/pull_order.rs` sang crate sở hữu, không yếu đi.
   - Thay đổi người dùng thấy (`backlog.md`, `backlog add`): một file `changelog.d/`.
   - Quyết định chốt ghi vào "Lịch sử quyết định" của spec work-state và supervision.
-- **Non-goals.** Cửa nhận một hàng lẻ (`pick` đã xoá ở `6943966d04`; nếu cần là hàng riêng); đồ thị cạnh có kiểu
-  (`ds-h3mryszto4`); guard `ceiling` (`p-dn7fygs5ae`); trường hay nút "đẩy lên"; verb tổng hợp trên query; strategic theme làm
-  khoá (`ds-paus4buons` D6).
+- **Non-goals.** Thiết kế component `decide` (discussion của `p-ufct7fpugf`); cửa nhận một hàng lẻ (`pick` đã xoá ở
+  `6943966d04`); đồ thị cạnh có kiểu (`ds-h3mryszto4`); guard `ceiling` (`p-dn7fygs5ae`); trường hay nút "đẩy lên"; verb
+  tổng hợp trên query; strategic theme làm khoá (`ds-paus4buons` D6).
 - **Acceptance criteria** (mark đề xuất; owner đánh dấu lại nếu khác).
   1. `[core]` `backlog query ready`, `backlog query order`, pull của supervisor và render `backlog.md` cho cùng thứ tự tương
      đối trên cùng view; test cố định trong `packages/work-item/rust`. (C1)
-  2. `[core]` Sau mọi chuỗi event trong test, projection gấp tăng dần bằng projection gấp lại từ zero ở cùng `sequence`. (C1, VO-D7)
-  3. `[core]` Mỗi bậc của lăng kính owner đổi thứ tự đúng như §6 nói (P0, flow-blocker, slot không goal, hạng goal, đuôi không
-     goal, từng tiêu chí trong goal); tiêu chí dưới ngưỡng bị tắt và lời giải thích nói tắt. (C2)
+  2. `[core]` Sau mọi chuỗi event của ba stream trong test, projection gấp tăng dần bằng projection gấp lại từ zero. (C1,
+     VO-D7, VO-D15)
+  3. `[core]` Mỗi bậc của lăng kính owner đổi thứ tự đúng như §6 (P0, flow-blocker, slot không goal, hạng goal, đuôi không
+     goal, từng tiêu chí trong goal, chi phí chờ theo bậc); tiêu chí dưới ngưỡng bị tắt và lời giải thích nói tắt. (C2)
   4. `[core]` Mỗi mục của `ready`, `order` và pull mang ít nhất một lý do có mã tiêu chí. (C3)
   5. `[core]` Query nhận bộ lọc và thứ tự tiêu chí, chỉ đọc; lăng kính owner là mặc định có tên. (VO-D3)
-  6. `[core]` `backlog add` ghi fact mission, tier, effort/risk kèm bằng chứng qua một judge port (test với judge giả); sửa
-     được qua `backlog set`. (C4)
-  7. `[core][live-proof: secretary]` Một lượt backfill trên hàng mở thật; độ phủ từng tiêu chí đạt ngưỡng, có số đo. (C4)
+  6. `[core]` Fact mission, tier, effort/risk ghi qua component `decide` (adapter giả trong test), sửa được qua `backlog set`. (C4)
+  7. `[core][live-proof: secretary]` Một lượt phân loại trên hàng mở thật qua `decide`; độ phủ từng tiêu chí đạt ngưỡng, có
+     số đo. (C4)
   8. `[core]` Nhận việc không phải mục đầu ghi đúng một fact (lời khuyên đầu, đã chọn, vì sao); nhận đúng mục đầu không ghi. (C5)
   9. `[core]` `backlog add` không nhận P1–P3, plan không bắt buộc `priority`, không còn `plan-priority-changed`; cột P của
      `backlog.md` hiện P0 hoặc tier; spec work-state #25, #26, dòng 1083 và supervision dòng 79 khớp code. (C6)
   10. `[core]` Skill `fgos-secretary` mang bảng map lời owner vào gạt. (C7)
-  11. `[debt-ok]` Báo cáo so thứ tự mới với thứ tự hôm nay trên backlog thật, kèm độ phủ từng tiêu chí. (C2)
-- **Open points that block only some parts.** Không.
-- **Sources.** `p-77sfl6uiyu` (bound). Liên quan, không đóng bởi plan này: `p-dn7fygs5ae`, `p-e6l64hhbvn`.
+  11. `[core]` Fact "mặt Done-when" ghi qua `backlog set`; trong cùng goal, hàng thuộc mặt còn nhiều hàng mở hơn đứng trước. (C8)
+  12. `[debt-ok]` Báo cáo so thứ tự mới với thứ tự hôm nay trên backlog thật, kèm độ phủ từng tiêu chí. (C2)
+- **Open points that block only some parts.** Không điểm mở. C4 và tiêu chí 6, 7 chờ component `decide` (`p-ufct7fpugf`).
+- **Sources.** `p-77sfl6uiyu` (bound). Phụ thuộc: `p-e6l64hhbvn`, `p-ufct7fpugf`. Liên quan, không đóng bởi plan này:
+  `p-dn7fygs5ae`.
