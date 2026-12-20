@@ -11,8 +11,8 @@ use fgos_agent_context_engine::outside::{hold, set_label, HoldInput, Writer};
 use fgos_agent_context_engine::refusal::RefusalCode;
 use fgos_agent_context_engine::set::EffectiveSet;
 use fgos_agent_context_engine::store::{
-    check_repository, compile_repository, nearest_rows, read_corpus, EmbedderChoice, Nearest,
-    RowFile, RowMatches, RuleIndex, StoreHome, ROW_ADVISE_MIN,
+    check_repository, compile_repository, nearest_done, nearest_rows, read_corpus, DoneMatches,
+    EmbedderChoice, Nearest, RowFile, RowMatches, RuleIndex, StoreHome, ROW_ADVISE_MIN,
 };
 use fgos_agent_context_engine::when_keys::NoLiveValues;
 use tempfile::TempDir;
@@ -872,6 +872,76 @@ fn row_advice_takes_at_most_three_best_hits_from_floor_up_to_but_excluding_refus
         .map(|hit| hit.id.as_str())
         .collect();
     assert_eq!(boundary_ids, ["AT-FLOOR"]);
+}
+
+/// The owning proof of the space `rows-closed`: a closed row or a plan file the caller hands in under `done/` is found
+/// for a new row with the threshold of its own declaration, never the one of `rows`, from an index that is not the
+/// index of the open rows, and the advice takes at most three best hits from the floor up.
+#[test]
+fn the_closed_row_search_advises_from_its_own_floor_over_its_own_index() {
+    let shared = format!("{PIN}\n\n{PIN}\n\n{PIN}");
+    let (repo, open) = row_repo(&[("OPEN", "proposed", UNRELATED)]);
+    let done = |id: &str, body: &str| RowFile {
+        id: id.to_string(),
+        path: format!("done/{id}.md"),
+        text: row_text(id, "done", body).into_bytes(),
+    };
+    let closed = vec![
+        done("DONE-NEAR", &shared),
+        done("PLAN-NEAR", &shared),
+        done("DONE-FAR", UNRELATED),
+    ];
+    let home = row_home(&repo, EmbedderChoice::Fake);
+    let candidate = row_text("CAND", "proposed", &shared);
+    // The open-row index comes first, so a second index of the same project would show as a second folder.
+    nearest_rows(&home, "plans/backlog/CAND.md", candidate.as_bytes(), &open).unwrap();
+    let found = nearest_done(
+        &home,
+        "plans/backlog/CAND.md",
+        candidate.as_bytes(),
+        &closed,
+    )
+    .unwrap();
+    assert_eq!(found.advice_min, declared_threshold("rows-closed"));
+    assert_ne!(found.advice_min, declared_threshold("rows"));
+    let ids: Vec<&str> = found.advice().iter().map(|h| h.id.as_str()).collect();
+    assert_eq!(ids.len(), 2, "{:?}", found.hits);
+    assert!(
+        ids.contains(&"DONE-NEAR") && ids.contains(&"PLAN-NEAR"),
+        "{ids:?}"
+    );
+    assert!(found.hits.iter().all(|h| h.id != "OPEN" && h.id != "CAND"));
+    // The two corpora do not leak into each other: asked again, the open-row search still never names a closed row.
+    let again = nearest_rows(&home, "plans/backlog/CAND.md", candidate.as_bytes(), &open).unwrap();
+    assert!(
+        again.hits.iter().all(|h| h.id == "OPEN"),
+        "{:?}",
+        again.hits
+    );
+
+    let at = |id: &str, score: f32| NearestHit {
+        id: id.into(),
+        score,
+    };
+    let matches = DoneMatches {
+        hits: vec![
+            at("B2", 0.94),
+            at("BELOW", 0.929),
+            at("B4", 0.931),
+            at("B1", 0.97),
+            at("B3", 0.935),
+            at("AT-FLOOR", 0.93),
+        ],
+        advice_min: 0.93,
+    };
+    let top: Vec<&str> = matches.advice().iter().map(|h| h.id.as_str()).collect();
+    assert_eq!(top, ["B1", "B2", "B3"]);
+    let few = DoneMatches {
+        hits: vec![at("AT-FLOOR", 0.93), at("BELOW", 0.929)],
+        advice_min: 0.93,
+    };
+    let kept: Vec<&str> = few.advice().iter().map(|h| h.id.as_str()).collect();
+    assert_eq!(kept, ["AT-FLOOR"]);
 }
 
 #[test]

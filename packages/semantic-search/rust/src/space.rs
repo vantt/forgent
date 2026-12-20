@@ -19,6 +19,8 @@ pub const DOC_LOCATE: &str = "doc-locate";
 pub const RULES: &str = "rules";
 /// The space the backlog write door asks: the open backlog rows.
 pub const ROWS: &str = "rows";
+/// The space the backlog write door advises from: the closed backlog rows and the plan files, own index.
+pub const ROWS_CLOSED: &str = "rows-closed";
 /// The space `fgos coding authority locate` asks: the component rows of the component authority model.
 pub const AUTHORITY: &str = "authority";
 

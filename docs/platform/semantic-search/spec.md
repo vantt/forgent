@@ -98,9 +98,20 @@ The declared spaces:
 | `doc-locate` | document-identity | Which maintained document already holds this draft, and where would new content go? | `fgos doc locate` | `tree`: the project's `docs/` directory; the profile is rendered from the corpus on each call; every note of the tree is searched | `external`, 600 s | none: the space ranks and refuses nothing by score | `note` |
 | `rules` | agent-context-engine | Which rule in force says nearly the same as this rule unit? | `internal` (the rules check at write time) | `tree`: the project root; a fixed profile includes the three rule roots only | `thread`, 0 | 0.93, measured (`plans/261130-0940-any-agent-row-and-planner-claim/plan.md`) | `note` |
 | `rows` | agent-context-engine | Which open backlog row is nearly the same work as this new row? | `internal` (the near-duplicate check when a row is opened) | `mirror`: the open backlog rows the caller hands in; fixed profile | `thread`, 0 | 0.956, measured (`plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md`) | `note` |
+| `rows-closed` | agent-context-engine | Was this already done, or caused by the same thing: which closed backlog row or plan comes nearest to this new row? | `internal` (the advice of the backlog write door; it reads the space through the store of agent-context-engine and never refuses) | `mirror`: the closed backlog rows and the plan files the caller hands in, under `done/`; fixed profile; an index of its own, apart from `rows` | `thread`, 0 | 0.93, measured (`plans/261220-1731-backlog-meaning-graph/reports/measure-wide-space.md`); it is an advice floor, never a refusal | `note` |
 | `authority` | component-authority | Which component of the authority model owns the work this sentence describes? | `fgos coding authority locate` | `mirror`: the one file `components.yaml` of the project's authority model directory, handed in by the host; fixed profile; contracts and doors are not indexed | `thread`, 0 | 0.93, `provisional` | `unit` |
 
 The file is the truth; this table is orientation. A test of the component reads the file and asserts these values.
+
+**Space `rows-closed`.** The open rows of `rows` cannot say that a new row repeats work already delivered or shares its
+cause with a closed row, because a closed row has left the corpus. This space holds closed rows and plan files in an
+index of its own: a score is only comparable inside the corpus that measured it, so the two corpora are never mixed in
+one index. It was added because a labelled sample of 60 open rows had 19 rows with a closed row or a plan of the same
+cause among the top three, 6 of them already done outright, at a noise lower than the advice of `rows`
+(section 12). Its `threshold` is the floor from which the store offers a hit as advice (at most three, best first); it
+refuses nothing. The caller hands the files in under `done/` (closed rows as they read when they were last filed, plan
+files as they read today); where a running door gets the text of a closed row is that door's own question, because the
+event record keeps a closed row's title, not its prose.
 
 **Space `authority`.** It was added on a positive recall measure (section 13). Three things set it apart:
 
@@ -302,6 +313,7 @@ never zero.
 | Index size on disk, per space | `doc-locate` 99 MB; `authority` 2.6 MB plus 0.5 MB graph index | 2026-12-15, the corpora named in the rows above and the 52-component model | `plans/261210-1810-semantic-search-space/reports/integration.md`, `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
 | Per-worktree index: does each linked worktree build its own index of a space? | Yes. The index lives under the checkout the call stands in; only the model folder is shared | 2026-12-15 | `plans/261210-1810-semantic-search-space/reports/measure-authority-recall.md` |
 | `rows` threshold measured on the real backlog (replaces `provisional`) | 0.956 (refuses 8/20 tier 1 duplicates, 0/42 distinct pairs); advice floor 0.91, top 3 (names 9–10 of the 12 let through) | 2026-12-16, 72 labelled pairs covering 110 rows, searched in a corpus of 459 rows | `plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md` |
+| `rows-closed` advice floor measured on the real backlog | 0.93, top 3: 28% of the 486 open rows get advice, 0.46 rows named per row; 10 of 19 sampled rows with a closed row or plan of the same cause are reached (4 of 6 "already done") | 2026-12-20, 60 labelled open rows searched in 1,584 files (486 open rows, 776 closed rows, 322 plans) | `plans/261220-1731-backlog-meaning-graph/reports/measure-wide-space.md` |
 | Size of the `fgos` unit test binary before and after the semantic-search plan | 516.3 MB before, 530.2 MB after (+13.9 MB, +2.7%) | 2026-12-16, commits `45d3f907a6` (before) and `9746bceb2c` (the plan's land), default test profile, x86_64 Linux, the same machine | `plans/261216-1433-fast-p-nsvu76fsx7/reports/lead-261216-1443-rules-first-query-and-binary-size.md` |
 
 ## 13. Lịch sử quyết định
@@ -358,6 +370,12 @@ Later directions:
   Source:
   [measure-advice-floor.md](../../../plans/261216-1503-rows-duplicate-threshold-measured-with-advice/reports/measure-advice-floor.md)
   and [plan 261216-1503](../../../plans/261216-1503-rows-duplicate-threshold-measured-with-advice/plan.md).
+- **2026-12-20: the space `rows-closed` holds closed rows and plans, with an advice floor of `0.93`.** The measure of
+  the backlog-meaning-graph plan found that the open-row space misses closed work of the same cause, and that a wide
+  space finds it at less noise than the advice of `rows` (one in four rows advised, against one in two). The new space
+  is advice only, a mirror of its own, read through the store of agent-context-engine. Source:
+  [measure-candidates.md](../../../plans/261220-1731-backlog-meaning-graph/reports/measure-candidates.md) and
+  [measure-wide-space.md](../../../plans/261220-1731-backlog-meaning-graph/reports/measure-wide-space.md).
 
 ## 14. Related files
 

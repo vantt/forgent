@@ -21,6 +21,8 @@ footprint:
   - apps/fgos/tests/backlog_door.rs
   - packages/semantic-search/spaces.v1.json
   - packages/semantic-search/rust/**
+  - packages/agent-context-engine/rust/src/store.rs
+  - packages/agent-context-engine/rust/tests/store.rs
   - docs/platform/semantic-search/spec.md
   - core/skills/fgos-lead/SKILL.md
   - core/skills/fgos-supervisor/SKILL.md
@@ -166,7 +168,7 @@ machine finds candidate edges while a person or agent who takes the row confirms
 | 04 | [top-unblock and goal scope over the graph closure](phase-04-unblock-over-closure.md) | 01, 02 | packages/work-item/rust/src/query/unblock.rs, packages/work-item/rust/tests/query/unblock.rs, packages/work-item/rust/benches/query.rs | draft |
 | 05 | [Deterministic edge suggestions](phase-05-suggest-query.md) | 02 | packages/work-item/rust/src/query/suggest.rs, packages/work-item/rust/src/query/mod.rs, packages/work-item/rust/tests/query/suggest.rs, packages/work-item/rust/tests/query/main.rs, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/backlog_door.rs | draft |
 | 06 | [Related rows at add](phase-06-related-at-add.md) | 05 | apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_door.rs, packages/work-item/contracts/backlog-door.v1.json, apps/fgos/tests/backlog_door.rs | draft |
-| 07 | [Wide corpus space, if measured worth it](phase-07-wide-space.md) | 03 | packages/semantic-search/spaces.v1.json, packages/semantic-search/rust/**, docs/platform/semantic-search/spec.md, plans/261220-1731-backlog-meaning-graph/reports/measure-wide-space.md | draft |
+| 07 | [Wide corpus space, if measured worth it](phase-07-wide-space.md) | 03 | packages/semantic-search/spaces.v1.json, packages/semantic-search/rust/**, packages/agent-context-engine/rust/src/store.rs, packages/agent-context-engine/rust/tests/store.rs, docs/platform/semantic-search/spec.md, plans/261220-1731-backlog-meaning-graph/reports/measure-wide-space.md | draft |
 | 08 | [Lazy review and sweep runbook](phase-08-lazy-review-and-sweep.md) | 03, 05 | core/skills/fgos-lead/SKILL.md, core/skills/fgos-supervisor/SKILL.md, .agents/skills/**, plugins/fgOS/skills/**, plans/261220-1731-backlog-meaning-graph/reports/sweep-runbook.md | draft |
 | 09 | [Graph health query](phase-09-health-query.md) | 04, 06 | packages/work-item/rust/src/query/health.rs, packages/work-item/rust/src/query/mod.rs, packages/work-item/rust/tests/query/health.rs, packages/work-item/rust/tests/query/main.rs, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/backlog_door.rs | draft |
 | 10 | [Integration: spec, changelog, combined gate](phase-10-integration.md) | 01, 02, 03, 04, 05, 06, 07, 08, 09 | docs/platform/work-state/spec.md, changelog.d/261220-1731-backlog-typed-edges.md, plans/261220-1731-backlog-meaning-graph/reports/integration.md | draft |

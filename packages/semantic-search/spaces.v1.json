@@ -53,6 +53,24 @@
       "worker_idle": 0
     },
     {
+      "id": "rows-closed",
+      "owner": "agent-context-engine",
+      "question": "Was this already done, or caused by the same thing: which closed backlog row or plan comes nearest to this new row?",
+      "door": "internal",
+      "corpus": {
+        "kind": "mirror",
+        "root": "the closed backlog rows and the plan files the caller hands in, copied under the space directory",
+        "profile": "fixed",
+        "scope": "profile"
+      },
+      "threshold": {
+        "value": 0.93,
+        "source": "plans/261220-1731-backlog-meaning-graph/reports/measure-wide-space.md"
+      },
+      "worker": "thread",
+      "worker_idle": 0
+    },
+    {
       "id": "authority",
       "owner": "component-authority",
       "question": "Which component of the authority model owns the work this sentence describes?",

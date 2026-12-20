@@ -105,8 +105,8 @@ mod space;
 pub use embedder::EmbedderChoice;
 pub use space::{
     catalogue, CorpusDecl, CorpusKind, Granularity, ProfileKind, SearchScope, Space, SpaceId,
-    Threshold, ThresholdSource, UnknownSpace, WorkerKind, AUTHORITY, DOC_LOCATE, ROWS, RULES,
-    SPACES_CONTRACT, SPACES_FILE,
+    Threshold, ThresholdSource, UnknownSpace, WorkerKind, AUTHORITY, DOC_LOCATE, ROWS, ROWS_CLOSED,
+    RULES, SPACES_CONTRACT, SPACES_FILE,
 };
 
 #[cfg(feature = "index")]

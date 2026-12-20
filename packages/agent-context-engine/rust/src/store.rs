@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use fgos_semantic_search::{
     open, open_graph, Ask, Corpus, MirrorFile, Pack, SearchError, Session, SpaceId, SpaceInputs,
-    ROWS, RULES,
+    ROWS, ROWS_CLOSED, RULES,
 };
 
 use crate::check::{self, Advisory, NearestHit, NearestRules, OwnerRegistry, SearchUnavailable};
@@ -579,6 +579,20 @@ const ROW_PACKS: &[Pack<'static>] = &[Pack {
 ",
 }];
 
+/// The profile of the space `rows-closed`: closed backlog rows and plan files, handed in under `done/`, and the asked
+/// row under `plans/backlog/`. Same node type and pack as `rows`; the threshold is the declaration's.
+const ROW_DONE_PROFILE: &str = "profile: backlog-rows-closed
+format: 1
+vault:
+  packs: [backlog]
+  pack_files: [backlog.yaml]
+  writes: proposals
+  include: [\"plans/backlog/**\", \"done/**\"]
+  types:
+    - {path: \"plans/backlog/**\", type: row}
+    - {path: \"done/**\", type: row}
+";
+
 /// One open backlog row as the search reads it: its id, its repository path and the bytes of its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowFile {
@@ -640,23 +654,91 @@ pub fn nearest_rows(
     candidate_text: &[u8],
     open_rows: &[RowFile],
 ) -> Result<RowMatches, SearchUnavailable> {
+    let (hits, refuse_min) = nearest_in(
+        home,
+        ROWS,
+        ROW_PROFILE,
+        candidate_path,
+        candidate_text,
+        open_rows,
+    )?;
+    Ok(RowMatches { hits, refuse_min })
+}
+
+/// What the closed-row search found for one candidate row, with the advice floor of the space that scored it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DoneMatches {
+    /// The closed rows and plans nearest in meaning to the candidate, best first, with their cosine scores.
+    pub hits: Vec<NearestHit>,
+    /// The cosine from which a hit is offered: the threshold the space `rows-closed` declares, measured in
+    /// `plans/261220-1731-backlog-meaning-graph/reports/measure-wide-space.md`. It never refuses anything.
+    pub advice_min: f32,
+}
+
+impl DoneMatches {
+    /// The closed rows and plans worth a look before opening a new row ("already done, or the same cause"): hits at or
+    /// above [`Self::advice_min`], best first, at most [`check::ADVISORY_TOP`].
+    pub fn advice(&self) -> Vec<&NearestHit> {
+        let mut band: Vec<&NearestHit> = self
+            .hits
+            .iter()
+            .filter(|hit| hit.score >= self.advice_min)
+            .collect();
+        band.sort_by(|a, b| b.score.total_cmp(&a.score));
+        band.truncate(check::ADVISORY_TOP);
+        band
+    }
+}
+
+/// The closed backlog rows and plan files nearest in meaning to the candidate row: "was this already done, or caused
+/// by the same thing". `done_rows` carry paths under `done/` and the bytes of a closed row or a plan file; they are
+/// handed to the space `rows-closed` as its whole corpus, with its own index apart from `rows` (a score is only
+/// comparable inside the corpus that measured it). The candidate is asked by its note, as in [`nearest_rows`]. A
+/// search that cannot run is [`SearchUnavailable`] with its reason.
+pub fn nearest_done(
+    home: &StoreHome,
+    candidate_path: &str,
+    candidate_text: &[u8],
+    done_rows: &[RowFile],
+) -> Result<DoneMatches, SearchUnavailable> {
+    let (hits, advice_min) = nearest_in(
+        home,
+        ROWS_CLOSED,
+        ROW_DONE_PROFILE,
+        candidate_path,
+        candidate_text,
+        done_rows,
+    )?;
+    Ok(DoneMatches { hits, advice_min })
+}
+
+/// The one search of a row space: the files the caller hands in are the whole corpus (a mirror), the candidate is
+/// asked by its note, and the threshold is the one the space's declaration carries.
+fn nearest_in(
+    home: &StoreHome,
+    space_id: &str,
+    profile: &str,
+    candidate_path: &str,
+    candidate_text: &[u8],
+    rows: &[RowFile],
+) -> Result<(Vec<NearestHit>, f32), SearchUnavailable> {
     let mut files = vec![MirrorFile {
         path: candidate_path,
         bytes: candidate_text,
     }];
-    files.extend(open_rows.iter().map(|row| MirrorFile {
+    files.extend(rows.iter().map(|row| MirrorFile {
         path: &row.path,
         bytes: &row.text,
     }));
-    let inputs = home.inputs(Corpus::Mirror(&files), ROW_PROFILE, ROW_PACKS);
-    let session = open(&space(ROWS).map_err(unavailable)?, &inputs).map_err(unavailable)?;
-    let refuse_min = refuse_min(&session).map_err(unavailable)?;
-    let corpus: Vec<(String, String)> = open_rows
+    let inputs = home.inputs(Corpus::Mirror(&files), profile, ROW_PACKS);
+    let session = open(&space(space_id).map_err(unavailable)?, &inputs).map_err(unavailable)?;
+    let threshold = refuse_min(&session).map_err(unavailable)?;
+    let corpus: Vec<(String, String)> = rows
         .iter()
         .map(|r| (r.id.clone(), r.path.clone()))
         .collect();
     let hits = nearest_hits(&session, Ask::Note(candidate_path), &corpus, NO_LIMIT)?;
-    Ok(RowMatches { hits, refuse_min })
+    Ok((hits, threshold))
 }
 
 /// The in-force rules nearest in meaning to an outside unit's text, best first: the clash candidates of the label
