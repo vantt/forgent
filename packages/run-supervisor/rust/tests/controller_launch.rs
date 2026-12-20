@@ -225,6 +225,9 @@ fn every_recorded_envelope_and_refusal_is_built_as_the_node_launcher_built_it() 
                 if cfg!(target_os = "macos") && want["containment"]["preferred"] == "linux-pgroup" {
                     want["containment"]["preferred"] = json!("macos-tree");
                 }
+                if cfg!(windows) && want["containment"]["preferred"] == "linux-pgroup" {
+                    want["containment"]["preferred"] = json!("windows-job");
+                }
                 // The recording joins paths with `/`; a platform with drives and `\` is read through `posix`.
                 assert_eq!(posix(normalised(&body)), posix(want), "envelope {label}")
             }
