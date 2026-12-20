@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use fgos_holder_lock::driver::{self, TryLock};
 use fgos_holder_lock::{
-    acquire, guarantee, probe, release, Acquire, HeldReason, Level, Mode, Probe, Wait,
+    acquire, guarantee, lock_file_at, probe, release, release_description, Acquire, BorrowedHandle,
+    HeldReason, Level, LockFd, Mode, Probe, Release, Wait,
 };
 
 use crate::common::{kill_and_reap, resource, serial, spawn_role, temp_dir, wait_ready};
@@ -453,4 +454,40 @@ fn a_dead_owner_frees_the_lock_while_a_child_keeps_an_inherited_handle() {
         .stderr(Stdio::null())
         .status();
     assert_eq!(after, FREE_ELSEWHERE);
+}
+
+#[test]
+fn a_node_callers_lock_is_held_by_its_own_handle_and_a_loan_of_it_never_unlocks() {
+    let _serial = serial();
+    let dir = temp_dir("wlfx-node");
+    let res = resource(&dir, "node");
+    let LockFd::Acquired(mut lock) = lock_file_at(&res.path, Mode::Ex, Wait::Try, 2000, &[]) else {
+        panic!("the lock file was not taken");
+    };
+    assert!(matches!(
+        acquire(&res, Mode::Ex, Wait::Try, 2000),
+        Acquire::Held {
+            reason: HeldReason::KernelLockHeld,
+            ..
+        }
+    ));
+    // SAFETY: `lock` is the acquired lock of `res` and outlives the loan.
+    let loan = unsafe { BorrowedHandle::from_node_lock(&lock, res.clone(), 2000, Vec::new()) }
+        .expect("a loan of the acquired lock");
+    drop(loan);
+    assert!(
+        matches!(
+            acquire(&res, Mode::Ex, Wait::Try, 2000),
+            Acquire::Held { .. }
+        ),
+        "closing a loan must leave the lock held"
+    );
+    assert!(matches!(
+        release_description(&mut lock),
+        Release::Released { .. }
+    ));
+    assert!(matches!(
+        release(acquired(acquire(&res, Mode::Ex, Wait::Try, 2000))),
+        Release::Released { .. }
+    ));
 }
