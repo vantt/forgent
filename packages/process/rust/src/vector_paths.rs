@@ -80,7 +80,11 @@ pub fn posix_str(text: &str) -> String {
             && slashed[at].is_ascii_alphabetic()
             && slashed[at + 1] == ':'
             && slashed[at + 2] == '/'
-            && (at == 0 || matches!(slashed[at - 1], ' ' | '"' | '\'' | '(' | '[' | ',' | '='));
+            && (at == 0
+                || matches!(
+                    slashed[at - 1],
+                    ' ' | '"' | '\'' | '`' | '(' | '[' | ',' | '='
+                ));
         if drive {
             at += 2;
         } else {
