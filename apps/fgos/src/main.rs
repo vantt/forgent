@@ -225,6 +225,7 @@ fn main() {
     fgos_session_host::permissions::install_pack_loader(pack_exec::load_pack_rows);
     // The backlog door and the widen judge ask the pack whose declared plan model covers a plan to check it.
     wiring::backlog_host::install_plan_check(pack_exec::ask_plan_check);
+    wiring::backlog_host::install_flow_facts(wiring::supervision::flow_facts);
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
 
     // `fgos internal ...`: host routes for the Node payload (lock-fd,

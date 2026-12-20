@@ -42,7 +42,7 @@ pub enum ValueInput {
 }
 
 /// The intrinsic values of one open non-goal item.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Vector {
     pub id: String,
     pub created: String,
@@ -410,16 +410,37 @@ impl Bucket {
         )
     }
 
+    pub fn code(&self) -> &'static str {
+        match self {
+            Bucket::P0 => "p0",
+            Bucket::P0Dependency { .. } => "p0-dependency",
+            Bucket::FlowBlocker { .. } => "flow-blocker",
+            Bucket::GoalLessSlot => "goal-less-slot",
+            Bucket::Goal { .. } => "goal",
+            Bucket::Tail => "tail",
+        }
+    }
+
+    /// One line for a report: the code and what it names.
+    pub fn detail(&self) -> String {
+        match self {
+            Bucket::P0Dependency { of } => format!("p0-dependency of {of}"),
+            Bucket::FlowBlocker { blocks } => format!("flow-blocker of {}", blocks.join(",")),
+            Bucket::Goal { goal, rank } => format!("goal {goal} (rank {rank})"),
+            other => other.code().to_owned(),
+        }
+    }
+
     fn reason(&self) -> Option<Reason> {
-        let (code, detail) = match self {
-            Bucket::P0 => ("p0", String::new()),
-            Bucket::P0Dependency { of } => ("p0-dependency", format!("of {of}")),
-            Bucket::FlowBlocker { blocks } => ("flow-blocker", format!("of {}", blocks.join(","))),
-            Bucket::GoalLessSlot => ("goal-less-slot", String::new()),
-            Bucket::Goal { goal, rank } => ("goal", format!("{goal} (rank {rank})")),
-            Bucket::Tail => return None,
-        };
-        Some(Reason { code, detail })
+        if *self == Bucket::Tail {
+            return None;
+        }
+        let code = self.code();
+        let detail = self.detail();
+        Some(Reason {
+            code,
+            detail: detail[code.len()..].trim().to_owned(),
+        })
     }
 }
 

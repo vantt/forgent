@@ -37,6 +37,8 @@ mod portfolio;
 mod session_write_publish;
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
+#[path = "../src/wiring/value_signals.rs"]
+mod value_signals;
 
 use std::fs;
 use std::path::Path;

@@ -95,6 +95,7 @@ pub mod terminal_route;
 pub mod terminal_tabs;
 pub mod uninstall;
 pub mod unit_run_host;
+pub mod value_signals;
 pub mod wire_agents;
 pub mod workflow;
 pub mod workflow_advance;

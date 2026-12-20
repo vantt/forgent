@@ -26,6 +26,8 @@ mod portfolio;
 
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
+#[path = "../src/wiring/value_signals.rs"]
+mod value_signals;
 
 use fgos_agent_context_engine::store::EmbedderChoice;
 use portfolio::{AddCaller, AddRefusal, AdvisedRow, BacklogAddEnv, NearRows, RowNear, RowSearch};

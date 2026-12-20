@@ -19,9 +19,12 @@ mod portfolio;
 
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
+#[path = "../src/wiring/value_signals.rs"]
+mod value_signals;
 
 use backlog_door::{
-    CompiledRegistry, Door, GitClaims, LinkOp, NewRow, SetItem, SystemClock, WriteOpts,
+    CompiledRegistry, Door, GitClaims, LensInputs, LensQuery, LinkOp, NewRow, SetItem, SystemClock,
+    WriteOpts,
 };
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::{Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, Event, ItemLog, Refusal};
@@ -899,6 +902,106 @@ fn value_facts_are_set_with_evidence_shown_and_corrected_by_a_later_set() {
     assert_eq!(no_goal.code, "facet-needs-goal");
 }
 
+// Criterion 1 (wiring): `ready` and `order` are the one value order, each row with its reasons on one line.
+#[test]
+fn ready_and_order_give_the_same_relative_order_and_print_reasons_and_a_lens_changes_only_the_order(
+) {
+    use fgos_work_item::model::value::{Fact, ValueFacts};
+    let scene = Scene::new("value-order");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let ids = ["p-aaaaaaaaaa", "p-bbbbbbbbbb", "p-cccccccccc"];
+    for (n, id) in ids.iter().enumerate() {
+        door.add(&row(id), &WriteOpts::default()).unwrap();
+        door.set(
+            id,
+            &SetItem {
+                status: Some("todo".into()),
+                // The later rows are the better tier, so the order is not the creation order.
+                value: Some(ValueFacts {
+                    tier: Some(Fact {
+                        value: ["polish", "dod", "ship-faster"][n].into(),
+                        evidence: "test".into(),
+                        source: "set".into(),
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            &WriteOpts::default(),
+        )
+        .unwrap();
+    }
+    let ready = door
+        .query_ordered("ready", &LensQuery::default(), &|_| LensInputs::default())
+        .unwrap();
+    let order = door
+        .query_ordered("order", &LensQuery::default(), &|_| LensInputs::default())
+        .unwrap();
+    let ready_ids: Vec<&str> = ready["ready"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let order_ids: Vec<&str> = order["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ready_ids,
+        vec!["p-cccccccccc", "p-bbbbbbbbbb", "p-aaaaaaaaaa"]
+    );
+    assert_eq!(order_ids, ready_ids);
+    for item in order["items"].as_array().unwrap() {
+        let line = item["line"].as_str().unwrap();
+        assert!(line.contains("tier ") && line.contains("age "), "{line}");
+        assert!(item["vector"]["tier"].is_string());
+    }
+    assert_eq!(order["lens"], "owner");
+    // The agent lens reads the same vectors in the order it is given, and filters narrow without reordering.
+    let by_age = door
+        .query_ordered(
+            "order",
+            &LensQuery {
+                criteria: Some(vec!["age".into()]),
+                ..Default::default()
+            },
+            &|_| LensInputs::default(),
+        )
+        .unwrap();
+    assert_eq!(by_age["items"][0]["id"], "p-aaaaaaaaaa");
+    let none = door
+        .query_ordered(
+            "order",
+            &LensQuery {
+                area: Some("no-such-area".into()),
+                ..Default::default()
+            },
+            &|_| LensInputs::default(),
+        )
+        .unwrap();
+    assert!(none["items"].as_array().unwrap().is_empty());
+    let unknown = door
+        .query_ordered(
+            "order",
+            &LensQuery {
+                criteria: Some(vec!["vibes".into()]),
+                ..Default::default()
+            },
+            &|_| LensInputs::default(),
+        )
+        .unwrap_err();
+    assert_eq!(unknown.code, "unknown-criterion");
+}
+
 #[test]
 fn goal_list_round_trip() {
     let scene = Scene::new("goals");
@@ -1009,7 +1112,11 @@ fn a_proposed_edge_changes_nothing_until_accepted_and_goes_stale_when_a_title_mo
         };
         door.set(id, &todo, &WriteOpts::default()).unwrap();
     }
-    let ready = |door: &Door| door.query("ready", None, &[]).unwrap()["ready"].clone();
+    let ready = |door: &Door| {
+        door.query_ordered("ready", &LensQuery::default(), &|_| LensInputs::default())
+            .unwrap()["ready"]
+            .clone()
+    };
     let before = ready(&door);
     let propose = LinkOp::Propose {
         evidence: "the text names it".into(),
@@ -1625,7 +1732,9 @@ fn a_read_verb_folds_the_stream_once_so_show_starts_no_more_git_children_than_qu
         backlog_host::run_call(&scene.project, shipped, call, &caller).unwrap();
         count() - before
     };
-    let query = call("query", vec!["ready".into()]);
+    // A read verb folds the stream once: `top-unblock` reads the record alone (`ready` also reads the question and
+    // friction streams for its waiting signals, which are other stores).
+    let query = call("query", vec!["top-unblock".into()]);
     let show = call("show", vec!["p-aaaaaaaaaa".into()]);
     // The first call fills the cross-process Git fact memo; the count of a warm call is the contract.
     children(&query);

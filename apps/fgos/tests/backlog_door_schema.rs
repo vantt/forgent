@@ -201,7 +201,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 (CHECKS, "check_link"),
                 (CHECKS, "check_not_self"),
             ]),
-            "query" => paths.push((CHECKS, "check_item_exists")),
+            "query" => paths.extend([(CHECKS, "check_item_exists"), (DOOR, "query_ordered")]),
             "import" => paths.extend([
                 (HOST, "run_call"),
                 (DOOR, "import_new"),

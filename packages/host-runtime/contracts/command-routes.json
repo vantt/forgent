@@ -73,7 +73,12 @@
       "query": [
         "dir",
         "json",
-        "help"
+        "help",
+        "lens",
+        "area",
+        "component",
+        "domain",
+        "stage"
       ],
       "set": [
         "dir",

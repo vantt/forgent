@@ -20,11 +20,12 @@ fn ready_keeps_only_todo_items_whose_dependencies_are_done_or_delivered() {
 }
 
 #[test]
-fn ready_orders_by_created_then_id() {
+fn ready_answers_membership_in_id_order_and_leaves_the_order_of_work_to_the_value_lens() {
+    // The `created` sort was retired with the one value order: `value_order.rs` owns the order of what is ready.
     let mut late = item("a", "todo");
     late.created = "2026-12-05".into();
     let v = view(vec![late, item("c", "todo"), item("b", "todo")]);
-    assert_eq!(ready(&v, NOW), vec!["b", "c", "a"]);
+    assert_eq!(ready(&v, NOW), vec!["a", "b", "c"]);
 }
 
 #[test]

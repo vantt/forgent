@@ -1043,6 +1043,37 @@ fn ready_plans_are_published_in_order_under_the_cap_and_admission_starts_no_lead
     assert!(f.events.borrow().is_empty());
 }
 
+// Criterion 1 (VO-D2): admission reads the one value order, so a better tier is admitted first with room for one.
+#[test]
+fn admission_follows_the_owner_lens_so_the_better_tier_is_admitted_first_whatever_the_plan_order() {
+    let mut f = admission_fixture(1, 1);
+    let with_tier = |dir: &str, tier: &str| {
+        let mut it = item(
+            &format!("it-{dir}"),
+            "P2",
+            "2026-11-01",
+            Some("execute"),
+            &[&format!("plans/{dir}/plan.md")],
+            &[],
+        );
+        it.value.tier = Some(fgos_work_item::model::value::Fact {
+            value: tier.into(),
+            evidence: "test".into(),
+            source: "set".into(),
+        });
+        it
+    };
+    f.items = vec![with_tier("alpha", "dod"), with_tier("beta", "ship-faster")];
+    assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
+    assert_eq!(
+        *f.admitted.borrow(),
+        vec![(
+            "beta".to_owned(),
+            format!("head:lead-{}", head_name(HANDLE, "beta"))
+        )]
+    );
+}
+
 #[test]
 fn a_ready_plan_naming_another_machine_is_held_without_judgement_and_one_naming_this_machine_is_admitted(
 ) {
@@ -2041,6 +2072,15 @@ fn a_p0_over_a_waiting_flow_blocker_and_a_goal_order_that_fights_the_graph_each_
     goal.reviewed = Some("2026-12-16".into());
     let mut first = item("first", "P2", "2026-11-01", Some("plan"), &[], &["later"]);
     first.goal = Some("g1".into());
+    // `later` serves a lower-ranked goal: a goal-less unblocker would take the goal-less slot, ahead of `first`,
+    // and no longer fight the graph.
+    let mut g2 = item("g2", "P2", "2026-11-01", None, &[], &[]);
+    g2.work_type = "goal".into();
+    g2.goal_rank = Some(2);
+    g2.active = Some(true);
+    g2.reviewed = Some("2026-12-16".into());
+    let mut later = item("later", "P2", "2026-12-01", Some("plan"), &[], &[]);
+    later.goal = Some("g2".into());
     f.items = vec![
         item(
             "it-working",
@@ -2052,8 +2092,9 @@ fn a_p0_over_a_waiting_flow_blocker_and_a_goal_order_that_fights_the_graph_each_
         ),
         item("blocker", "P2", "2026-11-02", Some("plan"), &[], &[]),
         goal,
+        g2,
         first,
-        item("later", "P2", "2026-12-01", Some("plan"), &[], &[]),
+        later,
     ];
     f.wake();
     f.wake();

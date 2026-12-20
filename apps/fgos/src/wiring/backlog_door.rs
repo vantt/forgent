@@ -31,6 +31,7 @@ use fgos_work_item::model::transition::{check_status_transition, TransitionCtx};
 use fgos_work_item::model::value::{check_value_facts, ValueFacts};
 use fgos_work_item::model::view::View;
 use fgos_work_item::model::vocabulary::vocabulary;
+use fgos_work_item::query::{Criterion, Filter, LensFacts, Signal, ValueProjection};
 use fgos_work_item::render::{
     blob_sha, classify, diff, event_value, item_of_text, render_item, Scope, Verdict,
 };
@@ -100,6 +101,26 @@ pub struct SetItem {
     /// Mission, tier, effort, risk and the Done-when facet this call sets, already stamped with their evidence and
     /// source by the host.
     pub value: Option<ValueFacts>,
+}
+
+/// What `query ready|order` read besides the view: the waiting signals and the flow facts, resolved by the host.
+#[derive(Debug, Clone, Default)]
+pub struct LensInputs {
+    pub signals: Vec<Signal>,
+    /// The items of `ready` and running plans.
+    pub flow_targets: Vec<String>,
+    /// The items open incidents on the supervision queue name.
+    pub incidents: Vec<String>,
+}
+
+/// One `query ready|order` call: the criteria of an agent lens (`None` is the owner lens) and the filters.
+#[derive(Debug, Clone, Default)]
+pub struct LensQuery {
+    pub criteria: Option<Vec<String>>,
+    /// A row's `area` is the component it belongs to, so `--component` filters the same field.
+    pub area: Option<String>,
+    pub domain: Option<String>,
+    pub stage: Option<String>,
 }
 
 /// A new row: its facts and the prose of its file.
@@ -988,8 +1009,95 @@ impl Door<'_> {
         Err(Refusal::new(code::UNKNOWN_ITEM).with("id", id))
     }
 
-    /// `query <ready|order|what-if|stale-blocked|top-unblock|goal|goals|health>`. `ready` leaves out an item an active
-    /// claim already works on, and `stale-blocked` takes a cutoff of [`STALE_DAYS`] days before `now`.
+    /// `query ready|order`: the one value order, as the owner lens or the agent lens the caller names, over the open
+    /// items the filter keeps. `ready` keeps the items `ready` answers that no active claim works on; `order` keeps
+    /// every open non-goal item and adds each item's dependency layer. Each item answers its reasons on one line.
+    /// Nothing is written.
+    pub fn query_ordered(
+        &self,
+        which: &str,
+        lens: &LensQuery,
+        inputs_of: &dyn Fn(&View) -> LensInputs,
+    ) -> Result<Value, Refusal> {
+        let view = self.view()?;
+        let inputs = inputs_of(&view);
+        let now = self.clock.now();
+        let criteria = match &lens.criteria {
+            None => None,
+            Some(words) => Some(
+                words
+                    .iter()
+                    .map(|w| {
+                        Criterion::parse(w).ok_or_else(|| {
+                            Refusal::new("unknown-criterion").with("criterion", w.as_str())
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+        };
+        let projection = ValueProjection::from_view(view.clone(), inputs.signals.iter().cloned());
+        let facts = LensFacts {
+            now: &now,
+            flow_targets: &inputs.flow_targets,
+            incidents: &inputs.incidents,
+        };
+        let filter = Filter {
+            reaches: None,
+            ready: which == "ready",
+            area: lens.area.as_deref(),
+            domain: lens.domain.as_deref(),
+            stage: lens.stage.as_deref(),
+        };
+        let mut ordered = match &criteria {
+            None => query::owner_lens(&projection, &facts, &filter).ordered,
+            Some(criteria) => query::agent_lens(&projection, &facts, &filter, criteria),
+        };
+        let reasons = |o: &query::Ordered| -> Vec<Value> {
+            o.reasons
+                .iter()
+                .map(|r| json!({"code": r.code, "detail": r.detail}))
+                .collect()
+        };
+        if which == "ready" {
+            ordered.retain(|o| !claimed(&view, &o.id));
+            let ids: Vec<&str> = ordered.iter().map(|o| o.id.as_str()).collect();
+            let items: Vec<Value> = ordered
+                .iter()
+                .map(|o| json!({"id": o.id, "line": o.line(), "reasons": reasons(o)}))
+                .collect();
+            return Ok(json!({ "ready": ids, "items": items }));
+        }
+        let layers = query::order(&view)
+            .map_err(|e| Refusal::new("cycle").with("detail", format!("{e:?}")))?;
+        let layer_of = |id: &str| layers.layers.iter().position(|l| l.iter().any(|i| i == id));
+        let items: Vec<Value> = ordered
+            .iter()
+            .map(|o| {
+                json!({
+                    "id": o.id,
+                    "layer": layer_of(&o.id),
+                    "bucket": o.bucket.code(),
+                    "vector": projection.vector(&o.id),
+                    "line": o.line(),
+                    "reasons": reasons(o),
+                })
+            })
+            .collect();
+        let lens_name = lens
+            .criteria
+            .as_ref()
+            .map_or(json!("owner"), |words| json!(words));
+        Ok(json!({
+            "lens": lens_name,
+            "items": items,
+            "layers": layers.layers,
+            "cyclic": layers.cyclic,
+            "cycleMembers": layers.cycle_members,
+        }))
+    }
+
+    /// `query <what-if|stale-blocked|top-unblock|goal|goals|health>` (`ready` and `order` are [`Door::query_ordered`]).
+    /// `stale-blocked` takes a cutoff of [`STALE_DAYS`] days before `now`.
     /// `active_themes` are the ids of the project's active strategic themes, read by the caller; `query goals` names
     /// the themes no active goal serves from them.
     pub fn query(
@@ -1002,19 +1110,6 @@ impl Door<'_> {
         let now = self.clock.now();
         let known = |id: &str| check_item_exists(&view, id);
         Ok(match which {
-            "ready" => {
-                let ids: Vec<String> = query::ready(&view, &now)
-                    .into_iter()
-                    .filter(|id| !claimed(&view, id))
-                    .collect();
-                json!({ "ready": ids })
-            }
-            "order" => match query::order(&view) {
-                Ok(o) => {
-                    json!({ "layers": o.layers, "cyclic": o.cyclic, "cycleMembers": o.cycle_members })
-                }
-                Err(e) => return Err(Refusal::new("cycle").with("detail", format!("{e:?}"))),
-            },
             "what-if" => {
                 let id = arg.ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", ""))?;
                 known(id)?;

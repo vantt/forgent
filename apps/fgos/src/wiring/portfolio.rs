@@ -2053,6 +2053,11 @@ pub struct DoorCall {
     pub waiting_on: Option<String>,
     /// `set --mission|--tier|--effort|--risk <v> --evidence <text> [--fact-source decide]` and `--done-when-facet`.
     pub value: Option<ValueFacts>,
+    /// `query order --lens <codes>`: the criteria of the agent lens, comma-separated; the filters of `query ready|order`.
+    pub lens: Option<String>,
+    pub area: Option<String>,
+    pub domain: Option<String>,
+    pub stage: Option<String>,
     /// `link`: the relation (`source`, `dependsOn`, `discoveredFrom`, `parent`, `mergedInto`, `waitsFor`, `related`, `supersedes`) and its target.
     pub relations: Vec<(String, String)>,
     pub remove: bool,
@@ -2200,6 +2205,25 @@ pub fn project_backlog_request(
             if call.release && call.advance {
                 return Err(refuse(
                     "bad-args: backlog claim: --release and --advance exclude each other".into(),
+                ));
+            }
+        }
+        "query" => {
+            call.lens = value("lens")?;
+            call.area = match (value("area")?, value("component")?) {
+                (Some(a), Some(c)) if a != c => {
+                    return Err(refuse(
+                        "bad-args: backlog query --area and --component name the same field and must agree"
+                            .to_owned(),
+                    ))
+                }
+                (a, c) => a.or(c),
+            };
+            call.domain = value("domain")?;
+            call.stage = value("stage")?;
+            if call.lens.is_some() && call.positional.first().map(String::as_str) != Some("order") {
+                return Err(refuse(
+                    "bad-args: backlog query --lens is for `query order`".to_owned(),
                 ));
             }
         }

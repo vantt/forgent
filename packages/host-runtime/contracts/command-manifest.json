@@ -3044,14 +3044,36 @@
           ]
         },
         "query": {
-          "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal, goals, health (edge-graph quality numbers) or suggest (candidate edges read from the rows' texts; it writes none). Reads only.",
+          "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal, goals, health (edge-graph quality numbers) or suggest (candidate edges read from the rows' texts; it writes none). ready and order answer in the one value order, each row with its reasons on one line. Reads only.",
           "parameters": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "lens": {
+                "type": "string",
+                "description": "For query order: the criteria to order by, comma-separated in this order (goal, mission, tier, done-when, unblocks, waiting, effort-risk, age); with none, the owner lens. Reads only."
+              },
+              "area": {
+                "type": "string",
+                "description": "Keep only rows of this area (the component the row belongs to)."
+              },
+              "component": {
+                "type": "string",
+                "description": "The same filter as --area: a row's area is its component."
+              },
+              "domain": {
+                "type": "string",
+                "description": "Keep only rows of this domain."
+              },
+              "stage": {
+                "type": "string",
+                "description": "Keep only rows now at this root stage."
+              }
+            },
             "required": []
           },
           "examples": [
             "fgos backlog query ready",
+            "fgos backlog query order --lens tier,unblocks --area supervision",
             "fgos backlog query stale-blocked --json"
           ]
         },

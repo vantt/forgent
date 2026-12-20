@@ -777,11 +777,14 @@ fn work_facts(root: &Path, plans: &[Plan]) -> Result<fgos_supervision::pull_orde
         let sources = discussion_sources(root, &dir);
         discussions.insert(dir, sources);
     }
+    let (citing_discussions, citing_plans) = super::portfolio::citing_of(root);
+    let signals = super::value_signals::read(root, &view, &citing_plans, &citing_discussions);
     Ok(fgos_supervision::pull_order::Work {
         view,
         discussions,
         discussion_status,
         now: iso_of(now_secs()),
+        signals,
     })
 }
 
@@ -4259,6 +4262,28 @@ fn seam_item(
     }
 }
 
+/// The flow facts of the pull for the project at `root`: the items the `ready` and running plans answer and the items
+/// open incidents on the queue name, so `backlog query ready|order` reads the order the supervisor admits in. A
+/// portfolio, record or queue that cannot be read names none: these facts only move rows up the order.
+pub(crate) fn flow_facts(root: &Path) -> (Vec<String>, Vec<String>) {
+    let Ok(plans) = (HostPortfolio {
+        root: root.to_path_buf(),
+    })
+    .read() else {
+        return Default::default();
+    };
+    let Ok(work) = work_facts(root, &plans) else {
+        return Default::default();
+    };
+    let incidents = open_queue(root)
+        .map(|queue| wake::incident_items(&queue, &work))
+        .unwrap_or_default();
+    (
+        fgos_supervision::pull_order::flow_targets(&plans, &work),
+        incidents,
+    )
+}
+
 /// The pull at stage `plan` over the record, with the items open incidents on the queue name; an unopenable queue
 /// names no incident (incidents only move items up the order).
 pub(crate) fn preparation_pull(
@@ -4277,6 +4302,7 @@ pub(crate) fn preparation_pull(
             now: &work.now,
             flow_targets: &targets,
             incidents: &incidents,
+            signals: &work.signals,
         },
         pull_order::PLAN,
     )
@@ -7020,6 +7046,7 @@ mod tests {
                 now: &work.now,
                 flow_targets: &[],
                 incidents: &[],
+                signals: &[],
             },
             fgos_supervision::pull_order::PLAN,
         );

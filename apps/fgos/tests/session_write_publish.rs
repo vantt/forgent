@@ -32,6 +32,8 @@ mod portfolio;
 mod session_write_publish;
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
+#[path = "../src/wiring/value_signals.rs"]
+mod value_signals;
 
 use fgos_run_supervisor::go_channel::read_frame;
 use fgos_run_supervisor::head_request::HeadRequests;

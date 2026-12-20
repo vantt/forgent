@@ -654,6 +654,7 @@ fn admit_ready(
             now: &work.now,
             flow_targets: &targets,
             incidents: &incidents,
+            signals: &work.signals,
         },
         EXECUTE,
     );
@@ -718,7 +719,8 @@ fn admit_ready(
                 )
             });
         let jump = plan_item(&plans[i], &work, &pull).and_then(|item| {
-            pull.why(&item)
+            pull.get(&item)
+                .map(|o| &o.bucket)
                 .filter(|w| w.is_jump())
                 .map(|w| (item, w.clone()))
         });
@@ -857,6 +859,7 @@ fn report_pull(
             now: &work.now,
             flow_targets: targets,
             incidents,
+            signals: &work.signals,
         },
         PLAN,
     );

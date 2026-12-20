@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::backlog_door::{
-    refusal_text, CompiledRegistry, Door, GitClaims, LinkOp, NewRow, SetItem, SystemClock,
-    WriteOpts,
+    refusal_text, CompiledRegistry, Door, GitClaims, LensInputs, LensQuery, LinkOp, NewRow,
+    SetItem, SystemClock, WriteOpts,
 };
 use super::identity_log::{StoreLog, StoreLogDoor};
 use super::portfolio::{
@@ -178,6 +178,33 @@ static ASK_PLAN_CHECK: OnceLock<AskPlanCheck> = OnceLock::new();
 /// release that ships none.
 pub fn install_plan_check(ask: AskPlanCheck) {
     let _ = ASK_PLAN_CHECK.set(ask);
+}
+
+/// The flow facts of the supervisor's pull, as the host asks for them: the items of `ready` and running plans, then
+/// the items open incidents on the supervision queue name. Both only move rows up the order.
+pub type AskFlowFacts = fn(&Path) -> (Vec<String>, Vec<String>);
+
+static ASK_FLOW_FACTS: OnceLock<AskFlowFacts> = OnceLock::new();
+
+/// Installs the flow-fact reader (`supervision::flow_facts`); the host calls it first thing in `main`. A process that
+/// installs none (a test binary that joins this file) reads no plan and no queue: no flow-blocker.
+pub fn install_flow_facts(ask: AskFlowFacts) {
+    let _ = ASK_FLOW_FACTS.set(ask);
+}
+
+/// What `query ready|order` read besides the view: the waiting signals of questions and friction, and the flow facts
+/// the supervisor's pull reads, so every reader of the one order gives the same relative order.
+fn lens_inputs(root: &Path, view: &View) -> LensInputs {
+    let main = main_root(root);
+    let (discussions, plans) = citing_of(&main);
+    let (flow_targets, incidents) = ASK_FLOW_FACTS
+        .get()
+        .map_or_else(Default::default, |ask| ask(root));
+    LensInputs {
+        signals: super::value_signals::read(&main, view, &plans, &discussions),
+        flow_targets,
+        incidents,
+    }
 }
 
 /// The verdict of the pack that checks a plan.
@@ -851,6 +878,18 @@ fn serve_call(
                     let view = door.view()?;
                     let texts = row_texts(root, &view);
                     door.suggest(&texts, call.positional.get(1).map(String::as_str))
+                }
+                "query" if matches!(first, "ready" | "order") => {
+                    let lens = LensQuery {
+                        criteria: call
+                            .lens
+                            .as_deref()
+                            .map(|w| w.split(',').map(|c| c.trim().to_owned()).collect()),
+                        area: call.area.clone(),
+                        domain: call.domain.clone(),
+                        stage: call.stage.clone(),
+                    };
+                    door.query_ordered(first, &lens, &|view| lens_inputs(root, view))
                 }
                 "query" => {
                     let active_themes = (first == "goals")

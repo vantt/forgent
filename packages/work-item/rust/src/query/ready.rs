@@ -8,12 +8,13 @@ use crate::model::view::View;
 use crate::model::vocabulary::vocabulary;
 
 /// Ids of the `todo` items every held `dependsOn` and `waitsFor` of which is `done` or `delivered`, whose `notBefore` has passed
-/// at `now` (a full UTC timestamp) and which are not past their `ceiling`. The order is stated and plain: `created`, then id.
+/// at `now` (a full UTC timestamp) and which are not past their `ceiling`, in id order. The order of work is the
+/// value order (`owner_lens`), which filters on this set; this answers membership only.
 pub fn ready(view: &View, now: &str) -> Vec<String> {
     ready_assuming(view, now, None)
 }
 
-/// Ids that would be in [`ready`] if `id` were `done` and are not in it now, in the same order.
+/// Ids that would be in [`ready`] if `id` were `done` and are not in it now, in id order.
 pub fn what_if(view: &View, now: &str, id: &str) -> Vec<String> {
     if !view.items.contains_key(id) {
         return Vec::new();
@@ -25,19 +26,17 @@ pub fn what_if(view: &View, now: &str, id: &str) -> Vec<String> {
         .collect()
 }
 
-/// The ids [`ready`] answers, unordered: the filter the value order reads.
+/// The ids [`ready`] answers as a set: the filter the value order reads.
 pub(crate) fn ready_set(view: &View, now: &str) -> BTreeSet<String> {
     ready_assuming(view, now, None).into_iter().collect()
 }
 
 fn ready_assuming(view: &View, now: &str, done: Option<&str>) -> Vec<String> {
-    let mut rows: Vec<&Item> = view
-        .items
+    view.items
         .values()
         .filter(|item| item.status == "todo" && eligible(item, now) && deps_met(view, item, done))
-        .collect();
-    rows.sort_by(|a, b| (&a.created, &a.id).cmp(&(&b.created, &b.id)));
-    rows.into_iter().map(|i| i.id.clone()).collect()
+        .map(|i| i.id.clone())
+        .collect()
 }
 
 fn deps_met(view: &View, item: &Item, assumed_done: Option<&str>) -> bool {
