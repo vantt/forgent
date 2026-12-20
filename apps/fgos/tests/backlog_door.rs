@@ -1051,6 +1051,41 @@ fn query_suggest_answers_candidate_edges_and_writes_no_event() {
 }
 
 #[test]
+fn query_health_reads_the_graph_numbers_and_writes_no_event() {
+    let scene = Scene::new("health");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    let (first, second) = ("p-aaaaaaaaaa", "p-bbbbbbbbbb");
+    for id in [first, second] {
+        door.add(&row(id), &WriteOpts::default()).unwrap();
+    }
+    let propose = LinkOp::Propose {
+        evidence: "the text names it".into(),
+    };
+    door.link(second, "dependsOn", first, &propose, &WriteOpts::default())
+        .unwrap();
+    let events = scene.log.read_since(0).unwrap().len();
+    let health = door.query("health", None, &[]).unwrap()["health"].clone();
+    assert_eq!(health["openRows"], 2, "{health}");
+    assert_eq!(
+        health["rowsWithNoEdge"], 2,
+        "a proposed edge is no edge: {health}"
+    );
+    assert_eq!(health["proposedWaiting"], 1);
+    assert_eq!(health["staleProposed"], 0);
+    assert_eq!(
+        scene.log.read_since(0).unwrap().len(),
+        events,
+        "a read writes nothing"
+    );
+}
+
+#[test]
 fn add_makes_no_commit() {
     let scene = Scene::new("add");
     let (me, claims, pending) = (

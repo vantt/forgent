@@ -23,6 +23,10 @@ Row: p-ma642qgxb6. Capability: `code:implement`. Decision: D2; use cases 15, 17.
 2. Door: `fgos backlog query health`; reads only. Contract, routes, manifest.
 3. Tests in `tests/query/health.rs` on a fixed view; one wiring proof.
 
+## Delivered as
+
+Phase 03's baseline is not in yet, so the definitions are the ones in step 1 (each named in `query::Health`). A proposed edge's staleness needs the rows' text digest, which the host owns, so `query::health` takes the staleness test as a parameter. `redundant held edges` includes `parent` edges (a parent waits for its child) and is empty when the graph has a cycle.
+
 ## Verify
 
 `cargo test -p fgos-work-item health` and `cargo test -p fgos --test backlog_door --test backlog_door_schema`, then

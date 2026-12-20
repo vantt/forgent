@@ -953,7 +953,7 @@ impl Door<'_> {
         Err(Refusal::new(code::UNKNOWN_ITEM).with("id", id))
     }
 
-    /// `query <ready|order|what-if|stale-blocked|top-unblock|goal|goals>`. `ready` leaves out an item an active
+    /// `query <ready|order|what-if|stale-blocked|top-unblock|goal|goals|health>`. `ready` leaves out an item an active
     /// claim already works on, and `stale-blocked` takes a cutoff of [`STALE_DAYS`] days before `now`.
     /// `active_themes` are the ids of the project's active strategic themes, read by the caller; `query goals` names
     /// the themes no active goal serves from them.
@@ -1004,6 +1004,23 @@ impl Door<'_> {
                 let id = arg.ok_or_else(|| Refusal::new(code::UNKNOWN_ITEM).with("id", ""))?;
                 known(id)?;
                 json!({ "scope": query::goal_scope(&view, id) })
+            }
+            "health" => {
+                let stale =
+                    |item: &fgos_work_item::model::item::Item,
+                     p: &fgos_work_item::model::event::ProposedEdge| {
+                        pair_digest(&view, &item.id, &p.to) != p.pair_digest
+                    };
+                let h = query::health(&view, &now, &stale);
+                json!({ "health": {
+                    "openRows": h.open_rows,
+                    "rowsWithNoEdge": h.rows_with_no_edge,
+                    "readyWithOpenNeighbour": h.ready_with_open_neighbour,
+                    "proposedWaiting": h.proposed_waiting,
+                    "staleProposed": h.stale_proposed,
+                    "redundantEdges": h.redundant_edges,
+                    "supersedesOpen": h.supersedes_open,
+                } })
             }
             "goals" => {
                 let goals = query::goals(&view);

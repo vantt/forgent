@@ -3,6 +3,8 @@
 
 #[path = "goals.rs"]
 mod query_goals;
+#[path = "health.rs"]
+mod query_health;
 #[path = "order.rs"]
 mod query_order;
 #[path = "ready.rs"]
