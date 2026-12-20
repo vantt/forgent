@@ -70,6 +70,7 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
 | 14 | Cửa nhận việc hôm nay | Rõ (git) | `fgos pick`/`take` đã xoá ở `6943966d04` (2026-12-15, "delete Work, port none"); nhận việc hôm nay: supervisor duyệt theo pull, và `fgos backlog claim <plan:dir|discussion:id>`. Discussion này không dựng lại `pick`: thứ tự chỉ khuyên, cửa nhận việc nằm ngoài phạm vi. Nếu cần một cửa nhận một hàng lẻ, đó là hàng backlog riêng |
 | 15 | Ghi lại khi chọn khác lời khuyên | **Owner đồng ý (vòng 5), chưa D-ID** | Đề xuất: khi supervisor hay agent nhận một việc không phải mục đầu của lăng kính owner, cửa nhận ghi một fact nhẹ (lời khuyên đầu là gì, đã chọn gì, một dòng vì sao). Lợi: là dữ liệu duy nhất để kiểm thứ tự bậc của sáu tiêu chí, việc owner đã đồng ý "phase đo kiểm lại". Hại: thêm một fact ở cửa nhận (RUL104 cần owner chọn) |
 | 16 | Agent tự claim sau khi có vector và lời khuyên? | Rõ (đọc contract), một lỗ hổng chuyển phần 1 | Owner hỏi vòng 4. `backlog claim` cho phép persona `head` và mọi persona kế thừa (lead, planner, shaper; coach bị cấm; `packages/session-host/contracts/head-permissions.v1.json`), nhưng chỉ claim `plan:<dir>` hoặc `discussion:<id>`, không claim một hàng (`backlog-door.v1.json:64-79`). Claim là khoá "ai đang giữ", không phải cam kết làm. Cam kết là `ceiling` (D7 của `ds-3in4yb5thk`: đặt ceiling là owner nâng hàng); admission giữ plan `held-no-ceiling` khi hàng nó trả lời chưa có ceiling ≥ `execute` (`docs/platform/supervision/spec.md:75`); fast-lane chỉ supervisor và thư ký. **Lỗ hổng:** `backlog set --ceiling` hôm nay mọi head gọi được, không có guard owner-only, trái D7. "Ai đặt ceiling" là điểm 11 của `ds-paus4buons` (phần 1), chuyển sang đó, không quyết ở đây; lỗ hổng mở thành hàng `p-dn7fygs5ae` |
+| 17 | Tính lại vector: lan truyền thế nào, dừng ở đâu | **Agent quyết (vòng 6), tạm** | Owner hỏi vòng 6. (a) **Vector chỉ chứa giá trị nội tại, không chứa hạng**: hạng goal, thứ tự bậc của lăng kính, ngưỡng bật tiêu chí áp lúc sắp, nên đổi chúng chỉ sắp lại, không tính lại gì; thêm một hàng mới không đổi giá trị của hàng cũ, trừ khi nó thêm cạnh. (b) Theo nguồn, mỗi thành phần có một vùng ảnh hưởng: *fact của chính hàng* (mission, tier, effort/risk do judge ghi lúc add, `created`, goal gắn) → chỉ hàng đó; *chờ* (friction, câu hỏi) → các hàng mà event đó trỏ tới, trực tiếp hoặc qua `source`; *đồ thị* (gỡ chặn, chặn dòng chảy) → đi ngược cạnh `dependsOn` từ chỗ đổi, dừng khi giá trị không đổi (cắt sớm) hoặc tới gốc; đồ thị là DAG vì cửa ghi từ chối `cycle` (`model/refusal.rs:15`), nên mỗi hàng đi qua nhiều nhất một lần và luôn dừng; *thời gian* (tuổi) giữ `created` thô nên thứ tự không bao giờ đổi theo giờ. Judge đổi cách chấm → một lượt backfill tường minh, không tự lan. (c) **Bước đầu không làm tăng dần**: tính lại toàn bộ một lần cho mỗi `View.sequence` (`model/view.rs:23`), lười (lần đọc đầu sau một event), cache theo `sequence`; thay `what_if` từng hàng (O(n²)) bằng một lượt đếm trên đồ thị ngược (O(hàng + cạnh)). Một lượt cho mỗi phiên bản là điểm dừng tự nhiên. Tính lại tăng dần theo (b) chỉ làm khi bench đo thấy toàn bộ chậm; khi đó proof là "tăng dần = tính lại toàn bộ" trên cùng view. Projection dựng lại được từ event bất cứ lúc nào (L3) |
 
 ## 4. Quyết định đã chốt
 
@@ -88,6 +89,9 @@ việc chặn dòng chảy, một chỗ cho hàng không goal, goal theo hạng 
   thuần và 1 đường khác query chủ động theo tiêu chí riêng của từng agent." Agent trả lời: đồng ý luôn có điểm (vector theo
   bậc); D4 cấm tổng có trọng số và số lưu sửa tay, không cấm vector suy ra; đề xuất tính vector một lần mỗi phiên bản view;
   đồng ý hai đường dùng chung vector. Hỏi lại trong chat về quyền nhận việc qua query (điểm 12).
+- 2026-12-20 Vòng 6, owner trong chat, nguyên văn: "một khi vector đã được tính, cũng sẽ phát sinh nhu cầu tính lại điểm
+  của vector (vì các backlog item mới hoặc do lý do gì đó), vậy cơ chế tính toán lại điểm của các items cũ sẽ lan truyền
+  theo kiểu gì và tới khi nào thì dừng." Agent trả lời bằng điểm 17 (quyết tạm, báo lại, không hỏi).
 - 2026-12-20 Vòng 5, owner trong chat, nguyên văn: "có. khi người nhận chọn khác lời khuyên, có ghi lại một dòng (lời
   khuyên đầu là gì, đã chọn gì, vì sao)". Ghi điểm 15 = owner đồng ý; thêm C5.
 - 2026-12-20 Vòng 4, owner trong chat, nguyên văn: "như vậy nếu không pick thì sau khi có (1) và (2) thì agent có tự claim
@@ -114,8 +118,11 @@ giữ hàng `todo` có phụ thuộc xong và `notBefore` đã qua; pull của s
 hàng `backlog`. Dữ kiện ngoài view (plan ready/running mà hàng chặn, incident đang mở, friction chưa settle, câu hỏi owner
 mở) đi vào như tham số dữ liệu do host đọc, nên `work-item` không biết `supervision` hay `friction`.
 
-**Vector điểm, tính một lần.** Mỗi hàng mở có một vector: giá trị của từng tiêu chí dưới đây. Vector tính một lần cho mỗi
-phiên bản view và giữ như projection suy ra (không ai sửa tay, dựng lại được từ event). Lời giải thích in chính vector đó.
+**Vector điểm, tính một lần.** Mỗi hàng mở có một vector: giá trị nội tại của từng tiêu chí dưới đây, không chứa hạng hay
+thứ tự (hạng goal, thứ tự lăng kính áp lúc sắp). Vector tính lại toàn bộ một lần cho mỗi `View.sequence`, lười, cache theo
+`sequence`, giữ như projection suy ra (không ai sửa tay, dựng lại được từ event); gỡ chặn đếm bằng một lượt trên đồ thị
+ngược. Tính lại tăng dần (đi ngược cạnh, dừng khi giá trị không đổi hoặc tới gốc của DAG) chỉ làm khi đo thấy chậm (§3
+điểm 17). Lời giải thích in chính vector đó.
 
 **Hai đường trên cùng vector.** *Pull* (supervisor, giao việc): lăng kính owner, thứ tự bậc bên dưới, lọc `ceiling`; là
 cửa duy nhất giao việc. *Query* (mọi agent, chỉ đọc): lăng kính riêng, chọn bộ lọc và thứ tự tiêu chí. Lăng kính owner là
