@@ -225,6 +225,10 @@ component or touches a locked law.
 
 Verdict: **READY WITH CONSTRAINTS** (validating pass 2026-12-20, same session as planning, on main `3ca6782a03`).
 
+Gate `validateApprove` on `work:p-77sfl6uiyu`: the door answered `ask` (`size-not-covered`); the owner granted it from a
+terminal on 2026-12-20 after the impact re-run (`fgos gate require` answers `granted`). One honest piece: no split
+children are opened.
+
 Reality gate:
 
 | Dimension | Result | Evidence |
