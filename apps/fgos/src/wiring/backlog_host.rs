@@ -702,7 +702,11 @@ fn serve_call(
         payload_root,
         caller,
         write,
-        (call.sub == "claim").then_some(state),
+        (call.sub == "claim"
+            || (call.sub == "set"
+                && first.starts_with("plan:")
+                && call.status.as_deref() == Some("ready")))
+        .then_some(state),
         |door| {
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {

@@ -569,25 +569,39 @@ impl Door<'_> {
     ) -> Result<Value, Refusal> {
         let view = self.view()?;
         check_artifact_status(&view, address, status, reason, lifts)?;
+        let mut parts: Vec<Box<dyn FnOnce(Envelope) -> Event + '_>> = Vec::new();
         let (a, s, r, l) = (
             address.to_owned(),
             status.to_owned(),
             reason.map(str::to_owned),
             lifts.map(str::to_owned),
         );
-        self.append_all(
-            address,
-            opts,
-            vec![Box::new(move |envelope| {
-                Event::ArtifactStatusSet(ArtifactStatusSet {
+        parts.push(Box::new(move |envelope| {
+            Event::ArtifactStatusSet(ArtifactStatusSet {
+                artifact: a,
+                status: s,
+                reason: r,
+                lifts: l,
+                envelope,
+            })
+        }));
+        // A plan handed to `ready` by the holder of its claim ends that claim in the same write, so admission can
+        // take a fresh one. The ref goes first: a refusal there writes no status.
+        let who = self.writer()?;
+        if let Some(held) = handed_to_ready(&view, address, status, &who) {
+            self.claims.delete(address, &held)?;
+            let (a, host) = (address.to_owned(), who.machine.clone());
+            parts.push(Box::new(move |envelope| {
+                Event::ArtifactClaimReleased(ArtifactClaimReleased {
                     artifact: a,
-                    status: s,
-                    reason: r,
-                    lifts: l,
+                    holder: held,
+                    host,
+                    reason: Some("handed-to-ready".to_owned()),
                     envelope,
                 })
-            })],
-        )
+            }));
+        }
+        self.append_all(address, opts, parts)
     }
 
     /// `claim`: take the cross-machine claim ref first, then record the claim fact. A refusal of the ref (held by
@@ -934,6 +948,25 @@ impl Door<'_> {
     pub fn render(&self, id: &str, prose: &str) -> Result<String, Refusal> {
         Ok(render_item(&self.view()?, id, prose)?.text)
     }
+}
+
+/// The claim holder of plan `address` that the writer holds, when `status` is `ready`: a holder is a role whole
+/// (`lead:S6A`, `head:lead-<handle>-<plan>`), so the writer's role is its leading word.
+fn handed_to_ready(view: &View, address: &str, status: &str, who: &CallerInfo) -> Option<String> {
+    if status != "ready"
+        || kind_of(address) != Some(fgos_work_item::model::artifact::ArtifactKind::Plan)
+    {
+        return None;
+    }
+    let holder = &view.artifacts.get(address)?.claim.as_ref()?.holder;
+    let word = holder.strip_prefix("head:").unwrap_or(holder);
+    who.roles
+        .iter()
+        .any(|role| {
+            word.strip_prefix(role.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '-']))
+        })
+        .then(|| holder.clone())
 }
 
 /// The refusal of a claim another holder already has: another machine's gives `held-other-machine` (the host is

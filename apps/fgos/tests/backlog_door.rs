@@ -916,6 +916,56 @@ fn artifact_fact_write_makes_no_commit() {
 }
 
 #[test]
+fn a_plan_set_ready_by_the_holder_of_its_claim_releases_that_claim() {
+    let scene = Scene::new("ready-releases");
+    let (holder, other, claims, pending) = (
+        who("m1", true),
+        Who(CallerInfo {
+            handle: "kim".into(),
+            roles: vec!["secretary".into()],
+            machine: "m1".into(),
+            is_agent: true,
+        }),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let by_holder = scene.door(&holder, &claims, &cache, &pending);
+    let by_other = scene.door(&other, &claims, &cache, &pending);
+    by_holder
+        .claim(PLAN, "lead:S6A", None, &WriteOpts::default())
+        .unwrap();
+
+    by_other
+        .set_artifact(PLAN, "ready", None, None, &WriteOpts::default())
+        .unwrap();
+    assert!(
+        claims.read_holder(PLAN).unwrap().is_some(),
+        "a ready set by another writer leaves the claim held"
+    );
+
+    by_holder
+        .set_artifact(PLAN, "draft", None, None, &WriteOpts::default())
+        .unwrap();
+    by_holder
+        .set_artifact(PLAN, "ready", None, None, &WriteOpts::default())
+        .unwrap();
+    assert!(
+        claims.read_holder(PLAN).unwrap().is_none(),
+        "the holder's ready deleted the claim ref"
+    );
+    let shown = by_holder.show(PLAN).unwrap();
+    assert_eq!(shown["status"], "ready");
+    assert!(
+        by_holder.view().unwrap().artifacts[PLAN].claim.is_none(),
+        "the view folds the release"
+    );
+    by_holder
+        .claim(PLAN, "lead:next", None, &WriteOpts::default())
+        .expect("admission can take a fresh claim");
+}
+
+#[test]
 fn two_machine_claims_end_with_one_holder() {
     let scene = Scene::new("claims");
     // Replaces the memory-table exclusion proof: only a real remote rejection can prove this boundary.
