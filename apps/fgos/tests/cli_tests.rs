@@ -2539,7 +2539,7 @@ fn a_native_verb_under_home_with_no_project_is_refused_instead_of_using_the_glob
 
 // `events` runs in the host: a status of a fresh repository answers from the Event Store crate with no Node child
 // (the `node` wrapper on PATH is never started), and a seal of a malformed stream is refused with the validation exit.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn events_status_runs_in_the_host_and_starts_no_node() {
     use std::os::unix::fs::PermissionsExt;
@@ -2715,7 +2715,7 @@ fn lock_status_runs_the_doors_through_the_binary_and_starts_no_node() {
         "eventStore:\n  remote: origin\n",
     )
     .unwrap();
-    let on_linux = usize::from(cfg!(target_os = "linux"));
+    let on_linux = usize::from(cfg!(any(target_os = "linux", target_os = "macos")));
     let plain = run(&store, &[], &["lock-status"]);
     assert_eq!(
         plain.status.code(),
@@ -3502,24 +3502,7 @@ fn recording_node(prefix: &str, request: &Path) -> (PathBuf, String) {
     scripted_node(prefix, &format!("cat > '{}'", request.display()))
 }
 
-#[cfg(target_os = "macos")]
-#[test]
-fn init_on_macos_installs_and_names_the_event_store_unsupported() {
-    let world = InitWorld::new("fgos_init_macos");
-    let request = world.base.join("request.json");
-    let (node_dir, path) = recording_node("fgos_init_macos_node", &request);
-
-    let answer = world.data(&world.init(&path, &["--json"]));
-    assert_eq!(answer["eventStore"], "unsupported-platform");
-    for file in ["config.yaml", "coexistence.json"] {
-        assert!(world.fgos_file(file).is_file(), "{file}");
-    }
-    assert!(world.state.join("machine-id").is_file());
-    assert!(answer["gitWalWarning"].is_string(), "{answer}");
-    let _ = fs::remove_dir_all(node_dir);
-}
-
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn init_makes_the_machine_and_project_files_in_process_and_never_starts_node() {
     if fgos_identity::confined_by_os() == Some(true) {
@@ -3553,8 +3536,8 @@ fn init_makes_the_machine_and_project_files_in_process_and_never_starts_node() {
 
 /// After a fresh `init` the Git journal exists and is trusted, so the first doctor of the project finds the
 /// `git-operation-journal` row passing and has no Git fix to name.
-// Linux only: the Event Store, whose lock directories init prepares, exists there alone.
-#[cfg(target_os = "linux")]
+// The Event Store, whose lock directories init prepares, exists on Linux and macOS.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn after_a_fresh_init_the_git_journal_row_passes_and_no_git_fix_is_named() {
     let world = InitWorld::new("fgos_init_wal");
@@ -3601,8 +3584,8 @@ fn after_a_fresh_init_the_git_journal_row_passes_and_no_git_fix_is_named() {
 }
 
 /// Without the controller's activation fence `init` cannot create the Git WAL, and says which command places it.
-// init initialises the Git journal, which the Git door keeps on Linux only.
-#[cfg(target_os = "linux")]
+// init initialises the Git journal, which the Git door keeps on Linux and macOS.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn init_without_the_activation_fence_warns_and_names_fgctl() {
     let world = InitWorld::new("fgos_init_nofence");
@@ -3734,8 +3717,8 @@ fn init_never_replaces_a_private_token_that_differs_and_stops_before_the_later_s
     let _ = fs::remove_dir_all(&node_dir);
 }
 
-// Linux only: the Event Store, whose lock directories init prepares, exists there alone.
-#[cfg(target_os = "linux")]
+// The Event Store, whose lock directories init prepares, exists on Linux and macOS.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn a_legacy_global_file_init_may_not_move_leaves_it_and_the_event_store_config_refuses_it_by_name()
 {

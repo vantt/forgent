@@ -961,8 +961,8 @@ mod tests {
         fix(&f.run(), id).unwrap()
     }
 
-    // The Git door keeps its operation journal on Linux only; elsewhere it refuses by name.
-    #[cfg(target_os = "linux")]
+    // The Git door keeps its operation journal on Linux and macOS only; elsewhere it refuses by name.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn the_journal_row_fails_with_git_fence_missing_when_a_git_wal_has_lost_the_controller_activation_fence(
     ) {
@@ -1047,7 +1047,7 @@ mod tests {
         assert!(row_of(&f, "git-operation-journal").passed);
     }
 
-    #[cfg(all(unix, not(target_os = "linux")))]
+    #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
     #[test]
     fn without_a_git_journal_on_this_platform_the_wal_fix_refuses_by_name_once_the_directories_exist(
     ) {
