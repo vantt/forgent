@@ -24,7 +24,18 @@ fn rooted(value: &Value) -> Value {
     let text = value
         .to_string()
         .replace("$ROOT", &fgos_process::vector_paths::json_escaped(&root()));
-    fgos_process::vector_paths::native(serde_json::from_str(&text).unwrap())
+    serde_json::from_str(&text).unwrap()
+}
+
+/// [`rooted`] for the omp natives vectors, whose machine names rooted paths outside `$ROOT` (`/tmp/...`): those are
+/// spelled as the platform spells an absolute path, in the machine and in what it expects alike.
+fn rooted_for_row(row: &str, value: &Value) -> Value {
+    let value = rooted(value);
+    if row == "omp-natives-present" {
+        fgos_process::vector_paths::native(value)
+    } else {
+        value
+    }
 }
 
 /// The paths a vector's machine holds: every file and directory it names, and every directory above them.
@@ -111,7 +122,7 @@ impl SubHomes for VectorHomes {
 
 fn evaluate(vector: &Value) -> CheckResult {
     let runner = rooted(&vector["runner"]);
-    let machine = rooted(&vector["machine"]);
+    let machine = rooted_for_row(vector["row"].as_str().unwrap(), &vector["machine"]);
     match vector["row"].as_str().unwrap() {
         "runner-generated-paths" => runner_generated_paths(&runner),
         "executor-confinement" => executor_confinement(&runner),
@@ -147,7 +158,7 @@ fn every_vector_of_the_checks_contract_is_answered_as_recorded() {
     let mut rows = BTreeSet::new();
     for vector in vectors {
         let name = vector["name"].as_str().unwrap();
-        let expected = rooted(&vector["expect"]);
+        let expected = rooted_for_row(vector["row"].as_str().unwrap(), &vector["expect"]);
         let got = evaluate(vector);
         assert_eq!(
             fgos_process::vector_paths::posix(
