@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-ttkcd62qbb
 
+Parked: workflow propose for apps/fgos slices answers host-output-unreadable through the lead socket; cannot open the phase case. Lifts: supervisor.
+
 ## Inputs
 
 - `plans/261220-1745-fast-p-ttkcd62qbb/plan.md` (Outcome, Acceptance criteria, Non-goals).
