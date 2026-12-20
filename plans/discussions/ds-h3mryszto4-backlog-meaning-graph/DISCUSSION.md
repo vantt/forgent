@@ -67,7 +67,8 @@ chỉ có `goalRank`. Đồ thị đúng là điều kiện cần (không chọn
 | 11 | Prior art điểm số tự tính | Rõ (git) | `priority-formula.mjs` (tsk-4y5, 2026-07-31) xoá trong `ff458fddbb` (2026-12-16) cùng `graphMetrics`, `computedSchedule`, không có kế nhiệm. Bài học (`docs/knowledge/work-item-priority-calculated-formula-and-intent-s-retiremen/`): trục `urgent` vắng ở 98.8% hàng, 69% hàng dồn về giá trị tệ nhất. Ràng buộc: T6/T7 đo độ phủ đầu vào trước khi xếp hạng theo nó |
 | 13 | Bộ tiêu chí "outcome value và impact" để chọn việc tiếp theo | **Owner đồng ý (vòng 3), chưa D-ID** | Thứ tự nặng → nhẹ: (1) phục vụ goal nào, `goalRank` của goal đó, hàng chưa gắn goal thì pkm đoán; (2) mission #1/#2 trên #3; (3) bậc ưu tiên sản phẩm (Ship Faster > giải phóng người > DoD > polish); (4) impact đồ thị: số hàng gỡ chặn, nằm trên đường tới hạn của goal; (5) chi phí chờ: người/agent đang đợi, lấy từ friction và câu hỏi treo; (6) công sức và rủi ro: giá trị chia chi phí. Ràng buộc (hàng 11): mỗi tiêu chí lấy từ tín hiệu hệ có hoặc tự suy, không từ trường người điền tay; đo độ phủ trước khi dùng |
 | 14 | Cách gộp sáu tiêu chí thành một thứ tự | Chưa rõ (vòng 3) | Thứ tự ưu tiên sản phẩm là từng bậc ("bậc dưới không ghi đè bậc trên"), gợi ý gộp theo bậc chứ không cộng điểm; công thức cộng điểm cũ đã suy biến |
-| 15 | Hệ goal hiện có | Rõ (đọc spec, code, store; vòng 3) | **Cơ chế có, dữ liệu không, thứ tự chưa nối.** (a) Spec: goal là item `workType: goal`, `--goal-rank`, `reviewed`, tối đa N `active`, `ceiling` (`docs/platform/work-state/spec.md` dòng 50, 111). (b) `fgos backlog query goals` trên store thật trả `{"goals":[]}`: không có goal nào. (c) Spec dòng 52 nói `ready` xếp theo chuỗi khoá (một P0 expedite, thứ tự goal của owner, hàng gỡ chặn trong goal, tie-break), nhưng `packages/work-item/rust/src/query/ready.rs:11,34` chỉ xếp theo `created` rồi id: spec và code lệch. (d) Chuỗi khoá của spec đã là gộp theo bậc, không điểm số, không lưu thứ hạng: đây là prior art cho điểm 14 |
+| 15 | Hệ goal hiện có | Rõ (đọc spec, code, store; vòng 3) | **Cơ chế có, dữ liệu không, thứ tự chưa nối.** (a) Spec: goal là item `workType: goal`, `--goal-rank`, `reviewed`, tối đa N `active`, `ceiling` (`docs/platform/work-state/spec.md` dòng 50, 111). (b) `fgos backlog query goals` trên store thật trả `{"goals":[]}`: không có goal nào. (c) Spec dòng 52 nói `ready` xếp theo chuỗi khoá (một P0 expedite, thứ tự goal của owner, hàng gỡ chặn trong goal, tie-break), nhưng `packages/work-item/rust/src/query/ready.rs:11,34` chỉ xếp theo `created` rồi id: spec và code lệch. (d) Chuỗi khoá đó **đã được code**, nhưng ở supervision chứ không ở `ready`: `packages/supervision/rust/src/pull_order.rs` (`cd0f939f90`, 2026-12-17; proof `tests/pull_order.rs`): P0 của owner, flow-blocker từ đồ thị và incident (hoà thì theo `top_unblock`), một chỗ cho hàng không goal, thứ tự goal của owner với hàng gỡ chặn đi trước, rồi tuổi; không điểm số. Đây là prior art cho điểm 14: T8 nối dài `pull_order`, không viết công thức mới. (e) Owner nhớ là "đã có vài goal": không có item goal nào trong view, trong file hàng đã render, hay trong log sự kiện của máy này. Thứ gần goal nhất là **lệnh owner dạng văn xuôi** trong `plans/standing-orders.md` (vd. 2026-12-06: "ưu tiên giảm nghẽn, ổn định và cải thiện tốc độ trước"), các lane của program board, và các hàng hướng-goal cũ (`STR67` done, `p-28dd950c` multi-focus) |
+| 16 | Goal đến từ đâu | **Owner chọn hướng hai (vòng 3), chưa D-ID** | pkm gom hàng mở thành cụm, đề xuất goal ứng viên kèm hàng thuộc mỗi cụm; owner duyệt, sửa, xếp hạng qua secretary (`fgos backlog set <goal-id> --goal-rank <n> --reviewed <date> --active`). Goal là lời owner, máy chỉ đề xuất. Đầu vào đề xuất nên gồm cả lệnh owner trong `standing-orders.md` và lane của program board, không chỉ cụm pkm |
 | 12 | Prior art đồ thị cạnh có kiểu | Rõ (git) | Plan `work-graph-intelligence` (2026-07-17/18, `033ec6acbb`..`84a71355a5`): cycle guard ở cửa ghi duy nhất, đồ thị cạnh có kiểu gộp deps+parent, `discoveredFrom` do runner báo qua kênh report-not-write. Planner đọc lại trước khi thiết kế T1/T5: kênh report-not-write là mẫu sẵn cho "máy đề xuất, không tự ghi" |
 
 Prior art cần đọc trước khi thiết kế (RUL: before-touching-code): `git log -S` trên `relatesTo`, `discoveredFrom`,
@@ -92,6 +93,7 @@ phần `priority` còn sống hay không.
 - 2026-12-20 Owner hỏi shaper có hiểu mục tiêu tối thượng không. Shaper trả lời: thứ tự nhận việc đúng để máy tự vận hành, hỏi lại đích là thứ tự cho máy hay để owner hiểu backlog. Owner: "mục tiêu đúng: làm việc gì tiếp theo mà tạo ra outcome value và make impact tốt nhất (theo các tiêu chí)".
 - 2026-12-20 Shaper đề xuất sáu tiêu chí (goal/`goalRank`, mission, bậc ưu tiên sản phẩm, impact đồ thị, chi phí chờ, công sức và rủi ro), ràng buộc "suy ra, không điền tay", hỏi đúng chưa và cái nào nặng nhất. Owner: "đúng." Shaper huỷ `q-7n2k4mwrfr` (use case 12 giờ là tiêu chí lõi).
 - 2026-12-20 Owner hỏi "hệ goal có rồi đúng không". Shaper đọc spec, code, store: có cơ chế, chưa có goal nào, `ready` chưa xếp theo goal như spec nói (mục 3, điểm 15).
+- 2026-12-20 Shaper hỏi goal đến từ đâu (owner tự khai, hay pkm đề xuất cụm để owner duyệt). Owner: "anh chọn hướng hai. tuy nhiên trước khi làm hình như chúng ta đang có vài goal rồi". Shaper tìm: không có item goal nào trong store; thứ tự theo goal đã code ở `pull_order.rs`; goal dạng văn xuôi nằm trong `standing-orders.md` (mục 3, điểm 15d, 15e, 16).
 
 ## 6. Thiết kế đề xuất `{#design}`
 
@@ -137,7 +139,7 @@ flowchart LR
 
 ## 7. Danh mục hạng mục `{#tasks}`
 
-Chín hạng mục ứng viên cho một plan lớn; số trong ngoặc là use case của hàng `p-ma642qgxb6`.
+Mười hạng mục ứng viên cho một plan lớn; số trong ngoặc là use case của hàng `p-ma642qgxb6`.
 
 ### T0. Phép đo nền `{#task-measure}`
 Recall@k của cạnh `dependsOn` đã khai báo; kiểm tra tool `related` của pkm; đo nhiễu trên corpus hiện tại; độ chính xác
@@ -176,14 +178,21 @@ Tách hoặc gộp hàng, chỉ số chất lượng đồ thị (tỉ lệ hàn
 đo xem hướng có hiệu quả không.
 Verify: chỉ số in ra một lệnh đọc, đối chiếu trước và sau T1–T6, T8.
 
+### T9. Goal ứng viên từ backlog `{#task-goal-candidates}` (12)
+pkm gom hàng mở thành cụm; cộng lệnh owner trong `plans/standing-orders.md` và lane program board; đề xuất danh sách goal
+ứng viên, mỗi goal có Done-when đo được và các hàng thuộc nó. Chỉ đề xuất: owner duyệt qua secretary, rồi gắn `goal` cho
+hàng. Chờ T0 (độ chính xác khớp goal). Chặn tiêu chí 1 của T8.
+Verify: báo cáo đề xuất sinh ra mà không ghi gì vào store; sau khi owner duyệt, `fgos backlog query goals` không rỗng.
+
 ### T8. Mô hình giá trị: chọn việc tiếp theo `{#task-value-model}` (12, 13)
-Gộp sáu tiêu chí (mục 3, điểm 13) thành một truy vấn đọc trên view hiện tại: hàng `ready` xếp theo giá trị, mỗi hàng kèm
+Nối dài chuỗi khoá đã có ở `packages/supervision/rust/src/pull_order.rs` (mục 3, điểm 15d) bằng sáu tiêu chí (mục 3, điểm 13),
+và cho `backlog query ready` dùng cùng thứ tự đó (hôm nay `ready` chỉ xếp theo `created`, lệch spec); một truy vấn đọc trên view hiện tại: hàng `ready` xếp theo giá trị, mỗi hàng kèm
 vì sao. Khớp goal cho hàng chưa gắn goal (use case 12) và soi trôi sang mission #3 là tín hiệu của tiêu chí 1 và 2. Không
 ghi trường điểm lên hàng. Mở rộng `backlog query` hiện có (L10). Chờ T0 (độ phủ), dùng T6 (impact).
 Verify: test cố định: đổi `goalRank` hoặc thêm một cạnh đã duyệt làm đổi thứ tự đúng như bậc tiêu chí nói; báo cáo so thứ
 tự mới với thứ tự `order`/`top-unblock` hôm nay trên backlog thật.
 
-Thứ tự gợi ý (không ràng buộc): T0 song song T1 và T2; T3 và T6 là giá trị nhanh; T4, T5 sau T0; T8 sau T0 và T6; T7 cuối.
+Thứ tự gợi ý (không ràng buộc): T0 song song T1 và T2; T3 và T6 là giá trị nhanh; T4, T5 sau T0; T9 sau T0; T8 sau T0, T6 và T9; T7 cuối.
 Mọi hạng mục đều là mở rộng QUA cửa hiện có (L10); plan phải ghi mục "Unattended run" khi lên `ready`.
 
 ## Hand-off
