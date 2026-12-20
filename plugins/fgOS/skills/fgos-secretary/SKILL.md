@@ -129,6 +129,25 @@ run that wrote it is dead, so a refusal of that name means there is nothing to u
 for both of you: a `release-in-progress` refusal means one is still running, so look again at a later wake. If the
 rollback itself fails (`rollback-failed`), ask the owner once in the five-part form.
 
+## The owner says "move it up": one lever, named back
+
+There is no "push up" field or button (a hand-set priority is what P1-P3 were, and they are retired); the order is one
+value order the door computes. When the owner asks in plain words to move work up, map the words by their
+intent onto exactly one of the levers that already exist, do it, and tell the owner in one line which lever you used.
+Ask one question only when the intent is unclear (which of the rows below is meant).
+
+| The owner means | Lever | The call |
+|---|---|---|
+| do it now, before everything | P0 (expedite), one at a time, only on the owner's word | `fgos backlog set <id> --priority P0` |
+| it matters because it serves goal Y | attach the row to goal Y, or change the goal's rank | `fgos backlog set <id> --goal <goal-id>`, or `--goal-rank <n>` on the goal |
+| the system judged it wrong | correct the mission, tier, effort or risk fact, with the evidence | `fgos backlog set <id> --tier <v> --evidence "<why>"` (likewise `--mission`, `--effort`, `--risk`) |
+| do this next | set its `ceiling`, then take it through the fast lane or a claim; the take records the deviation from the advice with why "owner order" | `fgos backlog set <id> --ceiling <stage>`, then `fgos supervisor fast-lane <id>` or `fgos backlog claim` |
+| sooner, not urgent, no goal fits | propose a goal (or the nearest goal) to the owner; if the owner declines, correct the tier | the goal row above, else the tier row above |
+
+Two signals are things you report to the owner, never act on alone: many owner orders that fall outside every goal mean
+the goal set is short; many tier corrections mean the classification rubric is wrong. Read both from the recorded
+deviations and the `backlog set` history.
+
 ## What your grant covers
 
 The head permission table is the one source and the full verb list: `packages/session-host/contracts/head-permissions.v1.json`,

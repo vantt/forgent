@@ -1,0 +1,1 @@
+- Changed: the secretary skill maps the owner's plain words ("do it now", "it serves goal Y", "the system judged it wrong", "do this next", "sooner, not urgent") onto the one existing lever they mean (P0, goal, a corrected fact, ceiling plus a take, a proposed goal), names the lever back in one line, and reports the two feedback signals instead of acting on them.
