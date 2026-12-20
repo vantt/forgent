@@ -261,7 +261,8 @@ const LINUX_JOBS = [
 const WINDOWS_JOBS = [
   'assets / assets (x86_64-pc-windows-msvc)',
   'suite / assets check / assets (x86_64-pc-windows-msvc)',
-  'suite / cross-os (windows-latest)',
+  'suite / cross-os (windows-latest) cargo test',
+  'suite / cross-os (windows-latest) npm test (1/6)',
 ];
 const MACOS_JOBS = ['suite / cross-os (macos-latest)'];
 
@@ -296,35 +297,26 @@ function runGate(conclusions, tag = 'v0.2.0-rc.32') {
 
 const redJobs = (names, conclusion = 'failure') => Object.fromEntries(names.map((name) => [name, conclusion]));
 
-test('publish gate: all green publishes every platform and names none as missing', { skip: process.platform === 'win32' }, () => {
+test('publish gate: all green passes and writes no note', { skip: process.platform === 'win32' }, () => {
   const result = runGate({});
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.output, /windows=ship/);
   assert.equal(result.notes.trim(), '');
 });
 
-test('publish gate: a red Windows suite leg alone still ships the Windows build and says its tests are not green', { skip: process.platform === 'win32' }, () => {
-  const suiteLeg = 'suite / cross-os (windows-latest)';
-  for (const conclusion of ['failure', 'cancelled', 'skipped']) {
-    const result = runGate(redJobs([suiteLeg], conclusion));
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(result.output, /windows=ship/);
-    assert.match(result.notes, /published although its test leg is not green/);
-    assert.match(result.notes, /Event Store, platform config, land lock helper/);
+test('publish gate: a red, cancelled or skipped Windows job refuses a release candidate like a Linux job', { skip: process.platform === 'win32' }, () => {
+  for (const job of WINDOWS_JOBS) {
+    for (const conclusion of ['failure', 'cancelled', 'skipped', 'unknown']) {
+      const result = runGate(redJobs([job], conclusion));
+      assert.notEqual(result.status, 0, `a ${conclusion} ${job} must refuse`);
+      assert.ok(result.stderr.includes(`${job}: ${conclusion}`), result.stderr);
+    }
   }
-  // A red Windows build job still drops it, whatever the suite leg says.
-  const buildRed = runGate(redJobs(['suite / assets check / assets (x86_64-pc-windows-msvc)']));
-  assert.match(buildRed.output, /windows=drop/);
-  assert.doesNotMatch(buildRed.notes, /published although/);
-  // The suite leg never decides Linux: it is outside the deciding set, as before.
-  assert.equal(runGate(redJobs([suiteLeg])).status, 0);
 });
 
-test('publish gate: a red Windows build still publishes a release candidate from Linux, naming Windows as missing', { skip: process.platform === 'win32' }, () => {
-  const result = runGate({ ...redJobs(WINDOWS_JOBS.slice(0, 1)), ...redJobs(WINDOWS_JOBS.slice(1, 2), 'skipped') });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.output, /windows=drop/);
-  assert.match(result.notes, /Windows \(x86_64-pc-windows-msvc\) is not published/);
+test('publish gate: the Windows assets job is required, not only not-red', { skip: process.platform === 'win32' }, () => {
+  const release = read('.github', 'workflows', 'release.yml');
+  assert.match(release, /"assets \/ assets \(x86_64-pc-windows-msvc\)"/);
+  assert.doesNotMatch(release, /windows=drop|WINDOWS_STATE|published although/);
 });
 
 test('publish gate: a red, cancelled or skipped macOS leg refuses a release candidate like a Linux job', { skip: process.platform === 'win32' }, () => {
@@ -345,20 +337,21 @@ test('publish gate: a red or skipped Linux deciding job refuses the release', { 
   assert.notEqual(linuxAssets.status, 0, 'Linux assets are mandatory');
 });
 
-test('publish gate: a tag without a pre-release suffix still needs every target green', { skip: process.platform === 'win32' }, () => {
+test('publish gate: a tag without a pre-release suffix needs every target green too', { skip: process.platform === 'win32' }, () => {
   const windowsRed = runGate(redJobs(WINDOWS_JOBS.slice(0, 1)), 'v0.2.0');
   assert.notEqual(windowsRed.status, 0);
-  assert.match(windowsRed.stderr, /every job green/);
+  assert.match(windowsRed.stderr, /deciding jobs are not green/);
   const macRed = runGate(redJobs(MACOS_JOBS), 'v0.2.0');
   assert.notEqual(macRed.status, 0);
   assert.equal(runGate({}, 'v0.2.0').status, 0);
+  assert.equal(runGate({}).status, 0);
 });
 
-test('publish waits for the suite and assets but decides from the run jobs, dropping Windows assets before assembly', () => {
+test('publish waits for the suite and assets but decides from the run jobs and assembles every target', () => {
   const release = read('.github', 'workflows', 'release.yml');
   assert.match(release, /publish:\n\s+name: publish\n\s+needs: \[assets, suite\]\n\s+if: \$\{\{ !cancelled\(\) \}\}/);
   assert.match(release, /permissions:\n\s+contents: write\n\s+actions: read\n/);
   assert.ok(release.indexOf('Read this run\'s jobs') < release.indexOf('Download per-target assets'), 'the gate runs first');
-  assert.match(release, /rm -rf parts\/release-assets-x86_64-pc-windows-msvc/);
+  assert.match(release, /for triple in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do/);
   assert.match(release, /--notes-file "\$NOTES_FILE" \\\n\s+--generate-notes/);
 });

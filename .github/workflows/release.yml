@@ -50,9 +50,8 @@ jobs:
 
   # publish runs once assets and suite have finished, whatever they concluded (`!cancelled()`),
   # and decides for itself from this run's jobs: the first two steps read them and refuse unless
-  # every job outside the Windows legs is green; the macOS leg decides like a Linux job. A release
-  # candidate may then ship without Windows assets; a tag without a pre-release suffix still needs
-  # every job green.
+  # every job is green. The Windows and macOS legs and the Windows asset jobs decide like a Linux job,
+  # for a release candidate and a release alike.
   # The decision never depends on how a failed leg propagates through `needs.<job>.result`.
   publish:
     name: publish
@@ -79,14 +78,8 @@ jobs:
           NOTES_FILE: ${{ runner.temp }}/not-published.md
         run: |
           set -eu
-          # A job is a Windows leg when its name carries the Windows target or runner. Every other
-          # job except publish itself decides, the macOS suite leg (`cross-os (macos-latest)`) included.
+          # Every job except publish itself decides, the Windows and macOS legs included.
           # Only "success" counts: a skipped or unknown job refuses.
-          # The Windows asset ships on the Windows build jobs alone; the Windows suite leg is
-          # advisory for that decision and only adds a note when it is not green.
-          is_windows='x86_64-pc-windows-msvc|windows-latest'
-          is_windows_build='x86_64-pc-windows-msvc'
-          is_windows_suite='cross-os \(windows-latest\)'
           jobs="$(awk -F '\t' '$1 != "publish"' "$JOBS_FILE")"
           if [ -z "$jobs" ]; then
             echo "Error: this run reported no jobs" >&2
@@ -94,47 +87,20 @@ jobs:
           fi
           not_green() { printf '%s\n' "$1" | awk -F '\t' '$2 != "success" { print "  " $1 ": " $2 }'; }
 
-          deciding="$(printf '%s\n' "$jobs" | grep -Ev "$is_windows" || true)"
-          bad="$(not_green "$deciding")"
+          bad="$(not_green "$jobs")"
           if [ -n "$bad" ]; then
             echo "Error: these deciding jobs are not green:" >&2
             echo "$bad" >&2
             exit 1
           fi
-          # The Linux assets must be present, not merely not-red.
-          for required in "assets / assets (x86_64-unknown-linux-gnu)"; do
-            printf '%s\n' "$deciding" | awk -F '\t' -v n="$required" '$1 == n && $2 == "success" { found = 1 } END { exit !found }' || {
+          # Both targets' assets must be present, not merely not-red.
+          for required in "assets / assets (x86_64-unknown-linux-gnu)" "assets / assets (x86_64-pc-windows-msvc)"; do
+            printf '%s\n' "$jobs" | awk -F '\t' -v n="$required" '$1 == n && $2 == "success" { found = 1 } END { exit !found }' || {
               echo "Error: required job '$required' is missing or not green" >&2
               exit 1
             }
           done
-
-          windows="$(printf '%s\n' "$jobs" | grep -E "$is_windows_build" || true)"
-          windows_suite="$(printf '%s\n' "$jobs" | grep -E "$is_windows_suite" || true)"
           : > "$NOTES_FILE"
-          windows_state=ship
-          case "$GITHUB_REF_NAME" in
-            *-*)
-              if [ -z "$windows" ] || [ -n "$(not_green "$windows")" ]; then
-                windows_state=drop
-                echo "Windows (x86_64-pc-windows-msvc) is not published in this release candidate: a Windows job did not pass." >> "$NOTES_FILE"
-                echo "" >> "$NOTES_FILE"
-              elif [ -z "$windows_suite" ] || [ -n "$(not_green "$windows_suite")" ]; then
-                echo "Windows (x86_64-pc-windows-msvc) is published although its test leg is not green: the Windows build passed, but the Node test suite does not yet pass on Windows, so some doors may refuse there (Event Store, platform config, land lock helper) until that is fixed." >> "$NOTES_FILE"
-                echo "" >> "$NOTES_FILE"
-              fi
-              ;;
-            *)
-              bad="$(not_green "$jobs")"
-              if [ -n "$bad" ]; then
-                echo "Error: a release without a pre-release suffix needs every job green:" >&2
-                echo "$bad" >&2
-                exit 1
-              fi
-              ;;
-          esac
-          echo "windows=$windows_state" >> "$GITHUB_OUTPUT"
-          cat "$NOTES_FILE"
 
       - name: Download per-target assets
         uses: actions/download-artifact@v4
@@ -143,14 +109,8 @@ jobs:
           path: parts
 
       - name: Assemble release assets
-        env:
-          WINDOWS_STATE: ${{ steps.gate.outputs.windows }}
         run: |
           set -eu
-          # A Windows part that did not pass in full never ships; the Linux parts are mandatory.
-          if [ "$WINDOWS_STATE" != ship ]; then
-            rm -rf parts/release-assets-x86_64-pc-windows-msvc
-          fi
           mkdir -p dist
           cp parts/*/fgos-*.tar.gz parts/*/fgctl-*.tar.gz dist/
 
@@ -202,11 +162,7 @@ jobs:
               exit 1
             }
           done
-          triples="x86_64-unknown-linux-gnu"
-          if [ "$WINDOWS_STATE" = ship ]; then
-            triples="$triples x86_64-pc-windows-msvc"
-          fi
-          for triple in $triples; do
+          for triple in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do
             for kind in fgos fgctl; do
               ls dist/"$kind"-*-"$triple".tar.gz > /dev/null
             done

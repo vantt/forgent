@@ -1,0 +1,4 @@
+- Changed: the Windows legs of CI (the workspace `cargo test` and the Node suite in 6 shards) run every crate and the whole suite and are required like the Linux and macOS legs: a red Windows job fails the run and refuses a release candidate and a release alike, and a release no longer ships without the Windows assets.
+- Changed: Windows checkouts keep text files LF (`.gitattributes` sets `eol=lf`), so byte-exact vendored, generated and held text files no longer drift on a Windows checkout.
+- Fixed: the `sh` launcher accepts a Windows state root (`C:/Users/...`) instead of refusing it with exit 3.
+- Added: Config, the Event Store and the lock driver work on Windows; `config-platform-unsupported`, `event-store-unsupported-platform` and `EventStoreLockDirInvalid` no longer occur there. Windows platform gaps that remain (confinement, herdr, signals) are named gaps with backlog rows.
