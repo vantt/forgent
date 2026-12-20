@@ -1122,13 +1122,14 @@ test('one per-run root covers the builds and the child, and is removed after a f
 test('a cargo build gets the account\'s own toolchain homes and, on Windows, its profile folders, only where the caller env has none', () => {
   const home = tempBase();
   fs.mkdirSync(path.join(home, '.cargo'));
-  const added = cargoToolchainEnv({ PATH: 'p' }, { home });
+  assert.deepEqual(cargoToolchainEnv({ PATH: 'p' }, { home, platform: 'linux' }), {}, 'off Windows the build keeps its own defaults');
+  const added = cargoToolchainEnv({ PATH: 'p' }, { home, platform: 'win32' });
   assert.equal(added.CARGO_HOME, path.join(home, '.cargo'));
   assert.equal('RUSTUP_HOME' in added, false, 'a toolchain home that does not exist is not named');
-  assert.equal('CARGO_HOME' in cargoToolchainEnv({ CARGO_HOME: '/mine' }, { home }), false, 'the caller\'s value wins');
+  assert.equal('CARGO_HOME' in cargoToolchainEnv({ CARGO_HOME: '/mine' }, { home, platform: 'win32' }), false, 'the caller\'s value wins');
   if (process.platform === 'win32') {
     for (const name of ['USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot']) assert.ok(added[name], `${name} is given`);
-    assert.deepEqual(Object.keys(cargoToolchainEnv({ userprofile: 'x', systemroot: 'y' }, { home })).filter((name) => /^(USERPROFILE|SYSTEMROOT)$/i.test(name)), [], 'names compare without case');
+    assert.deepEqual(Object.keys(cargoToolchainEnv({ userprofile: 'x', systemroot: 'y' }, { home, platform: 'win32' })).filter((name) => /^(USERPROFILE|SYSTEMROOT)$/i.test(name)), [], 'names compare without case');
   }
   fs.rmSync(home, { recursive: true, force: true });
 });

@@ -48,7 +48,7 @@ fn dir_in_text(text: &str, dir: &str, escaped: bool) -> String {
             plain.to_owned()
         }
     };
-    let separator = spell(&std::path::MAIN_SEPARATOR.to_string());
+    let separator = spell(std::path::MAIN_SEPARATOR_STR);
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("$DIR") {
@@ -92,7 +92,7 @@ fn skipped(list: &[HookTrustSkipped]) -> Value {
 fn text(call: &Value, key: &str, dir: &str) -> Option<String> {
     call.get(key)
         .and_then(Value::as_str)
-        .map(|s| native_text(&dir_in_text(&s, dir, false)))
+        .map(|s| native_text(&dir_in_text(s, dir, false)))
 }
 
 fn run_case(call: &Value, dir: &Path) -> Result<Value, TrustStoreError> {

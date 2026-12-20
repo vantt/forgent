@@ -26,6 +26,9 @@ export function cargoToolchainEnv(env = process.env, { platform = process.platfo
   const win = platform === 'win32';
   const named = new Set(Object.keys(env).map((key) => (win ? key.toUpperCase() : key)));
   const added = {};
+  // Only Windows loses these: its sanitized env carries none of the profile variables a build resolves them from.
+  // Elsewhere the build's own default (HOME) is the account's, and naming a home would change what a caller's build sees.
+  if (!win) return added;
   const offer = (name, value) => { if (!named.has(win ? name.toUpperCase() : name) && value) added[name] = value; };
   for (const [name, dir] of [['CARGO_HOME', '.cargo'], ['RUSTUP_HOME', '.rustup']]) {
     const real = path.join(home, dir);
