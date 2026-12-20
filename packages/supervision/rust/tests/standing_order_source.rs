@@ -203,7 +203,7 @@ fn an_idle_keeper_records_why_once_per_change_and_never_repeats_an_unchanged_rea
     let mut w = World::new();
     let mut past: Vec<Decision> = vec![];
     // One keeper wake: collect the source's state, record only the edge.
-    let mut wake = |w: &World, past: &mut Vec<Decision>| {
+    let wake = |w: &World, past: &mut Vec<Decision>| {
         let src = w.source();
         let h = KeeperHarness::new(vec![], None);
         let collected = collect_records(&[("standing-orders", Ok(&src))], &h, 2, 100).unwrap();
