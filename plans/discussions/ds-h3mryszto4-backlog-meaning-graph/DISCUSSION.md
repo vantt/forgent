@@ -53,6 +53,12 @@ và impact tốt nhất theo một bộ tiêu chí. Hôm nay hệ không có kh�
 phụ thuộc (`packages/work-item/rust/src/query/order.rs`), `top-unblock` đếm số hàng được gỡ chặn (`query/unblock.rs`), và goal
 chỉ có `goalRank`. Đồ thị đúng là điều kiện cần (không chọn việc bị chặn, đếm đúng việc được gỡ), chưa phải điều kiện đủ.
 
+**Vì sao goal phát sinh trong discussion này (vòng 4):** để đo được "value" và "impact" của một hàng phải có thước. Goal là
+thước đó: **giá trị của một hàng = nó đẩy Done-when của goal nào, goal hạng mấy, đẩy bao nhiêu**; impact không chỉ là số hàng
+gỡ chặn (`top-unblock`) mà là phần đóng góp vào Done-when của goal đang active. Goal cũng là đích để tầng hiểu nghĩa (pkm,
+component) gắn hàng vào. Vì vậy discussion này chỉ cần goal ở mức thước đo phục vụ xếp hạng: Done-when đo được, thứ hạng,
+cách gắn hàng; mọi chi tiết khác của mô hình goal nằm ngoài phạm vi.
+
 ## 3. Vấn đề rõ / chưa rõ
 
 | # | Điểm | Trạng thái | Ghi chú |
@@ -79,6 +85,7 @@ chỉ có `goalRank`. Đồ thị đúng là điều kiện cần (không chọn
 | 21 | Một goal có bao nhiêu trọng tâm | Owner hỏi (vòng 4); shaper đề xuất | **Khai bao nhiêu cũng được; active cùng lúc thì ít.** Đề xuất: mỗi goal tối đa **1 trọng tâm active** (mặc định), toàn hệ tối đa bằng số lead chạy được (`supervisor.maxLeads`, hiện 4 trên máy này). Lý do: trọng tâm là chỗ dồn sức; hai trọng tâm active trong một goal là chia đôi sức; số plan chạy cùng lúc là trần thật nên trọng tâm active nhiều hơn số lead chỉ là nhãn. Trọng tâm khác của goal ở trạng thái chờ (`--inactive`), có thứ hạng, bật lên khi trọng tâm đang active đạt Done-when. Hàng trong goal mà ngoài trọng tâm active vẫn thuộc goal, xếp sau hàng của trọng tâm. Con số trần là key config mới (vào `core/config-standard`), không hardcode |
 | 22 | Trọng tâm là item hay fact | Owner hỏi "1 goal 1 trọng tâm thì khác gì 1 goal?" (vòng 4); shaper đổi đề xuất | Khác biệt còn lại: thời gian sống (goal lâu dài, trọng tâm là lát ngắn có Done-when riêng), phạm vi (trọng tâm mang component để gắn hàng tự động), ai đổi (thứ tự goal của owner; lát đổi thường hơn). **Đề xuất mới, thay điểm 20–21:** trọng tâm là **một fact `focus` trên item goal** (danh sách component authority + Done-when của lát), không phải item lồng qua `parent`; đổi lát là đặt lại fact, event store giữ lịch sử; lát sau ghi văn xuôi trong notes của goal. `pull_order`: trong goal, hàng thuộc component trọng tâm đi trước. Mất: không tự bật lát kế tiếp; thư ký đề xuất, owner hoặc thư ký đặt |
 | 23 | Mục tiêu của goal là gì | Owner hỏi (vòng 4); shaper trả lời và đề xuất đặt lại tên | **Goal để làm gì:** là lời owner nói một lần "kết quả nào đang đáng giá nhất", để máy chọn việc mà không phải hỏi; Done-when đo được để máy biết khi nào dừng và chuyển; thứ hạng giữa goal là phán xét giá trị của owner, làm một lần (ds-3in4yb5thk D5). Không có goal thì "giá trị" ở mục tiêu tối thượng không có định nghĩa, máy chỉ còn biết phụ thuộc. **Hệ quả:** GA–GE không có Done-when đo được (điểm 17, 19): chúng là **hướng** lâu dài, gần với tiêu chí 3 (bậc ưu tiên), không phải goal theo D5. Thứ đúng nghĩa goal là kết quả cụ thể như "vòng đời seat và account ổn định". **Đề xuất đặt lại:** hai tầng khác bản chất: *hướng* (GA–GE, owner xếp hạng, ít đổi, không cần Done-when) và *goal* (kết quả cụ thể, Done-when đo được, mỗi goal thuộc một hướng, ít goal active, máy chọn việc theo goal). Thay điểm 20–22: "trọng tâm" chính là goal; "goal hạng 1" là hướng |
+| 24 | Goal sinh ra để làm gì trong discussion này | Owner chỉ ra shaper còn thiếu (vòng 4) | Goal là **thước đo value và impact** của mô hình chọn việc (mục 2): giá trị hàng = đóng góp vào Done-when của goal active, theo hạng goal. Shaper tự nhận đã trôi sang thiết kế mô hình goal (điểm 20–23) quá mức cần; chỉ giữ phần goal cần để làm thước: Done-when đo được, thứ hạng, cách gắn hàng |
 | 12 | Prior art đồ thị cạnh có kiểu | Rõ (git) | Plan `work-graph-intelligence` (2026-07-17/18, `033ec6acbb`..`84a71355a5`): cycle guard ở cửa ghi duy nhất, đồ thị cạnh có kiểu gộp deps+parent, `discoveredFrom` do runner báo qua kênh report-not-write. Planner đọc lại trước khi thiết kế T1/T5: kênh report-not-write là mẫu sẵn cho "máy đề xuất, không tự ghi" |
 
 Prior art cần đọc trước khi thiết kế (RUL: before-touching-code): `git log -S` trên `relatesTo`, `discoveredFrom`,
@@ -112,6 +119,7 @@ phần `priority` còn sống hay không.
 - 2026-12-20 Shaper đề xuất trọng tâm lồng qua `parent`, mang danh sách component, hàng tự gắn theo component. Owner hỏi: "vậy 1 goal có bao nhiêu trọng tâm" (mục 3, điểm 21).
 - 2026-12-20 Shaper đề xuất 1 trọng tâm active mỗi goal, tổng không quá `maxLeads`. Owner: "1 goal 1 trọng tâm thì khác gì 1 goal?". Shaper đổi đề xuất: trọng tâm là fact `focus` trên goal (mục 3, điểm 22).
 - 2026-12-20 Owner hỏi: "mục tiêu của goal là gì?" (mục 3, điểm 23).
+- 2026-12-20 Owner: "em còn thiếu 1 mục tiêu của goal khi sinh ra là để làm gì. chat này thảo luận việc gì và tại sao phát sinh goal trong đây" (mục 2, mục 3 điểm 24).
 
 ## 6. Thiết kế đề xuất `{#design}`
 
