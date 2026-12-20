@@ -18,6 +18,48 @@ fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The shell the adapters contract names for a hook, as the process table reports it: macOS's `/bin/sh` is bash,
+/// which it reports as `/bin/bash`, so a test that runs a hook under a shell uses `/bin/dash` there.
+fn hook_shell() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "/bin/dash"
+    } else {
+        "/bin/sh"
+    }
+}
+
+/// The adapters contract with every CLI's hook facts stated as measured on this platform (the hook shell as
+/// [`hook_shell`] spells it), in a file the hook and the verbs read through the variable that names it. The
+/// facts are measured on Linux and the product uses them only there; a wiring proof of the hook runs the same
+/// logic over the same facts wherever it runs.
+fn facts_here_env() -> (&'static str, &'static Path) {
+    static FILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let path = FILE.get_or_init(|| {
+        let text =
+            fs::read_to_string(repo_root().join("packages/mailbox/contracts/adapters.v1.json"))
+                .unwrap();
+        let mut contract: serde_json::Value = serde_json::from_str(&text).unwrap();
+        for facts in contract["hookFacts"].as_object_mut().unwrap().values_mut() {
+            facts["measuredOn"]["platform"] = serde_json::Value::from(std::env::consts::OS);
+            if facts["hookShell"].is_string() {
+                facts["hookShell"] = serde_json::Value::from(hook_shell());
+            }
+            // macOS keeps no command name a process sets for itself (pi names itself `pi` under `node`): its
+            // command name is the executable's file name, so the head is told by that alone there.
+            if cfg!(target_os = "macos") {
+                facts.as_object_mut().unwrap().remove("headComm");
+            }
+        }
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
+            "mailbox-routes-adapters-{}.json",
+            std::process::id()
+        ));
+        fs::write(&path, contract.to_string()).unwrap();
+        path
+    });
+    (fgos_mailbox::adapters::ADAPTERS_CONTRACT_PATH_ENV, path)
+}
+
 /// The writer key the recorded Claude Code payloads name.
 const WRITER: &str = "00000000-0000-4000-8000-000000000001";
 
@@ -78,6 +120,7 @@ impl Scene {
         command
             .current_dir(cwd)
             .env_clear()
+            .env(facts_here_env().0, facts_here_env().1)
             .env("HOME", self.home())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default());
         if let Some(writer) = writer {
@@ -143,13 +186,14 @@ impl Scene {
             session.to_string(),
         )
         .unwrap();
-        let mut child = Command::new("/bin/sh")
+        let mut child = Command::new(hook_shell())
             .args(["-c", "\"$0\" \"$@\"; :"])
             .arg(fgos_bin())
             .args(["hook", "mailbox"])
             .args(flags)
             .current_dir(self.main())
             .env_clear()
+            .env(facts_here_env().0, facts_here_env().1)
             .env("HOME", self.home())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("CLAUDE_CODE_SESSION_ID", WRITER)
@@ -381,6 +425,7 @@ fn hook_mailbox_outside_a_repository_or_without_dot_fgos_or_home_is_quiet_and_ex
         .args(hook)
         .current_dir(scene.main())
         .env_clear()
+        .env(facts_here_env().0, facts_here_env().1)
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("FGOS_SESSION_ID", WRITER)
         .stdin(Stdio::null())
@@ -883,7 +928,7 @@ fn a_bad_or_out_of_range_reply_by_or_one_without_need_ack_is_a_usage_error_that_
     );
 }
 
-/// A copy of `/bin/sh` named `codex`: an executable whose file name is the
+/// A copy of the hook shell named `codex`: an executable whose file name is the
 /// one the adapters contract lists for Codex's head, standing at the direct
 /// head position (the entry is its child; `; :` keeps it from exec'ing).
 fn codex_like(dir: &Path) -> PathBuf {
@@ -901,7 +946,7 @@ fn cli_like(dir: &Path, name: &str) -> PathBuf {
         // fail with "text file busy").
         let status = Command::new("install")
             .args(["-m", "755"])
-            .arg(fs::canonicalize("/bin/sh").unwrap())
+            .arg(fs::canonicalize(hook_shell()).unwrap())
             .arg(&bin)
             .status()
             .unwrap();
@@ -935,6 +980,7 @@ fn codex_hook(scene: &Scene, home: Option<&Path>, claude_project_dir: Option<&Pa
         ])
         .current_dir(scene.main())
         .env_clear()
+        .env(facts_here_env().0, facts_here_env().1)
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1017,7 +1063,8 @@ impl ExtensionHead {
             node
         } else {
             let mut sh = Command::new(cli_like(&scene.root, "omp"));
-            sh.args(["-c", "\"$0\" \"$@\"; sleep 60"])
+            // The trailing `:` keeps the shell from exec'ing `sleep`, which would end it as the omp executable.
+            sh.args(["-c", "\"$0\" \"$@\"; sleep 60; :"])
                 .arg(fgos_bin())
                 .args(hook);
             sh
@@ -1025,6 +1072,7 @@ impl ExtensionHead {
         let mut child = command
             .current_dir(scene.main())
             .env_clear()
+            .env(facts_here_env().0, facts_here_env().1)
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .env("HOME", scene.home())
             .stdin(Stdio::piped())
@@ -1221,6 +1269,7 @@ impl CodexHead {
             .arg(&done)
             .current_dir(scene.main())
             .env_clear()
+            .env(facts_here_env().0, facts_here_env().1)
             .env("HOME", scene.home())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .stdin(Stdio::null())

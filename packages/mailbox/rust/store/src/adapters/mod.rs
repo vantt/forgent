@@ -26,6 +26,11 @@ use std::sync::OnceLock;
 
 const ADAPTERS_CONTRACT: &str = include_str!("../../../../contracts/adapters.v1.json");
 
+/// Names a file holding the adapters contract to use in place of the embedded one. The hook facts are measured on
+/// one platform and the product uses them only there, so a process test of the hook on another platform states its
+/// own facts through this file and runs the same logic over them. Unset in the product.
+pub const ADAPTERS_CONTRACT_PATH_ENV: &str = "FGOS_MAILBOX_ADAPTERS_CONTRACT";
+
 /// An output shape a CLI was recorded injecting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
@@ -360,11 +365,18 @@ impl TestedClis {
         })
     }
 
-    /// The contract this crate was built with. Its own test proves it
-    /// parses; were it ever refused, every CLI would stay quiet.
+    /// The contract this crate was built with, or the one a file named by
+    /// [`ADAPTERS_CONTRACT_PATH_ENV`] holds. Its own test proves the embedded
+    /// one parses; were either refused, every CLI would stay quiet.
     pub fn embedded() -> &'static Self {
         static TESTED: OnceLock<TestedClis> = OnceLock::new();
-        TESTED.get_or_init(|| Self::from_contract(ADAPTERS_CONTRACT).unwrap_or_default())
+        TESTED.get_or_init(|| {
+            let text = match std::env::var_os(ADAPTERS_CONTRACT_PATH_ENV) {
+                Some(path) => std::fs::read_to_string(path).unwrap_or_default(),
+                None => ADAPTERS_CONTRACT.to_owned(),
+            };
+            Self::from_contract(&text).unwrap_or_default()
+        })
     }
 
     pub fn contains(&self, adapter: Adapter) -> bool {
