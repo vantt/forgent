@@ -95,6 +95,7 @@ fn is_unknown<T: std::fmt::Debug>(r: DriverResult<T>) -> bool {
     matches!(r, Err(Refusal::Unknown { .. }))
 }
 
+#[cfg(unix)]
 #[test]
 fn declares_what_herdr_can_do_after_one_probe() {
     let fake = Fake::new("caps");
@@ -128,6 +129,7 @@ fn declares_what_herdr_can_do_after_one_probe() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn each_capability_runs_the_expected_command() {
     let fake = Fake::new("argv");
@@ -204,6 +206,7 @@ fn each_capability_runs_the_expected_command() {
     assert_eq!(&calls[..expect.len()], &expect);
 }
 
+#[cfg(unix)]
 #[test]
 fn split_ratio_is_the_share_the_existing_pane_keeps() {
     let fake = Fake::new("ratio");
@@ -216,6 +219,7 @@ fn split_ratio_is_the_share_the_existing_pane_keeps() {
         .any(|c| c.contains("--direction right --ratio 0.5")));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_names_its_own_socket_and_reaches_herdr_through_its_environment() {
     let dir = scratch("env");
@@ -258,7 +262,10 @@ fn the_socket_follows_herdrs_layout_for_the_default_session_a_named_one_and_the_
         config.session = session.map(String::from);
         config.socket_path = socket.map(String::from);
         config.env.push(("HOME".into(), "/home/op".into()));
-        HerdrDriver::new(config).socket_path()
+        // Herdr's layout is written with `/`; a platform that joins with `\` is read the same way.
+        HerdrDriver::new(config)
+            .socket_path()
+            .map(|path| path.replace('\\', "/"))
     };
     assert_eq!(
         with(None, None).as_deref(),
@@ -319,6 +326,7 @@ fn absent_herdr_declares_nothing_and_every_op_is_unsupported() {
     assert!(is_unsupported(d.pane_liveness("p")));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_hung_herdr_command_is_unknown_after_the_timeout() {
     for hung in ["agent get", "pane get"] {
@@ -336,6 +344,7 @@ fn a_hung_herdr_command_is_unknown_after_the_timeout() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_command_never_runs_past_the_operations_budget() {
     let mut fake = Fake::new("budget").env("FAKE_HERDR_HANG", "pane get");
@@ -354,6 +363,7 @@ fn a_command_never_runs_past_the_operations_budget() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn an_unreadable_answer_is_unknown() {
     let fake = Fake::new("garbled").env("FAKE_HERDR_GARBLE", "1");
@@ -367,6 +377,7 @@ fn an_unreadable_answer_is_unknown() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_missing_pane_is_gone_only_when_herdr_says_so() {
     let fake = Fake::new("gone").env("FAKE_HERDR_PANE_GONE", "1");
@@ -416,12 +427,28 @@ fn commands_do_not_inherit_the_callers_descriptors() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// Herdr has no Windows build, so the driver declares no capability there and every operation is refused by name.
+// The tests above that run a fake `herdr` shell script over its argv, its hangs and its answers are Unix only for the
+// same reason (backlog row p-wjowxyjj5f); this one is what a Windows run proves.
 #[cfg(windows)]
 #[test]
 fn windows_declares_nothing() {
     let d = HerdrDriver::new(HerdrConfig::new(fake_bin()));
     assert!(d.capabilities().is_empty());
-    assert!(is_unsupported(d.tab_create("x", None, &[])));
+    for refused in [
+        d.tab_create("x", None, &[]).map(|_| ()),
+        d.read_screen("p", None, None).map(|_| ()),
+        d.server_incarnation().map(|_| ()),
+    ] {
+        match refused {
+            Err(Refusal::Unsupported { detail, .. }) => assert!(
+                detail.contains("not supported on this platform")
+                    || detail.contains("no unix socket"),
+                "{detail}"
+            ),
+            other => panic!("herdr is refused by name on Windows, got {other:?}"),
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -855,6 +882,7 @@ mod incarnation {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_session_without_a_workspace_gets_one_and_its_root_pane_is_the_first_pane() {
     let fake = Fake::new("no-workspace").env("FAKE_HERDR_NO_WORKSPACE", "1");
@@ -877,6 +905,7 @@ fn a_session_without_a_workspace_gets_one_and_its_root_pane_is_the_first_pane() 
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_screen_comes_back_as_plain_text_or_in_the_envelope_and_a_failure_is_named() {
     let plain = Fake::new("read-plain");
@@ -908,6 +937,7 @@ fn a_screen_comes_back_as_plain_text_or_in_the_envelope_and_a_failure_is_named()
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_pane_with_no_recognised_agent_answers_unknown_state_while_a_failed_read_stays_a_refusal() {
     let none = Fake::new("no-agent").env("FAKE_HERDR_AGENT_NOT_FOUND", "1");
@@ -921,6 +951,7 @@ fn a_pane_with_no_recognised_agent_answers_unknown_state_while_a_failed_read_sta
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn capabilities_say_whether_the_named_anchor_pane_resolves() {
     let anchor = |fake: &Fake, named: Option<&str>| {
@@ -961,6 +992,7 @@ fn capabilities_say_whether_the_named_anchor_pane_resolves() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn agent_kinds_and_integrations_come_from_herdrs_own_text_and_are_unknown_when_it_cannot_be_read() {
     let ask = |fake: &Fake| {
@@ -1003,6 +1035,7 @@ fn agent_kinds_and_integrations_come_from_herdrs_own_text_and_are_unknown_when_i
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn read_recent_caps_lines_at_max_recent_lines() {
     let fake = Fake::new("read-recent-cap");
@@ -1033,6 +1066,7 @@ fn read_recent_caps_lines_at_max_recent_lines() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn read_recent_returns_trailing_lines_in_order() {
     let expected_screen = "line 1: oldest\nline 2: middle\nline 3: newest\n";
@@ -1194,6 +1228,7 @@ fn missing_capability_returns_unsupported_refusal() {
     assert!(is_unsupported(type_res2));
 }
 
+#[cfg(unix)]
 #[test]
 fn type_text_sends_text_exactly_once_via_pane_send_text() {
     let fake = Fake::new("type-text-once");
