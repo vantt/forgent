@@ -45,7 +45,7 @@ impact-analysis: full (`fgos dispatch decide --for impact-analysis --json` answe
 
 | New thing | Model row | Note |
 |---|---|---|
-| fix for p-e3tmgbbeuw | `packaging-distribution` | fast lane: modifies existing code in area `packaging-distribution` |
+| fix for p-e3tmgbbeuw | `config` | fast lane: test-only change; `fgos coding authority locate` names `config` as owner of packages/config/rust/tests/golden_standard.rs (the row's area `packaging-distribution` is the backlog area, not the code owner) |
 
 ## Phases
 
