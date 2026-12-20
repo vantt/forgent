@@ -129,6 +129,9 @@ mod tests {
         assert_eq!(missing.payload_root(), None);
     }
 
+    // The grant joins its directories with `:`, which a Windows drive path (`C:\x`) also holds; the grant has no
+    // Windows spelling yet (named gap: backlog row p-olugf3oz6s).
+    #[cfg(unix)]
     #[test]
     fn the_citation_scan_reads_every_granted_config_dir_and_otherwise_its_own() {
         let home = Some(OsStr::new("/home/u"));

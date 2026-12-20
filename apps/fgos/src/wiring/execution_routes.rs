@@ -750,7 +750,9 @@ mod lease_state_op_tests {
     }
 }
 
-#[cfg(test)]
+// The workspace the op resolves goes through the bwrap cage's POSIX path resolver, which has no Windows form (named
+// gap: backlog row p-g4wltf3zwd).
+#[cfg(all(test, unix))]
 mod prepare_confinement_op_tests {
     use super::*;
 
