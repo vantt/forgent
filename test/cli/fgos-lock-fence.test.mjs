@@ -44,7 +44,9 @@ test('main-checkout-reset while another process holds main: refuses with the loc
   try {
     const result = await runAsync(cwd, ['main-checkout-reset', '--sha', target, '--confirm']);
     assert.equal(result.status, 7, result.stderr);
-    assert.match(result.stderr, new RegExp(`main checkout \\(reset\\) is held by another process \\(pid ${holder.child.pid}\\)`));
+    // Windows cannot list another process's holder, so the refusal names the lock without a pid there.
+    const holderPid = process.platform === 'win32' ? '' : ` \\(pid ${holder.child.pid}\\)`;
+    assert.match(result.stderr, new RegExp(`main checkout \\(reset\\) is held by another process${holderPid}`));
     assert.equal(gitHead(cwd), head, 'HEAD did not move');
     assert.equal(execFileSync('git', ['diff', '--cached', '--name-only'], { cwd, encoding: 'utf8' }), stagedBefore, 'the index is untouched');
     assert.equal(fs.readFileSync(path.join(cwd, 'untracked-work.txt'), 'utf8'), 'in flight\n');
