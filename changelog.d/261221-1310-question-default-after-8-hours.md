@@ -1,0 +1,1 @@
+- Changed: an owner question with a stated default now takes it after 480 minutes instead of 120 (`watcher.questionDefaultAfterMinutes`): 42.9% of 331 measured owner answers arrived after 120 minutes, 81.3% arrive within 8 hours (owner answer q-yizygvtirm, option A); a question's own `deadline` still wins.
