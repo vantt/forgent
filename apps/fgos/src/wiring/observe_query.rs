@@ -9,10 +9,10 @@ use fgos_observe::friction::UnsettledSource;
 use fgos_observe::metrics_cli::RecordEnvironment;
 use fgos_observe::record::registry::EmbeddedDeclaration;
 use fgos_observe::sources::claude_transcripts::{
-    ClaudeTranscriptsSource, TRANSCRIPT_CONFIG_DIRS_ENV,
+    ClaudeTranscriptsSource, RunTranscriptRoot, TRANSCRIPT_CONFIG_DIRS_ENV,
 };
 use fgos_observe::sources::transcript_citations::{TranscriptCitationSource, MAX_BYTES_KEY};
-use fgos_observe::RecordSource;
+use fgos_observe::{RecordSource, SourceError, Window};
 use fgos_run_result::{RunProjectionSource, RunResultSource};
 use serde_json::Value;
 use std::ffi::OsStr;
@@ -37,13 +37,9 @@ impl RecordEnvironment for HostRecordEnvironment {
 
     fn record_sources(&self) -> Vec<Box<dyn RecordSource>> {
         let mut sources: Vec<Box<dyn RecordSource>> = vec![
-            Box::new(ClaudeTranscriptsSource::new()),
+            Box::new(RunRootsTranscripts::new(transcript_config_dirs())),
             Box::new(TranscriptCitationSource::new(
-                citation_config_dirs(
-                    std::env::var_os(TRANSCRIPT_CONFIG_DIRS_ENV).as_deref(),
-                    std::env::var_os("HOME").as_deref(),
-                    std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(),
-                ),
+                transcript_config_dirs(),
                 Box::new(scan_max_bytes),
             )),
             Box::new(UnsettledSource::new()),
@@ -59,6 +55,91 @@ impl RecordEnvironment for HostRecordEnvironment {
             .map_err(|refusal| format!("{}: {}", refusal.reason, refusal.detail))?;
         value.as_ref().map(number).transpose()
     }
+}
+
+fn transcript_config_dirs() -> Vec<PathBuf> {
+    citation_config_dirs(
+        std::env::var_os(TRANSCRIPT_CONFIG_DIRS_ENV).as_deref(),
+        std::env::var_os("HOME").as_deref(),
+        std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(),
+    )
+}
+
+/// The Claude transcript source for the project it is asked about: the config directories, plus the session folders
+/// the project's run directories keep (a head's or worker's transcript is not under any config directory). The
+/// project root arrives with each query, so the run roots are found then; Observe never reads the run layout.
+struct RunRootsTranscripts {
+    config_dirs: Vec<PathBuf>,
+    /// Answers `source_id` and `kinds`, so they stay the source's own.
+    declared: ClaudeTranscriptsSource,
+}
+
+impl RunRootsTranscripts {
+    fn new(config_dirs: Vec<PathBuf>) -> Self {
+        Self {
+            declared: ClaudeTranscriptsSource::with_roots(config_dirs.clone(), Vec::new()),
+            config_dirs,
+        }
+    }
+}
+
+impl RecordSource for RunRootsTranscripts {
+    fn source_id(&self) -> &'static str {
+        self.declared.source_id()
+    }
+
+    fn kinds(&self) -> &[&str] {
+        self.declared.kinds()
+    }
+
+    fn records(
+        &self,
+        root: &Path,
+        w: &Window,
+    ) -> Result<Vec<fgos_observe::record::types::Record>, SourceError> {
+        ClaudeTranscriptsSource::with_roots(self.config_dirs.clone(), run_transcript_roots(root))
+            .records(root, w)
+    }
+}
+
+/// One root per kept run folder of the project at `root`. A run with no wall-clock launch instant is skipped, never
+/// guessed.
+fn run_transcript_roots(root: &Path) -> Vec<RunTranscriptRoot> {
+    let fgos_dir = root.join(".fgos");
+    let mut roots = Vec::new();
+    for run in fgos_run_supervisor::assignment_layout::list_assignment_runs(&fgos_dir) {
+        let Some(kept) = fgos_execution::seat_session::transcript_path_of(&run.run_dir) else {
+            continue;
+        };
+        let Some(launched_ms) = launch_instant_ms(&run.run_dir) else {
+            continue;
+        };
+        roots.push(RunTranscriptRoot {
+            session_dir: run.run_dir.join(kept),
+            assignment_id: run.assignment_id,
+            persona: run_persona(&run.run_dir),
+            launched_ms,
+        });
+    }
+    roots
+}
+
+fn read_json(path: &Path) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+/// The envelope's `session.persona`; none for a unit run (no envelope or no session block).
+fn run_persona(run_dir: &Path) -> Option<String> {
+    read_json(&run_dir.join("envelope.json"))?
+        .pointer("/session/persona")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// `agent-binding.json` `at`, the wall-clock launch (the envelope's `createdAt` is a boot-time stamp).
+fn launch_instant_ms(run_dir: &Path) -> Option<i64> {
+    let binding = read_json(&run_dir.join("agent-binding.json"))?;
+    fgos_host_runtime::civil_time::parse_rfc3339_millis(binding.get("at")?.as_str()?)
 }
 
 /// The Claude config directories the citation scan reads: every absolute entry of the `:`-joined
@@ -153,6 +234,64 @@ mod tests {
             [PathBuf::from("/home/u/.claude")]
         );
         assert!(citation_config_dirs(None, None, None).is_empty());
+    }
+
+    #[test]
+    fn a_head_run_and_a_nested_unit_run_each_give_a_root_with_their_persona_or_none() {
+        let project = std::env::temp_dir().join(format!("fgos-run-roots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&project);
+        let assignments = project.join(".fgos/assignments");
+        let make = |dir: &str, envelope: Option<&str>, binding: Option<&str>| {
+            let run = assignments.join(dir);
+            let kept = run.join("protected/session/-proj");
+            std::fs::create_dir_all(&kept).unwrap();
+            std::fs::write(kept.join("s.jsonl"), "{}\n").unwrap();
+            std::fs::write(run.join("assignment.json"), "{}").unwrap();
+            if let Some(text) = envelope {
+                std::fs::write(run.join("envelope.json"), text).unwrap();
+            }
+            if let Some(at) = binding {
+                std::fs::write(
+                    run.join("agent-binding.json"),
+                    format!("{{\"at\":\"{at}\"}}"),
+                )
+                .unwrap();
+            }
+        };
+        make(
+            "head-planner-x-1/runs/01",
+            Some(r#"{"session":{"persona":"planner"}}"#),
+            Some("2026-12-18T03:47:23.404Z"),
+        );
+        make(
+            "unit-run-1/producer/1/runs/01",
+            None,
+            Some("2026-12-18T03:50:00.000Z"),
+        );
+        make("head-lead-unbound-1/runs/01", None, None);
+
+        let mut roots = run_transcript_roots(&project);
+        roots.sort_by(|a, b| a.assignment_id.cmp(&b.assignment_id));
+        let found: Vec<(&str, Option<&str>, i64)> = roots
+            .iter()
+            .map(|r| {
+                (
+                    r.assignment_id.as_str(),
+                    r.persona.as_deref(),
+                    r.launched_ms,
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("head-planner-x-1", Some("planner"), 1_797_565_643_404),
+                ("unit-run-1/producer/1", None, 1_797_565_800_000),
+            ],
+            "a run without a launch instant is skipped, not guessed"
+        );
+        assert!(roots[0].session_dir.ends_with("runs/01/protected/session"));
+        let _ = std::fs::remove_dir_all(&project);
     }
 
     #[test]
