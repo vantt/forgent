@@ -1,7 +1,7 @@
 ---
 id: ds-ffiaqun4iv
 title: "session-claim-liveness — DISCUSSION.md"
-status: open
+status: settled
 source: []
 created: 2026-08-10
 ---

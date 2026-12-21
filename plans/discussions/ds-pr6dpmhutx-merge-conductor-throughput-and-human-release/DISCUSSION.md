@@ -1,7 +1,7 @@
 ---
 id: ds-pr6dpmhutx
 title: "Merge Conductor: gỡ nghẽn throughput + giải phóng người khỏi việc canh merge"
-status: open
+status: settled
 source: []
 created: 2026-08-12
 ---

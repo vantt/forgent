@@ -1,7 +1,8 @@
 ---
 id: p-k3mcmjeobn
 title: fgos supervisor fast-lane admits a row whose only file is guarded, or whose area is not a model row, and finds out only after a lead starts
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: supervision
 workType: task

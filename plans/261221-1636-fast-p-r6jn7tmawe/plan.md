@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "Declare a startup-token metric kind with a writer that logs each agent session's first-turn input tokens by persona, agent CLI and source"
 lane: fast
-status: ready
+status: withdrawn
 blockedBy: []
-base: 29113159c62412c82a5bc09e8e4e2ddad93f0e5a
-host: fg-server-sqs7es
 source:
   - p-r6jn7tmawe
 footprint:

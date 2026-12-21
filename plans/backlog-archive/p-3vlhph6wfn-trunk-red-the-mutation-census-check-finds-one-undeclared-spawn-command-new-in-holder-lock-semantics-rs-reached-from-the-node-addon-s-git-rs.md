@@ -1,7 +1,8 @@
 ---
 id: p-3vlhph6wfn
 title: "Trunk red: the mutation census check finds one undeclared spawn, Command::new in holder-lock semantics.rs reached from the node addon's git.rs"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 workType: task

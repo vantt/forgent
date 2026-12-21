@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "One value order: every reader of next work (ready, order, supervisor pull, backlog.md) reads one criteria vector folded incrementally in work-item, with a one-line reason per item; P1-P3 retired"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 base: 18810b0832e1b85ef6a17be23528ec1d886b0bbd
@@ -161,7 +161,7 @@ and effort/risk are classified through it and written as facts.
 | 04 | [Record a take that differs from the advice](phase-04-deviation-record.md) | 03 | packages/work-item/rust/src/model/**, packages/work-item/rust/src/query/**, packages/work-item/rust/tests/**, packages/work-item/contracts/**, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/tests/backlog_door.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, docs/platform/work-state/spec.md | done |
 | 05 | [Retire P1-P3; render backlog.md by the owner lens](phase-05-retire-p1-p3.md) | 04 | packages/work-item/rust/**, packages/work-item/contracts/**, packages/supervision/rust/**, packages/supervision/contracts/plan-vocabulary.v1.json, apps/fgos/src/wiring/**, apps/fgos/tests/**, domains/coding/rust/src/plan/rules.rs, domains/coding/rust/tests/plan_check.rs, core/watcher/definitions/plan-priority-changed.query.json, core/skills/_shared/plan-contract.md, core/skills/fgos-supervisor/SKILL.md, .agents/skills/**, plugins/fgOS/skills/**, docs/platform/work-state/spec.md, docs/platform/supervision/spec.md, changelog.d/261220-2128-retire-p1-p3.md | done |
 | 06 | [Secretary maps owner words onto levers](phase-06-secretary-levers.md) | - | core/skills/fgos-secretary/SKILL.md, .agents/skills/**, plugins/fgOS/skills/** | done |
-| 07 | [Classify rows through the decide component](phase-07-classify-through-decide.md) | 01, 08 | apps/fgos/src/wiring/value_classify.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/tests/value_classify.rs, docs/platform/work-state/spec.md, plans/261220-2125-one-value-order/reports/classification-pass.md | parked |
+| 07 | [Classify rows through the decide component](phase-07-classify-through-decide.md) | 01, 08 | apps/fgos/src/wiring/value_classify.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/tests/value_classify.rs, docs/platform/work-state/spec.md, plans/261220-2125-one-value-order/reports/classification-pass.md | done |
 | 08 | [Integration: combined gate and the order report](phase-08-integration.md) | 01, 02, 03, 04, 05, 06 | plans/261220-2125-one-value-order/reports/integration.md, plans/261220-2125-one-value-order/reports/order-comparison.md | draft |
 
 Waves come from `fgos resource-check --plan`: 01 and 06 start at once; 02, 03, 04 and 05 are serial because each

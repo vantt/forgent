@@ -1,7 +1,8 @@
 ---
 id: p-avf5zciyua
 title: "backlog add advises from closed rows and plans: wire nearest_done into the add answer and settle where a closed row's text comes from at run time"
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: work-item
 workType: task

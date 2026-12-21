@@ -1,7 +1,8 @@
 ---
 id: p-2t7xmjgz7s
 title: The land-time backlog index shows a blank tier for any row the store does not hold
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: work-state
 workType: task

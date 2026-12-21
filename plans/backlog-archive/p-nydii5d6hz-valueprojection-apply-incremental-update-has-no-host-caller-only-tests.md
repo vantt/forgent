@@ -1,7 +1,8 @@
 ---
 id: p-nydii5d6hz
 title: ValueProjection::apply (incremental update) has no host caller, only tests
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: work-state
 workType: task

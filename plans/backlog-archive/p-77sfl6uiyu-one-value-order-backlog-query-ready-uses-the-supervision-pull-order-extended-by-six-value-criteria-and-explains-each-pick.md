@@ -1,7 +1,8 @@
 ---
 id: p-77sfl6uiyu
 title: "One value order: backlog query ready uses the supervision pull order, extended by six value criteria, and explains each pick"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: supervision
 workType: task

@@ -1,7 +1,8 @@
 ---
 id: p-xxyh7fzgza
 title: backlog add suggests an area from the row text (suggestedArea)
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: work-state
 workType: task

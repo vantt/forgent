@@ -1,7 +1,8 @@
 ---
 id: p-j6viqliokf
 title: "Trunk red in a full run: the assignment-runner attempt-lock test fails (Held, expected Free) and the architecture test flags an fsync in beneath_windows"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: execution
 workType: task

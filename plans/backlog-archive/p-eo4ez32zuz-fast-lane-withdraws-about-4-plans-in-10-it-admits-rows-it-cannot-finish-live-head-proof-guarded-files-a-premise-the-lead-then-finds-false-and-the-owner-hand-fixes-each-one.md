@@ -1,7 +1,8 @@
 ---
 id: p-eo4ez32zuz
 title: "Fast lane withdraws about 4 plans in 10: it admits rows it cannot finish (live-head proof, guarded files, a premise the lead then finds false) and the owner hand-fixes each one"
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-21

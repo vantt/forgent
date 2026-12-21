@@ -1,7 +1,8 @@
 ---
 id: p-sxismrpk2q
 title: Worker discovery report still offers 'priority P1|P2|P3' after the order moved to value facts
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: execution
 workType: task

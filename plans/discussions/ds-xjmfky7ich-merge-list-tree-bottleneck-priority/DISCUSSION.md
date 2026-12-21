@@ -1,7 +1,7 @@
 ---
 id: ds-xjmfky7ich
 title: "Merge-list tree view + bottleneck-priority merge order"
-status: open
+status: settled
 source: []
 created: 2026-08-10
 ---

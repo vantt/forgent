@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Roll-up: small debt rows fixed on main on 2026-12-21 close through one done plan"
 lane: fast
-status: draft
+status: done
 blockedBy: []
 base: c89241d3cd9d4826fed2cbec8741d1805c95b4c2
 host: fg-server-sqs7es
