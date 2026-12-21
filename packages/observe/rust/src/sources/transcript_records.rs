@@ -1,9 +1,11 @@
 //! `ClaudeTranscriptsSource` as a `RecordSource`: per-session usage by model and hour, and the last activity of each
 //! session from its transcript or its status-line sidecar.
 
-use super::claude_transcripts::{encode_project_dir, ClaudeTranscriptsSource, Message};
+use super::claude_transcripts::{encode_project_dir, ClaudeTranscriptsSource, FirstTurn, Message};
+use super::first_turn::{choose, SessionFacts, StartFacts};
 use crate::contract::{RecordSource, SourceError, Window};
 use crate::record::registry::EmbeddedDeclaration;
+use crate::record::store::RecordStoreSource;
 use crate::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
 use crate::time::ParsedWindow;
 use fgos_host_runtime::civil_time::{
@@ -15,7 +17,9 @@ use std::path::Path;
 
 pub const USAGE_KIND: &str = "fgos.session.usage";
 pub const ACTIVITY_KIND: &str = "fgos.session.activity";
-/// The declaration of both kinds, for the composition root's embedded list.
+pub const FIRST_TURN_KIND: &str = "fgos.session.first_turn";
+const START_KIND: &str = "fgos.start.context";
+/// The declaration of the three kinds, for the composition root's embedded list.
 pub const TRANSCRIPT_DECLARATION: EmbeddedDeclaration = EmbeddedDeclaration {
     label: "fgos-observe-transcripts",
     json: include_str!("../../transcript-kinds.json"),
@@ -210,6 +214,103 @@ fn usage_records(messages: &[Message]) -> Vec<Record> {
         .collect()
 }
 
+/// One record per session: the input tokens of its first model call, the persona it ran as and, when one start
+/// record can be attributed to it, the bytes fgOS composed for that start. The start records are read once from
+/// the project's own store.
+fn first_turn_records(turns: &[FirstTurn], starts: &[StartFacts]) -> Vec<Record> {
+    turns
+        .iter()
+        .filter_map(|turn| {
+            let session = SessionFacts {
+                session_id: &turn.session_id,
+                assignment_id: turn.run.as_ref().map(|r| r.assignment_id.as_str()),
+                run_persona: turn.run.as_ref().and_then(|r| r.persona.as_deref()),
+                launched_ms: turn.run.as_ref().map(|r| r.launched_ms),
+            };
+            let (kind, chosen) = choose(&session, starts);
+            let persona = session
+                .run_persona
+                .map(str::to_owned)
+                .or_else(|| chosen.and_then(|c| c.persona.clone()))
+                .unwrap_or_else(|| {
+                    if turn.run.is_some() {
+                        "worker"
+                    } else {
+                        "plain"
+                    }
+                    .to_owned()
+                });
+            let text = |v: &str| AttrValue::Str(v.to_owned());
+            let attrs = BTreeMap::from([
+                (MODEL_ATTR.to_owned(), text(&turn.model)),
+                ("fgos.session.agent_cli".to_owned(), text("claude-code")),
+                ("fgos.session.persona".to_owned(), AttrValue::Str(persona)),
+                (
+                    "fgos.session.first_turn.composed_match".to_owned(),
+                    text(kind.as_str()),
+                ),
+            ]);
+            let total = turn.input_tokens + turn.cache_read + turn.cache_creation;
+            let mut measures: BTreeMap<String, serde_json::Number> = [
+                ("gen_ai.usage.input_tokens", turn.input_tokens),
+                ("gen_ai.usage.cache_read.input_tokens", turn.cache_read),
+                (
+                    "gen_ai.usage.cache_creation.input_tokens",
+                    turn.cache_creation,
+                ),
+                ("fgos.session.first_turn.total_tokens", total),
+                (
+                    "fgos.session.first_turn.first_user_bytes",
+                    turn.first_user_bytes,
+                ),
+            ]
+            .into_iter()
+            .map(|(name, n)| (name.to_owned(), n.into()))
+            .collect();
+            if let Some(chosen) = chosen {
+                measures.insert(
+                    "fgos.session.first_turn.composed_bytes".to_owned(),
+                    chosen.bytes.into(),
+                );
+            }
+            Some(Record {
+                v: RECORD_VERSION,
+                id: format!("session-first-turn:{}", turn.session_id),
+                kind: FIRST_TURN_KIND.to_owned(),
+                ts: format_unix_millis_rfc3339(turn.ms, 0)?,
+                end_ts: None,
+                subject: session_subject(&turn.session_id),
+                refs: turn
+                    .run
+                    .iter()
+                    .map(|r| SubjectRef {
+                        kind: "assignment".to_owned(),
+                        id: r.assignment_id.clone(),
+                    })
+                    .collect(),
+                attrs,
+                measures,
+                basis: Basis::Transcript,
+                origin: origin(),
+                detail: None,
+                redaction: None,
+            })
+        })
+        .collect()
+}
+
+/// Every start record of the project's store, parsed; a store that cannot be read gives none, so every session
+/// is simply unmatched.
+fn start_facts(root: &Path) -> Vec<StartFacts> {
+    RecordStoreSource
+        .records(root, &Window::default())
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| r.kind == START_KIND)
+        .filter_map(StartFacts::from_record)
+        .collect()
+}
+
 fn activity_records(
     transcript: &BTreeMap<String, i64>,
     sidecar: &BTreeMap<String, i64>,
@@ -257,7 +358,7 @@ impl RecordSource for ClaudeTranscriptsSource {
     }
 
     fn kinds(&self) -> &[&str] {
-        &[USAGE_KIND, ACTIVITY_KIND]
+        &[USAGE_KIND, ACTIVITY_KIND, FIRST_TURN_KIND]
     }
 
     fn records(&self, root: &Path, w: &Window) -> Result<Vec<Record>, SourceError> {
@@ -275,6 +376,10 @@ impl RecordSource for ClaudeTranscriptsSource {
         records.extend(activity_records(
             &activity,
             &sidecar_activity(root, &window),
+        ));
+        records.extend(first_turn_records(
+            &self.first_turns(root, w)?,
+            &start_facts(root),
         ));
         Ok(records)
     }

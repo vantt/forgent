@@ -1,9 +1,16 @@
 {
   "contract": "observe-kinds.v1",
   "attrs": {
-    "fgos.session.activity.source": { "type": "string", "values": ["transcript", "sidecar"] }
+    "fgos.session.activity.source": { "type": "string", "values": ["transcript", "sidecar"] },
+    "fgos.session.agent_cli": { "type": "string", "values": ["claude-code"] },
+    "fgos.session.persona": { "type": "string" },
+    "fgos.session.first_turn.composed_match": { "type": "string", "values": ["ref", "session", "nearest", "none"] }
   },
-  "measures": {},
+  "measures": {
+    "fgos.session.first_turn.total_tokens": { "unit": "{token}", "aggs": ["sum", "avg", "min", "max", "p50", "p90"] },
+    "fgos.session.first_turn.first_user_bytes": { "unit": "By", "aggs": ["sum", "avg", "min", "max", "p50", "p90"] },
+    "fgos.session.first_turn.composed_bytes": { "unit": "By", "aggs": ["sum", "avg", "min", "max", "p50", "p90"] }
+  },
   "kinds": {
     "fgos.session.usage": {
       "subjects": ["session"],
@@ -19,6 +26,18 @@
       "subjects": ["session"],
       "attrs": ["fgos.session.activity.source"],
       "measures": []
+    },
+    "fgos.session.first_turn": {
+      "subjects": ["session"],
+      "attrs": ["gen_ai.request.model", "fgos.session.agent_cli", "fgos.session.persona", "fgos.session.first_turn.composed_match"],
+      "measures": [
+        "gen_ai.usage.input_tokens",
+        "gen_ai.usage.cache_read.input_tokens",
+        "gen_ai.usage.cache_creation.input_tokens",
+        "fgos.session.first_turn.total_tokens",
+        "fgos.session.first_turn.first_user_bytes",
+        "fgos.session.first_turn.composed_bytes"
+      ]
     }
   }
 }

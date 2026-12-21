@@ -45,17 +45,61 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
-pub struct ClaudeTranscriptsSource;
+/// A kept session folder of one agent run (a head's or worker's transcript copy), given by the composition root:
+/// Observe never reads the run-directory layout or envelopes itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunTranscriptRoot {
+    /// The folder holding the kept transcripts: the `.jsonl` files in it or in its subfolders.
+    pub session_dir: PathBuf,
+    pub assignment_id: String,
+    /// The run's session persona; none for a worker's run.
+    pub persona: Option<String>,
+    /// The wall-clock instant the run launched, in epoch milliseconds.
+    pub launched_ms: i64,
+}
+
+#[derive(Default)]
+pub struct ClaudeTranscriptsSource {
+    /// Claude config directories to read; none means this process's own (`CLAUDE_CONFIG_DIR`, else the home one).
+    config_dirs: Option<Vec<PathBuf>>,
+    run_roots: Vec<RunTranscriptRoot>,
+}
 
 impl ClaudeTranscriptsSource {
     pub fn new() -> Self {
-        Self
+        Self::default()
     }
-}
 
-impl Default for ClaudeTranscriptsSource {
-    fn default() -> Self {
-        Self::new()
+    /// Reads the given config directories, and the run roots' kept transcripts for first turns.
+    pub fn with_roots(config_dirs: Vec<PathBuf>, run_roots: Vec<RunTranscriptRoot>) -> Self {
+        Self {
+            config_dirs: Some(config_dirs),
+            run_roots,
+        }
+    }
+
+    fn claude_dirs(&self) -> Vec<PathBuf> {
+        match &self.config_dirs {
+            Some(dirs) => dirs.clone(),
+            None => fgos_identity::cli_dirs::claude_config_dir(
+                std::env::var_os("HOME").as_deref(),
+                std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(),
+            )
+            .into_iter()
+            .collect(),
+        }
+    }
+
+    /// Every transcript directory of this project under the configured Claude directories.
+    fn matching_dirs(&self, root: &Path) -> Result<Vec<PathBuf>, SourceError> {
+        let mut dirs = Vec::new();
+        for claude_dir in self.claude_dirs() {
+            dirs.extend(
+                project_transcript_dirs(&claude_dir, root)
+                    .map_err(|err| SourceError::Io("claude-transcripts", err))?,
+            );
+        }
+        Ok(dirs)
     }
 }
 
@@ -161,6 +205,21 @@ pub fn project_transcript_dirs(claude_dir: &Path, root: &Path) -> std::io::Resul
     Ok(matching)
 }
 
+/// A file last written more than a day before the window opens holds nothing inside it (the day is a buffer for
+/// timezone and clock skew).
+fn file_older_than_window(entry: &std::fs::DirEntry, w: &Window) -> bool {
+    let Some(since_secs) = w.since.as_deref().and_then(parse_iso_prefix_secs) else {
+        return false;
+    };
+    let mtime_secs = entry
+        .metadata()
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|mtime| mtime.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|dur| dur.as_secs() as i64);
+    mtime_secs.is_some_and(|mtime| mtime < since_secs - 86400)
+}
+
 /// One deduplicated assistant message with its usage, as read from a transcript.
 pub(crate) struct Message {
     pub ts: String,
@@ -192,17 +251,9 @@ impl ClaudeTranscriptsSource {
                 source_id: "claude-transcripts",
                 message,
             })?;
-        let Some(claude_dir) = fgos_identity::cli_dirs::claude_config_dir(
-            std::env::var_os("HOME").as_deref(),
-            std::env::var_os("CLAUDE_CONFIG_DIR").as_deref(),
-        ) else {
-            return Ok(Vec::new());
-        };
-
         let root_canon = canonical_path(root);
         let valid_cwds = get_valid_cwds(&root_canon);
-        let matching_dirs = project_transcript_dirs(&claude_dir, root)
-            .map_err(|err| SourceError::Io("claude-transcripts", err))?;
+        let matching_dirs = self.matching_dirs(root)?;
 
         let mut messages = Vec::new();
         let mut seen_message_ids: HashSet<String> = HashSet::new();
@@ -223,21 +274,8 @@ impl ClaudeTranscriptsSource {
                     continue;
                 }
 
-                // Filter by file mtime >= since if since is provided
-                if let Some(since) = &w.since {
-                    if let Ok(meta) = file_entry.metadata() {
-                        if let Ok(mtime) = meta.modified() {
-                            if let Ok(dur) = mtime.duration_since(std::time::UNIX_EPOCH) {
-                                let mtime_secs = dur.as_secs() as i64;
-                                if let Some(since_secs) = parse_iso_prefix_secs(since) {
-                                    // Give 1 day buffer for timezone / clock skew
-                                    if mtime_secs < since_secs - 86400 {
-                                        continue;
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if file_older_than_window(&file_entry, w) {
+                    continue;
                 }
 
                 let file = match File::open(&path) {
@@ -321,6 +359,189 @@ impl ClaudeTranscriptsSource {
 
         messages.sort_by_key(|m| m.ms);
         Ok(messages)
+    }
+}
+
+/// One line of a transcript as the first-turn pass reads it.
+#[derive(Deserialize)]
+struct TurnLine<'a> {
+    #[serde(borrow)]
+    timestamp: Option<&'a str>,
+    #[serde(borrow)]
+    cwd: Option<std::borrow::Cow<'a, str>>,
+    #[serde(borrow, rename = "sessionId")]
+    session_id: Option<&'a str>,
+    #[serde(borrow, rename = "type")]
+    entry_type: Option<&'a str>,
+    #[serde(rename = "isSidechain")]
+    is_sidechain: Option<bool>,
+    message: Option<TurnMessage<'a>>,
+}
+
+#[derive(Deserialize)]
+struct TurnMessage<'a> {
+    #[serde(borrow)]
+    model: Option<&'a str>,
+    usage: Option<FastUsage>,
+    content: Option<Value>,
+}
+
+/// The UTF-8 length of the text a user entry carries: a plain string, or the text blocks of a block list.
+fn user_text_bytes(content: &Value) -> u64 {
+    match content {
+        Value::String(text) => text.len() as u64,
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter(|b| b.get("type").and_then(Value::as_str) == Some("text"))
+            .filter_map(|b| b.get("text").and_then(Value::as_str))
+            .map(|t| t.len() as u64)
+            .sum(),
+        _ => 0,
+    }
+}
+
+/// A session's first model call: its input tokens, and where the transcript was kept.
+pub(crate) struct FirstTurn {
+    pub session_id: String,
+    pub ms: i64,
+    pub model: String,
+    pub input_tokens: u64,
+    pub cache_read: u64,
+    pub cache_creation: u64,
+    pub first_user_bytes: u64,
+    /// The run root the file came from; none for a config-directory file.
+    pub run: Option<RunTranscriptRoot>,
+}
+
+/// Reads one transcript up to its first non-sidechain usage line. `valid_cwds` filters lines by their `cwd`;
+/// a run's kept transcript belongs to the project by its location and is not filtered.
+fn first_turn_of(path: &Path, valid_cwds: Option<&[PathBuf]>) -> Option<FirstTurn> {
+    let reader = BufReader::with_capacity(128 * 1024, File::open(path).ok()?);
+    let mut first_user_bytes = None;
+    for line in reader.lines() {
+        let Ok(line) = line else { continue };
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Ok(parsed) = serde_json::from_str::<TurnLine>(line) else {
+            continue;
+        };
+        if let (Some(valid), Some(cwd)) = (valid_cwds, parsed.cwd.as_deref()) {
+            if !valid.iter().any(|v| Path::new(cwd).starts_with(v)) {
+                continue;
+            }
+        }
+        if parsed.is_sidechain == Some(true) {
+            continue;
+        }
+        let Some(message) = &parsed.message else {
+            continue;
+        };
+        if parsed.entry_type == Some("user") && first_user_bytes.is_none() {
+            first_user_bytes = Some(message.content.as_ref().map_or(0, user_text_bytes));
+        }
+        let Some(usage) = &message.usage else {
+            continue;
+        };
+        let ts = parsed.timestamp?;
+        return Some(FirstTurn {
+            session_id: parsed
+                .session_id
+                .map(str::to_owned)
+                .or_else(|| path.file_stem().map(|s| s.to_string_lossy().into_owned()))?,
+            ms: parse_rfc3339_millis(ts)?,
+            model: message.model.unwrap_or("unknown").to_owned(),
+            input_tokens: usage.input_tokens.unwrap_or(0),
+            cache_read: usage.cache_read_input_tokens.unwrap_or(0),
+            cache_creation: usage.cache_creation_input_tokens.unwrap_or(0),
+            first_user_bytes: first_user_bytes.unwrap_or(0),
+            run: None,
+        });
+    }
+    None
+}
+
+/// The `.jsonl` files of a run's session folder: directly in it or one subfolder down.
+fn kept_transcripts(session_dir: &Path) -> Vec<std::fs::DirEntry> {
+    let mut files = Vec::new();
+    let Ok(entries) = std::fs::read_dir(session_dir) else {
+        return files;
+    };
+    for entry in entries.flatten() {
+        if entry.path().is_dir() {
+            if let Ok(inner) = std::fs::read_dir(entry.path()) {
+                files.extend(inner.flatten());
+            }
+        } else {
+            files.push(entry);
+        }
+    }
+    files.retain(|f| f.path().extension().and_then(|e| e.to_str()) == Some("jsonl"));
+    files
+}
+
+impl ClaudeTranscriptsSource {
+    /// One first turn per session id whose first call is inside the window, oldest first. A session kept in
+    /// several run roots (a resumed head copies its file) comes from the root launched earliest; a run root's copy
+    /// wins over a config-directory one. The first call is the session's own, wherever the window starts.
+    pub(crate) fn first_turns(
+        &self,
+        root: &Path,
+        w: &Window,
+    ) -> Result<Vec<FirstTurn>, SourceError> {
+        let window =
+            crate::time::ParsedWindow::parse(w).map_err(|message| SourceError::ReadFailed {
+                source_id: "claude-transcripts",
+                message,
+            })?;
+        let valid_cwds = get_valid_cwds(&canonical_path(root));
+        let mut best: BTreeMap<String, FirstTurn> = BTreeMap::new();
+        let mut keep = |turn: FirstTurn| {
+            let rank = |t: &FirstTurn| match &t.run {
+                Some(run) => (0, run.launched_ms),
+                None => (1, 0),
+            };
+            match best.get(&turn.session_id) {
+                Some(held) if rank(held) <= rank(&turn) => {}
+                _ => {
+                    best.insert(turn.session_id.clone(), turn);
+                }
+            }
+        };
+        for dir in self.matching_dirs(root)? {
+            let Ok(files) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for file in files.flatten() {
+                let path = file.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("jsonl")
+                    || file_older_than_window(&file, w)
+                {
+                    continue;
+                }
+                if let Some(turn) = first_turn_of(&path, Some(&valid_cwds)) {
+                    keep(turn);
+                }
+            }
+        }
+        for run in &self.run_roots {
+            for file in kept_transcripts(&run.session_dir) {
+                if file_older_than_window(&file, w) {
+                    continue;
+                }
+                if let Some(mut turn) = first_turn_of(&file.path(), None) {
+                    turn.run = Some(run.clone());
+                    keep(turn);
+                }
+            }
+        }
+        let mut turns: Vec<FirstTurn> = best
+            .into_values()
+            .filter(|t| window.contains(t.ms))
+            .collect();
+        turns.sort_by_key(|t| t.ms);
+        Ok(turns)
     }
 }
 
