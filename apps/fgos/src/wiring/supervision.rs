@@ -1960,7 +1960,33 @@ impl supervisor::Askers for StoreAskers {
         let asker = &question.asked.asker;
         let role = asker.head_roles().next()?.clone();
         let persona = asker.persona.clone()?;
-        Some(supervisor::Asker { role, persona })
+        Some(supervisor::Asker {
+            role,
+            persona,
+            machine: Some(asker.machine.clone()).filter(|m| !m.is_empty()),
+        })
+    }
+
+    fn here(&self) -> Option<String> {
+        fgos_identity::machine::read(&fgos_holder_lock::state_root().0).ok()
+    }
+}
+
+/// The claims of the work-item record, by address: who holds each, for the queue to decide whose an event is.
+struct RecordClaimHosts {
+    root: PathBuf,
+}
+
+impl fgos_supervision::queue::Owners for RecordClaimHosts {
+    fn claim_hosts(&self) -> BTreeMap<String, String> {
+        super::backlog_host::view(&self.root, "supervision-owner")
+            .map(|view| {
+                view.artifacts
+                    .into_iter()
+                    .filter_map(|(address, a)| Some((address, a.claim?.host)))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 }
 
@@ -2944,7 +2970,13 @@ fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
                 "there is no repository to hold the queue",
             )
         })?;
-    Queue::open(&clone.layout, &clone.machine, &writer()).map_err(queue_refusal)
+    Queue::open(&clone.layout, &clone.machine, &writer())
+        .map(|queue| {
+            queue.with_owners(Box::new(RecordClaimHosts {
+                root: root.to_path_buf(),
+            }))
+        })
+        .map_err(queue_refusal)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3357,7 +3389,13 @@ pub fn unhandled_count(root: &Path) -> Result<Option<usize>, String> {
     let Some(clone) = fgos_event_store::clone::open(root).map_err(|f| f.detail)? else {
         return Ok(None);
     };
-    let queue = Queue::open(&clone.layout, &clone.machine, &writer()).map_err(|e| e.to_string())?;
+    let queue = Queue::open(&clone.layout, &clone.machine, &writer())
+        .map(|queue| {
+            queue.with_owners(Box::new(RecordClaimHosts {
+                root: root.to_path_buf(),
+            }))
+        })
+        .map_err(|e| e.to_string())?;
     queue.unhandled_count().map(Some).map_err(|e| e.to_string())
 }
 

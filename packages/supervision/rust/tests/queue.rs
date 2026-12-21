@@ -220,26 +220,115 @@ fn an_event_without_kind_ref_or_a_16_hex_id_is_refused_as_bad_event() {
     assert_eq!(q.unhandled_count().unwrap(), 0);
 }
 
+/// A work-item record's claims, by address, that a test moves between machines.
+#[derive(Clone, Default)]
+struct Claims(std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, String>>>);
+impl fgos_supervision::queue::Owners for Claims {
+    fn claim_hosts(&self) -> std::collections::BTreeMap<String, String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+fn about(id: &str, subject: &str) -> RaisedEvent {
+    RaisedEvent {
+        subject: subject.into(),
+        ..event(id, "2026-11-18T01:00:00.000Z")
+    }
+}
+
 #[test]
-fn two_machine_mirrors_raising_one_id_show_one_event_and_a_peer_handle_closes_it() {
+fn two_machines_events_share_one_stream_and_each_machine_sees_waits_for_and_closes_only_its_own() {
     let w = World::new();
     let a = w.clone("a", "machine-aa");
     let b = w.clone("b", "machine-bb");
-    a.queue()
-        .raise(vec![event(A, "2026-11-18T01:00:00.000Z")])
-        .unwrap();
-    b.queue()
-        .raise(vec![event(A, "2026-11-18T01:00:00.000Z")])
-        .unwrap();
+    a.queue().raise(vec![about(A, "head:lead-x")]).unwrap();
+    b.queue().raise(vec![about(B, "head:lead-y")]).unwrap();
     a.sync();
     b.sync();
     a.sync();
-    assert_eq!(a.queue().unhandled().unwrap().len(), 1);
-    assert_eq!(b.queue().unhandled().unwrap().len(), 1);
-    b.queue().mark_handled(&[A.into()], "supervisor").unwrap();
+    let ids = |c: &Clone| -> Vec<String> {
+        c.queue()
+            .unhandled()
+            .unwrap()
+            .into_iter()
+            .map(|e| e.id)
+            .collect()
+    };
+    assert_eq!((ids(&a), ids(&b)), (vec![A.to_owned()], vec![B.to_owned()]));
+    assert_eq!(
+        a.queue().unhandled_count().unwrap(),
+        1,
+        "`done` counts only its own"
+    );
+    // A machine does not close another machine's event, and nothing is written by trying.
+    let refused = a
+        .queue()
+        .mark_handled(&[B.into()], "supervisor")
+        .unwrap_err();
+    assert_eq!(refused.code, "event-other-machine");
+    // Closing its own is seen by the peer's queue too (the stream is shared), and leaves the peer's own alone.
+    a.queue().mark_handled(&[A.into()], "supervisor").unwrap();
+    a.sync();
+    b.sync();
+    assert!(ids(&a).is_empty());
+    assert_eq!(ids(&b), vec![B.to_owned()]);
+}
+
+#[test]
+fn one_id_raised_on_two_machines_is_one_event_owned_by_one_of_them() {
+    let w = World::new();
+    let a = w.clone("a", "machine-aa");
+    let b = w.clone("b", "machine-bb");
+    a.queue().raise(vec![about(A, "head:lead-x")]).unwrap();
+    b.queue().raise(vec![about(A, "head:lead-x")]).unwrap();
+    a.sync();
     b.sync();
     a.sync();
-    assert!(a.queue().unhandled().unwrap().is_empty());
+    let (here, there) = (
+        a.queue().unhandled().unwrap().len(),
+        b.queue().unhandled().unwrap().len(),
+    );
+    assert_eq!(here + there, 1, "one event, one owner");
+}
+
+#[test]
+fn a_plan_event_follows_the_claims_host_so_a_takeover_moves_it_to_the_taker() {
+    let w = World::new();
+    let a = w.clone("a", "machine-aa");
+    let b = w.clone("b", "machine-bb");
+    let claims = Claims::default();
+    claims
+        .0
+        .lock()
+        .unwrap()
+        .insert("plan:x".into(), "machine-aa".into());
+    let queue = |c: &Clone| c.queue().with_owners(Box::new(claims.clone()));
+    // Raised on b about a plan a holds: it is a's from the start.
+    queue(&b).raise(vec![about(A, "plan:x#phase-01")]).unwrap();
+    a.sync();
+    b.sync();
+    a.sync();
+    assert_eq!(queue(&a).unhandled().unwrap().len(), 1);
+    assert!(queue(&b).unhandled().unwrap().is_empty());
+    // The claim moves to b: so does the event, and a no longer waits for it.
+    claims
+        .0
+        .lock()
+        .unwrap()
+        .insert("plan:x".into(), "machine-bb".into());
+    assert!(queue(&a).unhandled().unwrap().is_empty());
+    assert_eq!(queue(&b).unhandled().unwrap().len(), 1);
+    assert_eq!(
+        queue(&a)
+            .mark_handled(&[A.into()], "supervisor")
+            .unwrap_err()
+            .code,
+        "event-other-machine"
+    );
+    assert_eq!(
+        queue(&b).mark_handled(&[A.into()], "supervisor").unwrap(),
+        1
+    );
 }
 
 #[test]

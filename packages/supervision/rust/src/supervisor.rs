@@ -217,9 +217,13 @@ pub struct Asker {
     /// `head:<persona>-<name>`.
     pub role: String,
     pub persona: String,
+    /// The machine the asker's session runs on; `None` when the question's record names none.
+    pub machine: Option<String>,
 }
 pub trait Askers {
     fn asker(&self, question_id: &str) -> Option<Asker>;
+    /// This machine's id, to tell a local asker from another machine's.
+    fn here(&self) -> Option<String>;
 }
 
 /// The session the supervisor starts for an answered question: the asker's own persona and name,
@@ -237,6 +241,13 @@ pub fn successor(askers: &dyn Askers, event: &RaisedEvent) -> Option<Successor> 
         return None;
     }
     let asker = askers.asker(&event.subject)?;
+    // An answered question of another machine's asker is that machine's supervisor's to continue: this one has no
+    // session of that head to start in its place.
+    if let (Some(there), Some(here)) = (&asker.machine, askers.here()) {
+        if *there != here {
+            return None;
+        }
+    }
     let rest = asker.role.strip_prefix("head:")?;
     let name = rest
         .strip_prefix(asker.persona.as_str())?
