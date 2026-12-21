@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Head grants and confinement gaps: the verbs and paths a head needs but its grant or cage refuses"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 footprint:
@@ -194,9 +194,9 @@ question.
 | 06 | [Agent definitions match their generator](phase-06-agent-definition-drift.md) | - | scripts/project-agents.mjs, test/scripts/project-agents.test.mjs, .claude/agents/** | done |
 | 07 | [Lead cleanup and plan-branch push doors](phase-07-lead-cleanup-and-push.md) | - | packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/**, packages/git/rust/**, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/routing.rs, apps/fgos/src/wiring/plan_branch_push.rs, apps/fgos/src/wiring/mod.rs, core/skills/fgos-lead/SKILL.md, domains/coding/AGENTS.md, domains/coding/compiled.json, .agents/skills/**, plugins/fgOS/skills/**, changelog.d/lead-cleanup-and-push.md | done |
 | 08 | [Any agent records an owner answer](phase-08-non-head-rows-and-answers.md) | - | packages/questions/**, apps/fgos/src/wiring/questions.rs, apps/fgos/src/wiring/head_questions.rs, docs/platform/identity/spec.md, docs/platform/questions/spec.md, changelog.d/non-head-rows-and-answers.md | done |
-| 09 | [One board-log line from a confined head](phase-09-board-log-line.md) | 02 | apps/fgos/src/routing.rs, apps/fgos/src/wiring/head_session/**, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, docs/platform/session-host/spec.md, changelog.d/board-log-line.md | draft |
-| 10 | [Owner-named files the secretary cannot reach](phase-10-secretary-named-file.md) | 07 | docs/platform/agent-confinement/spec.md, core/skills/fgos-secretary/SKILL.md, .agents/skills/**, plugins/fgOS/skills/** | draft |
-| 11 | [Integration: combined gate and grant agreement](phase-11-integration.md) | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10 | plans/261220-0011-head-grants-and-confinement-gaps/reports/** | draft |
+| 09 | [One board-log line from a confined head](phase-09-board-log-line.md) | 02 | apps/fgos/src/routing.rs, apps/fgos/src/wiring/head_session/**, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/tests/session_write_publish.rs, docs/platform/session-host/spec.md, changelog.d/board-log-line.md | done |
+| 10 | [Owner-named files the secretary cannot reach](phase-10-secretary-named-file.md) | 07 | docs/platform/agent-confinement/spec.md, core/skills/fgos-secretary/SKILL.md, .agents/skills/**, plugins/fgOS/skills/** | done |
+| 11 | [Integration: combined gate and grant agreement](phase-11-integration.md) | 01, 02, 03, 04, 05, 06, 07, 08, 09, 10 | plans/261220-0011-head-grants-and-confinement-gaps/reports/** | done |
 
 Waves come from `fgos resource-check --plan` (dependencies first, a footprint overlap pushes a phase later): 07
 shares the route files with 01 and `apps/fgos/src/routing.rs` with 09, 09 shares `apps/fgos/tests` with 02, and 10

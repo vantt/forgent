@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Orchestration reacts faster: stop false wakes, lost causes and stuck admissions"
-status: ready
+status: done
 base: 466741509ac81b8a6755d415369230906cdc61e5
 priority: P1
 blockedBy: []
@@ -202,14 +202,14 @@ awaits it.
 
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
-| 01 | [Wake and keeper failures keep their cause](phase-01-wake-and-keeper-keep-cause.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, changelog.d/261220-1401-wake-failures-keep-their-cause.md | ready |
-| 02 | [The watcher names every error and paces a failed review](phase-02-watcher-errors-and-review-pace.md) | - | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, changelog.d/261220-1401-watcher-errors-named.md | ready |
-| 03 | [A record with no need says why](phase-03-keeper-no-need-reason.md) | - | packages/supervision/rust/src/keeper.rs, packages/supervision/rust/src/sources.rs, packages/supervision/rust/tests/keeper.rs, packages/supervision/rust/tests/sources.rs, packages/supervision/contracts/scheduling-record.v1.json, packages/workflow/rust/src/records.rs, packages/workflow/rust/tests/projection.rs, changelog.d/261220-1401-keeper-holds-not-judgements.md | ready |
+| 01 | [Wake and keeper failures keep their cause](phase-01-wake-and-keeper-keep-cause.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/wake.rs, changelog.d/261220-1401-wake-failures-keep-their-cause.md | done |
+| 02 | [The watcher names every error and paces a failed review](phase-02-watcher-errors-and-review-pace.md) | - | packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, changelog.d/261220-1401-watcher-errors-named.md | done |
+| 03 | [A record with no need says why](phase-03-keeper-no-need-reason.md) | - | packages/supervision/rust/src/keeper.rs, packages/supervision/rust/src/sources.rs, packages/supervision/rust/tests/keeper.rs, packages/supervision/rust/tests/sources.rs, packages/supervision/contracts/scheduling-record.v1.json, packages/workflow/rust/src/records.rs, packages/workflow/rust/tests/projection.rs, changelog.d/261220-1401-keeper-holds-not-judgements.md | done |
 | 04 | [A planner's claim ends when the plan goes ready](phase-04-claim-released-at-ready.md) | - | apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/backlog_door.rs, packages/work-item/contracts/backlog-door.v1.json, changelog.d/261220-1401-ready-releases-claim.md | done |
 | 05 | [A plan holds a row only through source](phase-05-plan-holds-rows-by-source.md) | - | domains/coding/rust/src/plan/rules.rs, domains/coding/rust/tests/plan_check.rs, core/skills/_shared/plan-contract.md, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, changelog.d/261220-1401-plan-rows-by-source.md | done |
 | 06 | [Watcher definitions raise no false rows](phase-06-definitions-no-false-rows.md) | - | core/watcher/definitions/session-no-result.query.json, core/watcher/definitions/supervisor-wake-failed.query.json, packages/supervision/rust/tests/definitions.rs, changelog.d/261220-1401-session-no-result-real.md | done |
 | 07 | [A consumed handoff is not handed out again](phase-07-handoff-only-while-awaited.md) | - | apps/fgos/src/wiring/head_session/start.rs, changelog.d/261220-1401-consumed-handoff.md | done |
-| 08 | [The review reads on the claude seat and review-due is back](phase-08-review-seat-and-review-due.md) | 02 | core/config-standard/runner.yaml, .fgos/config.yaml, changelog.d/261220-1401-review-seat-read-verbs.md | ready |
+| 08 | [The review reads on the claude seat and review-due is back](phase-08-review-seat-and-review-due.md) | 02 | core/config-standard/runner.yaml, .fgos/config.yaml, changelog.d/261220-1401-review-seat-read-verbs.md | done |
 | 09 | [Integration: combined gate, checks and live proofs](phase-09-integration.md) | 01, 02, 03, 04, 05, 06, 07 | plans/261220-1401-orchestration-reacts-faster/reports/**, docs/platform/supervision/spec.md | draft |
 
 Phases 01 to 07 have disjoint footprints and run in parallel in wave 1. Phase 09 runs the closing gate on the plan

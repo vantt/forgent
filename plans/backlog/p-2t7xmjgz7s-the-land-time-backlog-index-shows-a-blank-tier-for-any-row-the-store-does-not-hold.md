@@ -4,6 +4,7 @@ title: The land-time backlog index shows a blank tier for any row the store does
 status: proposed
 priority: P3
 area: work-state
+workType: task
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

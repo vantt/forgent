@@ -4,6 +4,7 @@ title: Seats are often cut off mid-way and their output is truncated, so work st
 status: proposed
 priority: P1
 area: execution-core
+workType: task
 created: 2026-12-20
 createdBy: shaper:fgos-e4me@fg-server
 ---

@@ -1,7 +1,7 @@
 ---
 id: ds-gdw3t3usm5
 title: "DISCUSSION — Hai lớp dispatch cho fgOS"
-status: open
+status: settled
 source: []
 created: 2026-08-06
 ---

@@ -2,9 +2,10 @@
 contract: plan-v1
 title: "fgos watcher tune takes --dir like every other verb, so a caller outside the project root can tune the watcher"
 lane: fast
-status: ready
+status: withdrawn
 blockedBy: []
-base: 67130f6235fb6e0e3598e7ea77c4b027b23495de
+base: 8cef143eef60aebbf9239d203360d2d9e6bc26ba
+lead: head:lead-forgent-261221-0842-fast-p-9f2a9
 host: fg-server-sqs7es
 source:
   - p-y73mdm6bb5

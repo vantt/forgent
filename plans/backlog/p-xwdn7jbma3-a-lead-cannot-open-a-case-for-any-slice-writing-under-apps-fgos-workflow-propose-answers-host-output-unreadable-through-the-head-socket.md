@@ -4,6 +4,8 @@ title: "A lead cannot open a case for any slice writing under apps/fgos: workflo
 status: proposed
 priority: P1
 area: workflow
+workType: task
+discoveredFrom: p-ttkcd62qbb
 created: 2026-12-20
 createdBy: lead:fgos-ebxw@fg-server
 ---

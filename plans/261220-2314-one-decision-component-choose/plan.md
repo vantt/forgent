@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "One decision component: choose, its ChoiceModel port, the Clef adapter and the first two callers"
-status: draft
+status: done
 priority: P2
 blockedBy: []
 base: 7d1b4e2acc26f6682acdef8c87aa91cc50d77abc
@@ -130,9 +130,9 @@ Planner decisions on the five points the discussion left open (§7 "Left to the 
 
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
-| 1 | [Choice core, kinds and decision log](phase-01-choice-core-kinds-and-log.md) | - | packages/choice/rust/**, Cargo.toml, Cargo.lock, packages/choice/contracts/**, core/choice/**, packages/event-store/contracts/consumers.v1.json, package.json, packages/component-authority/model/**, docs/platform/choice/**, docs/reading-map.md | draft |
-| 2 | [Clef adapter, secrets seam, config and live eval](phase-02-clef-adapter-secrets-config.md) | 1 | packages/choice/clef/**, packages/config/rust/src/secrets_seam.rs, packages/config/rust/tests/**, core/config-standard/choice.yaml, core/config-schema/choice.schema.yaml, core/config-standard/secrets.yaml, core/config-standard/runner.yaml, docs/platform/choice/spec.md | draft |
-| 3 | [Host verb, the two callers and the doctor row](phase-03-host-verb-callers-doctor.md) | 2 | apps/fgos/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/rust/src/catalog.rs, packages/session-host/contracts/head-permissions.v1.json, packages/distribution/contracts/doctor-registry.v1.json, core/skills/fgos-clarifying/SKILL.md, changelog.d/261220-2314-choose-one-decision-component.md | draft |
+| 1 | [Choice core, kinds and decision log](phase-01-choice-core-kinds-and-log.md) | - | packages/choice/rust/**, Cargo.toml, Cargo.lock, packages/choice/contracts/**, core/choice/**, packages/event-store/contracts/consumers.v1.json, package.json, packages/component-authority/model/**, docs/platform/choice/**, docs/reading-map.md | done |
+| 2 | [Clef adapter, secrets seam, config and live eval](phase-02-clef-adapter-secrets-config.md) | 1 | packages/choice/clef/**, packages/config/rust/src/secrets_seam.rs, packages/config/rust/tests/**, core/config-standard/choice.yaml, core/config-schema/choice.schema.yaml, core/config-standard/secrets.yaml, core/config-standard/runner.yaml, docs/platform/choice/spec.md | done |
+| 3 | [Host verb, the two callers and the doctor row](phase-03-host-verb-callers-doctor.md) | 2 | apps/fgos/**, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/rust/src/catalog.rs, packages/session-host/contracts/head-permissions.v1.json, packages/distribution/contracts/doctor-registry.v1.json, core/skills/fgos-clarifying/SKILL.md, changelog.d/261220-2314-choose-one-decision-component.md | done |
 
 `Cargo.toml` and `Cargo.lock` are written by every phase (a new crate or dependency each time); the phases are
 sequential, so there is one writer at a time. The generated files of `verify.regenerate` (skills renders, the

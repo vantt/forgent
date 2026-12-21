@@ -4,6 +4,7 @@ title: backlog add suggests an area from the row text (suggestedArea)
 status: proposed
 priority: P3
 area: work-state
+workType: task
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

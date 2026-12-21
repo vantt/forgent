@@ -4,6 +4,7 @@ title: Accounts stay fresh before their login expires and rotate correctly, so e
 status: proposed
 priority: P1
 area: execution-core
+workType: task
 created: 2026-12-20
 createdBy: shaper:fgos-e4me@fg-server
 ---

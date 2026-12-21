@@ -4,6 +4,7 @@ title: A finished shaper cannot close its own pane or remove its own landed work
 status: proposed
 priority: P2
 area: session-host
+workType: task
 created: 2026-12-20
 createdBy: shaper:fgos-e4me@fg-server
 ---

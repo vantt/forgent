@@ -1,7 +1,7 @@
 ---
 id: ds-ah5r4zn2ab
 title: "orchestrator-worker-slots — DISCUSSION"
-status: open
+status: settled
 source: []
 created: 2026-08-26
 ---

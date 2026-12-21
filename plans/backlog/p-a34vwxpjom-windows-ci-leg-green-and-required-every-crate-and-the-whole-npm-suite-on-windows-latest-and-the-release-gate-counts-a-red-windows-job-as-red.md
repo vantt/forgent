@@ -3,6 +3,7 @@ id: p-a34vwxpjom
 title: "Windows CI leg green and required: every crate and the whole npm suite on windows-latest, and the release gate counts a red Windows job as red"
 status: proposed
 area: ci
+workType: task
 created: 2026-12-20
 createdBy: agent:claude-54vz@fg-server2
 ---

@@ -3,6 +3,7 @@ id: p-j7sljsp5nb
 title: Give the choice adapters their own infra components so the two infra exceptions on the choice row go
 status: proposed
 area: component-authority
+workType: task
 created: 2026-12-21
 createdBy: agent:claude-wzg5@fg-server
 ---

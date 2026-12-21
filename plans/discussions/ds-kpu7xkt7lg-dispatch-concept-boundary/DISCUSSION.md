@@ -1,7 +1,7 @@
 ---
 id: ds-kpu7xkt7lg
 title: "Ranh giới khái niệm tầng dispatch — DISCUSSION"
-status: open
+status: settled
 source: []
 created: 2026-08-09
 ---

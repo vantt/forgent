@@ -4,6 +4,8 @@ title: Open phase 2 of measure-supervisor-wakes 24 hours after the rc carrying p
 status: proposed
 priority: P2
 area: supervision
+workType: task
+notBefore: 2026-12-21
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

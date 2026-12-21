@@ -4,6 +4,7 @@ title: A supervisor-wake-failed watcher row cannot name the failing error, becau
 status: proposed
 priority: P3
 area: supervision
+workType: task
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

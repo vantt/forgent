@@ -1,7 +1,7 @@
 ---
 id: ds-6pjs5h4bnm
 title: "Capability-aware dispatch activation"
-status: open
+status: settled
 source: []
 created: 2026-09-08
 ---

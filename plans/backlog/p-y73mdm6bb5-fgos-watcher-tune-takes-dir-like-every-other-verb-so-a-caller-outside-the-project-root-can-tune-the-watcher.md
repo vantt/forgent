@@ -3,6 +3,7 @@ id: p-y73mdm6bb5
 title: fgos watcher tune takes --dir like every other verb, so a caller outside the project root can tune the watcher
 status: proposed
 area: supervision
+workType: task
 created: 2026-12-21
 createdBy: agent:claude-wzg5@fg-server
 ---

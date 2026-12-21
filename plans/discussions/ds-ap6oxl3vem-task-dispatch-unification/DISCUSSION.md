@@ -1,7 +1,7 @@
 ---
 id: ds-ap6oxl3vem
 title: "DISCUSSION — Tổng quát hoá tầng capacity/executor dispatch quanh khái niệm \"task\""
-status: open
+status: settled
 source: []
 created: 2026-08-14
 ---

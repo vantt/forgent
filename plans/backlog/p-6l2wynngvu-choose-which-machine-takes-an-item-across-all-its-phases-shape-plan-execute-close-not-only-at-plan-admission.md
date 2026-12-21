@@ -4,6 +4,7 @@ title: Choose which machine takes an item across all its phases (shape, plan, ex
 status: proposed
 priority: P1
 area: supervision
+workType: task
 created: 2026-12-20
 createdBy: shaper:fgos-e4me@fg-server
 ---

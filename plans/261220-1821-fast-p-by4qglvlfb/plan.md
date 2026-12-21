@@ -2,15 +2,18 @@
 contract: plan-v1
 title: "A settled discussion is recorded under its short id but session start planner looks it up by directory name, so its planner is refused discussion-not-settled"
 lane: fast
-status: ready
+status: done
 priority: P2
 blockedBy: []
-base: c8e1afab69808a08c092febcc30f9bae49340499
-host: fg-server-sqs7es
 source:
   - p-by4qglvlfb
 footprint:
   - plans/261220-1821-fast-p-by4qglvlfb/**
+  - packages/supervision/rust/src/portfolio.rs
+  - packages/supervision/rust/tests/portfolio.rs
+  - apps/fgos/src/wiring/supervision.rs
+  - apps/fgos/src/wiring/portfolio.rs
+  - changelog.d/261220-1900-discussion-claim-either-address.md
 created: 2026-12-20
 ---
 
@@ -40,7 +43,7 @@ A settled discussion is recorded under its short id but session start planner lo
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-by4qglvlfb](phase-01-fast-lane.md) | - | `plans/261220-1821-fast-p-by4qglvlfb/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-by4qglvlfb](phase-01-fast-lane.md) | - | `plans/261220-1821-fast-p-by4qglvlfb/**`, `packages/supervision/rust/src/portfolio.rs`, `packages/supervision/rust/tests/portfolio.rs`, `apps/fgos/src/wiring/supervision.rs`, `apps/fgos/src/wiring/portfolio.rs`, `changelog.d/261220-1900-discussion-claim-either-address.md` | 1 | done |
 
 ## Unattended run
 

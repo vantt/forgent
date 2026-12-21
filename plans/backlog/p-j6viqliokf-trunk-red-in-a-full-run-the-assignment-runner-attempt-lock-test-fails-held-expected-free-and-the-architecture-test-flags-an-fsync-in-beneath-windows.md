@@ -4,6 +4,7 @@ title: "Trunk red in a full run: the assignment-runner attempt-lock test fails (
 status: proposed
 priority: P2
 area: execution
+workType: task
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

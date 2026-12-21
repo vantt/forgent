@@ -1,7 +1,7 @@
 ---
 id: ds-jv4cpowymp
 title: "DISCUSSION.md — dispatch: cơ chế kích hoạt & bàn giao"
-status: open
+status: settled
 source: []
 created: 2026-08-18
 ---

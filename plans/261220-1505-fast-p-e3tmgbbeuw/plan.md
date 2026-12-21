@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Config standard content checks: judge six Node tests that read core/config-standard through the host and give each a content test beside golden_standard.rs"
 lane: fast
-status: running
+status: withdrawn
 priority: P3
 blockedBy: []
 base: 0be9e00aba4b14729a06352db644c5cbf7b999c5

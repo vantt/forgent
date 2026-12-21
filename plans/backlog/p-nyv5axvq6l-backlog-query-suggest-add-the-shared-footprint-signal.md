@@ -4,6 +4,7 @@ title: "backlog query suggest: add the shared-footprint signal"
 status: proposed
 priority: P3
 area: work-state
+workType: task
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

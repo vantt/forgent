@@ -4,6 +4,7 @@ title: "Trunk red: the mutation census check finds one undeclared spawn, Command
 status: proposed
 priority: P2
 area: git
+workType: task
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

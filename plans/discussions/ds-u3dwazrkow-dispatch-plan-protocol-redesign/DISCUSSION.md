@@ -1,7 +1,7 @@
 ---
 id: ds-u3dwazrkow
 title: "DISCUSSION — DispatchPlan / AgentMessage protocol redesign"
-status: open
+status: settled
 source: []
 created: 2026-08-25
 ---

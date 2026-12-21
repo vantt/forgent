@@ -2,15 +2,19 @@
 contract: plan-v1
 title: "The questions hook has no deadline: a busy Event Store makes every prompt wait until the hook times out at 10 s"
 lane: fast
-status: ready
+status: done
 priority: P2
 blockedBy: []
-base: 0a44f556959d400ddd62b61972b29526d0f77ce6
+lead: head:lead-forgent-261220-1745-fast-p-11b62
 host: fg-server-sqs7es
 source:
   - p-ttkcd62qbb
 footprint:
   - plans/261220-1745-fast-p-ttkcd62qbb/**
+  - apps/fgos/src/wiring/questions_hook.rs
+  - apps/fgos/src/wiring/questions.rs
+  - apps/fgos/tests/questions_hook.rs
+  - apps/fgos/src/wiring/identity_log.rs
 created: 2026-12-20
 ---
 
@@ -40,7 +44,7 @@ The questions hook has no deadline: a busy Event Store makes every prompt wait u
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-ttkcd62qbb](phase-01-fast-lane.md) | - | `plans/261220-1745-fast-p-ttkcd62qbb/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-ttkcd62qbb](phase-01-fast-lane.md) | - | `plans/261220-1745-fast-p-ttkcd62qbb/**`, `apps/fgos/src/wiring/questions_hook.rs`, `apps/fgos/src/wiring/questions.rs`, `apps/fgos/tests/questions_hook.rs`, `apps/fgos/src/wiring/identity_log.rs` | 1 | done |
 
 ## Unattended run
 

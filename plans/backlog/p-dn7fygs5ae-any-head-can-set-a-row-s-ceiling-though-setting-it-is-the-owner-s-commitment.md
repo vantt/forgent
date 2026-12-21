@@ -4,6 +4,7 @@ title: Any head can set a row's ceiling, though setting it is the owner's commit
 status: proposed
 priority: P2
 area: work-item
+workType: task
 created: 2026-12-20
 createdBy: shaper:fgos-2gyg@fg-server
 ---

@@ -4,6 +4,7 @@ title: "backlog add advises from closed rows and plans: wire nearest_done into t
 status: proposed
 priority: P3
 area: work-item
+workType: task
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

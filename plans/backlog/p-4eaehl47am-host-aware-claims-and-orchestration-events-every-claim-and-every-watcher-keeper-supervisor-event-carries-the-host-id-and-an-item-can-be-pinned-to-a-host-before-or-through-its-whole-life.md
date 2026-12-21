@@ -4,6 +4,9 @@ title: "Host-aware claims and orchestration events: every claim and every watche
 status: proposed
 priority: P1
 area: work-item
+workType: task
+source:
+  - discussion:ds-czb3fvckeo
 created: 2026-12-21
 createdBy: secretary:fgos-lqfl@fg-server2
 ---

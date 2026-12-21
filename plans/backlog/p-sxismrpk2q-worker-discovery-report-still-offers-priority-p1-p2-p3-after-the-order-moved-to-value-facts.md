@@ -4,6 +4,7 @@ title: Worker discovery report still offers 'priority P1|P2|P3' after the order 
 status: proposed
 priority: P3
 area: execution
+workType: task
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

@@ -1,7 +1,7 @@
 ---
 id: ds-4pnwlztwq7
 title: "Discussion: supervisor orchestration review"
-status: paused
+status: settled
 source:
   - p-dkiyey4ttl
   - p-nqftk5hypy
