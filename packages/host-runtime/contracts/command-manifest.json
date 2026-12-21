@@ -2232,7 +2232,7 @@
     },
     {
       "name": "keeper",
-      "invoke": "fgos keeper <run>",
+      "invoke": "fgos keeper <run|digest>",
       "description": "The project keeper (docs/platform/supervision): `run` tends the heads, tickets, disk and question defaults, then reads the open supervision events and applies one rule per event kind by the configured action map (`watcher.actions`, `watcher.defaultAction`): takes a stale claim over through the claim door, starts the independent review, notifies through the mailbox, stops a stuck supervisor and wakes the supervisor. A rule that fails raises one event and the next rule still runs. Runs under the `keeper` repo lock; an overrunning run makes the next one `skipped-busy`. Native Rust host command.",
       "parameters": {
         "type": "object",
@@ -2241,7 +2241,8 @@
             "type": "string",
             "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
-              "run"
+              "run",
+              "digest"
             ]
           }
         },
@@ -2267,6 +2268,18 @@
           "examples": [
             "fgos keeper run",
             "fgos keeper run --json"
+          ]
+        },
+        "digest": {
+          "description": "Send the daily digest: the report-only cleanup findings (never-delivered worktrees, unmerged and remote branches, leftover timer units) not yet sent, as one mailbox message to the secretary. The cleanup-digest job of the scheduler runs it.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos keeper digest",
+            "fgos keeper digest --json"
           ]
         }
       },
