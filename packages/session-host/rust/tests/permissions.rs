@@ -322,6 +322,34 @@ fn only_the_shaper_holds_session_save() {
     }
 }
 
+const BOARD_LOG: &str = "plans/261017-1313-fgos-platform-program-board/log.md";
+
+/// Owner answer in chat, 2026-12-21 (option A of the question about p-kh3wz44afb): `session write` of one line at the
+/// top of the program board log is granted to the supervisor on that exact path, and to no other persona.
+#[test]
+fn only_the_supervisor_may_session_write_the_program_board_log() {
+    for persona in ["secretary", "shaper", "planner", "coach", "stranger"] {
+        assert!(
+            !head_cage(persona, None)
+                .unwrap()
+                .writes
+                .iter()
+                .any(|w| w == BOARD_LOG),
+            "{persona} is not granted the board log"
+        );
+    }
+    assert!(head_cage("lead", Some("d"))
+        .unwrap()
+        .writes
+        .iter()
+        .all(|w| w != BOARD_LOG));
+    let supervisor = head_cage("supervisor", None).unwrap().writes;
+    assert_eq!(supervisor.iter().filter(|w| *w == BOARD_LOG).count(), 1);
+    assert!(supervisor
+        .iter()
+        .all(|w| !w.contains('*') || w == "plans/backlog/*"));
+}
+
 #[test]
 fn the_cage_sizes_are_the_grants_the_personas_held_before() {
     let cage = |persona| head_cage(persona, None).unwrap();
@@ -346,7 +374,15 @@ fn the_cage_sizes_are_the_grants_the_personas_held_before() {
             cage("supervisor").mailbox,
             cage("supervisor").peers
         ),
-        (coordinator, true, true)
+        (
+            coordinator
+                .iter()
+                .cloned()
+                .chain([BOARD_LOG.to_string()])
+                .collect::<Vec<_>>(),
+            true,
+            true
+        )
     );
     assert_eq!(
         (

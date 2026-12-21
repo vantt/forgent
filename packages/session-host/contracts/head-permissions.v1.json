@@ -110,7 +110,7 @@
     },
     "supervisor": {
       "inherits": "head",
-      "writes": ["plans", "plans/backlog/*"],
+      "writes": ["plans", "plans/backlog/*", "plans/261017-1313-fgos-platform-program-board/log.md"],
       "mailbox": true,
       "peers": true,
       "rules": [
