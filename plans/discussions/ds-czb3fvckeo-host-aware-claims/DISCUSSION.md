@@ -11,8 +11,10 @@ discussion: open
 ## 1. Trạng thái hiện tại
 
 Vòng 2 (2026-12-21). Owner chọn phạm vi A (V13): một cơ chế sở hữu biết máy cho cả item lẫn sự kiện điều phối,
-có đường phục hồi khi máy giữ chết, kèm dọn lệch spec/code. Chưa mint D-ID (mới một vòng). Câu đang mở: mô hình
-phục hồi khi máy giữ không còn (V14) — fgOS hiện cố ý không có heartbeat/daemon.
+có đường phục hồi khi máy giữ chết, kèm dọn lệch spec/code. Chưa mint D-ID (mới một vòng). Owner (vòng 3): đi cả hai
+cách đồng thời, mỗi máy phát tín hiệu còn sống, hỏi có phải cơ chế của fgosd. Đã kiểm: fgosd là thiết kế của
+ds-64l3h22msc (đang mở/tạm dừng, chưa có code, spike bus/connector chưa chạy). Câu đang mở: V15 — khi tín hiệu im,
+giành lại tự động hay chỉ báo động cho supervisor giành.
 
 ## 2. Mục tiêu & đề bài
 
@@ -38,7 +40,8 @@ và của sự kiện điều phối) biết máy, có chủ rõ, và có đư�
 | V11 | Dedup ba kiểu: id ổn định sha256(kind|subject|ts) cho watcher; raise của caller luôn id mới (ts ms); "một lần mỗi refusal" của shaper là BTreeSet trong bộ nhớ một request server | rõ | `watcher.rs:495-499`, `head_request.rs:1663-1670` |
 | V12 | Questions: asker có `machine`, nhưng chỉ bước default lọc theo máy; `question-answered` và `successor()` bỏ qua máy (spec questions:94,255 nói phải lọc) | rõ | `supervisor.rs:235-252` |
 | V13 | Phạm vi chủ đề | owner chọn A (2026-12-21), chờ giữ ổn định qua vòng sau để mint D-ID | Một cơ chế sở hữu biết máy cho item + sự kiện điều phối, có phục hồi, dọn V6 |
-| V14 | Phục hồi khi máy giữ chết: không thể chứng minh máy kia còn sống nếu không có tín hiệu định kỳ; nền hiện tại cố ý không heartbeat ("no daemon", publish "never on a timer", `docs/platform/identity/spec.md` §5; git spec bỏ TTL/heartbeat lock). Ứng viên: (a) takeover tường minh có lý do + fencing bằng tip ref; (b) lease gia hạn định kỳ trên ref; (c) beacon máy định kỳ qua event store | **chưa rõ — đang hỏi owner** | Remote liveness hiện là `remote` (chưa chứng minh) |
+| V14 | (owner chọn hướng 2026-12-21: hai cách đồng thời — tín hiệu còn sống mỗi máy + giành lại qua ref; chờ vòng sau để mint) Phục hồi khi máy giữ chết: không thể chứng minh máy kia còn sống nếu không có tín hiệu định kỳ; nền hiện tại cố ý không heartbeat ("no daemon", publish "never on a timer", `docs/platform/identity/spec.md` §5; git spec bỏ TTL/heartbeat lock). Ứng viên: (a) takeover tường minh có lý do + fencing bằng tip ref; (b) lease gia hạn định kỳ trên ref; (c) beacon máy định kỳ qua event store | đã có hướng | Remote liveness hiện là `remote` (chưa chứng minh) |
+| V15 | Tín hiệu còn sống thuộc fgosd? ds-64l3h22msc D5: liveness là tín hiệu trên bus, "safe to lose", cái phải sống sót thì ghi Event Store trước; D10: connector nối fgosd các máy (Tailscale/LAN, tin bằng Identity pins); D13/D20/D21: việc một-lần-mỗi-project quyết bằng create-only ref trên origin, "no leader and no lease". Vậy tín hiệu = connector của fgosd (nhanh, có thể mất); quyết định giành lại = CAS trên ref origin (bền). fgosd chưa có code → cần sàn tạm (timer OS qua managed-unit door, D8) hoặc chờ | rõ phần đối chiếu; câu hỏi mở: im lặng thì tự giành hay báo supervisor | Ràng buộc với ds-64l3h22msc: không nhân đôi bus/connector |
 
 ## 4. Quyết định đã chốt
 
@@ -53,6 +56,9 @@ và của sự kiện điều phối) biết máy, có chủ rõ, và có đư�
   spec:133). Hỏi owner phạm vi (V13).
 - 2026-12-21 — Owner trả lời V13: "A" (gom một cơ chế sở hữu biết máy cho item + sự kiện điều phối, có phục hồi,
   dọn lệch spec). Shaper quét tiếp identity spec §5 về liveness xuyên máy; hỏi V14.
+- 2026-12-21 — Owner: "cần approach sự việc theo 2 cách đồng thời, mỗi máy cần phát tín hiệu còn sống, việc này là
+  cơ chế của fgosd đúng không?" Shaper đối chiếu ds-64l3h22msc (D5, D7, D10, D13, D17, D20, D21): đúng hướng, nhưng
+  fgosd chưa xây. Hỏi V15.
 
 ## 6. Thiết kế đã chốt {#design}
 
