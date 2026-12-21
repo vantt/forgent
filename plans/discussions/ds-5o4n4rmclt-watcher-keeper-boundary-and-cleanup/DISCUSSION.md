@@ -24,9 +24,11 @@ third, unnamed rule set in `apps/fgos/src/wiring/supervision.rs` (`tend_on_tick`
 `tend_tickets`, `tend_question_defaults`). Proposed shape (§6, provisional): one tick, two halves, detect then keep;
 every step placed in the table of §6. Nothing is settled yet (no point has held across two rounds).
 
-Open, waiting on the owner: **q-4vnchzgdew** (§3 row 4): may the keeper delete merged branches by extending
-`fgos worktree remove` with the Git port's existing compare-and-swap ref delete, or are branches report-only? Default
-if no answer: report-only. Everything else is shaped without waiting.
+Round 2 (2026-12-21): the owner answered **q-4vnchzgdew** in the head's chat with option A ("dùng cơ chế xoá an toàn
+Git đã có sẵn"): merged local branches are deleted by extending `fgos worktree remove` with the Git port's existing
+compare-and-swap ref delete. The store still shows the question open: `questions answer` refuses an agent caller
+(`answer-not-owner`), so the owner records it there with `fgos questions answer q-4vnchzgdew --option A`. Not yet a
+D-ID (one answer; held from round 3 on).
 
 Next round: owner reaction to the §6 placement table; then mint D-IDs for the points that hold.
 
@@ -53,7 +55,7 @@ the place this boundary names.
 | 1 | Cause of the overlap | clear | One OS timer (`watcher-tick`) is the only clock; `run_tick` then `tend_on_tick` (`supervision.rs:5171`, `:5245`). Steps went where the clock is, not where their job is. |
 | 2 | Boundary wording | proposed (§6) | Watcher = detect: read state, raise events by stable id, write nothing else. Keeper = decide (pure, `keeper.rs`) and act through existing doors; a failure raises one keeper event. Supervisor = judgement no rule covers. "Keeper never acts itself" is rewritten as "keeper decides purely; its executor runs only door calls". |
 | 3 | Placement of each step | proposed (§6 table) | Every current step classified; awaiting owner reaction. |
-| 4 | Merged branches | **open, owner: q-4vnchzgdew** | No verb deletes a branch. The Git port already has a compare-and-swap ref delete (`driver.delete_ref` with expected oid), used only by `workflow_advance.rs:57` after removing its own worktree. The row says "no new deletion path". Default if unanswered: report-only. |
+| 4 | Merged branches | **answered A (owner, round 2, q-4vnchzgdew)**: extend `fgos worktree remove` to delete a merged local branch, with or without a checkout, through the Git port's existing compare-and-swap ref delete; proof as for a worktree (tip on main, no process, no live claim); remote branches stay report-only | No verb deletes a branch today. The Git port already has a compare-and-swap ref delete (`driver.delete_ref` with expected oid), used only by `workflow_advance.rs:57` after removing its own worktree. The row says "no new deletion path"; A reuses the existing delete, so it is no new path. |
 | 5 | Delivered worktrees above the floor | proposed: remove | Same door as today (`fgos worktree remove --delivered-to <trunk> --discard-ignored`), same idle floor (`max(3600 s, leafTtlDays)`), no disk gate. 14 of 48 qualify on fg-server2 today. |
 | 6 | Build directories above the floor | proposed: split | Closed-lane targets (`fgos worktree targets --reap`) on every tick: nothing uses them. Shared land/seat/head trim stays floor- and budget-gated: trimming them costs a rebuild (Ship Faster). |
 | 7 | Never-delivered worktrees, unmerged branches | proposed: report | "Abandoned" = idle past `cleanup.ttlDays` (7), no live session in it, no running plan or open discussion naming its branch, no held claim. Raised once per id; one daily digest per machine to the secretary, never one owner question per finding (34 worktrees today). |
@@ -78,6 +80,10 @@ the place this boundary names.
   FSM had a `cleanup` status between `delivered` and `done` (c436304b10) that reclaimed worktree and branch; it left
   with the Node layer, and only a config doc line remains. Proposed the boundary and placement table of §6. Parked one
   owner question (branches): q-4vnchzgdew.
+- **2026-12-21 round 2 (owner, in the head's chat).** Asked what the discussion is about and what is settled; answer:
+  nothing settled yet, round 1 proposals listed. A "chốt" that followed was a typo fix of the question, not an order to
+  settle (the owner said so); nothing was settled on it. Owner then answered q-4vnchzgdew: "dùng cơ chế xoá an toàn Git
+  đã có sẵn" = option A. Recording it in the store was refused for the agent (`answer-not-owner`); the owner records it.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -122,7 +128,7 @@ Placement of every current step:
 | Shared target trim | Keep | floor- and budget-gated, unchanged |
 | Delivered worktree | Detect finding, Keep removal | no disk gate; same door and idle floor |
 | Never-delivered worktree, unmerged branch | Detect finding, report | never deleted; daily digest |
-| Merged branch | Detect finding; Keep or report | per q-4vnchzgdew |
+| Merged local branch | Detect finding, Keep removal | `fgos worktree remove` extended (q-4vnchzgdew A); remote merged branches report-only |
 | Admission, lane fill, planner start, standing orders | Keep | unchanged (wake door and keeper) |
 
 ## 7. Danh mục hạng mục / task {#tasks}
