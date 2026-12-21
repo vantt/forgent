@@ -14,7 +14,7 @@ createdBy: agent:claude-wzg5@fg-server
 
 # Why
 
-The owner approved this goal on 2026-12-21 from the backlog review of plan 261220-1727-goal-chain-themes-and-goals (report backlog-review-261220-1727.md, review label D1, strategic theme GD).
+The owner approved this goal on 2026-12-21 from the backlog review of plan 261220-1727-goal-chain-themes-and-goals (report backlog-review-261220-1727.md, strategic theme GD).
 
 # Done when
 

@@ -18,7 +18,7 @@ The owner approved this goal on 2026-12-21 from the backlog review of plan 26122
 
 # Done when
 
-Decided: six facets (D10); each has a test and one live proof; every row done or wontfix with a reason.
+Decided: six facets; each has a test and one live proof; every row done or wontfix with a reason.
 
 # Notes
 
