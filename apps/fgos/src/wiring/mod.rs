@@ -96,6 +96,9 @@ pub mod terminal_route;
 pub mod terminal_tabs;
 pub mod uninstall;
 pub mod unit_run_host;
+// The pass has no verb yet (follow-up row); its proof is `apps/fgos/tests/value_classify.rs`.
+#[allow(dead_code)]
+pub mod value_classify;
 pub mod value_signals;
 pub mod wire_agents;
 pub mod workflow;

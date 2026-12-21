@@ -19,7 +19,7 @@ below, the lead adapts steps 1-2 to it; the facts and the `backlog set` door of 
 
 ## Footprint
 
-`apps/fgos/src/wiring/value_classify.rs`, `apps/fgos/src/wiring/mod.rs`, `apps/fgos/tests/value_classify.rs`,
+`apps/fgos/src/wiring/value_classify.rs`, `apps/fgos/src/wiring/mod.rs`, `apps/fgos/tests/value_classify.rs`, `apps/fgos/tests/all.rs`, `apps/fgos/Cargo.toml` (the `testing` dev feature of `fgos-choice`), `core/choice/kinds.yaml`,
 `docs/platform/work-state/spec.md`, `plans/261220-2125-one-value-order/reports/classification-pass.md`. A kind
 declaration file that the decide component's contract requires goes through `fgos supervisor widen`.
 
@@ -39,7 +39,7 @@ declaration file that the decide component's contract requires goes through `fgo
 
 ## Verify
 
-`cargo test -p fgos --test value_classify`, then `fgos coding test run --base <branch point>`; closing gate of the
+`cargo test -p fgos --test all value_classify` (the file is a module of the crate's aggregate test binary, not its own target), then `fgos coding test run --base <branch point>`; closing gate of the
 second land point. Pass: green.
 
 ## Rollback

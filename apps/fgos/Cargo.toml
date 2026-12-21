@@ -73,6 +73,8 @@ fgos-process = { path = "../../packages/process/rust" }
 libc = { workspace = true }
 
 [dev-dependencies]
+# The scripted model and in-memory log the classification pass tests run over.
+fgos-choice = { path = "../../packages/choice/rust", features = ["testing"] }
 fgos-process = { path = "../../packages/process/rust", features = ["test-support"] }
 # The deterministic embedder through the search-space crate, so the tests need no 130 MB model.
 fgos-semantic-search = { path = "../../packages/semantic-search/rust", features = ["index", "test-embedder"] }

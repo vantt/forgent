@@ -15,3 +15,27 @@ kinds:
       still clear; a goal that cannot be told from the text is unclear.
     threshold: 0.6
     enabled: true
+  # The row classification pass (VO-D12, `apps/fgos/src/wiring/value_classify.rs`): the caller passes the options of
+  # each kind, so none has a builder. A row's mission, product tier and effort-with-risk, judged from its title and text.
+  row-mission:
+    instructions: >-
+      Whom does the work item in the submitted text serve? Pick project when it builds a capability other projects
+      use through fgOS, workflow when it serves a business workflow fgOS runs, self when it only helps the team
+      develop fgOS itself. Judge by what the item delivers, not by words it happens to contain.
+    threshold: 0.6
+    enabled: true
+  row-tier:
+    instructions: >-
+      Which product priority tier does the work item in the submitted text belong to? Ship faster means the projects
+      using fgOS ship quicker; release humans means a person no longer has to watch or answer; dod means verifiable
+      results and documentation; polish means finishing past the bar without new scope. Pick the one tier whose
+      benefit is the item's main purpose.
+    threshold: 0.6
+    enabled: true
+  row-effort-risk:
+    instructions: >-
+      How large and how risky is the work item in the submitted text? Pick the one option that pairs its effort
+      (small, medium or large) with its risk (low, medium or high). Risk is high when it changes a locked law,
+      shared state or many readers, and low when it is easy to reverse.
+    threshold: 0.6
+    enabled: true
