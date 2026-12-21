@@ -11,14 +11,12 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fgos_agent_context_engine::outside::{hold, read_held, read_label, HoldInput};
+use fgos_process::test_support::Scratch;
 use serde_json::{json, Value};
 
 const PREFIX: &str = "\u{1e}FGOS-OUTSIDE-TEXT ";
-
-static PROJECTS: AtomicUsize = AtomicUsize::new(0);
 
 const STATS_A: &str = "This project is indexed by GitNexus as **forgent** (100 symbols, 200 relationships, 3 execution flows).";
 const STATS_B: &str = "This project is indexed by GitNexus as **forgent** (999 symbols, 1 relationships, 7 execution flows).";
@@ -40,16 +38,12 @@ const AK: [(&str, &str); 8] = [
     ("Skill Workflow Routing", "skill-workflow-routing"),
 ];
 
-fn temp_project() -> PathBuf {
-    let project = std::env::temp_dir().join(format!(
-        "fgos-outside-text-{}-{}",
-        std::process::id(),
-        PROJECTS.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = fs::remove_dir_all(&project);
+fn temp_project() -> (Scratch, PathBuf) {
+    let project = Scratch::new("fgos-outside-text-");
     fs::create_dir_all(project.join("home")).unwrap();
     fs::create_dir_all(project.join("repo")).unwrap();
-    project.join("repo")
+    let repo = project.join("repo");
+    (project, repo)
 }
 
 /// One door call: the exit code and the answer line behind the prefix. The home folder is empty, so no real
@@ -118,8 +112,8 @@ fn agents_text(stats: &str, acme: &str) -> String {
 
 /// The project of the three tools: their blocks in `AGENTS.md`, GitNexus again in `CLAUDE.md`, AgentKit's eight
 /// files in `.claude/rules`, and a hand-inserted `acme` block.
-fn fixture() -> PathBuf {
-    let project = temp_project();
+fn fixture() -> (Scratch, PathBuf) {
+    let (scratch, project) = temp_project();
     fs::write(project.join("AGENTS.md"), agents_text(STATS_A, ACME)).unwrap();
     #[cfg(unix)]
     fs::set_permissions(project.join("AGENTS.md"), fs::Permissions::from_mode(0o640)).unwrap();
@@ -133,7 +127,7 @@ fn fixture() -> PathBuf {
     for (title, name) in AK {
         fs::write(rules.join(format!("{name}.md")), ak_file(title, "/ak:")).unwrap();
     }
-    project
+    (scratch, project)
 }
 
 fn held_text(project: &Path, tool: &str, unit: &str) -> String {
@@ -166,7 +160,7 @@ fn write_label(project: &Path, tool_dir: &str, unit: &str, digest: &str) {
 
 #[test]
 fn capture_holds_every_unit_byte_for_byte_and_cuts_it_from_the_project_files() {
-    let project = fixture();
+    let (_scratch, project) = fixture();
     let (code, line) = door(&project, "capture");
     assert_eq!(code, 0, "{line}");
     let result = &line["result"];
@@ -248,7 +242,7 @@ fn capture_holds_every_unit_byte_for_byte_and_cuts_it_from_the_project_files() {
 
 #[test]
 fn a_second_capture_changes_nothing() {
-    let project = fixture();
+    let (_scratch, project) = fixture();
     ok(&project, "capture");
     let files = |p: &Path| {
         [
@@ -268,7 +262,7 @@ fn a_second_capture_changes_nothing() {
 
 #[test]
 fn check_lists_the_unheld_units_one_line_each_and_never_writes() {
-    let project = fixture();
+    let (_scratch, project) = fixture();
     let (code, line) = door(&project, "check");
     assert_eq!(code, 1, "{line}");
     let units = line["result"]["units"].as_array().unwrap();
@@ -290,7 +284,7 @@ fn check_lists_the_unheld_units_one_line_each_and_never_writes() {
 
 #[test]
 fn a_rewritten_block_keeps_its_label_when_unchanged_and_pends_it_when_its_text_changed() {
-    let project = fixture();
+    let (_scratch, project) = fixture();
     ok(&project, "capture");
     let held = read_held(&project).unwrap();
     let digest_of = |tool: &str| {
@@ -355,7 +349,7 @@ fn a_rewritten_block_keeps_its_label_when_unchanged_and_pends_it_when_its_text_c
 #[cfg(unix)]
 #[test]
 fn a_hostile_name_stays_inside_the_held_store_and_a_symlinked_file_is_reported_and_left_alone() {
-    let project = temp_project();
+    let (_scratch, project) = temp_project();
     fs::write(
         project.join("AGENTS.md"),
         "<!-- ../../escape:start -->\nhostile\n<!-- ../../escape:end -->\n",
@@ -411,7 +405,7 @@ fn a_hostile_name_stays_inside_the_held_store_and_a_symlinked_file_is_reported_a
 #[test]
 fn a_crash_between_hold_and_cut_leaves_the_unit_held_but_present_and_the_next_capture_converges_it()
 {
-    let project = temp_project();
+    let (_scratch, project) = temp_project();
     fs::write(project.join("AGENTS.md"), format!("{OWN}{ACME}")).unwrap();
     // The state a crash leaves: the unit is held, the file still carries it.
     let scan = ok(&project, "scan");
@@ -443,7 +437,7 @@ fn a_crash_between_hold_and_cut_leaves_the_unit_held_but_present_and_the_next_ca
 
 #[test]
 fn a_gitignored_copy_is_cut_only_once_a_held_unit_equals_it() {
-    let project = temp_project();
+    let (_scratch, project) = temp_project();
     let git = |args: &[&str]| {
         let out = Command::new("git")
             .arg("-C")
@@ -547,7 +541,7 @@ fn session_start_context(project: &Path, head: bool) -> Option<String> {
 #[test]
 fn a_session_start_lists_the_changed_and_unheld_outside_units_and_a_clean_project_prints_nothing() {
     for head in [false, true] {
-        let project = fixture();
+        let (_scratch, project) = fixture();
         let context = session_start_context(&project, head).expect("unheld units are listed");
         assert!(
             context.contains("outside text (unknown:acme, unheld): AGENTS.md 10 bytes "),

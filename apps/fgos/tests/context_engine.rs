@@ -9,15 +9,13 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use fgos_agent_context_engine::outside::{hold, HoldInput};
 use fgos_agent_context_engine::set::EffectiveSet;
+use fgos_process::test_support::Scratch;
 use serde_json::{json, Value};
 
 const PREFIX: &str = "\u{1e}FGOS-CONTEXT-ENGINE ";
-
-static PROJECTS: AtomicUsize = AtomicUsize::new(0);
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -50,13 +48,8 @@ fn write_unit(project: &Path, entry: &Value, default_source: &str) {
 }
 
 /// A project with no rule yet. The rule type's profile and pack are constants of the host, not project files.
-fn temp_project() -> PathBuf {
-    let project = std::env::temp_dir().join(format!(
-        "fgos-context-engine-{}-{}",
-        std::process::id(),
-        PROJECTS.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = fs::remove_dir_all(&project);
+fn temp_project() -> Scratch {
+    let project = Scratch::new("fgos-context-engine-");
     fs::create_dir_all(project.join(".fgos")).unwrap();
     project
 }

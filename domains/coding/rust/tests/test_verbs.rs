@@ -2,12 +2,10 @@
 //! `.fgos/config.yaml` declares a stub runner and the checks.
 #![cfg(unix)]
 
+use fgos_process::test_support::Scratch;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-static PROJECTS: AtomicUsize = AtomicUsize::new(0);
 
 fn git(repo: &Path, args: &[&str]) {
     let output = Command::new("git")
@@ -24,17 +22,11 @@ fn git(repo: &Path, args: &[&str]) {
 
 /// A committed project with one Node test file, a stub runner that writes its arguments to `<project>.args`, and
 /// the checks given. No `package.json` marks it Node, so the project says its language.
-fn project(checks: &str) -> PathBuf {
-    let base = std::env::temp_dir().join(format!(
-        "fgos-coding-verbs-{}-{}",
-        std::process::id(),
-        PROJECTS.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = fs::remove_dir_all(&base);
+fn project(checks: &str) -> (Scratch, PathBuf) {
+    let base = Scratch::new("fgos-coding-verbs-");
     let root = base.join("project");
     fs::create_dir_all(root.join(".fgos")).unwrap();
     fs::create_dir_all(root.join("test")).unwrap();
-    let root = fs::canonicalize(root).unwrap();
     let args_file = root.with_extension("args");
     fs::write(root.join(".gitignore"), ".fgos/runtime/\n").unwrap();
     fs::write(root.join("test/a.test.mjs"), "\n").unwrap();
@@ -49,7 +41,7 @@ fn project(checks: &str) -> PathBuf {
     git(&root, &["init", "-q", "-b", "main"]);
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "base"]);
-    root
+    (base, root)
 }
 
 fn coding(root: &Path, args: &[&str]) -> Output {
@@ -76,7 +68,7 @@ fn said(output: &Output) -> String {
 
 #[test]
 fn test_plan_json_answers_the_node_shape_in_an_envelope() {
-    let root = project("[]");
+    let (_scratch, root) = project("[]");
     let output = coding(&root, &["test", "plan", "--json"]);
     assert!(output.status.success(), "{}", said(&output));
     let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -94,7 +86,7 @@ fn test_plan_json_answers_the_node_shape_in_an_envelope() {
 
 #[test]
 fn test_run_passes_runner_args_after_double_dash_unchanged() {
-    let root = project("[]");
+    let (_scratch, root) = project("[]");
     let output = coding(&root, &["test", "run", "--", "--x", "--base", "y z"]);
     assert!(output.status.success(), "{}", said(&output));
     // A whole run gives the runner no files: only the arguments after `--`.
@@ -106,7 +98,7 @@ fn test_run_passes_runner_args_after_double_dash_unchanged() {
 
 #[test]
 fn an_unknown_flag_is_a_usage_refusal_and_runner_args_pass_after_double_dash() {
-    let root = project("[]");
+    let (_scratch, root) = project("[]");
     let refused = coding(&root, &["test", "run", "--nope"]);
     assert_eq!(refused.status.code(), Some(4), "{}", said(&refused));
     assert!(
@@ -124,15 +116,15 @@ fn an_unknown_flag_is_a_usage_refusal_and_runner_args_pass_after_double_dash() {
 
 #[test]
 fn verify_exits_one_on_a_failing_check_and_zero_on_a_passing_one() {
-    let passing = project("[{name: ok, run: ['true']}]");
+    let (_passing_scratch, passing) = project("[{name: ok, run: ['true']}]");
     let output = coding(&passing, &["verify", "--base", "main", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
     let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(envelope["data"]["passed"], true);
-    let failing = project("[{name: no, run: ['false']}]");
+    let (_failing_scratch, failing) = project("[{name: no, run: ['false']}]");
     let output = coding(&failing, &["verify"]);
     assert_eq!(output.status.code(), Some(1), "{}", said(&output));
-    let none = project("[]");
+    let (_none_scratch, none) = project("[]");
     let output = coding(&none, &["verify"]);
     assert_eq!(output.status.code(), Some(2), "{}", said(&output));
     assert!(

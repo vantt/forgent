@@ -6,12 +6,10 @@
 use fgos_coding::settings::VerifyCheck;
 use fgos_coding::test::run::spawn_child;
 use fgos_coding::verify::{ladder, verify, Verified, VerifyInput, VerifyPorts, EVIDENCE_DIR};
+use fgos_process::test_support::Scratch;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-static REPOS: AtomicUsize = AtomicUsize::new(0);
 
 fn git(repo: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
@@ -33,15 +31,9 @@ fn git(repo: &Path, args: &[&str]) -> String {
 
 /// A repository with a commit on `main` and one more on branch `work`; `.fgos/runtime/` is ignored. Also a log
 /// file outside it the checks append to.
-fn repo() -> (PathBuf, PathBuf) {
-    let root = std::env::temp_dir().join(format!(
-        "fgos-coding-verify-{}-{}",
-        std::process::id(),
-        REPOS.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = fs::remove_dir_all(&root);
+fn repo() -> (Scratch, PathBuf, PathBuf) {
+    let root = Scratch::new("fgos-coding-verify-");
     fs::create_dir_all(root.join("repo")).unwrap();
-    let root = fs::canonicalize(root).unwrap();
     let repo = root.join("repo");
     git(&repo, &["init", "-q", "-b", "main"]);
     fs::write(repo.join(".gitignore"), ".fgos/runtime/\n").unwrap();
@@ -52,7 +44,8 @@ fn repo() -> (PathBuf, PathBuf) {
     fs::write(repo.join("b.txt"), "b\n").unwrap();
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "-q", "-m", "work"]);
-    (repo, root.join("log"))
+    let log = root.join("log");
+    (root, repo, log)
 }
 
 fn check(name: &str, script: &str) -> VerifyCheck {
@@ -84,7 +77,7 @@ fn run(repo: &Path, base: &str, checks: &[VerifyCheck], nested: bool) -> Result<
 
 #[test]
 fn a_clean_tree_runs_matching_checks_in_order_and_records_evidence_keyed_by_its_tree() {
-    let (repo, log) = repo();
+    let (_scratch, repo, log) = repo();
     let checks = [
         check("one", &format!("echo one >> {}", log.display())),
         check("two", &format!("echo two >> {}", log.display())),
@@ -114,7 +107,7 @@ fn a_clean_tree_runs_matching_checks_in_order_and_records_evidence_keyed_by_its_
 
 #[test]
 fn evidence_for_another_base_or_policy_never_replaces_an_earlier_record_of_the_same_tree() {
-    let (repo, log) = repo();
+    let (_scratch, repo, log) = repo();
     let first = run(&repo, "main", &[check("one", "true")], false).unwrap();
     let other_base = run(&repo, "HEAD", &[check("one", "true")], false).unwrap();
     let other_policy = run(
@@ -134,7 +127,7 @@ fn evidence_for_another_base_or_policy_never_replaces_an_earlier_record_of_the_s
 
 #[test]
 fn the_first_failing_check_stops_the_rest_and_evidence_records_failed() {
-    let (repo, log) = repo();
+    let (_scratch, repo, log) = repo();
     let checks = [
         check("one", "exit 3"),
         check("two", &format!("echo two >> {}", log.display())),
@@ -148,7 +141,7 @@ fn the_first_failing_check_stops_the_rest_and_evidence_records_failed() {
 
 #[test]
 fn a_dirty_or_untracked_tree_is_refused_before_any_check_runs() {
-    let (repo, log) = repo();
+    let (_scratch, repo, log) = repo();
     let checks = [check("one", &format!("echo one >> {}", log.display()))];
     fs::write(repo.join("untracked.txt"), "u\n").unwrap();
     assert_eq!(
@@ -166,7 +159,7 @@ fn a_dirty_or_untracked_tree_is_refused_before_any_check_runs() {
 
 #[test]
 fn a_check_that_changes_the_tree_voids_the_evidence() {
-    let (repo, _) = repo();
+    let (_scratch, repo, _) = repo();
     let checks = [check("writes", "echo x > a.txt")];
     assert_eq!(
         run(&repo, "main", &checks, false),
@@ -177,7 +170,7 @@ fn a_check_that_changes_the_tree_voids_the_evidence() {
 
 #[test]
 fn an_unresolvable_base_and_empty_checks_are_refused_by_code() {
-    let (repo, _) = repo();
+    let (_scratch, repo, _) = repo();
     assert_eq!(
         run(&repo, "no-such-ref", &[check("one", "true")], false),
         Err("verify-base-unresolvable".into())
@@ -190,7 +183,7 @@ fn an_unresolvable_base_and_empty_checks_are_refused_by_code() {
 
 #[test]
 fn the_base_word_is_replaced_by_the_merge_base_sha() {
-    let (repo, log) = repo();
+    let (_scratch, repo, log) = repo();
     let checks = [VerifyCheck {
         name: "base".into(),
         run: vec![
@@ -212,7 +205,7 @@ fn the_base_word_is_replaced_by_the_merge_base_sha() {
 
 #[test]
 fn verify_called_from_inside_a_check_is_refused() {
-    let (repo, _) = repo();
+    let (_scratch, repo, _) = repo();
     assert_eq!(
         run(&repo, "main", &[check("one", "true")], true),
         Err("verify-nested".into())
@@ -220,15 +213,15 @@ fn verify_called_from_inside_a_check_is_refused() {
 }
 
 /// A project whose only marker is `cargo_toml`, committed on `work`; the ladder reads it.
-fn rust_project(cargo_toml: &str, extra: &[(&str, &str)]) -> PathBuf {
-    let (repo, _) = repo();
+fn rust_project(cargo_toml: &str, extra: &[(&str, &str)]) -> (Scratch, PathBuf) {
+    let (scratch, repo, _) = repo();
     fs::write(repo.join("Cargo.toml"), cargo_toml).unwrap();
     for (name, text) in extra {
         fs::write(repo.join(name), text).unwrap();
     }
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "-q", "-m", "rust"]);
-    repo
+    (scratch, repo)
 }
 
 fn argvs(checks: &[VerifyCheck]) -> Vec<String> {
@@ -237,7 +230,7 @@ fn argvs(checks: &[VerifyCheck]) -> Vec<String> {
 
 #[test]
 fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_checks_replace_it() {
-    let repo = rust_project("[workspace]\n", &[]);
+    let (_repo_scratch, repo) = rust_project("[workspace]\n", &[]);
     let defaults = ladder(&repo, Vec::new()).unwrap();
     let merge_base = git(&repo, &["rev-parse", "main"]);
     let seen = std::cell::RefCell::new(Vec::new());
@@ -281,7 +274,7 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
 
 #[test]
 fn the_default_clippy_argv_is_the_cargo_clippy_step_of_ci() {
-    let repo = rust_project("[workspace]\n", &[]);
+    let (_repo_scratch, repo) = rust_project("[workspace]\n", &[]);
     let ci = fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows/ci.yml"),
     )
@@ -299,7 +292,7 @@ fn the_default_clippy_argv_is_the_cargo_clippy_step_of_ci() {
 
 #[test]
 fn no_language_and_no_checks_is_refused_and_a_node_only_project_gets_no_default_checks() {
-    let (repo, _) = repo();
+    let (_scratch, repo, _) = repo();
     assert!(ladder(&repo, Vec::new()).unwrap().checks.is_empty());
     assert_eq!(
         run(&repo, "main", &[], false),
@@ -311,7 +304,7 @@ fn no_language_and_no_checks_is_refused_and_a_node_only_project_gets_no_default_
 
 #[test]
 fn a_rust_project_without_a_lint_baseline_is_proposed_one_and_nothing_is_written() {
-    let bare = rust_project("[workspace]\n", &[]);
+    let (_bare_scratch, bare) = rust_project("[workspace]\n", &[]);
     let proposals = ladder(&bare, Vec::new()).unwrap().proposals;
     assert_eq!(proposals.len(), 1);
     assert!(proposals[0].contains("lint baseline"), "{proposals:?}");
@@ -333,7 +326,7 @@ fn a_rust_project_without_a_lint_baseline_is_proposed_one_and_nothing_is_written
             vec![],
         ),
     ] {
-        let repo = rust_project(cargo, &extra);
+        let (_repo_scratch, repo) = rust_project(cargo, &extra);
         assert!(
             ladder(&repo, Vec::new()).unwrap().proposals.is_empty(),
             "{cargo}"

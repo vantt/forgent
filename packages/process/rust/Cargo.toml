@@ -9,10 +9,12 @@ autotests = false
 
 [features]
 # Test helpers for files a test executes right after writing them; enable as a dev-dependency only.
-test-support = []
+test-support = ["dep:tempfile"]
 
 [dependencies]
 serde_json = { workspace = true }
+# `test_support::Scratch`: a scratch directory a test owns and that leaves with it.
+tempfile = { version = "3", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
