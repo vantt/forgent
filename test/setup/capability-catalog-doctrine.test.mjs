@@ -34,7 +34,7 @@ const STANDARD_CAPABILITIES = readEffectiveConfig(
 
 test('the standard declares only the generic jobs, the tool abilities and the coding rows the Work path and skills route through', () => {
   const jobs = ['advise', 'execute', 'review'];
-  const toolAbilities = ['impact-analysis', 'pane-labeling'];
+  const toolAbilities = ['impact-analysis', 'pane-labeling', 'choice-model'];
   // Kept as debt until the coding rows' behaviour gets its own home: the Work executing step, the reviewer item,
   // the discovery step's `coding:discover` unit, and the names the coding skills ask decide for.
   const codingDebt = [
