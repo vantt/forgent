@@ -1542,13 +1542,7 @@
   paths:
     - packages/choice/
     - core/choice/
-  exceptions:
-    - path: packages/choice/event-log/
-      hexagon: infra
-      reason: "the DecisionLog adapter: appends choice.answered and choice.settled to the Event Store under the caller's writer identity, so it is infra behind the use case's DecisionLog port; removed by p-j7sljsp5nb"
-    - path: packages/choice/clef/
-      hexagon: infra
-      reason: "the ChoiceModel adapter for Clef on Workers AI: one HTTPS call with the two secrets read through the secrets seam, so it is infra behind the use case's ChoiceModel port; removed by p-j7sljsp5nb"
+  exceptions: []
   owns:
     - fixed-option choice judgments and their decision records
     - choice kind declarations and option builders
@@ -1585,3 +1579,45 @@
   spec: docs/platform/scheduler/spec.md
   status: live
   reason: The crate packages/scheduler/rust exists; verbs and adapters land in later phases of plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary.
+
+- id: choice-event-log
+  canonical: choice-event-log
+  aliases:
+    - choice-decision-log
+  meaning: "The DecisionLog adapter of the choice use case: appends choice.answered and choice.settled to the Event Store under the caller's writer identity."
+  summary: Event Store adapter behind the choice DecisionLog port.
+  parent: choice
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/choice/event-log/
+  exceptions: []
+  owns:
+    - choice decision records appended to the Event Store
+  mustNotOwn:
+    - choice judgment
+    - adapter selection (bind)
+  spec: docs/platform/choice/spec.md
+  status: live
+- id: choice-clef
+  canonical: choice-clef
+  aliases:
+    - clef-adapter
+  meaning: "The ChoiceModel adapter for Clef on Workers AI: one HTTPS call with the two secrets read through the secrets seam."
+  summary: Clef model adapter behind the choice ChoiceModel port.
+  parent: choice
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/choice/clef/
+  exceptions: []
+  owns:
+    - the Clef Workers AI call
+  mustNotOwn:
+    - choice judgment
+    - secret storage and resolution
+    - adapter selection (bind)
+  spec: docs/platform/choice/spec.md
+  status: live

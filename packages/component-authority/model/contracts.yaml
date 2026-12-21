@@ -1988,7 +1988,8 @@
   port:
     kind: driven
     implementers:
-      - choice
+      - choice-event-log
+      - choice-clef
   path: packages/choice/rust/src/lib.rs
   evidence: []
   status: live

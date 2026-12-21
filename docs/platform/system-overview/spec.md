@@ -127,6 +127,8 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | RFC 8785 canonical JSON serialization | `canonical-json` | `docs/platform/component-boundary.md` |
 | fixed-option choice judgments and their decision records | `choice` | `docs/platform/choice/spec.md` |
 | choice kind declarations and option builders | `choice` | `docs/platform/choice/spec.md` |
+| the Clef Workers AI call | `choice-clef` | `docs/platform/choice/spec.md` |
+| choice decision records appended to the Event Store | `choice-event-log` | `docs/platform/choice/spec.md` |
 | coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine | `coding-domain` | `docs/platform/component-boundary.md` |
 | the pre-land verification a code branch passes before `fgos land` (domains/coding/AGENTS.md) and the verify config namespace (core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml) | `coding-domain` | `docs/platform/component-boundary.md` |
 | product/design, cook, bugfix, and small-change policies | `coding-domain` | `docs/platform/component-boundary.md` |
