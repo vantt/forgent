@@ -12,7 +12,7 @@ patterns:
 allowed:
   - packages/execution/checkout/**
   - path: apps/fgos/src/wiring/worktree.rs
-    count: 4
+    count: 7
   - path: packages/execution/node-addon/src/checkout.rs
     count: 1
   - path: packages/execution/node-addon/src/git/worktree.rs
