@@ -486,11 +486,14 @@ export const DEFAULT_FILE_TIMEOUT_MS = 10 * 60 * 1000;
 // of the cost of starting each process, so one tail takes 100 to 145 s there. These files run one tail per case and
 // share a workspace wherever a case can restore it, so the tail count is already the least their proofs need.
 // Measured on windows-latest (the whole file alone, 4 cores): fgctl-upgrade 1330 s, fgctl-init 1021 s,
-// fgctl-init-download-sources about 1050 s, closing-block 878 s (the last runs only 3 tails there).
+// fgctl-init-download-sources about 1050 s. closing-block keeps three tails on Windows (the workspace init, repair and
+// the same-release upgrade; its other three init cases are a named gap) and took 306 s and 405 s alone in two identical
+// jobs, over 600 s beside the other rust-host files of a shard.
 export const FILE_TIMEOUT_OVERRIDES_MS = {
   'test/rust-host/fgctl-upgrade.test.mjs': 2_400_000,
   'test/rust-host/fgctl-init.test.mjs': 1_800_000,
   'test/rust-host/fgctl-init-download-sources.test.mjs': 1_800_000,
+  'test/rust-host/closing-block.test.mjs': 1_200_000,
 };
 const WATCHDOG_PATH = fileURLToPath(new URL('./lib/test-file-watchdog.mjs', import.meta.url));
 const DEFAULT_WATCHDOG_POLL_MS = 5000;
