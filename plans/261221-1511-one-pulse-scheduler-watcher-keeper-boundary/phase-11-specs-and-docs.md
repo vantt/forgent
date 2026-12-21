@@ -39,3 +39,20 @@ The phase row's footprint in `plan.md`.
 ## Rollback
 
 Revert the phase commit.
+
+## Landing notes (2026-12-21)
+
+- Delivered: steps 1, 2, 3, 5 (renders already current: phase 10 regenerated them and no source changed here; `build:skills --check` and
+  `authority render --check` are clean) and 6 (`changelog.d/261221-2000-one-pulse-scheduler-keeper.md`, the plan's one fragment).
+- Supervision spec: sections 1, 1.2, 4 and 5 describe pulse -> scheduler -> jobs, the watcher that only detects and the keeper that runs
+  rules, the sweep's `journal` step and `reap-targets`, `tend_tickets` on the keeper path, the due events, cleanup above the floor and
+  the digest; the decision history records the plan and that it supersedes ds-64l3h22msc's one-timer-per-job decision (fgosd as pulse
+  source stays there). The scheduler spec gained "How a project adds a row" and its landed state; packaging spec and the registry doc
+  name the one unit. The decision ids D1-D7 are written as words because the citation check refuses D-local ids outside a CONTEXT.md.
+- Step 4 (supervisor skill): unchanged. `reports/supervisor-wake-measure.md` cannot split wake time by step (bare `fgos` calls 37%, the
+  two long wakes unrecorded), so no step is shown to be taken over by a keeper rule.
+- Doc check wording: the doc-health verb rule reads the installed command listing, which lacks `scheduler`, `keeper` and `presence`
+  until a release, so the new verbs are written as fgos `verb` (outside the code span), as phase 05's how-to rows do.
+- Not rewritten (project config copies the lines, installed-config doc check): `cleanup.ttlDays` (row p-ec3huxnfpq) and the
+  `watcher.actions` / `watcher.defaultAction` descriptions (new follow-up row p-yqxyjvap2v).
+- Presence is still published by `mailbox_sync.rs` until row p-yp2g5xvejt; the specs say so.
