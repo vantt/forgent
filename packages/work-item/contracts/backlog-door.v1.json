@@ -92,7 +92,7 @@
       },
       "required": ["holder"],
       "answer": { "target": "plan or discussion address", "versions": ["accepted event key of the recorded claim or release fact"] },
-      "refusals": ["claim-holder-required", "unknown-item", "claim-not-held", "held-claimed", "held-other-machine", "stale-base-version", "replayed-key", "caller-unresolved", "claim-git-unavailable", "claim-fetch-rejected", "claim-unreadable", "claim-signature-invalid", "claim-sign-failed", "claim-push-rejected", "claim-outcome-unknown", "claim-machine-mismatch", "lock-busy", "deviation-why-required"]
+      "refusals": ["claim-holder-required", "unknown-item", "claim-not-held", "held-claimed", "held-other-machine", "stale-base-version", "replayed-key", "caller-unresolved", "claim-git-unavailable", "claim-fetch-rejected", "claim-unreadable", "claim-signature-invalid", "claim-sign-failed", "claim-lost", "claim-push-rejected", "claim-outcome-unknown", "claim-machine-mismatch", "lock-busy", "deviation-why-required"]
     },
     {
       "verb": "show",

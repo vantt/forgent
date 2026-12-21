@@ -5896,6 +5896,18 @@ fn act_of_kind(kind: &str) -> &'static str {
     }
 }
 
+/// One `claim-lost` event for the new holder of `plan` (`plan:<dir>`): the branch of this machine that was refused
+/// its land and what the claim is now. A side channel: a lost raise changes nothing of the land's refusal.
+pub(crate) fn raise_claim_lost(root: &Path, plan: &str, branch: &str, detail: &str) {
+    let command = RaiseCommand {
+        kind: "claim-lost".to_owned(),
+        subject: plan.to_owned(),
+        reason: format!("branch {branch}: {detail}"),
+        next: format!("fgos backlog show {plan}"),
+    };
+    let _ = raise_event(root, crate::active_payload_root, &command);
+}
+
 fn raise_event(
     root: &Path,
     payload_root: PayloadRoot,
@@ -7584,6 +7596,7 @@ mod tests {
             base_version: String::new(),
             idempotency_key: key,
             at: "2026-12-12T00:00:00Z".to_owned(),
+            claim_epoch: None,
         };
         let address = format!("plan:{dir}");
         let log =

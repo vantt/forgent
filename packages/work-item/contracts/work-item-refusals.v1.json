@@ -87,6 +87,13 @@
       "carries": ["ref", "holder"]
     },
     {
+      "code": "claim-lost",
+      "category": "conflict",
+      "verbs": ["claim"],
+      "when": "Origin's claim ref of the artifact names another machine, or a higher epoch than the one this machine recorded when it took the claim: the claim was taken over. A land of a branch serving the plan answers it too. Nothing of the caller's work is touched.",
+      "carries": ["ref", "host", "holder", "epoch"]
+    },
+    {
       "code": "claim-not-held",
       "category": "precondition",
       "verbs": ["claim", "set"],

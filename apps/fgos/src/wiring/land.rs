@@ -268,6 +268,7 @@ pub(crate) fn run_land(
         return Err(refused("capacity-held", hold));
     }
     let main = main_checkout(root)?;
+    check_claim_kept(&main, root, &command)?;
     let mut command = command.clone();
     // One walk over the shipped packs feeds the generated files and the declared plan models.
     let shipped = crate::pack_exec::shipped_all();
@@ -484,9 +485,16 @@ fn open_trunk(
 /// Bytes read of a plan file at a revision, as the head relay reads one.
 const MAX_PLAN_BYTES: usize = 4 * 1024 * 1024;
 
-/// The running plans of the work-item record of `root`'s clone, by directory, with the claim base each holds (none
-/// when its claim carries no base). An unreadable record holds none.
-fn running_plans(root: &Path) -> Vec<(String, Option<String>)> {
+/// A running plan of the work-item record: its directory, the claim base it holds (none when its claim carries no
+/// base) and the claim epoch this machine recorded.
+struct RunningPlan {
+    dir: String,
+    base: Option<String>,
+    epoch: u64,
+}
+
+/// The running plans of the work-item record of `root`'s clone. An unreadable record holds none.
+fn running_plans(root: &Path) -> Vec<RunningPlan> {
     super::backlog_host::view(root, "land-reader")
         .map(|view| {
             view.artifacts
@@ -494,16 +502,61 @@ fn running_plans(root: &Path) -> Vec<(String, Option<String>)> {
                 .filter_map(|(address, artifact)| {
                     let dir = address.strip_prefix("plan:")?.to_owned();
                     (artifact.status.as_deref() == Some("running")).then(|| {
+                        let epoch = artifact.claim.as_ref().map_or(0, |c| c.epoch);
                         let base = artifact
                             .claim
                             .and_then(|c| c.base)
                             .filter(|b| !b.is_empty());
-                        (dir, base)
+                        RunningPlan { dir, base, epoch }
                     })
                 })
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// A branch serving a running plan lands only while origin's claim ref of that plan is still this machine's at the
+/// epoch it recorded: another machine, or a higher epoch, means the claim was taken over, and this land refuses
+/// `claim-lost` before it merges anything. The branch, its commits and its worktree are left as they are; one
+/// `claim-lost` event names the plan, the branch and the new holder, so the new holder decides to merge or drop it.
+/// An origin or an identity that cannot be read does not refuse here: the land's own push to origin answers then.
+fn check_claim_kept(
+    main: &Path,
+    root: &Path,
+    command: &LandCommand,
+) -> Result<(), CategorisedRefusal> {
+    use fgos_work_item::ClaimRef;
+    let running = running_plans(main);
+    let Some(plan) = land_plan(command, &|| running.iter().map(|p| p.dir.clone()).collect()) else {
+        return Ok(());
+    };
+    let Some(dir) = plan.strip_prefix("plans/") else {
+        return Ok(());
+    };
+    let Some(recorded) = running.iter().find(|p| p.dir == dir) else {
+        return Ok(());
+    };
+    let address = format!("plan:{dir}");
+    let (state, _) = fgos_holder_lock::state_root();
+    let Ok(machine) = fgos_identity::machine::read(&state) else {
+        return Ok(());
+    };
+    let origin = super::backlog_door::GitClaims::open(main, &state, &machine, &writer())
+        .and_then(|claims| claims.read_holder(&address));
+    let Ok(Some(origin)) = origin else {
+        return Ok(());
+    };
+    let Some(lost) = fgos_work_item::claim_lost(&address, &origin, &machine, recorded.epoch) else {
+        return Ok(());
+    };
+    let branch = command.branch.as_deref().unwrap_or("(paths)");
+    let detail = format!(
+        "{address} is held by {} on {} (epoch {}); this machine recorded epoch {}. Branch {branch} and its worktree are untouched: the new holder decides to merge or drop it",
+        origin.holder, origin.host, origin.epoch, recorded.epoch
+    );
+    super::supervision::raise_claim_lost(root, &address, branch, &detail);
+    let _ = lost;
+    Err(refused("claim-lost", detail))
 }
 
 /// The scope merge consent was approved for before a branch land: the footprint of the running plan the branch serves
@@ -517,11 +570,9 @@ fn admitted_scope(
     command: &LandCommand,
 ) -> Option<ApprovedScope> {
     let running = running_plans(main);
-    let plan = land_plan(command, &|| {
-        running.iter().map(|(dir, _)| dir.clone()).collect()
-    })?;
+    let plan = land_plan(command, &|| running.iter().map(|p| p.dir.clone()).collect())?;
     let dir = plan.strip_prefix("plans/")?;
-    let base = running.iter().find(|(d, _)| d == dir)?.1.clone()?;
+    let base = running.iter().find(|p| p.dir == dir)?.base.clone()?;
     let oid = fgos_git::Oid::parse(&base, repo.object_format()).ok()?;
     let read = Inspect::read_paths_at(
         driver,
@@ -634,10 +685,7 @@ fn record_land_attempt(
         record.ts = start;
     }
     let refs: Vec<SubjectRef> = land_plan(command, &|| {
-        running_plans(root)
-            .into_iter()
-            .map(|(dir, _)| dir)
-            .collect()
+        running_plans(root).into_iter().map(|p| p.dir).collect()
     })
     .map(|plan| SubjectRef {
         kind: "plan".to_owned(),

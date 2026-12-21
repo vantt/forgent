@@ -72,6 +72,7 @@ pub fn projection(items: Vec<Item>) -> fgos_work_item::query::ValueProjection {
         base_version: String::new(),
         idempotency_key: key,
         at: "2026-12-10T00:00:00Z".into(),
+        claim_epoch: None,
     };
     let mut inputs = Vec::new();
     for item in items {

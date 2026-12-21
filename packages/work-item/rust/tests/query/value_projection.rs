@@ -44,6 +44,7 @@ fn envelope(key: u64) -> Envelope {
         base_version: String::new(),
         idempotency_key: format!("k{key}"),
         at: "2026-12-10T00:00:00Z".into(),
+        claim_epoch: None,
     }
 }
 

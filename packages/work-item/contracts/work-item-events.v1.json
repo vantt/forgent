@@ -386,6 +386,7 @@
         },
         "reason": { "$ref": "#/$defs/text" },
         "lifts": { "$ref": "#/$defs/text" },
+        "claimEpoch": { "type": "integer", "minimum": 0, "description": "The claim epoch of the artifact the writer saw; absent when it had no claim. The fold holds the fact out when this is older than the artifact's current claim epoch and the writer's machine is not the claim's holder." },
         "writer": { "$ref": "#/$defs/writer" },
         "baseVersion": { "$ref": "#/$defs/baseVersion" },
         "idempotencyKey": { "$ref": "#/$defs/text" },

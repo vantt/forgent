@@ -518,6 +518,7 @@ mod load {
                     base_version: base,
                     idempotency_key: "deliver".into(),
                     at: "2026-12-10T00:00:00Z".into(),
+                    claim_epoch: None,
                 },
             }))
             .unwrap();
@@ -545,6 +546,7 @@ mod load {
                     base_version: "deliver".into(),
                     idempotency_key: "deliver-stage".into(),
                     at: "2026-12-10T00:00:00Z".into(),
+                    claim_epoch: None,
                 },
             }))
             .unwrap();
@@ -2571,7 +2573,7 @@ mod verb {
                         base_version: base_ver,
                         idempotency_key: "deliver-known".into(),
                         at: "2026-12-10T00:00:00Z".into(),
-                    },
+                     claim_epoch: None, },
                 }))
                 .unwrap();
                 log.append(&Event::StageSet(StageSet {
@@ -2595,7 +2597,7 @@ mod verb {
                         base_version: "deliver-known".into(),
                         idempotency_key: "stage-known".into(),
                         at: "2026-12-10T00:00:00Z".into(),
-                    },
+                     claim_epoch: None, },
                 }))
                 .unwrap();
                 let delivered_text =
@@ -3558,6 +3560,7 @@ mod verb {
                             base_version: base,
                             idempotency_key: "deliver-close".into(),
                             at: "2026-12-10T00:00:00Z".into(),
+                            claim_epoch: None,
                         },
                     }))
                     .unwrap();
@@ -3572,6 +3575,7 @@ mod verb {
                             base_version: "deliver-close".into(),
                             idempotency_key: "deliver-close-stage".into(),
                             at: "2026-12-10T00:00:00Z".into(),
+                            claim_epoch: None,
                         },
                     }))
                     .unwrap();

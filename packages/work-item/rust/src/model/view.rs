@@ -24,6 +24,24 @@ pub struct View {
     /// Every take that differed from the order's advice, in event order (`query deviations`).
     #[serde(default)]
     pub deviations: Vec<RecordedDeviation>,
+    /// The status facts the fold held out because they were written under an older claim epoch by a machine that
+    /// is not the claim's current holder, in event order. Review entries: nothing in the view reflects them.
+    #[serde(default)]
+    pub stale_epoch_events: Vec<StaleEpochEvent>,
+}
+
+/// A status fact held out of the fold: written under claim epoch `claim_epoch`, when the artifact's claim was at
+/// `current_epoch` and held by `holder_host`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaleEpochEvent {
+    pub artifact: String,
+    pub status: String,
+    pub writer: String,
+    pub machine: String,
+    pub at: String,
+    pub claim_epoch: u64,
+    pub current_epoch: u64,
+    pub holder_host: String,
 }
 
 /// One recorded deviation with the claim that carried it.
@@ -93,10 +111,17 @@ impl View {
         let touched = match event {
             Event::Created(e) => self.create(e),
             Event::ArtifactStatusSet(e) => {
-                let a = self.artifact_mut(&e.artifact);
-                a.status = Some(e.status.clone());
-                a.reason = e.reason.clone();
-                a.lifts = e.lifts.clone();
+                // A held-out fact still takes its place in the target's version chain: the writer's later events
+                // name it as their base, and an event that lost the chain would be dropped with it.
+                match self.stale_epoch(e) {
+                    Some(stale) => self.stale_epoch_events.push(stale),
+                    None => {
+                        let a = self.artifact_mut(&e.artifact);
+                        a.status = Some(e.status.clone());
+                        a.reason = e.reason.clone();
+                        a.lifts = e.lifts.clone();
+                    }
+                }
                 true
             }
             Event::ArtifactClaimSet(e) => {
@@ -134,6 +159,24 @@ impl View {
             self.versions.insert(target.clone(), key.clone());
             self.keys.entry(target).or_default().insert(key);
         }
+    }
+
+    /// The review entry of `e` when it was written under an older claim epoch than its artifact's claim now has, by a
+    /// machine other than that claim's holder; `None` when it applies.
+    fn stale_epoch(&self, e: &super::event::ArtifactStatusSet) -> Option<StaleEpochEvent> {
+        let seen = e.envelope.claim_epoch?;
+        let base = e.artifact.split('#').next().unwrap_or(&e.artifact);
+        let claim = self.artifacts.get(base)?.claim.as_ref()?;
+        (seen < claim.epoch && e.envelope.writer.machine != claim.host).then(|| StaleEpochEvent {
+            artifact: e.artifact.clone(),
+            status: e.status.clone(),
+            writer: e.envelope.writer.handle.clone(),
+            machine: e.envelope.writer.machine.clone(),
+            at: e.envelope.at.clone(),
+            claim_epoch: seen,
+            current_epoch: claim.epoch,
+            holder_host: claim.host.clone(),
+        })
     }
 
     fn artifact_mut(&mut self, address: &str) -> &mut Artifact {

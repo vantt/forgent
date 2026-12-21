@@ -3,6 +3,7 @@
 mod artifact;
 mod checks;
 mod contract;
+mod fold_epoch;
 mod fold_replay;
 mod layer;
 mod stage;

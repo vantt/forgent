@@ -1258,6 +1258,7 @@ fn a_proposed_edge_changes_nothing_until_accepted_and_goes_stale_when_a_title_mo
                 base_version: version,
                 idempotency_key: "retitle".into(),
                 at: "2026-12-20T00:00:00Z".into(),
+                claim_epoch: None,
             },
         }))
         .unwrap();
@@ -2702,5 +2703,47 @@ fn the_strategic_theme_list_is_read_from_the_frontmatter_and_from_the_fgos_theme
     assert_eq!(
         strategic_themes::ids(&ours),
         vec!["GA", "GB", "GC", "GD", "GF", "GE"]
+    );
+}
+
+#[test]
+fn a_claim_taken_over_on_origin_refuses_advance_and_release_as_claim_lost_and_a_status_fact_carries_the_epoch(
+) {
+    let scene = Scene::new("claim-lost");
+    let (holder, claims, pending) = (
+        who("m1", true),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door = scene.door(&holder, &claims, &cache, &pending);
+    door.claim(PLAN, "lead", None, None, &WriteOpts::default())
+        .unwrap();
+    // The claim still stands: advance passes, and a status fact records the epoch the writer saw.
+    door.advance(PLAN, "lead", "base-2", &WriteOpts::default())
+        .unwrap();
+    door.set_artifact(PLAN, "running", None, None, &WriteOpts::default())
+        .unwrap();
+    let shown = door.show(PLAN).unwrap();
+    assert_eq!(shown["claim"]["epoch"], 1);
+    // Another machine takes it over: origin now names it at a higher epoch.
+    {
+        let mut held = claims.0.lock().unwrap();
+        let taken = held.get_mut(PLAN).unwrap();
+        taken.host = "m2".into();
+        taken.epoch = 2;
+    }
+    for refusal in [
+        door.advance(PLAN, "lead", "base-3", &WriteOpts::default())
+            .unwrap_err(),
+        door.release(PLAN, "lead", None, &WriteOpts::default())
+            .unwrap_err(),
+    ] {
+        assert_eq!(refusal.code, "claim-lost");
+    }
+    assert_eq!(
+        claims.read_holder(PLAN).unwrap().unwrap().host,
+        "m2",
+        "the new holder's claim is untouched"
     );
 }

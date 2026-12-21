@@ -46,6 +46,15 @@ pub struct Envelope {
     #[serde(rename = "idempotencyKey")]
     pub idempotency_key: String,
     pub at: String,
+    /// The claim epoch of the artifact the writer saw when it wrote a status fact (absent when the artifact had
+    /// no claim). The fold holds a fact written under an older epoch than the artifact's current one out of the
+    /// view when its writer's machine is not the current holder.
+    #[serde(
+        default,
+        rename = "claimEpoch",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub claim_epoch: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

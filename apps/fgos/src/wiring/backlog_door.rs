@@ -224,6 +224,7 @@ impl Door<'_> {
             base_version: base,
             idempotency_key: key,
             at: self.clock.now(),
+            claim_epoch: None,
         })
     }
 
@@ -257,7 +258,21 @@ impl Door<'_> {
                     key: opts.key.clone(),
                 }
             };
-            let event = make(self.envelope(&view, &who, target, &step_opts, part)?);
+            let mut event = make(self.envelope(&view, &who, target, &step_opts, part)?);
+            // A status fact carries the claim epoch the writer saw, so the fold can hold it out when a takeover
+            // has moved the claim on. Writing it never needs origin: the epoch is the local record's.
+            if let Event::ArtifactStatusSet(status) = &mut event {
+                let base = status
+                    .artifact
+                    .split('#')
+                    .next()
+                    .unwrap_or(&status.artifact);
+                status.envelope.claim_epoch = view
+                    .artifacts
+                    .get(base)
+                    .and_then(|a| a.claim.as_ref())
+                    .map(|claim| claim.epoch);
+            }
             let key = event.envelope().idempotency_key.clone();
             self.log.append(&event)?;
             view = self.view()?;
@@ -820,9 +835,28 @@ impl Door<'_> {
     ) -> Result<Value, Refusal> {
         let who = self.writer()?;
         check_claim_fact_path(address, holder, WritePath::Claim)?;
-        self.envelope(&self.view()?, &who, address, opts, 0)?;
+        let view = self.view()?;
+        self.envelope(&view, &who, address, opts, 0)?;
+        self.check_claim_kept(&view, address, &who.machine)?;
         let held = self.claims.advance(address, holder, base)?;
         self.record_claim(address, held, None, opts)
+    }
+
+    /// Refuses `claim-lost` when origin's claim ref of `address` is no longer this machine's at the epoch the
+    /// record holds for it: another machine holds it, or its epoch moved on. Nothing is written.
+    fn check_claim_kept(&self, view: &View, address: &str, machine: &str) -> Result<(), Refusal> {
+        let recorded = view
+            .artifacts
+            .get(address)
+            .and_then(|a| a.claim.as_ref())
+            .map_or(0, |claim| claim.epoch);
+        match self.claims.read_holder(address)? {
+            Some(origin) => match fgos_work_item::claim_lost(address, &origin, machine, recorded) {
+                Some(lost) => Err(lost),
+                None => Ok(()),
+            },
+            None => Ok(()),
+        }
     }
 
     fn record_claim(
@@ -863,6 +897,7 @@ impl Door<'_> {
         let view = self.view()?;
         view.check_claim_release(address, holder)?;
         self.envelope(&view, &who, address, opts, 0)?;
+        self.check_claim_kept(&view, address, &who.machine)?;
         self.claims.delete(address, holder)?;
         let (a, h, host, r) = (
             address.to_owned(),
@@ -1064,6 +1099,15 @@ impl Door<'_> {
         if let Some(artifact) = view.artifacts.get(id) {
             let mut out = serde_json::to_value(artifact).unwrap_or(Value::Null);
             out["version"] = json!(view.version(id));
+            // The facts the fold held out as written under an older claim epoch: review entries, not state.
+            let held_out: Vec<_> = view
+                .stale_epoch_events
+                .iter()
+                .filter(|e| e.artifact == id || e.artifact.starts_with(&format!("{id}#")))
+                .collect();
+            if !held_out.is_empty() {
+                out["staleEpochEvents"] = json!(held_out);
+            }
             return Ok(out);
         }
         Err(Refusal::new(code::UNKNOWN_ITEM).with("id", id))
@@ -1358,6 +1402,7 @@ pub fn refusal_text(refusal: &Refusal) -> String {
             fgos_work_item::held_other_machine_text(&field("host").unwrap_or_default())
         }
         "held-claimed" => fgos_work_item::held_claimed_text(&field("holder").unwrap_or_default()),
+        "claim-lost" => format!("claim-lost:{}", field("host").unwrap_or_default()),
         _ => refusal.to_string(),
     }
 }

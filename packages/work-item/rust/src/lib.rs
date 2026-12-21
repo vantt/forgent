@@ -84,6 +84,24 @@ pub fn held_other_machine_text(host: &str) -> String {
     format!("held-other-machine:{host}")
 }
 
+/// The refusal of a machine that no longer holds the claim of `artifact`: origin's ref names another host, or a
+/// higher epoch than the one `machine` recorded when it took the claim. `None` while the claim is still this
+/// machine's at its recorded epoch. One verdict for the land and for the claim verbs.
+pub fn claim_lost(
+    artifact: &str,
+    origin: &ClaimHolder,
+    machine: &str,
+    recorded_epoch: u64,
+) -> Option<Refusal> {
+    (origin.host != machine || origin.epoch > recorded_epoch).then(|| {
+        Refusal::new("claim-lost")
+            .with("ref", artifact)
+            .with("host", origin.host.clone())
+            .with("holder", origin.holder.clone())
+            .with("epoch", origin.epoch)
+    })
+}
+
 /// The one text of `held-claimed:<role>`.
 pub fn held_claimed_text(holder: &str) -> String {
     format!("held-claimed:{holder}")

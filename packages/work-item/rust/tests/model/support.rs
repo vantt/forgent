@@ -21,6 +21,7 @@ pub fn envelope(base: &str, key: &str) -> Envelope {
         base_version: base.into(),
         idempotency_key: key.into(),
         at: "2026-12-10T00:00:00Z".into(),
+        claim_epoch: None,
     }
 }
 
