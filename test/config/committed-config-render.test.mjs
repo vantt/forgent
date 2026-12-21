@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fromDoorJson, nativeDoor } from '../../scripts/lib/native-door.mjs';
-import { readRawProjectConfig, writeRawProjectConfig } from '../helpers/config-fixture.mjs';
+import { committedProjectRoot, readRawProjectConfig, writeRawProjectConfig } from '../helpers/config-fixture.mjs';
 
 process.env.FGOS_STATE_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'committed-config-render-state-'));
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..');
@@ -26,7 +26,7 @@ const driftOf = (text) => {
 };
 
 test('the committed project config has no @fgos:doc line that differs from its render, and a stale line is caught', () => {
-  const committed = readRawProjectConfig(REPO_ROOT);
+  const committed = readRawProjectConfig(committedProjectRoot(REPO_ROOT));
   const stale = driftOf(committed);
   assert.deepEqual(
     stale.map((f) => `${f.path} (line ${f.line})`),
