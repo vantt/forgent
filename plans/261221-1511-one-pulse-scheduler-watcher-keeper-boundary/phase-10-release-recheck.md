@@ -34,3 +34,17 @@ The phase row's footprint in `plan.md`.
 ## Rollback
 
 Revert the phase commit.
+
+## Landing notes (2026-12-21)
+
+- Delivered: steps 1-3. The follow-up row carries `notBefore` and `waitingOn: owner:<persona>` (the existing store fields, set
+  with `fgos backlog set --not-before --waiting-on`; no field added). Keeper rule `deliver_followup` in `keep.rs` (port `Followups`):
+  a `due` event whose reason starts `not-before ` and whose row names an owner is mailed to `head:<persona>`, else to `head:secretary`,
+  once (the event is closed, and a delivered event no longer counts for the supervisor wake); a row with no owner, or nobody to mail,
+  stays open for the supervisor as before. `DUE_KIND` is now one constant in `queue.rs`, used by the scheduler sink and the keeper.
+- Tests: two in `packages/supervision/rust/tests/keeper.rs` (`event_rules`).
+- Instruction text is in the lead and secretary skills and the `ready-plan-runs-unattended` unit. The generated renders were
+  regenerated here (they were stale against the sources); phase 11 regenerates again after its own edits.
+- No `changelog.d/` fragment: the phase footprint names none and phase 11 owns the plan's one fragment (criterion 10).
+- Not run: `coding verify` stops at citations on other sessions' backlog rows; cargo (`fgos-supervision`, `supervision_verbs`,
+  `scheduler_verbs`), `test/architecture.test.mjs` and fmt were run by hand and are green.
