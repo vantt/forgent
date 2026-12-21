@@ -2,6 +2,7 @@
 contract: plan-v1
 title: "One pulse, one scheduler: watcher detects, keeper keeps, leftovers freed or reported before the disk floor"
 status: draft
+base: d37cf60fdc182ec93759616792d10217cbb2df28
 blockedBy: []
 footprint:
   - plans/261221-1511-one-pulse-scheduler-watcher-keeper-boundary/**
