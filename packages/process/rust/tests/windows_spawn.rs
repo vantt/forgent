@@ -12,6 +12,7 @@ use std::os::windows::io::AsRawHandle;
 use std::path::PathBuf;
 
 use fgos_process::platform::windows_spawn::{spawn, ChildStdio, SpawnSpec};
+use fgos_process::spawn_detached;
 use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
 use windows_sys::Win32::Storage::FileSystem::{
     GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION,
@@ -219,4 +220,41 @@ fn a_program_that_does_not_exist_is_an_error_not_a_panic() {
         spawn(spec).err().map(|e| e.kind()),
         Some(std::io::ErrorKind::NotFound)
     );
+}
+
+#[test]
+fn a_detached_child_does_not_hold_a_handle_the_parent_owns() {
+    let dir = temp_dir("detached");
+    let (_held, raw) = inheritable_handle_of_the_holder(&dir);
+    let result = dir.join("result.txt");
+    let identity = file_identity(raw).expect("the holder's file has an identity");
+    let env: Vec<(OsString, OsString)> = [
+        (ROLE, "probe".to_owned()),
+        (PROBE_HANDLE, (raw as usize).to_string()),
+        (PROBE_IDENTITY, identity),
+        (RESULT, result.to_string_lossy().into_owned()),
+    ]
+    .into_iter()
+    .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+    .collect();
+    let argv: Vec<OsString> = vec![
+        std::env::current_exe().unwrap().into_os_string(),
+        "--exact".into(),
+        "child_entry".into(),
+        "--nocapture".into(),
+        "--test-threads=1".into(),
+    ];
+    spawn_detached(&argv, &dir, &env, &[], Some(&dir.join("child.log"))).expect("spawn");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !result.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    // The child writes its verdict in one call; give it the moment it needs to finish the write.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(
+        fs::read_to_string(&result).expect("the detached child reported"),
+        "closed",
+        "an inheritable handle of the parent (a pipe of its own output in real use) must not reach the detached child"
+    );
+    let _ = fs::remove_dir_all(&dir);
 }
