@@ -43,3 +43,17 @@ The phase row's footprint in `plan.md`.
 ## Rollback
 
 Revert the phase commit; the old tick acts again.
+
+## Landing notes (2026-12-21)
+
+- Delivered: steps 1-3, 5 and 6. `fgos keeper run` rides the existing `watcher.tick` operation (route `keeper`, `mutates_store: true`).
+  The keeper's rules live in `packages/supervision/rust/src/keep.rs`; `event_id` moved to `queue.rs`, `HeldClaim` to `portfolio.rs`,
+  and the mailbox adapter to the host (`notify.rs` is gone), so `fgos coding authority check --diff` shows no new edge.
+- The head, ticket, disk and question-default tending the tick rode now runs at the start of each `keeper run` (`tend_on_keep` in
+  `supervision.rs`); phase 07 turns those steps into keeper rules and deletes that function. `run_wake` still tends; phase 07 owns it.
+- Step 4 (presence job) is not delivered here: the scheduler row names `fgos presence heartbeat`, which no phase of this unit has
+  created yet, so the call in `mailbox_sync.rs` stays until that verb exists; the tick no longer publishes presence. Delete the
+  `mailbox_sync.rs` call in the change that adds the verb (criterion 3, second half).
+- `apps/fgos/tests/mailbox_sync_child.rs` does not exist; nothing to move there.
+- The `watcher.actions` / `watcher.defaultAction` description wording is unchanged: the committed config copies those doc lines and
+  the config check reads the installed standard, so a wording change waits for a release.
