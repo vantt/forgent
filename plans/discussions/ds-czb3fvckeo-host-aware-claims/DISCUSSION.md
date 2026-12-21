@@ -10,16 +10,10 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 2 (2026-12-21). Owner chọn phạm vi A (V13): một cơ chế sở hữu biết máy cho cả item lẫn sự kiện điều phối,
-có đường phục hồi khi máy giữ chết, kèm dọn lệch spec/code. Chưa mint D-ID (mới một vòng). Owner (vòng 3): đi cả hai
-cách đồng thời, mỗi máy phát tín hiệu còn sống, hỏi có phải cơ chế của fgosd. Đã kiểm: fgosd là thiết kế của
-ds-64l3h22msc (đang mở/tạm dừng, chưa có code, spike bus/connector chưa chạy). Vòng 4: owner yêu cầu liệt
-kê rõ các tình huống sự cố trước khi chọn giải pháp (nêu ví dụ: máy mất mạng nhưng việc trên máy vẫn chạy). Danh mục ở
-§3 "Tình huống sự cố" (S1-S11); owner "ok" (vòng 5) và hỏi cách xử lý. Phương án đề xuất ở §3 "Phương án xử lý"
-(P1-P6), chưa chốt. Vòng 6: owner chọn A cho V17 (supervisor máy còn sống tự giành khi tín hiệu bền
-cũ quá T, ghi lý do, báo owner). Đã chốt D1 (phạm vi), D2 (hai tín hiệu, quyết định trên origin). Chủ sở hữu:
-work-item (claim), identity (máy, presence), supervision (hàng đợi), land (V18). Câu đang mở: V19 — cửa nào phải chặn
-(fencing) và chặn kiểu gì khi máy đang offline.
+Vòng 7 (2026-12-21). Owner chọn A cho V19 (chặn hai mức). Đã chốt D1-D4; V19 ghi tạm (một vòng). §6 đã dựng đầy đủ,
+§7 có 5 hạng mục T1-T5. Đang chờ owner duyệt §6/§7 và đánh dấu `[core]`/`[debt-ok]` cho tiêu chí nghiệm thu (đề xuất
+sẵn ở khối bàn giao dưới §6); duyệt xong thì chốt và giao planner. Ngoài phạm vi: tín hiệu nhanh qua connector chờ
+fgosd (ds-64l3h22msc).
 
 ## 2. Mục tiêu & đề bài
 
@@ -49,7 +43,7 @@ và của sự kiện điều phối) biết máy, có chủ rõ, và có đư�
 | V15 | Tín hiệu còn sống thuộc fgosd? ds-64l3h22msc D5: liveness là tín hiệu trên bus, "safe to lose", cái phải sống sót thì ghi Event Store trước; D10: connector nối fgosd các máy (Tailscale/LAN, tin bằng Identity pins); D13/D20/D21: việc một-lần-mỗi-project quyết bằng create-only ref trên origin, "no leader and no lease". Vậy tín hiệu = connector của fgosd (nhanh, có thể mất); quyết định giành lại = CAS trên ref origin (bền). fgosd chưa có code → cần sàn tạm (timer OS qua managed-unit door, D8) hoặc chờ | rõ phần đối chiếu; câu hỏi "im lặng thì tự giành hay báo supervisor" hoãn, chờ danh mục S1-S11 | Ràng buộc với ds-64l3h22msc: không nhân đôi bus/connector |
 | V17 | Ai bấm giành khi P3(b) cũ quá T: tự động (supervisor máy còn sống, ghi lý do, báo owner) hay supervisor nhận sự kiện rồi tự quyết | owner chọn A (2026-12-21): supervisor máy còn sống tự giành, ghi lý do, báo owner một dòng; T mặc định 30 phút, chỉnh trong config; chờ vòng sau để mint | Có P2 thì giành nhầm chỉ tốn công trùng |
 | V18 | Chủ sở hữu theo authority model (`fgos coding authority locate`): claim ref → `work-item`; máy, khoá, presence → `identity`; hàng đợi sự kiện → `supervision`; chặn ở land → `land`. Không cần component mới | rõ | presence đặt ở `identity` là đề xuất của shaper |
-| V19 | Cửa nào chặn theo epoch: land và claim đi qua origin nên chặn cứng được; nhưng `backlog set/link` ghi event cục bộ, chạy được khi offline — chặn cứng thì máy offline không ghi được gì | **đang hỏi owner** | |
+| V19 | Cửa nào chặn theo epoch: land và claim đi qua origin nên chặn cứng được; nhưng `backlog set/link` ghi event cục bộ, chạy được khi offline — chặn cứng thì máy offline không ghi được gì | owner chọn A (2026-12-21): land và claim chặn cứng trên origin (`claim-lost`); sự kiện item mang epoch, ghi được cả khi offline, khi gộp thì sự kiện epoch cũ không được tính mà hiện thành mục cho chủ mới xem; tạm, chờ vòng sau để mint | |
 
 ### Tình huống sự cố {#failure-scenarios}
 
@@ -122,6 +116,8 @@ Phụ thuộc: P3(a) chờ fgosd (ds-64l3h22msc); P1, P2, P3(b), P4-P6 không ch
 |------|-----------|------|-------|
 | D1 | Phạm vi: một cơ chế sở hữu biết máy cho cả item (plan, discussion) lẫn sự kiện điều phối, có đường phục hồi khi máy giữ không còn, kèm dọn lệch spec/code (V6) | 2→6 | owner "A" vòng 2, giữ nguyên tới vòng 6 |
 | D2 | Hai cách đồng thời: mỗi máy phát tín hiệu còn sống (nhanh, có thể mất — connector của fgosd theo ds-64l3h22msc D5/D10), còn việc giành lại là thao tác bền trên ref ở origin; tín hiệu là bằng chứng, không phải quyết định | 3→6 | owner vòng 3, giữ qua vòng 4-6 |
+| D3 | Hình dạng P1-P6 (§3 "Phương án xử lý"): claim ref có epoch + handle + chữ ký máy; chặn ở cửa theo epoch; tín hiệu bền là ref presence mỗi máy trên origin đi kèm timer OS sẵn có, đo cũ theo đồng hồ máy quan sát; cửa handoff, giành khi cũ quá T, retire máy; sự kiện điều phối có máy chủ; dọn lệch V6 | 5→7 | shaper vòng 5, owner "ok" và không sửa qua vòng 6-7 |
+| D4 | Khi tín hiệu bền của máy giữ cũ quá T, supervisor của máy còn sống tự giành, ghi lý do, báo owner một dòng; T mặc định 30 phút, khoá config | 6→7 | owner "A" cho V17 |
 
 ## 5. Q&A log
 
@@ -139,11 +135,104 @@ Phụ thuộc: P3(a) chờ fgosd (ds-64l3h22msc); P1, P2, P3(b), P4-P6 không ch
   máy giữ claim) và viết danh mục S1-S11.
 - 2026-12-21 — Owner: "ok, vậy cách xử lý là sao". Shaper kiểm timer OS đã có (`timer.rs`) và đề xuất P1-P6; hỏi V17.
 - 2026-12-21 — Owner trả lời V17: "A". Shaper chạy `fgos coding authority locate` (V18), mint D1, D2; hỏi V19.
+- 2026-12-21 — Owner trả lời V19: "A". Shaper mint D3, D4; dựng §6, khối bàn giao nháp, §7 T1-T5; chờ owner duyệt.
 
 ## 6. Thiết kế đã chốt {#design}
 
-(Chưa có.)
+**Bài toán.** fgOS chạy một project trên nhiều máy chung một origin. Hôm nay chỉ plan/discussion có claim biết máy
+(ref `refs/fgos/claims/<kind>/<id>`), và claim đó kẹt mãi khi máy giữ chết; land không kiểm ai giữ claim, nên máy đã
+mất quyền vẫn đổ code vào main; hàng đợi sự kiện điều phối không biết máy, nên hai supervisor có thể cùng xử lý một
+sự kiện, còn sự kiện của máy chết thì kẹt (§3 V1-V12, S1-S11).
+
+**Nguyên tắc.** Origin là trọng tài duy nhất. Một máy chỉ ảnh hưởng tới trạng thái chung khi tới được origin, nên an
+toàn đến từ việc **chặn ở cửa theo epoch**, không từ việc đoán máy kia sống hay chết. Có chặn thì giành nhầm chỉ tốn
+công trùng, không hỏng main, và việc trên máy mất mạng không bao giờ bị xoá (D2, D3).
+
+**Thành phần (chủ sở hữu theo authority model, V18; không component mới).**
+
+1. **Claim có epoch** (`work-item`). Ref claim mang `{holder, host, handle, epoch, base, at, nonce}`, ký bằng khoá máy
+   của Identity. Epoch tăng ở mỗi lần giành hoặc chuyển chủ. Một kiểu ref cho plan, discussion và việc một-lần-mỗi-
+   project. Nhả khi item về `done`/`withdrawn`. Lead-start đọc ref thay frontmatter; một nơi dựng refusal.
+2. **Chặn hai mức** (`land`, `work-item`; V19 tạm). Mức cứng: land, `claim --advance/--release/--handoff` kiểm trên
+   origin rằng máy mình giữ đúng epoch, không thì `claim-lost`; nhánh và commit giữ nguyên, một sự kiện được raise cho
+   chủ mới quyết gộp hay bỏ. Mức mềm: sự kiện item (`backlog set/link`) mang epoch, ghi được kể cả khi offline; lúc
+   gộp, sự kiện epoch cũ không được tính và hiện thành mục cần chủ mới xem.
+3. **Tín hiệu sống** (`identity`). Bền: mỗi máy cập nhật `refs/fgos/presence/<machine-id>` trên origin, đi kèm các
+   timer OS sẵn có (`mailbox-sync`, `watcher-tick`), không timer mới. Máy quan sát coi là cũ khi giá trị không đổi suốt
+   T tính theo đồng hồ của chính nó. Nhanh: connector của fgosd khi fgosd có (ngoài phạm vi, ds-64l3h22msc); chỉ làm
+   phân biệt sớm "mất peer" với "mất origin", không bao giờ một mình quyết giành.
+4. **Chuyển chủ** (`work-item`, `supervision`). `claim --handoff` (chủ động); giành tự động bởi supervisor máy còn sống
+   khi presence của máy giữ cũ quá T (mặc định 30 phút, lớn hơn thời gian reboot), ghi lý do, báo owner một dòng (D4);
+   `identity machine retire <id>` làm claim của máy đã cài lại giành được ngay.
+5. **Sự kiện điều phối có máy chủ** (`supervision`). Lúc raise gán `ownerMachine` (máy của phiên/plan mà sự kiện nói
+   tới; việc một-lần-mỗi-project theo máy giữ claim). Chỉ supervisor máy chủ xử lý; `supervisor done` chỉ chờ sự kiện
+   của máy mình; khi máy chủ bị giành, sự kiện chuyển theo. Mỗi máy một supervisor là hợp lệ (sửa supervision spec
+   §6). `successor()` và `question-answered` lọc theo máy của asker như questions spec đã nói (V12).
+
+```mermaid
+flowchart LR
+  subgraph A[Máy A - giữ claim]
+    AW[agent làm việc] --> AL[land / claim]
+    AP[timer OS] --> PR
+  end
+  subgraph O[origin]
+    CR[(claim ref + epoch)]
+    PR[(presence ref A)]
+    MAIN[(main)]
+  end
+  subgraph B[Máy B]
+    BS[supervisor B] -- đọc, đo theo đồng hồ B --> PR
+    BS -- cũ quá T: giành, epoch+1 --> CR
+  end
+  AL -- kiểm epoch --> CR
+  AL -- epoch đúng --> MAIN
+  AL -. epoch cũ: claim-lost, việc giữ trên nhánh .-> BS
+```
+
+**Bảng tình huống → xử lý**: §3 "Phương án xử lý".
+
+### Bàn giao cho planner (nháp, chờ owner duyệt và đánh dấu)
+
+- **Outcome.** Quyền sở hữu item và sự kiện điều phối biết máy, có chủ rõ, tự phục hồi khi máy giữ không còn, và
+  không máy nào đã mất quyền làm thay đổi main hay trạng thái chung.
+- **Constraints.** Origin là trọng tài duy nhất; không daemon, không timer mới (dùng timer OS sẵn có); không component
+  mới; L10: đổi contract claim thì chuyển mọi caller và xoá đường cũ cùng đợt; không bao giờ tự xoá việc của máy mất
+  quyền; không nhân đôi bus/connector của ds-64l3h22msc.
+- **Non-goals.** Xây fgosd/connector/bus; đổi cơ chế khoá cục bộ (holder-lock); liveness pid trong một máy (S7 giữ
+  nguyên).
+- **Tiêu chí nghiệm thu (đánh dấu đề xuất, owner quyết).**
+  1. `[core]` Claim ref mang epoch, handle, chữ ký máy; mọi caller (admission, planner claim, fast lane, lead-start)
+     dùng một door; `planner_claim` và các bản dựng refusal trùng bị xoá.
+  2. `[core]` Land từ chối `claim-lost` khi máy không giữ đúng epoch trên origin; test cho S4/S11; nhánh không bị đụng.
+  3. `[core]` Sự kiện item epoch cũ không được tính khi gộp và hiện thành mục xem lại; test offline-rồi-về.
+  4. `[core]` Presence ref mỗi máy cập nhật qua timer sẵn có; staleness đo theo đồng hồ người quan sát (test lệch đồng hồ).
+  5. `[core]` Supervisor máy còn sống tự giành sau T, ghi lý do, báo owner; `--handoff`; `machine retire`.
+  6. `[core]` Sự kiện điều phối có `ownerMachine`; `supervisor done` chỉ chờ sự kiện của máy mình; chuyển theo khi giành;
+     `successor()`/`question-answered` lọc theo máy.
+  7. `[debt-ok]` Spec work-state, supervision, questions, identity, plan-contract khớp code (V6), changelog.d cho hành vi
+     người dùng thấy.
+  8. `[core][live-proof: supervisor]` Thử thật trên hai máy (fg-server, fg-server2): rút mạng một máy, máy kia giành,
+     máy về bị `claim-lost`.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-(Chưa có.)
+### T1 — Claim có epoch, một door {#task-claim-epoch}
+Mục tiêu: §6 thành phần 1. D-ID: D1, D3. Chủ: `work-item`. Đi trước T2, T4, T5.
+Verify nháp: `fgos coding test run --base <branch point>` trên crate work-item và wiring backlog_door/start.
+
+### T2 — Chặn hai mức {#task-fencing}
+Mục tiêu: §6 thành phần 2. D-ID: D3 (V19 tạm). Chủ: `land`, `work-item`. Cần T1.
+Verify nháp: test land `claim-lost` (S4/S11) và test gộp sự kiện epoch cũ.
+
+### T3 — Presence ref mỗi máy {#task-presence}
+Mục tiêu: §6 thành phần 3 (phần bền). D-ID: D2, D3. Chủ: `identity`. Song song với T1.
+Verify nháp: test staleness theo đồng hồ người quan sát; doctor row nếu thêm phụ thuộc runtime.
+
+### T4 — Chuyển chủ {#task-takeover}
+Mục tiêu: §6 thành phần 4. D-ID: D3, D4. Chủ: `work-item`, `supervision`. Cần T1, T3. Khoá config T mới vào
+`core/config-standard` + `core/config-schema`.
+Verify nháp: test giành sau T, handoff, retire.
+
+### T5 — Sự kiện điều phối có máy chủ {#task-event-owner}
+Mục tiêu: §6 thành phần 5. D-ID: D1, D3. Chủ: `supervision`, `questions`. Cần T1, T4.
+Verify nháp: test hai supervisor hai máy không cùng xử lý; `done` không kẹt vì sự kiện máy khác.
