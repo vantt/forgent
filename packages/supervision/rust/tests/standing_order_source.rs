@@ -5,7 +5,7 @@ use fgos_supervision::{
         Action, ActorState, Caps, Decision, History, Input, Need, NeedKind, Players, Ports, Raise,
         Record, Snapshot,
     },
-    portfolio::{head_name, planner_claim, read_plan, Plan, PlannerClaim, ROW_INPUT},
+    portfolio::{head_name, read_plan, Plan},
     sources::{collect_records, source_status_decisions, Resolver, Source},
     standing_order_source::*,
     wake::run_keeper,
@@ -332,12 +332,8 @@ impl History for KeeperHarness {
 
 impl Players for KeeperHarness {
     fn start(&self, _: &Decision, need: &Need) -> Result<(), String> {
-        if let Some(text) = self.claim_target.borrow().as_deref() {
-            if let PlannerClaim::Refused(code) =
-                planner_claim(text, &need.reference, "m1", &ROW_INPUT)
-            {
-                return Err(code);
-            }
+        if let Some(code) = self.claim_target.borrow().as_deref() {
+            return Err(code.to_owned());
         }
         self.started.borrow_mut().push(need.reference.clone());
         Ok(())
@@ -367,29 +363,10 @@ fn run_harness(h: &KeeperHarness, now: i64) -> Result<Vec<Decision>, String> {
 }
 
 #[test]
-fn a_claim_held_by_another_holder_starts_no_planner() {
-    let w = World::new();
-    let records = w.source().records().unwrap();
-    let held = "---\nid: p-aaaaaaaaaa\nstatus: proposed\nhost: m1\nplanner: head:planner-other\n---\n# Done when\n- ok\n";
-    let h = KeeperHarness::new(records, Some(held.into()));
-
-    let err = run_harness(&h, 100).unwrap_err();
-    assert_eq!(err, "held-claimed:head:planner-other");
-    assert!(h.started.borrow().is_empty(), "no planner started");
-
-    // Next tick sees the recorded start attempt hit max_rounds=1 and raises once without starting.
-    let second = run_harness(&h, 160).unwrap();
-    assert!(h.started.borrow().is_empty());
-    assert_eq!(*h.raised.borrow(), ["round-cap"]);
-    assert!(second.iter().all(|d| d.action != Action::Start));
-}
-
-#[test]
 fn a_claim_held_by_another_machine_starts_no_planner() {
     let w = World::new();
     let records = w.source().records().unwrap();
-    let held = "---\nid: p-aaaaaaaaaa\nstatus: proposed\nhost: m2\nplanner: head:planner-demo-p-aaaaaaaaaa\n---\n# Done when\n- ok\n";
-    let h = KeeperHarness::new(records, Some(held.into()));
+    let h = KeeperHarness::new(records, Some("held-other-machine:m2".into()));
 
     let err = run_harness(&h, 100).unwrap_err();
     assert_eq!(err, "held-other-machine:m2");

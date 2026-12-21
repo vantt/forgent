@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use fgos_supervision::portfolio::{
     admission_hold, admission_verdict, body_has_heading, claim_planner_on_record, collisions,
-    head_name, name_tag, plan_on_record, plan_overlaps, planner_claim, read_plan, supervisor_name,
-    widened_text, ArtifactFacts, ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT,
+    head_name, name_tag, plan_on_record, plan_overlaps, read_plan, supervisor_name, widened_text,
+    ArtifactFacts, ArtifactRecord, Plan, PlannerClaim, DISCUSSION_INPUT, ROW_INPUT,
 };
 use fgos_supervision::portfolio_verdict::{evaluate_units, plan_policy, units_of_phases};
 
@@ -82,8 +82,6 @@ fn overlaps_of(plans: &[Plan], at: usize) -> Vec<(String, Vec<String>)> {
     let verdict = admission_verdict(plans, &[]);
     plan_overlaps(&verdict, &plans[at], plans, &|p| p.status == "running")
 }
-
-const SETTLED: &str = "---\nid: ds-aaaaaaaaaa\ntitle: \"d\"\nstatus: settled # keep inline\nsource:\n  - p-aaaaaaaaaa\ncreated: 2026-11-28\n---\n\ndiscussion: settled\n\n## Body\n\nKeep this body.\n";
 
 // The byte-edit tests of the frontmatter claim writer are retired with the writer: the claim is a fact of the
 // record, so `planner_claim_goes_through_the_door` owns "a settled discussion is claimed and the planner then
@@ -269,28 +267,6 @@ fn a_plan_the_record_does_not_hold_is_never_ready_whatever_its_file_says() {
     assert_eq!(plan_on_record(plan, &facts).status, "ready");
 }
 
-#[test]
-fn a_planner_start_claims_an_unheld_discussion_keeps_its_own_and_never_takes_another_machines_or_planners(
-) {
-    let held = |host: &str, planner: &str| {
-        SETTLED.replace(
-            "created: 2026-11-28\n",
-            &format!("created: 2026-11-28\nplanner: {planner}\nhost: {host}\n"),
-        )
-    };
-    let claim = |text: &str| planner_claim(text, "head:planner-d", "m1", &DISCUSSION_INPUT);
-    assert_eq!(claim(SETTLED), PlannerClaim::Claim);
-    assert_eq!(claim(&held("m1", "head:planner-d")), PlannerClaim::Ours);
-    assert_eq!(
-        claim(&held("m2", "head:planner-d")),
-        PlannerClaim::Refused("held-other-machine:m2".into())
-    );
-    assert_eq!(
-        claim(&held("m1", "head:planner-gone")),
-        PlannerClaim::Refused("held-claimed:head:planner-gone".into())
-    );
-}
-
 const ROW: &str = "---\nid: p-aaaaaaaaaa\ntitle: \"r\"\nstatus: proposed # keep inline\npriority: P2\n---\n\n# Row\n\nIntro.\n\n# Done when\n\n- it works\n";
 
 #[test]
@@ -339,27 +315,6 @@ fn a_done_when_heading_matches_at_any_level_but_not_inside_a_code_fence() {
         );
         assert!(!body_has_heading(&body(&fenced), "Done when"), "{fence}");
     }
-}
-
-#[test]
-fn a_held_row_answers_like_a_held_discussion() {
-    let held = |host: &str, planner: &str| {
-        ROW.replace(
-            "priority: P2\n",
-            &format!("priority: P2\nplanner: {planner}\nhost: {host}\n"),
-        )
-    };
-    let claim = |text: &str| planner_claim(text, "head:planner-r", "m1", &ROW_INPUT);
-    assert_eq!(claim(ROW), PlannerClaim::Claim);
-    assert_eq!(claim(&held("m1", "head:planner-r")), PlannerClaim::Ours);
-    assert_eq!(
-        claim(&held("m2", "head:planner-r")),
-        PlannerClaim::Refused("held-other-machine:m2".into())
-    );
-    assert_eq!(
-        claim(&held("m1", "head:planner-x")),
-        PlannerClaim::Refused("held-claimed:head:planner-x".into())
-    );
 }
 
 fn plan(

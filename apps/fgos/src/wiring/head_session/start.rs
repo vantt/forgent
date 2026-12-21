@@ -47,8 +47,8 @@ pub trait StartPorts {
     fn choose_domain(&self, task: &Task) -> Option<String>;
     /// Lands the planner's claim of its discussion or backlog row on origin.
     fn claim_planner(&self, task: &Task, planner: &str) -> Result<(), HeadRefusal>;
-    /// `plans/<dir>/plan.md` at origin's tip, `None` when the tip has none.
-    fn origin_plan(&self, dir: &str) -> Result<Option<String>, String>;
+    /// The claim ref of `plan:<dir>` on origin, `None` when the plan has no claim there.
+    fn origin_claim(&self, dir: &str) -> Result<Option<OriginClaim>, String>;
     /// This machine's id and handle.
     fn this_machine(&self) -> Result<(String, String), String>;
     /// Ensures the shaper's discussion worktree at `path` on `branch`.
@@ -378,6 +378,17 @@ pub fn with_head_settings(runner: &Value, binding: &Value) -> Value {
     out
 }
 
+/// The claim of a plan on origin, as a lead start judges it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OriginClaim {
+    /// The machine that holds the claim.
+    pub host: String,
+    /// The holder's role (the lead's head role while it runs the plan).
+    pub holder: String,
+    /// Whether the record shows the plan `running`.
+    pub running: bool,
+}
+
 // ---- the use case -------------------------------------------------------------------------------
 
 /// A placed head.
@@ -392,36 +403,30 @@ pub struct Placed {
     pub wake: Option<Wake>,
 }
 
-/// A lead never starts for a plan another machine holds at origin's tip: `held-lead:<role>@<host>` while it runs
-/// there, `held-other-machine:<host>` otherwise. An origin that cannot be read is only a warning.
+/// A lead never starts for a plan another machine holds at origin: `held-lead:<role>@<host>` while it runs there,
+/// `held-other-machine:<host>` otherwise. An origin that cannot be read is only a warning.
 fn origin_hold(dir: &str, ports: &dyn StartPorts) -> Result<Option<String>, HeadRefusal> {
     let warn = |why: String| {
         Ok(Some(format!(
-            "origin-unreadable: the origin tip of plans/{dir}/plan.md was not checked ({why})"
+            "origin-unreadable: the claim of plan:{dir} at origin was not checked ({why})"
         )))
     };
-    let text = match ports.origin_plan(dir) {
-        Ok(Some(text)) => text,
+    let claim = match ports.origin_claim(dir) {
+        Ok(Some(claim)) => claim,
         Ok(None) => return Ok(None),
         Err(why) => return warn(why),
     };
-    let host = crate::wiring::head_relay::plan_field(&text, "host");
-    if host.is_empty() {
-        return Ok(None);
-    }
     let (id, handle) = match ports.this_machine() {
         Ok(me) => me,
         Err(why) => return warn(why),
     };
-    if host == id || host == handle {
+    if claim.host == id || claim.host == handle {
         return Ok(None);
     }
-    let lead = crate::wiring::head_relay::plan_field(&text, "lead");
-    let status = crate::wiring::head_relay::plan_field(&text, "status");
-    let code = if status == "running" && !lead.is_empty() {
-        format!("held-lead:{lead}@{host}")
+    let code = if claim.running && !claim.holder.is_empty() {
+        format!("held-lead:{}@{}", claim.holder, claim.host)
     } else {
-        format!("held-other-machine:{host}")
+        fgos_work_item::held_other_machine_text(&claim.host)
     };
     Err(HeadRefusal::new(
         code.clone(),
@@ -861,8 +866,24 @@ impl StartPorts for HostStart<'_> {
             ),
         ))
     }
-    fn origin_plan(&self, dir: &str) -> Result<Option<String>, String> {
-        crate::wiring::head_relay::origin_plan_text(self.root, dir)
+    fn origin_claim(&self, dir: &str) -> Result<Option<OriginClaim>, String> {
+        use fgos_work_item::ClaimRef;
+        let (id, _) = self.this_machine()?;
+        let (state, _) = fgos_holder_lock::state_root();
+        let writer = fgos_identity::resolve::resolve_current().id.to_string();
+        let address = format!("plan:{dir}");
+        let held = crate::wiring::backlog_door::GitClaims::open(self.root, &state, &id, &writer)
+            .and_then(|claims| claims.read_holder(&address))
+            .map_err(|r| crate::wiring::backlog_door::refusal_text(&r))?;
+        let running = crate::wiring::backlog_host::view(self.root, "session-start")
+            .ok()
+            .and_then(|v| v.artifacts.get(&address).and_then(|a| a.status.clone()))
+            .is_some_and(|status| status == "running");
+        Ok(held.map(|held| OriginClaim {
+            host: held.host,
+            holder: held.holder,
+            running,
+        }))
     }
     fn this_machine(&self) -> Result<(String, String), String> {
         let (state, _) = fgos_holder_lock::state_root();

@@ -615,6 +615,7 @@ fn with_door(
         Some(
             GitClaims::open(root, state, &caller.machine, &caller.writer)
                 .map_err(refuse)?
+                .with_handle(&caller.handle)
                 .with_record_lock(
                     held.as_ref()
                         .and_then(|scope| scope.handle("work-item-record"))
@@ -798,12 +799,12 @@ pub fn run_call_with_state_root(
     serve_call(root, payload_root, call, caller, state, file)
 }
 
-/// A plan set ready may end its claim, so only a plan the record shows claimed opens the claim refs; a plan with no
-/// claim (or a record that cannot be read) needs none.
-fn hands_claim_to_ready(root: &Path, caller: &AddCaller, call: &DoorCall, first: &str) -> bool {
+/// A plan set `ready`, `done` or `withdrawn` (or a discussion closed so) may end its claim, so only an artifact the
+/// record shows claimed opens the claim refs; one with no claim (or a record that cannot be read) needs none.
+fn may_end_claim(root: &Path, caller: &AddCaller, call: &DoorCall, first: &str) -> bool {
     call.sub == "set"
-        && first.starts_with("plan:")
-        && call.status.as_deref() == Some("ready")
+        && (first.starts_with("plan:") || first.starts_with("discussion:"))
+        && matches!(call.status.as_deref(), Some("ready" | "done" | "withdrawn"))
         && view(root, &caller.writer)
             .is_ok_and(|v| v.artifacts.get(first).is_some_and(|a| a.claim.is_some()))
 }
@@ -832,7 +833,7 @@ fn serve_call(
         payload_root,
         caller,
         write,
-        (call.sub == "claim" || hands_claim_to_ready(root, caller, call, first)).then_some(state),
+        (call.sub == "claim" || may_end_claim(root, caller, call, first)).then_some(state),
         |door| {
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {

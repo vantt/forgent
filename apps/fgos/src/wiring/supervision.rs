@@ -7594,6 +7594,7 @@ mod tests {
             host: host.to_owned(),
             base: None,
             claim_ref: None,
+            epoch: None,
             deviation: None,
             envelope: envelope(format!("claim-{dir}")),
         }))

@@ -507,7 +507,7 @@ pub fn admission_hold(
     verdict: &Verdict,
 ) -> Option<String> {
     if let Some(host) = plan.host.as_deref().filter(|h| *h != machine) {
-        return Some(format!("held-other-machine:{host}"));
+        return Some(fgos_work_item::held_other_machine_text(host));
     }
     match verdict {
         Err(refusal) => return Some(format!("held-verdict-refused:{}", refusal.code)),
@@ -626,7 +626,7 @@ pub fn plan_on_record(
     plan
 }
 
-/// What a planner start finds in a settled discussion's frontmatter.
+/// What a planner start finds in the record's claim of the discussion or row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlannerClaim {
     /// No machine holds the discussion: write `planner` and `host`.
@@ -644,9 +644,6 @@ pub struct PlannerInput {
     pub ready_status: &'static str,
     pub needs_heading: Option<&'static str>,
     pub not_ready: &'static str,
-    pub frontmatter_missing: &'static str,
-    /// Name used in parse diagnostics.
-    pub file: &'static str,
 }
 
 pub const DISCUSSION_INPUT: PlannerInput = PlannerInput {
@@ -654,8 +651,6 @@ pub const DISCUSSION_INPUT: PlannerInput = PlannerInput {
     ready_status: "settled",
     needs_heading: None,
     not_ready: "discussion-not-settled",
-    frontmatter_missing: "discussion-frontmatter-missing",
-    file: "DISCUSSION.md",
 };
 
 pub const ROW_INPUT: PlannerInput = PlannerInput {
@@ -663,53 +658,9 @@ pub const ROW_INPUT: PlannerInput = PlannerInput {
     ready_status: "proposed",
     needs_heading: Some("Done when"),
     not_ready: "row-not-ready",
-    frontmatter_missing: "row-frontmatter-missing",
-    file: "backlog row",
 };
 
 pub const PLANNER_INPUTS: [PlannerInput; 2] = [DISCUSSION_INPUT, ROW_INPUT];
-
-fn item_frontmatter(text: &str, input: &PlannerInput) -> Result<Vec<(String, Value)>, String> {
-    let (front, _) = split_frontmatter(text).ok_or(input.frontmatter_missing)?;
-    let doc = parse(front.as_bytes(), Profile::Tool, input.file).map_err(|e| e.to_string())?;
-    match doc.value() {
-        Value::Map(entries) => Ok(entries.clone()),
-        _ => Err(input.frontmatter_missing.to_owned()),
-    }
-}
-
-fn scalar_of(entries: &[(String, Value)], key: &str) -> Option<String> {
-    entries.iter().find_map(|(k, v)| match v {
-        Value::Str(s) if k == key && !s.is_empty() => Some(s.clone()),
-        _ => None,
-    })
-}
-
-/// Decides a planner start from the discussion text. `machine` is this machine's Identity id and `planner` the
-/// head name. A discussion with no `host` is claimable; one whose `host` is this machine is ours only for the same
-/// planner name (a gone planner's claim is raised, never taken over); another machine's claim is refused.
-pub fn planner_claim(
-    text: &str,
-    planner: &str,
-    machine: &str,
-    input: &PlannerInput,
-) -> PlannerClaim {
-    let entries = match item_frontmatter(text, input) {
-        Ok(entries) => entries,
-        Err(code) => return PlannerClaim::Refused(code),
-    };
-    match scalar_of(&entries, "host") {
-        None => PlannerClaim::Claim,
-        Some(host) if host != machine => {
-            PlannerClaim::Refused(format!("held-other-machine:{host}"))
-        }
-        Some(_) => match scalar_of(&entries, "planner") {
-            Some(held) if held == planner => PlannerClaim::Ours,
-            Some(held) => PlannerClaim::Refused(format!("held-claimed:{held}")),
-            None => PlannerClaim::Claim,
-        },
-    }
-}
 
 /// True when the body carries an ATX heading (1 to 6 `#`, a space, then `text`, trailing whitespace ignored)
 /// outside fenced code blocks (opened by three backticks or three tildes).
@@ -762,11 +713,11 @@ pub fn claim_planner_on_record(
     if let Some(host) = &facts.host {
         let held = facts.holder.clone().unwrap_or_default();
         return Ok(if host != machine {
-            PlannerClaim::Refused(format!("held-other-machine:{host}"))
+            PlannerClaim::Refused(fgos_work_item::held_other_machine_text(host))
         } else if held == planner {
             PlannerClaim::Ours
         } else {
-            PlannerClaim::Refused(format!("held-claimed:{held}"))
+            PlannerClaim::Refused(fgos_work_item::held_claimed_text(&held))
         });
     }
     let status = if input.kind == "discussion" {

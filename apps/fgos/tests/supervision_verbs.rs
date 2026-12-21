@@ -229,6 +229,8 @@ impl Scene {
             fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
         }
         fgos_identity::machine::mint_here(&root.join("state")).unwrap();
+        // A claim ref is signed with the machine key.
+        fgos_identity::signing::mint_key(&root.join("state")).unwrap();
         // The detection definition and the pace file, untracked beside the project.
         fs::create_dir_all(project.join("defs")).unwrap();
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

@@ -38,6 +38,15 @@ impl World {
     }
 }
 
+/// A text field of a world object; empty when the vector leaves it out.
+fn world_text(object: &serde_json::Map<String, Value>, key: &str) -> String {
+    object
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
 impl StartPorts for World {
     fn rotation_holds(&self, _: &str, _: &str) -> bool {
         self.w["rotationHolds"] == json!(true)
@@ -79,18 +88,14 @@ impl StartPorts for World {
     fn claim_planner(&self, _: &Task, _: &str) -> Result<(), HeadRefusal> {
         self.refuse("claim")
     }
-    fn origin_plan(&self, _: &str) -> Result<Option<String>, String> {
+    fn origin_claim(&self, _: &str) -> Result<Option<start::OriginClaim>, String> {
         match &self.w["origin"] {
             Value::String(_) => Err("unreadable".into()),
-            Value::Object(front) => {
-                let meta = front
-                    .iter()
-                    .map(|(k, v)| (k.clone(), fgos_yaml_doc::Value::from_json(v)))
-                    .collect();
-                Ok(Some(
-                    fgos_yaml_doc::write_frontmatter(meta, "# plan\n", "plan.md").unwrap(),
-                ))
-            }
+            Value::Object(claim) => Ok(Some(start::OriginClaim {
+                host: world_text(claim, "host"),
+                holder: world_text(claim, "lead"),
+                running: world_text(claim, "status") == "running",
+            })),
             _ => Ok(None),
         }
     }

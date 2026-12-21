@@ -1954,6 +1954,8 @@ impl ClaimRef for PublishedClaim {
         Ok(ClaimHolder {
             holder: self.holder.clone(),
             host: self.host.clone(),
+            handle: String::new(),
+            epoch: 0,
             base: self.base.clone(),
             claim_ref: self.claim_ref.clone(),
         })

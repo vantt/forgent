@@ -71,8 +71,22 @@ pub trait Clock {
 pub struct ClaimHolder {
     pub holder: String,
     pub host: String,
+    /// The Identity handle of the session that took the claim (resolved by the door, never given by a caller).
+    pub handle: String,
+    /// The claim's generation: `create` writes 1, `advance` keeps it, a ref written before epochs reads as 0.
+    pub epoch: u64,
     pub base: String,
     pub claim_ref: String,
+}
+
+/// The one text of `held-other-machine:<host>`: every builder and reader of that refusal goes through it.
+pub fn held_other_machine_text(host: &str) -> String {
+    format!("held-other-machine:{host}")
+}
+
+/// The one text of `held-claimed:<role>`.
+pub fn held_claimed_text(holder: &str) -> String {
+    format!("held-claimed:{holder}")
 }
 
 /// The cross-machine claim ref of a plan or discussion (a compare-and-swap on origin). The crate calls this

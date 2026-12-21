@@ -105,6 +105,7 @@ impl View {
                     host: e.host.clone(),
                     base: e.base.clone(),
                     claim_ref: e.claim_ref.clone(),
+                    epoch: e.epoch.unwrap_or(0),
                 });
                 if let Some(d) = &e.deviation {
                     self.deviations.push(RecordedDeviation {

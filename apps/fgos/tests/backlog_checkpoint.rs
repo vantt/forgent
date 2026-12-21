@@ -2181,6 +2181,8 @@ mod verb {
             }
 
             fgos_identity::machine::mint_here(&state).unwrap();
+            // A claim ref is signed with the machine key.
+            fgos_identity::signing::mint_key(&state).unwrap();
             std::env::set_var("FGOS_STATE_ROOT", &state);
             std::env::set_var("HOME", root.join("home"));
 

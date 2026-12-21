@@ -109,6 +109,9 @@ pub struct Claim {
     pub host: String,
     pub base: Option<String>,
     pub claim_ref: Option<String>,
+    /// The claim's generation; a claim recorded before epochs reads as 0.
+    #[serde(default)]
+    pub epoch: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

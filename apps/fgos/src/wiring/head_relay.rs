@@ -914,38 +914,6 @@ fn backlog_row_task(root: &Path, id: &str) -> Result<Task, Refusal> {
     }
 }
 
-/// The `plans/<dir>/plan.md` text at origin's tip of the trunk (the tip the last fetch saw; no Git is spawned), or
-/// `None` when that tip has no such plan. A tip that cannot be read is the error.
-pub fn origin_plan_text(root: &Path, dir: &str) -> Result<Option<String>, String> {
-    let (driver, repo) = GitDriver::open_at(root)
-        .ok()
-        .flatten()
-        .ok_or("the project is not a readable repository")?;
-    let trunk = match driver.resolve_trunk(&repo, None) {
-        Ok(TrunkFact::Known { trunk, .. }) => trunk,
-        _ => return Err("the trunk of this project is not known".into()),
-    };
-    let branch = trunk.as_str().trim_start_matches("refs/heads/").to_owned();
-    let tip = tip_of(&driver, &repo, &format!("refs/remotes/origin/{branch}"))
-        .ok_or_else(|| format!("origin/{branch} cannot be resolved"))?;
-    let path = format!("plans/{dir}/plan.md");
-    let read = driver
-        .read_paths_at(&repo, &tip, &[path.as_bytes().to_vec()], MAX_PLAN_BYTES)
-        .map_err(|e| format!("{path} at the origin tip could not be read: {e:?}"))?;
-    match read.into_iter().next().map(|r| r.value) {
-        Some(PathValue::Blob(bytes)) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
-        Some(PathValue::Absent) | None => Ok(None),
-        Some(other) => Err(format!(
-            "{path} at the origin tip could not be read: {other:?}"
-        )),
-    }
-}
-
-/// A frontmatter scalar of a plan text (quotes dropped), empty when it names none.
-pub fn plan_field(text: &str, key: &str) -> String {
-    frontmatter_field(text, key)
-}
-
 const DISCUSSION_ROOT: &str = "plans/discussions";
 
 fn topic_of(dir: &str) -> &str {

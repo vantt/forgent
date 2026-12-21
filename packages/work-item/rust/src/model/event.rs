@@ -402,6 +402,9 @@ pub struct ArtifactClaimSet {
     pub base: Option<String>,
     #[serde(default, rename = "claimRef", skip_serializing_if = "Option::is_none")]
     pub claim_ref: Option<String>,
+    /// The claim ref's epoch when the take was recorded; absent on a fact recorded before epochs (reads as 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<u64>,
     /// Set only when the take differs from the owner lens's advice; `--advance` and `--release` record none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deviation: Option<Deviation>,

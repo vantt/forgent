@@ -422,6 +422,7 @@
         "host": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
         "base": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
         "claimRef": { "type": "string", "pattern": "^refs/fgos/claims/(plan|discussion)/[A-Za-z0-9._-]+$" },
+        "epoch": { "type": "integer", "minimum": 0, "description": "The claim ref's epoch (1 at creation, kept by an advance); absent reads as 0." },
         "writer": { "$ref": "#/$defs/writer" },
         "baseVersion": { "$ref": "#/$defs/baseVersion" },
         "idempotencyKey": { "$ref": "#/$defs/text" },

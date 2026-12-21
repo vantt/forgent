@@ -96,6 +96,8 @@ impl ClaimRef for MemoryClaims {
         let claim = ClaimHolder {
             holder: holder.into(),
             host: host.into(),
+            handle: String::new(),
+            epoch: 1,
             base: base.into(),
             claim_ref: format!("refs/fgos/claims/{artifact}"),
         };
@@ -151,6 +153,20 @@ fn fixture_fence(root: &Path) {
         "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
     )
     .unwrap();
+}
+
+/// The machine state root of `machine` under `base`: its id is `machine` and it holds a key, so the refs it writes
+/// carry a signature that checks against the host they name. Made once; every call answers the same directory.
+fn machine_state(base: &Path, machine: &str) -> PathBuf {
+    let dir = base.join(format!("state-{machine}"));
+    if !dir.join("machine-id").exists() {
+        fs::create_dir_all(&dir).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(dir.join("machine-id"), format!("{machine}\n")).unwrap();
+        fgos_identity::signing::mint_key(&dir).unwrap();
+    }
+    dir
 }
 
 fn scratch(label: &str) -> PathBuf {
@@ -1466,6 +1482,121 @@ fn a_plan_set_ready_by_the_holder_of_its_claim_releases_that_claim() {
 }
 
 #[test]
+fn a_plan_that_goes_done_or_withdrawn_releases_the_claim_this_machine_holds_whoever_writes_it() {
+    for (status, other_writer) in [("done", false), ("withdrawn", false), ("done", true)] {
+        let scene = Scene::new(&format!("closing-releases-{status}-{other_writer}"));
+        let (holder, other, claims, pending) = (
+            who("m1", true),
+            Who(CallerInfo {
+                handle: "kim".into(),
+                roles: vec!["secretary".into()],
+                machine: "m1".into(),
+                is_agent: true,
+            }),
+            scene.claims(),
+            PendingFileStore::under(&scene.project),
+        );
+        let cache = scene.base.join("c.json");
+        let by_holder = scene.door(&holder, &claims, &cache, &pending);
+        let by_other = scene.door(&other, &claims, &cache, &pending);
+        by_holder
+            .claim(PLAN, "lead", None, None, &WriteOpts::default())
+            .unwrap();
+        by_holder
+            .set_artifact(PLAN, "running", None, None, &WriteOpts::default())
+            .unwrap();
+        let closer = if other_writer { &by_other } else { &by_holder };
+        closer
+            .set_artifact(PLAN, status, Some("closed"), None, &WriteOpts::default())
+            .unwrap();
+        assert!(
+            claims.read_holder(PLAN).unwrap().is_none(),
+            "{status}: the claim ref is gone"
+        );
+        assert!(
+            by_holder.view().unwrap().artifacts[PLAN].claim.is_none(),
+            "{status}: the view folds the release"
+        );
+    }
+}
+
+#[test]
+fn a_signed_claim_ref_carries_handle_and_epoch_and_a_forged_or_legacy_ref_is_judged_on_read() {
+    let scene = Scene::new("signed-claims");
+    let reference = "refs/fgos/claims/plan/261201-0000-example";
+    let open = |machine: &str| {
+        GitClaims::open(
+            &scene.project,
+            &machine_state(&scene.base, machine),
+            machine,
+            machine,
+        )
+        .unwrap()
+        .with_handle("sam")
+    };
+    let (m1, m2) = (open("m1"), open("m2"));
+    let made = m1.create(PLAN, "lead", "m1", "base").unwrap();
+    assert_eq!((made.epoch, made.handle.as_str()), (1, "sam"));
+    let message = git(&scene.remote, &["show", "-s", "--format=%B", reference]);
+    let doc: Value = serde_json::from_str(&message).unwrap();
+    assert_eq!(doc["epoch"], 1);
+    assert_eq!(doc["handle"], "sam");
+    assert_eq!(doc["sig"]["machineId"], "m1");
+    // Another machine reads it: the signature holds and names the host.
+    let read = m2.read_holder(PLAN).unwrap().unwrap();
+    assert_eq!((read.host.as_str(), read.epoch), ("m1", 1));
+    // An advance by the same machine keeps the epoch.
+    let next = m1.advance(PLAN, "successor", "base-2").unwrap();
+    assert_eq!(next.epoch, 1);
+
+    // Publish a ref commit by hand, forced over the claim: `message` is its whole text.
+    let publish = |message: &str| {
+        let tree = git(&scene.project, &["hash-object", "-t", "tree", "/dev/null"]);
+        let commit = git(&scene.project, &["commit-tree", &tree, "-m", message]);
+        git(
+            &scene.project,
+            &[
+                "push",
+                "-q",
+                "--force",
+                "origin",
+                &format!("{commit}:{reference}"),
+            ],
+        );
+    };
+    // Changing a signed field breaks the signature.
+    let mut forged: Value = serde_json::from_str(&git(
+        &scene.remote,
+        &["show", "-s", "--format=%B", reference],
+    ))
+    .unwrap();
+    forged["holder"] = "intruder".into();
+    publish(&forged.to_string());
+    assert_eq!(
+        m2.read_holder(PLAN).unwrap_err().code,
+        "claim-signature-invalid"
+    );
+    // A signature by m1 on a ref that names m2 as its host is refused too.
+    let mut other_host = forged.clone();
+    other_host["holder"] = "successor".into();
+    other_host["host"] = "m2".into();
+    publish(&other_host.to_string());
+    assert_eq!(
+        m1.read_holder(PLAN).unwrap_err().code,
+        "claim-signature-invalid"
+    );
+    // A ref written before signatures has no epoch, handle or signature: it reads as epoch 0 and still works.
+    publish(
+        r#"{"holder":"lead","host":"m1","base":"old","at":"2026-01-01T00:00:00Z","nonce":"x"}"#,
+    );
+    let legacy = m2.read_holder(PLAN).unwrap().unwrap();
+    assert_eq!((legacy.epoch, legacy.handle.as_str()), (0, ""));
+    let advanced = m1.advance(PLAN, "lead", "new").unwrap();
+    assert_eq!(advanced.epoch, 0, "an advance keeps even the legacy epoch");
+    m1.delete(PLAN, "lead").unwrap();
+}
+
+#[test]
 fn two_machine_claims_end_with_one_holder() {
     let scene = Scene::new("claims");
     // Replaces the memory-table exclusion proof: only a real remote rejection can prove this boundary.
@@ -1492,9 +1623,9 @@ fn two_machine_claims_end_with_one_holder() {
         .into_iter()
         .map(|(machine, root, cache)| {
             let (log, registry, base) = (scene.log.clone(), &scene.registry, &scene.base);
-            let barrier = barrier.clone();
+            let (barrier, state) = (barrier.clone(), machine_state(base, machine));
             s.spawn(move || {
-                let claims = GitClaims::open(&root, base, machine, machine).unwrap();
+                let claims = GitClaims::open(&root, &state, machine, machine).unwrap();
                 let (me, pending) = (who(machine, true), PendingFileStore::under(&root));
                 barrier.wait();
                 let cache = base.join(cache);
@@ -1521,7 +1652,13 @@ fn two_machine_claims_end_with_one_holder() {
     let view = scene.log.read_since(0).unwrap();
     let view = fgos_work_item::model::view::View::fold_converging(view);
     let view = serde_json::to_value(&view.artifacts[PLAN]).unwrap();
-    let claims = GitClaims::open(&scene.project, &scene.base, "m1", "reader").unwrap();
+    let claims = GitClaims::open(
+        &scene.project,
+        &machine_state(&scene.base, "m1"),
+        "m1",
+        "reader",
+    )
+    .unwrap();
     assert_eq!(
         view["claim"]["holder"], "lead",
         "one claim fact in the store"
@@ -1540,8 +1677,15 @@ fn two_machine_claims_end_with_one_holder() {
     } else {
         (&second, &first, "m1")
     };
-    let winner = GitClaims::open(winning_root, &scene.base, host, host).unwrap();
-    let loser = GitClaims::open(losing_root, &scene.base, loser, loser).unwrap();
+    let winner =
+        GitClaims::open(winning_root, &machine_state(&scene.base, host), host, host).unwrap();
+    let loser = GitClaims::open(
+        losing_root,
+        &machine_state(&scene.base, loser),
+        loser,
+        loser,
+    )
+    .unwrap();
     assert_eq!(
         loser.advance(PLAN, "successor", "base").unwrap_err().code,
         "held-other-machine"
@@ -1557,7 +1701,13 @@ fn two_machine_claims_end_with_one_holder() {
         "",
         "initial claim is parentless"
     );
-    let next_writer = GitClaims::open(winning_root, &scene.base, host, "new-session").unwrap();
+    let next_writer = GitClaims::open(
+        winning_root,
+        &machine_state(&scene.base, host),
+        host,
+        "new-session",
+    )
+    .unwrap();
     let successor = next_writer.advance(PLAN, "successor", "new-base").unwrap();
     assert_eq!(successor.host, host);
     assert_eq!(
@@ -1581,11 +1731,7 @@ fn host_claim_publication_and_release_obey_the_record_lock_order() {
     // Direct adapter proofs do not hold the host's record mutex. This wiring
     // proof carries that real mutex through seal and Remote admission to the origin.
     let scene = Scene::new("host-claim-locks");
-    let state = scene.base.join("state");
-    fs::create_dir(&state).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
-    fgos_identity::machine::mint_here(&state).unwrap();
+    let state = machine_state(&scene.base, "m1");
     git(&scene.project, &["config", "fgos.machineid", "m1"]);
     let caller = portfolio::AddCaller {
         persona: "lead".into(),
@@ -1635,7 +1781,13 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
     let scene = Scene::new("release");
     let (me, claims, pending) = (
         who("m1", true),
-        GitClaims::open(&scene.project, &scene.base, "m1", "writer").unwrap(),
+        GitClaims::open(
+            &scene.project,
+            &machine_state(&scene.base, "m1"),
+            "m1",
+            "writer",
+        )
+        .unwrap(),
         PendingFileStore::under(&scene.project),
     );
     let door = Door {
@@ -1684,8 +1836,13 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
         ("m2", "held-other-machine:m2"),
         ("m1", "held-claimed:reviewer"),
     ] {
-        let replacement =
-            GitClaims::open(&scene.project, &scene.base, machine, "replacement").unwrap();
+        let replacement = GitClaims::open(
+            &scene.project,
+            &machine_state(&scene.base, machine),
+            machine,
+            "replacement",
+        )
+        .unwrap();
         replacement
             .create("discussion:replacement", "reviewer", machine, "new-base")
             .unwrap();
@@ -1703,8 +1860,14 @@ fn a_released_claim_frees_the_ref_for_another_holder() {
             .unwrap()
             .with_git_program(&wrapper)
             .unwrap();
-        let releasing =
-            GitClaims::open_with_driver(&scene.project, driver, "m1", "release-race").unwrap();
+        let releasing = GitClaims::open_with_driver(
+            &scene.project,
+            driver,
+            &machine_state(&scene.base, "m1"),
+            "m1",
+            "release-race",
+        )
+        .unwrap();
         let before = scene.log.read_since(0).unwrap().len();
         let race_door = Door {
             claims: &releasing,
