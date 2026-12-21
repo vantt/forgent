@@ -16,7 +16,10 @@ cách đồng thời, mỗi máy phát tín hiệu còn sống, hỏi có phải
 ds-64l3h22msc (đang mở/tạm dừng, chưa có code, spike bus/connector chưa chạy). Vòng 4: owner yêu cầu liệt
 kê rõ các tình huống sự cố trước khi chọn giải pháp (nêu ví dụ: máy mất mạng nhưng việc trên máy vẫn chạy). Danh mục ở
 §3 "Tình huống sự cố" (S1-S11); owner "ok" (vòng 5) và hỏi cách xử lý. Phương án đề xuất ở §3 "Phương án xử lý"
-(P1-P6), chưa chốt. Câu đang mở: V17 — ngưỡng giành tự động hay supervisor quyết.
+(P1-P6), chưa chốt. Vòng 6: owner chọn A cho V17 (supervisor máy còn sống tự giành khi tín hiệu bền
+cũ quá T, ghi lý do, báo owner). Đã chốt D1 (phạm vi), D2 (hai tín hiệu, quyết định trên origin). Chủ sở hữu:
+work-item (claim), identity (máy, presence), supervision (hàng đợi), land (V18). Câu đang mở: V19 — cửa nào phải chặn
+(fencing) và chặn kiểu gì khi máy đang offline.
 
 ## 2. Mục tiêu & đề bài
 
@@ -44,7 +47,9 @@ và của sự kiện điều phối) biết máy, có chủ rõ, và có đư�
 | V13 | Phạm vi chủ đề | owner chọn A (2026-12-21), chờ giữ ổn định qua vòng sau để mint D-ID | Một cơ chế sở hữu biết máy cho item + sự kiện điều phối, có phục hồi, dọn V6 |
 | V14 | (owner chọn hướng 2026-12-21: hai cách đồng thời — tín hiệu còn sống mỗi máy + giành lại qua ref; chờ vòng sau để mint) Phục hồi khi máy giữ chết: không thể chứng minh máy kia còn sống nếu không có tín hiệu định kỳ; nền hiện tại cố ý không heartbeat ("no daemon", publish "never on a timer", `docs/platform/identity/spec.md` §5; git spec bỏ TTL/heartbeat lock). Ứng viên: (a) takeover tường minh có lý do + fencing bằng tip ref; (b) lease gia hạn định kỳ trên ref; (c) beacon máy định kỳ qua event store | đã có hướng | Remote liveness hiện là `remote` (chưa chứng minh) |
 | V15 | Tín hiệu còn sống thuộc fgosd? ds-64l3h22msc D5: liveness là tín hiệu trên bus, "safe to lose", cái phải sống sót thì ghi Event Store trước; D10: connector nối fgosd các máy (Tailscale/LAN, tin bằng Identity pins); D13/D20/D21: việc một-lần-mỗi-project quyết bằng create-only ref trên origin, "no leader and no lease". Vậy tín hiệu = connector của fgosd (nhanh, có thể mất); quyết định giành lại = CAS trên ref origin (bền). fgosd chưa có code → cần sàn tạm (timer OS qua managed-unit door, D8) hoặc chờ | rõ phần đối chiếu; câu hỏi "im lặng thì tự giành hay báo supervisor" hoãn, chờ danh mục S1-S11 | Ràng buộc với ds-64l3h22msc: không nhân đôi bus/connector |
-| V17 | Ai bấm giành khi P3(b) cũ quá T: tự động (supervisor máy còn sống, ghi lý do, báo owner) hay supervisor nhận sự kiện rồi tự quyết | **đang hỏi owner** | Có P2 thì giành nhầm chỉ tốn công trùng |
+| V17 | Ai bấm giành khi P3(b) cũ quá T: tự động (supervisor máy còn sống, ghi lý do, báo owner) hay supervisor nhận sự kiện rồi tự quyết | owner chọn A (2026-12-21): supervisor máy còn sống tự giành, ghi lý do, báo owner một dòng; T mặc định 30 phút, chỉnh trong config; chờ vòng sau để mint | Có P2 thì giành nhầm chỉ tốn công trùng |
+| V18 | Chủ sở hữu theo authority model (`fgos coding authority locate`): claim ref → `work-item`; máy, khoá, presence → `identity`; hàng đợi sự kiện → `supervision`; chặn ở land → `land`. Không cần component mới | rõ | presence đặt ở `identity` là đề xuất của shaper |
+| V19 | Cửa nào chặn theo epoch: land và claim đi qua origin nên chặn cứng được; nhưng `backlog set/link` ghi event cục bộ, chạy được khi offline — chặn cứng thì máy offline không ghi được gì | **đang hỏi owner** | |
 
 ### Tình huống sự cố {#failure-scenarios}
 
@@ -115,6 +120,8 @@ Phụ thuộc: P3(a) chờ fgosd (ds-64l3h22msc); P1, P2, P3(b), P4-P6 không ch
 
 | D-ID | Quyết định | Vòng | Nguồn |
 |------|-----------|------|-------|
+| D1 | Phạm vi: một cơ chế sở hữu biết máy cho cả item (plan, discussion) lẫn sự kiện điều phối, có đường phục hồi khi máy giữ không còn, kèm dọn lệch spec/code (V6) | 2→6 | owner "A" vòng 2, giữ nguyên tới vòng 6 |
+| D2 | Hai cách đồng thời: mỗi máy phát tín hiệu còn sống (nhanh, có thể mất — connector của fgosd theo ds-64l3h22msc D5/D10), còn việc giành lại là thao tác bền trên ref ở origin; tín hiệu là bằng chứng, không phải quyết định | 3→6 | owner vòng 3, giữ qua vòng 4-6 |
 
 ## 5. Q&A log
 
@@ -131,6 +138,7 @@ Phụ thuộc: P3(a) chờ fgosd (ds-64l3h22msc); P1, P2, P3(b), P4-P6 không ch
   mạng, nhưng những gì nó đang xử lý thì vẫn tiếp diễn trên máy đó". Shaper kiểm land (`land.rs:487-509`: không kiểm
   máy giữ claim) và viết danh mục S1-S11.
 - 2026-12-21 — Owner: "ok, vậy cách xử lý là sao". Shaper kiểm timer OS đã có (`timer.rs`) và đề xuất P1-P6; hỏi V17.
+- 2026-12-21 — Owner trả lời V17: "A". Shaper chạy `fgos coding authority locate` (V18), mint D1, D2; hỏi V19.
 
 ## 6. Thiết kế đã chốt {#design}
 
