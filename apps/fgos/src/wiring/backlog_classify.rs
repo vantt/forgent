@@ -33,9 +33,75 @@ impl FactSink for SetDoor<'_> {
             value: Some(facts),
             ..DoorCall::default()
         };
-        backlog_host::run_call(self.root, self.payload_root, &call, self.caller)
-            .map(|_| ())
-            .map_err(|r| format!("{}: {}", r.code, r.detail))
+        retry_busy(&BUSY_WAITS_MS, std::thread::sleep, || {
+            backlog_host::run_call(self.root, self.payload_root, &call, self.caller)
+                .map(|_| ())
+                .map_err(|r| (r.code == "lock-busy", format!("{}: {}", r.code, r.detail)))
+        })
+    }
+}
+
+/// Seconds-scale pauses between the tries of a write the record lock refused (`lock-busy`): the lock is held by
+/// other sessions' writes, so a sure answer is retried a few times instead of being dropped and asked again later.
+const BUSY_WAITS_MS: [u64; 4] = [2_000, 5_000, 10_000, 20_000];
+
+/// Runs `attempt`; while it fails as busy (`(true, why)`), pauses with the next of `waits_ms` and tries again. The
+/// last failure, busy or not, is the answer. `pause` is the clock seam (a test passes a recorder).
+fn retry_busy(
+    waits_ms: &[u64],
+    mut pause: impl FnMut(std::time::Duration),
+    mut attempt: impl FnMut() -> Result<(), (bool, String)>,
+) -> Result<(), String> {
+    let mut waits = waits_ms.iter();
+    loop {
+        match attempt() {
+            Ok(()) => return Ok(()),
+            Err((true, why)) => match waits.next() {
+                Some(ms) => pause(std::time::Duration::from_millis(*ms)),
+                None => return Err(why),
+            },
+            Err((false, why)) => return Err(why),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::retry_busy;
+    use std::time::Duration;
+
+    #[test]
+    fn a_busy_write_is_retried_after_each_pause_and_then_succeeds() {
+        let mut tries = 0;
+        let mut pauses = Vec::new();
+        let out = retry_busy(&[1, 2, 3], |d| pauses.push(d), || {
+            tries += 1;
+            if tries < 3 { Err((true, "busy".into())) } else { Ok(()) }
+        });
+        assert_eq!(out, Ok(()));
+        assert_eq!(pauses, vec![Duration::from_millis(1), Duration::from_millis(2)]);
+    }
+
+    #[test]
+    fn a_busy_write_gives_up_after_the_last_pause_and_names_why() {
+        let mut tries = 0;
+        let out = retry_busy(&[1, 2], |_| {}, || {
+            tries += 1;
+            Err((true, "lock-busy: held".into()))
+        });
+        assert_eq!(out, Err("lock-busy: held".to_owned()));
+        assert_eq!(tries, 3);
+    }
+
+    #[test]
+    fn a_refusal_that_is_not_busy_is_not_retried() {
+        let mut tries = 0;
+        let out = retry_busy(&[1, 2], |_| {}, || {
+            tries += 1;
+            Err((false, "stale-base".into()))
+        });
+        assert_eq!(out, Err("stale-base".to_owned()));
+        assert_eq!(tries, 1);
     }
 }
 

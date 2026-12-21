@@ -32,10 +32,15 @@ kinds:
       benefit is the item's main purpose.
     threshold: 0.6
     enabled: true
-  row-effort-risk:
+  row-effort:
     instructions: >-
-      How large and how risky is the work item in the submitted text? Pick the one option that pairs its effort
-      (small, medium or large) with its risk (low, medium or high). Risk is high when it changes a locked law,
-      shared state or many readers, and low when it is easy to reverse.
+      How large is the work item in the submitted text? Pick the one option that fits its effort: small is hours,
+      medium a day or two, large several days.
+    threshold: 0.6
+    enabled: true
+  row-risk:
+    instructions: >-
+      How risky is the work item in the submitted text? Risk is high when it changes a locked law, shared state or
+      many readers, medium when it touches shared code, and low when it is easy to reverse.
     threshold: 0.6
     enabled: true
