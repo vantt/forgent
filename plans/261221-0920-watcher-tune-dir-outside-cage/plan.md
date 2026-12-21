@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "fgos watcher tune --dir is documented and proven for callers outside the project, and the cage refusal is stated"
-status: draft
+status: done
 blockedBy: []
 source:
   - p-y73mdm6bb5
