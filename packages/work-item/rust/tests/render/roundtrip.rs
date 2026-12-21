@@ -83,7 +83,12 @@ fn view_of_item_file(text: &str) -> View {
         merged_into: str_of(&f, "mergedInto"),
         ..Default::default()
     });
-    item_view(c)
+    let mut view = item_view(c);
+    // A theme is set by the goal-list event, not by the creation event, so it joins the view here.
+    for item in view.items.values_mut() {
+        item.strategic_theme = str_of(&f, "strategicTheme");
+    }
+    view
 }
 
 #[test]
