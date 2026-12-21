@@ -130,7 +130,7 @@ fn the_door_composes_a_worker_start_from_the_compiled_set_and_writes_one_start_c
         "example-rule"
     );
     assert!(
-        written[0]["refs"].as_array().map_or(true, Vec::is_empty),
+        written[0]["refs"].as_array().is_none_or(Vec::is_empty),
         "no launch, no ref"
     );
     let (code, answer) = compose(

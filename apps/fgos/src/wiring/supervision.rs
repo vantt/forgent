@@ -3727,7 +3727,7 @@ fn run_wake(
             read: RefCell::new(Vec::new()),
             plans: RefCell::new(Vec::new()),
         };
-        let outcome = wake::wake(
+        wake::wake(
             &wake::ScheduledPorts {
                 admission: ports,
                 keeper: keeper::Ports {
@@ -3739,8 +3739,7 @@ fn run_wake(
             },
             &wake_settings(root),
             wake::Trigger { trigger, subject },
-        );
-        outcome
+        )
     })
 }
 
