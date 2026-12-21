@@ -1,29 +1,60 @@
 ---
 id: ds-czb3fvckeo
-title: "Host-aware claims and orchestration events: host id on every claim and coordination event, and pinning an item to a host"
+title: "Host-aware claims"
 status: open
-source:
-  - p-4eaehl47am
+source: []
 created: 2026-12-21
 ---
 
-# Host-aware claims and orchestration events
+discussion: open
 
-## 1. Opening request (owner via Miu, 2026-12-21)
+## 1. Trạng thái hiện tại
 
-Upgrade the claim mechanism, and make every watcher, keeper and supervisor coordination event carry the id of the
-host it came from, so orchestration decides by machine and one machine never takes work another already holds.
+Vòng 1 (2026-12-21). Đã quét xong hiện trạng (a) claim và (b) sự kiện điều phối; kết quả ở §3 (V1-V12),
+các điểm then chốt đã đối chiếu lại với source. Chưa chốt gì. Câu đang mở với owner: phạm vi chủ đề
+"host-aware" bao trùm cái nào — chỉ claim ref của plan/discussion, hay cả hàng đợi sự kiện điều phối (V7-V10).
 
-Use cases the owner named:
-- Before an item is claimed or handed out, the owner can hint which machine will do that item.
-- The owner can pin the whole lifecycle of an item to one machine; only after that machine releases it may another
-  machine take it.
+## 2. Mục tiêu & đề bài
 
-## 2. Starting points for the shaper
+Nháp (chưa duyệt): fgOS chạy trên nhiều máy chung một origin. Hiện chỉ claim của plan/discussion biết máy, và
+nó không có cách phục hồi khi máy giữ chết. Hàng đợi sự kiện điều phối thì hoàn toàn không biết máy: hai supervisor
+có thể cùng xử lý một việc, và việc chỉ máy A xử lý được có thể kẹt ở máy B. Đề bài: làm cho quyền sở hữu (của item
+và của sự kiện điều phối) biết máy, có chủ rõ, và có đường phục hồi — phạm vi chính xác chờ owner (V13).
 
-- `fgos backlog claim` (ref on origin under refs/fgos/claims, refusal `held-other-machine:<host>`).
-- The supervision event queue, watcher and keeper records.
-- Open questions to settle: where the pin lives (an item fact or the claim ref); how the owner writes it; what
-  happens when the pinned machine is dead or gone; how orchestration reads filter by host.
-- Evidence seen today: rows and a workflow case that exist only on fg-server blocked the supervisor on fg-server2
-  (checkpoint-row-invalid; q-fserjjgffs).
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Vấn đề | Trạng thái | Ghi chú |
+|---|--------|------------|---------|
+| V1 | Claim thật duy nhất xuyên máy: ref `refs/fgos/claims/{plan,discussion}/<id>` trên origin; commit JSON `{holder, host, base, at, nonce}`, push create-only (`apps/fgos/src/wiring/backlog_door.rs:1403-1767`, `:1646`). Thua race → `held-other-machine:<host>` / `held-claimed:<role>` | rõ (đã kiểm) | Kèm event `work-item.artifact-claim-set/-released` (`packages/work-item/rust/src/model/event.rs:396-422`) |
+| V2 | Claim ref không có liveness/TTL/takeover; máy giữ chết thì ref treo mãi, chỉ sửa tay | rõ | `docs/platform/work-state/spec.md:60` nói thẳng "No takeover" |
+| V3 | Claim chỉ ghi role (free text, không kiểm với role của caller) + machine id; không session, không handle, commit không ký → mọi tiến trình trên cùng máy advance/release được dưới role bất kỳ | rõ | `packages/work-item/rust/src/model/artifact.rs:116`; Identity event thì có ký |
+| V4 | Hai nguồn sự thật: lead-start `origin_hold` đọc frontmatter `plan.md` (host/lead) ở tip origin, không đọc ref (`apps/fgos/src/wiring/head_session/start.rs:392-428`) → claim chưa checkpoint thì máy khác có thể không thấy | rõ (đã kiểm) | |
+| V5 | Ba khoá máy khác nhau: claim dùng Identity machine id; lead-start nhận cả handle; process liveness dùng OS hostname (`packages/process/rust/src/facts.rs:225-228`, remote → `Unknown`) | rõ | Không có ánh xạ giữa ba khoá trong claim |
+| V6 | Spec lệch code: spec nói ref tự release khi `done`/`withdrawn` — door không làm (chỉ release khi handed-to-ready, `backlog_door.rs:708`); `supervision/spec.md:85,89` + `plan-contract.md:43` còn tả cơ chế frontmatter `land --paths` cũ; "parentless" sai với advance; chuỗi `held-other-machine` dựng ở 4 nơi; `planner_claim` (`portfolio.rs:691-716`) là code chết | rõ | Ứng viên dọn RUL11 |
+| V7 | Hàng đợi sự kiện điều phối: một stream chung (`packages/supervision/rust/src/queue.rs`), open = raised − handled gộp từ mirror mọi máy; payload `{id, kind, ref, ts, reason, nextCommand}` — **không có trường máy/chủ**, không claim/lease | rõ (đã kiểm `queue.rs:160-165`) | Máy chỉ suy ra được từ ref `refs/fgos/events/<machine-id>` |
+| V8 | Mỗi máy có thể có supervisor riêng: wake đọc Identity cục bộ, "live local holder beats remote" (`docs/platform/identity/spec.md:133`), trái `supervision/spec.md:261` ("role unique per project") → sau sync, hai supervisor có thể cùng xử lý một event | suy luận từ code, chưa thử trên 2 máy | |
+| V9 | Event mắc kẹt: supervisor máy B không `session type`/đọc pane phiên ở máy A (resolve qua Identity cục bộ), nhưng `supervisor done` từ chối khi còn event mở → đóng mù hoặc kẹt `supervisor-stuck` | suy luận | `apps/fgos/src/wiring/supervision.rs:5995-6013, 6114-6125` |
+| V10 | Trễ xuyên máy: supervision event `sealOnWrite:false` → chờ seal 300s + sync 300s (~10 phút); questions thì seal ngay. Ngưỡng help-overdue 30 phút của secretary chỉ có trong config/skill, không code nào đọc | rõ | `core/config-standard/eventStore.yaml`, `secretary.yaml:12` |
+| V11 | Dedup ba kiểu: id ổn định sha256(kind|subject|ts) cho watcher; raise của caller luôn id mới (ts ms); "một lần mỗi refusal" của shaper là BTreeSet trong bộ nhớ một request server | rõ | `watcher.rs:495-499`, `head_request.rs:1663-1670` |
+| V12 | Questions: asker có `machine`, nhưng chỉ bước default lọc theo máy; `question-answered` và `successor()` bỏ qua máy (spec questions:94,255 nói phải lọc) | rõ | `supervisor.rs:235-252` |
+| V13 | Phạm vi chủ đề: chỉ claim plan/discussion, hay cả ownership của sự kiện điều phối (V7-V10), hay cả hợp nhất khoá máy (V5)? | **chưa rõ — đang hỏi owner** | |
+
+## 4. Quyết định đã chốt
+
+| D-ID | Quyết định | Vòng | Nguồn |
+|------|-----------|------|-------|
+
+## 5. Q&A log
+
+- 2026-12-21 — Owner: "trước mắt cần quét code để đánh giá cơ chế claim hiện tại đang có những gì"; "cũng đồng thời
+  tương tự cho các sự kiện điều phối". Shaper mở hai lượt quét song song (claim; sự kiện điều phối).
+- 2026-12-21 — Kết quả quét ghi vào §3 V1-V12; shaper đối chiếu lại source cho V1, V4, V6 (release), V7, V8 (identity
+  spec:133). Hỏi owner phạm vi (V13).
+
+## 6. Thiết kế đã chốt {#design}
+
+(Chưa có.)
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+(Chưa có.)
