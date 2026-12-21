@@ -594,7 +594,9 @@ impl Windows {
         }
         if can_read_memory {
             match handle.current_directory() {
-                Ok(path) => view.cwd = Some(path),
+                // A process started in a canonical path holds it with the `\\?\` prefix; every caller compares this
+                // fact with plain drive paths, so the scan states it plainly like the image path.
+                Ok(path) => view.cwd = Some(crate::path::plain_path(&path)),
                 Err(err) => unreadable.push(format!("cwd: {err}")),
             }
         } else {

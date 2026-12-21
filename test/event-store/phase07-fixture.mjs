@@ -12,7 +12,13 @@ export const loaderOptions = { descriptor: { manifest: readStagedManifest(built.
 export const addon = loadNativeAddon(loaderOptions);
 export function fixture(t, { remote = false, machine = true } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-es-p07-'));
-  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  // A verb that finds a publish due starts a detached `events sync` child whose working directory is the repository;
+  // Windows cannot remove a directory a process runs in, so the child ends first.
+  // The helper is loaded here, not at the top: `gate-probe.mjs` imports this file and must not install a temp root.
+  t.after(async () => {
+    (await import('../helpers/process-tmp-root.mjs')).waitForSealChildrenOf(temp);
+    fs.rmSync(temp, { recursive: true, force: true });
+  });
   const repo = path.join(temp, 'repo');
   execFileSync('git', ['init', '-q', repo]);
   const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();

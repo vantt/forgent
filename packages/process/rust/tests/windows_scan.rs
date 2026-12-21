@@ -90,6 +90,21 @@ fn a_child_started_in_a_directory_is_found_by_its_working_directory_and_user() {
 }
 
 #[test]
+fn a_child_started_in_a_verbatim_directory_reports_its_working_directory_plainly() {
+    let here = Scratch::new("verbatim");
+    let verbatim = here.0.canonicalize().unwrap();
+    assert!(verbatim.to_string_lossy().starts_with(r"\\?\"));
+    let child = idle_child(&verbatim, &[]);
+    let reported = view_of(&child).cwd.expect("working directory read");
+    assert!(
+        !reported.to_string_lossy().starts_with(r"\\?\"),
+        "{reported:?}"
+    );
+    assert_eq!(plain(&reported), plain(&here.0));
+    stop(child);
+}
+
+#[test]
 fn a_child_given_a_typed_directory_carries_it_in_its_argument_vector() {
     let (workspace, elsewhere) = (Scratch::new("workspace"), Scratch::new("cwd-elsewhere"));
     let dir = workspace.0.to_string_lossy().into_owned();
