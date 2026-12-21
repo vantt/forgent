@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "de093177bc56923f41c1a98587bcb1460ce137fb4ad0fe2061570a47cc33b722",
+  "payloadDigest": "e323fe759f3b3c2f31928150e4f72c51cda90bc0368b9fe132b8c950adbd31bc",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -129,7 +129,7 @@
     "apps/fgos/src/wiring/plan_lint.rs": "c833e438940b1412e821047be14323071f271e6c9e29e0ab77f3940934d689f6",
     "apps/fgos/src/wiring/portfolio.rs": "2ddcd79cb2e6151beff664418163505a3b047eb1cb81ca5e7e3c1468193560d5",
     "apps/fgos/src/wiring/presence.rs": "3df07e4eefcc18bab98d69fba7150a1797bd45f02a365903728fe91db5f8e084",
-    "apps/fgos/src/wiring/questions.rs": "146736e487c8fc3a5520a7dff1048c9f3f0d23f15411d16f509245e446f5903e",
+    "apps/fgos/src/wiring/questions.rs": "606136db7f8ff17aead88408b13d781eaccaca4bf3ce5608e73abfcedee4b487",
     "apps/fgos/src/wiring/questions_hook.rs": "118bf682f0789455eed9706cdaacc505f7e9c3bf232dce76572ec985e312a276",
     "apps/fgos/src/wiring/questions_hook_unsupported.rs": "a95f0cf73750cc8878fb8ee62c0506e4f19473d8d8721e36eb274315370bf195",
     "apps/fgos/src/wiring/resource_check.rs": "bbcc35d982c08b4e53101fdbcc0346c15f5b74076ca1c9c3832c41928ea284d1",
@@ -1326,14 +1326,14 @@
     "packages/questions/rust/src/refcheck.rs": "ad7e08996317de20bd1e769973dd450612bd2ec6324f75d465e981fa6c4249ed",
     "packages/questions/rust/src/refusal.rs": "9591c87c6cf44b40994dcfbf41b91596b40d0bbb017b51bbeb204d3a14bebbc3",
     "packages/questions/rust/src/shape.rs": "e4122f4d3f6f03a7a35d44d751b762f4ac5d56fb8bc8f4032ef23657bf36a316",
-    "packages/questions/rust/src/store.rs": "fd47e0fc40c32b4d0cbb7e06bbf3c8e610ccdb96bc1cced60954d48a01483f25",
+    "packages/questions/rust/src/store.rs": "655655b4fc9cc100216e364a85a0b9252461cbc8af984281a67a28bc0eaced72",
     "packages/questions/rust/src/time.rs": "e4d72f337c702c954d9bd87050e016a0202cf95eb505494f396c843425925469",
-    "packages/questions/rust/src/usecase.rs": "942f677fc35137a0fcd3cbb81d375dd50874e25e976df67e079af152139582f1",
+    "packages/questions/rust/src/usecase.rs": "9381b54745a1b6803a788070d5837a73ebb4946849c0223ef1e3eb413e69d3fb",
     "packages/questions/rust/tests/free_text.rs": "4ea19139755aa2203f5adc11f27e755a654f3b26144ef129ce94166ec3c85d5d",
     "packages/questions/rust/tests/recipients.rs": "f6ca22c3165b172c7cf9138c6014c3485ee00cbb1045e9ab3539fd139f662b78",
     "packages/questions/rust/tests/store_fold_source.rs": "711010d35846c3e749faa7489c98de52223a410a1b7e383930382e9063d7793f",
-    "packages/questions/rust/tests/store_real_event_store.rs": "dfdf4593f4a9fe6e306454817ca88bd144616f2cdbd1a88ebfc3ddb8a8a11c22",
-    "packages/questions/rust/tests/store_support.rs": "f6b7f58da8b251bf3f8456bc09f17b55fff827e57d9cb1e5c05cbb18c0dd92f9",
+    "packages/questions/rust/tests/store_real_event_store.rs": "61534d1f1171bb47cfb10cee9c5d6d05c338ae4328cf641eb26ed4b69361dc65",
+    "packages/questions/rust/tests/store_support.rs": "de2a1a81d7dcd1469c13b3a5adf92297bfbf17503176686134420bbe39d7472b",
     "packages/questions/rust/tests/store_usecases.rs": "63d3c32a02150a926cfbe817c01aade62938289269df9e3d391851bb9a8e1e21",
     "packages/resource-referee/rust/src/catalog.rs": "15e79fed79be4f2a81260fb0851910856638d2abbf1516c1f9bb8a27b1f887b1",
     "packages/resource-referee/rust/src/facts.rs": "74d7820562b48cdb4b5da3b665af3cb0eb1c67f2fff15d42ded34b864c607c8b",
@@ -1575,7 +1575,7 @@
     "packages/work-item/rust/benches/query.rs": "49d780be96e1b468f3583c9169d0214b15d013f7d7df887aa5dee384c26985d9",
     "packages/work-item/rust/src/lib.rs": "ef7aa7c55b874279071934174938a749e652758dc552dd08ebd281873cde7fba",
     "packages/work-item/rust/src/model/artifact.rs": "0a76581c2f35bda5f0b31ee3d2c47978f0af62ae2e87e08619ad5ceaa7cfe310",
-    "packages/work-item/rust/src/model/checks.rs": "d79dfda3e1ce89222deb4f2626146283c35d7f2673bb9c1ca74832866023c929",
+    "packages/work-item/rust/src/model/checks.rs": "17964d34d2d87f1dd8473e3bed051b8e67709ac42704f2d4b342c3c0cf3a2fce",
     "packages/work-item/rust/src/model/edges.rs": "5150ad55c49151a89cbc1fb8aaccf94e0c01aab10da7fb826483483a86a68be3",
     "packages/work-item/rust/src/model/event.rs": "b372646f8b4d7cc0b081f345d037a754c45454a87b0deb65d3288fb1499e843a",
     "packages/work-item/rust/src/model/item.rs": "5af9007552f5581dfa7bd72aec7b4d65f9d68cbdc652b1c2c57becfc4531ccc8",
@@ -2460,14 +2460,14 @@
     },
     {
       "path": "apps/fgos/src/wiring/questions.rs",
-      "line": 1064,
+      "line": 1068,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/src/wiring/questions.rs",
-      "line": 1097,
+      "line": 1101,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -4584,7 +4584,7 @@
     },
     {
       "path": "packages/questions/rust/tests/store_support.rs",
-      "line": 93,
+      "line": 102,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"

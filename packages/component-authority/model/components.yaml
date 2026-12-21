@@ -1579,7 +1579,6 @@
   spec: docs/platform/scheduler/spec.md
   status: live
   reason: The crate packages/scheduler/rust exists; verbs and adapters land in later phases of plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary.
-
 - id: choice-event-log
   canonical: choice-event-log
   aliases:
