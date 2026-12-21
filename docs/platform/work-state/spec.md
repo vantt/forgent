@@ -1316,7 +1316,7 @@ coverage: partial
 
 ## 17. Lịch sử quyết định
 
-### Rows are classified through the decide component, not a separate judge step (discussion `ds-sknrxghtdg`: facts with evidence, one pass; plan `261220-2125-one-value-order` phase 07, VO-D9, VO-D12, 2026-12-21)
+### Rows are classified through the decide component, not a separate judge step (discussion `ds-sknrxghtdg`: facts with evidence in one pass, classification a kind of the shared decide component; plan `261220-2125-one-value-order` phase 07, 2026-12-21)
 
 No new D-ADR and no locked law changes. Classification is three kinds on the one decide component (`row-mission`, `row-tier`, `row-effort-risk`), so it inherits the component's threshold, decision record and settle path instead of a judge of its own. The pass writes through the phase 01 `backlog set` door with `source: decide`; the order keeps the criteria that read mission, tier and effort-risk off until enough open rows carry them (plan decision (c), 80%). The pass runs on the real rows as a host step on a release that carries it; `coverage` in the same file reports the share of open rows carrying each fact.
 
