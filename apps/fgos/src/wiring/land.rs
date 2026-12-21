@@ -315,7 +315,7 @@ pub(crate) fn run_land(
     };
     let writer = writer();
     let remove_worktree = |path: &Path, target: &str| -> Result<(), String> {
-        super::worktree::remove_delivered(&main, &path.to_string_lossy(), target, true)
+        super::worktree::remove_delivered(&main, &path.to_string_lossy(), target, true, false)
             .map(|_| ())
             .map_err(|refusal| super::supervision::worktree_removal_refusal_code(&refusal))
     };

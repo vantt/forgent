@@ -4778,6 +4778,76 @@ fn a_detached_checkout_without_provisioning_is_created_and_removed_through_the_w
 
 #[cfg(unix)]
 #[test]
+fn the_worktree_verb_deletes_a_merged_branch_alone_or_with_its_checkout_and_names_a_kept_one() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: the_worktree_verb_deletes_a_merged_branch_alone_or_with_its_checkout_and_names_a_kept_one: running under the fgOS gate");
+        return;
+    }
+    let world = WorktreeWorld::new("worktree_branch");
+    let repo = world.repo.clone();
+    world.git(&repo, &["branch", "merged"]);
+    let alone = world.data(
+        &repo,
+        &[
+            "worktree",
+            "remove",
+            "--branch",
+            "merged",
+            "--delivered-to",
+            "main",
+            "--json",
+        ],
+    );
+    assert_eq!(alone["branchDeleted"], true, "{alone}");
+    assert!(world.git(&repo, &["branch", "--list", "merged"]).is_empty());
+
+    let checkout = world.sandbox.join("lane");
+    let target = checkout.to_str().unwrap();
+    world.data(
+        &repo,
+        &[
+            "worktree", "create", target, "--bare", "--branch", "lane", "--json",
+        ],
+    );
+    let removed = world.data(
+        &repo,
+        &[
+            "worktree",
+            "remove",
+            target,
+            "--delivered-to",
+            "main",
+            "--delete-branch",
+            "--json",
+        ],
+    );
+    assert_eq!(removed["branchDeleted"], true, "{removed}");
+    assert!(world.git(&repo, &["branch", "--list", "lane"]).is_empty());
+
+    // Not merged: alone it is the verb's refusal (4xx, code first); with a checkout the removal stands and the
+    // branch is kept with the reason.
+    world.git(&repo, &["switch", "-qc", "ahead"]);
+    fs::write(repo.join("seed.txt"), "ahead\n").unwrap();
+    world.git(&repo, &["commit", "-qam", "ahead"]);
+    world.git(&repo, &["switch", "-q", "main"]);
+    let refused = world.run(
+        &repo,
+        &[
+            "worktree",
+            "remove",
+            "--branch",
+            "ahead",
+            "--delivered-to",
+            "main",
+        ],
+    );
+    assert_ne!(refused.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("branch-not-merged"));
+    assert!(!world.git(&repo, &["branch", "--list", "ahead"]).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
 fn worktree_calls_answer_the_exit_codes_of_their_argv_shape() {
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: worktree_calls_answer_the_exit_codes_of_their_argv_shape: running under the fgOS gate");

@@ -83,7 +83,12 @@ pub enum WorktreeRequest {
     },
     Remove {
         cwd: PathBuf,
-        path: String,
+        /// The checkout to remove; `None` when only `branch` is deleted.
+        path: Option<String>,
+        /// With no `path`: the local branch to delete. With a `path`: unused (see `delete_branch`).
+        branch: Option<String>,
+        /// With a `path`: delete the branch the removed checkout was on, once it is removed and merged.
+        delete_branch: bool,
         delivered_to: String,
         discard_ignored: bool,
     },
@@ -179,9 +184,15 @@ pub fn project_worktree_request(args: &[OsString]) -> Result<WorktreeRequest, Ca
             })
         }
         Some("remove") => {
-            if positional.len() != 2 {
+            let usage = "usage: fgos worktree remove <path> [--delete-branch] --delivered-to <ref> [--discard-ignored] [--json] | fgos worktree remove --branch <name> --delivered-to <ref> [--json]";
+            let branch = named_value(&call, "branch", "worktree remove --branch requires a name")?;
+            if positional.len() != 2 - usize::from(branch.is_some()) {
+                return Err(validation(usage));
+            }
+            let delete_branch = truthy(&call, "delete-branch");
+            if branch.is_some() && (delete_branch || call.parsed().flag("discard-ignored").is_some()) {
                 return Err(validation(
-                    "usage: fgos worktree remove <path> --delivered-to <ref> [--discard-ignored] [--json]",
+                    "worktree remove --branch deletes a branch alone; --delete-branch and --discard-ignored go with a <path>",
                 ));
             }
             let delivered_to = named_value(
@@ -201,7 +212,9 @@ pub fn project_worktree_request(args: &[OsString]) -> Result<WorktreeRequest, Ca
             };
             Ok(WorktreeRequest::Remove {
                 cwd,
-                path: positional[1].clone(),
+                path: positional.get(1).cloned(),
+                branch,
+                delete_branch,
                 delivered_to,
                 discard_ignored,
             })
@@ -217,7 +230,7 @@ pub fn project_worktree_request(args: &[OsString]) -> Result<WorktreeRequest, Ca
         }
         Some(other) => Err(validation(format!("unknown worktree sub-verb: {other}"))),
         None => Err(validation(
-            "worktree requires a sub-verb: create <path> | remove <path> --delivered-to <ref> [--discard-ignored] | targets [--reap]",
+            "worktree requires a sub-verb: create <path> | remove <path> --delivered-to <ref> [--discard-ignored] [--delete-branch] | remove --branch <name> --delivered-to <ref> | targets [--reap]",
         )),
     }
 }
@@ -430,9 +443,11 @@ pub(crate) fn remove_delivered(
     path: &str,
     delivered_to: &str,
     discard_ignored: bool,
+    delete_branch: bool,
 ) -> Result<(Value, PathBuf), CategorisedRefusal> {
     let context = Context::of(cwd, None)?;
     let main = context.repo_root.clone();
+    let (state_root, writer) = (context.state_root.clone(), context.writer.clone());
     let removed = fgos_checkout::remove(&RemoveRequest {
         cwd: cwd.to_path_buf(),
         repo_root: context.repo_root,
@@ -443,7 +458,7 @@ pub(crate) fn remove_delivered(
         discard_ignored,
     })
     .map_err(refusal_of)?;
-    let answer = json!({
+    let mut answer = json!({
         "removed": true,
         "path": removed.path,
         "expectedTip": removed.expected_tip,
@@ -451,8 +466,70 @@ pub(crate) fn remove_delivered(
         "deliveredToRef": removed.delivered_to_ref,
         "evidenceDigest": removed.evidence_digest,
         "discardedIgnored": {"files": removed.discarded_files, "bytes": removed.discarded_bytes},
+        "branchDeleted": false,
+        "branchTip": Value::Null,
     });
+    // The checkout is already gone: a branch that is not merged or is claimed stays and is named, never an error.
+    if delete_branch {
+        match removed.branch.as_deref() {
+            None => answer["branchKept"] = json!("detached"),
+            Some(branch) => {
+                match delete_merged(&main, &state_root, &writer, cwd, branch, delivered_to) {
+                    Ok(deleted) => {
+                        answer["branchDeleted"] = json!(true);
+                        answer["branchTip"] = deleted.tip.into();
+                    }
+                    Err(error) => answer["branchKept"] = json!(error.message),
+                }
+            }
+        }
+    }
     Ok((answer, main))
+}
+
+fn delete_merged(
+    main: &Path,
+    state_root: &Path,
+    writer: &str,
+    cwd: &Path,
+    branch: &str,
+    delivered_to: &str,
+) -> Result<fgos_checkout::BranchDeleted, Error> {
+    fgos_checkout::delete_merged_branch(&fgos_checkout::BranchRequest {
+        cwd: cwd.to_path_buf(),
+        repo_root: main.to_path_buf(),
+        state_root: state_root.to_path_buf(),
+        writer: writer.to_owned(),
+        branch: branch.to_owned(),
+        delivered_to: delivered_to.to_owned(),
+    })
+}
+
+/// `fgos worktree remove --branch <name>`: one local branch deleted alone; a refusal is the verb's refusal.
+fn delete_branch_merged(
+    cwd: &Path,
+    branch: &str,
+    delivered_to: &str,
+) -> Result<(Value, PathBuf), CategorisedRefusal> {
+    let context = Context::of(cwd, None)?;
+    let deleted = delete_merged(
+        &context.repo_root,
+        &context.state_root,
+        &context.writer,
+        cwd,
+        branch,
+        delivered_to,
+    )
+    .map_err(refusal_of)?;
+    let answer = json!({
+        "removed": false,
+        "branchDeleted": true,
+        "branch": deleted.branch,
+        "branchTip": deleted.tip,
+        "deliveredTo": deleted.delivered_to,
+        "deliveredToRef": deleted.delivered_to_ref,
+    });
+    Ok((answer, context.repo_root))
 }
 
 /// Lists the cargo targets, and with `reap` removes the closed lanes' unused ones through `cargo clean`.
@@ -582,15 +659,25 @@ pub fn run(request: &WorktreeRequest) -> Result<Value, CategorisedRefusal> {
         WorktreeRequest::Remove {
             cwd,
             path,
+            branch,
+            delete_branch,
             delivered_to,
             discard_ignored,
-        } => {
-            let (mut answer, main) = remove_delivered(cwd, path, delivered_to, *discard_ignored)?;
-            // A delivered removal is where a land used to end: the shared land target is trimmed here when it is
-            // over its budget and idle. The trim never fails the removal; its result is part of the answer.
-            answer["landTarget"] = trim_land_target(&main);
-            Ok(answer)
-        }
+        } => match path {
+            Some(path) => {
+                let (mut answer, main) =
+                    remove_delivered(cwd, path, delivered_to, *discard_ignored, *delete_branch)?;
+                // A delivered removal is where a land used to end: the shared land target is trimmed here when it
+                // is over its budget and idle. The trim never fails the removal; its result is part of the answer.
+                answer["landTarget"] = trim_land_target(&main);
+                Ok(answer)
+            }
+            None => {
+                let name = branch.as_deref().unwrap_or_default();
+                let (deleted, _) = delete_branch_merged(cwd, name, delivered_to)?;
+                Ok(deleted)
+            }
+        },
         WorktreeRequest::Targets { cwd, reap } => run_targets(cwd, *reap),
         WorktreeRequest::Resync {
             cwd,

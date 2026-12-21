@@ -1,7 +1,9 @@
 use crate::provision::{file_digest, untracked_entries};
 use crate::record::{self, Placed, Record};
 use crate::{git, Error, ErrorKind, Result};
-use fgos_git::{GitDriver, IgnoredBytes, Oid, WorktreeDelivery};
+use fgos_git::{
+    GitDriver, IgnoredBytes, Inspect, Oid, RefName, RefPrefix, RepoHandle, WorktreeDelivery,
+};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -28,6 +30,8 @@ pub struct Removed {
     pub evidence_digest: String,
     pub discarded_files: u64,
     pub discarded_bytes: u64,
+    /// The local branch the checkout had checked out (`refs/heads/...`); `None` when detached.
+    pub branch: Option<String>,
 }
 
 fn is_object_id(value: &str) -> bool {
@@ -224,20 +228,20 @@ pub fn remove(request: &RemoveRequest) -> Result<Removed> {
     let driver = git::driver(&request.state_root)?;
     let repo = git::open(&driver, &request.cwd, &request.repo_root)?;
     let target_text = target.to_string_lossy().into_owned();
-    let expected_tip = git::worktrees(&driver, &repo)?
+    let row = git::worktrees(&driver, &repo)?
         .into_iter()
         .find(|row| String::from_utf8_lossy(&row.path) == target_text)
         .ok_or_else(|| {
             Error::invalid(format!(
                 "worktree remove: {target_text} is not a registered worktree"
             ))
-        })?
-        .head
-        .ok_or_else(|| {
-            Error::invalid(format!(
-                "worktree remove: {target_text} has no commit checked out"
-            ))
         })?;
+    let branch = row.branch.as_ref().map(|b| b.as_str().to_owned());
+    let expected_tip = row.head.ok_or_else(|| {
+        Error::invalid(format!(
+            "worktree remove: {target_text} has no commit checked out"
+        ))
+    })?;
     let (delivered_ref, delivered) = if is_object_id(&request.delivered_to) {
         (
             None,
@@ -305,7 +309,160 @@ pub fn remove(request: &RemoveRequest) -> Result<Removed> {
         evidence_digest,
         discarded_files: discarded.files,
         discarded_bytes: discarded.bytes,
+        branch,
     })
+}
+
+#[derive(Debug, Clone)]
+pub struct BranchRequest {
+    pub cwd: PathBuf,
+    pub repo_root: PathBuf,
+    pub state_root: PathBuf,
+    pub writer: String,
+    /// A local branch, with or without `refs/heads/`.
+    pub branch: String,
+    /// The ref (or object id) the branch tip must be an ancestor of.
+    pub delivered_to: String,
+}
+
+#[derive(Debug)]
+pub struct BranchDeleted {
+    pub branch: String,
+    pub tip: String,
+    pub delivered_to: String,
+    pub delivered_to_ref: Option<String>,
+}
+
+/// The id a claim ref `refs/fgos/claims/<kind>/<id>` holds, without the `YYMMDD-HHMM-` stamp of a plan directory.
+fn claim_slug(id: &str) -> &str {
+    let mut parts = id.splitn(3, '-');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(a), Some(b), Some(rest))
+            if a.len() == 6
+                && b.len() == 4
+                && a.bytes().chain(b.bytes()).all(|c| c.is_ascii_digit()) =>
+        {
+            rest
+        }
+        _ => id,
+    }
+}
+
+/// True when a local claim names `branch`: its id, or its id without the plan directory's stamp, is the branch
+/// or the branch's first path segment (`<slug>/plan`).
+fn claimed(driver: &GitDriver, repo: &RepoHandle, branch: &str) -> Result<bool> {
+    let first = branch.split('/').next().unwrap_or(branch);
+    let prefixes =
+        [RefPrefix::parse("refs/fgos/claims/").map_err(|e| Error::invalid(format!("{e:?}")))?];
+    let mut cursor = None;
+    loop {
+        let page = driver
+            .list_refs(repo, &prefixes, cursor, 4096)
+            .map_err(Error::git)?;
+        for entry in page.entries {
+            let name = entry.name.as_str();
+            let id = name.splitn(5, '/').nth(4).unwrap_or("");
+            if id == branch || id == first || claim_slug(id) == branch || claim_slug(id) == first {
+                return Ok(true);
+            }
+        }
+        match page.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => return Ok(false),
+        }
+    }
+}
+
+/// Delete one local branch whose tip is an ancestor of `delivered_to`, through the Git port's compare-and-swap
+/// `delete_ref` with the tip read at the proof as the expected oid. Refused, with the code first in the message:
+/// `branch-unknown`, `branch-checked-out` (a checkout of it stands, so a process may be in it),
+/// `branch-is-delivery-target`, `branch-claimed`, `branch-not-merged`, `branch-moved` (it changed after the proof).
+/// Remote branches are never touched.
+pub fn delete_merged_branch(request: &BranchRequest) -> Result<BranchDeleted> {
+    let driver = git::driver(&request.state_root)?;
+    let repo = git::open(&driver, &request.cwd, &request.repo_root)?;
+    let short = request
+        .branch
+        .strip_prefix("refs/heads/")
+        .unwrap_or(&request.branch)
+        .to_owned();
+    let full = format!("refs/heads/{short}");
+    let refuse = |code: &str, why: String| Error::invalid(format!("{code}: {why}"));
+    let (name, tip) = driver
+        .resolve_literal_ref(&repo, &full)
+        .map_err(Error::git)?
+        .ok_or_else(|| refuse("branch-unknown", format!("{full} does not exist")))?;
+    let (delivered_ref, delivered) = if is_object_id(&request.delivered_to) {
+        (
+            None,
+            Oid::parse(&request.delivered_to, repo.object_format())
+                .map_err(|e| Error::invalid(format!("{e:?}")))?,
+        )
+    } else {
+        match driver.resolve_literal_ref(&repo, &request.delivered_to).map_err(Error::git)? {
+            Some((n, oid)) => (Some(n.as_str().to_owned()), oid),
+            None => {
+                return Err(Error::invalid(format!(
+                    "worktree remove: --delivered-to {} does not name an existing branch, tag, remote-tracking ref, full ref or object id",
+                    request.delivered_to
+                )))
+            }
+        }
+    };
+    if delivered_ref.as_deref() == Some(full.as_str()) {
+        return Err(refuse(
+            "branch-is-delivery-target",
+            format!("{full} is the ref it would be delivered to"),
+        ));
+    }
+    if git::worktrees(&driver, &repo)?
+        .iter()
+        .any(|row| row.branch.as_ref().is_some_and(|b| b.as_str() == full))
+    {
+        return Err(refuse(
+            "branch-checked-out",
+            format!("{full} is checked out in a worktree"),
+        ));
+    }
+    if claimed(&driver, &repo, &short)? {
+        return Err(refuse(
+            "branch-claimed",
+            format!("a live claim names {short}"),
+        ));
+    }
+    if !driver
+        .ancestry(&repo, &tip, &delivered)
+        .map_err(Error::git)?
+    {
+        return Err(refuse(
+            "branch-not-merged",
+            format!(
+                "{full} at {} is not contained in {}",
+                tip.as_str(),
+                request.delivered_to
+            ),
+        ));
+    }
+    match driver.delete_ref(
+        &repo,
+        vec![],
+        &RefName::parse(name.as_str()).map_err(|e| Error::invalid(format!("{e:?}")))?,
+        &tip,
+        &request.writer,
+        &git::operation_id("worktree"),
+    ) {
+        Ok(_) => Ok(BranchDeleted {
+            branch: full,
+            tip: tip.as_str().to_owned(),
+            delivered_to: delivered.as_str().to_owned(),
+            delivered_to_ref: delivered_ref,
+        }),
+        Err(e) if e.cause == "compare-and-swap-stale" => Err(refuse(
+            "branch-moved",
+            format!("{full} moved after the proof read {}; kept", tip.as_str()),
+        )),
+        Err(e) => Err(Error::git(e)),
+    }
 }
 
 #[cfg(test)]

@@ -636,3 +636,88 @@ fn resync_leaves_no_fgos_directory_behind_when_the_new_tip_tracks_one() {
         "the reset must not resurrect .fgos/"
     );
 }
+
+fn branch_request(f: &Fixture, branch: &str) -> fgos_checkout::BranchRequest {
+    fgos_checkout::BranchRequest {
+        cwd: f.repo.clone(),
+        repo_root: f.repo.clone(),
+        state_root: f.state.clone(),
+        writer: "fixture".into(),
+        branch: branch.into(),
+        delivered_to: "trunk".into(),
+    }
+}
+
+fn branch_exists(f: &Fixture, branch: &str) -> bool {
+    !git(&f.repo, &["branch", "--list", branch]).is_empty()
+}
+
+#[test]
+fn a_local_branch_is_deleted_only_when_merged_unchecked_out_unclaimed_and_not_the_delivery_target()
+{
+    let f = Fixture::new();
+    // Merged, no checkout: deleted, with the tip it had at the proof.
+    git(&f.repo, &["branch", "merged"]);
+    let tip = git(&f.repo, &["rev-parse", "merged"]);
+    let deleted = fgos_checkout::delete_merged_branch(&branch_request(&f, "merged")).unwrap();
+    assert_eq!(
+        (deleted.branch.as_str(), deleted.tip.as_str()),
+        ("refs/heads/merged", tip.as_str())
+    );
+    assert!(!branch_exists(&f, "merged"));
+
+    // Unmerged: refused and kept.
+    git(&f.repo, &["switch", "-qc", "ahead"]);
+    fs::write(f.repo.join("README"), "ahead\n").unwrap();
+    git(&f.repo, &["commit", "-qam", "ahead"]);
+    git(&f.repo, &["switch", "-q", "trunk"]);
+    let error = fgos_checkout::delete_merged_branch(&branch_request(&f, "ahead")).unwrap_err();
+    assert!(error.message.starts_with("branch-not-merged:"), "{error}");
+    assert!(branch_exists(&f, "ahead"));
+
+    // Checked out (a worker may stand in it): refused and kept, also the main checkout's own branch.
+    let mut request = f.request("held", Provision::None);
+    request.branch = Some("held-branch".into());
+    create(&request).unwrap();
+    for name in ["held-branch", "trunk"] {
+        let error = fgos_checkout::delete_merged_branch(&branch_request(&f, name)).unwrap_err();
+        assert!(
+            error.message.starts_with("branch-checked-out:")
+                || error.message.starts_with("branch-is-delivery-target:"),
+            "{error}"
+        );
+        assert!(branch_exists(&f, name));
+    }
+
+    // A live claim naming the branch (by its plan directory's slug): refused and kept.
+    git(&f.repo, &["branch", "slug-a/plan"]);
+    let head = git(&f.repo, &["rev-parse", "HEAD"]);
+    git(
+        &f.repo,
+        &[
+            "update-ref",
+            "refs/fgos/claims/plan/261221-1511-slug-a",
+            &head,
+        ],
+    );
+    let error =
+        fgos_checkout::delete_merged_branch(&branch_request(&f, "slug-a/plan")).unwrap_err();
+    assert!(error.message.starts_with("branch-claimed:"), "{error}");
+    assert!(branch_exists(&f, "slug-a/plan"));
+
+    // A name that is no branch is refused.
+    let error = fgos_checkout::delete_merged_branch(&branch_request(&f, "nope")).unwrap_err();
+    assert!(error.message.starts_with("branch-unknown:"), "{error}");
+}
+
+#[test]
+fn removing_a_checkout_reports_its_branch_so_the_caller_can_delete_it_once_merged() {
+    let f = Fixture::new();
+    let mut request = f.request("lane", Provision::None);
+    request.branch = Some("lane-branch".into());
+    let created = create(&request).unwrap();
+    let removed = remove(&f.remove_request(&created.handle.path, false)).unwrap();
+    assert_eq!(removed.branch.as_deref(), Some("refs/heads/lane-branch"));
+    fgos_checkout::delete_merged_branch(&branch_request(&f, "lane-branch")).unwrap();
+    assert!(!branch_exists(&f, "lane-branch"));
+}

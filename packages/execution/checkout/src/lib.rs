@@ -28,7 +28,9 @@ pub use error::{Error, ErrorKind};
 pub use leftovers::{list_leftovers, Leftover};
 pub use orphan::{prune_missing_checkout, reclaim_orphaned_checkout, Reclaimed};
 pub use provision::{provision, provision_dependencies, provision_skill_roots, run_setup_commands};
-pub use remove::{remove, RemoveRequest, Removed};
+pub use remove::{
+    delete_merged_branch, remove, BranchDeleted, BranchRequest, RemoveRequest, Removed,
+};
 pub use resync::{resync, ResyncRequest, Resynced};
 pub use work_create::{
     branch_name_for, create_claim_worktree, create_dispatch_worktree, create_verify_checkout,
