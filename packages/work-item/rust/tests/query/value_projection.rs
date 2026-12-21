@@ -1,5 +1,5 @@
-//! The projection folded input by input equals the projection folded from zero over the same inputs, for generated
-//! sequences of work-item events, owner questions and friction (VO-D7, VO-D15). The generator is a small seeded
+//! The projection over an already folded view equals the fold of the events behind it, for generated sequences of
+//! work-item events, owner questions and friction (VO-D7, VO-D15). The generator is a small seeded
 //! loop: the workspace has no `proptest` and this adds no dependency.
 
 use fgos_work_item::model::event::{
@@ -193,37 +193,22 @@ fn generate(rng: &mut Lcg, key: u64, p: &ValueProjection) -> ValueInput {
     }
 }
 
-#[test]
-fn the_projection_folded_input_by_input_equals_the_one_folded_from_zero_after_every_input() {
-    let mut with_unblocks = 0;
-    for seed in 1..=40u64 {
-        let mut rng = Lcg(seed);
-        let mut incremental = ValueProjection::default();
-        let mut seen: Vec<ValueInput> = Vec::new();
-        for key in 1..=60u64 {
-            let input = generate(&mut rng, key, &incremental);
-            seen.push(input.clone());
-            incremental.apply(input);
-            assert_eq!(
-                incremental,
-                ValueProjection::fold(seen.clone()),
-                "seed {seed}, after input {key}"
-            );
-        }
-        with_unblocks += incremental.vectors().filter(|v| v.unblocks > 0).count();
-    }
-    assert!(with_unblocks > 0, "the generator must reach dependents");
+/// The projection after one more input: the fold of every input so far.
+fn after(seen: &mut Vec<ValueInput>, input: ValueInput) -> ValueProjection {
+    seen.push(input);
+    ValueProjection::fold(seen.clone())
 }
 
 #[test]
 fn unblocks_count_open_transitive_dependents_through_the_reverse_index() {
     let mut p = ValueProjection::default();
+    let mut seen = Vec::new();
     let mut key = 0u64;
     let mut push =
         |p: &mut ValueProjection, target: &str, make: &dyn Fn(Envelope, u64) -> Event| {
             key += 1;
             let event = make(on(p, target, key), key);
-            p.apply(ValueInput::Event(key, Box::new(event)));
+            *p = after(&mut seen, ValueInput::Event(key, Box::new(event)));
         };
     for id in ["a", "b", "c", "d"] {
         push(&mut p, id, &|e, k| created(id, "feature", k, e));
@@ -258,17 +243,17 @@ fn unblocks_count_open_transitive_dependents_through_the_reverse_index() {
 fn a_projection_over_an_already_folded_view_equals_the_fold_of_the_events_behind_it() {
     for seed in 1..=20u64 {
         let mut rng = Lcg(seed);
-        let mut incremental = ValueProjection::default();
+        let mut folded = ValueProjection::default();
+        let mut seen = Vec::new();
         let mut signals = std::collections::BTreeMap::new();
         for key in 1..=60u64 {
-            let input = generate(&mut rng, key, &incremental);
+            let input = generate(&mut rng, key, &folded);
             if let ValueInput::Signal(s) = &input {
                 signals.insert(s.id.clone(), s.clone());
             }
-            incremental.apply(input);
+            folded = after(&mut seen, input);
         }
-        let from_view =
-            ValueProjection::from_view(incremental.view().clone(), signals.into_values());
-        assert_eq!(from_view, incremental, "seed {seed}");
+        let from_view = ValueProjection::from_view(folded.view().clone(), signals.into_values());
+        assert_eq!(from_view, folded, "seed {seed}");
     }
 }

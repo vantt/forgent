@@ -55,7 +55,7 @@ pub fn depends(mut i: Item, on: &[&str]) -> Item {
 }
 
 /// A projection folded from `items`: one `created` event each (with its links, goal and priority), then one facts
-/// event for an item that carries value facts. The view is only ever built through `ValueProjection::apply`.
+/// event for an item that carries value facts. The view is only ever built through `ValueProjection::fold`.
 pub fn projection(items: Vec<Item>) -> fgos_work_item::query::ValueProjection {
     use fgos_work_item::model::event::{Created, Envelope, Event, FactsSet, Writer};
     use fgos_work_item::query::{ValueInput, ValueProjection};

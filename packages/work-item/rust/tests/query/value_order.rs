@@ -5,7 +5,7 @@
 use fgos_work_item::model::item::Item;
 use fgos_work_item::query::{
     agent_lens, owner_lens, reaches, Bucket, Criterion, Filter, LensFacts, OwnerOrder, Signal,
-    SignalKind, ValueInput,
+    SignalKind,
 };
 use serde_json::Value;
 
@@ -283,22 +283,16 @@ fn inside_the_tail_mission_tier_unblocks_waiting_effort_then_risk_and_age_decide
 #[test]
 fn waiting_is_open_questions_before_unsettled_friction_never_a_sum_and_a_settled_signal_waits_on_nothing(
 ) {
-    let mut p = projection(vec![open("a", "2026-12-01"), open("b", "2026-12-02")]);
-    let signal = |id: &str, kind, open: bool, item: &str| {
-        ValueInput::Signal(Signal {
-            id: id.into(),
-            kind,
-            open,
-            items: vec![item.into()],
-        })
+    let base = projection(vec![open("a", "2026-12-01"), open("b", "2026-12-02")]);
+    let signal = |id: &str, kind, open: bool, item: &str| Signal {
+        id: id.into(),
+        kind,
+        open,
+        items: vec![item.into()],
     };
-    for n in 0..5 {
-        p.apply(signal(&format!("f{n}"), SignalKind::Friction, true, "a"));
-    }
-    p.apply(signal("q1", SignalKind::Question, true, "b"));
-    let ask = |p: &fgos_work_item::query::ValueProjection| {
+    let ask = |signals: Vec<Signal>| {
         owner_lens(
-            p,
+            &fgos_work_item::query::ValueProjection::from_view(base.view().clone(), signals),
             &LensFacts {
                 now: NOW,
                 flow_targets: &[],
@@ -307,10 +301,16 @@ fn waiting_is_open_questions_before_unsettled_friction_never_a_sum_and_a_settled
             &Filter::default(),
         )
     };
-    assert_eq!(ids(&ask(&p)), vec!["b", "a"]);
-    p.apply(signal("q1", SignalKind::Question, false, "b"));
-    assert_eq!(ids(&ask(&p)), vec!["a", "b"]);
-    assert!(ask(&p)
+    let mut signals: Vec<Signal> = (0..5)
+        .map(|n| signal(&format!("f{n}"), SignalKind::Friction, true, "a"))
+        .collect();
+    signals.push(signal("q1", SignalKind::Question, true, "b"));
+    assert_eq!(ids(&ask(signals.clone())), vec!["b", "a"]);
+    // The same signal id, settled, replaces the open one.
+    signals.push(signal("q1", SignalKind::Question, false, "b"));
+    let settled = ask(signals);
+    assert_eq!(ids(&settled), vec!["a", "b"]);
+    assert!(settled
         .get("a")
         .unwrap()
         .line()

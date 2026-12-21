@@ -1,0 +1,1 @@
+- Removed: the incremental `ValueProjection::apply` of the value order, which no host called; the order is built by `fold` or `from_view`, and one test owns their equality.

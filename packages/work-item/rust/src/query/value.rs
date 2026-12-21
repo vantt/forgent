@@ -1,11 +1,11 @@
 //! The one value order (ds-sknrxghtdg VO-D1, VO-D2, VO-D7): a vector of intrinsic criteria per open non-goal item,
-//! folded incrementally from three streams (work-item events, owner questions, friction) through one `apply`, and
+//! folded from three streams (work-item events, owner questions, friction) through one ingest step, and
 //! two lenses that order the vectors at read time. Nothing here is stored, scored or ranked by hand; the rank of a
 //! goal and the threshold of a judged criterion are applied when a lens sorts. The crate knows no other component:
 //! the host resolves questions and friction to item ids and passes them as [`Signal`]s.
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::{goals, is_resolved, ready::ready_set, top_unblock};
 use crate::model::event::Event;
@@ -66,7 +66,8 @@ struct Waiting {
 }
 
 /// The value projection: the view, the reverse wait index, the open signals per item and one vector per open
-/// non-goal item. `fold` is `default` plus `apply` for each input; there is no second way to compute it.
+/// non-goal item. `fold` ingests each input and recomputes every vector once; `from_view` reaches the same projection from a
+/// view the host already folded. There is no incremental update: no host holds a projection between calls.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ValueProjection {
     view: View,
@@ -82,8 +83,8 @@ fn waits_on(item: &Item) -> impl Iterator<Item = &String> {
 }
 
 impl ValueProjection {
-    /// A projection rebuilt from zero: every input goes through the same ingest step as [`Self::apply`], and every
-    /// item is recomputed once at the end, which gives the vectors an input-by-input fold ends on.
+    /// A projection rebuilt from zero: every input goes through one ingest step, and every
+    /// item is recomputed once at the end.
     pub fn fold<I: IntoIterator<Item = ValueInput>>(inputs: I) -> Self {
         let mut projection = Self::default();
         for input in inputs {
@@ -134,36 +135,11 @@ impl ValueProjection {
         self.vectors.values()
     }
 
-    /// The one step: marks dirty exactly the items the input can change, then recomputes those. A work-item event
-    /// touches its item and every prerequisite the item reaches before or after it (their `unblocks`); a signal
-    /// touches the items it names.
-    pub fn apply(&mut self, input: ValueInput) {
-        let mut dirty = BTreeSet::new();
-        if let ValueInput::Event(_, event) = &input {
-            self.mark_with_prerequisites(event.target(), &mut dirty);
-        }
-        for id in self.ingest(input) {
-            self.mark_with_prerequisites(&id, &mut dirty);
-        }
-        self.recompute_all(dirty);
-    }
-
-    /// Takes one input into the view, the reverse index and the signal sets; answers the ids it touched.
-    fn ingest(&mut self, input: ValueInput) -> Vec<String> {
+    /// Takes one input into the view, the reverse index and the signal sets.
+    fn ingest(&mut self, input: ValueInput) {
         match input {
-            ValueInput::Event(sequence, event) => {
-                self.apply_event(sequence, &event);
-                vec![event.target().to_owned()]
-            }
+            ValueInput::Event(sequence, event) => self.apply_event(sequence, &event),
             ValueInput::Signal(signal) => self.apply_signal(signal),
-        }
-    }
-
-    /// An item and every item it waits on: its `unblocks` and each prerequisite's change with it.
-    fn mark_with_prerequisites(&self, id: &str, into: &mut BTreeSet<String>) {
-        if self.view.items.contains_key(id) {
-            into.insert(id.to_owned());
-            self.prerequisites(id, into);
         }
     }
 
@@ -195,27 +171,8 @@ impl ValueProjection {
         }
     }
 
-    /// Adds every item `id` waits on, transitively.
-    fn prerequisites(&self, id: &str, into: &mut BTreeSet<String>) {
-        let mut seen: HashSet<&str> = HashSet::from([id]);
-        let mut stack = vec![id];
-        while let Some(at) = stack.pop() {
-            let Some(item) = self.view.items.get(at) else {
-                continue;
-            };
-            for dep in waits_on(item) {
-                if seen.insert(dep) {
-                    into.insert(dep.clone());
-                    stack.push(dep);
-                }
-            }
-        }
-    }
-
-    fn apply_signal(&mut self, signal: Signal) -> Vec<String> {
-        let mut dirty: Vec<String> = signal.items.clone();
+    fn apply_signal(&mut self, signal: Signal) {
         if let Some(old) = self.signals.get(&signal.id).cloned() {
-            dirty.extend(old.items.iter().cloned());
             self.settle(&old);
         }
         if signal.open {
@@ -228,7 +185,6 @@ impl ValueProjection {
             }
         }
         self.signals.insert(signal.id.clone(), signal);
-        dirty
     }
 
     /// Takes an earlier version of a signal out of the per-item sets.
