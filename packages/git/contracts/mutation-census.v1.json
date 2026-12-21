@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "9e483df79e419a5494339539e88cc5a3d70153f1c8d56ec814389d5e2536668d",
+  "payloadDigest": "de093177bc56923f41c1a98587bcb1460ce137fb4ad0fe2061570a47cc33b722",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -421,7 +421,7 @@
     "packages/choice/rust/tests/kinds.rs": "75b93271aa3a4637d6c7525787289f1e2806ce19c2dc2121ab1a5037a5d0f4c7",
     "packages/choice/rust/tests/record_shape.rs": "64b7474c512bc8b325ea7863310e17f9f1a23c65290dfb1a8f4977ac21cb2286",
     "packages/choice/rust/tests/validation_and_threshold.rs": "636383be4cbd379cf738d2706737c810bf5123d05e0061cb00b65d5a54863d1a",
-    "packages/config/rust/src/bundle.rs": "b1e36354241ecb348a0c9f3193ee6199b82d5c35abb1f86657960e474fc9e8ad",
+    "packages/config/rust/src/bundle.rs": "9d24477b1e876b62008b838f5060f2fc6e7d0783bead33c6779af619e9529365",
     "packages/config/rust/src/cache.rs": "ca34ce61070e0a73ff5ba67e34528c18a85f5e5ad357f6f72e8188163f247a56",
     "packages/config/rust/src/detect.rs": "5b67b6c1de642a07dd0bb74e0c3c7aceffd812a77574f5142d2dba603f497135",
     "packages/config/rust/src/docs.rs": "8cdf4205e353461f06b33e3d9ce305f5cf72161194cd06d04445a50328a78658",
@@ -1443,6 +1443,11 @@
     "packages/run-supervisor/rust/tests/support/terminal.rs": "791cdd03cd8ebe458061117eacc3c36f366b1a63273d49b1532f6006dd675b18",
     "packages/run-supervisor/rust/tests/unix_lease_record.rs": "2d7de233d6fedfe4a750f5eeccb46cbeacb6f3927b2d06976f5ad93beb81f46a",
     "packages/run-supervisor/rust/tests/windows_cancel_on_ctrl_break.rs": "61537286f45520937819d54356a20e60198688ce57eaaaf07c94e7dfcfb2c803",
+    "packages/scheduler/rust/src/lib.rs": "609602f5904ade03e0537f5daf85ac13ec3ea1ea95af9a52f9c91b5d663aef5f",
+    "packages/scheduler/rust/src/ports.rs": "29d687608c4d5d0aadb3e940b260a95072ab1f88af259ab925e44f98885c4aa6",
+    "packages/scheduler/rust/src/pulse.rs": "ad7d4d4ff276e540aaf410ea4cdab2ff92ac4133ed562ac69bfbca7557501509",
+    "packages/scheduler/rust/src/table.rs": "5fc724fb7e2df5f20f088e25e12297236a4f3770d0ca352d8ac4d8a7a0abf9f7",
+    "packages/scheduler/rust/tests/pulse.rs": "fb158a7a972a3b695b498297fd7b31a3ef2bd26fa95d1da55299d0793a03d44c",
     "packages/seat-binding/rust/src/explain.rs": "fcc3628e4ce21b3e1b224c1a6b0fb564ca6df85f58a8ec13d19e7637cbc1fe97",
     "packages/seat-binding/rust/src/lib.rs": "ce5d60decfffa172ad071fd094fa12af485c7818c82c60a3e23b5abf13b9f88f",
     "packages/seat-binding/rust/src/model.rs": "696b10268d1950a1564d58dd85c326a15a55d674945d9c6854174b99c00a1262",
