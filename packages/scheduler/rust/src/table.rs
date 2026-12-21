@@ -114,7 +114,7 @@ pub fn resolve(row: &Row, settings: &dyn Settings) -> Result<Job, String> {
         && row
             .switch_key
             .as_deref()
-            .map_or(true, |k| settings.flag(k).unwrap_or(false));
+            .is_none_or(|k| settings.flag(k).unwrap_or(false));
     Ok(Job {
         name: row.name.clone(),
         argv: row.argv.clone(),

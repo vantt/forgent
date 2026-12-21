@@ -92,8 +92,10 @@ fn ports(w: &World) -> Ports<'_> {
 
 #[test]
 fn a_job_whose_lock_is_held_is_skipped_and_the_other_jobs_still_start() {
-    let mut w = World::default();
-    w.jobs = vec![job("slow", true, 60), job("quick", true, 60)];
+    let mut w = World {
+        jobs: vec![job("slow", true, 60), job("quick", true, 60)],
+        ..World::default()
+    };
     w.held.insert("slow".to_string());
     let report = pulse(&Clock(1000), &ports(&w));
     assert_eq!(report.skipped, vec!["slow"]);
@@ -104,8 +106,10 @@ fn a_job_whose_lock_is_held_is_skipped_and_the_other_jobs_still_start() {
 
 #[test]
 fn a_skipped_job_is_tried_again_at_the_next_pulse() {
-    let mut w = World::default();
-    w.jobs = vec![job("slow", true, 600)];
+    let mut w = World {
+        jobs: vec![job("slow", true, 600)],
+        ..World::default()
+    };
     w.held.insert("slow".to_string());
     pulse(&Clock(1000), &ports(&w));
     w.held.clear();
@@ -115,8 +119,10 @@ fn a_skipped_job_is_tried_again_at_the_next_pulse() {
 
 #[test]
 fn a_job_not_yet_due_is_not_started_and_a_job_due_again_is() {
-    let mut w = World::default();
-    w.jobs = vec![job("tick", true, 60)];
+    let w = World {
+        jobs: vec![job("tick", true, 60)],
+        ..World::default()
+    };
     assert_eq!(pulse(&Clock(1000), &ports(&w)).started, vec!["tick"]);
     assert!(pulse(&Clock(1059), &ports(&w)).started.is_empty());
     assert_eq!(pulse(&Clock(1060), &ports(&w)).started, vec!["tick"]);
@@ -124,8 +130,10 @@ fn a_job_not_yet_due_is_not_started_and_a_job_due_again_is() {
 
 #[test]
 fn a_disabled_job_is_never_started() {
-    let mut w = World::default();
-    w.jobs = vec![job("off", false, 1)];
+    let w = World {
+        jobs: vec![job("off", false, 1)],
+        ..World::default()
+    };
     let report = pulse(&Clock(1000), &ports(&w));
     assert!(report.started.is_empty() && report.skipped.is_empty());
     assert!(w.runs.borrow().is_empty());
@@ -133,19 +141,21 @@ fn a_disabled_job_is_never_started() {
 
 #[test]
 fn a_due_entry_is_raised_once_and_a_second_pulse_answers_duplicate() {
-    let mut w = World::default();
-    w.entries = vec![
-        DueEntry {
-            kind: "wake".to_string(),
-            reference: "plan:a".to_string(),
-            instant: 900,
-        },
-        DueEntry {
-            kind: "wake".to_string(),
-            reference: "plan:b".to_string(),
-            instant: 2000,
-        },
-    ];
+    let w = World {
+        entries: vec![
+            DueEntry {
+                kind: "wake".to_string(),
+                reference: "plan:a".to_string(),
+                instant: 900,
+            },
+            DueEntry {
+                kind: "wake".to_string(),
+                reference: "plan:b".to_string(),
+                instant: 2000,
+            },
+        ],
+        ..World::default()
+    };
     let first = pulse(&Clock(1000), &ports(&w));
     assert_eq!(first.raised, vec!["due:wake:plan:a:900"]);
     let second = pulse(&Clock(1001), &ports(&w));
@@ -165,8 +175,10 @@ fn a_job_that_fails_to_start_is_reported_and_does_not_stop_the_others() {
             }
         }
     }
-    let mut w = World::default();
-    w.jobs = vec![job("bad", true, 60), job("good", true, 60)];
+    let w = World {
+        jobs: vec![job("bad", true, 60), job("good", true, 60)],
+        ..World::default()
+    };
     let f = Failing(w);
     let p = Ports {
         jobs: &f.0,
@@ -186,12 +198,14 @@ fn a_job_that_fails_to_start_is_reported_and_does_not_stop_the_others() {
 
 #[test]
 fn jobs_answers_switch_interval_last_run_and_next_due() {
-    let mut w = World::default();
-    w.jobs = vec![
-        job("tick", true, 60),
-        job("off", false, 30),
-        job("new", true, 10),
-    ];
+    let w = World {
+        jobs: vec![
+            job("tick", true, 60),
+            job("off", false, 30),
+            job("new", true, 10),
+        ],
+        ..World::default()
+    };
     pulse(&Clock(1000), &ports(&w));
     let list = jobs(&ports(&w), 1010).unwrap();
     let tick = &list[0];

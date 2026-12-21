@@ -268,7 +268,7 @@ pub(crate) fn run_land(
         return Err(refused("capacity-held", hold));
     }
     let main = main_checkout(root)?;
-    check_claim_kept(&main, root, &command)?;
+    check_claim_kept(&main, root, command)?;
     let mut command = command.clone();
     // One walk over the shipped packs feeds the generated files and the declared plan models.
     let shipped = crate::pack_exec::shipped_all();
