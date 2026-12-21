@@ -3,6 +3,7 @@ contract: plan-v1
 title: "Startup-token measure: each Claude Code session's first-turn input tokens, per persona, as an Observe projection"
 status: draft
 blockedBy: []
+base: a927112c34d39ce658a9b360cf9e7e7e777af1a4
 source:
   - plans/discussions/ds-43hlqp2ymv-startup-tokens-first-turn-metric/DISCUSSION.md
   - p-r6jn7tmawe
