@@ -4,6 +4,8 @@ title: Windows clippy is not clean and nothing gates it (CI, priority low)
 status: proposed
 priority: P3
 area: process
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-11-21
 ---
 

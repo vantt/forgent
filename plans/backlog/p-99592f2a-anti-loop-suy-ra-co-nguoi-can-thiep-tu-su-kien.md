@@ -4,6 +4,8 @@ title: anti-loop suy ra co-nguoi-can-thiep tu su-kien-mang-vai-nguoi, va dai die
 status: proposed
 priority: P2
 area: unplaced
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-21
 ---
 

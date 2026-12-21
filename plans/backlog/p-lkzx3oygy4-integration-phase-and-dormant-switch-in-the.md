@@ -4,6 +4,8 @@ title: "Integration phase and dormant switch in the plan contract (supervisor, p
 status: proposed
 priority: P2
 area: unplaced
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-21
 ---
 

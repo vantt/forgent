@@ -4,6 +4,8 @@ title: "Runner items: fanout cannot run outside the fgOS checkout, step/discover
 status: proposed
 priority: P1
 area: runner
+goal: p-n536gu4to3
+ceiling: execute
 created: 2026-11-22
 ---
 

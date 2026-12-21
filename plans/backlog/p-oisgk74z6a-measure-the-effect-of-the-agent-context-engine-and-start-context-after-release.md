@@ -4,6 +4,8 @@ title: "Measure the real effect of the Agent Context Engine and the start-contex
 status: proposed
 priority: P1
 area: unplaced
+goal: p-7ae65ll46p
+ceiling: execute
 created: 2026-11-27
 ---
 

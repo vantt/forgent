@@ -4,6 +4,8 @@ title: Show the sender's role in the mailbox frame (mailbox, priority medium)
 status: proposed
 priority: P2
 area: agent-mailbox
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-21
 ---
 

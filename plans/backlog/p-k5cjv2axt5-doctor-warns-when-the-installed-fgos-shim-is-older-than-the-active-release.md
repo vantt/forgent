@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: packaging-distribution
 workType: task
+goal: p-n536gu4to3
+ceiling: execute
 created: 2026-12-20
 createdBy: agent:claude-oc4v@fg-server2
 ---

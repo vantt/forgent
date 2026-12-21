@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: git
 workType: task
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-12-17
 createdBy: agent:claude-aiwa@fg-server
 ---

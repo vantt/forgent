@@ -5,6 +5,7 @@ status: proposed
 priority: P2
 area: unplaced
 workType: task
+mergedInto: p-e6dy2cyfnt
 created: 2026-12-11
 createdBy: agent:claude-jpko@fg-server2
 ---

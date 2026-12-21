@@ -4,6 +4,8 @@ title: "A live coding plan run writes m4/m5 records (coding domain, priority P3;
 status: proposed
 priority: P3
 area: coding-domain
+goal: p-7ae65ll46p
+ceiling: execute
 created: 2026-12-04
 createdBy: secretary:fgos-q2kg@fg-server2
 ---

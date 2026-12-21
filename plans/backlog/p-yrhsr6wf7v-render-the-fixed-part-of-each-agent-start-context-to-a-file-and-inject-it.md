@@ -4,6 +4,8 @@ title: "Render the fixed part of each agent start context to a digest-named file
 status: proposed
 priority: P1
 area: agent-start-context
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-27
 ---
 

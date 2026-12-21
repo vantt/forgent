@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: supervision
 parent: p-fs3fn3enlo
+goal: p-ocrjfkbirz
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-uu66@fg-server2
 ---

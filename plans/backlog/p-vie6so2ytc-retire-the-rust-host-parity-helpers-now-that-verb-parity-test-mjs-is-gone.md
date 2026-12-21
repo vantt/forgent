@@ -6,6 +6,8 @@ priority: P3
 area: packaging-distribution
 workType: task
 discoveredFrom: p-zbv4rdykvd
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-12-19
 createdBy: lead:fgos-gwyk@fg-server2
 ---

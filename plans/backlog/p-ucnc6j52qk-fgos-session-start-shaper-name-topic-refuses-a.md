@@ -4,6 +4,8 @@ title: "`fgos session start shaper --name <topic>` refuses a new topic with `dis
 status: proposed
 priority: P2
 area: session-host
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-11-21
 ---
 

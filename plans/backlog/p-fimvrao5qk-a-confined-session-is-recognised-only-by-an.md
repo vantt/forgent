@@ -4,6 +4,8 @@ title: A confined session is recognised only by an environment marker the worker
 status: proposed
 priority: P3
 area: identity
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-10-25
 ---
 

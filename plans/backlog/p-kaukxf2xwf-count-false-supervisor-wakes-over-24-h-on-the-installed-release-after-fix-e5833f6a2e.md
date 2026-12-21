@@ -6,6 +6,8 @@ priority: P3
 area: supervision
 workType: task
 parent: p-3b7h4nmbvs
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-12-12
 createdBy: secretary:fgos-rnf7@fg-server2
 ---

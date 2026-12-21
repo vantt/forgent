@@ -4,6 +4,8 @@ title: "The Git one-door census scan cannot run inside the seat sandbox, because
 status: proposed
 priority: P2
 area: git
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-11-17
 ---
 

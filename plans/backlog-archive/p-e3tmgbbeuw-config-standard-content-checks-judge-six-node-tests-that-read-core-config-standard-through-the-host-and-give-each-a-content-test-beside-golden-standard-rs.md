@@ -1,7 +1,8 @@
 ---
 id: p-e3tmgbbeuw
 title: "Config standard content checks: judge six Node tests that read core/config-standard through the host and give each a content test beside golden_standard.rs"
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: packaging-distribution
 workType: task

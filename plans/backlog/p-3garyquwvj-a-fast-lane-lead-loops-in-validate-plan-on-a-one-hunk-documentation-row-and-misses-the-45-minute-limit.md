@@ -6,6 +6,8 @@ priority: P2
 area: supervision
 workType: task
 discoveredFrom: p-blfp65bwfp
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

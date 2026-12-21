@@ -6,6 +6,8 @@ priority: P3
 area: component-authority
 workType: task
 parent: p-imqzfvepfo
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-12-16
 createdBy: agent:claude-aiwa@fg-server
 ---

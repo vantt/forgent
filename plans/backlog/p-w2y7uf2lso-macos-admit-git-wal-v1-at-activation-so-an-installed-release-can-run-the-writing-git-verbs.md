@@ -8,6 +8,8 @@ workType: task
 dependsOn:
   - p-ciwn2xwl4i
 discoveredFrom: p-l3hszu75mw
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-12-17
 createdBy: planner:fgos-l2uf@fg-server2
 ---

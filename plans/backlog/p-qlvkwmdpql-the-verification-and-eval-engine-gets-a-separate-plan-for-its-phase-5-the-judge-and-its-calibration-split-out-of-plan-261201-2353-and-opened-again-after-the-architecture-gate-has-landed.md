@@ -4,6 +4,8 @@ title: "The verification and eval engine gets a separate plan for its phase 5: t
 status: proposed
 priority: P2
 area: unplaced
+goal: p-7ae65ll46p
+ceiling: execute
 created: 2026-12-07
 createdBy: secretary:fgos-tmsv@fg-server2
 ---

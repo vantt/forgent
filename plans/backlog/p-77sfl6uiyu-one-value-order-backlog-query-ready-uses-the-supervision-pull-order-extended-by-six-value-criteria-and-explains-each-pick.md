@@ -10,6 +10,8 @@ source:
 dependsOn:
   - p-e6l64hhbvn
   - p-ufct7fpugf
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-12-20
 createdBy: shaper:fgos-iz57@fg-server
 ---

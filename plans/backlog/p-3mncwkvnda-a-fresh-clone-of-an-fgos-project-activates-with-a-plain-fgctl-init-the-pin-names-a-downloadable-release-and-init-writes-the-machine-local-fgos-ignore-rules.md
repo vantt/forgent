@@ -4,6 +4,8 @@ title: "A fresh clone of an fgOS project activates with a plain `fgctl init`: th
 status: proposed
 priority: P3
 area: packaging-distribution
+goal: p-n536gu4to3
+ceiling: execute
 created: 2026-12-09
 createdBy: lead:fgos-lti6@fg-server2
 ---

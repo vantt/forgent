@@ -4,6 +4,8 @@ title: "`research-260929-1203-herdr-cook-plan-vs-fgos-dispatch-coordination.md` 
 status: proposed
 priority: P2
 area: unplaced
+goal: p-n536gu4to3
+ceiling: execute
 created: 2026-11-21
 ---
 

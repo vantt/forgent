@@ -4,6 +4,8 @@ title: "The session type confirm proof runs on a static fake screen (testing, pr
 status: proposed
 priority: P3
 area: unplaced
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-11-29
 ---
 

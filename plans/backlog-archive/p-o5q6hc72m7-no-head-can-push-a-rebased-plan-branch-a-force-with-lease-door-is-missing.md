@@ -7,6 +7,8 @@ priority: P2
 area: session-host
 workType: task
 parent: p-hfcsr32zyt
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-12-16
 createdBy: agent:claude-aiwa@fg-server
 ---

@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: unplaced
 parent: p-fs3fn3enlo
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-21
 ---
 

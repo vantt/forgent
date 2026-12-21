@@ -4,6 +4,8 @@ title: The `executor-skills-installed` message still says a worktree gets skills
 status: proposed
 priority: P2
 area: packaging-distribution
+goal: p-n536gu4to3
+ceiling: execute
 created: 2026-11-21
 ---
 

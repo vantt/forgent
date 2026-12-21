@@ -4,6 +4,8 @@ title: A release run fails checks when its cargo cache is pruned under it mid-ru
 status: proposed
 priority: P1
 area: packaging-distribution
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-08
 createdBy: supervisor:fgos-o5wr@fg-server2
 ---

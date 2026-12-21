@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: work-item
 workType: task
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-12-16
 createdBy: agent:claude-aiwa@fg-server
 ---

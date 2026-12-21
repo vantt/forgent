@@ -4,6 +4,8 @@ title: A land whose gate failed leaves a pending Land operation that blocks the 
 status: proposed
 priority: P1
 area: git
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-sxwm@fg-server2
 ---

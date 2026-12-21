@@ -6,6 +6,7 @@ priority: P2
 area: event-store
 workType: task
 discoveredFrom: p-r2x5lpgkpv
+mergedInto: p-kwhf2xc2mi
 created: 2026-12-11
 createdBy: agent:claude-v5dw@fg-server2
 ---

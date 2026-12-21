@@ -6,6 +6,8 @@ priority: P3
 area: supervision
 workType: task
 discoveredFrom: p-2sckfs43kh
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-12-16
 createdBy: lead:fgos-4vu4@fg-server2
 ---

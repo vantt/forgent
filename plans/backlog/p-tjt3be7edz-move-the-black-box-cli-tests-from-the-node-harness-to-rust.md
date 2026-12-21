@@ -8,6 +8,8 @@ workType: task
 dependsOn:
   - p-e3sxm4rlv5
 discoveredFrom: p-e3sxm4rlv5
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-12-17
 createdBy: agent:claude-aiwa@fg-server
 ---

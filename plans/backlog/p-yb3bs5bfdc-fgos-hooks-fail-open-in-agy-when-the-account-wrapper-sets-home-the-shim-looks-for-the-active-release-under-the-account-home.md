@@ -4,6 +4,8 @@ title: "fgOS hooks fail open in agy when the account wrapper sets HOME: the shim
 status: proposed
 priority: P1
 area: packaging-distribution
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-12-05
 createdBy: lead:fgos-yogf@fg-server2
 ---

@@ -5,6 +5,8 @@ status: proposed
 priority: P1
 area: git
 workType: task
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-11
 createdBy: secretary:fgos-utxo@fg-server2
 ---

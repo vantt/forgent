@@ -6,6 +6,8 @@ statusC: done
 priority: P2
 area: agent-confinement
 parent: p-hfcsr32zyt
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-11-23
 ---
 

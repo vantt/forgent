@@ -5,6 +5,8 @@ status: proposed
 priority: P1
 area: supervision
 workType: task
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-15
 createdBy: agent:claude-fhao@fg-server
 ---

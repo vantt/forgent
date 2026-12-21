@@ -6,6 +6,8 @@ priority: P3
 area: durable-file
 workType: task
 discoveredFrom: p-l3hszu75mw
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-12-17
 createdBy: planner:fgos-l2uf@fg-server2
 ---

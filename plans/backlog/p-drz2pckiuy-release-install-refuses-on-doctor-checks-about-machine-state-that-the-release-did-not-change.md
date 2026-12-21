@@ -4,6 +4,8 @@ title: Release install refuses on doctor checks about machine state that the rel
 status: proposed
 priority: P1
 area: packaging-distribution
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-xcfs@fg-server2
 ---

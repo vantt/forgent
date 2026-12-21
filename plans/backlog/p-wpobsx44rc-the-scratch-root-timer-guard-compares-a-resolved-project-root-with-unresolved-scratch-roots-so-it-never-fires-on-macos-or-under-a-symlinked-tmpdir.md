@@ -4,6 +4,8 @@ title: The scratch-root timer guard compares a resolved project root with unreso
 status: proposed
 priority: P3
 area: packaging-distribution
+goal: p-o63guh5vrp
+ceiling: execute
 created: 2026-12-09
 createdBy: lead:fgos-mlw6@fg-server2
 ---

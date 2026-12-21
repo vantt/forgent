@@ -1,7 +1,7 @@
 ---
 id: ds-5o4n4rmclt
 title: "Watcher and keeper boundary, and detecting resources that need cleaning (heads, branches, worktrees)"
-status: open
+status: settled
 source:
   - p-doniwoyqn7
 created: 2026-12-21

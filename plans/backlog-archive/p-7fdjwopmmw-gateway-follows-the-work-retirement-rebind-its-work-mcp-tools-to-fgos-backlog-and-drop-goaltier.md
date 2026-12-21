@@ -1,7 +1,8 @@
 ---
 id: p-7fdjwopmmw
 title: "Gateway follows the Work retirement: rebind its Work MCP tools to fgos backlog and drop goalTier"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P1
 area: fgos-gateway
 workType: task

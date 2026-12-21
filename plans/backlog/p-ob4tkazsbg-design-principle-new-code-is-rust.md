@@ -4,6 +4,8 @@ title: "Design principles say new code is Rust, Node is only a thin caller into 
 status: proposed
 priority: P1
 area: unplaced
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-11-30
 ---
 

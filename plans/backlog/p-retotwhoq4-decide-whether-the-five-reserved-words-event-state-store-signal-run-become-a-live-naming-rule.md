@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: component-authority
 workType: task
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

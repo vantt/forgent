@@ -6,6 +6,8 @@ priority: P3
 area: execution
 workType: task
 discoveredFrom: p-6xr2muqc7f
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-12-17
 createdBy: planner:fgos-fldm@fg-server2
 ---

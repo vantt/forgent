@@ -4,6 +4,8 @@ title: Run the live proof that a planner binds to a backlog row once a release c
 status: proposed
 priority: P2
 area: supervision
+goal: p-zo3fzdvn5e
+ceiling: execute
 created: 2026-12-06
 createdBy: secretary:fgos-rcm2@fg-server2
 ---

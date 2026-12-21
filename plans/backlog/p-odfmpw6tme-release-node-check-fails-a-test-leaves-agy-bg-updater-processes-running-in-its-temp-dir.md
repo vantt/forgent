@@ -5,6 +5,8 @@ status: proposed
 priority: P1
 area: testing
 workType: task
+goal: p-o63guh5vrp
+ceiling: execute
 created: 2026-12-19
 createdBy: supervisor:fgos-wrz6@fg-server2
 ---

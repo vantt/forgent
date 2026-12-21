@@ -4,6 +4,7 @@ title: Cho phép mọi loại agent (mọi persona) tạo backlog row qua cửa 
 status: proposed
 priority: P2
 area: supervision
+mergedInto: p-4kok5xzswe
 created: 2026-12-09
 createdBy: secretary:fgos-h42q@fg-server2
 ---

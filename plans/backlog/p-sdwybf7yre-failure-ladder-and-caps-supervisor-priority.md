@@ -4,6 +4,8 @@ title: "Failure ladder and caps (supervisor, priority medium; source: supervisor
 status: proposed
 priority: P2
 area: supervision
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-21
 ---
 

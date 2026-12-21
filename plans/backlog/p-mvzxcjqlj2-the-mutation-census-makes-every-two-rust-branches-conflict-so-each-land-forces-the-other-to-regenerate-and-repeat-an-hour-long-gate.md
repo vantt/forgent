@@ -6,6 +6,8 @@ priority: P2
 area: git
 workType: task
 discoveredFrom: p-ruv3qjcgpj
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-12-16
 createdBy: lead:fgos-anqr@fg-server2
 ---

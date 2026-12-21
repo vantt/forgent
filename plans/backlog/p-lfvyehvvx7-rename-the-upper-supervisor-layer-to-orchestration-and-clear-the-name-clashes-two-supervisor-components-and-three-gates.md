@@ -4,6 +4,8 @@ title: "Rename the upper supervisor layer to orchestration and clear the name cl
 status: proposed
 priority: P2
 area: supervision
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-12-01
 createdBy: secretary:fgos-25mg@fg-server2
 ---

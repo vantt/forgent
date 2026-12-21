@@ -4,6 +4,8 @@ title: "The login-copies fix strands copies of a renamed or disabled account (ru
 status: proposed
 priority: P3
 area: execution-core
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-11-19
 ---
 

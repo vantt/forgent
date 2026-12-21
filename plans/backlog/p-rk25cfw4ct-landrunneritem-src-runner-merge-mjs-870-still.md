@@ -4,6 +4,8 @@ title: "`landRunnerItem` (`src/runner/merge.mjs:870`) still lands through its ow
 status: proposed
 priority: P2
 area: runner
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-11-21
 ---
 

@@ -6,6 +6,8 @@ priority: P1
 area: supervision
 workType: task
 discoveredFrom: p-peokivdmox
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-12-16
 createdBy: lead:fgos-f2eu@fg-server2
 ---

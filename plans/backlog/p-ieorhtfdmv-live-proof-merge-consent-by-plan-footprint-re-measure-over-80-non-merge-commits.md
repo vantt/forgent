@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: human-gate
 workType: task
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-12-18
 createdBy: agent:claude-aiwa@fg-server
 ---

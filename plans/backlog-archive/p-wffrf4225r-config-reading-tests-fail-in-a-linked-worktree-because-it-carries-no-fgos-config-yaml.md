@@ -1,10 +1,13 @@
 ---
 id: p-wffrf4225r
 title: Config-reading tests fail in a linked worktree because it carries no .fgos/config.yaml
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: coding
 workType: task
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-20
 createdBy: agent:claude-oc4v@fg-server2
 ---

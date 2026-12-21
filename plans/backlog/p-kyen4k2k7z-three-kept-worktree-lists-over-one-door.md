@@ -4,6 +4,8 @@ title: "Three kept-worktree lists over one door: land door, workflow and runner 
 status: proposed
 priority: P2
 area: git
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-11-23
 ---
 

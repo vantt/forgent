@@ -4,6 +4,8 @@ title: "Three branches hold finished documents that never reached main, and 88 b
 status: proposed
 priority: P2
 area: unplaced
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-11-21
 ---
 

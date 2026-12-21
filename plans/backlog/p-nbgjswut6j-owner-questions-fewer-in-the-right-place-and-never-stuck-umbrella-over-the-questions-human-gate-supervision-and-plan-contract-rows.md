@@ -6,6 +6,8 @@ priority: P1
 area: human-gate
 workType: task
 parent: p-u6geosaqa2
+goal: p-ocrjfkbirz
+ceiling: execute
 created: 2026-12-18
 createdBy: agent:claude-c4po@fg-server
 ---

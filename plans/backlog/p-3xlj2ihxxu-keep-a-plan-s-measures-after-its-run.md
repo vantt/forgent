@@ -4,6 +4,8 @@ title: Keep a plan's measures after its run directories are pruned (observe, cod
 status: proposed
 priority: P3
 area: observe
+goal: p-7ae65ll46p
+ceiling: execute
 created: 2026-11-21
 ---
 

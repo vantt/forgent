@@ -4,6 +4,8 @@ title: Full-gate tests fail only under parallel host load (questions_head lock t
 status: proposed
 priority: P2
 area: event-store
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-03
 createdBy: supervisor:fgos-kgyk@fg-server2
 ---

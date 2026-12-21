@@ -4,6 +4,8 @@ title: The Git fetch-mapping fix does not repair missing or stale provenance, so
 status: proposed
 priority: P2
 area: git
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-11-15
 ---
 

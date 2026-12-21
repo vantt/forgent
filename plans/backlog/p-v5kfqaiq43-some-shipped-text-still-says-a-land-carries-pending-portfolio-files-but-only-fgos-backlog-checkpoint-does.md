@@ -6,6 +6,8 @@ priority: P3
 area: work-item
 workType: task
 discoveredFrom: p-ruv3qjcgpj
+goal: p-y62qg6h6ql
+ceiling: execute
 created: 2026-12-16
 createdBy: lead:fgos-anqr@fg-server2
 ---

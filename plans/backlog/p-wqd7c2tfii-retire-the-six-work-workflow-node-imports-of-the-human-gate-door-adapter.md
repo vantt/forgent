@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: work-item
 workType: task
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-12-14
 createdBy: agent:claude-czgt@fg-server
 ---

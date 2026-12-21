@@ -4,6 +4,8 @@ title: "Where \"a team under a lead per task type\" was settled is not found; to
 status: proposed
 priority: P2
 area: workflow
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-21
 ---
 

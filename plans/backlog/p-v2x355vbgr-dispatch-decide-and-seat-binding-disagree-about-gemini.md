@@ -4,6 +4,8 @@ title: "decide and the seat binding disagree about gemini (dispatch, priority P2
 status: proposed
 priority: P2
 area: seat-binding
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-11-29
 ---
 

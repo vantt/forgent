@@ -4,6 +4,8 @@ title: "Other projects use component authority: how a project builds its first m
 status: proposed
 priority: P1
 area: component-authority
+goal: p-n536gu4to3
+ceiling: execute
 created: 2026-11-28
 ---
 

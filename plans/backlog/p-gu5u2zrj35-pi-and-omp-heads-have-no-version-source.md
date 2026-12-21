@@ -4,6 +4,8 @@ title: "pi and omp heads have no version source, so session type refuses them as
 status: proposed
 priority: P2
 area: agent-mailbox
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-11-29
 ---
 

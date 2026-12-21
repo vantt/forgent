@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: component-authority
 parent: p-3ulx4375vx
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-12-04
 createdBy: shaper:fgos-zy3l@fg-server2
 ---

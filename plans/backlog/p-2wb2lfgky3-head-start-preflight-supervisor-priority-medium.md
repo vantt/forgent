@@ -4,6 +4,8 @@ title: "Head start preflight (supervisor, priority medium; source: supervisor-re
 status: proposed
 priority: P2
 area: session-host
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-21
 ---
 

@@ -4,6 +4,8 @@ title: Split infra work out of the merge, state and events verbs so host-surface
 status: proposed
 priority: P3
 area: host-surface
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-12-02
 createdBy: lead:fgos-3mwn@fg-server2
 ---

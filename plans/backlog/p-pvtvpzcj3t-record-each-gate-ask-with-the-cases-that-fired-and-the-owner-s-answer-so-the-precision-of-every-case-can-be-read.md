@@ -8,6 +8,8 @@ workType: task
 dependsOn:
   - p-i3g5mef3w7
 parent: p-nbgjswut6j
+goal: p-ocrjfkbirz
+ceiling: execute
 created: 2026-12-18
 createdBy: agent:claude-c4po@fg-server
 ---

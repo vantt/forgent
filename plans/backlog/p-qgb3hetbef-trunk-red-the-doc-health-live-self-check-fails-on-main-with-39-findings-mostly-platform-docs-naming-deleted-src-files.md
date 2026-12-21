@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: unplaced
 workType: task
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-16
 createdBy: supervisor:fgos-7ozl@fg-server2
 ---

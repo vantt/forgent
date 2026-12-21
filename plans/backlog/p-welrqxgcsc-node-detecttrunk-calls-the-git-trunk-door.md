@@ -4,6 +4,8 @@ title: Node `detectTrunk` calls the Git trunk door (runner, git; priority low; l
 status: proposed
 priority: P3
 area: git
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-11-18
 ---
 

@@ -4,6 +4,8 @@ title: The hourly periodic review still binds to gemini and dies before reaching
 status: proposed
 priority: P1
 area: supervision
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-12-08
 createdBy: supervisor:fgos-qss4@fg-server2
 ---

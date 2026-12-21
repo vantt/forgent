@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: supervision
 workType: task
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-12-17
 createdBy: supervisor:fgos-cvwa@fg-server2
 ---

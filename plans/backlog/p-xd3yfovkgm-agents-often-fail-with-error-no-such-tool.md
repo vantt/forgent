@@ -4,6 +4,8 @@ title: "Agents often fail with `Error: No such tool available: bash. Tool names 
 status: proposed
 priority: P2
 area: unplaced
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-18
 ---
 

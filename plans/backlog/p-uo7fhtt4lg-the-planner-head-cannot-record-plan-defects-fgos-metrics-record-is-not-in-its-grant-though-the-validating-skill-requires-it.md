@@ -6,6 +6,8 @@ priority: P2
 area: agent-confinement
 workType: task
 discoveredFrom: p-hfcsr32zyt
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-12-19
 createdBy: planner:fgos-uibw@fg-server
 ---

@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: observe
 workType: task
+goal: p-7ae65ll46p
+ceiling: execute
 created: 2026-12-12
 createdBy: agent:claude-xuge@fg-server
 ---

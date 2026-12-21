@@ -2,7 +2,6 @@
 contract: plan-v1
 title: "One pulse, one scheduler: watcher detects, keeper keeps, leftovers freed or reported before the disk floor"
 status: draft
-base: d37cf60fdc182ec93759616792d10217cbb2df28
 blockedBy: []
 footprint:
   - plans/261221-1511-one-pulse-scheduler-watcher-keeper-boundary/**
@@ -205,8 +204,8 @@ re-check is raised at its due instant and reaches its owner.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 01 | [Scheduler component core](phase-01-scheduler-core.md) | - | Cargo.toml, Cargo.lock, packages/scheduler/**, packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, core/config-standard/scheduler.yaml, core/config-schema/scheduler.schema.yaml, docs/platform/scheduler/spec.md, docs/reading-map.md, docs/platform/system-overview/spec.md | 1 | draft |
-| 02 | [Merged local branch delete in worktree remove](phase-02-merged-branch-delete.md) | - | packages/execution/checkout/src/remove.rs, packages/execution/checkout/src/lib.rs, packages/execution/checkout/tests/checkout.rs, apps/fgos/src/wiring/worktree.rs | 1 | draft |
+| 01 | [Scheduler component core](phase-01-scheduler-core.md) | - | Cargo.toml, Cargo.lock, packages/scheduler/**, packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, core/config-standard/scheduler.yaml, core/config-schema/scheduler.schema.yaml, docs/platform/scheduler/spec.md, docs/reading-map.md, docs/platform/system-overview/spec.md | 1 | done |
+| 02 | [Merged local branch delete in worktree remove](phase-02-merged-branch-delete.md) | - | packages/execution/checkout/src/remove.rs, packages/execution/checkout/src/lib.rs, packages/execution/checkout/tests/checkout.rs, apps/fgos/src/wiring/worktree.rs | 1 | done |
 | 03 | [Measure supervisor wake time per step](phase-03-supervisor-wake-measure.md) | - | plans/261221-1511-one-pulse-scheduler-watcher-keeper-boundary/reports/supervisor-wake-measure.md | 1 | draft |
 | 04 | [Scheduler verbs and due entries](phase-04-scheduler-verbs.md) | 01 | apps/fgos/Cargo.toml, apps/fgos/src/wiring/scheduler.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/cli_projector.rs, apps/fgos/tests/scheduler_verbs.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/rust/src/catalog.rs | 2 | draft |
 | 05 | [One pulse unit](phase-05-one-pulse-unit.md) | 04 | packages/distribution/rust/src/timer.rs, packages/distribution/rust/tests/goldens/managed-timer-units.json, packages/distribution/contracts/doctor-registry.v1.json, packages/component-authority/model/doors/managed-timer.yaml, apps/fgos/src/wiring/doctor/mailbox.rs, apps/fgos/src/wiring/doctor/identity.rs, apps/fgos/src/wiring/uninstall.rs, test/architecture.test.mjs | 3 | draft |

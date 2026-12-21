@@ -4,6 +4,8 @@ title: "The head-session and rotation use cases landed in Node and should move t
 status: proposed
 priority: P2
 area: session-rotation
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-11-18
 ---
 

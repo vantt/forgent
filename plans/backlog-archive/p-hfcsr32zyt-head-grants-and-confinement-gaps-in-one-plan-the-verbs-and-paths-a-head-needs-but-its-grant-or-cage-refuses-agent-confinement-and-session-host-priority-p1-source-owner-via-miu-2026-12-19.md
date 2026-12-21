@@ -6,6 +6,8 @@ statusC: done
 priority: P1
 area: agent-confinement
 workType: task
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-12-19
 createdBy: agent:claude-oug5@fg-server
 ---

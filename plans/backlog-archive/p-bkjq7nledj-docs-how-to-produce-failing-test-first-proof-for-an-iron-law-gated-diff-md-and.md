@@ -1,7 +1,8 @@
 ---
 id: p-bkjq7nledj
 title: docs/how-to/produce-failing-test-first-proof-for-an-iron-law-gated-diff.md and…
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: unplaced
 workType: task

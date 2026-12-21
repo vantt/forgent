@@ -4,6 +4,8 @@ title: A peers-granted head keeps its pid namespace (agent confinement, priority
 status: proposed
 priority: P2
 area: agent-confinement
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-11-18
 ---
 

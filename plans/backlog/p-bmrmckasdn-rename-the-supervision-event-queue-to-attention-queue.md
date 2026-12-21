@@ -4,6 +4,8 @@ title: "Rename the supervision event queue to 'attention queue' and its events t
 status: proposed
 priority: P2
 area: supervision
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-11-28
 ---
 

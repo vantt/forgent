@@ -5,6 +5,8 @@ status: proposed
 priority: P1
 area: session-host
 parent: p-fs3fn3enlo
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-12-10
 createdBy: supervisor:fgos-udwl@fg-server2
 ---

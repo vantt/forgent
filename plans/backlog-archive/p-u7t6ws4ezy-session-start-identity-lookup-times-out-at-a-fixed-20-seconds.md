@@ -5,6 +5,8 @@ status: done
 statusC: done
 priority: P2
 area: session-host
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-12-09
 createdBy: claude:vantt@fg-server
 ---

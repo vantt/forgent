@@ -4,6 +4,8 @@ title: Every third-party dependency gets an upgrade record and acceptance tests 
 status: proposed
 priority: P3
 area: packaging-distribution
+goal: p-n536gu4to3
+ceiling: execute
 created: 2026-10-23
 ---
 

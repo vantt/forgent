@@ -4,6 +4,8 @@ title: fgos doctor reports six pending Git operations, five with undecided write
 status: proposed
 priority: P2
 area: git
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-o7kh@fg-server2
 ---

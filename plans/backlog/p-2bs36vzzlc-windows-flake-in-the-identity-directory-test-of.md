@@ -4,6 +4,8 @@ title: "Windows flake in the identity directory test of a dead holder replaced u
 status: proposed
 priority: P2
 area: identity
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-11-21
 ---
 

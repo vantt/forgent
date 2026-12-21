@@ -6,6 +6,8 @@ priority: P3
 area: component-authority
 workType: task
 discoveredFrom: p-qshb4uhujq
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-12-17
 createdBy: planner:fgos-f3td@fg-server
 ---

@@ -4,6 +4,8 @@ title: A codex council seat in a worktree without project hooks stopped at `Cont
 status: proposed
 priority: P3
 area: unplaced
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-10-09
 ---
 

@@ -4,6 +4,8 @@ title: "Old plans fail `plan-contract-check --all`: 89 plan directories are unre
 status: proposed
 priority: P2
 area: supervision
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-21
 ---
 

@@ -4,6 +4,8 @@ title: Split the config facade and the config crate root so config ranks without
 status: proposed
 priority: P3
 area: config
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-12-02
 createdBy: lead:fgos-3mwn@fg-server2
 ---

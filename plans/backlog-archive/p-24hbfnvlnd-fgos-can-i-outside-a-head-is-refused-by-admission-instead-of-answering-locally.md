@@ -6,6 +6,8 @@ statusC: done
 priority: P3
 area: host-surface
 parent: p-hfcsr32zyt
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-sxwm@fg-server2
 ---

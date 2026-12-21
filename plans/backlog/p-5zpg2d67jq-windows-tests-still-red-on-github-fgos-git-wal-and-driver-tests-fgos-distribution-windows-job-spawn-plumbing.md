@@ -5,6 +5,8 @@ status: proposed
 priority: P1
 area: unplaced
 workType: task
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-12-10
 createdBy: agent:claude-jpko@fg-server2
 ---

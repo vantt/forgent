@@ -1,7 +1,8 @@
 ---
 id: p-i7e43pixcs
 title: Deliver plan 261117-0831-mail-frame-reword-remeasure
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: supervision
 workType: task

@@ -4,6 +4,8 @@ title: "Test runs leave bwrap/git processes alive for days after the test and it
 status: proposed
 priority: P2
 area: process
+goal: p-o63guh5vrp
+ceiling: execute
 created: 2026-12-10
 createdBy: agent:claude-5cs6@fg-server
 ---

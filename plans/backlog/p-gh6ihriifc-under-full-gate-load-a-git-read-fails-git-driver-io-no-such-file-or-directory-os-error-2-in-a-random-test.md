@@ -4,6 +4,8 @@ title: "Under full-gate load a git read fails git-driver-io: No such file or dir
 status: proposed
 priority: P2
 area: git
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-09
 createdBy: lead:fgos-mlw6@fg-server2
 ---

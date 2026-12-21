@@ -4,6 +4,7 @@ title: "The build-target trim deletes a release check's test binaries mid-run: c
 status: proposed
 priority: P1
 area: packaging-distribution
+mergedInto: p-2iiybjxz35
 created: 2026-12-08
 createdBy: lead:fgos-cmwj@fg-server2
 ---

@@ -4,6 +4,8 @@ title: A land started from a background shell job ignores SIGINT in its gate chi
 status: proposed
 priority: P2
 area: host-surface
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-sxwm@fg-server2
 ---

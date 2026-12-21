@@ -4,6 +4,8 @@ title: Driving measure 6 (defect detection latency) has no source (observe, codi
 status: proposed
 priority: P3
 area: observe
+goal: p-7ae65ll46p
+ceiling: execute
 created: 2026-11-21
 ---
 

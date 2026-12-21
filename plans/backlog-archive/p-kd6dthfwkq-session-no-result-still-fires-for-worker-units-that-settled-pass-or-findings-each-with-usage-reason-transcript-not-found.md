@@ -5,6 +5,8 @@ status: done
 statusC: done
 priority: P3
 area: supervision
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-ovfm@fg-server2
 ---

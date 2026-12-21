@@ -6,6 +6,8 @@ priority: P2
 area: packaging-distribution
 workType: task
 discoveredFrom: p-kjljfqhh3h
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-11
 createdBy: agent:claude-v5dw@fg-server2
 ---

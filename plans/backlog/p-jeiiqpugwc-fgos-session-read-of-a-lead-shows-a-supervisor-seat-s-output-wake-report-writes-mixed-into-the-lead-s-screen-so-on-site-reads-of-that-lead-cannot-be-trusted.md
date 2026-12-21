@@ -4,6 +4,8 @@ title: "`fgos session read` of a lead shows a supervisor seat's output (wake-rep
 status: proposed
 priority: P1
 area: supervision
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-12-08
 createdBy: supervisor:fgos-pkcf@fg-server2
 ---

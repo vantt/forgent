@@ -4,6 +4,8 @@ title: "Probe leg for agy accounts so quota quarantine can be lifted, then one r
 status: proposed
 priority: P2
 area: execution-core
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-11-30
 ---
 

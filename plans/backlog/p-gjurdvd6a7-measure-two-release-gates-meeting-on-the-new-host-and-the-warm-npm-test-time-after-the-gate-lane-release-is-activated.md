@@ -4,6 +4,8 @@ title: Measure two release gates meeting on the new host and the warm npm test t
 status: proposed
 priority: P2
 area: unplaced
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-01
 createdBy: supervisor:fgos-q7p5@fg-server2
 ---

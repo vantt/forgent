@@ -6,6 +6,8 @@ statusC: done
 priority: P2
 area: seat-binding
 parent: p-hfcsr32zyt
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-11-18
 ---
 

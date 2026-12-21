@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: execution-core
 workType: task
+goal: p-o63guh5vrp
+ceiling: execute
 created: 2026-12-16
 createdBy: supervisor:fgos-mwes@fg-server2
 ---

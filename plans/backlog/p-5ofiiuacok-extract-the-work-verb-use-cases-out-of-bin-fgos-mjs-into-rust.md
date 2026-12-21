@@ -6,6 +6,8 @@ priority: P2
 area: work-item
 workType: task
 parent: p-3ulx4375vx
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-12-12
 createdBy: supervisor:fgos-iaob@fg-server2
 ---

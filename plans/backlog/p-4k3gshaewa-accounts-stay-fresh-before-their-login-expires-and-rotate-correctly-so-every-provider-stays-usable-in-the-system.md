@@ -5,6 +5,8 @@ status: proposed
 priority: P1
 area: execution-core
 workType: task
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-12-20
 createdBy: shaper:fgos-e4me@fg-server
 ---

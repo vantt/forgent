@@ -5,6 +5,7 @@ status: proposed
 priority: P2
 area: supervision
 workType: task
+mergedInto: p-6gir6iutxi
 created: 2026-12-11
 createdBy: agent:claude-b3fr@fg-server
 ---

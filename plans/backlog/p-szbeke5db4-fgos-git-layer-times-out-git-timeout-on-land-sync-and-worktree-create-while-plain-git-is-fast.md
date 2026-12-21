@@ -6,6 +6,8 @@ statusC: in-flight
 priority: P1
 area: git
 workType: task
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-12-15
 createdBy: agent:claude-demf@fg-server
 ---

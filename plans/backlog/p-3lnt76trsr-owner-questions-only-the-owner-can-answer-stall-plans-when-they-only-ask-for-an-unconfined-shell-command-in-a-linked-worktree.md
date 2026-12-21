@@ -6,6 +6,8 @@ priority: P2
 area: unplaced
 workType: task
 parent: p-u6geosaqa2
+goal: p-ocrjfkbirz
+ceiling: execute
 created: 2026-12-11
 createdBy: agent:claude-v5dw@fg-server2
 ---

@@ -4,6 +4,8 @@ title: cargo test an_activation_pointing_at_a_binary_that_does_not_answer_is_a_h
 status: proposed
 priority: P2
 area: identity
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-5pe6@fg-server2
 ---

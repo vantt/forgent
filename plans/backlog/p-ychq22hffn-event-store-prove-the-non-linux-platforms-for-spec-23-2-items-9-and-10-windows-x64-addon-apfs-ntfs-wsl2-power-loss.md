@@ -4,6 +4,8 @@ title: "Event store: prove the non-Linux platforms for spec §23.2 items 9 and 1
 status: proposed
 priority: P3
 area: event-store
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-12-03
 createdBy: lead:fgos-xao4@fg-server2
 ---

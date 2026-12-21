@@ -6,6 +6,8 @@ priority: P3
 area: packaging-distribution
 workType: task
 parent: p-tjt3be7edz
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-12-18
 createdBy: agent:claude-oc4v@fg-server2
 ---

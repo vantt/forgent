@@ -7,6 +7,8 @@ area: agent-confinement
 workType: task
 discoveredFrom: p-hfcsr32zyt
 mergedInto: p-kit5nmwfch
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-12-19
 createdBy: planner:fgos-uibw@fg-server
 ---

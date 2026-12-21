@@ -4,6 +4,8 @@ title: "Rerun the live head-mail suite when every head is idle (mailbox, test; s
 status: proposed
 priority: P2
 area: agent-mailbox
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-26
 ---
 

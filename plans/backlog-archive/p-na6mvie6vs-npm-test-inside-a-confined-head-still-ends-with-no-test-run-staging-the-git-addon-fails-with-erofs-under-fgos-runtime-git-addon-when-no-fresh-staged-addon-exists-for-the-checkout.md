@@ -1,7 +1,8 @@
 ---
 id: p-na6mvie6vs
 title: "npm test inside a confined head still ends with no test run: staging the git addon fails with EROFS under .fgos/runtime/git-addon when no fresh staged addon exists for the checkout"
-status: proposed
+status: done
+statusC: done
 area: agent-confinement
 workType: task
 created: 2026-12-21

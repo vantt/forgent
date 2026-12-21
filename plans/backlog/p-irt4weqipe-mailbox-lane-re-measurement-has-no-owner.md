@@ -4,6 +4,8 @@ title: "Mailbox is re-tested without the Node agent hook table once component-au
 status: proposed
 priority: P2
 area: agent-mailbox
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-11-23
 ---
 

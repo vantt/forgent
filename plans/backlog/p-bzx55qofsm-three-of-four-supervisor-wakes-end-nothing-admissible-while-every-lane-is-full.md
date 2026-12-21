@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: supervision
 parent: p-fs3fn3enlo
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-436h@fg-server2
 ---

@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: observe
 workType: task
+goal: p-7ae65ll46p
+ceiling: execute
 created: 2026-12-19
 createdBy: supervisor:fgos-73uh@fg-server2
 ---

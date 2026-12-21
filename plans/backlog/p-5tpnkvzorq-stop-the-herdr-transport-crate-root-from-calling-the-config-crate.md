@@ -4,6 +4,8 @@ title: Stop the herdr-transport crate root from calling the config crate
 status: proposed
 priority: P3
 area: herdr-transport
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-12-02
 createdBy: lead:fgos-3mwn@fg-server2
 ---

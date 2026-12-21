@@ -4,6 +4,7 @@ title: fgos-git does not compile on Windows
 status: proposed
 priority: P2
 area: git
+mergedInto: p-255ethjzzt
 created: 2026-12-05
 createdBy: secretary:fgos-6rku@fg-server2
 ---

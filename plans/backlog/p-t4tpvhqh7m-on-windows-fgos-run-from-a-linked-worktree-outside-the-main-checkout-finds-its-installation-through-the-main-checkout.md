@@ -4,6 +4,8 @@ title: On Windows, `fgos` run from a linked worktree outside the main checkout f
 status: proposed
 priority: P2
 area: packaging-distribution
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-12-09
 createdBy: lead:fgos-lti6@fg-server2
 ---

@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: questions
 parent: p-nbgjswut6j
+goal: p-ocrjfkbirz
+ceiling: execute
 created: 2026-11-21
 ---
 

@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: config
 workType: task
+goal: p-n536gu4to3
+ceiling: execute
 created: 2026-12-18
 createdBy: agent:claude-aiwa@fg-server
 ---

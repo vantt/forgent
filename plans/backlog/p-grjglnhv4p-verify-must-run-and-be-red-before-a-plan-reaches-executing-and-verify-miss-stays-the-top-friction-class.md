@@ -6,6 +6,8 @@ priority: P2
 area: coding-pack
 workType: task
 parent: p-nbgjswut6j
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-18
 createdBy: agent:claude-c4po@fg-server
 ---

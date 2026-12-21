@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: land
 workType: task
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-12-19
 createdBy: supervisor:fgos-gqdg@fg-server2
 ---

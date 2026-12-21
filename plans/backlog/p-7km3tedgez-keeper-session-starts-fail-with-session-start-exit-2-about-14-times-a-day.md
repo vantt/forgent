@@ -4,6 +4,8 @@ title: Keeper session starts fail with session-start-exit-2 about 14 times a day
 status: proposed
 priority: P1
 area: supervision
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-436h@fg-server2
 ---

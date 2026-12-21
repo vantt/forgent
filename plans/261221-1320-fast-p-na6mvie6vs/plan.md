@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "npm test inside a confined head still ends with no test run: staging the git addon fails with EROFS under .fgos/runtime/git-addon when no fresh staged addon exists for the checkout"
 lane: fast
-status: ready
+status: done
 blockedBy: []
 base: aeae81e6913ba6af855f3e86d86e3eff5bb85bbc
 host: fg-server-sqs7es
@@ -45,7 +45,7 @@ Three fixes landed on main by agents on 2026-12-21 under this one plan, so their
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-na6mvie6vs](phase-01-fast-lane.md) | - | `plans/261221-1320-fast-p-na6mvie6vs/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-na6mvie6vs](phase-01-fast-lane.md) | - | `plans/261221-1320-fast-p-na6mvie6vs/**` | 1 | done |
 
 ## Unattended run
 

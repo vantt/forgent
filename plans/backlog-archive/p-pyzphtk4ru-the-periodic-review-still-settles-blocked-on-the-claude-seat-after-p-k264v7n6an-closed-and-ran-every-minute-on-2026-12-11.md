@@ -6,6 +6,8 @@ statusC: done
 priority: P1
 area: supervision
 workType: task
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-12-11
 createdBy: supervisor:fgos-7jes@fg-server2
 ---

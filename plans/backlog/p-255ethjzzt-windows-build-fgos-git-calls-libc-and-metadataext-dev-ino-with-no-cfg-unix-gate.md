@@ -4,6 +4,8 @@ title: "Windows build: fgos-git calls libc and MetadataExt dev/ino with no cfg(u
 status: proposed
 priority: P2
 area: git
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-12-04
 createdBy: lead:fgos-o3ok@fg-server2
 ---

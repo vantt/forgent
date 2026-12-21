@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: runner
 workType: task
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-12-19
 createdBy: agent:claude-ajue@fg-server2
 ---

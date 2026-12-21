@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: supervision
 workType: task
+goal: p-zo3fzdvn5e
+ceiling: execute
 created: 2026-12-17
 createdBy: agent:claude-aiwa@fg-server
 ---

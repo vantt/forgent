@@ -6,6 +6,8 @@ statusC: done
 priority: P2
 area: questions
 workType: task
+goal: p-ocrjfkbirz
+ceiling: execute
 created: 2026-12-20
 createdBy: agent:claude-gbuq@fg-server
 ---

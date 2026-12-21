@@ -7,6 +7,8 @@ priority: P2
 area: unplaced
 workType: task
 parent: p-hfcsr32zyt
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-12-11
 createdBy: agent:claude-v5dw@fg-server2
 ---

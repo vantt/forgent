@@ -4,6 +4,8 @@ title: "Ping the TEST lane when the per-CLI release check (H13) is confirmed (te
 status: proposed
 priority: P3
 area: unplaced
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-11-21
 ---
 

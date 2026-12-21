@@ -4,6 +4,8 @@ title: The coding workflow lets a plan be called validated without a validation 
 status: proposed
 priority: P3
 area: coding-domain
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-10-24
 ---
 

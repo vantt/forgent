@@ -5,6 +5,8 @@ status: proposed
 priority: P1
 area: terminal-control
 workType: task
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-18
 createdBy: supervisor:fgos-hp5u@fg-server2
 ---

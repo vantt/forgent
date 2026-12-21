@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: packaging-distribution
 workType: task
+goal: p-tspf3xe4qr
+ceiling: execute
 created: 2026-12-16
 createdBy: supervisor:fgos-54vv@fg-server2
 ---

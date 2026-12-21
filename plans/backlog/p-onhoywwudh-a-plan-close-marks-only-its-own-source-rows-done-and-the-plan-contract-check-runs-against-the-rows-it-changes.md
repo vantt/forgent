@@ -4,6 +4,8 @@ title: A plan close marks only its own source rows done, and the plan contract c
 status: proposed
 priority: P2
 area: supervision
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-jsqr@fg-server2
 ---

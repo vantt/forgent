@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: process
 workType: task
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-12-19
 createdBy: agent:claude-54vz@fg-server2
 ---

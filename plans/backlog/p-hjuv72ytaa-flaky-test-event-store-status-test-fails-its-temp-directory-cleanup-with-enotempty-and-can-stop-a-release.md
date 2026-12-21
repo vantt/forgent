@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: event-store
 workType: task
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-17
 createdBy: supervisor:fgos-4e33@fg-server2
 ---

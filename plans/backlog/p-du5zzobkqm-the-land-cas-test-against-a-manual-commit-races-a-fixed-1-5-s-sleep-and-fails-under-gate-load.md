@@ -4,6 +4,8 @@ title: The land CAS test against a manual commit races a fixed 1.5 s sleep and f
 status: proposed
 priority: P2
 area: runner
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-10
 createdBy: lead:fgos-lkru@fg-server2
 ---

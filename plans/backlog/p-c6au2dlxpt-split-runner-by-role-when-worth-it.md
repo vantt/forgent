@@ -4,6 +4,8 @@ title: "Split runner by role when it is worth it: runner carries three orchestra
 status: proposed
 priority: P3
 area: runner
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-11-28
 ---
 

@@ -1,7 +1,8 @@
 ---
 id: p-r43eqo5vk7
 title: Test runs leak thousands of temp directories in /tmp until its inodes run out (1,048,252 of 1,048,576 used on 2026-12-21) and every session's tests then fail with No space left on device
-status: proposed
+status: done
+statusC: done
 area: process
 workType: task
 created: 2026-12-21

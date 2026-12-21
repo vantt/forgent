@@ -4,6 +4,8 @@ title: Release checks fail when the git gate process scan catches a process befo
 status: proposed
 priority: P1
 area: holder-lock
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-s2uq@fg-server2
 ---

@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: unplaced
 workType: task
+goal: p-o63guh5vrp
+ceiling: execute
 created: 2026-12-11
 createdBy: agent:claude-jpko@fg-server2
 ---

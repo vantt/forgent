@@ -4,6 +4,8 @@ title: Split the identity directory store and the identity crate root by role
 status: proposed
 priority: P3
 area: identity
+goal: p-3mb6wnhusd
+ceiling: execute
 created: 2026-12-02
 createdBy: lead:fgos-3mwn@fg-server2
 ---

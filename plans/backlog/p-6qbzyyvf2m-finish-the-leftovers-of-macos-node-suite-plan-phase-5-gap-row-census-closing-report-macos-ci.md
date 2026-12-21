@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: platform/macos
 workType: task
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-12-19
 createdBy: supervisor:fgos-mgqy@fg-server2
 ---

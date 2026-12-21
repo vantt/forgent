@@ -4,6 +4,8 @@ title: Command values in a pulled project config run without anyone approving th
 status: proposed
 priority: P2
 area: config
+goal: p-n536gu4to3
+ceiling: execute
 created: 2026-11-06
 ---
 

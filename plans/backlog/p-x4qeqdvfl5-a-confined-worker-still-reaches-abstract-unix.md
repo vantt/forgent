@@ -4,6 +4,8 @@ title: A confined worker still reaches abstract unix sockets and localhost servi
 status: proposed
 priority: P2
 area: agent-confinement
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-11-06
 ---
 

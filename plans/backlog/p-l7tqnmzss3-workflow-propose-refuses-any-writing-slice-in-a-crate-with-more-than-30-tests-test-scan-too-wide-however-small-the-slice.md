@@ -6,6 +6,8 @@ priority: P1
 area: workflow
 workType: task
 discoveredFrom: p-zsy3fmbcpd
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-12-19
 createdBy: lead:fgos-y4pj@fg-server2
 ---

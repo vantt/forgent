@@ -4,6 +4,7 @@ title: "The scout-block hook refuses any Bash command that contains the word \"t
 status: proposed
 priority: P3
 area: unplaced
+mergedInto: p-67eeysqi6h
 created: 2026-11-17
 ---
 

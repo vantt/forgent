@@ -5,6 +5,8 @@ status: proposed
 priority: P1
 area: packaging-distribution
 workType: task
+goal: p-o63guh5vrp
+ceiling: execute
 created: 2026-12-15
 createdBy: planner:fgos-hd5p@fg-server2
 ---

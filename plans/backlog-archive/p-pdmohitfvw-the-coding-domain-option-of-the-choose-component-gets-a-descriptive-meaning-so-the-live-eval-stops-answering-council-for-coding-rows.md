@@ -1,7 +1,8 @@
 ---
 id: p-pdmohitfvw
 title: The coding domain option of the choose component gets a descriptive meaning, so the live eval stops answering council for coding rows
-status: proposed
+status: done
+statusC: done
 area: choice
 workType: task
 created: 2026-12-21

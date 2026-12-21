@@ -4,6 +4,8 @@ title: "Entry persona: a user who opens a session in an fgOS project always land
 status: proposed
 priority: P2
 area: unplaced
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-22
 ---
 

@@ -4,6 +4,8 @@ title: fgos git and land verbs repeat worktree-cwd-unreadable warnings for proce
 status: proposed
 priority: P3
 area: git
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-sxwm@fg-server2
 ---

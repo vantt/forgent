@@ -4,6 +4,8 @@ title: The Work arms and the Work REST and MCP argv still hold their own logic i
 status: proposed
 priority: P3
 area: host-surface
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-11-21
 ---
 

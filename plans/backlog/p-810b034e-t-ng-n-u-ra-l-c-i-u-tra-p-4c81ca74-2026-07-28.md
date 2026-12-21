@@ -4,6 +4,8 @@ title: "Ý tưởng nêu ra lúc điều tra `p-4c81ca74` (2026-07-28, dogfood `
 status: proposed
 priority: P3
 area: host-surface
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-07-28
 ---
 

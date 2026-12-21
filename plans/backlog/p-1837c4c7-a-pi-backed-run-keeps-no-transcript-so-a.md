@@ -4,6 +4,8 @@ title: A pi-backed run keeps no transcript, so a blocked or failed claim cannot 
 status: proposed
 priority: P3
 area: execution-core
+goal: p-7ae65ll46p
+ceiling: execute
 created: 2026-10-22
 ---
 

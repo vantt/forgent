@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: run-supervisor
 workType: task
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-18
 createdBy: agent:claude-aiwa@fg-server
 ---

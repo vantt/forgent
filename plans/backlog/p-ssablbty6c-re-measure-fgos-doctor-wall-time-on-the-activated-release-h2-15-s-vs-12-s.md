@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: distribution
 workType: task
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-16
 createdBy: agent:claude-aiwa@fg-server
 ---

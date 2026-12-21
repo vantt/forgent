@@ -4,6 +4,8 @@ title: "The skill assembly render (`src/setup/skill-wrappers.mjs`) moves to Rust
 status: proposed
 priority: P1
 area: packaging-distribution
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-11-24
 ---
 

@@ -4,6 +4,8 @@ title: "Small corrections to the supervisor design (supervisor, priority medium;
 status: proposed
 priority: P2
 area: supervision
+goal: p-ocrjfkbirz
+ceiling: execute
 created: 2026-11-21
 ---
 

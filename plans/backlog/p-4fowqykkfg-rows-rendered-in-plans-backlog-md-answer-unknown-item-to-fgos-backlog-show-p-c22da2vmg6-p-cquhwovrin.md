@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: work-item
 workType: task
+goal: p-y62qg6h6ql
+ceiling: execute
 created: 2026-12-20
 createdBy: supervisor:fgos-wwor@fg-server2
 ---

@@ -4,6 +4,8 @@ title: "Measure and fix mailbox delivery latency and reliability (mailbox, prior
 status: proposed
 priority: P2
 area: agent-mailbox
+goal: p-zo3fzdvn5e
+ceiling: execute
 created: 2026-11-19
 ---
 

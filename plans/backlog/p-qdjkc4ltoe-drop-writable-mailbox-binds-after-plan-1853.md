@@ -4,6 +4,8 @@ title: "Cage drops its writable mailbox.lock and runtime/mailbox binds once plan
 status: proposed
 priority: P1
 area: agent-confinement
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-11-30
 ---
 

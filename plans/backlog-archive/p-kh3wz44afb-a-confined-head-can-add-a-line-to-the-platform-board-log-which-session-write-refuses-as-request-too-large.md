@@ -7,6 +7,8 @@ priority: P2
 area: supervision
 workType: task
 parent: p-hfcsr32zyt
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-12-18
 createdBy: supervisor:fgos-gctj@fg-server2
 ---

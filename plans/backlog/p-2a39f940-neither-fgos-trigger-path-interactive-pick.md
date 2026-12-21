@@ -4,6 +4,8 @@ title: Neither fgOS trigger path (interactive pick, headless runner) reaches an 
 status: proposed
 priority: P2
 area: host-surface
+goal: p-n536gu4to3
+ceiling: execute
 created: 2026-11-21
 ---
 

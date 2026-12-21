@@ -4,6 +4,8 @@ title: "Codex and agy sessions opened by hand get no start context: their Sessio
 status: proposed
 priority: P3
 area: agent-start-context
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-27
 ---
 

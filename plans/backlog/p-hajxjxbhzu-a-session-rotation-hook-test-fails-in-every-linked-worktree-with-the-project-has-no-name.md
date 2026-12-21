@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: session-host
 workType: task
+goal: p-6oeh24yhvs
+ceiling: execute
 created: 2026-12-16
 createdBy: agent:claude-x2in@fg-server2
 ---

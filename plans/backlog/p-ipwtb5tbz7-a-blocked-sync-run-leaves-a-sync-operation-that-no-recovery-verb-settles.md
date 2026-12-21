@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: git
 workType: task
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-12-16
 createdBy: supervisor:fgos-vdhd@fg-server2
 ---

@@ -8,6 +8,8 @@ area: run-supervisor
 workType: task
 discoveredFrom: p-ruv3qjcgpj
 parent: p-hfcsr32zyt
+goal: p-xhbbdcvpct
+ceiling: execute
 created: 2026-12-16
 createdBy: lead:fgos-3c4q@fg-server2
 ---

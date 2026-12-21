@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: packaging-distribution
 workType: task
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-12-16
 createdBy: agent:claude-aiwa@fg-server
 ---

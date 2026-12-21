@@ -1,7 +1,8 @@
 ---
 id: p-s6sggnota4
 title: Deliver plan 261106-1216-doctor-readiness-only
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: supervision
 workType: task

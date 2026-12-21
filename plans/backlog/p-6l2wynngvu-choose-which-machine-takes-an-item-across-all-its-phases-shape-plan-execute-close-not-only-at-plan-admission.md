@@ -5,6 +5,8 @@ status: proposed
 priority: P1
 area: supervision
 workType: task
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-12-20
 createdBy: shaper:fgos-e4me@fg-server
 ---

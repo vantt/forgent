@@ -6,6 +6,8 @@ priority: P2
 area: runner
 workType: task
 discoveredFrom: p-6xr2muqc7f
+goal: p-youvpexrrb
+ceiling: execute
 created: 2026-12-19
 createdBy: lead:fgos-635k@fg-server2
 ---

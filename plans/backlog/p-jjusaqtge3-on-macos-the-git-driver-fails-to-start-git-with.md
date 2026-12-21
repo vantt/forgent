@@ -4,6 +4,8 @@ title: On macOS the Git driver fails to start Git with `git-spawn-failed` in the
 status: proposed
 priority: P2
 area: git
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-11-21
 ---
 

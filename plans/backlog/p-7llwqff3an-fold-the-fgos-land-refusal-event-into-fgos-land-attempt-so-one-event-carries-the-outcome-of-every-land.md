@@ -5,6 +5,8 @@ status: proposed
 priority: P3
 area: supervision
 workType: task
+goal: p-7ae65ll46p
+ceiling: execute
 created: 2026-12-11
 createdBy: agent:claude-b3fr@fg-server
 ---

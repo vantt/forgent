@@ -5,6 +5,8 @@ status: wontfix
 statusC: dropped
 priority: P2
 area: supervision
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-21
 ---
 

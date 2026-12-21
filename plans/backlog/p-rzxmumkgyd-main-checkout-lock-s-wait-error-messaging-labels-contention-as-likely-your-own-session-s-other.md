@@ -5,6 +5,7 @@ status: proposed
 priority: P3
 area: unplaced
 workType: task
+mergedInto: p-ktwlw3j2cs
 created: 2026-12-13
 createdBy: agent:claude-v5dw@fg-server2
 ---

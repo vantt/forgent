@@ -4,6 +4,8 @@ title: The gateway's caller record is not durable for most verbs (Work later)
 status: proposed
 priority: P2
 area: host-surface
+goal: p-fu4fk62u5v
+ceiling: execute
 created: 2026-11-21
 ---
 

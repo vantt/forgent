@@ -4,6 +4,8 @@ title: Ingest OpenTelemetry (OTLP) from agent CLIs (observe, priority low)
 status: proposed
 priority: P3
 area: observe
+goal: p-7ae65ll46p
+ceiling: execute
 created: 2026-11-21
 ---
 

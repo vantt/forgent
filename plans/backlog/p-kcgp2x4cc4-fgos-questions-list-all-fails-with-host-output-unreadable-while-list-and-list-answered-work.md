@@ -6,6 +6,8 @@ priority: P2
 area: questions
 workType: task
 discoveredFrom: p-u6geosaqa2
+goal: p-ocrjfkbirz
+ceiling: execute
 created: 2026-12-19
 createdBy: planner:fgos-bbfq@fg-server
 ---

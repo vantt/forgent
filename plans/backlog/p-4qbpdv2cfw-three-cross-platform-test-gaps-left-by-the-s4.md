@@ -4,6 +4,8 @@ title: Three cross-platform test gaps left by the S4 gate (tests, priority low; 
 status: proposed
 priority: P3
 area: packaging-distribution
+goal: p-zdcymrx4hm
+ceiling: execute
 created: 2026-11-21
 ---
 

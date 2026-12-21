@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: packaging-distribution
 workType: task
+goal: p-o63guh5vrp
+ceiling: execute
 created: 2026-12-12
 createdBy: agent:claude-bgl6@fg-server
 ---

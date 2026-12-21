@@ -1,7 +1,8 @@
 ---
 id: p-52qutnzrkv
 title: Deliver plan 261118-1117-external-ui-integration-multica
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: supervision
 workType: task

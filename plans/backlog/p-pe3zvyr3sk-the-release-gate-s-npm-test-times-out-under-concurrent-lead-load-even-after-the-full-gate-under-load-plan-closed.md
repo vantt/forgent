@@ -4,6 +4,8 @@ title: The release gate's npm test times out under concurrent lead load even aft
 status: proposed
 priority: P2
 area: packaging-distribution
+goal: p-nv73qllhlz
+ceiling: execute
 created: 2026-12-09
 createdBy: supervisor:fgos-ovfm@fg-server2
 ---

@@ -4,6 +4,8 @@ title: "Land the two unlanded mailbox commits of `mail/live-confined-zombie` (ma
 status: proposed
 priority: P2
 area: agent-mailbox
+goal: p-emxdvcabfq
+ceiling: execute
 created: 2026-11-21
 ---
 
