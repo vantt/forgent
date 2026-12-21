@@ -1,6 +1,6 @@
 ---
 id: p-a34vwxpjom
-title: Windows CI leg green and required: every crate and the whole npm suite on windows-latest, and the release gate counts a red Windows job as red
+title: "Windows CI leg green and required: every crate and the whole npm suite on windows-latest, and the release gate counts a red Windows job as red"
 status: proposed
 area: ci
 created: 2026-12-20
@@ -14,3 +14,7 @@ The Windows CI leg is not green and is not required, so a red Windows job does n
 # Done when
 
 Plan `261220-1626-windows-ci-green` is done: every crate and the whole npm suite pass on windows-latest, and the release gate counts a red Windows job as red.
+
+# Notes
+
+Plan: `plans/261220-1626-windows-ci-green/plan.md`. Rebuilt 2026-12-21 because the row's own file never reached main (the pending-files gap tracked by p-sdob6gbxdj); the facts of the row are in the event store.
